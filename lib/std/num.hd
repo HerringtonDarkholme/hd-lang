@@ -304,30 +304,20 @@ impl[N < Integer] N:
     pub fn trailing_zeros(self) -> u32:
         panic("intrinsic")
 
-# Rotation moves the bits of the fixed-width form around the ends
-# (r-std-num.rotate.left). The count is taken modulo the bit width, a power
-# of two, by a mask, and both shift counts stay below the width, so the
-# form has no branch: `(x << s) | (x >> ((w - s) & (w - 1)))`, which is
-# `x` for a count of 0. A signed `>>` copies the sign bit, so its result
-# keeps only the low `s` bits that the rotation moves.
+# Rotation moves the fixed-width bits, including a signed value's sign
+# bit, with the count modulo the declared width (r-std-num.rotate.left).
 impl[N < Integer] N:
     ## The bits rotated `count` places toward the most significant bit.
     ## See [std-num.rotate.left](../../spec/std/num.md#r-std-num.rotate.left).
+    @intrinsic("int_rotate_left")
     pub fn rotate_left(self, count: u32) -> N:
-        zero := N::zero()
-        width := zero.leading_zeros()
-        shift := count & (width - 1)
-        back := (width - shift) & (width - 1)
-        if N::min_value() == zero:
-            (self << shift) | (self >> back)
-        else:
-            (self << shift) | ((self >> back) & ~((~zero) << shift))
+        panic("intrinsic")
 
     ## The bits rotated `count` places toward the least significant bit.
     ## See [std-num.rotate.right](../../spec/std/num.md#r-std-num.rotate.right).
+    @intrinsic("int_rotate_right")
     pub fn rotate_right(self, count: u32) -> N:
-        width := N::zero().leading_zeros()
-        self.rotate_left(width - (count & (width - 1)))
+        panic("intrinsic")
 
 # `pow` multiplies by squaring, so it uses `*` and overflows as `*` does:
 # a panic in a debug or test build, wrapping in a release build. The base

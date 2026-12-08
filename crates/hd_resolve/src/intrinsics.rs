@@ -165,6 +165,8 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("int_leading_zeros", &[s(0, &[Any], U32)]),
     ("int_max", &[s(1, &[], Any)]),
     ("int_min", &[s(1, &[], Any)]),
+    ("int_rotate_left", &[s(0, &[Any, U32], Any)]),
+    ("int_rotate_right", &[s(0, &[Any, U32], Any)]),
     ("int_trailing_zeros", &[s(0, &[Any], U32)]),
     ("int_wrapping_add", &[s(0, &[Any, Any], Any)]),
     ("int_wrapping_mul", &[s(0, &[Any, Any], Any)]),

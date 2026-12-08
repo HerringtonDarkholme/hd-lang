@@ -94,6 +94,7 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `int_min`, `int_max` | `[N < Integer]() -> N`, in `num.hd` | compiler |
 | `int_wrapping_add`, `int_wrapping_sub`, `int_wrapping_mul` | the methods `wrapping_add`, `wrapping_sub`, `wrapping_mul` of `impl[N < Integer] N`, in `num.hd` | compiler |
 | `int_count_ones`, `int_leading_zeros`, `int_trailing_zeros` | the methods `count_ones`, `leading_zeros`, `trailing_zeros` of `impl[N < Integer] N`, in `num.hd` | compiler |
+| `int_rotate_left`, `int_rotate_right` | the methods `rotate_left`, `rotate_right` of `impl[N < Integer] N`, in `num.hd` | compiler |
 | `format_int` | `[N < Integer](value: N) -> string`, in `format.hd`; the runtime's `FmtInt` helper | compiler |
 | `list_truncate` | `[T](items: &mut List[T], len: usize) -> void`, in `collections/list.hd` | compiler |
 | `list_extend` | `[T](items: &mut List[T], other: List[T]) -> void`, in `collections/list.hd`; `other` is lent | compiler |

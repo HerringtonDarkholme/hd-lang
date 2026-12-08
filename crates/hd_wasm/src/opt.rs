@@ -4015,6 +4015,8 @@ fn op_effect(op: &I) -> Option<(usize, usize)> {
         | I::I32Shl
         | I::I32ShrU
         | I::I32ShrS
+        | I::I32Rotl
+        | I::I32Rotr
         | I::I32Eq
         | I::I32Ne
         | I::I32LtU
@@ -4034,6 +4036,8 @@ fn op_effect(op: &I) -> Option<(usize, usize)> {
         | I::I64Shl
         | I::I64ShrU
         | I::I64ShrS
+        | I::I64Rotl
+        | I::I64Rotr
         | I::I64Eq
         | I::I64Ne
         | I::I64LtU

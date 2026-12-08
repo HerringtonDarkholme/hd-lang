@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: checked | release
+# expected: 32/64-bit rotations use native Wasm rotates in every profile;
+# narrow rotations keep masked logical shifts and canonical result bits.
+# An ordinary checked shift still guards its count.
+fn left8(value: i8, count: u32) -> i8:
+    value.rotate_left(count)
+
+fn right16(value: u16, count: u32) -> u16:
+    value.rotate_right(count)
+
+fn left32(value: u32, count: u32) -> u32:
+    value.rotate_left(count)
+
+fn right32(value: i32, count: u32) -> i32:
+    value.rotate_right(count)
+
+fn left64(value: i64, count: u32) -> i64:
+    value.rotate_left(count)
+
+fn right64(value: u64, count: u32) -> u64:
+    value.rotate_right(count)
+
+fn ordinary_shift(value: u32, count: u32) -> u32:
+    value << count

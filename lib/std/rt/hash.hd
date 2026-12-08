@@ -65,13 +65,6 @@ fn folded_multiply(x: u64, y: u64) -> u64:
     cross := hl ^ lh
     (hh ^ ll) ^ ((cross >> 32) | (cross << 32))
 
-# Branch-free, with both counts masked, and inline, so a hash pays no
-# call for it.
-@inline(.Always)
-fn rotate_right(value: u64, count: usize) -> u64:
-    shift := count & 63
-    (value >> shift) | (value << ((64 - shift) & 63))
-
 # The only wrapping additions in the algorithm initialize parallel lanes.
 # Two 32-bit halves avoid checked u64 overflow without another intrinsic.
 fn add_wrapping(left: u64, right: u64) -> u64:
@@ -228,7 +221,7 @@ fn hash_bytes_long(bytes: string, accumulator: u64) -> u64:
 
 fn hash_bytes(bytes: string, accumulator: u64) -> u64:
     size := bytes.size()
-    rotated := rotate_right(accumulator, size)
+    rotated := accumulator.rotate_right(u32(size))
     if size <= 16: hash_bytes_short(bytes, rotated) else: hash_bytes_long(bytes, rotated)
 
 # The standard `Hasher` is foldhash's `fast` hasher over a 16-byte sponge,

@@ -4085,6 +4085,51 @@ impl Em<'_, '_, '_> {
                 }
                 self.store(i)
             }
+            // Rotates always mask their count, in checked builds too
+            // (std-num.rotate.count-modulo, std-num.rotate.no-panic).
+            "int_rotate_left" | "int_rotate_right" => {
+                let (bits, signed, _) = self.num(self.ty_of(args[0]));
+                let left = key == "int_rotate_left";
+                self.push(args[0])?;
+                if bits >= 32 {
+                    self.push(args[1])?;
+                    if bits == 64 {
+                        self.f.op(I::I64ExtendI32U);
+                    }
+                    self.f.op(match (bits == 64, left) {
+                        (true, true) => I::I64Rotl,
+                        (true, false) => I::I64Rotr,
+                        (false, true) => I::I32Rotl,
+                        (false, false) => I::I32Rotr,
+                    });
+                } else {
+                    // Wasm rotates at 32 bits or above. Borrow the low
+                    // declared bits, use two logical masked shifts, then
+                    // restore the narrow result's canonical signedness.
+                    let value = self.f.local(Val::I32);
+                    let count = self.f.local(Val::I32);
+                    self.f.i32(width_mask(bits));
+                    self.f.op(I::I32And);
+                    self.f.set(value);
+                    self.push(args[1])?;
+                    self.f.i32(i32::from(bits) - 1);
+                    self.f.op(I::I32And);
+                    self.f.set(count);
+                    self.f.get(value);
+                    self.f.get(count);
+                    self.f.op(if left { I::I32Shl } else { I::I32ShrU });
+                    self.f.get(value);
+                    self.f.i32(i32::from(bits));
+                    self.f.get(count);
+                    self.f.op(I::I32Sub);
+                    self.f.i32(i32::from(bits) - 1);
+                    self.f.op(I::I32And);
+                    self.f.op(if left { I::I32ShrU } else { I::I32Shl });
+                    self.f.op(I::I32Or);
+                    self.wrap_to(bits, signed);
+                }
+                self.store(i)
+            }
             // The allocation-free integer writer, shared by both std forms.
             "format_int" => {
                 let t = self.ty_of(args[0]);

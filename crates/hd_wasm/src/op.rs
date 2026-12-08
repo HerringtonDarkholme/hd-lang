@@ -293,6 +293,10 @@ ops! {
     I8x16Shuffle(lo: u64, hi: u64) => {
         Wasm::I8x16Shuffle((u128::from(hi) << 64 | u128::from(lo)).to_le_bytes())
     },
+    I32Rotl,
+    I32Rotr,
+    I64Rotl,
+    I64Rotr,
 }
 
 /// The SIMD128 opcodes the linear backend emits (`0xfd` prefix).

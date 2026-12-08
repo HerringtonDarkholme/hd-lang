@@ -1,19 +1,23 @@
 # @dump: stdout
 # @build: dev | checked | release | release checked
 # `rotate_left` and `rotate_right` with no branch (#2929): at widths 8,
-# 16, 32 and 64, signed and unsigned, counts 0, 1, w - 1, w and w + 1
+# 16, 32 and 64, signed and unsigned, counts 0, 1, w - 1, w and w + 1,
+# the maximum u32 count, and its high bit alone
 # give the rotation by the count modulo w, and a signed value moves its
 # sign bit like any other (r-std-num.rotate.count-modulo,
 # r-std-num.rotate.signed). Each row is the left rotation, then the
-# right one, at each count.
+# right one, at each count. The left method is a generic function value;
+# the right method runs inside a capturing closure.
 use std.console.println
 use std.num.Integer
 
-fn row[N < Integer & Display](value: N) -> void $ Console:
+fn row[N < Integer & Display & 'static](value: N) -> void $ Console:
     width := N::zero().leading_zeros()
+    left := N::rotate_left
+    right := fn(count: u32): value.rotate_right(count)
     let mut out: List[string] = []
-    for count in [0, 1, width - 1, width, width + 1]:
-        out.push("${value.rotate_left(count)}/${value.rotate_right(count)}")
+    for count in [0, 1, width - 1, width, width + 1, 4294967295u32, 2147483648u32]:
+        out.push("${left(value, count)}/${right(count)}")
     println(out.join(" "))
 
 pub fn main() -> void $ Console:

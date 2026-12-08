@@ -1,9 +1,7 @@
 # @dump: wat
 # @build: wasmtime release
 # @helper: std/rt.hash/hash_bytes
-# A string key's hash rotates its seed by the length inline (#2929): two
-# shifts by masked counts and an `or`, with no call of `rotate_right` and
-# no branch for a count of 0. Cranelift forms `ror` only for constant
-# counts, so this stays two shifts on wasmtime.
+# A string key's hash uses i64.rotr for the length-dependent seed rotate
+# (#2929), with no helper call, shift pair, or zero-count branch.
 fn has(names: &Map[string, i32], name: string) -> bool:
     names.contains_key(name)

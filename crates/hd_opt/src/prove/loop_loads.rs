@@ -104,6 +104,8 @@ pub(super) const PURE: &[&str] = &[
     "int_count_ones",
     "int_leading_zeros",
     "int_trailing_zeros",
+    "int_rotate_left",
+    "int_rotate_right",
     "int_max",
     "int_min",
     "int_wrapping_add",

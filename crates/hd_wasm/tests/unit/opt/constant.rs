@@ -17,6 +17,54 @@ mod tests {
         f
     }
 
+    #[test]
+    fn rotations_fold_bits_and_mask_the_count() {
+        for (value, count, op, expected) in [
+            (
+                I::I32Const(i32::MIN + 1),
+                I::I32Const(-1),
+                I::I32Rotl,
+                I::I32Const(-1_073_741_824),
+            ),
+            (
+                I::I32Const(i32::MIN + 1),
+                I::I32Const(33),
+                I::I32Rotr,
+                I::I32Const(-1_073_741_824),
+            ),
+            (
+                I::I64Const(i64::MIN + 1),
+                I::I64Const(-1),
+                I::I64Rotl,
+                I::I64Const(-4_611_686_018_427_387_904),
+            ),
+            (
+                I::I64Const(i64::MIN + 1),
+                I::I64Const(65),
+                I::I64Rotr,
+                I::I64Const(-4_611_686_018_427_387_904),
+            ),
+        ] {
+            let mut f = function(vec![value, count, op]);
+            assert!(run(&mut f, &|_, _| None));
+            assert_eq!(
+                format!("{:?}", f.body),
+                format!("{:?}", [Ins::Op(expected)])
+            );
+        }
+        for (count, op) in [
+            (I::I32Const(32), I::I32Rotl),
+            (I::I32Const(-32), I::I32Rotr),
+        ] {
+            let mut f = function(vec![I::LocalGet(0), count, op]);
+            assert!(run(&mut f, &|_, _| None));
+            assert_eq!(
+                format!("{:?}", f.body),
+                format!("{:?}", [Ins::Op(I::LocalGet(0))])
+            );
+        }
+    }
+
     /// An optimized body names static data by symbol and offset, so data
     /// that grows before it changes none of its instructions: address
     /// arithmetic through a local folds the offset and keeps the symbol,

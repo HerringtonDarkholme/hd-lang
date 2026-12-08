@@ -246,11 +246,11 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
                     changed = true;
                     continue;
                 }
-                // Wasm masks shift counts to the operand width.
+                // Wasm masks shift and rotate counts to the operand width.
                 let zero_shift = matches!((op, out.last()),
-                    (I::I32Shl | I::I32ShrS | I::I32ShrU, Some(Ins::Op(I::I32Const(c)))) if c.trailing_zeros() >= 5)
+                    (I::I32Shl | I::I32ShrS | I::I32ShrU | I::I32Rotl | I::I32Rotr, Some(Ins::Op(I::I32Const(c)))) if c.trailing_zeros() >= 5)
                     || matches!((op, out.last()),
-                    (I::I64Shl | I::I64ShrS | I::I64ShrU, Some(Ins::Op(I::I64Const(c)))) if c.trailing_zeros() >= 6);
+                    (I::I64Shl | I::I64ShrS | I::I64ShrU | I::I64Rotl | I::I64Rotr, Some(Ins::Op(I::I64Const(c)))) if c.trailing_zeros() >= 6);
                 if zero_shift {
                     pop_exposed(&mut out, &mut exposed);
                     origins.pop();
@@ -582,6 +582,12 @@ pub fn evaluate(op: I, out: &[Ins]) -> Option<(usize, I)> {
                 I::I32And | I::I64And => I::$const($a & $b),
                 I::I32Or | I::I64Or => I::$const($a | $b),
                 I::I32Xor | I::I64Xor => I::$const($a ^ $b),
+                I::I32Rotl | I::I64Rotl => {
+                    I::$const($a.rotate_left(u32::from($b.to_le_bytes()[0])))
+                }
+                I::I32Rotr | I::I64Rotr => {
+                    I::$const($a.rotate_right(u32::from($b.to_le_bytes()[0])))
+                }
                 I::I32Shl | I::I64Shl => {
                     I::$const($a.wrapping_shl(u32::from($b.to_le_bytes()[0]) & ($bits - 1)))
                 }

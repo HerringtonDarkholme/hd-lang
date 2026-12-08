@@ -310,6 +310,8 @@ const PURE_INTRINSICS: &[&str] = &[
     "int_trailing_zeros",
     "int_leading_zeros",
     "int_count_ones",
+    "int_rotate_left",
+    "int_rotate_right",
     "int_min",
     "int_max",
     "ptr_offset",
