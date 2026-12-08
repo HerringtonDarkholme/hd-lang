@@ -3609,19 +3609,21 @@
             i32.add
             local.set $t2
           else
-            block
-              local.get $t7
-              if
-                local.get $t3
-                i32.const 43
-                i32.eq
-                if
-                  i32.const 32
-                  local.set $t3
-                  br 2
-                end
-              end
+            local.get $t7
+            if
+              local.get $t3
+              i32.const 43
+              i32.eq
+              local.set $t4
+            else
+              i32.const 0
+              local.set $t4
             end
+            i32.const 32
+            local.get $t3
+            local.get $t4
+            select
+            local.set $t3
             local.get $t1
             local.tee $t4
             i32.load $heap offset=4
@@ -3713,15 +3715,12 @@
             i32.load8_u $heap offset=16
             i32.const 37
             i32.eq
-            if
-              i32.const 3
-              local.set $t3
-            else
-              i32.const 1
-              local.set $t3
-            end
+            local.set $t3
             local.get $t8
+            i32.const 3
+            i32.const 1
             local.get $t3
+            select
             i32.add
             local.set $t8
             local.get $t9
@@ -4321,19 +4320,21 @@
             i32.add
             local.set $t2
           else
-            block
-              local.get $t7
-              if
-                local.get $t3
-                i32.const 43
-                i32.eq
-                if
-                  i32.const 32
-                  local.set $t3
-                  br 2
-                end
-              end
+            local.get $t7
+            if
+              local.get $t3
+              i32.const 43
+              i32.eq
+              local.set $t4
+            else
+              i32.const 0
+              local.set $t4
             end
+            i32.const 32
+            local.get $t3
+            local.get $t4
+            select
+            local.set $t3
             local.get $t1
             local.tee $t4
             i32.load $heap offset=4
@@ -4425,15 +4426,12 @@
             i32.load8_u $heap offset=16
             i32.const 37
             i32.eq
-            if
-              i32.const 3
-              local.set $t3
-            else
-              i32.const 1
-              local.set $t3
-            end
+            local.set $t3
             local.get $t8
+            i32.const 3
+            i32.const 1
             local.get $t3
+            select
             i32.add
             local.set $t8
             local.get $t9

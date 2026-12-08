@@ -75,45 +75,38 @@
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
-    local.set $t1
     local.get $value
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t3
-    end
-    local.get $t1
-    local.get $t3
     i32.add
-    local.set $t3
+    local.set $t1
     local.get $b
     i32.load $heap
-    local.tee $t1
+    local.tee $t3
     local.get $b
     i32.const 0
     i32.store $heap
     i32.load $heap offset=4
-    local.get $t1
+    local.get $t3
     if
-      local.get $t1
+      local.get $t3
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $t3
         call $rt:release_ref'1
       end
     end
     i64.extend_i32_u
     local.tee $value
     call $unsigned_width
-    local.set $t1
-    local.get $t3
+    local.set $b
+    local.get $t1
     i32.const 1
     i32.add
-    local.tee $b
-    local.get $t1
+    local.tee $t3
+    local.get $b
     i32.add
     local.tee $t4
     i32.const 16
@@ -126,18 +119,18 @@
     local.get $t2
     local.get $t5
     local.tee $t6
-    local.get $t3
+    local.get $t1
     call $write_signed_sized
     local.get $t6
-    local.get $t3
+    local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value
     local.get $t6
-    local.get $b
+    local.get $t3
     i32.add
-    local.get $t1
+    local.get $b
     call $write_unsigned_sized
     local.get $t5
     local.get $t4
@@ -152,31 +145,31 @@
     ;; 77 |     println(copy_twice([1i64, 2, 3]))
     i32.const 3
     call $rt:list_buf
-    local.tee $t3
+    local.tee $t1
     i32.const 3
     i32.store $heap offset=4
-    local.get $t3
+    local.get $t1
     i64.const 1
     i64.store $heap offset=16
-    local.get $t3
+    local.get $t1
     i32.const 8
     i32.add
-    local.tee $t1
+    local.tee $b
     i64.const 2
     i64.store $heap offset=16
-    local.get $t1
+    local.get $b
     i64.const 3
     i64.store $heap offset=24
-    local.get $t3
+    local.get $t1
     call $copy_twice
-    local.get $t3
+    local.get $t1
     if
-      local.get $t3
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t3
+        local.get $t1
         call $rt:release_ref'1
       end
     end
@@ -186,31 +179,31 @@
     ;; 78 |     println(lent_between([1i64, 2, 3]))
     i32.const 3
     call $rt:list_buf
-    local.tee $t3
+    local.tee $t1
     i32.const 3
     i32.store $heap offset=4
-    local.get $t3
+    local.get $t1
     i64.const 1
     i64.store $heap offset=16
-    local.get $t3
+    local.get $t1
     i32.const 8
     i32.add
-    local.tee $t1
+    local.tee $b
     i64.const 2
     i64.store $heap offset=16
-    local.get $t1
+    local.get $b
     i64.const 3
     i64.store $heap offset=24
-    local.get $t3
+    local.get $t1
     call $lent_between
-    local.get $t3
+    local.get $t1
     if
-      local.get $t3
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t3
+        local.get $t1
         call $rt:release_ref'1
       end
     end
@@ -220,22 +213,22 @@
     ;; 79 |     println(shrunk_between([1i64, 2, 3]))
     i32.const 3
     call $rt:list_buf
-    local.tee $t3
+    local.tee $t1
     i32.const 3
     i32.store $heap offset=4
-    local.get $t3
+    local.get $t1
     i64.const 1
     i64.store $heap offset=16
-    local.get $t3
+    local.get $t1
     i32.const 8
     i32.add
-    local.tee $t1
+    local.tee $b
     i64.const 2
     i64.store $heap offset=16
-    local.get $t1
+    local.get $b
     i64.const 3
     i64.store $heap offset=24
-    local.get $t3
+    local.get $t1
     call $shrunk_between
     local.get $provider0
     local.get $provider0.vtable
@@ -243,25 +236,25 @@
     ;; 80 |     println(captured([1i64, 2]))
     i32.const 2
     call $rt:list_buf
-    local.tee $t3
+    local.tee $t1
     i32.const 2
     i32.store $heap offset=4
-    local.get $t3
+    local.get $t1
     i64.const 1
     i64.store $heap offset=16
-    local.get $t3
+    local.get $t1
     i64.const 2
     i64.store $heap offset=24
-    local.get $t3
+    local.get $t1
     call $captured
-    local.get $t3
+    local.get $t1
     if
-      local.get $t3
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t3
+        local.get $t1
         call $rt:release_ref'1
       end
     end

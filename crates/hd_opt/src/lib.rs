@@ -2,7 +2,8 @@
 //! flags, knobs and content key, and the table that picks one per (engine
 //! target, level); `plan`, the body passes each pipeline that plans runs
 //! as `hd_mono::plan::Planner`; and the optimizations that rewrite
-//! TIR before the ownership passes (`inline`), and after them (`prove`); and the whole-program
+//! TIR before the ownership passes (`inline`), and after them (`prove`,
+//! `select`); and the whole-program
 //! analyses whose result a backend consumes (`whole`). It depends on `hd_mono`, never the
 //! reverse, and never on `hd_wasm`.
 
@@ -11,6 +12,7 @@ pub mod inline;
 pub mod known_ctor;
 pub mod passes;
 pub mod prove;
+pub mod select;
 pub mod sroa;
 pub mod structure_specialize;
 pub mod value_flow;

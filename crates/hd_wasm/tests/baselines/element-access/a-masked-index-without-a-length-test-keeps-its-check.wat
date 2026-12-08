@@ -107,18 +107,15 @@
         i32.const 1
         i32.add
         local.set $t1
+    ;; 65 |             sum += 1
+        local.get $sum
     ;; 64 |         if xs.len() == 0:
         local.get $t0
         i32.eqz
-        if
     ;; 65 |             sum += 1
-          local.get $sum
-          i32.const 1
-          i32.add
-          local.set $sum
-    ;; 64 |         if xs.len() == 0:
-        end
+        i32.add
     ;; 66 |         sum += xs[(head + i) & (xs.len() - 1)]
+        local.set $sum
         local.get $head
         local.get $i
         i32.add

@@ -68,7 +68,7 @@
     local.get $t.0
     i32.const 5
   )
-  (func $whole (param $o.0 i32) (param $o.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $whole (param $o.0 i32) (param $o.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     match o:
     block
       block
@@ -116,18 +116,13 @@
         end
       end
       local.get $t0
-      if
-        i32.const 1
-        local.set $t1
-      end
+      local.set $o.1
     ;; 19 |     match o:
       local.get $o.0
       if
         local.get $o.0
         call $rt:release_ref
       end
-      local.get $t1
-      local.set $o.1
     end
     local.get $o.0
     if

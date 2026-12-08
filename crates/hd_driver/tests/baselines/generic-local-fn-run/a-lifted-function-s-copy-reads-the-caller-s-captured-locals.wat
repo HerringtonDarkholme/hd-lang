@@ -11,17 +11,17 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $t.1 i32) (local $s i32) (local $l.0 i32) (local $l.1 i32) (local $t.0 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t.1 i32) (local $s i32) (local $l.0 i32) (local $l.1 i32) (local $t.0 i32) (local $t1 i64) (local $value i64) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32)
     ;; 20 |     let (s, l, t) = total([1, 2, 3], 10, "t", "l")
     i32.const 3
     call $rt:list_buf
-    local.tee $value.0
+    local.tee $t0
     i32.const 3
     i32.store $heap offset=4
-    local.get $value.0
+    local.get $t0
     i32.const 1
     i32.store $heap offset=16
-    local.get $value.0
+    local.get $t0
     i32.const 4
     i32.add
     local.tee $t.1
@@ -30,7 +30,7 @@
     local.get $t.1
     i32.const 3
     i32.store $heap offset=20
-    local.get $value.0
+    local.get $t0
     i32.const 10
     i32.const 389 ;; &"t"
     i32.const 1
@@ -42,14 +42,14 @@
     local.set $l.1
     local.set $l.0
     local.set $s
-    local.get $value.0
+    local.get $t0
     if
-      local.get $value.0
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $value.0
+        local.get $t0
         call $rt:release_ref'1
       end
     end
@@ -60,76 +60,69 @@
     ;; 21 |     println("$s $l $t")
     local.get $s
     i64.extend_i32_s
-    local.tee $t0
+    local.tee $t1
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
-    local.set $value.0
     local.get $value
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t1
-    end
-    local.get $value.0
-    local.get $t1
     i32.add
-    local.set $t1
+    local.set $t0
     local.get $l.0
-    local.tee $value.0
+    local.tee $s
     if
-      local.get $value.0
+      local.get $s
       call $retain
     end
-    local.get $value.0
+    local.get $s
     if
-      local.get $value.0
+      local.get $s
       call $rt:release_ref'2
     end
     local.get $t.0
-    local.tee $value.0
+    local.tee $s
     if
-      local.get $value.0
+      local.get $s
       call $retain
     end
-    local.get $value.0
+    local.get $s
     if
-      local.get $value.0
+      local.get $s
       call $rt:release_ref'2
     end
-    local.get $t1
+    local.get $t0
     i32.const 1
-    i32.add
-    local.tee $value.0
-    local.get $l.1
     i32.add
     local.tee $s
-    i32.const 1
+    local.get $l.1
     i32.add
     local.tee $t2
-    local.get $t.1
+    i32.const 1
     i32.add
     local.tee $t3
+    local.get $t.1
+    i32.add
+    local.tee $t4
     i32.const 16
-    local.set $t4
+    local.set $t5
     if
-      local.get $t3
+      local.get $t4
       call $rt:str
-      local.set $t4
+      local.set $t5
     end
-    local.get $t0
-    local.get $t4
-    local.tee $t5
     local.get $t1
-    call $write_signed_sized
     local.get $t5
-    local.get $t1
+    local.tee $t6
+    local.get $t0
+    call $write_signed_sized
+    local.get $t6
+    local.get $t0
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $value.0
+    local.get $t6
+    local.get $s
     i32.add
     local.get $l.0
     local.get $l.1
@@ -139,13 +132,13 @@
       local.get $l.0
       call $rt:release_ref'2
     end
-    local.get $t5
-    local.get $s
+    local.get $t6
+    local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
-    local.get $t2
+    local.get $t6
+    local.get $t3
     i32.add
     local.get $t.0
     local.get $t.1
@@ -155,15 +148,15 @@
       local.get $t.0
       call $rt:release_ref'2
     end
+    local.get $t5
     local.get $t4
-    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 20 |     let (s, l, t) = total([1, 2, 3], 10, "t", "l")
-    local.get $t4
+    local.get $t5
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_ref'2
     end
   )

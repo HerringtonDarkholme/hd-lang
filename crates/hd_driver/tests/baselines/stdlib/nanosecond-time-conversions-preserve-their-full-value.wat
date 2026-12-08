@@ -4587,7 +4587,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 35 funcref))
-  (func $checked_point_add (param $t3 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64)
+  (func $checked_point_add (param $t2 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -4595,7 +4595,7 @@
     i64.rem_s
     i32.wrap_i64
     i32.add
-    local.tee $t0
+    local.set $t0
     local.get $t1
     i64.const -9223372036854775808
     i64.eq
@@ -4605,22 +4605,17 @@
       call $rt:panic'1
       unreachable
     end
+    local.get $t2
     local.get $t1
     i64.const 1000000000
     i64.div_s
-    local.set $t1
+    local.get $t0
     i32.const 1000000000
     i32.ge_u
-    if
-      i64.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t1
-    local.get $t2
+    i64.extend_i32_u
     i64.add
     call $"impl[N < Integer] N.checked_add[i64]"
-    local.set $t3
+    local.set $t2
     if
     else
       i32.const 0
@@ -4633,7 +4628,7 @@
     i32.rem_u
     local.set $t0
     i32.const 1
-    local.get $t3
+    local.get $t2
     local.get $t0
   )
   (func $main (local $value i64) (local $self i64) (local $t0 f64) (local $start.nanos i32) (local $t1 i32) (local $value.seconds i64) (local $value.nanos i32) (local $t2 i32) (local $t3 i32)
@@ -4975,7 +4970,7 @@
     end
     local.get $t3
   )
-  (func $checked_point_sub (param $t5 i64) (param $t2 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i32) (local $t3 i32) (local $t4 i64)
+  (func $checked_point_sub (param $t4 i64) (param $t2 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
     i64.const 1000000000
@@ -4985,7 +4980,7 @@
     local.get $t2
     local.get $t1
     i32.lt_u
-    local.tee $t3
+    local.set $t3
     local.get $t0
     i64.const -9223372036854775808
     i64.eq
@@ -4998,13 +4993,8 @@
     local.get $t0
     i64.const 1000000000
     i64.div_s
-    local.set $t0
-    if
-      i64.const 1
-      local.set $t4
-    end
-    local.get $t0
-    local.get $t4
+    local.get $t3
+    i64.extend_i32_u
     i64.add
     local.set $t0
     local.get $t3
@@ -5020,10 +5010,10 @@
       i32.sub
     end
     local.set $t2
-    local.get $t5
+    local.get $t4
     local.get $t0
     call $"impl[N < Integer] N.checked_sub[i64]"
-    local.set $t5
+    local.set $t4
     if
     else
       i32.const 0
@@ -5032,7 +5022,7 @@
       return
     end
     i32.const 1
-    local.get $t5
+    local.get $t4
     local.get $t2
   )
   (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t4 i32)
@@ -5465,7 +5455,7 @@
     i64.const 0
     i32.const 0
   )
-  (func $duration_fraction (param $t5 i32) (param $t1 i32) (param $t0 i32) (param $t2 i64) (result i32 i64) (local $t3 i32) (local $t4 i32) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64)
+  (func $duration_fraction (param $t6 i32) (param $t1 i32) (param $t0 i32) (param $t2 i64) (result i32 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i64) (local $t11 i64)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -5486,81 +5476,80 @@
     call $unit_factor_count
     local.tee $t4
     i32.gt_u
-    if
-    else
-      local.get $t4
-      local.set $t3
-    end
+    local.set $t5
     local.get $t0
     local.get $t3
+    local.get $t4
+    local.get $t5
+    select
     i32.gt_u
     if
       i32.const 0
       i64.const 0
       return
     end
-    local.get $t5
+    local.get $t6
     local.get $t1
     local.get $t0
     call $rfc3339_value
-    local.set $t6
-    i64.const 1
     local.set $t7
+    i64.const 1
+    local.set $t8
     block
       loop
-        local.get $t8
+        local.get $t9
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t7
+        local.get $t8
         i64.const 10
         i64.mul
-        local.set $t7
-        local.get $t8
+        local.set $t8
+        local.get $t9
         i32.const 1
         i32.add
-        local.set $t8
+        local.set $t9
         br 0
       end
     end
-    local.get $t6
-    local.set $t9
     local.get $t7
     local.set $t10
+    local.get $t8
+    local.set $t11
     block
       loop
-        local.get $t10
+        local.get $t11
         i64.const 0
         i64.ne
         i32.eqz
         br_if 1
-        local.get $t9
         local.get $t10
+        local.get $t11
         i64.eqz
         if
           call $rt:panic'2
           unreachable
         end
-        local.get $t10
+        local.get $t11
         i64.rem_s
-        local.get $t10
-        local.set $t9
+        local.get $t11
         local.set $t10
+        local.set $t11
         br 0
       end
     end
-    local.get $t9
-    local.tee $t10
+    local.get $t10
+    local.tee $t11
     i64.eqz
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t7
+    local.get $t8
     i64.const -9223372036854775808
     i64.eq
-    local.get $t10
+    local.get $t11
     i64.const -1
     i64.eq
     i32.and
@@ -5568,18 +5557,18 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $t7
-    local.get $t10
+    local.get $t8
+    local.get $t11
     i64.div_s
-    local.set $t7
+    local.set $t8
     local.get $t2
-    local.get $t7
+    local.get $t8
     i64.eqz
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t7
+    local.get $t8
     i64.rem_s
     i64.const 0
     i64.ne
@@ -5588,8 +5577,8 @@
       i64.const 0
       return
     end
-    local.get $t6
-    local.get $t9
+    local.get $t7
+    local.get $t10
     i64.eqz
     if
       call $rt:panic'2
@@ -5597,7 +5586,7 @@
     end
     i64.const -9223372036854775808
     i64.eq
-    local.get $t9
+    local.get $t10
     i64.const -1
     i64.eq
     i32.and
@@ -5605,12 +5594,12 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $t6
-    local.get $t9
-    i64.div_s
-    local.set $t6
-    local.get $t2
     local.get $t7
+    local.get $t10
+    i64.div_s
+    local.set $t7
+    local.get $t2
+    local.get $t8
     i64.eqz
     if
       call $rt:panic'2
@@ -5618,7 +5607,7 @@
     end
     i64.const -9223372036854775808
     i64.eq
-    local.get $t7
+    local.get $t8
     i64.const -1
     i64.eq
     i32.and
@@ -5627,9 +5616,9 @@
       unreachable
     end
     i32.const 1
-    local.get $t6
-    local.get $t2
     local.get $t7
+    local.get $t2
+    local.get $t8
     i64.div_s
     i64.mul
   )

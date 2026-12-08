@@ -610,7 +610,7 @@ is readonly; `Read [@g]` has the binding's type.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Prim` | a: `PrimOp`, b: `[operands]` (one or two) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target. Only on primitive types |
+| `Prim` | a: `PrimOp`, b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `hd_opt::select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
 | `And`, `Or` | a: left, b: right `Block` | `bool`; the right block runs only when needed |
 | `Call` | a: `[callee]`, b: `[arguments, providers]` | the callee's result, substituted; `Suspend[T]` when the callee suspends and the call is plain (a cold call) |
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |

@@ -157,11 +157,6 @@
     end
     ;; 19 |     ExitCode(if expected: 1 else: 0)
     local.get $expected
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 0
-    end
   )
   (func $dialect (result i32)
     ;; 10 |     path_is_windows()

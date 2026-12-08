@@ -156,71 +156,64 @@
       local.get $value'2
     end
     call $unsigned_width
-    local.set $t2
     local.get $value'1
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t5
-    end
-    local.get $t2
-    local.get $t5
     i32.add
     local.set $t2
     local.get $xs
     i32.load $heap
-    local.tee $t5
+    local.tee $t1
     call $retain_known
     local.get $xs
     if
       local.get $xs
       i32.load $heap
-      local.tee $t1
+      local.tee $xs
       if
-        local.get $t1
+        local.get $xs
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $t1
+          local.get $xs
           call $rt:release_ref'1
         end
       end
     end
-    local.get $t5
+    local.get $t1
     i32.load $heap offset=4
-    local.get $t5
+    local.get $t1
     if
-      local.get $t5
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t5
+        local.get $t1
         call $rt:release_ref'1
       end
     end
     i64.extend_i32_u
     local.tee $value'1
     call $unsigned_width
-    local.set $t5
+    local.set $t1
     local.get $t2
     i32.const 1
     i32.add
-    local.tee $t1
-    local.get $t5
-    i32.add
     local.tee $xs
+    local.get $t1
+    i32.add
+    local.tee $t3
     i32.const 16
-    local.set $t3
+    local.set $t4
     if
-      local.get $xs
+      local.get $t3
       call $rt:str
-      local.set $t3
+      local.set $t4
     end
-    local.get $t3
-    local.tee $t4
+    local.get $t4
+    local.tee $t5
     local.set $destination
     local.get $s
     call $signed_magnitude
@@ -235,26 +228,26 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t4
+    local.get $t5
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'1
-    local.get $t4
-    local.get $t1
-    i32.add
     local.get $t5
-    call $write_unsigned_sized
-    local.get $t3
     local.get $xs
+    i32.add
+    local.get $t1
+    call $write_unsigned_sized
+    local.get $t4
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 7 |     let mut xs = [1i64, 2, 3]
-    local.get $t3
+    local.get $t4
     if
-      local.get $t3
+      local.get $t4
       call $rt:release_ref'2
     end
     local.get $t0

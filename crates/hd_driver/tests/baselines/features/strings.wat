@@ -65,29 +65,22 @@
     local.get $t1
     local.get $t0
   )
-  (func $interp (param $a.0 i32) (param $a.1 i32) (param $n i64) (result i32 i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $interp (param $a.0 i32) (param $a.1 i32) (param $n i64) (result i32 i32) (local $t0 i32) (local $value i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 7 |     "${a}:${n}"
     local.get $n
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
-    local.set $t0
     local.get $value
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t1
-    end
-    local.get $t0
-    local.get $t1
     i32.add
-    local.set $t1
+    local.set $t0
     local.get $a.1
     i32.const 1
     i32.add
-    local.tee $t0
-    local.get $t1
+    local.tee $t1
+    local.get $t0
     i32.add
     local.tee $t2
     i32.const 16
@@ -108,9 +101,9 @@
     i32.store8 $heap
     local.get $n
     local.get $t3
-    local.get $t0
-    i32.add
     local.get $t1
+    i32.add
+    local.get $t0
     call $write_signed_sized
     local.get $t3
     local.get $t2

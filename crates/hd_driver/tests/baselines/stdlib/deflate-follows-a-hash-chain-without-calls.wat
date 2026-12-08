@@ -248,7 +248,7 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $"impl Deflater.longest_match" (param $t1 i32) (param $t15 i32) (param $t6 i32) (result i32 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i64)
+  (func $"impl Deflater.longest_match" (param $t1 i32) (param $t15 i32) (param $t5 i32) (result i32 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -284,17 +284,17 @@
       end
       local.get $t1
       i32.load $heap offset=36
-      local.set $t5
-      local.get $t6
+      local.get $t5
       local.get $t1
       i32.load $heap offset=24
       i32.ge_u
-      if
-        local.get $t5
-        i32.const 2
-        i32.shr_u
-        local.set $t5
-      end
+      local.set $t6
+      i32.const 2
+      i32.const 0
+      local.get $t6
+      select
+      i32.shr_u
+      local.set $t6
       local.get $t1
       i32.load $heap offset=32
       local.tee $t7
@@ -315,9 +315,9 @@
         i32.const 0
       end
       local.set $t8
-      local.get $t6
+      local.get $t5
       i32.const 0
-      local.set $t6
+      local.set $t5
       local.set $t9
       block
         br 0
@@ -453,21 +453,16 @@
                         i64.shr_u
                         local.set $t20
                       end
+                      local.get $t19
+                      local.get $t16
                       local.get $t20
                       i64.const 255
                       i64.and
                       i64.const 0
                       i64.eq
-                      if
-                        local.get $t16
-                        i32.const 1
-                        i32.add
-                        local.set $t16
-                      end
-                      local.get $t19
-                      local.get $t16
                       i32.add
-                      local.set $t18
+                      i32.add
+                      local.set $t19
                       br 3
                     end
                     local.get $t19
@@ -502,11 +497,9 @@
                     br 0
                   end
                 end
-                local.get $t19
-                local.set $t18
               end
               i32.const 4
-              local.get $t18
+              local.get $t19
               i32.add
               local.tee $t16
               local.get $t9
@@ -531,7 +524,7 @@
                   local.get $t16
                   local.set $t9
                   local.get $t15
-                  local.set $t6
+                  local.set $t5
                   local.get $t16
                   local.get $t7
                   i32.ge_u
@@ -547,10 +540,10 @@
               end
             end
           end
-          local.get $t5
+          local.get $t6
           i32.const 1
           i32.sub
-          local.tee $t5
+          local.tee $t6
           local.get $t14
           i32.const 4
           local.get $t15
@@ -575,7 +568,7 @@
       end
     end
     local.get $t9
-    local.get $t6
+    local.get $t5
     local.get $t0
     i32.const 16
     i32.add

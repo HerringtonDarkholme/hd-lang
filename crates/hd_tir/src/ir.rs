@@ -466,9 +466,10 @@ pub enum PrimOp {
     /// `a ** b`: checked integer power with an unsigned exponent, or the
     /// IEEE 754 `pow` of two floats (`expr.power.*`).
     Pow,
-    /// Lane-wise, on `std.simd` vectors (no scalar code writes them yet):
-    /// the lesser and the greater by the lane type, `+` and `-` held at
-    /// the lane type's bounds, and `(mask, if_true, if_false)` lane by lane.
+    /// Lane-wise, on `std.simd` vectors: the lesser and the greater by
+    /// the lane type, `+` and `-` held at the lane type's bounds, and
+    /// `(mask, if_true, if_false)` lane by lane. `Select` is also scalar,
+    /// `(bool, if_true, if_false)`, which `hd_opt::select` writes.
     Min,
     Max,
     SatAdd,

@@ -2313,6 +2313,14 @@ impl Env<'_> {
                 .flatten();
             let release = self.run.level == hd_base::OptLevel::Optimized;
             let refused = refused.and_then(|()| hd_opt::prove::run(&mut body, self, release));
+            // After the proofs, which read a conditional step as written.
+            let wraps = self.run.build_profile == hd_base::BuildProfile::Release;
+            let refused = refused.and_then(|()| {
+                if self.run.select {
+                    hd_opt::select::run(&mut body, wraps)?;
+                }
+                Ok(())
+            });
             (refused, summary)
         });
         let relies = scratch.relies();

@@ -1,0 +1,72 @@
+# @dump: wat
+# @build: wasmtime release
+# A conditional update of an integer local adds the condition, or a
+# `select` of its operand and 0, with no branch (#2936): `n += 1`,
+# `n -= 1` on `i64` (the bool zero-extended), `n += k`, and
+# `n += if c: 1 else: 0`. The condition runs first in either form, so a
+# call or a checked element read in it changes nothing. An arm that
+# could panic or does more than the update keeps the branch: an element
+# read in the update, a division, a second statement.
+fn count_flags(flags: &List[bool]) -> usize:
+    let n: usize = 0
+    for flag in flags:
+        if flag:
+            n += 1
+    n
+
+fn count_down(xs: &List[i32], t: i32) -> i64:
+    let n: i64 = 0
+    for x in xs:
+        if x > t:
+            n -= 1
+    n
+
+fn add_step(xs: &List[i32], k: i32) -> i32:
+    let n: i32 = 0
+    for x in xs:
+        if x < 0:
+            n += k
+    n
+
+fn add_if_value(xs: &List[i32]) -> usize:
+    let n: usize = 0
+    for x in xs:
+        n += if x == 3: 1 else: 0
+    n
+
+fn call_in_condition(xs: &List[i32], keep: fn(i32) -> bool) -> usize:
+    let n: usize = 0
+    for x in xs:
+        if keep(x):
+            n += 1
+    n
+
+fn read_in_condition(xs: &List[i32], ys: &List[bool]) -> usize:
+    let n: usize = 0
+    for x in xs:
+        if ys[usize(x)]:
+            n += 1
+    n
+
+fn keeps_read_in_update(xs: &List[i32], ys: &List[i32]) -> i32:
+    let n: i32 = 0
+    for x in xs:
+        if x > 0:
+            n += ys[usize(x)]
+    n
+
+fn keeps_division(xs: &List[i32]) -> i32:
+    let n: i32 = 1000
+    for x in xs:
+        if x > 0:
+            n /= 2
+    n
+
+fn keeps_second(xs: &List[i32]) -> usize:
+    let n: usize = 0
+    let m: usize = 0
+    for x in xs:
+        if x > 0:
+            n += 1
+            m += 2
+    n + m

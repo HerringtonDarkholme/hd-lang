@@ -6903,19 +6903,9 @@
           local.tee $value'1
           call $signed_magnitude
           call $unsigned_width
-          local.set $offset'1
           local.get $value'1
           i64.const 0
           i64.lt_s
-          if
-            i32.const 1
-            local.set $provider0.vtable
-          else
-            i32.const 0
-            local.set $provider0.vtable
-          end
-          local.get $offset'1
-          local.get $provider0.vtable
           i32.add
           local.set $width
           local.get $t1
@@ -6948,19 +6938,9 @@
           local.tee $value'2
           call $signed_magnitude
           call $unsigned_width
-          local.set $b
           local.get $value'2
           i64.const 0
           i64.lt_s
-          if
-            i32.const 1
-            local.set $t5
-          else
-            i32.const 0
-            local.set $t5
-          end
-          local.get $b
-          local.get $t5
           i32.add
           local.set $b
           local.get $provider0
@@ -9161,19 +9141,9 @@
           local.tee $value'1
           call $signed_magnitude
           call $unsigned_width
-          local.set $offset'1
           local.get $value'1
           i64.const 0
           i64.lt_s
-          if
-            i32.const 1
-            local.set $provider0.vtable
-          else
-            i32.const 0
-            local.set $provider0.vtable
-          end
-          local.get $offset'1
-          local.get $provider0.vtable
           i32.add
           local.set $width
           local.get $t1
@@ -9210,19 +9180,9 @@
           local.tee $value'2
           call $signed_magnitude
           call $unsigned_width
-          local.set $b
           local.get $value'2
           i64.const 0
           i64.lt_s
-          if
-            i32.const 1
-            local.set $t5
-          else
-            i32.const 0
-            local.set $t5
-          end
-          local.get $b
-          local.get $t5
           i32.add
           local.set $b
           local.get $provider0

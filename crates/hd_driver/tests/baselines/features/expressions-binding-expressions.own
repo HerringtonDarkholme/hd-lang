@@ -18,15 +18,13 @@ fn guard(s: string) -> usize:
 >   %6 = Read copy [$1] : usize
 >   %7 = Prim Gt [%6 0:usize] : bool
 >   %8 = Read copy [$1] : usize
->   %9 = Block %8 : usize
->   %10 = Block 0:usize : usize
->   %11 = If %7 [%9 %10] : usize
->   %12 = Intrinsic ParamOwned [0:i32] : bool
->   %13 = Drop [$0] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Release %17 Exit local $0 #2 : ()
->   %17 = Block %11 : usize
+>   %9 = Prim Select [%7 %8 0:usize] : usize
+>   %10 = Intrinsic ParamOwned [0:i32] : bool
+>   %11 = Drop [$0] : ()
+>   %12 = Block - : ()
+>   %13 = If %10 [%12 -] : ()
+>   %14 = Release %15 Exit local $0 #2 : ()
+>   %15 = Block %9 : usize
 >   summary kept [] borrows [$0]
 
 fn bind_counted(s: string) -> usize:

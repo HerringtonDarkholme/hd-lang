@@ -1825,6 +1825,9 @@ struct Run<'a> {
     /// Whether the pipeline sends an inlined body's known constructors to
     /// the arms of the match on them (`known_ctor`, `hd_opt::known_ctor`).
     known_ctor: bool,
+    /// Whether the pipeline rewrites conditional updates and two-way
+    /// values of owned bodies as selects (`select`, `hd_opt::select`).
+    select: bool,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
     /// The selected optimization pipeline, separate from arithmetic semantics.
@@ -3406,6 +3409,7 @@ fn build_packages_inner(
         const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
         sroa: planner.has(hd_opt::passes::flags::SROA),
         known_ctor: planner.has(hd_opt::passes::flags::KNOWN_CTOR),
+        select: planner.has(hd_opt::passes::flags::SELECT),
         sroa_spill: planner.knobs.cold_spill,
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))

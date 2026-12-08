@@ -1,0 +1,72 @@
+# @dump: stdout
+# @build: dev | release
+# Each conditional update and two-way value that `hd_opt::select` makes
+# branchless gives the branch's result (#2936): `+= -= *= &= |= ^= <<=
+# >>=`, the update in the `else` arm, a value `if`, an `i64` count, a
+# condition that calls a function value, and a `u8` count that panics
+# at the iteration that overflows in dev and wraps at its width in
+# release.
+fn counts(flags: &List[bool], k: i32) -> List[i32]:
+    let add: i32 = 0
+    let sub: i32 = 100
+    let mul: i32 = 1
+    let and: i32 = -1
+    let or: i32 = 0
+    let xor: i32 = 0
+    let shl: i32 = 1
+    let shr: i32 = 1 << 20
+    let other: i32 = 0
+    let value: i32 = 0
+    for flag in flags:
+        if flag:
+            add += k
+        if flag:
+            sub -= 1
+        if flag:
+            mul *= 3
+        if flag:
+            and &= -2
+        if flag:
+            or |= 4
+        if flag:
+            xor ^= 5
+        if flag:
+            shl <<= 1
+        if flag:
+            shr >>= 1
+        if flag:
+            pass
+        else:
+            other += 1
+        value += if flag: 7 else: -1
+    [add, sub, mul, and, or, xor, shl, shr, other, value]
+
+fn wraps(n: usize) -> u8:
+    let small: u8 = 0
+    for i in 0..n:
+        if i % 3 != 2:
+            small += 1
+    small
+
+fn wide(n: i64) -> i64:
+    let big: i64 = 0
+    let i: i64 = 0
+    while i < n:
+        if i % 2 == 0:
+            big -= 1000000000000
+        i += 1
+    big
+
+fn called(xs: &List[i32], keep: fn(i32) -> bool) -> usize:
+    let n: usize = 0
+    for x in xs:
+        if keep(x):
+            n += 1
+    n
+
+pub fn main() -> void $ Console:
+    flags := [true, false, true, true, false]
+    println(debug(counts(&flags, 5)))
+    println("${wide(7)}")
+    println("${called(&[1, 2, 3, 4, 5, 6], fn(x): x % 3 == 0)}")
+    println("${wraps(400)}")

@@ -4958,8 +4958,53 @@ impl Em<'_, '_, '_> {
         {
             return self.vector_prim(i, op, &ops);
         }
-        self.prim_value(op, &ops, self.ty(i))?;
+        if op == PrimOp::Select {
+            self.select_value(&ops, self.ty(i))?;
+        } else {
+            self.prim_value(op, &ops, self.ty(i))?;
+        }
         self.store(i)
+    }
+
+    /// Pushes scalar `select(c, x, y)` of type `ty` (`hd_opt::select`):
+    /// `c` itself, zero-extended, where `x` and `y` are an integer's 1
+    /// and 0 (`InstCombine`'s `select c, 1, 0` to `zext c`), `c == 0` where
+    /// they are 0 and 1, else Wasm's `select`, a conditional move.
+    fn select_value(&mut self, ops: &[u32], ty: Ty) -> StageResult<()> {
+        let &[c, x, y] = ops else {
+            return Err(hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                "a select without three operands",
+            ));
+        };
+        let vals = self.vals(ty)?;
+        let wide = vals.as_slice() == [Val::I64];
+        let konst = |r| {
+            if wide {
+                self.const_i64(r)
+            } else {
+                self.const_u32(r).map(i64::from)
+            }
+        };
+        let negate = match (konst(x), konst(y)) {
+            (Some(1), Some(0)) => false,
+            (Some(0), Some(1)) => true,
+            _ => {
+                for r in [x, y, c] {
+                    self.comp(r, 0)?;
+                }
+                self.f.op(I::Select);
+                return Ok(());
+            }
+        };
+        self.comp(c, 0)?;
+        if negate {
+            self.f.op(I::I32Eqz);
+        }
+        if wide {
+            self.f.op(I::I64ExtendI32U);
+        }
+        Ok(())
     }
 
     /// Pushes the value of operator `op` on `ops`, whose result has type
@@ -5066,7 +5111,8 @@ impl Em<'_, '_, '_> {
                 }
             }
             PrimOp::Conv => self.convert(ops[0], v, (signed, float), ty)?,
-            // ruled out: the checker writes these on `std.simd` vectors alone.
+            // ruled out: the checker writes these on `std.simd` vectors
+            // alone, and `Em::prim` lowers a scalar `Select` itself.
             PrimOp::Min | PrimOp::Max | PrimOp::SatAdd | PrimOp::SatSub | PrimOp::Select => {
                 return Err(hd_base::NotImplemented::bug(
                     hd_base::Stage::Emit,

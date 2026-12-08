@@ -49,6 +49,11 @@ pub mod flags {
     /// §23.30), which Cranelift does not inline on its own; V8 does, and
     /// runs the inline form slower (#644).
     pub const INLINE_COUNTS: u32 = 64;
+    /// Conditional updates and two-way values as selects (#2936,
+    /// `crate::select`): the driver rewrites each owned body's `if c:
+    /// n += k` as `n += select(c, k, 0)` and `if c: a else: b` of reads
+    /// as `select(c, a, b)`.
+    pub const SELECT: u32 = 128;
 }
 
 /// A pipeline's tuning values.
@@ -143,7 +148,8 @@ pub static OPTIMIZED: Pipeline = Pipeline {
         | flags::SROA
         | flags::KNOWN_CTOR
         | flags::SUMMARIES
-        | flags::ARG_PROMOTE,
+        | flags::ARG_PROMOTE
+        | flags::SELECT,
     // `closure_spec`'s bounds (`crates/hd_opt/DESIGN.md` (known closure
     // calls) §3.1): bodies of at most 64 TIR instructions, and a
     // specialized instance requested from inside a specialized instance

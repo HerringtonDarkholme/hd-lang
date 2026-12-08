@@ -75,11 +75,11 @@
       local.get $t1
       i32.const 43
       i32.eq
-      if (result i32)
-        i32.const 62
-      else
-        i32.const 63
-      end
+      local.set $t1
+      i32.const 62
+      i32.const 63
+      local.get $t1
+      select
       local.set $t1
     end
     local.get $t0
@@ -146,11 +146,11 @@
       local.get $t2
       i32.const 43
       i32.eq
-      if (result i32)
-        i32.const 62
-      else
-        i32.const 63
-      end
+      local.set $t2
+      i32.const 62
+      i32.const 63
+      local.get $t2
+      select
       local.set $t2
     end
     local.get $t0
@@ -217,11 +217,11 @@
       local.get $t3
       i32.const 43
       i32.eq
-      if (result i32)
-        i32.const 62
-      else
-        i32.const 63
-      end
+      local.set $t3
+      i32.const 62
+      i32.const 63
+      local.get $t3
+      select
       local.set $t3
     end
     i32.const 865 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
@@ -288,11 +288,11 @@
       local.get $t0
       i32.const 43
       i32.eq
-      if (result i32)
-        i32.const 62
-      else
-        i32.const 63
-      end
+      local.set $t0
+      i32.const 62
+      i32.const 63
+      local.get $t0
+      select
       local.set $t0
     end
     local.get $t1

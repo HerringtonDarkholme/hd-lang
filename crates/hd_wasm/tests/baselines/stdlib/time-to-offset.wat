@@ -6,7 +6,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
   (import "fixture" "DateTime.zone" (func $DateTime.zone (result i32 i32)))
-  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t16 i32)
+  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t16 i32) (local $t15 i32)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -120,28 +120,22 @@
     i64.const 86400
     i64.div_s
     i64.add
-    local.set $t14
     local.get $t13
     i64.const 86400
     i64.rem_s
     i64.const 0
     i64.lt_s
-    if
-      i64.const 1
-      local.set $t15
-    end
-    local.get $t14
-    local.get $t15
+    i64.extend_i32_u
     i64.sub
-    local.set $t15
+    local.set $t14
     block
       block
-        local.get $t15
+        local.get $t14
         i64.const -784353015833
         i64.lt_s
         i32.eqz
         if
-          local.get $t15
+          local.get $t14
           i64.const 784351576776
           i64.gt_s
           i32.eqz
@@ -154,10 +148,10 @@
         br 1
       end
       i32.const 0
-      local.get $t15
+      local.get $t14
       call $civil_from_days
+      local.set $t15
       local.set $t16
-      local.set $t17
       local.set $t0
       local.set $t1
     end
@@ -167,8 +161,8 @@
     else
       i32.const 1
       local.get $t0
-      local.get $t17
       local.get $t16
+      local.get $t15
       i32.const 0
       i32.const 0
       i32.const 0
@@ -181,26 +175,42 @@
     local.get $t13
     i64.const 86400
     i64.rem_s
-    local.tee $t15
+    local.tee $t13
     i64.const 0
     i64.lt_s
     if (result i64)
-      local.get $t15
+      local.get $t13
       i64.const 86400
       i64.add
     else
-      local.get $t15
+      local.get $t13
     end
-    local.tee $t15
-    local.get $t17
-    i32.const 255
-    i32.and
-    local.set $t1
+    local.tee $t13
     local.get $t16
     i32.const 255
     i32.and
+    local.set $t1
+    local.get $t15
+    i32.const 255
+    i32.and
     local.set $t2
-    local.tee $t13
+    local.tee $t14
+    i64.const -9223372036854775808
+    i64.eq
+    i32.const 0
+    i32.and
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t14
+    i64.const 3600
+    i64.div_s
+    i32.wrap_i64
+    i32.const 255
+    i32.and
+    local.set $t3
+    local.get $t13
     i64.const -9223372036854775808
     i64.eq
     i32.const 0
@@ -210,22 +220,6 @@
       unreachable
     end
     local.get $t13
-    i64.const 3600
-    i64.div_s
-    i32.wrap_i64
-    i32.const 255
-    i32.and
-    local.set $t3
-    local.get $t15
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $t15
     i64.const 60
     i64.div_s
     i64.const 60
@@ -234,7 +228,7 @@
     i32.const 255
     i32.and
     local.set $t4
-    local.get $t15
+    local.get $t13
     i64.const 60
     i64.rem_s
     i32.wrap_i64
@@ -275,7 +269,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
   (import "fixture" "DateTime.zone" (func $DateTime.zone (result i32 i32)))
-  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t16 i32)
+  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t16 i32) (local $t15 i32)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -389,28 +383,22 @@
     i64.const 86400
     i64.div_s
     i64.add
-    local.set $t14
     local.get $t13
     i64.const 86400
     i64.rem_s
     i64.const 0
     i64.lt_s
-    if
-      i64.const 1
-      local.set $t15
-    end
-    local.get $t14
-    local.get $t15
+    i64.extend_i32_u
     i64.sub
-    local.set $t15
+    local.set $t14
     block
       block
-        local.get $t15
+        local.get $t14
         i64.const -784353015833
         i64.lt_s
         i32.eqz
         if
-          local.get $t15
+          local.get $t14
           i64.const 784351576776
           i64.gt_s
           i32.eqz
@@ -423,10 +411,10 @@
         br 1
       end
       i32.const 0
-      local.get $t15
+      local.get $t14
       call $civil_from_days
+      local.set $t15
       local.set $t16
-      local.set $t17
       local.set $t0
       local.set $t1
     end
@@ -436,8 +424,8 @@
     else
       i32.const 1
       local.get $t0
-      local.get $t17
       local.get $t16
+      local.get $t15
       i32.const 0
       i32.const 0
       i32.const 0
@@ -450,26 +438,42 @@
     local.get $t13
     i64.const 86400
     i64.rem_s
-    local.tee $t15
+    local.tee $t13
     i64.const 0
     i64.lt_s
     if (result i64)
-      local.get $t15
+      local.get $t13
       i64.const 86400
       i64.add
     else
-      local.get $t15
+      local.get $t13
     end
-    local.tee $t15
-    local.get $t17
-    i32.const 255
-    i32.and
-    local.set $t1
+    local.tee $t13
     local.get $t16
     i32.const 255
     i32.and
+    local.set $t1
+    local.get $t15
+    i32.const 255
+    i32.and
     local.set $t2
-    local.tee $t13
+    local.tee $t14
+    i64.const -9223372036854775808
+    i64.eq
+    i32.const 0
+    i32.and
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t14
+    i64.const 3600
+    i64.div_s
+    i32.wrap_i64
+    i32.const 255
+    i32.and
+    local.set $t3
+    local.get $t13
     i64.const -9223372036854775808
     i64.eq
     i32.const 0
@@ -479,22 +483,6 @@
       unreachable
     end
     local.get $t13
-    i64.const 3600
-    i64.div_s
-    i32.wrap_i64
-    i32.const 255
-    i32.and
-    local.set $t3
-    local.get $t15
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $t15
     i64.const 60
     i64.div_s
     i64.const 60
@@ -503,7 +491,7 @@
     i32.const 255
     i32.and
     local.set $t4
-    local.get $t15
+    local.get $t13
     i64.const 60
     i64.rem_s
     i32.wrap_i64

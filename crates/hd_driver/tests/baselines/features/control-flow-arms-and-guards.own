@@ -77,15 +77,15 @@ fn whole(o: string?) -> usize:
 >   local $1 s: string [read assigned]
 >   local $2 other: string? [read assigned]
 >   local $3 self: string? [read]
->   %0 = Retain %57 Entry local $0 #0 : ()
+>   %0 = Retain %55 Entry local $0 #0 : ()
     match o:
 >   %1 = Read move [$0] : string?
 >   %2 = Intrinsic Empty [] : ()
->   %35 = Drop [$2] : ()
->   %54 = Block - : never
->   %55 = Match %1 [%54 %15 %36] : usize
->   %56 = Drop [%1] : ()
->   %57 = Block %55 : usize
+>   %33 = Drop [$2] : ()
+>   %52 = Block - : never
+>   %53 = Match %1 [%52 %15 %34] : usize
+>   %54 = Drop [%1] : ()
+>   %55 = Block %53 : usize
         .Some(s) if s.len() > 0 => s.len()
 >   %3 = Read borrow [$1] : string
 >   %4 = Call std/core/bytes_len[] (%3) : usize
@@ -100,17 +100,17 @@ fn whole(o: string?) -> usize:
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = Block %14 : usize
->   %37 = Read borrow [%1 as #1 .0] : string
->   %38 = Store [$1] %37 : ()
->   %47 = Block - : never
->   %53 = SwitchTag %1 [#1 %47 %52] : never
+>   %35 = Read borrow [%1 as #1 .0] : string
+>   %36 = Store [$1] %35 : ()
+>   %45 = Block - : never
+>   %51 = SwitchTag %1 [#1 %45 %50] : never
         other =>
->   %41 = Read copy [%1] : string?
->   %42 = Retain %41 Value #0 : ()
->   %43 = Store [$2] %41 : ()
->   %48 = Read copy [%1] : string?
->   %49 = Retain %48 Value #0 : ()
->   %50 = Store [$2] %48 : ()
+>   %39 = Read copy [%1] : string?
+>   %40 = Retain %39 Value #0 : ()
+>   %41 = Store [$2] %39 : ()
+>   %46 = Read copy [%1] : string?
+>   %47 = Retain %46 Value #0 : ()
+>   %48 = Store [$2] %46 : ()
             if other.is_some(): 1 else: 0
 >   %16 = Read borrow [$2] : string?
 >   %17 = Store [$3] %16 : ()
@@ -125,9 +125,7 @@ fn whole(o: string?) -> usize:
 >   %29 = Break L0 %28 : never
 >   %30 = Block - : bool
 >   %31 = Scope %30 [] : bool
->   %32 = Block 1:usize : usize
->   %33 = Block 0:usize : usize
->   %34 = If %31 [%32 %33] : usize
->   %36 = Block %34 : usize
+>   %32 = Prim Select [%31 1:usize 0:usize] : usize
+>   %34 = Block %32 : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

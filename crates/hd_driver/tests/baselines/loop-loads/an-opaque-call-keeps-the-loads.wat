@@ -8,38 +8,31 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i64) (local $t2 i32) (local $t1 i32)
     ;; 10 |     println("${k}")
     local.get $k
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
-    local.set $t0
     local.get $value
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t1
-    end
-    local.get $t0
-    local.get $t1
     i32.add
-    local.tee $t1
     local.tee $t0
+    local.tee $t1
     i32.const 16
     local.set $t2
     if
-      local.get $t0
+      local.get $t1
       call $rt:str
       local.set $t2
     end
     local.get $k
     local.get $t2
-    local.get $t1
+    local.get $t0
     call $write_signed_sized
     local.get $t2
-    local.get $t0
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"

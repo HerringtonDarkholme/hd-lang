@@ -38,38 +38,31 @@
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
-    local.set $t0
     local.get $value
     i64.const 0
     i64.lt_s
+    i32.add
+    local.tee $t0
+    local.tee $t1
+    i32.const 16
+    local.set $t3
     if
-      i32.const 1
+      local.get $t1
+      call $rt:str
       local.set $t3
     end
-    local.get $t0
-    local.get $t3
-    i32.add
-    local.tee $t3
-    local.tee $t0
-    i32.const 16
-    local.set $t1
-    if
-      local.get $t0
-      call $rt:str
-      local.set $t1
-    end
     local.get $t2
-    local.get $t1
     local.get $t3
-    call $write_signed_sized
-    local.get $t1
     local.get $t0
+    call $write_signed_sized
+    local.get $t3
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t1
+    local.get $t3
     if
-      local.get $t1
+      local.get $t3
       call $rt:release_ref
     end
   )

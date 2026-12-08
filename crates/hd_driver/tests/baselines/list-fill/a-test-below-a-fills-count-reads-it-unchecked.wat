@@ -65,19 +65,16 @@
         i32.lt_u
         i32.eqz
         br_if 1
+    ;; 18 |             count += 1
+        local.get $count
     ;; 17 |         if flags[k]:
         local.get $t0
         local.get $k
         i32.add
         i32.load8_u $heap offset=16
-        if
     ;; 18 |             count += 1
-          local.get $count
-          i32.const 1
-          i32.add
-          local.set $count
-    ;; 17 |         if flags[k]:
-        end
+        i32.add
+        local.set $count
     ;; 19 |         k += 1
         local.get $k
         i32.const 1

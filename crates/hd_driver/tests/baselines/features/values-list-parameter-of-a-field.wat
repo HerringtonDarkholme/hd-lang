@@ -32,7 +32,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $trail i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $value'1 i64) (local $t5 i32) (local $value'2 i64) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $trail i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $value'1 i64) (local $value'2 i64) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32)
     ;; 26 |     let mut trail = Trail { steps: [], depth: 0 }
     global.get $stack
     global.get $stack_limit
@@ -165,44 +165,37 @@
     local.tee $value'1
     call $signed_magnitude
     call $unsigned_width
-    local.set $t1
     local.get $value'1
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t5
-    end
-    local.get $t1
-    local.get $t5
     i32.add
     local.set $t1
     local.get $i
     i32.load $heap
-    local.set $t5
+    local.set $t2
     i32.const 0
-    local.get $t5
+    local.get $t2
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t5
+    local.get $t2
     i64.load $heap offset=16
     local.set $value'1
     local.get $i
     if
       local.get $i
       i32.load $heap
-      local.tee $t5
+      local.tee $i
       if
-        local.get $t5
+        local.get $i
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $t5
+          local.get $i
           call $rt:release_ref'1
         end
       end
@@ -211,29 +204,22 @@
     local.tee $value'2
     call $signed_magnitude
     call $unsigned_width
-    local.set $t5
     local.get $value'2
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t6
-    end
-    local.get $t5
-    local.get $t6
     i32.add
-    local.set $t5
+    local.set $i
     local.get $trail
     i32.const 1
     i32.add
-    local.tee $t6
+    local.tee $t2
     local.get $t1
     i32.add
-    local.tee $i
+    local.tee $t5
     i32.const 1
     i32.add
-    local.tee $t2
-    local.get $t5
+    local.tee $t6
+    local.get $i
     i32.add
     local.tee $t7
     i32.const 16
@@ -255,20 +241,20 @@
     i32.store8 $heap
     local.get $t4
     local.get $t9
-    local.get $t6
+    local.get $t2
     i32.add
     local.get $t1
     call $write_signed_sized
     local.get $t9
-    local.get $i
+    local.get $t5
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'1
     local.get $t9
-    local.get $t2
+    local.get $t6
     i32.add
-    local.get $t5
+    local.get $i
     call $write_signed_sized
     local.get $t8
     local.get $t7

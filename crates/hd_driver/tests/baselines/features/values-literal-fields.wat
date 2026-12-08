@@ -45,7 +45,7 @@
     ;; 20 |     Shelf { items: START }
     i32.const 520
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $i i32) (local $h i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value'1 i64) (local $t3 i32) (local $value'2 i64) (local $t4 i32) (local $value'3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $i i32) (local $h i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
     ;; 31 |     let mut h = histogram()
     global.get $stack
     global.get $stack_limit
@@ -167,30 +167,23 @@
     local.tee $value'1
     call $signed_magnitude
     call $unsigned_width
-    local.set $i
     local.get $value'1
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t3
-    end
-    local.get $i
-    local.get $t3
     i32.add
-    local.set $t3
+    local.set $i
     local.get $t1
     i32.load $heap
-    local.set $i
+    local.set $h
     i32.const 0
-    local.get $i
+    local.get $h
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $i
+    local.get $h
     i64.load $heap offset=16
     local.set $value'1
     local.get $t1
@@ -213,16 +206,9 @@
     local.tee $value'2
     call $signed_magnitude
     call $unsigned_width
-    local.set $t1
     local.get $value'2
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t4
-    end
-    local.get $t1
-    local.get $t4
     i32.add
     local.set $t1
     i32.const 0
@@ -239,29 +225,22 @@
     local.tee $value'3
     call $signed_magnitude
     call $unsigned_width
-    local.set $t4
     local.get $value'3
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t5
-    end
-    local.get $t4
-    local.get $t5
     i32.add
-    local.set $t4
-    local.get $t3
+    local.set $h
+    local.get $i
+    i32.const 1
+    i32.add
+    local.tee $t3
+    local.get $t1
+    i32.add
+    local.tee $t4
     i32.const 1
     i32.add
     local.tee $t5
-    local.get $t1
-    i32.add
-    local.tee $i
-    i32.const 1
-    i32.add
-    local.tee $h
-    local.get $t4
+    local.get $h
     i32.add
     local.tee $t6
     i32.const 16
@@ -274,29 +253,29 @@
     local.get $t2
     local.get $t7
     local.tee $t8
-    local.get $t3
-    call $write_signed_sized
-    local.get $t8
-    local.get $t3
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.get $value'1
-    local.get $t8
-    local.get $t5
-    i32.add
-    local.get $t1
+    local.get $i
     call $write_signed_sized
     local.get $t8
     local.get $i
     i32.add
     i32.const 32
     i32.store8 $heap
+    local.get $value'1
+    local.get $t8
+    local.get $t3
+    i32.add
+    local.get $t1
+    call $write_signed_sized
+    local.get $t8
+    local.get $t4
+    i32.add
+    i32.const 32
+    i32.store8 $heap
     local.get $value'2
     local.get $t8
-    local.get $h
+    local.get $t5
     i32.add
-    local.get $t4
+    local.get $h
     call $write_signed_sized
     local.get $t7
     local.get $t6

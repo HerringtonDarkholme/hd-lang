@@ -69,11 +69,11 @@
         local.get $t4
         i32.const 240
         i32.lt_u
-        if (result i32)
-          i32.const 15
-        else
-          i32.const 7
-        end
+        local.set $t5
+        i32.const 15
+        i32.const 7
+        local.get $t5
+        select
         local.set $t5
       end
       local.get $t4
@@ -227,11 +227,11 @@
         local.get $t2
         i32.const 65536
         i32.lt_u
-        if (result i32)
-          i32.const 3
-        else
-          i32.const 4
-        end
+        local.set $t3
+        i32.const 3
+        i32.const 4
+        local.get $t3
+        select
       end
     end
     local.tee $t3

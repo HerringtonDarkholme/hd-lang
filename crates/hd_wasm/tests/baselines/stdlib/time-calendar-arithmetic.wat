@@ -115,10 +115,8 @@
       i64.rem_s
       i64.const 0
       i64.lt_s
-      if
-        i64.const 1
-        local.set $t19
-      end
+      i64.extend_i32_u
+      local.set $t19
       block
         local.get $t15
         local.get $t19
@@ -604,10 +602,8 @@
       i64.rem_s
       i64.const 0
       i64.lt_s
-      if
-        i64.const 1
-        local.set $t19
-      end
+      i64.extend_i32_u
+      local.set $t19
       block
         local.get $t15
         local.get $t19

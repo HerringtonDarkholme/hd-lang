@@ -742,16 +742,13 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
+    ;; 67 |             i += 1
+        local.get $i
     ;; 66 |         if c:
         local.get $c
-        if
     ;; 67 |             i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
-    ;; 66 |         if c:
-        end
+        i32.add
+        local.set $i
     ;; 64 |     while i < n:
         br 0
       end

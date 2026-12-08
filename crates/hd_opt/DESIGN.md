@@ -161,7 +161,7 @@ and with no `sroa` spill around a cold call.
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
 | `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE` (wasmtime: and `INLINE_COUNTS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` (wasmtime: off) | Cranelift `Speed` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10) (wasmtime: and `INLINE_COUNTS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` (wasmtime: off) | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 does and ran
@@ -266,6 +266,46 @@ for frame slots measured no gain.
   the body and its callees' summaries, so the result does not depend on
   the order collection demands bodies. Dev computes and reads none, and
   its output is byte-identical without them.
+
+## 10. Conditional Updates As Selects
+
+`if c: n += k` in a counting loop branches on every iteration, and
+Cranelift keeps the branch, which mispredicts on irregular data: sieve's
+count loop runs 20% faster as `.cwasm` when it adds the flag (#2936).
+`hd_opt::select` (the `SELECT` flag) rewrites each owned body after the
+bounds proofs, which read a conditional step as written:
+
+- **A conditional update**: one arm `n = n op v`, the other empty, where
+  `n` is an integer local that lives in Wasm locals, the arm otherwise
+  only reads locals, and `op` has a right identity `e` (`+ - | ^ << >>`:
+  0, `*`: 1, `&`: all ones). It becomes `n = n op select(c, v, e)`.
+- **A two-way value**: `if c: a else: b` of a scalar type whose arms only
+  read locals becomes `select(c, a, b)`.
+
+The reference is LLVM: SimplifyCFG's `FoldTwoEntryPHINode` speculates
+the arms into `select(c, n op v, n)`, InstCombine's `foldSelectIntoOp`
+moves the select into the operand, and `select c, 1, 0` becomes
+`zext c`. hd differs in three ways. It speculates nothing but reads of
+locals, which cost nothing and never panic, where LLVM speculates up to
+a cost threshold; so an arm with a call, an element or field read, a
+division or a second statement keeps its branch, and no cap is needed.
+It does it in one step on the tree-shaped TIR, where the arm is a block.
+And an operator a checked build checks (`+ - * << >>`) qualifies only in
+the release profile, where it wraps: in a checked build `n + select(c,
+v, 0)` would still panic at the same iteration, but it would pay the
+check on every iteration instead of only on the taken ones. The
+condition is evaluated before the `If` in both forms, so, as in LLVM, it
+may be anything, a call or a checked element read among them
+(langarena-life's neighbour count reads two elements in its condition).
+
+The backend only lowers: a scalar `select` of an integer's 1 and 0 is
+the condition zero-extended, of 0 and 1 its negation, anything else
+Wasm's `select`, which Cranelift lowers to a conditional move.
+
+Cost: one pass over the tags; per `If`, its arms' members, each
+instruction in at most one arm; a binary search of the storage rows per
+update; one rebuild of each touched block record and one renumbering.
+Linear in the body (`every_update_becomes_a_select_and_the_work_is_linear`).
 
 # Calling Known Closures Directly
 

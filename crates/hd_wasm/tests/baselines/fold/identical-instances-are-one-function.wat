@@ -60,11 +60,9 @@
   )
   (func $"pick[u32]" (param $a i32) (param $b i32) (param $c i32) (result i32)
     ;; 11 |     if c: a else: b
+    local.get $a
+    local.get $b
     local.get $c
-    if (result i32)
-      local.get $a
-    else
-      local.get $b
-    end
+    select
   )
 )

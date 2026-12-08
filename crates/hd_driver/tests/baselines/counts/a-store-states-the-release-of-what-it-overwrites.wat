@@ -123,16 +123,9 @@
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
-    local.set $n
     local.get $value
     i64.const 0
     i64.lt_s
-    if
-      i32.const 1
-      local.set $t1
-    end
-    local.get $n
-    local.get $t1
     i32.add
     local.set $n
     i32.const 1

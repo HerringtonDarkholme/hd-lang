@@ -129,16 +129,13 @@
           br 0
           unreachable
         end
+    ;; 26 |             count += 1
+        local.get $count
     ;; 25 |         if flag:
         local.get $i
-        if
     ;; 26 |             count += 1
-          local.get $count
-          i32.const 1
-          i32.add
-          local.set $count
-    ;; 25 |         if flag:
-        end
+        i32.add
+        local.set $count
     ;; 24 |     for flag in flags:
         br 0
       end

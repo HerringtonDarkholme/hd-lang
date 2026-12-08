@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[N < Integer] N.checked_add[i64]" (func $"impl[N < Integer] N.checked_add[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "impl Add[Duration] for Timestamp.add" (func $"impl Add[Duration] for Timestamp.add" (param i64 i32 i64) (result i64 i32)))
-  (func $checked_point_add (param $t3 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64)
+  (func $checked_point_add (param $t2 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -11,7 +11,7 @@
     i64.rem_s
     i32.wrap_i64
     i32.add
-    local.tee $t0
+    local.set $t0
     local.get $t1
     i64.const -9223372036854775808
     i64.eq
@@ -21,22 +21,17 @@
       call $rt:panic
       unreachable
     end
+    local.get $t2
     local.get $t1
     i64.const 1000000000
     i64.div_s
-    local.set $t1
+    local.get $t0
     i32.const 1000000000
     i32.ge_u
-    if
-      i64.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t1
-    local.get $t2
+    i64.extend_i32_u
     i64.add
     call $"impl[N < Integer] N.checked_add[i64]"
-    local.set $t3
+    local.set $t2
     if
     else
       i32.const 0
@@ -49,7 +44,7 @@
     i32.rem_u
     local.set $t0
     i32.const 1
-    local.get $t3
+    local.get $t2
     local.get $t0
   )
   (func $advance (param $point.seconds i64) (param $point.nanos i32) (param $duration i64) (result i64 i32)
