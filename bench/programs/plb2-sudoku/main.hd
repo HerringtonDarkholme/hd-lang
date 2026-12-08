@@ -1,0 +1,166 @@
+# Authored hd translation of PLB2's CC0 Sudoku JavaScript solver.
+# Pin 1181b3b83fea52ee85a66548845f8bf92e33fb67; see SOURCE.md.
+REPEATS := 12
+
+struct SudokuSolver:
+    rows: List[List[usize]]
+    columns: List[List[usize]]
+
+impl SudokuSolver:
+    fn new() -> SudokuSolver:
+        let mut columns: List[List[usize]] = []
+        for i in 0..9:
+            for j in 0..9:
+                for k in 0..9:
+                    columns.push(
+                        [
+                            9 * i + j,
+                            (i / 3 * 3 + j / 3) * 9 + k + 81,
+                            9 * i + k + 162,
+                            9 * j + k + 243,
+                        ],
+                    )
+        let mut rows = [for _ in 0..324 => [for _ in 0..9 => 0]]
+        let mut counts = [for _ in 0..324 => 0]
+        for row in 0..729:
+            for c2 in 0..4:
+                column := columns[row][c2]
+                rows[column][counts[column]] = row
+                counts[column] += 1
+        SudokuSolver { rows, columns }
+
+    fn update_for(&self, sr: &mut List[i32], sc: &mut List[i32], row: usize) -> i32:
+        let minimum = +10
+        let min_c: usize = 0
+        for c2 in 0..4:
+            sc[self.columns[row][c2]] |= 1 << 7
+        for c2 in 0..4:
+            column := self.columns[row][c2]
+            for r2 in 0..9:
+                rr := self.rows[column][r2]
+                sr[rr] += 1
+                if sr[rr] != 1:
+                    continue
+                for cc2 in 0..4:
+                    cc := self.columns[rr][cc2]
+                    sc[cc] -= 1
+                    if sc[cc] < minimum:
+                        minimum = sc[cc]
+                        min_c = cc
+        (minimum << 16) | i32(min_c)
+
+    fn update_rev(&self, sr: &mut List[i32], sc: &mut List[i32], row: usize) -> void:
+        for c2 in 0..4:
+            sc[self.columns[row][c2]] &= 0x7f
+        for c2 in 0..4:
+            column := self.columns[row][c2]
+            for r2 in 0..9:
+                rr := self.rows[column][r2]
+                sr[rr] -= 1
+                if sr[rr] != 0:
+                    continue
+                p := self.columns[rr]
+                sc[p[0]] += 1
+                sc[p[1]] += 1
+                sc[p[2]] += 1
+                sc[p[3]] += 1
+
+    fn solve(&self, text: string, checksum: &mut Checksum) -> void:
+        let hints = +0
+        let mut sr = [for _ in 0..729 => +0]
+        let mut sc = [for _ in 0..324 => +9]
+        let mut cr = [for _ in 0..81 => -1]
+        let mut cc = [for _ in 0..81 => -1]
+        let mut out = [for _ in 0..81 => +0]
+        for i in 0..81:
+            byte := text[i]
+            a := if byte >= 49u8 && byte <= 57u8: i32(byte) - 49 else: -1
+            if a >= 0:
+                _ := self.update_for(&mut sr, &mut sc, i * 9 + usize(a))
+                hints += 1
+            out[i] = a + 1
+        let index = +0
+        let direction = +1
+        let candidate = +10 << 16
+        while true:
+            while index >= 0 && index < 81 - hints:
+                if direction == 1:
+                    let minimum = candidate >> 16
+                    cc[usize(index)] = candidate & 0xffff
+                    if minimum > 1:
+                        for column in 0..324:
+                            if sc[column] < minimum:
+                                minimum = sc[column]
+                                cc[usize(index)] = i32(column)
+                                if minimum <= 1:
+                                    break
+                    if minimum == 0 || minimum == 10:
+                        cr[usize(index)] = -1
+                        index -= 1
+                        direction = -1
+                column := usize(cc[usize(index)])
+                if direction == -1 && cr[usize(index)] >= 0:
+                    self.update_rev(&mut sr, &mut sc, self.rows[column][usize(cr[usize(index)])])
+                let r2 = cr[usize(index)] + 1
+                while r2 < 9 && sr[self.rows[column][usize(r2)]] != 0:
+                    r2 += 1
+                if r2 < 9:
+                    candidate = self.update_for(&mut sr, &mut sc, self.rows[column][usize(r2)])
+                    cr[usize(index)] = r2
+                    index += 1
+                    direction = 1
+                else:
+                    cr[usize(index)] = -1
+                    index -= 1
+                    direction = -1
+            if index < 0:
+                break
+            let mut solution = out
+            for j in 0..usize(index):
+                row := self.rows[usize(cc[j])][usize(cr[j])]
+                solution[row / 9] = i32(row % 9) + 1
+            checksum.solution(&solution)
+            index -= 1
+            direction = -1
+
+struct Checksum:
+    hash: u32 = 2166136261
+    solutions: usize = 0
+
+impl Checksum:
+    fn solution(&mut self, digits: &List[i32]) -> void:
+        self.solutions += 1
+        for digit in digits:
+            self.hash = (self.hash ^ u32(digit + 48)).wrapping_mul(16777619)
+
+pub fn main() -> void $ Console:
+    let mut checksum = Checksum {}
+    solver := SudokuSolver::new()
+    hard20 := [
+        "..............3.85..1.2.......5.7.....4...1...9.......5......73..2.1........4...9",
+        ".......12........3..23..4....18....5.6..7.8.......9.....85.....9...4.5..47...6...",
+        ".2..5.7..4..1....68....3...2....8..3.4..2.5.....6...1...2.9.....9......57.4...9..",
+        "........3..1..56...9..4..7......9.5.7.......8.5.4.2....8..2..9...35..1..6........",
+        "12.3....435....1....4........54..2..6...7.........8.9...31..5.......9.7.....6...8",
+        "1.......2.9.4...5...6...7...5.9.3.......7.......85..4.7.....6...3...9.8...2.....1",
+        ".......39.....1..5..3.5.8....8.9...6.7...2...1..4.......9.8..5..2....6..4..7.....",
+        "12.3.....4.....3....3.5......42..5......8...9.6...5.7...15..2......9..6......7..8",
+        "..3..6.8....1..2......7...4..9..8.6..3..4...1.7.2.....3....5.....5...6..98.....5.",
+        "1.......9..67...2..8....4......75.3...5..2....6.3......9....8..6...4...1..25...6.",
+        "..9...4...7.3...2.8...6...71..8....6....1..7.....56...3....5..1.4.....9...2...7..",
+        "....9..5..1.....3...23..7....45...7.8.....2.......64...9..1.....8..6......54....7",
+        "4...3.......6..8..........1....5..9..8....6...7.2........1.27..5.3....4.9........",
+        "7.8...3.....2.1...5.........4.....263...8.......1...9..9.6....4....7.5...........",
+        "3.7.4...........918........4.....7.....16.......25..........38..9....5...2.6.....",
+        "........8..3...4...9..2..6.....79.......612...6.5.2.7...8...5...1.....2.4.5.....3",
+        ".......1.4.........2...........5.4.7..8...3....1.9....3..4..2...5.1........8.6...",
+        ".......12....35......6...7.7.....3.....4..8..1...........12.....8.....4..5....6..",
+        "1.......2.9.4...5...6...7...5.3.4.......6........58.4...2...6...3...9.8.7.......1",
+        ".....1.2.3...4.5.....6....7..2.....1.8..9..3.4.....8..5....2....9..3.4....67.....",
+    ]
+    for _ in 0..REPEATS:
+        for puzzle in hard20:
+            solver.solve(puzzle, &mut checksum)
+    if checksum.solutions != 20 * REPEATS:
+        panic("wrong solution count")
+    println("${checksum.solutions} ${checksum.hash}")

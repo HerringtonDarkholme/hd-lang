@@ -1209,3 +1209,17 @@ js = "bench/programs/awfy-cd/main.js"
 go = "bench/programs/awfy-cd/main.go"
 rust = "bench/programs/awfy-cd/main.rs"
 expected = "bench/programs/awfy-cd/expected.out"
+
+[[cases]]
+name = "plb2-sudoku"
+audit = true
+tags = ["default", "search", "integer", "control"]
+quickInput = "20 published hard puzzles, 12 rounds"
+fullInput = "20 published hard puzzles, 12 rounds"
+quick = []
+full = []
+hd = "bench/programs/plb2-sudoku/main.hd"
+js = "bench/programs/plb2-sudoku/main.js"
+go = "bench/programs/plb2-sudoku/main.go"
+rust = "bench/programs/plb2-sudoku/main.rs"
+expected = "bench/programs/plb2-sudoku/expected.out"
