@@ -93,7 +93,7 @@
     ;; 51 |     result := while reverse:
     i32.const 0
   )
-  (func $forwarded (param $b i32) (param $t1 i32) (result i32) (local $a i32) (local $t0 i32) (local $t2 i32)
+  (func $forwarded (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
     ;; 33 |     match compare(&a, &b):
     global.get $stack
     global.get $stack_limit
@@ -113,42 +113,36 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
+    local.get $t1
+    i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $b
-    local.get $t1
-    i32.store $heap
-    local.get $a
-    i32.load $heap
-    local.get $b
-    i32.load $heap
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=24
     i32.lt_s
-    local.set $b
+    local.set $t1
     block
       block
         block
     ;; 34 |         .Less => true
-          local.get $b
+          local.get $t1
           br_if 0
           br 1
     ;; 33 |     match compare(&a, &b):
           unreachable
         end
         i32.const 1
-        local.set $t2
+        local.set $t3
         br 1
       end
     end
-    local.get $t2
+    local.get $t3
     local.get $t0
     i32.const 32
     i32.add
@@ -406,7 +400,7 @@
     ;; 51 |     result := while reverse:
     i32.const 0
   )
-  (func $forwarded (param $b i32) (param $t1 i32) (result i32) (local $a i32) (local $t0 i32) (local $t2 i32)
+  (func $forwarded (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
     ;; 33 |     match compare(&a, &b):
     global.get $stack
     global.get $stack_limit
@@ -426,42 +420,36 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
+    local.get $t1
+    i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $b
-    local.get $t1
-    i32.store $heap
-    local.get $a
-    i32.load $heap
-    local.get $b
-    i32.load $heap
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=24
     i32.lt_s
-    local.set $b
+    local.set $t1
     block
       block
         block
     ;; 34 |         .Less => true
-          local.get $b
+          local.get $t1
           br_if 0
           br 1
     ;; 33 |     match compare(&a, &b):
           unreachable
         end
         i32.const 1
-        local.set $t2
+        local.set $t3
         br 1
       end
     end
-    local.get $t2
+    local.get $t3
     local.get $t0
     i32.const 32
     i32.add

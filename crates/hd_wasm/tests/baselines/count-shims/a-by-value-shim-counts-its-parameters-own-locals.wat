@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.z.c i32) (local $t.a.0 i32) (local $t.a.1 i32) (local $t.b.0 i32) (local $t.b.1 i32) (local $t.c.0 i32) (local $t.c.1 i32) (local $t.d.0 i32) (local $t.d.1 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3 i32) (local $u.4 i32) (local $s i32)
+  (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.z.c i32) (local $t.a.0 i32) (local $t.a.1 i32) (local $t.b.0 i32) (local $t.b.1 i32) (local $t.c.0 i32) (local $t.c.1 i32) (local $t.d.0 i32) (local $t.d.1 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3 i32) (local $u.4 i32) (local $t0 i32)
     ;; ...
     block
       ;; ...
@@ -56,47 +56,44 @@
         local.get $u.3
         local.get $u.4
         call $"release_value[(string, string, string, List[i32], i32)]"
-        local.get $s
+        local.get $t0
+        i32.load $heap offset=8
+        local.tee $r.d.1
+        local.get $t0
+        i32.load $heap offset=12
+        local.set $r.d.0
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $r.c.1
+        local.get $t0
+        i32.load $heap offset=20
+        local.set $r.c.0
+        local.get $t0
+        i32.load $heap offset=24
+        local.set $r.b.1
+        local.get $t0
+        i32.load $heap offset=28
+        local.set $r.b.0
+        local.get $t0
+        i32.load $heap offset=32
+        local.set $r.a.1
+        local.get $t0
+        i32.load $heap offset=36
+        local.set $r.a.0
+        i32.const 1
+        i32.sub
+        i32.const 2
+        i32.lt_u
         if
-          local.get $s
-          i32.load $heap
-          local.tee $r.d.1
-          local.get $s
-          i32.load $heap offset=4
-          local.set $r.d.0
-          local.get $s
-          i32.load $heap offset=8
-          local.set $r.c.1
-          local.get $s
-          i32.load $heap offset=12
-          local.set $r.c.0
-          local.get $s
-          i32.load $heap offset=16
-          local.set $r.b.1
-          local.get $s
-          i32.load $heap offset=20
-          local.set $r.b.0
-          local.get $s
-          i32.load $heap offset=24
-          local.set $r.a.1
-          local.get $s
-          i32.load $heap offset=28
-          local.set $r.a.0
-          i32.const 1
-          i32.sub
-          i32.const 2
-          i32.lt_u
-          if
-            local.get $r.d.1
-            local.get $r.d.0
-            local.get $r.c.1
-            local.get $r.c.0
-            local.get $r.b.1
-            local.get $r.b.0
-            local.get $r.a.1
-            local.get $r.a.0
-            call $"release_value[Shape]"
-          end
+          local.get $r.d.1
+          local.get $r.d.0
+          local.get $r.c.1
+          local.get $r.c.0
+          local.get $r.b.1
+          local.get $r.b.0
+          local.get $r.a.1
+          local.get $r.a.0
+          call $"release_value[Shape]"
         end
     ;; 72 |         return 0
         br 1

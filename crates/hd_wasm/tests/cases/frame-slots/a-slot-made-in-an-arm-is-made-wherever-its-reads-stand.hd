@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: wasmtime release
+# A slot made in one arm of an `if`: its write dominates the rest of the
+# arm, where each read is the frame base plus its offset, and the test of
+# its address before its release holds there, so the release runs bare.
+fn grow(xs: &mut List[usize], v: usize) -> void:
+    xs.push(v)
+
+fn maybe(n: usize) -> usize:
+    let s: usize = 0
+    if n > 3:
+        let mut xs: List[usize] = []
+        grow(&mut xs, n)
+        s = xs[0]
+    s

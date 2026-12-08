@@ -289,7 +289,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"forward[main#closure1]" (param $t1 i32) (param $t2 i32) (result i32) (local $predicate i32) (local $t0 i32)
+  (func $"forward[main#closure1]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
@@ -309,14 +309,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $predicate
     local.get $t1
-    i32.store $heap offset=4
-    local.get $predicate
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t2
-    i32.store $heap
+    i32.store $heap offset=8
     i32.const 8
     i32.const -2147450878
     call $rt:new/class-1
@@ -324,7 +321,9 @@
     i32.const 7
     i32.store $heap
     local.get $t1
-    local.get $predicate
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.store $heap offset=4
     local.get $t1
     call $rt:retain_fields
@@ -344,22 +343,19 @@
         call $rt:release_ref
       end
     end
-    local.get $predicate
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $predicate
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t1
+      global.get $tracing
+      i32.or
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $t2
@@ -384,17 +380,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $env
     i32.load $heap offset=4
     i32.load $heap
-    local.set $env
+    i32.store $heap offset=12
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $ctx
-    local.get $env
-    i32.store $heap offset=4
-    local.get $ctx
     local.get $value
     i32.const 0
     call $main#1

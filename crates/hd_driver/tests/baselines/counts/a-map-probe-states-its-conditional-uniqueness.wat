@@ -23,7 +23,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $saved i32) (local $items i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $saved i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; 19 |     let mut items = { "a": +1 }
     global.get $stack
     global.get $stack_limit
@@ -48,16 +48,16 @@
     local.get $saved
     i64.load $heap offset=24
     call $rt:map_hash'1
-    local.set $items
+    local.set $t1
     local.get $saved
-    local.get $items
+    local.get $t1
     i32.const 644 ;; &"a"
     i32.const 1
     call $rt:map_find'1
-    local.set $t1
+    local.set $t2
     local.get $saved
-    local.get $items
     local.get $t1
+    local.get $t2
     i32.const 644 ;; &"a"
     i32.const 1
     i32.const 1
@@ -67,32 +67,33 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $items
     local.get $saved
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 20 |     saved := items
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $saved
     call $retain_known
     local.get $saved
     ;; 21 |     bump(&mut items, "a")
-    local.get $items
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 644 ;; &"a"
     i32.const 1
     i32.const 3
     call_indirect $table0 (param i32 i32 i32)
     ;; 22 |     bump(&mut items, "b")
-    local.get $items
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 645 ;; &"b"
     i32.const 1
     i32.const 3
     call_indirect $table0 (param i32 i32 i32)
     ;; 23 |     println(items["a"])
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     i32.const 0
     i32.const 644 ;; &"a"
     i32.const 1
@@ -104,8 +105,8 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t2
     local.get $t2
     i32.load $heap offset=12
@@ -121,8 +122,8 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 24 |     println(items["b"])
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     i32.const 0
     i32.const 645 ;; &"b"
     i32.const 1
@@ -134,8 +135,8 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t2
     local.get $t2
     i32.load $heap offset=12
@@ -188,8 +189,8 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 26 |     println(read(&items["a"]))
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     i32.const 0
     i32.const 644 ;; &"a"
     i32.const 1
@@ -201,8 +202,8 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t1
     local.get $t1
     i32.load $heap offset=12
@@ -220,20 +221,17 @@
     i32.const 4
     call_indirect $table0 (param i32) (result i32)
     local.set $saved
-    local.get $items
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $items
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $items
       if
-        local.get $items
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $items
-          call $rt:release_ref
-        end
+        local.get $t1
+        call $rt:release_ref
       end
     end
     local.get $saved
@@ -249,15 +247,15 @@
     local.get $saved
     i64.load $heap offset=24
     call $rt:map_hash'2
-    local.set $items
-    local.get $saved
-    local.get $items
-    i32.const 1
-    call $rt:map_find'2
     local.set $t1
     local.get $saved
-    local.get $items
     local.get $t1
+    i32.const 1
+    call $rt:map_find'2
+    local.set $t2
+    local.get $saved
+    local.get $t1
+    local.get $t2
     i32.const 1
     i32.const 3
     call $rt:map_put'2
@@ -267,25 +265,27 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $items
     ;; 27 |     let mut numbers: Map[usize, i32] = { 1: +3 }
     local.get $saved
-    i32.store $heap
+    ;; 19 |     let mut items = { "a": +1 }
+    i32.store $heap offset=24
     ;; 28 |     scalar(&mut numbers, 1)
-    local.get $items
+    local.get $t0
+    i32.const 24
+    i32.add
     i32.const 1
     i32.const 5
     call_indirect $table0 (param i32 i32)
     ;; 29 |     scalar(&mut numbers, 2)
-    local.get $items
+    local.get $t0
+    i32.const 24
+    i32.add
     i32.const 2
     i32.const 5
     call_indirect $table0 (param i32 i32)
     ;; 30 |     println(numbers[1])
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=24
     i32.const 0
     i32.const 1
     call $rt:map_lookup'2
@@ -296,8 +296,8 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=24
     local.tee $t1
     local.get $t1
     i32.load $heap offset=12
@@ -313,8 +313,8 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 31 |     println(numbers[2])
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=24
     i32.const 0
     i32.const 2
     call $rt:map_lookup'2
@@ -325,8 +325,8 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=24
     local.tee $t1
     local.get $t1
     i32.load $heap offset=12
@@ -339,20 +339,17 @@
     i32.add
     i32.load $heap offset=36
     local.set $saved
-    local.get $items
+    local.get $t0
+    i32.load $heap offset=24
+    local.tee $t1
     if
-      local.get $items
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $items
       if
-        local.get $items
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $items
-          call $rt:release_ref
-        end
+        local.get $t1
+        call $rt:release_ref
       end
     end
     local.get $saved

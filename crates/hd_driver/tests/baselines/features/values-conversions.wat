@@ -5,7 +5,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local (param $s.0 i32) (param $s.1 i32) (result i32) (local $origin i32) (local $t0 i32)
+  (func $local (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 26 |     let mut origin = Point { name: s, n: 0 }
     global.get $stack
     global.get $stack_limit
@@ -25,42 +25,41 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $origin
     local.get $s.0
-    i32.store $heap
-    local.get $origin
-    local.get $s.1
-    i32.store $heap offset=4
-    local.get $origin
-    i32.const 0
     i32.store $heap offset=8
+    local.get $t0
+    local.get $s.1
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
     ;; 27 |     nudge(&mut origin)
-    local.get $origin
-    local.get $origin
-    i32.load $heap offset=8
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=16
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=16
     ;; 28 |     let r: &mut Point = &mut origin
-    local.get $origin
+    local.get $t0
+    i32.const 8
+    i32.add
     ;; 29 |     bump(r)
     call $bump
     ;; 30 |     view(&origin)
-    local.get $origin
-    i32.load $heap
-    local.get $origin
-    i32.load $heap offset=4
-    local.get $origin
-    i32.const 0
-    i32.store $heap
-    local.get $origin
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $origin
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
     i32.const 0
     i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
     local.set $s.0
     local.tee $s.1
     ;; 26 |     let mut origin = Point { name: s, n: 0 }

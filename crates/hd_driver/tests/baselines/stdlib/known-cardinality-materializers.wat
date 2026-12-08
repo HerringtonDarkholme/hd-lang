@@ -359,7 +359,7 @@
     end
     local.get $t1
   )
-  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1" (param $t1 i32) (param $t7 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32)
+  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1" (param $t1 i32) (param $t6 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -410,36 +410,34 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t6
         block
-          local.get $t6
+          local.get $t0
           local.get $t5
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
-        local.get $t7
         local.get $t6
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
-        local.get $t7
+        local.get $t6
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $t5
         local.get $t2
         i32.load $heap offset=4
-        local.set $t6
+        local.set $t7
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 4
         i32.mul
         i32.add
         local.get $t5
         i32.store $heap offset=16
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 1
         i32.add
         i32.store $heap offset=4
@@ -465,7 +463,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t8 i32) (result i32) (local $t2 i32) (local $t10 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32)
+  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t7 i32) (result i32) (local $t2 i32) (local $t10 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -514,33 +512,30 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t7
         block
-          local.get $t7
+          local.get $t0
           local.get $t6
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
         local.get $t0
+        local.get $t7
+        i32.store $heap offset=44
+        local.get $t0
         i32.const 40
         i32.add
-        local.tee $t6
-        local.get $t8
-        i32.store $heap offset=4
-        local.get $t6
-        local.get $t7
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
         call $main#3
         local.set $t6
         local.get $t2
         i32.load $heap offset=4
-        local.set $t7
+        local.set $t8
         local.get $t2
-        local.get $t7
+        local.get $t8
         i32.const 8
         i32.mul
         i32.add
@@ -551,7 +546,7 @@
         local.get $t10
         i32.store $heap offset=20
         local.get $t2
-        local.get $t7
+        local.get $t8
         i32.const 1
         i32.add
         i32.store $heap offset=4
@@ -566,20 +561,19 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
     i32.const 24 ;; &empty-buffer
     i32.add
-    local.tee $t8
-    local.get $t2
-    i32.store $heap
-    local.get $t8
     i32.const 1408 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
     call $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
-    local.get $t8
-    i32.load $heap
-    local.get $t8
+    local.get $t0
+    i32.load $heap offset=24
+    local.get $t0
     i32.const 0
-    i32.store $heap
-    local.tee $t8
+    i32.store $heap offset=24
+    local.tee $t7
     i32.const 24 ;; &empty-buffer
     local.get $t1
     i32.load $heap
@@ -596,7 +590,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t8
+        local.get $t7
         local.get $t11
         i32.const 8
         i32.mul
@@ -662,16 +656,16 @@
         br 0
       end
     end
-    local.get $t8
+    local.get $t7
     if
-      local.get $t8
+      local.get $t7
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t8
+        local.get $t7
         call $rt:release_ref
       end
     end
@@ -732,21 +726,19 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t6
         block
-          local.get $t6
+          local.get $t0
           local.get $t5
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
         local.get $t0
         i32.const 24 ;; &empty-buffer
         i32.add
-        local.get $t6
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
         call $main#4
         local.set $t5
@@ -805,7 +797,7 @@
     i32.lt_s
     i32.sub
   )
-  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2" (param $t1 i32) (param $t7 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32)
+  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2" (param $t1 i32) (param $t6 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -854,36 +846,34 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t6
         block
-          local.get $t6
+          local.get $t0
           local.get $t5
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
-        local.get $t7
         local.get $t6
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
-        local.get $t7
+        local.get $t6
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $t5
         local.get $t2
         i32.load $heap offset=4
-        local.set $t6
+        local.set $t7
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 4
         i32.mul
         i32.add
         local.get $t5
         i32.store $heap offset=16
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 1
         i32.add
         i32.store $heap offset=4
@@ -1636,7 +1626,7 @@
     end
     local.get $t1
   )
-  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1" (param $t1 i32) (param $t7 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32)
+  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1" (param $t1 i32) (param $t6 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1687,36 +1677,34 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t6
         block
-          local.get $t6
+          local.get $t0
           local.get $t5
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
-        local.get $t7
         local.get $t6
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
-        local.get $t7
+        local.get $t6
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $t5
         local.get $t2
         i32.load $heap offset=4
-        local.set $t6
+        local.set $t7
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 4
         i32.mul
         i32.add
         local.get $t5
         i32.store $heap offset=16
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 1
         i32.add
         i32.store $heap offset=4
@@ -1746,7 +1734,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t8 i32) (result i32) (local $t2 i32) (local $t10 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t11 i32)
+  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t7 i32) (result i32) (local $t2 i32) (local $t10 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1795,33 +1783,30 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t7
         block
-          local.get $t7
+          local.get $t0
           local.get $t6
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
         local.get $t0
+        local.get $t7
+        i32.store $heap offset=44
+        local.get $t0
         i32.const 40
         i32.add
-        local.tee $t6
-        local.get $t8
-        i32.store $heap offset=4
-        local.get $t6
-        local.get $t7
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
         call $main#3
         local.set $t6
         local.get $t2
         i32.load $heap offset=4
-        local.set $t7
+        local.set $t8
         local.get $t2
-        local.get $t7
+        local.get $t8
         i32.const 8
         i32.mul
         i32.add
@@ -1832,7 +1817,7 @@
         local.get $t10
         i32.store $heap offset=20
         local.get $t2
-        local.get $t7
+        local.get $t8
         i32.const 1
         i32.add
         i32.store $heap offset=4
@@ -1847,20 +1832,19 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
     i32.const 24 ;; &empty-buffer
     i32.add
-    local.tee $t8
-    local.get $t2
-    i32.store $heap
-    local.get $t8
     i32.const 1948 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
     call $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
-    local.get $t8
-    i32.load $heap
-    local.get $t8
+    local.get $t0
+    i32.load $heap offset=24
+    local.get $t0
     i32.const 0
-    i32.store $heap
-    local.tee $t8
+    i32.store $heap offset=24
+    local.tee $t7
     i32.const 24 ;; &empty-buffer
     local.get $t1
     i32.load $heap
@@ -1877,7 +1861,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t8
+        local.get $t7
         local.get $t11
         i32.const 8
         i32.mul
@@ -1943,16 +1927,16 @@
         br 0
       end
     end
-    local.get $t8
+    local.get $t7
     if
-      local.get $t8
+      local.get $t7
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t8
+        local.get $t7
         call $rt:release_ref
       else
         call $skipped_test
@@ -2017,21 +2001,19 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t6
         block
-          local.get $t6
+          local.get $t0
           local.get $t5
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
         local.get $t0
         i32.const 24 ;; &empty-buffer
         i32.add
-        local.get $t6
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
         call $main#4
         local.set $t5
@@ -2094,7 +2076,7 @@
     i32.lt_s
     i32.sub
   )
-  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2" (param $t1 i32) (param $t7 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32)
+  (func $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2" (param $t1 i32) (param $t6 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -2143,36 +2125,34 @@
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t6
         block
-          local.get $t6
+          local.get $t0
           local.get $t5
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
           unreachable
         end
-        local.get $t7
         local.get $t6
+        local.get $t0
+        i32.const 8
+        i32.add
         i32.const 0
-        local.get $t7
+        local.get $t6
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $t5
         local.get $t2
         i32.load $heap offset=4
-        local.set $t6
+        local.set $t7
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 4
         i32.mul
         i32.add
         local.get $t5
         i32.store $heap offset=16
         local.get $t2
-        local.get $t6
+        local.get $t7
         i32.const 1
         i32.add
         i32.store $heap offset=4

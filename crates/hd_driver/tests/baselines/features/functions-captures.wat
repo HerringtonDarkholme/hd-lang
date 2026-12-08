@@ -93,7 +93,7 @@
     ;; (no span)
     i32.add
   )
-  (func $copy_shares (param $s.0 i32) (param $s.1 i32) (result i32) (local $n i32)
+  (func $copy_shares (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -113,35 +113,33 @@
     i64.const 0
     i64.store $heap
     local.get $s.0
-    i32.const 8
-    i32.add
-    local.tee $n
     ;; 22 |     let n: usize = 0
     i32.const 0
-    i32.store $heap
-    ;; 26 |     again()
-    local.get $n
-    local.get $n
-    i32.load $heap
-    local.get $s.1
-    i32.add
-    i32.store $heap
-    ;; 22 |     let n: usize = 0
-    local.get $n
-    local.get $n
-    i32.load $heap
-    local.get $s.1
-    i32.add
-    i32.store $heap
     ;; (no span)
-    local.get $n
-    i32.load $heap
+    i32.store $heap offset=8
+    ;; 26 |     again()
+    local.get $s.0
+    local.get $s.0
+    i32.load $heap offset=8
+    local.get $s.1
+    i32.add
+    i32.store $heap offset=8
+    ;; 22 |     let n: usize = 0
+    local.get $s.0
+    local.get $s.0
+    i32.load $heap offset=8
+    local.get $s.1
+    i32.add
+    i32.store $heap offset=8
+    ;; (no span)
+    local.get $s.0
+    i32.load $heap offset=8
     local.get $s.0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $xs i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -161,25 +159,23 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $xs
     ;; 15 |     let mut xs: List[string] = []
     i32.const 448 ;; &empty-buffer
-    i32.store $heap
+    ;; (no span)
+    i32.store $heap offset=8
     ;; 18 |     add()
     local.get $s.0
     if
       local.get $s.0
       call $retain
     end
-    local.get $xs
-    local.get $xs
-    i32.load $heap
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
-    i32.store $heap
-    local.get $xs
-    i32.load $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t1
     i32.load $heap offset=4
     local.tee $t2
@@ -191,9 +187,9 @@
       i32.const 7
       call_indirect $table0 (param i32) (result i32)
       local.set $t1
-      local.get $xs
+      local.get $t0
       local.get $t1
-      i32.store $heap
+      i32.store $heap offset=8
     end
     local.get $t1
     local.get $t2
@@ -217,13 +213,13 @@
       local.get $s.0
       call $retain
     end
-    local.get $xs
-    local.get $xs
-    i32.load $heap
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
-    i32.store $heap
-    local.get $xs
-    i32.load $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t1
     i32.load $heap offset=4
     local.tee $t2
@@ -235,9 +231,9 @@
       i32.const 7
       call_indirect $table0 (param i32) (result i32)
       local.set $t1
-      local.get $xs
+      local.get $t0
       local.get $t1
-      i32.store $heap
+      i32.store $heap offset=8
     end
     local.get $t1
     local.get $t2
@@ -261,26 +257,23 @@
       call $rt:release_ref'1
     end
     ;; 15 |     let mut xs: List[string] = []
-    local.get $xs
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $s.0
     call $retain_known
-    local.get $xs
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $s.1
     if
-      local.get $xs
+      local.get $s.1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $s.1
+      global.get $tracing
+      i32.or
       if
         local.get $s.1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $s.1
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'2
       end
     end
     ;; (no span)

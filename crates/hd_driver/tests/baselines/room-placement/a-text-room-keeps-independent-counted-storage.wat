@@ -373,7 +373,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $first i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $second i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 8 |     let mut first = TextRoom.new()
     global.get $stack
     global.get $stack_limit
@@ -393,30 +393,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 16 ;; &""
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 9 |     first.append_text("value=")
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $first
-    i32.const 16 ;; &""
-    i32.store $heap
-    local.get $first
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $first
-    i32.const 0
-    i32.store $heap offset=8
-    ;; 9 |     first.append_text("value=")
-    local.get $first
     i32.const 328 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
     ;; 10 |     let mut second = first
-    local.get $first
-    i32.load $heap
-    local.get $first
-    i32.load $heap offset=4
-    local.set $t1
-    local.get $first
+    local.get $t0
     i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=16
     local.set $t2
     local.tee $t3
     if
@@ -430,42 +429,44 @@
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    i32.const 32
-    i32.add
-    local.tee $second
     ;; 10 |     let mut second = first
     local.get $t3
-    i32.store $heap
-    local.get $second
+    ;; 8 |     let mut first = TextRoom.new()
+    i32.store $heap offset=32
+    ;; 10 |     let mut second = first
+    local.get $t0
     local.get $t1
-    i32.store $heap offset=4
-    local.get $second
+    i32.store $heap offset=36
+    local.get $t0
     local.get $t2
-    i32.store $heap offset=8
+    i32.store $heap offset=40
     ;; 11 |     first.append_signed(-7)
-    local.get $first
+    local.get $t0
+    i32.const 8
+    i32.add
     i64.const -7
     call $"impl TextSink for TextRoom.append_signed"
     ;; 12 |     second.append_unsigned(42)
-    local.get $second
+    local.get $t0
+    i32.const 32
+    i32.add
     i64.const 42
     call $"impl TextSink for TextRoom.append_unsigned"
     ;; 13 |     println(first.take_text())
-    local.get $first
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl TextRoom.take_text"
     local.set $t1
     local.set $t2
-    local.get $first
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t3
     if
-      local.get $first
-      i32.load $heap
-      local.tee $first
-      if
-        local.get $first
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
+      local.get $t3
+      call $rt:release_ref
+    else
+      call $skipped_test
     end
     local.get $t2
     local.get $t1
@@ -480,31 +481,30 @@
       call $skipped_test
     end
     ;; 14 |     println(second.take_text())
-    local.get $second
+    local.get $t0
+    i32.const 32
+    i32.add
     call $"impl TextRoom.take_text"
-    local.set $first
     local.set $t1
-    local.get $second
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $t3
     if
-      local.get $second
-      i32.load $heap
-      local.tee $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
+      local.get $t3
+      call $rt:release_ref
+    else
+      call $skipped_test
     end
+    local.get $t2
     local.get $t1
-    local.get $first
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 8 |     let mut first = TextRoom.new()
-    local.get $t1
+    local.get $t2
     if
-      local.get $t1
+      local.get $t2
       call $rt:release_ref
     else
       call $skipped_test

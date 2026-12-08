@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $run (param $steps i64) (result f64) (local $t1 i32) (local $bodies i32) (local $t0 i32) (local $t2 i64) (local $t3 f64)
+  (func $run (param $steps i64) (result f64) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $t4 f64)
     ;; 20 |     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
     global.get $stack
     global.get $stack_limit
@@ -30,44 +30,43 @@
     i32.const 2
     i32.store $heap offset=4
     local.get $t1
-    local.tee $bodies
+    local.tee $t2
     f64.const 0x0p+0
     f64.store $heap offset=16
-    local.get $bodies
+    local.get $t2
     f64.const 0x1p+0
     f64.store $heap offset=24
-    local.get $bodies
+    local.get $t2
     i32.const 16
     i32.add
-    local.tee $bodies
+    local.tee $t2
     f64.const 0x1p+0
     f64.store $heap offset=16
-    local.get $bodies
+    local.get $t2
     f64.const 0x1p-1
     f64.store $heap offset=24
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $bodies
     local.get $t1
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 21 |     for _ in 0..steps:
     block
       loop
-        local.get $t2
+        local.get $t3
         local.get $steps
         i64.lt_s
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t3
         i64.const 1
         i64.add
-        local.set $t2
+        local.set $t3
     ;; 22 |         advance(&mut bodies, 0.01)
-        local.get $bodies
+        local.get $t0
+        i32.const 8
+        i32.add
         f64.const 0x1.47ae147ae147bp-7
         call $advance
     ;; 21 |     for _ in 0..steps:
@@ -75,8 +74,8 @@
       end
     end
     ;; 23 |     bodies[0].x
-    local.get $bodies
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     i32.const 0
     local.get $t1
@@ -88,25 +87,22 @@
     end
     local.get $t1
     f64.load $heap offset=16
-    local.set $t3
+    local.set $t4
     ;; 20 |     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
-    local.get $bodies
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $bodies
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
-    local.get $t3
+    local.get $t4
     local.get $t0
     i32.const 16
     i32.add

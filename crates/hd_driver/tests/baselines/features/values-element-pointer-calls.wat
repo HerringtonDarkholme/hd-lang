@@ -92,7 +92,7 @@
       end
     end
   )
-  (func $run (param $root i32) (result i64) (local $total i32) (local $t0 i32) (local $keeper i32)
+  (func $run (param $root i32) (result i64) (local $t0 i32)
     ;; 39 |     let mut total = Total { sum: 0 }
     global.get $stack
     global.get $stack_limit
@@ -112,14 +112,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $total
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=8
     ;; 40 |     walk(root, &mut total)
     local.get $root
-    local.get $total
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 448 ;; &vtable[rt:dyn_slot]
     call $walk
     ;; 39 |     let mut total = Total { sum: 0 }
@@ -127,25 +126,25 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $keeper
     ;; 41 |     let mut keeper = Keeper { saved: [] }
     i32.const 464 ;; &empty-buffer
-    i32.store $heap
+    ;; 39 |     let mut total = Total { sum: 0 }
+    i32.store $heap offset=24
     ;; 42 |     save(root, &mut keeper)
     local.get $root
-    local.get $keeper
+    local.get $t0
+    i32.const 24
+    i32.add
     call $save
     ;; 43 |     total.sum + i64(keeper.saved.len())
-    local.get $total
-    i64.load $heap
-    local.get $keeper
-    i32.load $heap
+    local.get $t0
+    i64.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=24
     local.tee $root
-    local.get $keeper
+    local.get $t0
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=24
     i32.load $heap offset=4
     local.get $root
     if

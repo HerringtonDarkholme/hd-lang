@@ -78,7 +78,10 @@
 //!     (`&&` for K = 0, `||` for K = 1) whose result only feeds a
 //!     `br_if`, an `if`, or either after an `i32.eqz` is a chain of
 //!     branches: no join of the two arms, and no test of the joined value
-//!     ([`chains`]).
+//!     ([`chains`]);
+//! 20. a local whose only write is the frame base plus a constant, and
+//!     whose every read that write dominates, is read as that sum, so the
+//!     constant reaches a load's or a store's offset ([`frame`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -86,6 +89,7 @@
 pub(crate) mod bounds;
 pub mod branch_shapes;
 mod chains;
+mod frame;
 
 /// Select a checked or range-proven copy of an innermost counted loop.
 pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {
@@ -748,7 +752,8 @@ pub fn locals_with_work(f: &mut Func, arity: &Arity, visit_round: &mut impl FnMu
     let mut settled = Settled::new();
     for _ in 0..2 {
         visit_round(f.body.len());
-        let mut changed = settled.run(f, Rule::Pairs, |f| pairs(f, np));
+        let mut changed = settled.run(f, Rule::Frame, |f| frame::run(f, np));
+        changed |= settled.run(f, Rule::Pairs, |f| pairs(f, np));
         changed |= settled.run(f, Rule::Forward, |f| forward(f, np));
         changed |= settled.run(f, Rule::Shapes, |f| shapes(f, np, arity));
         changed |= settled.run(f, Rule::Exits, exits);
@@ -769,6 +774,7 @@ pub fn locals_with_work(f: &mut Func, arity: &Arity, visit_round: &mut impl FnMu
 /// The rule groups of [`locals`], each one call of its pass.
 #[derive(Clone, Copy)]
 pub enum Rule {
+    Frame,
     Pairs,
     Forward,
     Shapes,
@@ -786,7 +792,7 @@ pub struct Settled {
     edits: usize,
     /// `clean[rule]`: the edit count at which that rule last found
     /// nothing to do, or `usize::MAX`.
-    clean: [usize; 9],
+    clean: [usize; 10],
 }
 
 impl Settled {
@@ -801,7 +807,7 @@ impl Settled {
     pub fn new() -> Self {
         Self {
             edits: 0,
-            clean: [usize::MAX; 9],
+            clean: [usize::MAX; 10],
         }
     }
 

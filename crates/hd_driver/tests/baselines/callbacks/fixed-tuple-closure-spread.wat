@@ -124,7 +124,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t0 i32)
+  (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 14 |     callback(arguments...)
     global.get $stack
     global.get $stack_limit
@@ -141,12 +141,11 @@
     local.tee $callback.0
     global.set $stack
     local.get $callback.0
+    local.get $callback.1
+    i32.store $heap offset=12
+    local.get $callback.0
     i32.const 8
     i32.add
-    local.tee $t0
-    local.get $callback.1
-    i32.store $heap offset=4
-    local.get $t0
     local.get $arguments.0.buffer.ptr
     local.get $arguments.0.buffer.capacity
     local.get $arguments.0.len

@@ -11,7 +11,7 @@
     i32.const 311 ;; &", "
     i32.const 2
   )
-  (func $joined (param $t1 i32) (result i32) (local $j i32) (local $t0 i32) (local $t2 i32)
+  (func $joined (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32)
     ;; 18 |     j.join()
     global.get $stack
     global.get $stack_limit
@@ -31,16 +31,17 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $j
-    local.get $t1
-    i32.store $heap
-    local.get $j
     call $"impl Joiner.join.sep"
     local.set $t1
     local.set $t2
-    local.get $j
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $t2
     local.get $t1
     call $"impl Joiner.join"
@@ -50,20 +51,17 @@
       local.get $t2
       call $rt:release_ref'1
     end
-    local.get $j
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $j
+      local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $j
       if
-        local.get $j
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $j
-          call $rt:release_ref'2
-        end
+        local.get $t2
+        call $rt:release_ref'2
       end
     end
     local.get $t1

@@ -5,7 +5,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total (param $k i64) (result i64) (local $user i32) (local $t0 i32) (local $sum i64) (local $t1 i64)
+  (func $total (param $k i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i64) (local $t2 i32)
     ;; 21 |     user := User { name: "ada", age: 36 }
     global.get $stack
     global.get $stack_limit
@@ -25,17 +25,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $user
     i32.const 311 ;; &"ada"
-    i32.store $heap
-    local.get $user
+    i32.store $heap offset=8
+    local.get $t0
     i32.const 3
-    i32.store $heap offset=4
-    local.get $user
+    i32.store $heap offset=12
+    local.get $t0
     i64.const 36
-    i64.store $heap offset=8
+    i64.store $heap offset=16
     ;; 23 |     for _ in 0..k:
     block
       loop
@@ -50,23 +47,20 @@
         local.set $t1
     ;; 24 |         sum = sum + *user.age()
         local.get $sum
-        local.get $user
-        i64.load $heap offset=8
+        local.get $t0
+        i64.load $heap offset=16
         i64.add
         local.set $sum
     ;; 23 |     for _ in 0..k:
         br 0
       end
     end
-    local.get $user
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $user
-      i32.load $heap
-      local.tee $user
-      if
-        local.get $user
-        call $rt:release_ref
-      end
+      local.get $t2
+      call $rt:release_ref
     end
     ;; 25 |     sum
     local.get $sum

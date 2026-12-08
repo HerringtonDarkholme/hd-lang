@@ -25,7 +25,7 @@
     end
     local.get $source.0
   )
-  (func $read_const (param $t1 i32) (param $t2 i32) (result i32) (local $c i32) (local $t0 i32)
+  (func $read_const (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 31 |     read(&c)
     global.get $stack
     global.get $stack_limit
@@ -45,27 +45,23 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $c
-    local.get $t1
-    i32.store $heap
-    local.get $c
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $c
     i32.const 312 ;; &vtable[rt:dyn_slot]
     call $read
     local.set $t1
-    local.get $c
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $c
-      i32.load $heap
-      local.tee $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
+      local.get $t2
+      call $rt:release_ref
     end
     local.get $t1
     local.get $t0

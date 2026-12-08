@@ -21,7 +21,7 @@
     i32.const 0
     local.get $t0
   )
-  (func $count_long (param $xs i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $count_long (param $xs i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32)
     ;; 12 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -46,21 +46,22 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t2
     ;; 13 |     for x in names(&xs):
     local.get $xs
-    i32.store $heap
-    local.get $t2
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $t2
-    local.get $t1
+    ;; 12 |     let n: usize = 0
     i32.store $heap offset=8
+    ;; 13 |     for x in names(&xs):
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
     block
       loop
-        local.get $t2
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl[T] Iterator[T] for ListIter[T].next[string]"
         local.set $xs
         local.set $t1
@@ -91,20 +92,17 @@
         br 0
       end
     end
-    local.get $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $xs
     if
-      local.get $t2
+      local.get $xs
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $xs
       if
         local.get $xs
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $xs
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'2
       end
     end
     ;; 15 |     n

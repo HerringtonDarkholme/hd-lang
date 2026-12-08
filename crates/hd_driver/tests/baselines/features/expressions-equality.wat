@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $opt_some (param $t1 i32) (param $t2 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $o i32) (local $t0 i32)
+  (func $opt_some (param $t1 i32) (param $t2 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 24 |     o == .Some(s)
     global.get $stack
     global.get $stack_limit
@@ -29,28 +29,26 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $o
-    local.get $t1
-    i32.store $heap
-    local.get $o
-    local.get $t2
-    i32.store $heap offset=4
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $s.0
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $s.1
+    i32.store $heap offset=28
+    local.get $t0
     i32.const 24
     i32.add
-    local.tee $t1
-    local.get $s.0
-    i32.store $heap
-    local.get $t1
-    local.get $s.1
-    i32.store $heap offset=4
-    local.get $o
-    local.get $t1
     call $"impl[T < ?Copy & Eq] Eq for T?.eq[string]"
     local.get $t0
     i32.const 32
@@ -63,7 +61,7 @@
     local.get $b
     call $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]"
   )
-  (func $list_ne (param $b i32) (param $t1 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $list_ne (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 15 |     a != b
     global.get $stack
     global.get $stack_limit
@@ -83,22 +81,20 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
+    local.get $t1
+    i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 24
     i32.add
-    local.tee $b
-    local.get $t1
-    i32.store $heap
-    local.get $a
-    local.get $b
     call $"impl[T < Eq] Eq for List[T].eq[string]"
     i32.eqz
     local.get $t0
@@ -114,7 +110,7 @@
     local.get $b.1
     call $rt:str_eq
   )
-  (func $rec_eq (param $b i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $rec_eq (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 18 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -134,41 +130,39 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $a
     local.get $t1
-    i32.store $heap offset=4
-    local.get $a
-    local.get $t2
     i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
+    local.get $t4
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 32
     i32.add
-    local.tee $b
-    local.get $t3
-    i32.store $heap
-    local.get $b
-    local.get $t4
-    i32.store $heap offset=4
-    local.get $b
-    local.get $t5
-    i32.store $heap offset=8
-    local.get $a
-    local.get $b
     call $"derive Eq for Rec.eq"
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
   )
-  (func $opt_none (param $t1 i32) (param $t2 i32) (result i32) (local $o i32) (local $t0 i32) (local $t3 i32)
+  (func $opt_none (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
     ;; 21 |     o == .None
     global.get $stack
     global.get $stack_limit
@@ -188,19 +182,16 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $o
     local.get $t1
-    i32.store $heap
-    local.get $o
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     block
       block
         block
-          local.get $o
-          i32.load $heap
+          local.get $t0
+          i32.load $heap offset=8
           br_if 1
           br 0
           unreachable

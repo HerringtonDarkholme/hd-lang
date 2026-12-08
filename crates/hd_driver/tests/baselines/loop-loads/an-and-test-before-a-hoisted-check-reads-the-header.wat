@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $top i32) (local $t0 i32) (local $t2 i64) (local $value i64) (local $t3 i32) (local $text.0 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $value'1 i32) (local $t0 i32) (local $t2 i64) (local $value'2 i64) (local $t3 i32) (local $text.0 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32)
     ;; 18 |     let mut top = [9, 0, 8, 1, 4, 2, 3, 3, 0, 0]
     global.get $stack
     global.get $stack_limit
@@ -47,83 +47,82 @@
     local.get $t1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 0
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 8
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 1
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 4
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 2
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 3
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 3
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 4
     i32.add
-    local.tee $top
+    local.tee $value'1
     i32.const 0
     i32.store $heap offset=16
-    local.get $top
+    local.get $value'1
     i32.const 0
     i32.store $heap offset=20
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    ;; 19 |     println("${shift(&mut top, 5)} ${debug(top)}")
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $top
-    local.get $t1
-    i32.store $heap
-    ;; 19 |     println("${shift(&mut top, 5)} ${debug(top)}")
-    local.get $top
     i32.const 5
     call $shift
     i64.extend_i32_s
     local.tee $t2
-    local.tee $value
+    local.tee $value'2
     call $signed_magnitude
     call $unsigned_width
-    local.get $value
+    local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
     local.set $t1
-    local.get $top
-    i32.load $heap
-    local.get $top
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
-    local.set $top
+    i32.store $heap offset=8
+    local.set $value'1
     i32.const 16
     i32.const -2147450874
     call $rt:new/class-2
@@ -154,7 +153,7 @@
         call $retain_known
       end
     end
-    local.get $top
+    local.get $value'1
     local.get $text.0
     call $"impl[T < Debug] Debug for List[T].debug[i32]"
     local.get $t3
@@ -174,23 +173,23 @@
     end
     local.set $t3
     local.set $text.0
-    local.get $top
+    local.get $value'1
     if
-      local.get $top
+      local.get $value'1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $top
+        local.get $value'1
         call $rt:release_ref'1
       end
     end
     local.get $t1
     i32.const 1
     i32.add
-    local.tee $top
+    local.tee $value'1
     local.get $t3
     i32.add
     local.tee $t4
@@ -212,7 +211,7 @@
     i32.const 32
     i32.store8 $heap
     local.get $t6
-    local.get $top
+    local.get $value'1
     i32.add
     local.get $text.0
     local.get $t3

@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $xs i32) (local $t0 i32) (local $t2 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 20 |     let mut xs = [1i64, 2, 3, 4]
     global.get $stack
     global.get $stack_limit
@@ -37,48 +37,44 @@
     local.get $t1
     i32.const 8
     i32.add
-    local.tee $xs
+    local.tee $t2
     i64.const 2
     i64.store $heap offset=16
-    local.get $xs
+    local.get $t2
     i32.const 8
     i32.add
-    local.tee $xs
+    local.tee $t2
     i64.const 3
     i64.store $heap offset=16
-    local.get $xs
+    local.get $t2
     i64.const 4
     i64.store $heap offset=24
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    ;; 21 |     println(total(&mut xs))
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $xs
-    local.get $t1
-    i32.store $heap
-    ;; 21 |     println(total(&mut xs))
-    local.get $xs
     call $total
-    local.set $t2
-    local.get $xs
+    local.set $t3
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $xs
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
-    local.get $t2
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

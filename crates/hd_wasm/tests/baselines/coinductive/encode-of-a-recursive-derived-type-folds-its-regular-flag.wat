@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 23 funcref))
-  (func $entry (param $n i32) (result i32 i32) (local $t2 i32) (local $value.0 i32) (local $value.1 i32) (local $t1 i32) (local $error i32) (local $t0 i32)
+  (func $entry (param $n i32) (result i32 i32) (local $t2 i32) (local $value.0 i32) (local $value.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     if Node::regular():
     global.get $stack
     global.get $stack_limit
@@ -35,23 +35,20 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $error
-    i32.const 0
-    i32.store $heap
-    local.get $error
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $error
     i32.const 0
     i32.store $heap offset=8
-    local.get $error
+    local.get $t0
     i32.const 0
     i32.store $heap offset=12
-    local.get $error
+    local.get $t0
     i32.const 0
     i32.store $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=24
     block
       block
         block
@@ -61,21 +58,21 @@
           if
             br 1
           else
-            local.get $error
+            local.get $t0
             local.get $t2
-            i32.store $heap
-            local.get $error
-            local.get $value.0
-            i32.store $heap offset=4
-            local.get $error
-            local.get $value.1
             i32.store $heap offset=8
-            local.get $error
-            local.get $t1
+            local.get $t0
+            local.get $value.0
             i32.store $heap offset=12
-            local.get $error
-            local.get $n
+            local.get $t0
+            local.get $value.1
             i32.store $heap offset=16
+            local.get $t0
+            local.get $t1
+            i32.store $heap offset=20
+            local.get $t0
+            local.get $n
+            i32.store $heap offset=24
             br 2
           end
           unreachable
@@ -84,26 +81,25 @@
       end
       i32.const 1148 ;; &"JSON value is writable"
       i32.const 22
-      local.get $error
+      local.get $t0
+      i32.const 8
+      i32.add
       i32.const 976 ;; &vtable[rt:dyn_slot]
       i32.const 14
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $error
-    if
-      local.get $error
-      i32.load $heap
-      local.get $error
-      i32.load $heap offset=4
-      local.get $error
-      i32.load $heap offset=8
-      local.get $error
-      i32.load $heap offset=12
-      local.get $error
-      i32.load $heap offset=16
-      call $"release_value[std.encoding.json.JsonWriteError]"
-    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $t0
+    i32.load $heap offset=20
+    local.get $t0
+    i32.load $heap offset=24
+    call $"release_value[std.encoding.json.JsonWriteError]"
     local.get $value.0
     local.get $value.1
     ;; 16 |     if Node::regular():

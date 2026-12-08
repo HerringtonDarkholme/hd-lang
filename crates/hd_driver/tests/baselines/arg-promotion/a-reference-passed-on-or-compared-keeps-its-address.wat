@@ -17,7 +17,7 @@
     local.get $p
     return_call $norm
   )
-  (func $use_all (result i32) (local $p i32) (local $t0 i32)
+  (func $use_all (result i32) (local $t0 i32)
     ;; 21 |     let p = Point { x: +1, y: +2 }
     global.get $stack
     global.get $stack_limit
@@ -37,21 +37,24 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 2
+    i32.store $heap offset=12
+    ;; 23 |     if same_place(&p, &p):
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $p
-    i32.const 1
-    i32.store $heap
-    local.get $p
-    i32.const 2
-    i32.store $heap offset=4
-    ;; 23 |     if same_place(&p, &p):
-    local.get $p
-    local.get $p
+    local.get $t0
+    i32.const 8
+    i32.add
     call $same_place
     if (result i32)
     ;; 24 |         relay(&p) + n
-      local.get $p
+      local.get $t0
+      i32.const 8
+      i32.add
       call $relay
       i32.const 3
       i32.add

@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $list_size (param $t1 i32) (result i32) (local $items i32) (local $t0 i32) (local $t2 i32)
+  (func $list_size (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32)
     ;; 12 |     read := fn() -> usize: items.len()
     global.get $stack
     global.get $stack_limit
@@ -28,19 +28,16 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $items
     local.get $t1
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 13 |     items.push(91)
-    local.get $items
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
-    i32.store $heap
-    local.get $items
-    i32.load $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t1
     i32.load $heap offset=4
     local.tee $t2
@@ -52,9 +49,9 @@
       i32.const 3
       call_indirect $table0 (param i32) (result i32)
       local.set $t1
-      local.get $items
+      local.get $t0
       local.get $t1
-      i32.store $heap
+      i32.store $heap offset=8
     end
     local.get $t1
     local.get $t2
@@ -69,8 +66,8 @@
     i32.add
     i32.store $heap offset=4
     ;; 14 |     read()
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t1
     call $retain_known
     local.get $t1
@@ -88,20 +85,17 @@
     end
     local.set $t1
     ;; 12 |     read := fn() -> usize: items.len()
-    local.get $items
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $items
+      local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $items
       if
-        local.get $items
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $items
-          call $rt:release_ref
-        end
+        local.get $t2
+        call $rt:release_ref
       end
     end
     local.get $t1

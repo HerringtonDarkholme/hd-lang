@@ -82,7 +82,7 @@
     local.get $t0
     i32.const 360 ;; &vtable[rt:dyn_slot, rt:dyn_slot]
   )
-  (func $local_mut (param $u.name.0 i32) (param $u.name.1 i32) (param $n.0 i32) (param $n.1 i32) (result i32) (local $v i32) (local $t0 i32)
+  (func $local_mut (param $u.name.0 i32) (param $u.name.1 i32) (param $n.0 i32) (param $n.1 i32) (result i32) (local $t0 i32)
     ;; 34 |     let mut v = u
     global.get $stack
     global.get $stack_limit
@@ -102,31 +102,27 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $u.name.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $u.name.1
+    i32.store $heap offset=12
+    ;; 35 |     through_mut(&mut v, n)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $v
-    local.get $u.name.0
-    i32.store $heap
-    local.get $v
-    local.get $u.name.1
-    i32.store $heap offset=4
-    ;; 35 |     through_mut(&mut v, n)
-    local.get $v
     i32.const 360 ;; &vtable[rt:dyn_slot, rt:dyn_slot]
     local.get $n.0
     local.get $n.1
     call $through_mut
     local.set $u.name.0
     ;; 34 |     let mut v = u
-    local.get $v
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $u.name.1
     if
-      local.get $v
-      i32.load $heap
-      local.tee $u.name.1
-      if
-        local.get $u.name.1
-        call $rt:release_ref
-      end
+      local.get $u.name.1
+      call $rt:release_ref
     end
     local.get $u.name.0
     local.get $t0

@@ -163,17 +163,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $s.0
     local.get $t2
-    i32.store $heap
-    local.get $s.0
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $s.0
-    local.get $log
     i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $log
+    i32.store $heap offset=16
     ;; 25 |     if n < 0:
     local.get $n
     i32.const 0
@@ -188,10 +185,10 @@
     ;; 25 |     if n < 0:
     end
     ;; 27 |     r.name.len()
-    local.get $s.0
-    i32.load $heap
-    local.get $s.0
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $log
     drop
     ;; 24 |     using r = Res { name: s + "?", log: log }
@@ -199,23 +196,24 @@
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $s.0
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl Disposable for Res.dispose"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $s.0
-    if
-      local.get $s.0
-      i32.load $heap
-      local.get $s.0
-      i32.load $heap offset=4
-      local.get $s.0
-      i32.load $heap offset=8
-      call $"release_value[Res]"
-    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    call $"release_value[Res]"
+    ;; 27 |     r.name.len()
     local.get $log
+    ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $t0
     i32.const 24
     i32.add

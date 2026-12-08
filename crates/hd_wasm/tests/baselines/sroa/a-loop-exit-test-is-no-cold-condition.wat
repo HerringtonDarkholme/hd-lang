@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $over_range (param $n i64) (result i64) (local $c i32) (local $t0 i32) (local $t1 i64) (local $i i64)
+  (func $over_range (param $n i64) (result i64) (local $t0 i32) (local $t1 i64) (local $i i64)
     ;; 37 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -28,14 +28,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $c
-    i64.const 0
-    i64.store $heap
-    local.get $c
     i64.const 0
     i64.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     ;; 38 |     for i in 0..n:
     block
       loop
@@ -51,25 +48,27 @@
         i64.add
         local.set $t1
     ;; 39 |         bump(&mut c, i)
-        local.get $c
+        local.get $t0
+        i32.const 8
+        i32.add
         local.get $i
         call $bump
     ;; 40 |         c.misses += 1
-        local.get $c
-        local.get $c
-        i64.load $heap offset=8
+        local.get $t0
+        local.get $t0
+        i64.load $heap offset=16
         i64.const 1
         i64.add
-        i64.store $heap offset=8
+        i64.store $heap offset=16
     ;; 38 |     for i in 0..n:
         br 0
       end
     end
     ;; 41 |     c.total()
-    local.get $c
-    i64.load $heap
-    local.get $c
+    local.get $t0
     i64.load $heap offset=8
+    local.get $t0
+    i64.load $heap offset=16
     i64.add
     ;; 37 |     let mut c = Counter { hits: 0, misses: 0 }
     local.get $t0
@@ -103,7 +102,7 @@
     i64.add
     i64.store $heap
   )
-  (func $over_list (param $xs i32) (result i64) (local $c i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $s.1 i32) (local $s.0 i32)
+  (func $over_list (param $xs i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $s.1 i32) (local $s.0 i32)
     ;; 30 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -123,14 +122,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $c
-    i64.const 0
-    i64.store $heap
-    local.get $c
     i64.const 0
     i64.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     ;; 31 |     for s in xs:
     local.get $xs
     i32.load $heap offset=4
@@ -167,7 +163,9 @@
           local.get $s.0
           call $retain
         end
-        local.get $c
+        local.get $t0
+        i32.const 8
+        i32.add
         local.get $s.0
         local.get $s.1
         call $note
@@ -177,21 +175,21 @@
           call $rt:release_ref'1
         end
     ;; 33 |         c.misses += 1
-        local.get $c
-        local.get $c
-        i64.load $heap offset=8
+        local.get $t0
+        local.get $t0
+        i64.load $heap offset=16
         i64.const 1
         i64.add
-        i64.store $heap offset=8
+        i64.store $heap offset=16
     ;; 31 |     for s in xs:
         br 0
       end
     end
     ;; 34 |     c.total()
-    local.get $c
-    i64.load $heap
-    local.get $c
+    local.get $t0
     i64.load $heap offset=8
+    local.get $t0
+    i64.load $heap offset=16
     i64.add
     ;; 30 |     let mut c = Counter { hits: 0, misses: 0 }
     local.get $t0
@@ -199,7 +197,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_hand (param $xs i32) (result i64) (local $c i32) (local $t0 i32) (local $t1 i32) (local $it i32) (local $x i64)
+  (func $by_hand (param $xs i32) (result i64) (local $t0 i32) (local $t1 i32) (local $x i64)
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -219,14 +217,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $c
-    i64.const 0
-    i64.store $heap
-    local.get $c
     i64.const 0
     i64.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     ;; 45 |     let mut it = xs.iter()
     local.get $xs
     i32.load $heap offset=4
@@ -236,23 +231,24 @@
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    i32.const 32
-    i32.add
-    local.tee $it
     ;; 45 |     let mut it = xs.iter()
     local.get $xs
-    i32.store $heap
-    local.get $it
+    ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
+    i32.store $heap offset=32
+    ;; 45 |     let mut it = xs.iter()
+    local.get $t0
     i32.const 0
-    i32.store $heap offset=4
-    local.get $it
+    i32.store $heap offset=36
+    local.get $t0
     local.get $t1
-    i32.store $heap offset=8
+    i32.store $heap offset=40
     ;; 46 |     while true:
     block
       loop
     ;; 47 |         match it.next():
-        local.get $it
+        local.get $t0
+        i32.const 32
+        i32.add
         call $"impl[T] Iterator[T] for ListIter[T].next[i64]"
         local.set $x
         local.set $xs
@@ -268,16 +264,18 @@
               unreachable
             end
     ;; 49 |                 bump(&mut c, x)
-            local.get $c
+            local.get $t0
+            i32.const 8
+            i32.add
             local.get $x
             call $bump
     ;; 50 |                 c.misses += 1
-            local.get $c
-            local.get $c
-            i64.load $heap offset=8
+            local.get $t0
+            local.get $t0
+            i64.load $heap offset=16
             i64.const 1
             i64.add
-            i64.store $heap offset=8
+            i64.store $heap offset=16
     ;; 47 |         match it.next():
             br 1
           end
@@ -290,26 +288,23 @@
       end
     end
     ;; 52 |     c.total()
-    local.get $it
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $xs
     if
-      local.get $it
+      local.get $xs
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $xs
       if
         local.get $xs
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $xs
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'2
       end
     end
-    local.get $c
-    i64.load $heap
-    local.get $c
+    local.get $t0
     i64.load $heap offset=8
+    local.get $t0
+    i64.load $heap offset=16
     i64.add
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     local.get $t0

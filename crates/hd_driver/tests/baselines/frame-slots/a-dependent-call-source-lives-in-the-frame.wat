@@ -7,7 +7,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $length (result i32) (local $seen i32) (local $t0 i32) (local $user i32)
+  (func $length (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |     let mut seen = +0
     global.get $stack
     global.get $stack_limit
@@ -27,46 +27,43 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $seen
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $user
     ;; 20 |     user := User { name: "ada", age: 36 }
     i32.const 311 ;; &"ada"
-    i32.store $heap
-    local.get $user
+    ;; 19 |     let mut seen = +0
+    i32.store $heap offset=24
+    ;; 20 |     user := User { name: "ada", age: 36 }
+    local.get $t0
     i32.const 3
-    i32.store $heap offset=4
-    local.get $user
+    i32.store $heap offset=28
+    local.get $t0
     i32.const 36
-    i32.store $heap offset=8
+    i32.store $heap offset=32
     ;; 21 |     n := user.name(&mut seen)
-    local.get $user
-    local.get $seen
+    local.get $t0
+    i32.const 24
+    i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl User.name"
     ;; 22 |     n.len()
     call $"impl string.len"
-    local.set $seen
+    local.set $t1
     ;; 19 |     let mut seen = +0
-    local.get $user
+    local.get $t0
+    i32.load $heap offset=24
+    local.tee $t2
     if
-      local.get $user
-      i32.load $heap
-      local.tee $user
-      if
-        local.get $user
-        call $rt:release_ref
-      end
+      local.get $t2
+      call $rt:release_ref
     end
-    local.get $seen
+    local.get $t1
     local.get $t0
     i32.const 40
     i32.add

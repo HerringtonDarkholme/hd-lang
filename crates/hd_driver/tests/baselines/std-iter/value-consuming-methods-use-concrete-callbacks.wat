@@ -34,7 +34,7 @@
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     local.get $t0
   )
-  (func $sum_positive (param $values i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
+  (func $sum_positive (param $values i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     let total = +0
     global.get $stack
     global.get $stack_limit
@@ -54,11 +54,8 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $total
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 10 |     values.iter()
     local.get $values
     i32.load $heap offset=4
@@ -70,13 +67,15 @@
     i32.const 0
     ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     i32.const 1
-    local.get $total
+    local.get $t0
+    i32.const 8
+    i32.add
     ;; 10 |     values.iter()
     i32.const 0
     call $"Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]"
     ;; 15 |     total
-    local.get $total
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     ;; 9 |     let total = +0
     local.get $t0
     i32.const 16
@@ -94,7 +93,7 @@
     i32.add
     i32.store $heap
   )
-  (func $matching (param $values i32) (result i32 i32) (local $t1 i32) (local $cursor i32) (local $t0 i32)
+  (func $matching (param $values i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 5 |     let mut cursor = values.iter()
     global.get $stack
     global.get $stack_limit
@@ -117,39 +116,35 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $values
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $cursor
-    local.get $values
-    i32.store $heap
-    local.get $cursor
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $cursor
-    local.get $t1
-    i32.store $heap offset=8
-    ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
-    local.get $cursor
     i32.const 2
     i32.const 0
     call $"Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]"
     local.set $values
     local.set $t1
     ;; 5 |     let mut cursor = values.iter()
-    local.get $cursor
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $cursor
+      local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $cursor
       if
-        local.get $cursor
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $cursor
-          call $rt:release_ref
-        end
+        local.get $t2
+        call $rt:release_ref
       end
     end
     local.get $t1
@@ -202,7 +197,7 @@
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     local.get $t0
   )
-  (func $sum_positive (param $values i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
+  (func $sum_positive (param $values i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     let total = +0
     global.get $stack
     global.get $stack_limit
@@ -222,11 +217,8 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $total
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 10 |     values.iter()
     local.get $values
     i32.load $heap offset=4
@@ -238,13 +230,15 @@
     i32.const 1
     ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     i32.const 2
-    local.get $total
+    local.get $t0
+    i32.const 8
+    i32.add
     ;; 10 |     values.iter()
     i32.const 0
     call $"Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]"
     ;; 15 |     total
-    local.get $total
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     ;; 9 |     let total = +0
     local.get $t0
     i32.const 16
@@ -262,7 +256,7 @@
     i32.add
     i32.store $heap
   )
-  (func $matching (param $values i32) (result i32 i32) (local $t1 i32) (local $cursor i32) (local $t0 i32)
+  (func $matching (param $values i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 5 |     let mut cursor = values.iter()
     global.get $stack
     global.get $stack_limit
@@ -285,44 +279,40 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $values
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $cursor
-    local.get $values
-    i32.store $heap
-    local.get $cursor
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $cursor
-    local.get $t1
-    i32.store $heap offset=8
-    ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
-    local.get $cursor
     i32.const 3
     i32.const 0
     call $"Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]"
     local.set $values
     local.set $t1
     ;; 5 |     let mut cursor = values.iter()
-    local.get $cursor
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $cursor
+      local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $cursor
       if
-        local.get $cursor
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $cursor
-          call $rt:release_ref
-        else
-          call $skipped_test
-        end
+        local.get $t2
+        call $rt:release_ref
       else
         call $skipped_test
       end
+    else
+      call $skipped_test
     end
     local.get $t1
     local.get $values

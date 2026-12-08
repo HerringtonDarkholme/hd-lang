@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $framed (param $n i64) (result i64) (local $x i32) (local $t0 i32)
+  (func $framed (param $n i64) (result i64) (local $t0 i32)
     ;; 13 |     let mut x = n
     global.get $stack
     global.get $stack_limit
@@ -24,13 +24,12 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $n
+    i64.store $heap offset=8
+    ;; 14 |     bump(&mut x)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $x
-    local.get $n
-    i64.store $heap
-    ;; 14 |     bump(&mut x)
-    local.get $x
     call $bump
     ;; 13 |     let mut x = n
     local.get $t0

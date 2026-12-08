@@ -9,7 +9,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 27 funcref))
-  (func $borrowed (param $values'2 i32) (result i32) (local $values'1 i32) (local $t0 i32)
+  (func $borrowed (param $values i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -29,41 +29,37 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    ;; 29 |     reader := fn() -> usize:
+    local.get $values
+    ;; (no span)
+    i32.store $heap offset=8
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $values'1
-    ;; 29 |     reader := fn() -> usize:
-    local.get $values'2
-    i32.store $heap
-    ;; (no span)
-    local.get $values'1
     i32.const 8
     call_indirect $table0 (param i32) (result i32)
     call $"impl string.len"
-    local.set $values'2
-    local.get $values'1
+    local.set $values
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $values'1
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $values'1
+      global.get $tracing
+      i32.or
       if
-        local.get $values'1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $values'1
-          call $rt:release_ref
-        else
-          call $skipped_test
-        end
+        local.get $t1
+        call $rt:release_ref
       else
         call $skipped_test
       end
+    else
+      call $skipped_test
     end
-    local.get $values'2
+    local.get $values
     local.get $t0
     i32.const 16
     i32.add

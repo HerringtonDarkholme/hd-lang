@@ -114,7 +114,7 @@
       end
     end
   )
-  (func $inserted (param $xs i32) (param $j i32) (result i64) (local $ys i32) (local $t0 i32) (local $t1 i64)
+  (func $inserted (param $xs i32) (param $j i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i32)
     ;; 23 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -134,14 +134,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $ys
     local.get $xs
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 24 |     c := ys[j]
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $xs
     local.get $j
     local.get $xs
@@ -158,19 +155,21 @@
     i32.add
     i64.load $heap offset=16
     ;; 25 |     ys.insert(0, 7)
-    local.get $ys
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     i64.const 7
     call $"impl[T] List[T].insert[i64]"
     ;; 26 |     ys[j] = c
     local.set $t1
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
     local.set $xs
-    local.get $ys
+    local.get $t0
     local.get $xs
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $j
     local.get $xs
     i32.load $heap offset=4
@@ -187,8 +186,8 @@
     local.get $t1
     i64.store $heap offset=16
     ;; 27 |     ys[0]
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $xs
     i32.const 0
     local.get $xs
@@ -202,35 +201,32 @@
     i64.load $heap offset=16
     local.set $t1
     ;; 23 |     let mut ys = xs
-    local.get $ys
-    if
-      local.get $ys
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $xs
+    block
+      local.get $xs
+      i32.eqz
+      br_if 0
+      local.get $xs
+      i32.const 8
+      i32.sub
+      local.tee $j
       i32.load $heap
-      local.set $xs
-      block
-        local.get $xs
-        i32.eqz
-        br_if 0
-        local.get $xs
-        i32.const 8
-        i32.sub
-        local.tee $j
-        i32.load $heap
-        local.tee $ys
+      local.tee $t2
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $j
+        local.get $t2
         i32.const 1
-        i32.gt_u
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t2
         if
-          local.get $j
-          local.get $ys
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $ys
-          if
-            local.get $xs
-            call $rt:release_ref
-          end
+          local.get $xs
+          call $rt:release_ref
         end
       end
     end
@@ -240,7 +236,7 @@
     i32.add
     global.set $stack
   )
-  (func $popped (param $xs i32) (param $j i32) (result i64) (local $ys i32) (local $t0 i32) (local $t1 i64)
+  (func $popped (param $xs i32) (param $j i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i32)
     ;; 16 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -260,14 +256,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $ys
     local.get $xs
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 17 |     c := ys[j]
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $xs
     local.get $j
     local.get $xs
@@ -284,19 +277,21 @@
     i32.add
     i64.load $heap offset=16
     ;; 18 |     let _ = ys.pop()
-    local.get $ys
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] List[T].pop[i64]"
     drop
     drop
     ;; 19 |     ys[j] = c
     local.set $t1
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
     local.set $xs
-    local.get $ys
+    local.get $t0
     local.get $xs
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $j
     local.get $xs
     i32.load $heap offset=4
@@ -313,8 +308,8 @@
     local.get $t1
     i64.store $heap offset=16
     ;; 20 |     ys[0]
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $xs
     i32.const 0
     local.get $xs
@@ -328,35 +323,32 @@
     i64.load $heap offset=16
     local.set $t1
     ;; 16 |     let mut ys = xs
-    local.get $ys
-    if
-      local.get $ys
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $xs
+    block
+      local.get $xs
+      i32.eqz
+      br_if 0
+      local.get $xs
+      i32.const 8
+      i32.sub
+      local.tee $j
       i32.load $heap
-      local.set $xs
-      block
-        local.get $xs
-        i32.eqz
-        br_if 0
-        local.get $xs
-        i32.const 8
-        i32.sub
-        local.tee $j
-        i32.load $heap
-        local.tee $ys
+      local.tee $t2
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $j
+        local.get $t2
         i32.const 1
-        i32.gt_u
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t2
         if
-          local.get $j
-          local.get $ys
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $ys
-          if
-            local.get $xs
-            call $rt:release_ref
-          end
+          local.get $xs
+          call $rt:release_ref
         end
       end
     end

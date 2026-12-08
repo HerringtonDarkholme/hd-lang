@@ -82,7 +82,7 @@
     i32.const 312 ;; &vtable[rt:dyn_slot]
     return_call $total
   )
-  (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $cursor i32) (local $t0 i32) (local $sum i64) (local $x i64)
+  (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $t0 i32) (local $sum i64) (local $x i64)
     ;; 35 |     let mut cursor = items
     global.get $stack
     global.get $stack_limit
@@ -102,19 +102,18 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $cursor
     local.get $items.source.0
-    i32.store $heap
-    local.get $cursor
+    i32.store $heap offset=8
+    local.get $t0
     local.get $items.source.1
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     ;; 37 |     while true:
     block
       loop
     ;; 38 |         match cursor.step():
-        local.get $cursor
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl Step for Erased.step'2"
         local.set $x
         local.set $items.source.0
@@ -145,15 +144,12 @@
         br 0
       end
     end
-    local.get $cursor
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $items.source.0
     if
-      local.get $cursor
-      i32.load $heap
-      local.tee $items.source.0
-      if
-        local.get $items.source.0
-        call $rt:release_ref
-      end
+      local.get $items.source.0
+      call $rt:release_ref
     end
     ;; 41 |     sum
     local.get $sum

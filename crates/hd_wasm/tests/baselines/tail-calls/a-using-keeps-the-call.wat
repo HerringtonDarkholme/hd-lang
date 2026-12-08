@@ -54,7 +54,7 @@
     i64.const 2
     i64.mul
   )
-  (func $guarded (param $log i32) (param $n i64) (result i64) (local $r i32) (local $t0 i32)
+  (func $guarded (param $log i32) (param $n i64) (result i64) (local $t0 i32)
     ;; 19 |     using r = Res { log: log }
     global.get $stack
     global.get $stack_limit
@@ -74,11 +74,8 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $r
     local.get $log
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 20 |     twice(n)
     local.get $n
     call $twice
@@ -88,26 +85,25 @@
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $r
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl Disposable for Res.dispose"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $r
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $log
     if
-      local.get $r
+      local.get $log
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $log
       if
         local.get $log
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $log
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $n

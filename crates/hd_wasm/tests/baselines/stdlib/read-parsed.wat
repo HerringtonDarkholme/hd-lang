@@ -702,7 +702,7 @@
     local.get $t9
     local.get $t8
   )
-  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (param $value.4 f64) (param $value.5 i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (param $value.4 f64) (param $value.5 i32) (result i32 i32 i32 i32 i32) (local $t0 i32)
     ;; 24 |     from_json(value)
     global.get $stack
     global.get $stack_limit
@@ -734,76 +734,62 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $value.0
     call $"impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]"
-    local.set $value.1
-    local.set $value.2
-    local.set $value.5
-    local.set $t1
-    local.set $t2
-    local.get $value.0
-    if
-      local.get $value.0
-      i32.load $heap
-      local.get $value.0
-      i32.load8_u $heap offset=8
-      local.get $value.0
-      i32.load $heap offset=8
-      local.get $value.0
-      i64.load $heap offset=8
-      local.get $value.0
-      f64.load $heap offset=8
-      local.get $value.0
-      i32.load $heap offset=12
-      local.get $value.0
-      i32.load8_u $heap offset=88
-      local.get $value.0
-      i32.load $heap offset=80
-      local.get $value.0
-      i32.load $heap offset=32
-      local.get $value.0
-      i32.load $heap offset=36
-      local.get $value.0
-      i32.load $heap offset=84
-      local.get $value.0
-      i32.load $heap offset=40
-      local.get $value.0
-      i32.load $heap offset=44
-      local.get $value.0
-      i32.load $heap offset=48
-      local.get $value.0
-      i32.load $heap offset=52
-      local.get $value.0
-      i32.load $heap offset=56
-      local.get $value.0
-      i32.load $heap offset=60
-      local.get $value.0
-      i32.load $heap offset=64
-      local.get $value.0
-      i32.load $heap offset=68
-      local.get $value.0
-      i32.load $heap offset=72
-      local.get $value.0
-      i32.load $heap offset=16
-      local.get $value.0
-      i32.load $heap offset=20
-      local.get $value.0
-      i32.load $heap offset=24
-      local.get $value.0
-      i32.load $heap offset=28
-      local.get $value.0
-      i32.load $heap offset=76
-      local.get $value.0
-      i32.load8_u $heap offset=89
-      local.get $value.0
-      i32.load8_u $heap offset=90
-      call $"release_value[std.encoding.json.JsonReader]"
-    end
-    local.get $t2
-    local.get $t1
-    local.get $value.5
-    local.get $value.2
-    local.get $value.1
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load8_u $heap offset=16
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $t0
+    i64.load $heap offset=16
+    local.get $t0
+    f64.load $heap offset=16
+    local.get $t0
+    i32.load $heap offset=20
+    local.get $t0
+    i32.load8_u $heap offset=96
+    local.get $t0
+    i32.load $heap offset=88
+    local.get $t0
+    i32.load $heap offset=40
+    local.get $t0
+    i32.load $heap offset=44
+    local.get $t0
+    i32.load $heap offset=92
+    local.get $t0
+    i32.load $heap offset=48
+    local.get $t0
+    i32.load $heap offset=52
+    local.get $t0
+    i32.load $heap offset=56
+    local.get $t0
+    i32.load $heap offset=60
+    local.get $t0
+    i32.load $heap offset=64
+    local.get $t0
+    i32.load $heap offset=68
+    local.get $t0
+    i32.load $heap offset=72
+    local.get $t0
+    i32.load $heap offset=76
+    local.get $t0
+    i32.load $heap offset=80
+    local.get $t0
+    i32.load $heap offset=24
+    local.get $t0
+    i32.load $heap offset=28
+    local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i32.load $heap offset=36
+    local.get $t0
+    i32.load $heap offset=84
+    local.get $t0
+    i32.load8_u $heap offset=97
+    local.get $t0
+    i32.load8_u $heap offset=98
+    call $"release_value[std.encoding.json.JsonReader]"
     local.get $t0
     i32.const 104
     i32.add

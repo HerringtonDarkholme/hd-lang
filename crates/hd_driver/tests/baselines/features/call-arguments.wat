@@ -151,7 +151,7 @@
     local.get $n
     i32.div_u
   )
-  (func $calls (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t i32) (local $t0 i32)
+  (func $calls (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t0 i32)
     ;; 22 |     let mut t = s
     global.get $stack
     global.get $stack_limit
@@ -176,16 +176,15 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $s.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $s.1
+    i32.store $heap offset=12
+    ;; 23 |     by_mut(&mut t)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t
-    local.get $s.0
-    i32.store $heap
-    local.get $t
-    local.get $s.1
-    i32.store $heap offset=4
-    ;; 23 |     by_mut(&mut t)
-    local.get $t
     call $by_mut
     ;; 24 |     by_value(s) + by_ref(&s) + by_value(t) + by_ptr(n)
     local.get $s.0
@@ -200,18 +199,18 @@
       call $rt:release_ref
     end
     i32.add
-    local.get $t
-    i32.load $heap
-    local.get $t
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $s.0
     local.tee $s.1
-    local.get $t
+    local.get $t0
     i32.const 0
-    i32.store $heap
-    local.get $t
+    i32.store $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     local.get $s.0
     call $by_value
     local.get $s.1

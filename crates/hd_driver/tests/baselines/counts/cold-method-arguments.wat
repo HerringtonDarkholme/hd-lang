@@ -569,7 +569,7 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $reader i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 25 |     reader := Reader { padding: 0 }
     global.get $stack
     global.get $stack_limit
@@ -589,11 +589,8 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $reader
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
     i32.const 1
     call $rt:list_buf
@@ -608,7 +605,9 @@
     i32.store $heap offset=20
     call $rt:forbid_check
     i32.const 0
-    local.get $reader
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
@@ -660,14 +659,14 @@
       end
     end
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
-    local.get $reader
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t4
     ;; 25 |     reader := Reader { padding: 0 }
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $reader
+    local.tee $t1
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $t4
     i32.store $heap
@@ -684,7 +683,7 @@
     i32.store $heap offset=20
     call $rt:forbid_check
     i32.const 0
-    local.get $reader
+    local.get $t1
     i32.const 692 ;; &vtable[rt:dyn_trap, rt:drive]
     local.get $t4
     local.get $provider0

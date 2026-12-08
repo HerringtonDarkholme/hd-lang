@@ -41,7 +41,7 @@
     local.get $t1
     i64.add
   )
-  (func $"impl Held.share" (param $self i32) (result i64) (local $c i32) (local $t0 i32)
+  (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32)
     ;; 22 |         c := self.count.clone()
     global.get $stack
     global.get $stack_limit
@@ -66,27 +66,23 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $self
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=16
+    ;; 23 |         i64(Arc::strong_count(&c))
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $c
-    local.get $self
-    i32.store $heap
-    local.get $c
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $c
-    i32.const 1
-    i32.store $heap offset=8
-    ;; 23 |         i64(Arc::strong_count(&c))
-    local.get $c
     call $"impl[T < ?Copy] Arc[T].strong_count[i64]"
-    local.set $self
-    local.get $c
-    if
-      local.get $c
-      call $"release_value[std.sync.Arc[i64]]"
-    end
-    local.get $self
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.sync.Arc[i64]]"
     i64.extend_i32_u
     ;; 22 |         c := self.count.clone()
     local.get $t0

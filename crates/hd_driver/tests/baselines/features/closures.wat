@@ -40,7 +40,7 @@
     i32.store $heap offset=8
     local.get $t0
   )
-  (func $shared (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t i32) (local $t0 i32)
+  (func $shared (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     let mut t = s
     global.get $stack
     global.get $stack_limit
@@ -60,17 +60,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t
     local.get $s.0
-    i32.store $heap
-    local.get $t
+    i32.store $heap offset=8
+    local.get $t0
     local.get $s.1
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     ;; 20 |     add()
-    local.get $t
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $s.0
     if
       local.get $s.0
@@ -81,39 +78,39 @@
       local.get $s.0
       call $rt:release_ref
     end
-    local.get $t
-    i32.load $heap
-    local.get $t
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
-    local.get $t
-    i32.load $heap offset=4
-    local.get $t
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
     i32.const 0
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     i32.const 358 ;; &"x"
     i32.const 1
     call $rt:str_append
     local.set $s.0
     local.set $s.1
-    local.get $t
-    i32.load $heap
-    local.get $t
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     local.get $s.1
-    i32.store $heap
-    local.get $t
+    i32.store $heap offset=8
+    local.get $t0
     local.get $s.0
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     local.tee $s.0
     if
       local.get $s.0
       call $rt:release_ref
     end
     ;; 21 |     t
-    local.get $t
-    i32.load $heap
-    local.get $t
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $s.0
     local.tee $s.1
     if
@@ -121,15 +118,12 @@
       call $retain
     end
     ;; 18 |     let mut t = s
-    local.get $t
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $t
-      i32.load $heap
-      local.tee $t
-      if
-        local.get $t
-        call $rt:release_ref
-      end
+      local.get $t1
+      call $rt:release_ref
     end
     local.get $s.1
     local.get $s.0

@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $size i32) (local $empty i32) (local $t0 i32) (local $t3 i64) (local $value i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $size i32) (local $t0 i32) (local $t3 i64) (local $value i64)
     ;; 21 |     let empty: UniqList[i64] = UniqList.new()
     global.get $stack
     global.get $stack_limit
@@ -39,42 +39,39 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $empty
     local.get $t2
-    i32.store $heap
-    local.get $empty
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $empty
-    local.get $size
     i32.store $heap offset=8
-    local.get $empty
-    i32.const 1
+    local.get $t0
+    local.get $t1
     i32.store $heap offset=12
-    local.get $empty
-    i32.const 1
+    local.get $t0
+    local.get $size
     i32.store $heap offset=16
-    local.get $empty
+    local.get $t0
     i32.const 1
     i32.store $heap offset=20
-    local.get $empty
+    local.get $t0
     i32.const 1
     i32.store $heap offset=24
-    local.get $empty
+    local.get $t0
     i32.const 1
     i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
     ;; 22 |     println("${fold(&empty)}")
-    local.get $empty
+    local.get $t0
+    i32.const 8
+    i32.add
     call $fold
-    local.set $t3
-    local.get $empty
-    if
-      local.get $empty
-      call $"release_value[std.collections.uniq_list.UniqList[i64]]"
-    end
-    local.get $t3
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.uniq_list.UniqList[i64]]"
+    local.tee $t3
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
@@ -116,39 +113,38 @@
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    i32.const 48
-    i32.add
-    local.tee $empty
     ;; 23 |     let mut some: UniqList[i64] = UniqList.new()
     local.get $t2
-    i32.store $heap
-    local.get $empty
+    ;; 21 |     let empty: UniqList[i64] = UniqList.new()
+    i32.store $heap offset=48
+    ;; 23 |     let mut some: UniqList[i64] = UniqList.new()
+    local.get $t0
     local.get $t1
-    i32.store $heap offset=4
-    local.get $empty
+    i32.store $heap offset=52
+    local.get $t0
     local.get $size
-    i32.store $heap offset=8
-    local.get $empty
+    i32.store $heap offset=56
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=12
-    local.get $empty
+    i32.store $heap offset=60
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=16
-    local.get $empty
+    i32.store $heap offset=64
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=20
-    local.get $empty
+    i32.store $heap offset=68
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=24
-    local.get $empty
+    i32.store $heap offset=72
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=28
+    i32.store $heap offset=76
     ;; 24 |     some.push(1)
-    local.get $empty
-    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=56
     local.set $size
-    local.get $empty
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=52
     local.get $size
     i32.le_u
     if
@@ -166,31 +162,35 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $empty
       local.get $size
       i32.const 1
       i32.add
+      local.set $t1
+      local.get $t0
+      i32.const 48
+      i32.add
+      local.get $t1
       call $"impl[T < ?Copy] UniqList[T].reserve_for[i64]"
     end
-    local.get $empty
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=48
     local.get $size
     i32.const 8
     i32.mul
     i32.add
     i64.const 1
     i64.store $heap
-    local.get $empty
+    local.get $t0
     local.get $size
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=56
     ;; 25 |     some.push(2)
-    local.get $empty
-    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=56
     local.set $size
-    local.get $empty
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=52
     local.get $size
     i32.le_u
     if
@@ -208,35 +208,39 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $empty
       local.get $size
       i32.const 1
       i32.add
+      local.set $t1
+      local.get $t0
+      i32.const 48
+      i32.add
+      local.get $t1
       call $"impl[T < ?Copy] UniqList[T].reserve_for[i64]"
     end
-    local.get $empty
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=48
     local.get $size
     i32.const 8
     i32.mul
     i32.add
     i64.const 2
     i64.store $heap
-    local.get $empty
+    local.get $t0
     local.get $size
     i32.const 1
     i32.add
-    i32.store $heap offset=8
+    i32.store $heap offset=56
     ;; 26 |     println("${fold(&some)}")
-    local.get $empty
+    local.get $t0
+    i32.const 48
+    i32.add
     call $fold
-    local.set $t3
-    local.get $empty
-    if
-      local.get $empty
-      call $"release_value[std.collections.uniq_list.UniqList[i64]]"
-    end
-    local.get $t3
+    local.get $t0
+    i32.const 48
+    i32.add
+    call $"release_value[std.collections.uniq_list.UniqList[i64]]"
+    local.tee $t3
     local.tee $value
     call $signed_magnitude
     call $unsigned_width

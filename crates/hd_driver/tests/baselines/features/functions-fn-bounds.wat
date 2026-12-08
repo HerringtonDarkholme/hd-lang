@@ -31,7 +31,7 @@
     ;; 11 |     s.len()
     local.get $s.1
   )
-  (func $"each[fn_mut#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32) (local $t2 i32)
+  (func $"each[fn_mut#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32)
     ;; 20 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -83,12 +83,11 @@
           call $retain
         end
         local.get $f.0
+        local.get $f.1
+        i32.store $heap offset=12
+        local.get $f.0
         i32.const 8
         i32.add
-        local.tee $t2
-        local.get $f.1
-        i32.store $heap offset=4
-        local.get $t2
         local.get $x.0
         local.get $x.1
         i32.const 0
@@ -107,7 +106,7 @@
     i32.add
     global.set $stack
   )
-  (func $fn_mut (param $xs i32) (result i32) (local $n i32) (local $t0 i32)
+  (func $fn_mut (param $xs i32) (result i32) (local $t0 i32)
     ;; 24 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -127,19 +126,18 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $n
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 25 |     each(xs, fn(x: string) -> void: n += x.len())
     local.get $xs
     i32.const 0
-    local.get $n
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"each[fn_mut#closure1]"
     ;; 26 |     n
-    local.get $n
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     ;; 24 |     let n: usize = 0
     local.get $t0
     i32.const 16

@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $build (param $n i64) (result i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $size i32) (local $xs i32) (local $t0 i32) (local $i i64)
+  (func $build (param $n i64) (result i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $size i32) (local $t0 i32) (local $i i64)
     ;; 13 |     let mut xs: UniqList[i64] = UniqList::[i64].new()
     global.get $stack
     global.get $stack_limit
@@ -32,32 +32,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $xs
     local.get $t2
-    i32.store $heap
-    local.get $xs
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $xs
-    local.get $size
     i32.store $heap offset=8
-    local.get $xs
-    i32.const 1
+    local.get $t0
+    local.get $t1
     i32.store $heap offset=12
-    local.get $xs
-    i32.const 1
+    local.get $t0
+    local.get $size
     i32.store $heap offset=16
-    local.get $xs
+    local.get $t0
     i32.const 1
     i32.store $heap offset=20
-    local.get $xs
+    local.get $t0
     i32.const 1
     i32.store $heap offset=24
-    local.get $xs
+    local.get $t0
     i32.const 1
     i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
     ;; 15 |     while i < n:
     block
       loop
@@ -67,11 +64,11 @@
         i32.eqz
         br_if 1
     ;; 16 |         xs.push(i)
-        local.get $xs
-        i32.load $heap offset=8
+        local.get $t0
+        i32.load $heap offset=16
         local.set $size
-        local.get $xs
-        i32.load $heap offset=4
+        local.get $t0
+        i32.load $heap offset=12
         local.get $size
         i32.le_u
         if
@@ -89,25 +86,27 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $xs
+          local.get $t0
+          i32.const 8
+          i32.add
           local.get $size
           i32.const 1
           i32.add
           call $"impl[T < ?Copy] UniqList[T].reserve_for[i64]"
         end
-        local.get $xs
-        i32.load $heap
+        local.get $t0
+        i32.load $heap offset=8
         local.get $size
         i32.const 8
         i32.mul
         i32.add
         local.get $i
         i64.store $heap
-        local.get $xs
+        local.get $t0
         local.get $size
         i32.const 1
         i32.add
-        i32.store $heap offset=8
+        i32.store $heap offset=16
     ;; 17 |         i += 1
         local.get $i
         i64.const 1
@@ -118,22 +117,22 @@
       end
     end
     ;; 18 |     xs
-    local.get $xs
-    i32.load $heap
-    local.get $xs
-    i32.load $heap offset=4
-    local.get $xs
+    local.get $t0
     i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
     ;; 13 |     let mut xs: UniqList[i64] = UniqList::[i64].new()
-    local.get $xs
-    i32.const 0
-    i32.store $heap
-    local.get $xs
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $xs
+    local.get $t0
     i32.const 0
     i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
     local.get $t0
     i32.const 40
     i32.add

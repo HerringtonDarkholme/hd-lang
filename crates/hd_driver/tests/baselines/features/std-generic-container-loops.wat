@@ -277,7 +277,7 @@
     local.get $value
     i64.store $heap offset=16
   )
-  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $q i32) (local $t0 i32)
+  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 45 |     let mut q = Queue::[string].new()
     global.get $stack
     global.get $stack_limit
@@ -297,35 +297,38 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 24 ;; &empty-buffer
+    i32.store $heap offset=8
+    ;; 46 |     q.add(a)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $q
-    i32.const 24 ;; &empty-buffer
-    i32.store $heap
-    ;; 46 |     q.add(a)
-    local.get $q
     local.get $a.0
     local.get $a.1
     call $"impl[T < Ord] Queue[T].add[string]"
     ;; 47 |     q.add(b)
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $b.0
     local.get $b.1
     call $"impl[T < Ord] Queue[T].add[string]"
     ;; 48 |     saved := q
-    local.get $q
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $a.0
     call $retain_known
     ;; 49 |     q.settle(0, "z")
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     i32.const 764 ;; &"z"
     i32.const 1
     call $"impl[T < Ord] Queue[T].settle[string]"
     ;; 50 |     q.items[0].len() + saved.items[0].len()
-    local.get $q
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $a.1
     i32.const 0
     local.get $a.1
@@ -345,20 +348,17 @@
       local.get $b.0
       call $retain
     end
-    local.get $q
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $b.1
     if
-      local.get $q
+      local.get $b.1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $b.1
       if
         local.get $b.1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $b.1
-          call $rt:release_ref'1
-        end
+        call $rt:release_ref'1
       end
     end
     local.get $b.0
@@ -409,7 +409,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $t1 i64) (param $size i32) (local $value i32) (local $t0 i32) (local $t4 i32) (local $left i32) (local $larger i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl[T < Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $t1 i64) (param $size i32) (local $t0 i32) (local $t4 i32) (local $left i32) (local $larger i32) (local $t2 i32) (local $t3 i32)
     ;; 19 |         size := self.items.len()
     global.get $stack
     global.get $stack_limit
@@ -429,14 +429,11 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $value
     local.get $t1
-    i64.store $heap
-    local.get $value
+    i64.store $heap offset=8
+    local.get $t0
     local.get $size
-    i32.store $heap offset=8
+    i32.store $heap offset=16
     local.get $self
     i32.load $heap
     i32.load $heap offset=4
@@ -531,6 +528,9 @@
     ;; 24 |             if left + 1 < size:
         end
     ;; 28 |             match value.cmp(&self.items[larger]):
+        local.get $t0
+        i32.const 8
+        i32.add
         local.get $self
         i32.load $heap
         local.set $left
@@ -542,7 +542,6 @@
           call $rt:panic'1
           unreachable
         end
-        local.get $value
         local.get $left
         local.get $larger
         i32.const 16
@@ -637,10 +636,10 @@
       end
     end
     ;; 33 |         self.items[parent] = value
-    local.get $value
-    i64.load $heap
-    local.get $value
-    i32.load $heap offset=8
+    local.get $t0
+    i64.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=16
     local.set $size
     local.set $t1
     local.get $self
@@ -712,7 +711,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $q i32) (local $t0 i32) (local $saved i32) (local $t1 i32)
+  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $t0 i32) (local $saved i32) (local $t1 i32)
     ;; 36 |     let mut q = Queue::[i64].new()
     global.get $stack
     global.get $stack_limit
@@ -732,36 +731,41 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 24 ;; &empty-buffer
+    i32.store $heap offset=8
+    ;; 37 |     q.add(a)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $q
-    i32.const 24 ;; &empty-buffer
-    i32.store $heap
-    ;; 37 |     q.add(a)
-    local.get $q
     local.get $a
     call $"impl[T < Ord] Queue[T].add[i64]"
     ;; 38 |     q.add(b)
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $b
     call $"impl[T < Ord] Queue[T].add[i64]"
     ;; 39 |     q.add(c)
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $c
     call $"impl[T < Ord] Queue[T].add[i64]"
     ;; 40 |     saved := q
-    local.get $q
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $saved
     call $retain_known
     ;; 41 |     q.settle(0, c)
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     local.get $c
     call $"impl[T < Ord] Queue[T].settle[i64]"
     ;; 42 |     q.items[0] + saved.items[0]
-    local.get $q
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     i32.const 0
     local.get $t1
@@ -774,20 +778,17 @@
     local.get $t1
     i64.load $heap offset=16
     local.set $a
-    local.get $q
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $q
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $q
       if
-        local.get $q
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $q
-          call $rt:release_ref'1
-        end
+        local.get $t1
+        call $rt:release_ref'1
       end
     end
     i32.const 0
@@ -862,7 +863,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $pairs (param $a i64) (param $b i64) (result i64) (local $q i32) (local $t0 i32) (local $saved i32) (local $t1 i32)
+  (func $pairs (param $a i64) (param $b i64) (result i64) (local $t0 i32) (local $saved i32) (local $t1 i32)
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     global.get $stack
     global.get $stack_limit
@@ -882,35 +883,38 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 24 ;; &empty-buffer
+    i32.store $heap offset=8
+    ;; 54 |     q.add((a, 0))
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $q
-    i32.const 24 ;; &empty-buffer
-    i32.store $heap
-    ;; 54 |     q.add((a, 0))
-    local.get $q
     local.get $a
     i32.const 0
     call $"impl[T < Ord] Queue[T].add[(i64, usize)]"
     ;; 55 |     q.add((b, 1))
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $b
     i32.const 1
     call $"impl[T < Ord] Queue[T].add[(i64, usize)]"
     ;; 56 |     saved := q
-    local.get $q
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $saved
     call $retain_known
     ;; 57 |     q.settle(0, (a, 2))
-    local.get $q
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     local.get $a
     i32.const 2
     call $"impl[T < Ord] Queue[T].settle[(i64, usize)]"
     ;; 58 |     q.items[0]._0 + saved.items[0]._0
-    local.get $q
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     i32.const 0
     local.get $t1
@@ -923,20 +927,17 @@
     local.get $t1
     i64.load $heap offset=16
     local.set $a
-    local.get $q
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $q
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $q
       if
-        local.get $q
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $q
-          call $rt:release_ref'1
-        end
+        local.get $t1
+        call $rt:release_ref'1
       end
     end
     i32.const 0

@@ -106,7 +106,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $total (param $b i32) (param $seen i32) (param $self.1'1 i32) (param $by i32) (result i32) (local $a i32) (local $t0 i32) (local $self.1'2 i32)
+  (func $total (param $self.1'1 i32) (param $self.1'2 i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 17 |     let mut seen: List[&User] = []
     global.get $stack
     global.get $stack_limit
@@ -126,42 +126,41 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $a
-    local.get $seen
-    i32.store $heap offset=4
+    local.get $self.1'1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $self.1'2
+    i32.store $heap offset=12
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    i32.const 24
-    i32.add
-    local.tee $b
-    local.get $self.1'1
-    i32.store $heap
-    local.get $b
-    local.get $by
-    i32.store $heap offset=4
+    local.get $t1
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=28
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
+    i32.const 552 ;; &empty-buffer
+    i32.store $heap offset=40
+    ;; 18 |     remember(&mut seen, &a)
+    local.get $t0
     i32.const 40
     i32.add
-    local.tee $seen
-    i32.const 552 ;; &empty-buffer
-    i32.store $heap
-    ;; 18 |     remember(&mut seen, &a)
-    local.get $seen
-    local.get $a
+    local.get $t0
+    i32.const 8
+    i32.add
     call $remember
     ;; 19 |     remember(&mut seen, &b)
-    local.get $seen
-    local.get $b
+    local.get $t0
+    i32.const 40
+    i32.add
+    local.get $t0
+    i32.const 24
+    i32.add
     call $remember
     i32.const 0
     ;; 20 |     let mut by: Map[string, &User] = {}
@@ -173,19 +172,21 @@
     i64.const 0
     i64.store $heap offset=48
     local.get $t0
-    i32.const 56
-    i32.add
-    local.tee $by
     ;; 20 |     let mut by: Map[string, &User] = {}
     local.get $self.1'1
-    i32.store $heap
+    ;; 17 |     let mut seen: List[&User] = []
+    i32.store $heap offset=56
     ;; 21 |     index(&mut by, &a)
-    local.get $by
-    local.get $a
+    local.get $t0
+    i32.const 56
+    i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
     call $index
     ;; 22 |     seen[0].name.len() + seen[1].name.len() + by.len()
-    local.get $seen
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=40
     local.set $self.1'1
     i32.const 0
     local.get $self.1'1
@@ -203,8 +204,8 @@
     i32.load $heap offset=4
     local.set $self.1'1
     drop
-    local.get $seen
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=40
     local.set $self.1'2
     i32.const 1
     local.get $self.1'2
@@ -222,67 +223,58 @@
     i32.load $heap offset=4
     local.set $self.1'2
     drop
-    local.get $seen
+    local.get $t0
+    i32.load $heap offset=40
+    local.tee $t1
     if
-      local.get $seen
-      i32.load $heap
-      local.tee $seen
-      if
-        local.get $seen
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $seen
-          call $rt:release_ref'2
-        end
-      end
-    end
-    local.get $b
-    if
-      local.get $b
-      i32.load $heap
-      local.tee $b
-      if
-        local.get $b
-        call $rt:release_ref'1
-      end
-    end
-    local.get $self.1'1
-    local.get $self.1'2
-    i32.add
-    local.set $b
-    local.get $by
-    i32.load $heap
-    local.tee $seen
-    local.get $by
-    i32.const 0
-    i32.store $heap
-    i32.load $heap
-    local.set $self.1'1
-    local.get $seen
-    if
-      local.get $seen
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $seen
+        local.get $t1
         call $rt:release_ref'2
       end
     end
-    local.get $a
+    local.get $t0
+    i32.load $heap offset=24
+    local.tee $t1
     if
-      local.get $a
+      local.get $t1
+      call $rt:release_ref'1
+    end
+    local.get $self.1'1
+    local.get $self.1'2
+    i32.add
+    local.set $self.1'1
+    local.get $t0
+    i32.load $heap offset=56
+    local.tee $self.1'2
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=56
+    i32.load $heap
+    local.set $t1
+    local.get $self.1'2
+    if
+      local.get $self.1'2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $seen
       if
-        local.get $seen
-        call $rt:release_ref'1
+        local.get $self.1'2
+        call $rt:release_ref'2
       end
     end
-    local.get $b
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $self.1'2
+    if
+      local.get $self.1'2
+      call $rt:release_ref'1
+    end
     local.get $self.1'1
+    local.get $t1
     i32.add
     ;; 17 |     let mut seen: List[&User] = []
     local.get $t0

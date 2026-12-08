@@ -15,7 +15,7 @@
     ;; 10 |     &u.name
     local.get $u
   )
-  (func $read (param $t1 i32) (param $t2 i32) (result i32) (local $u i32) (local $t0 i32)
+  (func $read (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 16 |     name_of(&u).len()
     global.get $stack
     global.get $stack_limit
@@ -35,22 +35,21 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $u
-    local.get $t1
-    i32.store $heap
-    local.get $u
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $u
     call $"impl string.len"
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $read_list (param $t1 i32) (result i32) (local $us i32) (local $t0 i32)
+  (func $read_list (param $t1 i32) (result i32) (local $t0 i32)
     ;; 19 |     first_name(&us).len()
     global.get $stack
     global.get $stack_limit
@@ -70,13 +69,10 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $us
     local.get $t1
-    i32.store $heap
-    local.get $us
-    i32.load $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     i32.const 0
     local.get $t1

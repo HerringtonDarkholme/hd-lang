@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $before (param $b i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $before (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 18 |     a < b
     global.get $stack
     global.get $stack_limit
@@ -30,34 +30,32 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $a
     local.get $t1
-    i32.store $heap offset=4
-    local.get $a
-    local.get $t2
     i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
+    local.get $t4
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 32
     i32.add
-    local.tee $b
-    local.get $t3
-    i32.store $heap
-    local.get $b
-    local.get $t4
-    i32.store $heap offset=4
-    local.get $b
-    local.get $t5
-    i32.store $heap offset=8
-    local.get $a
-    local.get $b
     call $"derive PartialOrd for Key.partial_cmp"
     i32.eqz
     if (result i32)
@@ -70,7 +68,7 @@
     i32.add
     global.set $stack
   )
-  (func $same (param $b i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $same (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 15 |     a == b
     global.get $stack
     global.get $stack_limit
@@ -90,34 +88,32 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $a
     local.get $t1
-    i32.store $heap offset=4
-    local.get $a
-    local.get $t2
     i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
+    local.get $t4
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 32
     i32.add
-    local.tee $b
-    local.get $t3
-    i32.store $heap
-    local.get $b
-    local.get $t4
-    i32.store $heap offset=4
-    local.get $b
-    local.get $t5
-    i32.store $heap offset=8
-    local.get $a
-    local.get $b
     call $"derive Eq for Key.eq"
     local.get $t0
     i32.const 48

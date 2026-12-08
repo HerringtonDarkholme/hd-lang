@@ -37,7 +37,7 @@
     i32.add
     i32.store $heap
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $c i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     let mut c = Cells { items: [1, 2] }
     global.get $stack
     global.get $stack_limit
@@ -68,17 +68,16 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    ;; 25 |     bump(&mut c)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $c
-    local.get $t1
-    i32.store $heap
-    ;; 25 |     bump(&mut c)
-    local.get $c
     call $"bump[Cells]"
     ;; 26 |     println(c.items[0])
-    local.get $c
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     i32.const 0
     local.get $t1
@@ -91,20 +90,17 @@
     local.get $t1
     i32.load $heap offset=16
     local.set $t1
-    local.get $c
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $c
+      local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $c
       if
-        local.get $c
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $c
-          call $rt:release_ref
-        end
+        local.get $t2
+        call $rt:release_ref
       end
     end
     local.get $t1

@@ -31,7 +31,7 @@
     end
     local.get $v
   )
-  (func $repeated_scalar_read (result i32) (local $slot i32) (local $t0 i32) (local $v'1 i32) (local $v'2 i32)
+  (func $repeated_scalar_read (result i32) (local $t0 i32) (local $v'1 i32) (local $v'2 i32)
     ;; 61 |     slot := Slot.Occupied(1, +3)
     global.get $stack
     global.get $stack_limit
@@ -51,27 +51,24 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $slot
     i32.const 1
-    i32.store $heap
-    local.get $slot
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $slot
-    i32.const 3
     i32.store $heap offset=8
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 3
+    i32.store $heap offset=16
     ;; 62 |     scalar_value(&slot) + scalar_value(&slot)
     block
       block
         block
-          local.get $slot
-          i32.load $heap
+          local.get $t0
+          i32.load $heap offset=8
           i32.eqz
           br_if 0
-          local.get $slot
-          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=16
           local.set $v'1
           br 1
           unreachable
@@ -82,12 +79,12 @@
     block
       block
         block
-          local.get $slot
-          i32.load $heap
+          local.get $t0
+          i32.load $heap offset=8
           i32.eqz
           br_if 0
-          local.get $slot
-          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=16
           local.set $v'2
           br 1
           unreachable

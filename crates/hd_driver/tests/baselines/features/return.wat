@@ -52,7 +52,7 @@
     ;; 19 |     &r.name
     local.get $r
   )
-  (func $use_rets (param $t1 i32) (param $t2 i32) (result i32) (local $r i32) (local $t0 i32)
+  (func $use_rets (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 22 |     ret_param(r.name).len() + ret_field(r).len() + ret_ref_field(&r).len()
     global.get $stack
     global.get $stack_limit
@@ -72,30 +72,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $r
     local.get $t1
-    i32.store $heap
-    local.get $r
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
-    i32.store $heap offset=4
-    local.get $r
-    i32.load $heap
-    local.get $r
-    i32.load $heap offset=4
+    i32.store $heap offset=12
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $t1
     drop
-    local.get $r
-    i32.load $heap
-    local.get $r
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $t2
     drop
     local.get $t1
     local.get $t2
     i32.add
-    local.get $r
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl string.len"
     i32.add
     local.get $t0

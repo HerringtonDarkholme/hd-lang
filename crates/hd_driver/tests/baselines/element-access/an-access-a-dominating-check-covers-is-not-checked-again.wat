@@ -140,7 +140,7 @@
     end
     i64.add
   )
-  (func $get_index (param $xs i32) (param $j i32) (result i64) (local $ys i32) (local $t0 i32) (local $t1 i64) (local $value i64)
+  (func $get_index (param $xs i32) (param $j i32) (result i64) (local $t0 i32) (local $t1 i64) (local $value i64) (local $t2 i32)
     ;; 43 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -160,13 +160,12 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $xs
+    i32.store $heap offset=8
+    ;; 44 |     v := ys.get(j).unwrap_or(0)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $ys
-    local.get $xs
-    i32.store $heap
-    ;; 44 |     v := ys.get(j).unwrap_or(0)
-    local.get $ys
     local.get $j
     call $"impl[T] List[T].get[i64]"
     local.set $t1
@@ -186,13 +185,13 @@
       end
     end
     ;; 45 |     ys[j] = v
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
     local.set $xs
-    local.get $ys
+    local.get $t0
     local.get $xs
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $j
     local.get $xs
     i32.load $heap offset=4
@@ -211,8 +210,8 @@
     ;; 45 |     ys[j] = v
     i64.store $heap offset=16
     ;; 46 |     ys[0]
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $xs
     i32.const 0
     local.get $xs
@@ -226,35 +225,32 @@
     i64.load $heap offset=16
     local.set $value
     ;; 43 |     let mut ys = xs
-    local.get $ys
-    if
-      local.get $ys
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $xs
+    block
+      local.get $xs
+      i32.eqz
+      br_if 0
+      local.get $xs
+      i32.const 8
+      i32.sub
+      local.tee $j
       i32.load $heap
-      local.set $xs
-      block
-        local.get $xs
-        i32.eqz
-        br_if 0
-        local.get $xs
-        i32.const 8
-        i32.sub
-        local.tee $j
-        i32.load $heap
-        local.tee $ys
+      local.tee $t2
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $j
+        local.get $t2
         i32.const 1
-        i32.gt_u
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t2
         if
-          local.get $j
-          local.get $ys
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $ys
-          if
-            local.get $xs
-            call $rt:release_ref
-          end
+          local.get $xs
+          call $rt:release_ref
         end
       end
     end

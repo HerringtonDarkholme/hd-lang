@@ -5,7 +5,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $through (param $f i32) (local $tally i32) (local $t0 i32)
+  (func $through (param $f i32) (local $t0 i32)
     ;; 12 |     let mut tally = Tally { n: 0 }
     global.get $stack
     global.get $stack_limit
@@ -25,14 +25,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $tally
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=8
     ;; 13 |     f(&mut tally)
     local.get $f
-    local.get $tally
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     local.get $f
     i32.load $heap

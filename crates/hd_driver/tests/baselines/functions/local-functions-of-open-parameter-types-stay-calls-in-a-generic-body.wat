@@ -409,7 +409,7 @@
     end
     i32.const 0
   )
-  (func $"borrowed[usize]" (param $t1 i32) (result i32) (local $x i32) (local $t0 i32)
+  (func $"borrowed[usize]" (param $t1 i32) (result i32) (local $t0 i32)
     ;; 21 |     fn read(s: &T) -> i32:
     global.get $stack
     global.get $stack_limit
@@ -429,14 +429,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $x
     local.get $t1
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 23 |     read(&x)
     i32.const 576 ;; &vtable[borrowed#1]
-    local.get $x
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $"borrowed#1[usize]"
     ;; 21 |     fn read(s: &T) -> i32:

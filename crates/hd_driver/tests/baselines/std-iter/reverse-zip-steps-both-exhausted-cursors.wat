@@ -15,7 +15,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $exhausted (param $calls i32) (local $pairs i32) (local $t0 i32)
+  (func $exhausted (param $calls i32) (local $t0 i32)
     ;; 29 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
     global.get $stack
     global.get $stack_limit
@@ -46,29 +46,25 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $calls
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $calls
+    i32.store $heap offset=12
+    ;; 30 |     _ := pairs.next_back()
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $pairs
-    local.get $calls
-    i32.store $heap
-    local.get $pairs
-    local.get $calls
-    i32.store $heap offset=4
-    ;; 30 |     _ := pairs.next_back()
-    local.get $pairs
     call $"impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U, IntoIter = R], R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J].next_back[Cursor, usize, usize, Cursor, Cursor]"
     drop
     drop
     drop
     ;; 29 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
-    local.get $pairs
-    if
-      local.get $pairs
-      i32.load $heap
-      local.get $pairs
-      i32.load $heap offset=4
-      call $"release_value[std.iter.Zip[Cursor, usize, usize, Cursor]]"
-    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    call $"release_value[std.iter.Zip[Cursor, usize, usize, Cursor]]"
     local.get $t0
     i32.const 16
     i32.add

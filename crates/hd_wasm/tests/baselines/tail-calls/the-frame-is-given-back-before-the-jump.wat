@@ -10,7 +10,7 @@
     i64.const 2
     i64.mul
   )
-  (func $scoped_frame (param $n i64) (result i64) (local $x i32) (local $t0 i32)
+  (func $scoped_frame (param $n i64) (result i64) (local $t0 i32)
     ;; 18 |     let mut k = n
     global.get $stack
     global.get $stack_limit
@@ -36,13 +36,12 @@
       i64.const 0
       i64.store $heap
       local.get $t0
+      local.get $n
+      i64.store $heap offset=8
+    ;; 21 |         k = bump(&mut x)
+      local.get $t0
       i32.const 8
       i32.add
-      local.tee $x
-      local.get $n
-      i64.store $heap
-    ;; 21 |         k = bump(&mut x)
-      local.get $x
       call $bump
       local.set $n
     ;; 19 |     if n > 5:

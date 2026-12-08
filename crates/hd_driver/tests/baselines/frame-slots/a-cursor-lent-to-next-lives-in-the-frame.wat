@@ -5,7 +5,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total (param $items.at i64) (param $items.end i64) (result i64) (local $cursor i32) (local $t0 i32) (local $sum i64) (local $t1 i32)
+  (func $total (param $items.at i64) (param $items.end i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i32)
     ;; 20 |     let mut cursor = items
     global.get $stack
     global.get $stack_limit
@@ -25,19 +25,18 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $cursor
     local.get $items.at
-    i64.store $heap
-    local.get $cursor
-    local.get $items.end
     i64.store $heap offset=8
+    local.get $t0
+    local.get $items.end
+    i64.store $heap offset=16
     ;; 22 |     while true:
     block
       loop
     ;; 23 |         match cursor.next():
-        local.get $cursor
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl Iterator[i64] for Upto.next"
         local.set $items.at
         local.set $t1

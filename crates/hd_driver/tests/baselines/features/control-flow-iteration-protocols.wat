@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $twice (param $xs i32) (result i32) (local $n i32) (local $x.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $twice (param $xs i32) (result i32) (local $n i32) (local $x.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 26 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -37,28 +37,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     ;; 27 |     for x in xs.iter():
     local.get $xs
-    i32.store $heap
-    local.get $t1
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $t1
-    local.get $x.1
+    ;; 26 |     let n: usize = 0
     i32.store $heap offset=8
+    ;; 27 |     for x in xs.iter():
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $x.1
+    i32.store $heap offset=16
     block
       loop
-        local.get $t1
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl[T] Iterator[T] for ListIter[T].next[string]"
         local.set $x.1
-        local.set $t2
+        local.set $t1
         block
           block
             block
-              local.get $t2
+              local.get $t1
               i32.eqz
               br_if 1
               br 0
@@ -74,29 +75,26 @@
           end
           br 2
         end
-        local.get $t2
+        local.get $t1
         if
-          local.get $t2
+          local.get $t1
           call $rt:release_ref'1
         end
         br 0
       end
     end
     ;; 29 |     for x in xs.iter():
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $x.1
     if
-      local.get $t1
+      local.get $x.1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $x.1
       if
         local.get $x.1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $x.1
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'2
       end
     end
     local.get $xs
@@ -107,21 +105,22 @@
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    i32.const 32
-    i32.add
-    local.tee $t1
     ;; 29 |     for x in xs.iter():
     local.get $xs
-    i32.store $heap
-    local.get $t1
+    ;; 26 |     let n: usize = 0
+    i32.store $heap offset=32
+    ;; 29 |     for x in xs.iter():
+    local.get $t0
     i32.const 0
-    i32.store $heap offset=4
-    local.get $t1
+    i32.store $heap offset=36
+    local.get $t0
     local.get $x.1
-    i32.store $heap offset=8
+    i32.store $heap offset=40
     block
       loop
-        local.get $t1
+        local.get $t0
+        i32.const 32
+        i32.add
         call $"impl[T] Iterator[T] for ListIter[T].next[string]"
         local.set $xs
         local.set $x.1
@@ -152,20 +151,17 @@
         br 0
       end
     end
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $xs
     if
-      local.get $t1
+      local.get $xs
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $xs
       if
         local.get $xs
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $xs
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'2
       end
     end
     ;; 31 |     n
@@ -176,7 +172,7 @@
     i32.add
     global.set $stack
   )
-  (func $user_cursor (param $words.items i32) (param $words.at i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32)
+  (func $user_cursor (param $words.items i32) (param $words.at i32) (result i32) (local $n i32) (local $t0 i32)
     ;; 20 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -196,18 +192,19 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     ;; 21 |     for w in words:
     local.get $words.items
-    i32.store $heap
-    local.get $t1
+    ;; 20 |     let n: usize = 0
+    i32.store $heap offset=8
+    ;; 21 |     for w in words:
+    local.get $t0
     local.get $words.at
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     block
       loop
-        local.get $t1
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl Iterator[string] for Words.next"
         local.set $words.items
         local.set $words.at
@@ -238,20 +235,17 @@
         br 0
       end
     end
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $words.items
     if
-      local.get $t1
+      local.get $words.items
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $words.items
       if
         local.get $words.items
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $words.items
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'2
       end
     end
     ;; 23 |     n

@@ -36,7 +36,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $with_default (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $with_default (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 13 |     collect(s)
     global.get $stack
     global.get $stack_limit
@@ -56,30 +56,26 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     i32.const 416 ;; &empty-buffer
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $s.0
     local.get $s.1
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $collect
     local.set $s.0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $s.1
     if
-      local.get $t1
+      local.get $s.1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $s.1
       if
         local.get $s.1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $s.1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $s.0
@@ -149,7 +145,7 @@
     i32.load $heap
     i32.load $heap offset=4
   )
-  (func $returned_default (param $source i32) (param $fresh i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $returned_default (param $source i32) (param $fresh i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 32 |     into := reference_default(source, fresh)
     global.get $stack
     global.get $stack_limit
@@ -169,14 +165,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     i32.const 416 ;; &empty-buffer
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $source
     local.get $fresh
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $reference_default
     local.tee $source
     ;; 33 |     into.push("held")
@@ -188,7 +183,7 @@
     i32.store $heap
     local.get $fresh
     i32.load $heap offset=4
-    local.tee $t2
+    local.tee $t1
     local.get $fresh
     i32.load $heap
     i32.eq
@@ -202,18 +197,18 @@
       i32.store $heap
     end
     local.get $fresh
-    local.get $t2
+    local.get $t1
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t3
+    local.tee $t2
     i32.const 440 ;; &"held"
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t2
     i32.const 4
     i32.store $heap offset=20
     local.get $fresh
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.add
     i32.store $heap offset=4
@@ -223,20 +218,17 @@
     i32.load $heap offset=4
     local.set $source
     ;; 32 |     into := reference_default(source, fresh)
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $fresh
     if
-      local.get $t1
+      local.get $fresh
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $fresh
       if
         local.get $fresh
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $fresh
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $source

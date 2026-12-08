@@ -718,23 +718,22 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     local.get $t6
-    i32.store $heap
-    local.get $t1
-    local.get $t5
-    i32.store $heap offset=4
-    local.get $t1
-    i32.const 0
     i32.store $heap offset=8
-    local.get $t1
+    local.get $t0
     local.get $t5
     i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=20
     block
       loop
-        local.get $t1
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl Iterator[char] for Chars.next"
         local.set $t6
         block
@@ -766,15 +765,12 @@
         br 0
       end
     end
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t6
     if
-      local.get $t1
-      i32.load $heap
-      local.tee $t6
-      if
-        local.get $t6
-        call $rt:release_ref'1
-      end
+      local.get $t6
+      call $rt:release_ref'1
     end
     local.get $t4
     call $"impl StringBuilder.build"

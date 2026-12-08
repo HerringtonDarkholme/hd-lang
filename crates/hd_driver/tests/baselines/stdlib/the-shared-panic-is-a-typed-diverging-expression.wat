@@ -1801,7 +1801,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 24 funcref))
-  (func $main (local $value i32) (local $t1 i64) (local $t0 i32)
+  (func $main (local $t1 i32) (local $t2 i64) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -1860,26 +1860,26 @@
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
     i32.const 424 ;; &vtable[main#1]
     call $callback
-    local.tee $value
+    local.tee $t1
     i32.const 0
-    local.get $value
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i64)
-    local.set $t1
-    local.get $value
+    local.set $t2
+    local.get $t1
     if
-      local.get $value
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $value
+        local.get $t1
         call $rt:release_ref
       end
     end
-    local.get $t1
+    local.get $t2
     i64.const 11
     i32.const 16 ;; &""
     i32.const 0
@@ -1889,14 +1889,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $value
     ;; 46 |     value := 13i64
     i64.const 13
-    i64.store $heap
+    ;; 41 |     assert_equal(scalar(.Some(7)), 7)
+    i64.store $heap offset=8
     ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
-    local.get $value
+    local.get $t0
+    i32.const 8
+    i32.add
     call $reference
     i64.load $heap
     i64.const 13

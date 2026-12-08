@@ -32,10 +32,12 @@
 == @build: std release program
 (module
   (import "fixture" "tick" (func $tick (param i32) (result i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $counter i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; ...
     ;; 33 |     left := tick(&mut counter) && threaded()
-    local.get $counter
+    local.get $t0
+    i32.const 8
+    i32.add
     call $tick
     drop
     ;; ...

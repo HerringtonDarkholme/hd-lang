@@ -64,7 +64,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $first i32) (local $t0 i32)
+  (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $stack
     global.get $stack_limit
@@ -95,57 +95,54 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $first
     local.get $a.0
-    i32.store $heap
-    local.get $first
-    local.get $a.1
-    i32.store $heap offset=4
-    local.get $first
-    local.get $log
     i32.store $heap offset=8
+    local.get $t0
+    local.get $a.1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $log
+    i32.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
-    i32.const 32
-    i32.add
-    local.tee $a.0
     ;; 20 |     using second = Res { name: b, log: log }
     local.get $b.0
-    i32.store $heap
-    local.get $a.0
+    ;; 19 |     using first = Res { name: a, log: log }
+    i32.store $heap offset=32
+    ;; 20 |     using second = Res { name: b, log: log }
+    local.get $t0
     local.get $b.1
-    i32.store $heap offset=4
-    local.get $a.0
+    i32.store $heap offset=36
+    local.get $t0
     local.get $log
-    i32.store $heap offset=8
+    i32.store $heap offset=40
     ;; 21 |     first.name.len() + second.name.len()
-    local.get $first
-    i32.load $heap
-    local.get $first
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $log
     drop
-    local.get $a.0
-    i32.load $heap
-    local.get $a.0
-    i32.load $heap offset=4
-    local.set $a.1
+    local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i32.load $heap offset=36
+    local.set $a.0
     drop
     local.get $log
-    local.get $a.1
+    local.get $a.0
     i32.add
-    local.set $log
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
     ;; 20 |     using second = Res { name: b, log: log }
-    local.get $a.0
+    local.get $t0
+    i32.const 32
+    i32.add
     call $"impl Disposable for Res.dispose"
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
@@ -153,38 +150,33 @@
     i32.add
     global.set $forbid
     ;; 20 |     using second = Res { name: b, log: log }
-    local.get $a.0
-    if
-      local.get $a.0
-      i32.load $heap
-      local.get $a.0
-      i32.load $heap offset=4
-      local.get $a.0
-      i32.load $heap offset=8
-      call $"release_value[Res]"
-    end
+    local.get $t0
+    i32.load $heap offset=32
+    local.get $t0
+    i32.load $heap offset=36
+    local.get $t0
+    i32.load $heap offset=40
+    call $"release_value[Res]"
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $first
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl Disposable for Res.dispose"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $first
-    if
-      local.get $first
-      i32.load $heap
-      local.get $first
-      i32.load $heap offset=4
-      local.get $first
-      i32.load $heap offset=8
-      call $"release_value[Res]"
-    end
-    local.get $log
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    call $"release_value[Res]"
     local.get $t0
     i32.const 48
     i32.add
@@ -215,7 +207,7 @@
     ;; 30 |     held.name.len()
     local.get $self.1
   )
-  (func $per_round (param $log i32) (param $xs i32) (local $t1 i32) (local $t2 i32) (local $x.1 i32) (local $x.0 i32) (local $r i32) (local $t0 i32)
+  (func $per_round (param $log i32) (param $xs i32) (local $t1 i32) (local $t2 i32) (local $x.1 i32) (local $x.0 i32) (local $t0 i32)
     ;; 24 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -281,37 +273,33 @@
         i64.const 0
         i64.store $heap
         local.get $t0
-        i32.const 8
-        i32.add
-        local.tee $r
         local.get $x.0
-        i32.store $heap
-        local.get $r
-        local.get $x.1
-        i32.store $heap offset=4
-        local.get $r
-        local.get $log
         i32.store $heap offset=8
+        local.get $t0
+        local.get $x.1
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $log
+        i32.store $heap offset=16
         global.get $forbid
         i32.const 1
         i32.add
         global.set $forbid
-        local.get $r
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl Disposable for Res.dispose"
         global.get $forbid
         i32.const -1
         i32.add
         global.set $forbid
-        local.get $r
-        if
-          local.get $r
-          i32.load $heap
-          local.get $r
-          i32.load $heap offset=4
-          local.get $r
-          i32.load $heap offset=8
-          call $"release_value[Res]"
-        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $t0
+        i32.load $heap offset=16
+        call $"release_value[Res]"
     ;; 24 |     for x in xs:
         br 0
       end

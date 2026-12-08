@@ -48,7 +48,7 @@
     i32.add
     i32.load $heap offset=16
   )
-  (func $back (param $values i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $back (param $values i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 11 |     values.iter().rev().next()
     global.get $stack
     global.get $stack_limit
@@ -71,35 +71,31 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $values
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
-    local.get $values
-    i32.store $heap
-    local.get $t2
-    i32.const 0
-    i32.store $heap offset=4
-    local.get $t2
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t2
     call $"impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] Iterator[T] for Rev[I, T].next[std.iter.ListIter[i32], i32]"
     local.set $values
     local.set $t1
-    local.get $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
       local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t2
       if
         local.get $t2
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t2
-          call $rt:release_ref'1
-        end
+        call $rt:release_ref'1
       end
     end
     local.get $t1
@@ -118,7 +114,7 @@
     i32.const 0
     local.get $t0
   )
-  (func $scalar_back (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $scalar_back (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; 14 |     text.chars().rev().next()
     global.get $stack
     global.get $stack_limit
@@ -138,32 +134,28 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     local.get $text.0
-    i32.store $heap
-    local.get $t1
-    local.get $text.1
-    i32.store $heap offset=4
-    local.get $t1
-    i32.const 0
     i32.store $heap offset=8
-    local.get $t1
+    local.get $t0
     local.get $text.1
     i32.store $heap offset=12
-    local.get $t1
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $text.1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] Iterator[T] for Rev[I, T].next[std.text.Chars, char]"
     local.set $text.0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $text.1
     if
-      local.get $t1
-      i32.load $heap
-      local.tee $text.1
-      if
-        local.get $text.1
-        call $rt:release_ref'2
-      end
+      local.get $text.1
+      call $rt:release_ref'2
     end
     local.get $text.0
     local.get $t0

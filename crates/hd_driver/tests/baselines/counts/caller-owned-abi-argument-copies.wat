@@ -11,7 +11,7 @@
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), string]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), i32]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), i32]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $s i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
+  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
     ;; ...
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
     i64.const 7
@@ -55,7 +55,9 @@
       local.get $t2
       call $rt:release_ref
     end
-    local.get $s
+    local.get $t5
+    i32.const 8
+    i32.add
     local.get $h
     local.get $t3
     local.get $t0
@@ -69,10 +71,12 @@
     end
     ;; ...
   )
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), i32]" (param $self i32) (param $h i32) (local $s i32)
+  (func $"impl[S] Describer[S] for Layout.member[(string, i32), i32]" (param $self i32) (param $h i32) (local $t0 i32)
     ;; ...
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
-    local.get $s
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $h
     i32.const 1
     i32.const 7

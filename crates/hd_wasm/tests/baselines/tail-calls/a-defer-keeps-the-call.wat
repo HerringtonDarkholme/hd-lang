@@ -17,7 +17,7 @@
     i64.const 1
     i64.store $heap
   )
-  (func $deferred (param $n i64) (result i64) (local $t1 i32) (local $t0 i32) (local $k i32) (local $t2 i32)
+  (func $deferred (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
     ;; 13 |     let mut k = 0
     global.get $stack
     global.get $stack_limit
@@ -39,39 +39,35 @@
         i64.const 0
         i64.store $heap offset=16
         local.get $t0
-        i32.const 24
-        i32.add
-        local.tee $t1
         i32.const 0
-        i32.store $heap
+        i32.store $heap offset=24
         block
           local.get $t0
           i64.const 0
           i64.store $heap
           local.get $t0
-          i32.const 8
-          i32.add
-          local.tee $k
           i64.const 0
-          i64.store $heap
+          i64.store $heap offset=8
     ;; 15 |         k = 1
           i32.const 8
           i32.const -2147450878
           call $rt:new/class-1
-          local.tee $t2
+          local.tee $t1
           i32.const 4
           i32.store $heap
-          local.get $t2
-          local.get $k
+          local.get $t1
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.store $heap offset=4
-          local.get $t2
+          local.get $t1
           call $rt:retain_fields
     ;; 14 |     defer:
-          local.get $t1
+          local.get $t0
     ;; 15 |         k = 1
-          local.get $t2
+          local.get $t1
     ;; 14 |     defer:
-          i32.store $heap
+          i32.store $heap offset=24
     ;; 16 |     if n > 0:
           local.get $n
           i64.const 0
@@ -85,15 +81,17 @@
             br 1
           end
     ;; 18 |     k
-          local.get $k
-          i64.load $heap
+          local.get $t0
+          i64.load $heap offset=8
     ;; 13 |     let mut k = 0
           global.get $forbid
           i32.const 1
           i32.add
           global.set $forbid
     ;; 14 |     defer:
-          local.get $t1
+          local.get $t0
+          i32.const 24
+          i32.add
           i32.const 0
           call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]"
     ;; 13 |     let mut k = 0
@@ -102,44 +100,8 @@
           i32.add
           global.set $forbid
           local.set $n
-          local.get $t1
-          if
-            local.get $t1
-            i32.load $heap
-            local.tee $t1
-            if
-              local.get $t1
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t1
-                call $rt:release_ref
-              end
-            end
-          end
-          br 1
-        end
-        global.get $forbid
-        i32.const 1
-        i32.add
-        global.set $forbid
-    ;; 14 |     defer:
-        local.get $t1
-        i32.const 0
-        call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]"
-    ;; 13 |     let mut k = 0
-        global.get $forbid
-        i32.const -1
-        i32.add
-        global.set $forbid
-    ;; 14 |     defer:
-        local.get $t1
-        if
-          local.get $t1
-          i32.load $heap
+          local.get $t0
+          i32.load $heap offset=24
           local.tee $t1
           if
             local.get $t1
@@ -152,6 +114,38 @@
               local.get $t1
               call $rt:release_ref
             end
+          end
+          br 1
+        end
+        global.get $forbid
+        i32.const 1
+        i32.add
+        global.set $forbid
+    ;; 14 |     defer:
+        local.get $t0
+        i32.const 24
+        i32.add
+        i32.const 0
+        call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]"
+    ;; 13 |     let mut k = 0
+        global.get $forbid
+        i32.const -1
+        i32.add
+        global.set $forbid
+    ;; 14 |     defer:
+        local.get $t0
+        i32.load $heap offset=24
+        local.tee $t1
+        if
+          local.get $t1
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          global.get $tracing
+          i32.or
+          if
+            local.get $t1
+            call $rt:release_ref
           end
         end
     ;; 13 |     let mut k = 0

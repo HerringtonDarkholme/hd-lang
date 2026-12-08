@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $opt_ge (param $b i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $opt_ge (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 15 |     a >= b
     global.get $stack
     global.get $stack_limit
@@ -28,33 +28,31 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $a
     local.get $t1
-    i32.store $heap offset=4
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $t3
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 24
     i32.add
-    local.tee $b
-    local.get $t2
-    i32.store $heap
-    local.get $b
-    local.get $t3
-    i32.store $heap offset=4
-    local.get $a
-    local.get $b
     call $"impl[T < ?Copy & PartialOrd] PartialOrd for T?.partial_cmp[string]"
-    local.tee $b
+    local.tee $t1
     i32.const 3
     i32.eq
-    local.get $b
+    local.get $t1
     i32.eqz
     i32.or
     if (result i32)
@@ -81,7 +79,7 @@
       i32.const 0
     end
   )
-  (func $tuple_gt (param $b i32) (param $t1 i32) (param $t2 i64) (param $t3 i32) (param $t4 i32) (param $t5 i64) (result i32) (local $a i32) (local $t0 i32)
+  (func $tuple_gt (param $t1 i32) (param $t2 i32) (param $t3 i64) (param $t4 i32) (param $t5 i32) (param $t6 i64) (result i32) (local $t0 i32)
     ;; 12 |     a > b
     global.get $stack
     global.get $stack_limit
@@ -101,34 +99,32 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
-    local.get $a
     local.get $t1
-    i32.store $heap offset=4
-    local.get $a
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
-    i64.store $heap offset=8
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
+    local.get $t4
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t6
+    i64.store $heap offset=40
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 32
     i32.add
-    local.tee $b
-    local.get $t3
-    i32.store $heap
-    local.get $b
-    local.get $t4
-    i32.store $heap offset=4
-    local.get $b
-    local.get $t5
-    i64.store $heap offset=8
-    local.get $a
-    local.get $b
     call $"impl[T < ?Copy & Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]"
     i32.const 2
     i32.eq
@@ -142,7 +138,7 @@
     i32.add
     global.set $stack
   )
-  (func $list_le (param $b i32) (param $t1 i32) (result i32) (local $a i32) (local $t0 i32)
+  (func $list_le (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 9 |     a <= b
     global.get $stack
     global.get $stack_limit
@@ -162,27 +158,25 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $a
-    local.get $b
-    i32.store $heap
+    local.get $t1
+    i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
+    local.get $t2
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 24
     i32.add
-    local.tee $b
-    local.get $t1
-    i32.store $heap
-    local.get $a
-    local.get $b
     call $"impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]"
-    local.tee $b
+    local.tee $t1
     i32.const 3
     i32.eq
-    local.get $b
+    local.get $t1
     i32.const 2
     i32.eq
     i32.or

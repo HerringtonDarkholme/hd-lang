@@ -184,20 +184,19 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $ctx
     local.get $t1
-    i32.store $heap
-    local.get $ctx
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $ctx
-    local.get $t3
     i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=16
     block
       loop
-        local.get $ctx
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl[T] Iterator[T] for ListIter[T].next[i32]"
         local.set $t1
         local.set $t2
@@ -211,12 +210,11 @@
               unreachable
             end
             local.get $t0
+            local.get $t4
+            i32.store $heap offset=36
+            local.get $t0
             i32.const 32
             i32.add
-            local.tee $t2
-            local.get $t4
-            i32.store $heap offset=4
-            local.get $t2
             local.get $t5
             local.get $t1
             i32.const 0
@@ -229,20 +227,17 @@
         br 0
       end
     end
-    local.get $ctx
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $ctx
+      local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $t5
@@ -251,7 +246,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T].any[i32, std.rt_tests.stage_case.any#closure1]" (param $t1 i32) (param $t0 i32) (param $t6 i32) (result i32) (local $t7 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T] List[T].any[i32, std.rt_tests.stage_case.any#closure1]" (param $t1 i32) (param $t0 i32) (param $t5 i32) (result i32) (local $t6 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -296,25 +291,22 @@
           local.get $t0
           i64.const 0
           i64.store $heap
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.set $t5
           block
-            local.get $t5
+            local.get $t0
             local.get $t4
-            i32.store $heap
+            i32.store $heap offset=8
             br 0
             unreachable
           end
           local.get $t0
+          local.get $t5
+          i32.store $heap offset=28
+          local.get $t0
           i32.const 24
           i32.add
-          local.tee $t4
-          local.get $t6
-          i32.store $heap offset=4
-          local.get $t4
-          local.get $t5
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call $any#1
           if
@@ -330,7 +322,7 @@
               end
             end
             i32.const 1
-            local.set $t7
+            local.set $t6
             br 3
           end
           br 0
@@ -348,7 +340,7 @@
         end
       end
     end
-    local.get $t7
+    local.get $t6
     local.get $t0
     i32.const 32
     i32.add

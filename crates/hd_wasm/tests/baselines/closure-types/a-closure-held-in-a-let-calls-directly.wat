@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value'1 i64) (local $t3 i32) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $value'1 i64) (local $t3 i32) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
     ;; 16 |     let k = +3
     global.get $stack
     global.get $stack_limit
@@ -28,17 +28,16 @@
     global.set $stack
     ;; 18 |     println("${f(2)} ${apply(f, 4)}")
     local.get $t0
+    i32.const 3
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
-    i32.const 3
-    i32.store $heap offset=4
-    local.get $t1
     i32.const 2
     i32.const 0
     call $main#1
     i64.extend_i32_s
-    local.tee $t2
+    local.tee $t1
     local.tee $value'1
     call $signed_magnitude
     call $unsigned_width
@@ -46,7 +45,7 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.tee $t1
+    local.tee $t2
     ;; 17 |     f := fn(x: i32): x + k
     i32.const 2
     ;; 18 |     println("${f(2)} ${apply(f, 4)}")
@@ -77,10 +76,10 @@
       call $rt:str
       local.set $t7
     end
-    local.get $t2
+    local.get $t1
     local.get $t7
     local.tee $t8
-    local.get $t1
+    local.get $t2
     call $write_signed_sized
     local.get $t8
     local.get $t4
@@ -116,7 +115,7 @@
     i32.load $heap offset=4
     i32.add
   )
-  (func $"apply[main#closure1]" (param $f.0 i32) (param $f.1 i32) (param $x i32) (result i32) (local $t0 i32)
+  (func $"apply[main#closure1]" (param $f.0 i32) (param $f.1 i32) (param $x i32) (result i32)
     ;; 13 |     f(x) * 2
     global.get $stack
     global.get $stack_limit
@@ -133,12 +132,11 @@
     local.tee $f.0
     global.set $stack
     local.get $f.0
+    local.get $f.1
+    i32.store $heap offset=12
+    local.get $f.0
     i32.const 8
     i32.add
-    local.tee $t0
-    local.get $f.1
-    i32.store $heap offset=4
-    local.get $t0
     local.get $x
     i32.const 0
     call $main#1

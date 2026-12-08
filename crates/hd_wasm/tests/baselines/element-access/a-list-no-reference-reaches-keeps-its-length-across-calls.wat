@@ -18,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $b i32) (local $t0 i32) (local $t2 i64) (local $value i64) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i64) (local $value i64) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32)
     ;; 74 |     let mut b = Bag { items: [1i64, 2, 3, 4] }
     global.get $stack
     global.get $stack_limit
@@ -45,33 +45,32 @@
     local.get $t1
     i32.const 8
     i32.add
-    local.tee $b
+    local.tee $t2
     i64.const 2
     i64.store $heap offset=16
-    local.get $b
+    local.get $t2
     i32.const 8
     i32.add
-    local.tee $b
+    local.tee $t2
     i64.const 3
     i64.store $heap offset=16
-    local.get $b
+    local.get $t2
     i64.const 4
     i64.store $heap offset=24
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    ;; 75 |     s := pick(&mut b, true)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $b
-    local.get $t1
-    i32.store $heap
-    ;; 75 |     s := pick(&mut b, true)
-    local.get $b
     i32.const 1
     call $pick
     ;; 76 |     println("$s ${b.items.len()}")
-    local.tee $t2
+    local.tee $t3
     local.tee $value
     call $signed_magnitude
     call $unsigned_width
@@ -80,66 +79,66 @@
     i64.lt_s
     i32.add
     local.set $t1
-    local.get $b
-    i32.load $heap
-    local.tee $t3
-    local.get $b
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
+    local.get $t0
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     i32.load $heap offset=4
-    local.get $t3
+    local.get $t2
     if
-      local.get $t3
+      local.get $t2
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t3
+        local.get $t2
         call $rt:release_ref'1
       end
     end
     i64.extend_i32_u
     local.tee $value
     call $unsigned_width
-    local.set $b
+    local.set $t2
     local.get $t1
     i32.const 1
     i32.add
-    local.tee $t3
-    local.get $b
-    i32.add
     local.tee $t4
-    i32.const 16
-    local.set $t5
-    if
-      local.get $t4
-      call $rt:str
-      local.set $t5
-    end
     local.get $t2
-    local.get $t5
-    local.tee $t6
+    i32.add
+    local.tee $t5
+    i32.const 16
+    local.set $t6
+    if
+      local.get $t5
+      call $rt:str
+      local.set $t6
+    end
+    local.get $t3
+    local.get $t6
+    local.tee $t7
     local.get $t1
     call $write_signed_sized
-    local.get $t6
+    local.get $t7
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value
-    local.get $t6
-    local.get $t3
-    i32.add
-    local.get $b
-    call $write_unsigned_sized
-    local.get $t5
+    local.get $t7
     local.get $t4
+    i32.add
+    local.get $t2
+    call $write_unsigned_sized
+    local.get $t6
+    local.get $t5
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t5
+    local.get $t6
     if
-      local.get $t5
+      local.get $t6
       call $rt:release_ref'2
     end
     ;; 77 |     println(copy_twice([1i64, 2, 3]))
@@ -154,10 +153,10 @@
     local.get $t1
     i32.const 8
     i32.add
-    local.tee $b
+    local.tee $t2
     i64.const 2
     i64.store $heap offset=16
-    local.get $b
+    local.get $t2
     i64.const 3
     i64.store $heap offset=24
     local.get $t1
@@ -188,10 +187,10 @@
     local.get $t1
     i32.const 8
     i32.add
-    local.tee $b
+    local.tee $t2
     i64.const 2
     i64.store $heap offset=16
-    local.get $b
+    local.get $t2
     i64.const 3
     i64.store $heap offset=24
     local.get $t1
@@ -222,10 +221,10 @@
     local.get $t1
     i32.const 8
     i32.add
-    local.tee $b
+    local.tee $t2
     i64.const 2
     i64.store $heap offset=16
-    local.get $b
+    local.get $t2
     i64.const 3
     i64.store $heap offset=24
     local.get $t1
@@ -690,7 +689,7 @@
     local.get $s
     i64.add
   )
-  (func $shrunk_between (param $xs i32) (result i64) (local $ys i32) (local $t0 i32) (local $out i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t3 i64) (local $t4 i32) (local $s i64) (local $t5 i32)
+  (func $shrunk_between (param $xs i32) (result i64) (local $t0 i32) (local $out i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t3 i64) (local $t4 i32) (local $s i64) (local $t5 i32)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -710,22 +709,19 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $ys
     local.get $xs
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 54 |     n := ys.len()
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     i32.load $heap offset=4
     local.set $xs
     ;; 55 |     let mut out: List[i64] = []
     i32.const 520 ;; &empty-buffer
     local.set $out
     ;; 56 |     for i in 0..n:
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     block
       loop
@@ -779,13 +775,15 @@
       end
     end
     ;; 58 |     let _ = ys.pop()
-    local.get $ys
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] List[T].pop[i64]"
     drop
     drop
     ;; 60 |     for i in 0..n:
-    local.get $ys
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $t2
     i32.load $heap offset=4
     local.set $t1
@@ -822,20 +820,17 @@
         br 0
       end
     end
-    local.get $ys
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $xs
     if
-      local.get $ys
+      local.get $xs
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $xs
       if
         local.get $xs
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $xs
-          call $rt:release_ref'1
-        end
+        call $rt:release_ref'1
       end
     end
     ;; 62 |     i64(out.len()) + s

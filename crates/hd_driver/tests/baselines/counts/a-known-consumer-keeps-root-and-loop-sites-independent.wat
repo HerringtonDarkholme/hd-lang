@@ -62,7 +62,7 @@
     local.get $provider0.vtable
     return_call $"println[usize]"
   )
-  (func $mixed (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32)
+  (func $mixed (param $xs i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 12 |     let total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -82,11 +82,8 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $total
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 13 |     for _ in 0..3:
     block
       loop
@@ -102,7 +99,9 @@
     ;; 14 |         each(xs, fn(x: string) -> void: total += x.len())
         local.get $xs
         i32.const 2
-        local.get $total
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"each[mixed#closure2]"
     ;; 13 |     for _ in 0..3:
         br 0
@@ -111,18 +110,20 @@
     ;; 15 |     each(xs, fn(x: string) -> void: total += x.len())
     local.get $xs
     i32.const 3
-    local.get $total
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"each[mixed#closure2]"
     ;; 16 |     total
-    local.get $total
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     ;; 12 |     let total: usize = 0
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $"each[mixed#closure2]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32) (local $t2 i32)
+  (func $"each[mixed#closure2]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32)
     ;; 8 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -174,12 +175,11 @@
           call $retain
         end
         local.get $f.0
+        local.get $f.1
+        i32.store $heap offset=12
+        local.get $f.0
         i32.const 8
         i32.add
-        local.tee $t2
-        local.get $f.1
-        i32.store $heap offset=4
-        local.get $t2
         local.get $x.0
         local.get $x.1
         i32.const 0

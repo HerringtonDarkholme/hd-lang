@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: wasmtime release
+# A list lent `&mut` lives in a slot of the function's frame. Its address
+# is the frame base plus a constant, folded into each load's and store's
+# offset, so no local holds it across the calls (#2863).
+fn grow(xs: &mut List[usize], v: usize) -> void:
+    xs.push(v)
+
+fn sum(n: usize) -> usize:
+    let mut xs: List[usize] = []
+    let mut ys: List[usize] = []
+    let s: usize = 0
+    for i in 0..n:
+        grow(&mut xs, i)
+        grow(&mut ys, i)
+        s += xs[i] + ys[i]
+    s

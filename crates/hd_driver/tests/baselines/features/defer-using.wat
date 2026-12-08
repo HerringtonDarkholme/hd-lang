@@ -117,7 +117,7 @@
     end
     local.get $log
   )
-  (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     defer(fn() -> void: log.push(s))
     global.get $stack
     global.get $stack_limit
@@ -153,43 +153,39 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     i32.const 7
-    i32.store $heap offset=12
-    local.get $t1
+    i32.store $heap offset=20
+    local.get $t0
     local.get $log
-    i32.store $heap
-    local.get $t1
-    local.get $s.0
-    i32.store $heap offset=4
-    local.get $t1
-    local.get $s.1
     i32.store $heap offset=8
+    local.get $t0
+    local.get $s.0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $s.1
+    i32.store $heap offset=16
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, with_defer#closure1]"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t1
-    if
-      local.get $t1
-      i32.load $heap offset=12
-      local.get $t1
-      i32.load $heap
-      local.get $t1
-      i32.load $heap offset=4
-      local.get $t1
-      i32.load $heap offset=8
-      call $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]"
-    end
+    local.get $t0
+    i32.load $heap offset=20
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    call $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]"
     local.get $log
     if
       local.get $log

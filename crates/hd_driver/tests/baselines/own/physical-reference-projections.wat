@@ -124,33 +124,31 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $value.0
-    local.get $t2
-    i32.store $heap
-    local.get $value.0
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $value.0
-    local.get $value.0
+    local.get $t0
+    i32.const 8
+    i32.add
     ;; 49 |         borrowed.len() + copy.len()
     call $"impl string.len"
-    local.set $value.1
+    local.set $value.0
     call $"impl string.len"
-    local.set $t1
-    local.get $value.0
+    local.set $value.1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $value.0
-      i32.load $heap
-      local.tee $value.0
-      if
-        local.get $value.0
-        call $rt:release_ref
-      end
+      local.get $t1
+      call $rt:release_ref
     end
+    local.get $value.0
     local.get $value.1
-    local.get $t1
     i32.add
     ;; 47 |         borrowed := &(value + "!")
     local.get $t0

@@ -93,7 +93,7 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $items i32) (local $shared i32) (local $o.item.depots i32) (local $o.item.batches i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $shared i32) (local $o.item.depots i32) (local $o.item.batches i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 50 |     let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
     global.get $stack
     global.get $stack_limit
@@ -111,76 +111,75 @@
     global.set $stack
     i32.const 1
     call $rt:list_buf'1
-    local.tee $items
+    local.tee $shared
     i32.const 1
     i32.store $heap offset=4
-    local.get $items
+    local.get $shared
     i64.const 0
     i64.store $heap offset=16
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
-    local.set $shared
+    local.set $o.item.depots
     i32.const 600 ;; &"a"
     i32.const 1
-    local.get $shared
+    local.get $o.item.depots
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $o.item.depots
-    local.get $shared
-    local.get $o.item.depots
-    i32.const 600 ;; &"a"
-    i32.const 1
-    call $rt:map_find
     local.set $o.item.batches
-    local.get $shared
     local.get $o.item.depots
     local.get $o.item.batches
     i32.const 600 ;; &"a"
     i32.const 1
+    call $rt:map_find
+    local.set $t1
+    local.get $o.item.depots
+    local.get $o.item.batches
+    local.get $t1
+    i32.const 600 ;; &"a"
+    i32.const 1
     i64.const 1
     call $rt:map_put
-    local.set $shared
+    local.set $o.item.depots
     i32.const 1
     call $rt:list_buf'2
-    local.tee $o.item.depots
+    local.tee $o.item.batches
     i32.const 1
     i32.store $heap offset=4
-    local.get $o.item.depots
-    local.get $items
-    i32.store $heap offset=16
-    local.get $o.item.depots
+    local.get $o.item.batches
     local.get $shared
-    i32.store $heap offset=20
+    i32.store $heap offset=16
+    local.get $o.item.batches
     local.get $o.item.depots
+    i32.store $heap offset=20
+    local.get $o.item.batches
     i32.const 0
     i32.store $heap offset=24
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $items
-    local.get $o.item.depots
-    i32.store $heap
+    local.get $o.item.batches
+    i32.store $heap offset=8
     ;; 51 |     shared := items
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $shared
     call $retain_known
     ;; 52 |     element(&mut items, 0)
-    local.get $items
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $element
     ;; 53 |     through_reference(&mut items[0])
-    local.get $items
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
-    i32.store $heap
-    local.get $items
-    i32.load $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
     local.set $o.item.depots
     i32.const 0
     local.get $o.item.depots
@@ -230,13 +229,13 @@
     local.set $o.item.depots
     local.set $o.item.batches
     ;; 56 |     replaced(&mut items[0])
-    local.get $items
-    local.get $items
-    i32.load $heap
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
     call $rt:list_unique
-    i32.store $heap
-    local.get $items
-    i32.load $heap
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
     local.set $t1
     i32.const 0
     local.get $t1
@@ -251,28 +250,29 @@
     i32.add
     call $replaced
     ;; 57 |     call_between(&mut items, 0)
-    local.get $items
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $call_between
     ;; 58 |     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
-    local.get $items
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $used_after
     local.set $t1
-    local.get $items
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
     if
-      local.get $items
+      local.get $t2
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $items
       if
-        local.get $items
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $items
-          call $rt:release_ref
-        end
+        local.get $t2
+        call $rt:release_ref
       end
     end
     local.get $o.item.batches

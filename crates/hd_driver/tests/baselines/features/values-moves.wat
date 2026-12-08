@@ -25,7 +25,7 @@
     local.get $photo.width
     local.get $photo.tags
   )
-  (func $uniq (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t1 i32) (local $ys i32) (local $t0 i32)
+  (func $uniq (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 31 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -68,50 +68,49 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      i32.const 8
-      i32.add
-      local.tee $ys
       local.get $xs.buffer.ptr
-      i32.store $heap
-      local.get $ys
-      local.get $xs.buffer.capacity
-      i32.store $heap offset=4
-      local.get $ys
-      local.get $xs.len
       i32.store $heap offset=8
-      local.get $ys
-      i32.const 1
+      local.get $t0
+      local.get $xs.buffer.capacity
       i32.store $heap offset=12
-      local.get $ys
-      i32.const 1
+      local.get $t0
+      local.get $xs.len
       i32.store $heap offset=16
-      local.get $ys
+      local.get $t0
       i32.const 1
       i32.store $heap offset=20
-      local.get $ys
+      local.get $t0
       i32.const 1
       i32.store $heap offset=24
-      local.get $ys
+      local.get $t0
       i32.const 1
       i32.store $heap offset=28
-      local.get $ys
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=32
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=36
+      local.get $t0
+      i32.const 8
+      i32.add
       local.get $t1
       call $"impl[T < ?Copy] UniqList[T].reserve_for[string]"
-      local.get $ys
-      i32.load $heap
-      local.get $ys
-      i32.load $heap offset=4
-      local.get $ys
+      local.get $t0
       i32.load $heap offset=8
-      local.get $ys
-      i32.const 0
-      i32.store $heap
-      local.get $ys
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $ys
+      local.get $t0
+      i32.load $heap offset=12
+      local.get $t0
+      i32.load $heap offset=16
+      local.get $t0
       i32.const 0
       i32.store $heap offset=8
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=16
       drop
       local.set $xs.buffer.capacity
       local.set $xs.buffer.ptr

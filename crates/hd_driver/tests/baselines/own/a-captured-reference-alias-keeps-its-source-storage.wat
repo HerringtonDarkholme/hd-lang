@@ -12,7 +12,7 @@
     local.get $provider0.vtable
     return_call $"println[i32]"
   )
-  (func $read (result i32) (local $point i32) (local $t0 i32)
+  (func $read (result i32) (local $t0 i32)
     ;; 16 |     point := Point { x: +7 }
     global.get $stack
     global.get $stack_limit
@@ -32,15 +32,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $point
     i32.const 7
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 18 |     invoke(fn(): reference.x)
     i32.const 1
     ;; 17 |     reference := &point
-    local.get $point
+    local.get $t0
+    i32.const 8
+    i32.add
     ;; 18 |     invoke(fn(): reference.x)
     call $"invoke[read#closure1]"
     ;; 16 |     point := Point { x: +7 }
@@ -49,7 +48,7 @@
     i32.add
     global.set $stack
   )
-  (func $"invoke[read#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32) (local $t0 i32)
+  (func $"invoke[read#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32)
     ;; 13 |     callback()
     global.get $stack
     global.get $stack_limit
@@ -66,12 +65,11 @@
     local.tee $callback.0
     global.set $stack
     local.get $callback.0
+    local.get $callback.1
+    i32.store $heap offset=12
+    local.get $callback.0
     i32.const 8
     i32.add
-    local.tee $t0
-    local.get $callback.1
-    i32.store $heap offset=4
-    local.get $t0
     i32.const 0
     call $read#1
     local.get $callback.0

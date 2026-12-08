@@ -32,7 +32,7 @@
     ;; 15 |         value := self.at
     local.get $t0
   )
-  (func $total (param $counter.at i64) (param $counter.end i64) (result i64) (local $cursor i32) (local $t0 i32) (local $sum i64) (local $t1 i32)
+  (func $total (param $counter.at i64) (param $counter.end i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i32)
     ;; 20 |     let mut cursor = counter
     global.get $stack
     global.get $stack_limit
@@ -52,19 +52,18 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $cursor
     local.get $counter.at
-    i64.store $heap
-    local.get $cursor
-    local.get $counter.end
     i64.store $heap offset=8
+    local.get $t0
+    local.get $counter.end
+    i64.store $heap offset=16
     ;; 22 |     while true:
     block
       loop
     ;; 23 |         match cursor.next():
-        local.get $cursor
+        local.get $t0
+        i32.const 8
+        i32.add
         call $"impl Counter.next"
         local.set $counter.at
         local.set $t1

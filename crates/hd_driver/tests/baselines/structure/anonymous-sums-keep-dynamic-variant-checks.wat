@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $show (param $t1 i32) (param $t2 i32) (result i32 i32) (local $value i32) (local $t0 i32)
+  (func $show (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32)
     ;; 9 |     value.to_string()
     global.get $stack
     global.get $stack_limit
@@ -26,15 +26,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $value
-    local.get $t1
-    i32.store $heap
-    local.get $value
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $value
     call $"impl[T < ?Copy & UnionType] Display for T by Structure.to_string[i32 | string]"
     local.get $t0
     i32.const 16
@@ -49,7 +48,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $show (param $t1 i32) (param $t2 i32) (result i32 i32) (local $value i32) (local $t0 i32)
+  (func $show (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32)
     ;; 9 |     value.to_string()
     global.get $stack
     global.get $stack_limit
@@ -69,15 +68,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $value
-    local.get $t1
-    i32.store $heap
-    local.get $value
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $value
     call $"impl[T < ?Copy & UnionType] Display for T by Structure.to_string[i32 | string]"
     local.get $t0
     i32.const 16

@@ -280,7 +280,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $cursor i32) (local $t0 i32)
+  (func $next_non_space (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; 10 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -300,38 +300,34 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $cursor
     local.get $text.0
-    i32.store $heap offset=4
-    local.get $cursor
-    local.get $text.1
-    i32.store $heap offset=8
-    local.get $cursor
-    i32.const 0
     i32.store $heap offset=12
-    local.get $cursor
+    local.get $t0
     local.get $text.1
     i32.store $heap offset=16
-    local.get $cursor
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=20
+    local.get $t0
+    local.get $text.1
+    i32.store $heap offset=24
+    local.get $t0
     i32.const 1114113
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 11 |     cursor.next_if(fn(character): character != ' ')
-    local.get $cursor
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
     local.set $text.0
     ;; 10 |     let mut cursor = text.chars().peekable()
-    local.get $cursor
+    local.get $t0
+    i32.load $heap offset=12
+    local.tee $text.1
     if
-      local.get $cursor
-      i32.load $heap offset=4
-      local.tee $text.1
-      if
-        local.get $text.1
-        call $rt:release_ref
-      end
+      local.get $text.1
+      call $rt:release_ref
     end
     local.get $text.0
     local.get $t0
@@ -339,7 +335,7 @@
     i32.add
     global.set $stack
   )
-  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $cursor i32) (local $t0 i32)
+  (func $peek_then_next (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; 5 |     let mut cursor = text.chars().peekable()
     global.get $stack
     global.get $stack_limit
@@ -359,41 +355,39 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $cursor
     local.get $text.0
-    i32.store $heap offset=4
-    local.get $cursor
-    local.get $text.1
-    i32.store $heap offset=8
-    local.get $cursor
-    i32.const 0
     i32.store $heap offset=12
-    local.get $cursor
+    local.get $t0
     local.get $text.1
     i32.store $heap offset=16
-    local.get $cursor
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=20
+    local.get $t0
+    local.get $text.1
+    i32.store $heap offset=24
+    local.get $t0
     i32.const 1114113
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 6 |     _ := cursor.peek()
-    local.get $cursor
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]"
     drop
     ;; 7 |     cursor.next()
-    local.get $cursor
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]"
     local.set $text.0
     ;; 5 |     let mut cursor = text.chars().peekable()
-    local.get $cursor
+    local.get $t0
+    i32.load $heap offset=12
+    local.tee $text.1
     if
-      local.get $cursor
-      i32.load $heap offset=4
-      local.tee $text.1
-      if
-        local.get $text.1
-        call $rt:release_ref
-      end
+      local.get $text.1
+      call $rt:release_ref
     end
     local.get $text.0
     local.get $t0

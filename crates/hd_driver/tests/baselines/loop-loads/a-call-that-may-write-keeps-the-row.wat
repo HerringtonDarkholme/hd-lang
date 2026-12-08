@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $sum_row (param $t'2 i32) (param $j i32) (param $n i32) (result f64) (local $t'1 i32) (local $t0 i32) (local $total f64) (local $t1 i32) (local $t2 i32)
+  (func $sum_row (param $t i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64) (local $t1 i32) (local $t2 i32)
     ;; 12 |     let mut t = t
     global.get $stack
     global.get $stack_limit
@@ -28,11 +28,8 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t'1
-    local.get $t'2
-    i32.store $heap
+    local.get $t
+    i32.store $heap offset=8
     ;; 14 |     for k in 0..n:
     block
       loop
@@ -47,26 +44,26 @@
         i32.add
         local.set $t1
     ;; 15 |         total += t[j][k]
-        local.get $t'1
-        i32.load $heap
-        local.set $t'2
+        local.get $t0
+        i32.load $heap offset=8
+        local.set $t
         local.get $j
-        local.get $t'2
+        local.get $t
         i32.load $heap offset=4
         i32.ge_u
         if
           call $rt:panic'2
           unreachable
         end
-        local.get $t'2
+        local.get $t
         local.get $j
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap offset=16
-        local.set $t'2
+        local.set $t
         local.tee $t2
-        local.get $t'2
+        local.get $t
         i32.load $heap offset=4
         i32.ge_u
         if
@@ -74,7 +71,7 @@
           unreachable
         end
         local.get $total
-        local.get $t'2
+        local.get $t
         local.get $t2
         i32.const 8
         i32.mul
@@ -83,41 +80,40 @@
         f64.add
         local.set $total
     ;; 16 |         grow(&mut t)
-        local.get $t'1
+        local.get $t0
+        i32.const 8
+        i32.add
         call $grow
     ;; 14 |     for k in 0..n:
         br 0
       end
     end
-    local.get $t'1
-    if
-      local.get $t'1
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t
+    block
+      local.get $t
+      i32.eqz
+      br_if 0
+      local.get $t
+      i32.const 8
+      i32.sub
+      local.tee $j
       i32.load $heap
-      local.set $t'2
-      block
-        local.get $t'2
-        i32.eqz
-        br_if 0
-        local.get $t'2
-        i32.const 8
-        i32.sub
-        local.tee $j
-        i32.load $heap
-        local.tee $n
+      local.tee $n
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $j
+        local.get $n
         i32.const 1
-        i32.gt_u
+        i32.sub
+        i32.store $heap
+      else
+        local.get $n
         if
-          local.get $j
-          local.get $n
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $n
-          if
-            local.get $t'2
-            call $rt:release_ref
-          end
+          local.get $t
+          call $rt:release_ref
         end
       end
     end

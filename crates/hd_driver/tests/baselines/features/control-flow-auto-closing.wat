@@ -70,7 +70,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $work (param $log i32) (param $label.0 i32) (param $label.1 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $work (param $log i32) (param $label.0 i32) (param $label.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 24 |     guard(log, label)
     global.get $stack
     global.get $stack_limit
@@ -108,17 +108,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t2
     local.get $t1
-    i32.store $heap
-    local.get $t2
-    local.get $label.1
-    i32.store $heap offset=4
-    local.get $t2
-    local.get $label.0
     i32.store $heap offset=8
+    local.get $t0
+    local.get $label.1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $label.0
+    i32.store $heap offset=16
     ;; 25 |     log.push("work")
     local.get $log
     i32.load $heap
@@ -163,22 +160,21 @@
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $t2
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl Disposable for Guard.dispose"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t2
-    if
-      local.get $t2
-      i32.load $heap
-      local.get $t2
-      i32.load $heap offset=4
-      local.get $t2
-      i32.load $heap offset=8
-      call $"release_value[Guard]"
-    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    call $"release_value[Guard]"
     local.get $t0
     i32.const 24
     i32.add

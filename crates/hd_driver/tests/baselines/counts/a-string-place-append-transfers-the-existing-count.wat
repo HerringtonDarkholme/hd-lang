@@ -120,7 +120,7 @@
     i32.const 369 ;; &"!"
     i32.const 1
   )
-  (func $through_cell (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $current i32) (local $t0 i32)
+  (func $through_cell (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 10 |     let mut current = text
     global.get $stack
     global.get $stack_limit
@@ -140,17 +140,14 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $current
     local.get $text.0
-    i32.store $heap
-    local.get $current
+    i32.store $heap offset=8
+    local.get $t0
     local.get $text.1
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     ;; 12 |     append("!")
-    local.get $current
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     local.tee $text.0
     if
       local.get $text.0
@@ -161,39 +158,39 @@
       local.get $text.0
       call $rt:release_ref
     end
-    local.get $current
-    i32.load $heap
-    local.get $current
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
-    local.get $current
-    i32.load $heap offset=4
-    local.get $current
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
     i32.const 0
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     i32.const 369 ;; &"!"
     i32.const 1
     call $rt:str_append
     local.set $text.0
     local.set $text.1
-    local.get $current
-    i32.load $heap
-    local.get $current
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     local.get $text.1
-    i32.store $heap
-    local.get $current
+    i32.store $heap offset=8
+    local.get $t0
     local.get $text.0
-    i32.store $heap offset=4
+    i32.store $heap offset=12
     local.tee $text.0
     if
       local.get $text.0
       call $rt:release_ref
     end
     ;; 13 |     current
-    local.get $current
-    i32.load $heap
-    local.get $current
-    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
     local.set $text.0
     local.tee $text.1
     if
@@ -201,15 +198,12 @@
       call $retain
     end
     ;; 10 |     let mut current = text
-    local.get $current
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
-      local.get $current
-      i32.load $heap
-      local.tee $current
-      if
-        local.get $current
-        call $rt:release_ref
-      end
+      local.get $t1
+      call $rt:release_ref
     end
     local.get $text.1
     local.get $text.0

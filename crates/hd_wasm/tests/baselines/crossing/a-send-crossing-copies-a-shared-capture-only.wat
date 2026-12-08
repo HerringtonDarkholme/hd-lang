@@ -48,19 +48,18 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    ;; 25 |     run(fn() -> usize: items.len())
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $size
-    local.get $t1
-    ;; 25 |     run(fn() -> usize: items.len())
-    i32.store $heap
-    local.get $size
     call $"unique[List[i32]]"
-    local.get $size
-    i32.load $heap
-    local.get $size
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     local.tee $size
     i32.load $heap offset=4
     local.set $t1
@@ -135,19 +134,20 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $kept
     ;; 20 |     n := run(fn() -> usize: kept.len())
     local.get $items
-    i32.store $heap
-    local.get $kept
+    ;; 18 |     let mut kept = items
+    i32.store $heap offset=8
+    ;; 20 |     n := run(fn() -> usize: kept.len())
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"unique[List[i32]]"
-    local.get $kept
-    i32.load $heap
-    local.get $kept
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     local.tee $kept
     i32.load $heap offset=4
     local.set $t1

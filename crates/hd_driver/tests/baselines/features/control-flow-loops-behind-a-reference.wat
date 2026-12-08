@@ -183,7 +183,7 @@
     local.get $mark
     i32.store $heap offset=8
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $p i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i32)
     ;; 33 |     let mut p = Parser { index: [], pending: [], held: 0 }
     global.get $stack
     global.get $stack_limit
@@ -203,27 +203,24 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $p
     i32.const 520 ;; &empty-buffer
-    i32.store $heap
-    local.get $p
-    i32.const 520 ;; &empty-buffer
-    i32.store $heap offset=4
-    local.get $p
-    i32.const 0
     i32.store $heap offset=8
+    local.get $t0
+    i32.const 520 ;; &empty-buffer
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
     ;; 34 |     for i in 0..4:
     i32.const 0
     i32.const 4
     i32.lt_u
     if
-      local.get $p
-      local.get $p
-      i32.load $heap offset=4
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
       call $rt:list_unique
-      i32.store $heap offset=4
+      i32.store $heap offset=12
     end
     block
       loop
@@ -239,8 +236,8 @@
         local.set $t1
     ;; 35 |         p.pending.push(i)
         local.set $t2
-        local.get $p
-        i32.load $heap offset=4
+        local.get $t0
+        i32.load $heap offset=12
         local.tee $t3
         i32.load $heap offset=4
         local.tee $t4
@@ -252,9 +249,9 @@
           i32.const 1
           call_indirect $table0 (param i32) (result i32)
           local.set $t3
-          local.get $p
+          local.get $t0
           local.get $t3
-          i32.store $heap offset=4
+          i32.store $heap offset=12
         end
         local.get $t3
         local.get $t4
@@ -273,83 +270,84 @@
       end
     end
     ;; 36 |     p.held = 4
-    local.get $p
+    local.get $t0
     i32.const 4
-    i32.store $heap offset=8
+    i32.store $heap offset=16
     ;; 37 |     p.drain_into(0)
-    local.get $p
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
     call $"impl Parser.drain_into"
     ;; 38 |     p.refill(2)
-    local.get $p
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 2
     call $"impl Parser.refill"
     ;; 39 |     println("${p.index.len()} ${p.snapshot(2)}")
-    local.get $p
-    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
     i32.load $heap offset=4
     i64.extend_i32_u
     local.tee $t5
     call $unsigned_width
-    local.set $t1
-    local.get $p
+    local.tee $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 2
     call $"impl Parser.snapshot"
-    local.set $t2
-    local.get $p
-    if
-      local.get $p
-      i32.load $heap
-      local.get $p
-      i32.load $heap offset=4
-      local.get $p
-      i32.load $heap offset=8
-      call $"release_value[Parser]"
-    end
-    local.get $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    call $"release_value[Parser]"
     i64.extend_i32_u
     local.tee $t6
     call $unsigned_width
-    local.set $p
-    local.get $t1
+    local.set $t2
+    local.tee $t3
     i32.const 1
     i32.add
-    local.tee $t2
-    local.get $p
+    local.tee $t4
+    local.get $t2
     i32.add
-    local.tee $t3
+    local.tee $t7
     i32.const 16
-    local.set $t4
+    local.set $t8
     if
-      local.get $t3
+      local.get $t7
       call $rt:str
-      local.set $t4
+      local.set $t8
     end
     local.get $t5
-    local.get $t4
-    local.tee $t7
+    local.get $t8
+    local.tee $t9
     local.get $t1
     call $write_unsigned_sized
-    local.get $t7
-    local.get $t1
+    local.get $t9
+    local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t6
-    local.get $t7
-    local.get $t2
-    i32.add
-    local.get $p
-    call $write_unsigned_sized
+    local.get $t9
     local.get $t4
-    local.get $t3
+    i32.add
+    local.get $t2
+    call $write_unsigned_sized
+    local.get $t8
+    local.get $t7
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 33 |     let mut p = Parser { index: [], pending: [], held: 0 }
-    local.get $t4
+    local.get $t8
     if
-      local.get $t4
+      local.get $t8
       call $rt:release_ref'2
     end
     local.get $t0

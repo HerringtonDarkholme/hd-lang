@@ -67,7 +67,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $bounded (param $start i64) (param $end i64) (param $step i32) (result i32 i64) (local $t2 i32) (local $t1 i32) (local $cursor i32) (local $t0 i32)
+  (func $bounded (param $start i64) (param $end i64) (param $step i32) (result i32 i64) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 8 |     let mut cursor = (start..end).step_by(step)
     global.get $stack
     global.get $stack_limit
@@ -98,30 +98,31 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $end
+    i64.store $heap offset=8
+    local.get $t0
+    local.get $start
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $t2
+    i32.store8 $heap offset=24
+    local.get $t0
+    local.get $t1
+    i32.store8 $heap offset=25
+    local.get $t0
+    local.get $step
+    i32.store $heap offset=32
+    ;; 9 |     _ := cursor.next()
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $cursor
-    local.get $end
-    i64.store $heap
-    local.get $cursor
-    local.get $start
-    i64.store $heap offset=8
-    local.get $cursor
-    local.get $t2
-    i32.store8 $heap offset=16
-    local.get $cursor
-    local.get $t1
-    i32.store8 $heap offset=17
-    local.get $cursor
-    local.get $step
-    i32.store $heap offset=24
-    ;; 9 |     _ := cursor.next()
-    local.get $cursor
     call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
     drop
     drop
     ;; 10 |     cursor.next()
-    local.get $cursor
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
     ;; 8 |     let mut cursor = (start..end).step_by(step)
     local.get $t0
@@ -160,7 +161,7 @@
     local.get $t0
     i32.load8_u $heap offset=5
   )
-  (func $unbounded (param $start i32) (param $step i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $cursor i32) (local $t0 i32)
+  (func $unbounded (param $start i32) (param $step i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     let mut cursor = (start..).step_by(step)
     global.get $stack
     global.get $stack_limit
@@ -187,27 +188,28 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $t2
+    i32.store8 $heap offset=13
+    local.get $t0
+    local.get $t1
+    i32.store8 $heap offset=12
+    local.get $t0
+    local.get $step
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $start
+    i32.store8 $heap offset=14
+    ;; 14 |     _ := cursor.next()
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $cursor
-    local.get $t2
-    i32.store8 $heap offset=5
-    local.get $cursor
-    local.get $t1
-    i32.store8 $heap offset=4
-    local.get $cursor
-    local.get $step
-    i32.store $heap
-    local.get $cursor
-    local.get $start
-    i32.store8 $heap offset=6
-    ;; 14 |     _ := cursor.next()
-    local.get $cursor
     call $"impl[T < Integer] Iterator[T] for RangeFromStepBy[T].next[u8]"
     drop
     drop
     ;; 15 |     cursor.next()
-    local.get $cursor
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T < Integer] Iterator[T] for RangeFromStepBy[T].next[u8]"
     ;; 13 |     let mut cursor = (start..).step_by(step)
     local.get $t0

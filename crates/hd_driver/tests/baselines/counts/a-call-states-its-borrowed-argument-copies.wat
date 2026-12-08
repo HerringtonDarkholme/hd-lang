@@ -91,7 +91,7 @@
     i32.load $heap
     i32.load $heap offset=4
   )
-  (func $pair (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $pair (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (result i32) (local $t0 i32)
     ;; 27 |     store_pair(first, second)
     global.get $stack
     global.get $stack_limit
@@ -111,33 +111,29 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     i32.const 416 ;; &empty-buffer
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $first.0
     local.get $first.1
     local.get $second.0
     local.get $second.1
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 5
     call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
     local.set $first.0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $first.1
     if
-      local.get $t1
+      local.get $first.1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $first.1
       if
         local.get $first.1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $first.1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $first.0
@@ -146,7 +142,7 @@
     i32.add
     global.set $stack
   )
-  (func $scalar (param $value i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $scalar (param $value i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     store(value)
     global.get $stack
     global.get $stack_limit
@@ -166,30 +162,26 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 416 ;; &empty-buffer
+    i32.store $heap offset=8
+    local.get $value
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
-    i32.const 416 ;; &empty-buffer
-    i32.store $heap
-    local.get $value
-    local.get $t1
     i32.const 6
     call_indirect $table0 (param i32 i32) (result i32)
     local.set $value
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
       local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $value
@@ -198,7 +190,7 @@
     i32.add
     global.set $stack
   )
-  (func $text (param $value.0 i32) (param $value.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $text (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 18 |     store(value)
     global.get $stack
     global.get $stack_limit
@@ -218,31 +210,27 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t1
     i32.const 416 ;; &empty-buffer
-    i32.store $heap
+    i32.store $heap offset=8
     local.get $value.0
     local.get $value.1
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 7
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $value.0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $value.1
     if
-      local.get $t1
+      local.get $value.1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $value.1
       if
         local.get $value.1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $value.1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $value.0
@@ -384,7 +372,7 @@
     i32.load $heap
     i32.load $heap offset=4
   )
-  (func $collection (param $values i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $collection (param $values i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     store(values)
     global.get $stack
     global.get $stack_limit
@@ -404,30 +392,26 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 416 ;; &empty-buffer
+    i32.store $heap offset=8
+    local.get $values
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
-    i32.const 416 ;; &empty-buffer
-    i32.store $heap
-    local.get $values
-    local.get $t1
     i32.const 10
     call_indirect $table0 (param i32 i32) (result i32)
     local.set $values
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
     if
       local.get $t1
+      i32.const 8
+      i32.sub
       i32.load $heap
-      local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
+        call $rt:release_ref
       end
     end
     local.get $values

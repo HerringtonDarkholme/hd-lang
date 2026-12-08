@@ -585,7 +585,7 @@
       call $skipped_test
     end
   )
-  (func $"invoke[fixed#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32) (local $t0 i32)
+  (func $"invoke[fixed#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32)
     ;; 28 |     callback()
     global.get $stack
     global.get $stack_limit
@@ -602,12 +602,11 @@
     local.tee $callback.0
     global.set $stack
     local.get $callback.0
+    local.get $callback.1
+    i32.store $heap offset=12
+    local.get $callback.0
     i32.const 8
     i32.add
-    local.tee $t0
-    local.get $callback.1
-    i32.store $heap offset=4
-    local.get $t0
     i32.const 0
     call $"read#1[i32]"
     local.get $callback.0

@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $ordered (param $right i32) (param $t1 i32) (param $t2 i64) (param $t3 i32) (param $t4 i32) (param $t5 i64) (result i32) (local $left i32) (local $t0 i32)
+  (func $ordered (param $t1 i32) (param $t2 i32) (param $t3 i64) (param $t4 i32) (param $t5 i32) (param $t6 i64) (result i32) (local $t0 i32)
     ;; 6 |     left > right
     global.get $stack
     global.get $stack_limit
@@ -26,34 +26,32 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $left
-    local.get $right
-    i32.store $heap
-    local.get $left
     local.get $t1
-    i32.store $heap offset=4
-    local.get $left
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
-    i64.store $heap offset=8
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i64.store $heap offset=16
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
     local.get $t0
+    local.get $t4
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t6
+    i64.store $heap offset=40
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 32
     i32.add
-    local.tee $right
-    local.get $t3
-    i32.store $heap
-    local.get $right
-    local.get $t4
-    i32.store $heap offset=4
-    local.get $right
-    local.get $t5
-    i64.store $heap offset=8
-    local.get $left
-    local.get $right
     call $"impl[T < ?Copy & Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]"
     i32.const 2
     i32.eq
@@ -67,7 +65,7 @@
     i32.add
     global.set $stack
   )
-  (func $nested (param $right i32) (param $t1 i32) (param $t2 i64) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i64) (param $t8 i32) (param $t9 i32) (result i32) (local $left i32) (local $t0 i32)
+  (func $nested (param $t1 i32) (param $t2 i32) (param $t3 i64) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i64) (param $t9 i32) (param $t10 i32) (result i32) (local $t0 i32)
     ;; 9 |     left <= right
     global.get $stack
     global.get $stack_limit
@@ -87,51 +85,49 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $left
-    local.get $right
-    i32.store $heap
-    local.get $left
     local.get $t1
-    i32.store $heap offset=4
-    local.get $left
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
-    i64.store $heap offset=8
-    local.get $left
+    i32.store $heap offset=12
+    local.get $t0
     local.get $t3
-    i32.store $heap offset=16
-    local.get $left
+    i64.store $heap offset=16
+    local.get $t0
     local.get $t4
-    i32.store $heap offset=20
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=28
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
+    local.get $t6
+    i32.store $heap offset=40
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=44
+    local.get $t0
+    local.get $t8
+    i64.store $heap offset=48
+    local.get $t0
+    local.get $t9
+    i32.store $heap offset=56
+    local.get $t0
+    local.get $t10
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
     i32.const 40
     i32.add
-    local.tee $right
-    local.get $t5
-    i32.store $heap
-    local.get $right
-    local.get $t6
-    i32.store $heap offset=4
-    local.get $right
-    local.get $t7
-    i64.store $heap offset=8
-    local.get $right
-    local.get $t8
-    i32.store $heap offset=16
-    local.get $right
-    local.get $t9
-    i32.store $heap offset=20
-    local.get $left
-    local.get $right
     call $"impl[T < ?Copy & Tuple] PartialOrd for T by Structure.partial_cmp[((string, i64), string)]"
-    local.tee $right
+    local.tee $t1
     i32.const 3
     i32.eq
-    local.get $right
+    local.get $t1
     i32.const 2
     i32.eq
     i32.or

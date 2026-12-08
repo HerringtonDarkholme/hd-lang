@@ -94,7 +94,7 @@
     ;; 20 |         self.books
     local.get $self
   )
-  (func $use_methods (param $s i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t i32) (local $t0 i32)
+  (func $use_methods (param $s i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 23 |     let mut t = s
     global.get $stack
     global.get $stack_limit
@@ -116,13 +116,12 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $s
+    i32.store $heap offset=8
+    ;; 24 |     t.by_mut(b)
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t
-    local.get $s
-    i32.store $heap
-    ;; 24 |     t.by_mut(b)
-    local.get $t
     local.get $b.0
     local.get $b.1
     call $"impl Shelf.by_mut"
@@ -176,11 +175,11 @@
     local.get $b.1
     i32.add
     local.set $s
-    local.get $t
-    i32.load $heap
-    local.get $t
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     local.tee $b.0
     i32.load $heap offset=4
     local.set $b.1
