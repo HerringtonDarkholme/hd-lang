@@ -130,7 +130,7 @@ pub mod emit {
         )
     }
     pub use crate::emit::{
-        Ctl, FrameRefs, OnceCell, int_range, integer_const, low_u32, operand_range,
+        Ctl, FrameRefs, OnceCell, int_range, integer_const, low_u32, magic31, operand_range,
     };
     pub mod borrow {
         pub use crate::emit::borrow::{ANY_FRAME, Borrows, CaptureOrigins};
