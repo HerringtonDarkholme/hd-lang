@@ -622,14 +622,14 @@ impl Recorder {
     }
 
     /// A REPL input numbered `number` starts, with its source text and
-    /// module bytes.
-    pub fn input(&mut self, number: u32, source: &[u8], module: &[u8]) {
+    /// the hash of its module's bytes (`hd_base::hash128`), which a
+    /// session keeps instead of the bytes.
+    pub fn input(&mut self, number: u32, source: &[u8], module: hd_base::Hash128) {
         self.polls = 0;
         if self.state == State::On {
             leb::put(&mut self.row, u64::from(number));
-            for bytes in [source, module] {
-                self.row
-                    .extend_from_slice(&hd_base::hash128(bytes).0.to_le_bytes());
+            for hash in [hd_base::hash128(source), module] {
+                self.row.extend_from_slice(&hash.0.to_le_bytes());
             }
             self.push(RowKind::Input);
         }

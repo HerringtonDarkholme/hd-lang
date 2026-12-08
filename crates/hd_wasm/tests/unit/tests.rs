@@ -680,6 +680,63 @@ fn session_static_record_relocates_its_address_word_once() {
     assert_eq!(word(5), record_at - hd_wasm::testing::module::STATIC_BASE);
 }
 
+/// A session extension lays out only the static data its own functions
+/// and new bindings reach (#2841): the data of a function an earlier
+/// module defined stays in that module, so each input's segment holds its
+/// own literals whatever the size of what it calls.
+#[test]
+fn session_extension_lays_out_only_the_data_it_reaches() {
+    let data_bytes = |earlier: usize| {
+        let old = Sym::Inst(Hash128(690));
+        let body = |m: &mut Module| {
+            let table = m.static_bytes(&vec![7u8; earlier], 1);
+            let mut f = m.func("old", vec![], vec![Val::I32]);
+            f.static_addr(table);
+            f
+        };
+        let mut base = Module::default();
+        let f = body(&mut base);
+        base.define(old.clone(), f);
+        base.export("old", old.clone());
+        // ruled out: a failed link fails this test.
+        let (_, manifest) = base.finish_session(true).expect("base");
+        // The extension lowers the earlier function again, as a REPL
+        // input's build does, and calls it with a literal of its own.
+        let mut extension = Module::default();
+        let f = body(&mut extension);
+        extension.define(old.clone(), f);
+        let own = extension.static_bytes(b"own literal", 1);
+        let mut f = extension.func("fresh", vec![], vec![Val::I32; 2]);
+        f.call(old);
+        f.static_addr(own);
+        let key = Sym::Inst(Hash128(691));
+        extension.define(key.clone(), f);
+        extension.export("fresh", key);
+        // ruled out: the extension links against the base just made.
+        let (extension, _) = extension.finish_extension(&manifest).expect("extension");
+        validate(&extension.wasm);
+        wasmparser::Parser::new(0)
+            .parse_all(&extension.wasm)
+            .filter_map(|p| match p.expect("payload") {
+                wasmparser::Payload::DataSection(r) => Some(r),
+                _ => None,
+            })
+            .flatten()
+            // ruled out: a validated module's data segments parse.
+            .map(|d| d.expect("segment").data.len())
+            .sum::<usize>()
+    };
+    let (small, large) = (data_bytes(64), data_bytes(64 * 1024));
+    assert_eq!(
+        small, large,
+        "the earlier function's data is not laid out again"
+    );
+    assert!(
+        small < 64,
+        "{small} bytes: only the extension's own literal"
+    );
+}
+
 /// A data relocation must never reinterpret an integer whose value happens
 /// to equal an address: a session extension adds its segment's base to a
 /// static address only (`Ins::Static`), when it is encoded.

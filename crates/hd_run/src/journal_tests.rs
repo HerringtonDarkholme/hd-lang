@@ -42,7 +42,7 @@ fn rows_round_trip_and_a_torn_tail_is_cut() {
 /// check.
 fn every_row_kind() -> Recorder {
     let mut r = Recorder::new(1 << 20, 7);
-    r.input(1, b"now()\n", b"\0asm");
+    r.input(1, b"now()\n", hd_base::hash128(b"\0asm"));
     r.call(
         3,
         "hd:Clock",
@@ -71,7 +71,7 @@ fn every_row_kind() -> Recorder {
     r.abort(4);
     r.cancel();
     r.end(End::Cancelled);
-    r.input(2, b"x\n", b"\0asm");
+    r.input(2, b"x\n", hd_base::hash128(b"\0asm"));
     let mut half = Vec::new();
     put_float_arg(&mut half, 2.5f64.to_bits());
     r.call(

@@ -40,7 +40,7 @@
 //! The journal threshold bounds the active tail in linked sessions;
 //! archived host results remain available for historical reload.
 
-use hd_base::{HashMap, HashSet};
+use hd_base::{Hash128, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -129,7 +129,10 @@ impl SessionInfo {
 
 struct LinkedModule {
     module: Arc<wasmtime::Module>,
-    wasm: Vec<u8>,
+    /// The hash of its Wasm bytes, which its journal rows name
+    /// (`Recorder::input`): the compiled `module` is all that runs, so
+    /// the session keeps no copy of the bytes.
+    code: Hash128,
     info: SessionInfo,
     number: u32,
     source: String,
@@ -355,10 +358,11 @@ impl WasmtimeSession {
         live: Option<u32>,
     ) -> Result<Ran, String> {
         let info = SessionInfo::read(wasm)?.ok_or("not a module of a linked session")?;
+        let code = hd_base::hash128(wasm);
         let same_code = self
             .linked
             .as_ref()
-            .is_some_and(|linked| linked.modules.last().is_some_and(|part| part.wasm == wasm));
+            .is_some_and(|linked| linked.modules.last().is_some_and(|part| part.code == code));
         if info.epoch == 0 && live.is_none() && !same_code {
             let module = self.load(wasm)?;
             if sources
@@ -431,7 +435,7 @@ impl WasmtimeSession {
             instances: vec![instance],
             modules: vec![LinkedModule {
                 module,
-                wasm: wasm.to_vec(),
+                code: hd_base::hash128(wasm),
                 info,
                 number,
                 source,
@@ -511,7 +515,11 @@ impl WasmtimeSession {
                 ..Ran::default()
             };
             if live.is_none() {
-                if linked.modules.last().is_none_or(|part| part.wasm != wasm) {
+                if linked
+                    .modules
+                    .last()
+                    .is_none_or(|part| part.code != hd_base::hash128(wasm))
+                {
                     return Err("changed session code needs a historical rebuild".into());
                 }
                 self.restore_linked(&mut linked)?;
@@ -531,7 +539,7 @@ impl WasmtimeSession {
             }
             let mut part = LinkedModule {
                 module: self.load(wasm)?,
-                wasm: wasm.to_vec(),
+                code: hd_base::hash128(wasm),
                 info,
                 number,
                 source: source.to_owned(),
@@ -547,7 +555,7 @@ impl WasmtimeSession {
             part.data = instantiated?;
             linked.history.take();
             let instance = *linked.instances.last().expect("new instance");
-            let outcome = self.input(instance, number, source, wasm)?;
+            let outcome = self.input(instance, number, source, part.code)?;
             let cancelled = matches!(outcome.1, End::Stopped | End::Cancelled);
             ran.live = Some(outcome);
             if cancelled {
@@ -792,7 +800,7 @@ impl WasmtimeSession {
                 *instances.last().expect("tail instance"),
                 input,
                 &part.source,
-                &part.wasm,
+                part.code,
             )?;
         }
         linked.instances = instances;
@@ -831,6 +839,7 @@ impl WasmtimeSession {
         // A stop that came while no input ran is dropped.
         self.flag.store(false, Ordering::Relaxed);
         let module = self.load(wasm)?;
+        let code = hd_base::hash128(wasm);
         let mut ran = Ran::default();
         self.restart(Recorder::new(usize::MAX, record.execution))?;
         let instance = self.instantiate(&module)?;
@@ -843,7 +852,7 @@ impl WasmtimeSession {
             }
             let replayed = match source(input.number) {
                 Some(text) if input.ran(text) => {
-                    self.replay(instance, input, text, wasm).map(|()| text)
+                    self.replay(instance, input, text, code).map(|()| text)
                 }
                 Some(_) => Err(format!(
                     "input {} is not the text the session ran",
@@ -868,7 +877,7 @@ impl WasmtimeSession {
             self.restart(Recorder::new(usize::MAX, record.execution))?;
             instance = self.instantiate(&module)?;
             for (input, text) in kept {
-                self.replay(instance, input, text, wasm)
+                self.replay(instance, input, text, code)
                     .map_err(|e| format!("the rebuild did not repeat itself: {e}"))?;
             }
         }
@@ -884,7 +893,7 @@ impl WasmtimeSession {
         instance: wasmtime::Instance,
         input: &RecordedInput,
         source: &str,
-        wasm: &[u8],
+        code: Hash128,
     ) -> Result<(), String> {
         let host = self.run.store.data_mut();
         host.replay = Some(Replay::new(input));
@@ -892,7 +901,7 @@ impl WasmtimeSession {
         // A stop is for the new input, the one the user sees run: it waits
         // until the replay is done.
         let interrupt = host.interrupt.take();
-        let result = self.input(instance, input.number, source, wasm);
+        let result = self.input(instance, input.number, source, code);
         let host = self.run.store.data_mut();
         host.muted = false;
         host.interrupt = interrupt;
@@ -913,14 +922,14 @@ impl WasmtimeSession {
         instance: wasmtime::Instance,
         number: u32,
         source: &str,
-        wasm: &[u8],
+        code: Hash128,
     ) -> Result<(Outcome, End), String> {
         let host = self.run.store.data_mut();
         // A panic or standard error of an earlier input does not hide this
         // one's internal error.
         host.reported = false;
         if let Some(journal) = host.journal.as_mut() {
-            journal.input(number, source.as_bytes(), wasm);
+            journal.input(number, source.as_bytes(), code);
         }
         self.run.halt = None;
         self.run.last_trapped = false;

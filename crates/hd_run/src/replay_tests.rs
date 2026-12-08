@@ -5,7 +5,7 @@ use crate::journal::{End, Recorder, Value, put_int_arg};
 /// stopped input whose record ends with its `End` row.
 fn journal() -> Vec<u8> {
     let mut r = Recorder::new(1 << 20, 9);
-    r.input(1, b"a := now()\n", b"\0asm1");
+    r.input(1, b"a := now()\n", hd_base::hash128(b"\0asm1"));
     r.call(0, "hd:Clock", "now", &[], Value::Int(1_700), None);
     let mut line = Vec::new();
     put_int_arg(&mut line, 2);
@@ -22,7 +22,7 @@ fn journal() -> Vec<u8> {
     r.wake(&[4]);
     r.finish(4, Value::Int(1), Some(&[0]));
     r.end(End::Exit(0));
-    r.input(2, b"while true: pass\n", b"\0asm2");
+    r.input(2, b"while true: pass\n", hd_base::hash128(b"\0asm2"));
     r.end(End::Stopped);
     r.journal().expect("recording").to_vec()
 }

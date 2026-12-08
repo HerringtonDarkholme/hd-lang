@@ -103,11 +103,16 @@ pub(crate) fn content(d: &Datum, ident: impl Fn(DataAddr) -> (Hash128, u32)) -> 
 /// of the gap it left.
 pub(crate) struct Layout {
     pub bytes: Vec<u8>,
+    /// Each symbol's address, [`UNPLACED`] for one [`lay_out`] left out.
     at: Vec<u32>,
     pub chunks: Vec<Chunk>,
     pub pointers: Vec<u32>,
     pub gap: u32,
 }
+
+/// The address of a symbol [`lay_out`] did not place: no code or data the
+/// module keeps names it.
+const UNPLACED: u32 = u32::MAX;
 
 impl Layout {
     /// The address `at` names.
@@ -117,11 +122,55 @@ impl Layout {
         } else {
             // ruled out: the link places every binding literal code still
             // pushes (`Module::place_literals`), and merges every unit's
-            // symbols into the module's, before encoding.
-            *crate::emit::required(self.at.get(at.data.0 as usize), "a placed data symbol")
+            // symbols into the module's, before encoding; a symbol left
+            // out is one no kept code or data names ([`reached`]).
+            *crate::emit::required(
+                self.at
+                    .get(at.data.0 as usize)
+                    .filter(|&&base| base != UNPLACED),
+                "a placed data symbol",
+            )
         };
         base.wrapping_add(at.offset)
     }
+
+    /// The address `at` names, or `None` when its symbol was left out.
+    pub(crate) fn placed(&self, at: DataAddr) -> Option<u32> {
+        if at.data == DataId::ABS {
+            return Some(at.offset);
+        }
+        let base = *self.at.get(at.data.0 as usize)?;
+        (base != UNPLACED).then(|| base.wrapping_add(at.offset))
+    }
+}
+
+/// Which symbols of `data` the addresses `roots` reach, directly or
+/// through the address words of the symbols they reach: the mark phase of
+/// a linker's `--gc-sections` (wasm-ld's `MarkLive`, lld's
+/// `markLive`) over data symbols. A session extension lays out only
+/// these ([`lay_out`]): the toolchain data its link asked for on behalf
+/// of functions it then imports from an earlier module is that module's,
+/// so each input's data is that input's own. Cost: one visit per
+/// reached symbol and per address word in it.
+pub(crate) fn reached(data: &[Datum], roots: impl IntoIterator<Item = DataAddr>) -> Vec<bool> {
+    let mut live = vec![false; data.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    let visit = |at: DataAddr, live: &mut Vec<bool>, stack: &mut Vec<usize>| {
+        let k = at.data.0 as usize;
+        if at.data != DataId::ABS && k < live.len() && !live[k] {
+            live[k] = true;
+            stack.push(k);
+        }
+    };
+    for at in roots {
+        visit(at, &mut live, &mut stack);
+    }
+    while let Some(k) = stack.pop() {
+        for &(_, target) in &data[k].pointers {
+            visit(target, &mut live, &mut stack);
+        }
+    }
+    live
 }
 
 /// Places `data` from [`STATIC_BASE`] and writes each address word, as
@@ -130,17 +179,20 @@ impl Layout {
 /// so padding falls only where the alignment drops, then first request:
 /// an edit's data moves only data of its rank and alignment requested
 /// after it. `gap` zero bytes, 4-aligned, go before the root package's
-/// data: the module's vtables, which every rank's code names.
+/// data: the module's vtables, which every rank's code names. With
+/// `keep`, only the symbols it marks are placed ([`reached`]).
 /// Cost: sorting the symbols, then linear in the data.
-pub(crate) fn lay_out(data: &[Datum], gap: u32) -> Layout {
+pub(crate) fn lay_out(data: &[Datum], gap: u32, keep: Option<&[bool]>) -> Layout {
     let mut out = Layout {
         bytes: Vec::new(),
-        at: vec![0; data.len()],
+        at: vec![UNPLACED; data.len()],
         chunks: Vec::new(),
         pointers: Vec::new(),
         gap: STATIC_BASE,
     };
-    let mut order: Vec<usize> = (0..data.len()).collect();
+    let mut order: Vec<usize> = (0..data.len())
+        .filter(|&k| keep.is_none_or(|keep| keep[k]))
+        .collect();
     order.sort_stable_by_key(|&k| (data[k].rank, std::cmp::Reverse(data[k].align), data[k].seq));
     let root = order.partition_point(|&k| data[k].rank < DataRank::Root);
     for (n, &k) in order.iter().enumerate() {
@@ -162,6 +214,9 @@ pub(crate) fn lay_out(data: &[Datum], gap: u32) -> Layout {
         out.gap = place(&mut out.bytes, 4, gap, None);
     }
     for (d, &at) in data.iter().zip(&out.at) {
+        if at == UNPLACED {
+            continue;
+        }
         for &(offset, target) in &d.pointers {
             let word = (at - STATIC_BASE + offset) as usize;
             let value = out.resolve(target);

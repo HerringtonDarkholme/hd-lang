@@ -2541,7 +2541,7 @@ impl Module {
     #[cfg(feature = "testing")]
     #[must_use]
     pub fn static_address(&self, at: DataAddr) -> u32 {
-        crate::static_data::lay_out(&self.data, 0).resolve(at)
+        crate::static_data::lay_out(&self.data, 0, None).resolve(at)
     }
 
     /// What a constant copy reads at `at` ([`crate::static_data::read`]).
@@ -3864,8 +3864,32 @@ impl Module {
             }
         }
         // The data symbols' addresses, now that no pass adds data, with
-        // the vtables' between the other packages' data and the root's.
-        let mut layout = crate::static_data::lay_out(&self.data, at);
+        // the vtables' between the other packages' data and the root's. A
+        // session extension places only the data its own functions and
+        // bindings reach: the rest was asked for by code it imports, whose
+        // module holds that data already.
+        let keep = previous.map(|previous| {
+            let bindings = globals.iter().filter_map(|g| match g {
+                Global::Binding(key) if !previous.globals.contains_key(g) => {
+                    self.binding_slots.get(key).copied()
+                }
+                _ => None,
+            });
+            let code = defined.iter().flat_map(|(_, f)| {
+                f.body
+                    .iter()
+                    .flat_map(|ins| match ins {
+                        Ins::Static(at) => [Some(*at), None],
+                        Ins::Static64(words) => words.map(Some),
+                        _ => [None, None],
+                    })
+                    .flatten()
+                    .chain(f.data_refs.iter().copied())
+                    .chain(f.statics.iter().flatten().copied())
+            });
+            crate::static_data::reached(&self.data, bindings.chain(code))
+        });
+        let mut layout = crate::static_data::lay_out(&self.data, at, keep.as_deref());
         for (k, at) in vtable_at.iter_mut().enumerate() {
             if !dead.contains(&k) {
                 *at += layout.gap;
@@ -4463,8 +4487,11 @@ impl Module {
             .iter()
             .chain(self.funcs.iter().flatten().flat_map(|f| &f.data_refs))
         {
-            let at = layout.resolve(*at);
-            crate::static_data::mark(&mut layout.chunks, at);
+            // A session extension's root of data it left out
+            // (`static_data::reached`) marks nothing.
+            if let Some(at) = layout.placed(*at) {
+                crate::static_data::mark(&mut layout.chunks, at);
+            }
         }
         let data = if session {
             let mut data = DataSection::new();
