@@ -1991,6 +1991,11 @@ pub struct Module {
     /// The recursive boundary types' codecs (`boundary::Named`, #1550).
     pub named_codecs: crate::boundary::Named,
     exports: Vec<(String, SymId)>,
+    /// The functions only one REPL input's entry runs: its body and the
+    /// polls `hd.poll.N` wraps it in. Their symbols name the input, so no
+    /// later input defines them again or imports them: a session extension
+    /// leaves them out of its manifest and its `hd.session.f.*` exports.
+    input_entries: hd_base::HashSet<SymId>,
     /// Development fixture roots, independent of the public export ABI.
     retained: Vec<SymId>,
     /// All count boundaries of an immutable body, shared by its instances
@@ -2109,6 +2114,7 @@ impl Module {
             dyn_paths: std::cell::RefCell::default(),
             named_codecs: crate::boundary::Named::default(),
             exports: Vec::default(),
+            input_entries: hd_base::HashSet::default(),
             retained: Vec::default(),
             body_facts: hd_base::HashMap::default(),
             frames: hd_base::HashMap::default(),
@@ -2535,6 +2541,12 @@ impl Module {
     }
     pub fn export(&mut self, name: impl Into<String>, s: Sym) {
         self.exports.push((name.into(), self.symbols.intern(s)));
+    }
+
+    /// Marks `s` as code only one REPL input's entry runs ([`Self::input_entries`]).
+    pub(crate) fn input_entry(&mut self, s: Sym) {
+        let id = self.symbols.intern(s);
+        self.input_entries.insert(id);
     }
     pub fn retain_instances(&mut self, keys: &[Hash128]) {
         let keys = hd_base::btree_set(keys.iter().copied());
@@ -4650,6 +4662,9 @@ impl Module {
             exports.export("hd.session.heap", ExportKind::Memory, HEAP);
             exports.export("hd.session.table", ExportKind::Table, 0);
             for (s, f) in &defined {
+                if self.input_entries.contains(s) {
+                    continue;
+                }
                 let name = format!("hd.session.f.{}", index[s]);
                 exports.export(&name, ExportKind::Func, index[s]);
                 manifest.functions.insert(

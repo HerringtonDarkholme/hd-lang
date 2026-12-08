@@ -1550,6 +1550,11 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
                     }),
                 );
                 let poll = poll(input, m, i.init, i.key, None, i.after.clone())?;
+                // The input's body and its polls name the input: a later
+                // input never imports them (`Module::input_entry`).
+                m.input_entry(Sym::Inst(i.key));
+                m.input_entry(Sym::Helper(poll.clone()));
+                m.input_entry(Sym::Helper(collecting(poll.clone())));
                 m.export(format!("hd.poll.{n}"), Sym::Helper(collecting(poll)));
                 bang |= m.frames.contains_key(&i.key);
             }

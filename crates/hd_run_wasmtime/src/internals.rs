@@ -114,6 +114,8 @@ pub use crate::engine::wasmtime_config;
 pub use crate::precompiled::load_image;
 pub use crate::run::Shared;
 
+pub use crate::session::SessionRetention;
+
 /// `WasmtimeSession`'s test hooks, which it keeps `pub(crate)`.
 pub trait SessionExt {
     /// Rebuilds the session in linked base `wasm` from another session's
@@ -131,6 +133,11 @@ pub trait SessionExt {
     fn host_calls(&self) -> u64;
     /// Whether a host operation is pending in the session's reactor.
     fn pending(&self) -> bool;
+    /// Current retained code, instances and checkpoint storage.
+    ///
+    /// # Errors
+    /// The linked session no longer has its memory provider.
+    fn retention(&mut self) -> Result<SessionRetention, String>;
 }
 
 impl SessionExt for crate::WasmtimeSession {
@@ -147,6 +154,9 @@ impl SessionExt for crate::WasmtimeSession {
     }
     fn pending(&self) -> bool {
         crate::WasmtimeSession::pending(self)
+    }
+    fn retention(&mut self) -> Result<SessionRetention, String> {
+        crate::WasmtimeSession::retention(self)
     }
 }
 pub mod abi {

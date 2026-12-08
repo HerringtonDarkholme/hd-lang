@@ -3,10 +3,12 @@
 //!
 //! A linked session retains initialized code epochs in one Store. Its
 //! first module owns the memories, table and allocator; later modules
-//! import the earlier epochs and run only their new input. A completed
-//! input that takes the active journal past its threshold captures the
-//! memories and numeric globals and archives the historical call rows.
-//! Restore reconstructs the same code epochs over the original provider,
+//! import the earlier epochs and run only their new input. Code that no
+//! later input can call is reclaimed by replacing the Store when its bytes
+//! reach the live state. Sparse memory images and numeric host globals
+//! preserve bindings from reclaimed epochs; callable code keeps its epoch.
+//! A completed input also checkpoints when its active journal exceeds its
+//! threshold. Restore reconstructs retained code over the original provider,
 //! restores that image and replays only the active tail.
 //!
 //! Historical reload compiles a fresh linked base containing the kept
@@ -137,18 +139,83 @@ struct LinkedModule {
     number: u32,
     source: String,
     data: u32,
+    keeps_code: bool,
+}
+
+fn module_code_bytes(module: &wasmtime::Module) -> usize {
+    let image = module.image_range();
+    image.end.addr().saturating_sub(image.start.addr())
+}
+
+/// A sparse linear-memory image. Four KiB is a storage granule, not a
+/// memory limit; zero blocks need no allocation in the checkpoint.
+struct MemoryImage {
+    name: &'static str,
+    len: usize,
+    pages: Vec<(usize, Vec<u8>)>,
+}
+
+impl MemoryImage {
+    const GRANULE: usize = 4096;
+
+    fn capture(name: &'static str, bytes: &[u8]) -> Self {
+        // cost: inspect the memory once, copying only nonzero granules.
+        let pages = bytes
+            .chunks(Self::GRANULE)
+            .enumerate()
+            .filter(|(_, bytes)| bytes.iter().any(|&byte| byte != 0))
+            .map(|(page, bytes)| (page * Self::GRANULE, bytes.to_vec()))
+            .collect();
+        Self {
+            name,
+            len: bytes.len(),
+            pages,
+        }
+    }
+
+    fn clear_initial_data(bytes: &mut [u8]) {
+        // cost: scan the fresh memory once, clearing initialized granules
+        // only. Writing the whole zero reservation would commit its pages.
+        for page in bytes.chunks_mut(Self::GRANULE) {
+            if page.iter().any(|&byte| byte != 0) {
+                page.fill(0);
+            }
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    fn stored_bytes(&self) -> usize {
+        self.pages.iter().map(|(_, bytes)| bytes.len()).sum()
+    }
+}
+
+struct SavedGlobal {
+    epoch: u32,
+    name: String,
+    ty: wasmtime::GlobalType,
+    value: wasmtime::Val,
 }
 
 struct Checkpoint {
-    memories: Vec<(&'static str, Vec<u8>)>,
-    globals: Vec<(usize, String, wasmtime::Val)>,
-    epochs: usize,
+    memories: Vec<MemoryImage>,
+    globals: Vec<SavedGlobal>,
+    epochs: u32,
     table_len: u64,
 }
 
 struct Linked {
-    instances: Vec<wasmtime::Instance>,
+    instances: HashMap<u32, wasmtime::Instance>,
     modules: Vec<LinkedModule>,
+    /// Globals from epochs whose code has been reclaimed. Handles belong
+    /// to the current Store and are recreated from a checkpoint on restore.
+    globals: HashMap<(u32, String), wasmtime::Global>,
+    epochs: u32,
+    last_code: Option<Hash128>,
+    table_len: u32,
+    live_code_bytes: usize,
+    dead_code_bytes: usize,
+    #[cfg(feature = "testing")]
+    compactions: u64,
     /// Completed source inputs, including every input in a rebuilt base.
     sources: Vec<(u32, String)>,
     checkpoint: Option<Checkpoint>,
@@ -162,10 +229,45 @@ struct Linked {
     restore_failed: Option<Vec<u8>>,
 }
 
+impl Linked {
+    fn new(cap: usize, execution: u128) -> Self {
+        Self {
+            instances: HashMap::default(),
+            modules: Vec::new(),
+            globals: HashMap::default(),
+            epochs: 0,
+            last_code: None,
+            table_len: 0,
+            live_code_bytes: 0,
+            dead_code_bytes: 0,
+            #[cfg(feature = "testing")]
+            compactions: 0,
+            sources: Vec::new(),
+            checkpoint: None,
+            archives: Vec::new(),
+            history: OnceLock::new(),
+            execution,
+            cap,
+            cancelled: None,
+            restore_failed: None,
+        }
+    }
+}
+
 const MEMORIES: [&str; 2] = ["hd.x", "hd.session.heap"];
 
 fn session_import(module: &str) -> bool {
     module == "hd:session" || module.starts_with("hd:session:")
+}
+
+fn source_index<'a>(sources: &[(u32, &'a str)]) -> HashMap<u32, &'a str> {
+    let mut index = HashMap::default();
+    // cost: index the caller's complete source prefix once, preserving the
+    // first occurrence as the former find() did; no scan per kept input.
+    for &(number, text) in sources {
+        index.entry(number).or_insert(text);
+    }
+    index
 }
 
 // Reindex archived chunks without changing their recorded request/reply
@@ -252,6 +354,28 @@ pub struct WasmtimeSession {
     /// the host's wait read it.
     flag: Arc<AtomicBool>,
     linked: Option<Linked>,
+}
+
+/// Retained execution state, for resource-bound regression tests.
+#[cfg(feature = "testing")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SessionRetention {
+    /// Instances held in the current Store.
+    pub instances: usize,
+    /// Modules held by the session, excluding the engine's bounded cache.
+    pub modules: usize,
+    /// Modules whose exported code or table entries remain callable.
+    pub kept_modules: usize,
+    /// The live-state byte budget that pays for a Store rebuild.
+    pub live_bytes: usize,
+    /// Uncallable code awaiting reclamation.
+    pub dead_bytes: usize,
+    /// Smallest native image in the retained module set.
+    pub minimum_module_bytes: usize,
+    /// Bytes actually stored in the sparse checkpoint.
+    pub snapshot_bytes: usize,
+    /// Completed automatic Store compactions.
+    pub compactions: u64,
 }
 
 /// What one [`WasmtimeSession::run`] did, by input number, in order.
@@ -345,6 +469,38 @@ impl WasmtimeEngine {
 }
 
 impl WasmtimeSession {
+    #[cfg(feature = "testing")]
+    pub(crate) fn retention(&mut self) -> Result<SessionRetention, String> {
+        let Some(linked) = self.linked.take() else {
+            return Ok(SessionRetention::default());
+        };
+        let result = self
+            .linked_live_bytes(&linked)
+            .map(|live_bytes| SessionRetention {
+                instances: linked.instances.len(),
+                modules: linked.modules.len(),
+                kept_modules: linked.modules.iter().filter(|part| part.keeps_code).count(),
+                live_bytes,
+                dead_bytes: linked.dead_code_bytes,
+                minimum_module_bytes: linked
+                    .modules
+                    .iter()
+                    .map(|part| module_code_bytes(&part.module))
+                    .min()
+                    .unwrap_or(0),
+                snapshot_bytes: linked.checkpoint.as_ref().map_or(0, |checkpoint| {
+                    checkpoint
+                        .memories
+                        .iter()
+                        .map(MemoryImage::stored_bytes)
+                        .sum()
+                }),
+                compactions: linked.compactions,
+            });
+        self.linked = Some(linked);
+        result
+    }
+
     /// Runs `wasm` against initialized linked storage, or rebuilds a linked
     /// base from history. `sources` supplies each input's text;
     /// `live` selects a new input to run after restoration or replay. Its
@@ -362,7 +518,7 @@ impl WasmtimeSession {
         let same_code = self
             .linked
             .as_ref()
-            .is_some_and(|linked| linked.modules.last().is_some_and(|part| part.code == code));
+            .is_some_and(|linked| linked.last_code == Some(code));
         if info.epoch == 0 && live.is_none() && !same_code {
             let module = self.load(wasm)?;
             if sources
@@ -372,7 +528,7 @@ impl WasmtimeSession {
                 return self.rebuild_linked(wasm, info, sources, None);
             }
         }
-        self.run_linked(wasm, info, sources, live)
+        self.run_linked(wasm, code, info, sources, live)
     }
 
     /// Replays historical evidence into a fresh linked base, then adopts
@@ -409,18 +565,17 @@ impl WasmtimeSession {
         if !ran.dropped.is_empty() || ran.kept.is_empty() {
             return Ok(ran);
         }
+        let supplied = source_index(sources);
         let inputs: Vec<_> = ran
             .kept
             .iter()
             .map(|number| {
-                let text = sources
-                    .iter()
-                    .find(|(n, _)| n == number)
-                    .expect("replayed source")
-                    .1;
-                (*number, text.to_owned())
+                supplied
+                    .get(number)
+                    .map(|text| (*number, (*text).to_owned()))
+                    .ok_or_else(|| format!("replayed input {number} has no source"))
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let (number, source) = inputs.last().expect("kept input").clone();
         let bytes = self
             .run
@@ -431,25 +586,23 @@ impl WasmtimeSession {
             .and_then(Recorder::journal)
             .ok_or("the rebuilt journal is missing")?
             .to_vec();
-        let mut linked = Linked {
-            instances: vec![instance],
-            modules: vec![LinkedModule {
-                module,
-                code: hd_base::hash128(wasm),
-                info,
-                number,
-                source,
-                data: 16,
-            }],
-            sources: inputs,
-            checkpoint: None,
-            archives: vec![bytes],
-            history: OnceLock::new(),
-            execution: record.execution,
-            cap,
-            cancelled: None,
-            restore_failed: None,
-        };
+        let mut linked = Linked::new(cap, record.execution);
+        linked.instances.insert(0, instance);
+        linked.epochs = 1;
+        linked.last_code = Some(hd_base::hash128(wasm));
+        linked.table_len = info.table_len;
+        linked.live_code_bytes = module_code_bytes(&module);
+        linked.modules.push(LinkedModule {
+            module,
+            code: hd_base::hash128(wasm),
+            info,
+            number,
+            source,
+            data: 16,
+            keeps_code: true,
+        });
+        linked.sources = inputs;
+        linked.archives.push(bytes);
         linked.checkpoint = Some(self.capture_linked(&linked)?);
         self.run.store.data_mut().journal = Some(Recorder::new(usize::MAX, record.execution));
         self.linked = Some(linked);
@@ -459,6 +612,7 @@ impl WasmtimeSession {
     fn run_linked(
         &mut self,
         wasm: &[u8],
+        code: Hash128,
         info: SessionInfo,
         sources: &[(u32, &str)],
         live: Option<u32>,
@@ -483,18 +637,7 @@ impl WasmtimeSession {
                 .as_mut()
                 .expect("journal")
                 .set_cap(usize::MAX);
-            Linked {
-                instances: Vec::new(),
-                modules: Vec::new(),
-                sources: Vec::new(),
-                checkpoint: None,
-                archives: Vec::new(),
-                history: OnceLock::new(),
-                cap,
-                execution,
-                cancelled: None,
-                restore_failed: None,
-            }
+            Linked::new(cap, execution)
         };
         let result = (|| {
             if linked.restore_failed.is_some() {
@@ -502,10 +645,9 @@ impl WasmtimeSession {
                     "the linked restore failed; rebuild from its historical journal".into(),
                 );
             }
+            let supplied = source_index(sources);
             for (number, previous) in &linked.sources {
-                if sources.iter().find(|(n, _)| n == number).map(|(_, s)| *s)
-                    != Some(previous.as_str())
-                {
+                if supplied.get(number).copied() != Some(previous.as_str()) {
                     return Err(format!("input {number} needs a session rebuild"));
                 }
             }
@@ -515,11 +657,7 @@ impl WasmtimeSession {
                 ..Ran::default()
             };
             if live.is_none() {
-                if linked
-                    .modules
-                    .last()
-                    .is_none_or(|part| part.code != hd_base::hash128(wasm))
-                {
+                if linked.last_code != Some(code) {
                     return Err("changed session code needs a historical rebuild".into());
                 }
                 self.restore_linked(&mut linked)?;
@@ -529,32 +667,44 @@ impl WasmtimeSession {
                 self.restore_linked(&mut linked)?;
             }
             let number = live.expect("live input");
-            let source = sources
-                .iter()
-                .find(|(n, _)| *n == number)
-                .map(|(_, text)| *text)
+            let source = supplied
+                .get(&number)
+                .copied()
                 .ok_or_else(|| format!("input {number} has no text"))?;
-            if info.epoch as usize != linked.instances.len() {
+            if info.epoch != linked.epochs || info.table_len < linked.table_len {
                 return Err("the module is not an extension of this initialized session".into());
             }
+            let module = self.load(wasm)?;
+            // cost: inspect only this new module's exports. Exported code
+            // or new table slots can be called by a later input.
+            let keeps_code = info.epoch == 0
+                || info.table_len > linked.table_len
+                || module
+                    .exports()
+                    .any(|export| export.name().starts_with("hd.session.f."));
             let mut part = LinkedModule {
-                module: self.load(wasm)?,
-                code: hd_base::hash128(wasm),
+                module,
+                code,
                 info,
                 number,
                 source: source.to_owned(),
                 data: 0,
+                keeps_code,
             };
             // A stop is for the input, not the linked module setup before
             // it. In particular, `hd.session.alloc` may call `rt:alloc`;
             // an interrupt there used to escape as an input setup error.
             let interrupt = self.run.store.data_mut().interrupt.take();
-            let instantiated = self.instantiate_linked(&part, &mut linked.instances, None);
+            let instantiated =
+                self.instantiate_linked(&part, &mut linked.instances, &linked.globals, None);
             self.run.store.data_mut().interrupt = interrupt;
             self.flag.store(false, Ordering::Relaxed);
             part.data = instantiated?;
             linked.history.take();
-            let instance = *linked.instances.last().expect("new instance");
+            let instance = *linked
+                .instances
+                .get(&part.info.epoch)
+                .ok_or("missing new session instance")?;
             let outcome = self.input(instance, number, source, part.code)?;
             let cancelled = matches!(outcome.1, End::Stopped | End::Cancelled);
             ran.live = Some(outcome);
@@ -563,7 +713,21 @@ impl WasmtimeSession {
                 return Ok(ran);
             }
             linked.sources.push((number, source.to_owned()));
+            linked.epochs = part
+                .info
+                .epoch
+                .checked_add(1)
+                .ok_or("session epoch overflow")?;
+            linked.last_code = Some(part.code);
+            linked.table_len = part.info.table_len;
+            let code_bytes = module_code_bytes(&part.module);
+            if part.keeps_code {
+                linked.live_code_bytes = linked.live_code_bytes.saturating_add(code_bytes);
+            } else {
+                linked.dead_code_bytes = linked.dead_code_bytes.saturating_add(code_bytes);
+            }
             linked.modules.push(part);
+            let compact = linked.dead_code_bytes >= self.linked_live_bytes(&linked)?;
             let journal = self
                 .run
                 .store
@@ -572,12 +736,27 @@ impl WasmtimeSession {
                 .as_ref()
                 .and_then(Recorder::journal)
                 .ok_or("the linked journal is full")?;
-            if journal.len() > linked.cap {
+            if journal.len() > linked.cap || compact {
                 let archive = journal.to_vec();
                 linked.checkpoint = Some(self.capture_linked(&linked)?);
                 linked.archives.push(archive);
                 self.run.store.data_mut().journal =
                     Some(Recorder::new(usize::MAX, linked.execution));
+            }
+            if compact {
+                linked.modules.retain(|part| part.keeps_code);
+                // A late Stop belongs to the completed input, not to
+                // maintenance of its already-committed state.
+                let interrupt = self.run.store.data_mut().interrupt.take();
+                let restored = self.restore_linked(&mut linked);
+                self.run.store.data_mut().interrupt = interrupt;
+                self.flag.store(false, Ordering::Relaxed);
+                restored?;
+                linked.dead_code_bytes = 0;
+                #[cfg(feature = "testing")]
+                {
+                    linked.compactions += 1;
+                }
             }
             Ok(ran)
         })();
@@ -585,15 +764,43 @@ impl WasmtimeSession {
         result
     }
 
+    /// Wasmtime cannot release instances inside a Store. Like a copying
+    /// collector, rebuild when dead code pays for visiting the live state.
+    fn linked_live_bytes(&mut self, linked: &Linked) -> Result<usize, String> {
+        let base = linked.instances.get(&0).ok_or("missing session base")?;
+        let store = &mut self.run.store;
+        let mut bytes = linked.live_code_bytes;
+        // cost: two memory sizes, not a scan of the session or its history.
+        // Charge logical memory too: even an all-zero heap must be scanned
+        // when capturing the sparse image, so it cannot cause eager rebuilds.
+        for name in MEMORIES {
+            let memory = base
+                .get_memory(&mut *store, name)
+                .ok_or("missing session memory")?;
+            bytes = bytes.saturating_add(memory.data_size(&*store));
+        }
+        Ok(bytes
+            .saturating_add(
+                linked
+                    .globals
+                    .len()
+                    .saturating_mul(std::mem::size_of::<((u32, String), wasmtime::Global)>()),
+            )
+            .saturating_add(
+                (linked.table_len as usize).saturating_mul(std::mem::size_of::<usize>()),
+            ))
+    }
+
     fn instantiate_linked(
         &mut self,
         part: &LinkedModule,
-        instances: &mut Vec<wasmtime::Instance>,
+        instances: &mut HashMap<u32, wasmtime::Instance>,
+        globals: &HashMap<(u32, String), wasmtime::Global>,
         checkpoint: Option<&Checkpoint>,
     ) -> Result<u32, String> {
         let mut data = 0_u32;
         if part.info.epoch > 0 {
-            let base = *instances.first().ok_or("missing session base")?;
+            let base = *instances.get(&0).ok_or("missing session base")?;
             let store = &mut self.run.store;
             if checkpoint.is_some() {
                 data = part.data;
@@ -643,17 +850,22 @@ impl WasmtimeSession {
                     .map_err(|e| e.to_string())?;
                     wasmtime::Extern::Global(global)
                 } else {
-                    let epoch: usize = import
+                    let epoch: u32 = import
                         .module()
                         .strip_prefix("hd:session:")
                         .ok_or("unknown session import")?
                         .parse()
                         .map_err(|_| "bad session epoch")?;
-                    instances
-                        .get(epoch)
-                        .ok_or("missing session epoch")?
-                        .get_export(&mut *store, import.name())
-                        .ok_or("missing session export")?
+                    if let Some(instance) = instances.get(&epoch) {
+                        instance
+                            .get_export(&mut *store, import.name())
+                            .ok_or("missing session export")?
+                    } else {
+                        let global = globals
+                            .get(&(epoch, import.name().to_owned()))
+                            .ok_or("missing session epoch or carried global")?;
+                        wasmtime::Extern::Global(*global)
+                    }
                 };
                 self.linker
                     .define(&*store, import.module(), import.name(), value)
@@ -666,11 +878,11 @@ impl WasmtimeSession {
         let store = &mut self.run.store;
         if part.info.epoch == 0 {
             if let Some(checkpoint) = checkpoint {
-                for (name, bytes) in &checkpoint.memories {
+                for image in &checkpoint.memories {
                     let memory = instance
-                        .get_memory(&mut *store, name)
+                        .get_memory(&mut *store, image.name)
                         .ok_or("missing session memory")?;
-                    let pages = (bytes.len() as u64).div_ceil(65536);
+                    let pages = (image.len as u64).div_ceil(65536);
                     let size = memory.size(&*store);
                     if size < pages {
                         memory
@@ -697,22 +909,23 @@ impl WasmtimeSession {
                     .map_err(|e| e.to_string())?;
             }
         }
-        instances.push(instance);
+        instances.insert(part.info.epoch, instance);
         Ok(data)
     }
 
     fn capture_linked(&mut self, linked: &Linked) -> Result<Checkpoint, String> {
         let store = &mut self.run.store;
-        let base = *linked.instances.first().ok_or("missing session base")?;
+        let base = *linked.instances.get(&0).ok_or("missing session base")?;
         let mut memories = Vec::new();
         for name in MEMORIES {
             let memory = base
                 .get_memory(&mut *store, name)
                 .ok_or("missing session memory")?;
-            memories.push((name, memory.data(&*store).to_vec()));
+            memories.push(MemoryImage::capture(name, memory.data(&*store)));
         }
         let mut globals = Vec::new();
-        for (epoch, instance) in linked.instances.iter().enumerate() {
+        // cost: every retained instance/export and carried global once.
+        for (&epoch, instance) in &linked.instances {
             let exported: Vec<_> = instance
                 .exports(&mut *store)
                 .filter_map(|e| {
@@ -730,11 +943,25 @@ impl WasmtimeSession {
                         | wasmtime::Val::I64(_)
                         | wasmtime::Val::F32(_)
                         | wasmtime::Val::F64(_)
+                        | wasmtime::Val::V128(_)
                 ) {
                     return Err("a session global is not numeric".into());
                 }
-                globals.push((epoch, name, value));
+                globals.push(SavedGlobal {
+                    epoch,
+                    name,
+                    ty: global.ty(&*store),
+                    value,
+                });
             }
+        }
+        for ((epoch, name), global) in &linked.globals {
+            globals.push(SavedGlobal {
+                epoch: *epoch,
+                name: name.clone(),
+                ty: global.ty(&*store),
+                value: global.get(&mut *store),
+            });
         }
         let table_len = base
             .get_table(&mut *store, "hd.session.table")
@@ -743,7 +970,7 @@ impl WasmtimeSession {
         Ok(Checkpoint {
             memories,
             globals,
-            epochs: linked.instances.len(),
+            epochs: linked.epochs,
             table_len,
         })
     }
@@ -764,28 +991,65 @@ impl WasmtimeSession {
         linked.restore_failed = Some(bytes);
         linked.history.take();
         linked.instances.clear();
+        linked.globals.clear();
         self.restart(Recorder::new(usize::MAX, linked.execution))?;
-        let mut instances = Vec::new();
+        let mut instances = HashMap::default();
+        let mut globals = HashMap::default();
         let mut data_offsets = Vec::new();
-        let count = linked.checkpoint.as_ref().map_or(0, |c| c.epochs);
+        let epoch = linked.checkpoint.as_ref().map_or(0, |c| c.epochs);
+        let count = linked
+            .modules
+            .partition_point(|part| part.info.epoch < epoch);
+        // cost: one visit per retained module/global, not per historical
+        // input. Epoch keys stay stable when an earlier instance is gone.
+        let retained: HashSet<_> = linked.modules[..count]
+            .iter()
+            .map(|part| part.info.epoch)
+            .collect();
+        if let Some(checkpoint) = &linked.checkpoint {
+            for saved in &checkpoint.globals {
+                if !retained.contains(&saved.epoch) {
+                    let global =
+                        wasmtime::Global::new(&mut self.run.store, saved.ty.clone(), saved.value)
+                            .map_err(|error| error.to_string())?;
+                    globals.insert((saved.epoch, saved.name.clone()), global);
+                }
+            }
+        }
         for part in &linked.modules[..count] {
-            self.instantiate_linked(part, &mut instances, linked.checkpoint.as_ref())?;
+            self.instantiate_linked(part, &mut instances, &globals, linked.checkpoint.as_ref())?;
         }
         if let Some(checkpoint) = &linked.checkpoint {
             let store = &mut self.run.store;
-            for (name, bytes) in &checkpoint.memories {
-                instances[0]
-                    .get_memory(&mut *store, name)
-                    .ok_or("missing checkpoint memory")?
-                    .write(&mut *store, 0, bytes)
-                    .map_err(|e| e.to_string())?;
+            let base = instances.get(&0).ok_or("missing checkpoint base")?;
+            for image in &checkpoint.memories {
+                let memory = base
+                    .get_memory(&mut *store, image.name)
+                    .ok_or("missing checkpoint memory")?;
+                // New instances install their original data segments. Clear
+                // those too: a zero in the saved image must remain zero.
+                MemoryImage::clear_initial_data(memory.data_mut(&mut *store));
+                for (offset, bytes) in &image.pages {
+                    memory
+                        .write(&mut *store, *offset, bytes)
+                        .map_err(|error| error.to_string())?;
+                }
             }
-            for (epoch, name, value) in &checkpoint.globals {
-                instances[*epoch]
-                    .get_global(&mut *store, name)
-                    .ok_or("missing checkpoint global")?
-                    .set(&mut *store, *value)
-                    .map_err(|e| e.to_string())?;
+            for saved in &checkpoint.globals {
+                let global = if let Some(instance) = instances.get(&saved.epoch) {
+                    instance
+                        .get_global(&mut *store, &saved.name)
+                        .ok_or("missing checkpoint global")?
+                } else {
+                    *globals
+                        .get(&(saved.epoch, saved.name.clone()))
+                        .ok_or("missing carried checkpoint global")?
+                };
+                if matches!(saved.ty.mutability(), wasmtime::Mutability::Var) {
+                    global
+                        .set(&mut *store, saved.value)
+                        .map_err(|error| error.to_string())?;
+                }
             }
         }
         if tail.inputs.len() != linked.modules.len() - count {
@@ -795,15 +1059,14 @@ impl WasmtimeSession {
             if part.number != input.number || !input.ran(&part.source) {
                 return Err("the active journal does not match its session input".into());
             }
-            data_offsets.push(self.instantiate_linked(part, &mut instances, None)?);
-            self.replay(
-                *instances.last().expect("tail instance"),
-                input,
-                &part.source,
-                part.code,
-            )?;
+            data_offsets.push(self.instantiate_linked(part, &mut instances, &globals, None)?);
+            let instance = *instances
+                .get(&part.info.epoch)
+                .ok_or("missing replay instance")?;
+            self.replay(instance, input, &part.source, part.code)?;
         }
         linked.instances = instances;
+        linked.globals = globals;
         for (part, data) in linked.modules[count..].iter_mut().zip(data_offsets) {
             part.data = data;
         }
@@ -835,7 +1098,7 @@ impl WasmtimeSession {
         wasm: &[u8],
         sources: &[(u32, &str)],
     ) -> Result<(Ran, wasmtime::Instance), String> {
-        let source = |n: u32| sources.iter().find(|(k, _)| *k == n).map(|(_, s)| *s);
+        let supplied = source_index(sources);
         // A stop that came while no input ran is dropped.
         self.flag.store(false, Ordering::Relaxed);
         let module = self.load(wasm)?;
@@ -850,7 +1113,7 @@ impl WasmtimeSession {
                 ran.skipped.push(input.number);
                 continue;
             }
-            let replayed = match source(input.number) {
+            let replayed = match supplied.get(&input.number).copied() {
                 Some(text) if input.ran(text) => {
                     self.replay(instance, input, text, code).map(|()| text)
                 }
