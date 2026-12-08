@@ -221,6 +221,7 @@ std/encoding.serde/joined_name#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].open#0 [std.encoding.json.ObservedText]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/collection_due#0
+std/rt.hash/rotate_right#0
 std/encoding.serde/impl[E, 'a] InlineWriter[E, 'a].scalar#0 [std.encoding.json.Irregular]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].member#0 [std.encoding.json.TrustedText]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.Irregular]

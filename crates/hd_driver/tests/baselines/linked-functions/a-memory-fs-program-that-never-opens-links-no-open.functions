@@ -113,6 +113,7 @@ std/rt.bytes/concat_all#0
 std/text/ascii_case#0
 std/path_windows_internal/prefix_key#0
 std/rt.cycle/collection_due#0
+std/rt.hash/rotate_right#0
 std/fs/write_text#0
 std/path_windows_internal/append_clean#0
 std/text/search_from#0

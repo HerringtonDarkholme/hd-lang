@@ -55,6 +55,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/init.init#0
 std/rt.cycle/collection_due#0
+std/rt.hash/rotate_right#0
 std/rt.cycle/drop_root#0
 std/net/impl TcpStream for ScriptedStream.read#0
 std/rt.loan/loan_shared#0
@@ -235,6 +236,7 @@ std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
 std/rt.cycle/collection_due#0
+std/rt.hash/rotate_right#0
 std/rt.checked/freeable#0
 std/rt.checked/skipped_tests#0
 std/rt.cycle/drop_root#0
@@ -400,6 +402,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/init.init#0
 std/rt.cycle/collection_due#0
+std/rt.hash/rotate_right#0
 std/net/impl TcpStream for ScriptedStream.read#0
 std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
@@ -574,6 +577,7 @@ std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
 std/rt.cycle/collection_due#0
+std/rt.hash/rotate_right#0
 std/rt.checked/freeable#0
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
