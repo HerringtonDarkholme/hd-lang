@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: wasmtime release
+# `i32.store8` writes only the low 8 bits, so the `255 and` that ends a
+# `u8` sum goes when the sum only reaches byte stores (#2863). A sum that
+# is also returned keeps its mask; so does a mask narrower than the store.
+fn bump(counts: &mut List[u8], i: usize) -> void:
+    counts[i] = counts[i].wrapping_add(1)
+
+fn bump_and_read(counts: &mut List[u8], i: usize) -> u8:
+    let c = counts[i].wrapping_add(1)
+    counts[i] = c
+    c
+
+fn low_nibble(counts: &mut List[u8], i: usize, v: u8) -> void:
+    counts[i] = v & 15
+
+fn bump_wide(counts: &mut List[u16], i: usize) -> void:
+    counts[i] = counts[i].wrapping_add(1)

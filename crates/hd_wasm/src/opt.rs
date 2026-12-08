@@ -81,7 +81,9 @@
 //!     ([`chains`]);
 //! 20. a local whose only write is the frame base plus a constant, and
 //!     whose every read that write dominates, is read as that sum, so the
-//!     constant reaches a load's or a store's offset ([`frame`]).
+//!     constant reaches a load's or a store's offset ([`frame`]);
+//! 21. a mask `x & m` that keeps every bit a narrow store writes goes when
+//!     it feeds the store, or a local only narrow stores read ([`narrow`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -90,6 +92,7 @@ pub(crate) mod bounds;
 pub mod branch_shapes;
 mod chains;
 mod frame;
+mod narrow;
 
 /// Select a checked or range-proven copy of an innermost counted loop.
 pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {
@@ -757,7 +760,7 @@ pub fn locals_with_work(f: &mut Func, arity: &Arity, visit_round: &mut impl FnMu
         changed |= settled.run(f, Rule::Forward, |f| forward(f, np));
         changed |= settled.run(f, Rule::Shapes, |f| shapes(f, np, arity));
         changed |= settled.run(f, Rule::Exits, exits);
-        changed |= settled.run(f, Rule::Fold, fold);
+        changed |= settled.run(f, Rule::Fold, |f| fold(f) | narrow::run(f));
         changed |= settled.run(f, Rule::Drops, drops);
         changed |= settled.run(f, Rule::Schedule, |f| schedule(f, np, arity));
         // Zero's blocks serve Live when Zero leaves the body as it is.

@@ -161,8 +161,6 @@
     ;; 26 |         counts[o] = c.wrapping_add(1)
         i32.const 1
         i32.add
-        i32.const 255
-        i32.and
         local.set $t2
         local.get $o
         local.get $t1
@@ -383,8 +381,6 @@
         i32.load8_u $heap offset=16
         i32.const 1
         i32.add
-        i32.const 255
-        i32.and
         local.set $t2
         local.get $t3
         local.get $o

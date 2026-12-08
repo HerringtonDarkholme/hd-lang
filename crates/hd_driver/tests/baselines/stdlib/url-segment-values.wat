@@ -3566,8 +3566,6 @@
             i32.and
             local.get $t5
             i32.add
-            i32.const 255
-            i32.and
             local.set $t3
             local.get $t1
             local.tee $t4
@@ -4273,8 +4271,6 @@
             i32.and
             local.get $t5
             i32.add
-            i32.const 255
-            i32.and
             local.set $t3
             local.get $t1
             local.tee $t4

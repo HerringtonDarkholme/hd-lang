@@ -219,8 +219,6 @@
             local.get $t1
             i64.const 3
             call $"impl Inflater.bits_of"
-            i32.const 255
-            i32.and
             local.set $t8
             local.get $t0
             i32.load $heap offset=8
@@ -383,10 +381,6 @@
             i32.const 16
             i32.lt_u
             if
-              local.get $t4
-              i32.const 255
-              i32.and
-              local.set $t4
               local.get $t0
               local.get $t0
               i32.load $heap offset=8

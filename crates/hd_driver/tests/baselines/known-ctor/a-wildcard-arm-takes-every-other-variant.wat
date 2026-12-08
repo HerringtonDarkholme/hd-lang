@@ -105,8 +105,6 @@
             i32.and
             i32.const 48
             i32.add
-            i32.const 255
-            i32.and
             i32.store8 $heap
             local.get $remaining
             i64.const 10

@@ -391,8 +391,6 @@
             local.get $t13
             i32.const 16
             i32.shr_u
-            i32.const 255
-            i32.and
             i32.store8 $heap
             local.get $t9
             i32.const 1

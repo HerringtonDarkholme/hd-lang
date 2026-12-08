@@ -154,8 +154,6 @@
     i64.extend_i32_u
     i64.add
     i32.wrap_i64
-    i32.const 255
-    i32.and
     i32.store8 $heap offset=5
     i32.const 1
     local.get $t0

@@ -565,8 +565,6 @@
               i64.rem_u
               i64.add
               i32.wrap_i64
-              i32.const 255
-              i32.and
               i32.store8 $heap
               local.get $t9
               i64.const 10
@@ -672,8 +670,6 @@
           i32.load8_u $heap
           i32.const 1
           i32.add
-          i32.const 255
-          i32.and
           i32.store8 $heap
         end
       end
