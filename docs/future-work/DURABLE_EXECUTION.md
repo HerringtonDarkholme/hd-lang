@@ -60,8 +60,8 @@ order 42 done                        # waits the hours left, then reminds
 
 ## Questions, Answered
 
-Answered by the owner on 2026-12-07, except question 9 (parked) and
-question 11 (open). Every host call
+Answered by the owner on 2026-12-07 and 2026-12-08, except question 9
+(parked). Every host call
 is recorded by default ("keep every host call recorded by default"), and a
 trailing-block step is added now ("add it now, think about its naming").
 
@@ -81,7 +81,7 @@ trailing-block step is added now ("add it now, think about its naming").
     - In place, the caller sees the step's changes to a provider or a global `box`. In a durable run, they stay in the step's instance.
     - In place, a step sees the globals its caller set, such as a logger configured in `main`. In a durable run, it starts from the program's initial globals, since a worker runs `hd.init` before it serves a frame ([`std-remote.workers.serve`](../../spec/std/remote.md#r-std-remote.workers.serve)).
     - In place, a worker the step started outlives it, so a returned remote reference works. In a durable run, calls through it return `CrossError`.
-11. **Open:** should `hd test --durable` run each step in its own instance, as a durable run does, so tests catch the four differences in question 10? Recommended: yes; it reuses the step instance and needs no journal.
+11. **Decided (owner, 2026-12-08):** `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in question 10. It reuses the step instance and needs no journal.
 
 ## Problems It Solves
 
