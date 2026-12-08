@@ -121,7 +121,9 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     let facts = (dominated || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
     if let Some(f) = &facts {
         if dominated {
-            proven.extend(dominated::proofs(b, &f.topo, &f.nest, &f.awaits));
+            proven.extend(dominated::proofs(b, &f.topo, &f.nest, &f.awaits, &|i| {
+                call_writes(b, cx, i)
+            }));
         }
         for l in (0..b.len()).filter(|&l| b.tags[l] == Tag::Loop) {
             let sub = f.topo.sub[l];
@@ -151,24 +153,50 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
             b.data[i][0] |= hd_tir::ir::VecOp::UNCHECKED;
             continue;
         }
-        // The first element step: `[x [%i] ..]`, `[$l * .xs [%i] ..]`.
-        if let Some(k) = b
-            .decode_place(b.data[i][0])
-            .and_then(|p| p.proj.iter().position(|s| matches!(s, Proj::Elem(_))))
-        {
-            b.uncheck_elem(i, k);
-        }
+        uncheck_first(b, i);
     }
     if let Some(f) = &facts
         && !headers.is_empty()
     {
         root_at_headers(b, cx, &f.topo, &headers)?;
+        // The kept lists' accesses now root at their headers, values
+        // nothing stores, so a dominating access of the same header and
+        // index covers one whose list was a frame or captured local.
+        if release && dominated::candidates(b) {
+            let f = BodyFacts::new(b);
+            let found =
+                dominated::proofs(b, &f.topo, &f.nest, &f.awaits, &|i| call_writes(b, cx, i));
+            for i in found {
+                uncheck_first(b, i);
+            }
+        }
     }
     if release {
         loop_loads::run(b, cx)?;
         load_reuse::run(b, cx)?;
     }
     Ok(())
+}
+
+/// Clears the check of access `i`'s first element step: `[x [%i] ..]`,
+/// `[$l * .xs [%i] ..]`.
+fn uncheck_first(b: &mut Body, i: usize) {
+    if let Some(k) = b
+        .decode_place(b.data[i][0])
+        .and_then(|p| p.proj.iter().position(|s| matches!(s, Proj::Elem(_))))
+    {
+        b.uncheck_elem(i, k);
+    }
+}
+
+/// Whether call `i` may write memory its caller reaches: what its write
+/// summary says, and nothing when it panics or is a pure intrinsic (as
+/// [`loop_loads`] reads it).
+fn call_writes(b: &Body, cx: &dyn Cx, i: usize) -> bool {
+    let callee = b.callee(i);
+    let name = callee.as_ref().and_then(|c| cx.intrinsic(c));
+    !name.is_some_and(|n| n == "panic" || loop_loads::PURE.contains(&&*n))
+        && callee.is_none_or(|c| cx.call_writes(&c))
 }
 
 /// A list loop `l` keeps whole (a `Body::stable_lists` row with its

@@ -8,7 +8,9 @@
 //! generation it was found in is current.
 //!
 //! An access is a scalar `Read copy` or a `Store` whose place starts with
-//! an element of a local list, `[$xs [%j] ..]`: the backend checks both
+//! an element of a local list, `[$xs [%j] ..]`, or of a value that stands
+//! for a list, as the hoisting pass's header `[%h [%j] ..]`, which is
+//! never stored again: the backend checks both
 //! where they stand, and neither is deferred to a use. The index is a value
 //! (`%j`), or a read of a scalar local, which names the local, so two reads
 //! of an unchanged `j` give the same index. A closure's captures are left
@@ -21,7 +23,9 @@
 //! before it holds in none of its body. In that order:
 //! - an instruction that may write memory or run code (a call, an
 //!   intrinsic, a drop, a release, a store through a reference) starts a
-//!   new generation;
+//!   new generation, but for a call whose write summary says it writes
+//!   nothing its caller reaches, a pure intrinsic or a panic, as LLVM's
+//!   `EarlyCSE` keeps its generation across a call that only reads;
 //! - a store to a local, or a move out of it, changes that local's
 //!   version, which each fact's key holds for its list and its index: a
 //!   reassigned list or a changed index finds no fact. A store of a
@@ -50,8 +54,19 @@ enum Index {
     Local(u32, u32),
 }
 
-/// A fact's key: the list local at a version, and the index.
-type Key = (u32, u32, Index);
+/// What an access's list is: a local list, or a value standing for a
+/// list, as the hoisting pass's header `%h` does (#2175). A value is
+/// never stored again, so it needs no version.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum List {
+    Local(u32),
+    /// The list a reference local refers to, `*$r`.
+    Referent(u32),
+    Value(u32),
+}
+
+/// A fact's key: the list at a version, and the index.
+type Key = (List, u32, Index);
 
 fn scalar(ty: Ty) -> bool {
     // The primitive scalar IDs precede String, the first counted primitive.
@@ -71,24 +86,29 @@ fn captured(b: &Body) -> Vec<bool> {
     out
 }
 
-/// The list local and index value of access `i`: a scalar `Read copy`
-/// or a `Store` whose place starts with an element of a local
-/// (`[$xs [%j] ..]`).
-fn access(b: &Body, captured: &[bool], i: usize) -> Option<(u32, u32)> {
+/// The list and index value of access `i`: a scalar `Read copy` or a
+/// `Store` whose place starts with an element of a local (`[$xs [%j]
+/// ..]`) or of a value (`[%h [%j] ..]`).
+fn access(b: &Body, captured: &[bool], i: usize) -> Option<(List, u32)> {
     match b.tags[i] {
         Tag::Read if b.data[i][1] == ReadMode::Copy as u32 && scalar(b.ty[i]) => {}
         Tag::Store => {}
         _ => return None,
     }
     let p = b.decode_place(b.data[i][0])?;
-    let PlaceRoot::Local(l) = p.root else {
-        return None;
+    let (list, ix) = match (p.root, p.proj.as_slice()) {
+        (PlaceRoot::Local(l), [Proj::Elem(ix), ..]) if !captured[l.idx()] => {
+            (List::Local(l.raw()), ix)
+        }
+        (PlaceRoot::Local(l), [Proj::Deref, Proj::Elem(ix), ..]) if !captured[l.idx()] => {
+            (List::Referent(l.raw()), ix)
+        }
+        (PlaceRoot::Value(v), [Proj::Elem(ix), ..]) if v.as_inst().is_some() => {
+            (List::Value(v.0), ix)
+        }
+        _ => return None,
     };
-    let Some(&Proj::Elem(ix)) = p.proj.first() else {
-        return None;
-    };
-    (!captured[l.idx()] && b.value_ty(ix.0) == Some(Ty::prim(hd_types::Prim::Usize)))
-        .then_some((l.raw(), ix.0))
+    (b.value_ty(ix.0) == Some(Ty::prim(hd_types::Prim::Usize))).then_some((list, ix.0))
 }
 
 /// Whether `b` has two accesses ([`access`]) of one list, the least for
@@ -96,15 +116,26 @@ fn access(b: &Body, captured: &[bool], i: usize) -> Option<(u32, u32)> {
 pub(super) fn candidates(b: &Body) -> bool {
     let captured = captured(b);
     let mut seen = vec![false; b.local_ty.len()];
-    (0..b.len()).any(|i| {
-        access(b, &captured, i).is_some_and(|(l, _)| std::mem::replace(&mut seen[l as usize], true))
+    let mut values = hd_base::HashSet::default();
+    (0..b.len()).any(|i| match access(b, &captured, i) {
+        Some((List::Local(l) | List::Referent(l), _)) => {
+            std::mem::replace(&mut seen[l as usize], true)
+        }
+        Some((List::Value(v), _)) => !values.insert(v),
+        None => false,
     })
 }
 
 /// The accesses whose first element step an identical dominating check
 /// covers ([`self`]). Sub-bodies with an await point (`awaits`) are
 /// skipped: a resume enters their blocks in the middle.
-pub(super) fn proofs(b: &Body, topo: &Topology, nest: &Nest, awaits: &[bool]) -> Vec<usize> {
+pub(super) fn proofs(
+    b: &Body,
+    topo: &Topology,
+    nest: &Nest,
+    awaits: &[bool],
+    call_writes: &dyn Fn(usize) -> bool,
+) -> Vec<usize> {
     let captured = captured(b);
     let mut version = vec![0u32; b.local_ty.len()];
     let mut generation = 0u32;
@@ -123,7 +154,11 @@ pub(super) fn proofs(b: &Body, topo: &Topology, nest: &Nest, awaits: &[bool]) ->
                 }
                 _ => Index::Value(ix),
             };
-            let stack = facts.entry((l, version[l as usize], index)).or_default();
+            let at = match l {
+                List::Local(l) | List::Referent(l) => version[l as usize],
+                List::Value(_) => 0,
+            };
+            let stack = facts.entry((l, at, index)).or_default();
             while stack
                 .last()
                 .is_some_and(|&(_, d)| !nest.dominates(topo, d, x))
@@ -148,14 +183,19 @@ pub(super) fn proofs(b: &Body, topo: &Topology, nest: &Nest, awaits: &[bool]) ->
             Tag::Store => {
                 let p = b.decode_place(b.data[i][0]);
                 let local = p.as_ref().and_then(|p| match p.root {
-                    PlaceRoot::Local(l) if !p.proj.contains(&Proj::Deref) => Some((l, &p.proj)),
+                    PlaceRoot::Local(l) if !p.proj.contains(&Proj::Deref) => Some(l),
                     _ => None,
                 });
                 let dropless = b.value_ty(b.data[i][1]).is_some_and(scalar);
+                // A scalar inside an element of any list: no length and
+                // no local changes.
+                let in_elem = p.as_ref().is_some_and(|p| {
+                    !matches!(p.root, PlaceRoot::Ptr(_))
+                        && p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
+                });
                 match local {
-                    // A scalar element: the length stays.
-                    Some((_, proj)) if dropless && matches!(proj.first(), Some(Proj::Elem(_))) => {}
-                    Some((l, _)) => {
+                    _ if dropless && in_elem => {}
+                    Some(l) => {
                         version[l.idx()] += 1;
                         if !dropless {
                             generation += 1;
@@ -196,6 +236,9 @@ pub(super) fn proofs(b: &Body, topo: &Topology, nest: &Nest, awaits: &[bool]) ->
             | Tag::Continue
             | Tag::Return
             | Tag::Unreachable => {}
+            // A call that writes nothing its caller reaches changes no
+            // list and no local.
+            Tag::Call if !call_writes(i) => {}
             _ => generation += 1,
         }
     }
@@ -310,7 +353,7 @@ mod tests {
     fn proven(body: &Body) -> Vec<usize> {
         assert!(candidates(body));
         let f = BodyFacts::new(body);
-        proofs(body, &f.topo, &f.nest, &f.awaits)
+        proofs(body, &f.topo, &f.nest, &f.awaits, &|_| true)
     }
 
     #[test]
@@ -331,6 +374,14 @@ mod tests {
             let c = case(1, between);
             assert_eq!(proven(&c.body), Vec::<usize>::new());
         }
+    }
+
+    #[test]
+    fn a_call_that_writes_nothing_keeps_the_fact() {
+        let c = case(1, Between::Call);
+        let f = BodyFacts::new(&c.body);
+        let found = proofs(&c.body, &f.topo, &f.nest, &f.awaits, &|_| false);
+        assert_eq!(found, c.accesses[1..].to_vec());
     }
 
     /// Each access costs a lookup: twice the accesses, at most twice the

@@ -93,13 +93,6 @@
         i32.gt_u
         if
     ;; 14 |             min_tags = counts[x]
-          local.get $x
-          local.get $t2
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
           local.get $t1
           local.get $x
           i32.add

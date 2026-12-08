@@ -1,0 +1,27 @@
+# @dump: wat
+# @build: wasmtime release
+# #2863: a list lent `&mut` lives in a frame slot, and a loop that keeps
+# it roots its accesses at the header value. `counts[o] =
+# counts[o].wrapping_add(1)` there checks `o` once: the header is never
+# stored again, `wrapping_add` is a pure intrinsic, and a byte stored in
+# an element changes no length. A call that may write between the read
+# and the write keeps the write's check.
+fn touch(xs: &mut List[u8]) -> void:
+    xs[0] = 1
+
+pub fn bump(n: usize, others: List[usize]) -> u8:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    counts.fill(0)
+    for o in others:
+        counts[o] = counts[o].wrapping_add(1)
+    counts[0]
+
+pub fn bump_after_call(n: usize, others: List[usize]) -> u8:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    let mut seen: List[u8] = [0]
+    counts.fill(0)
+    for o in others:
+        c := counts[o]
+        touch(&mut seen)
+        counts[o] = c.wrapping_add(1)
+    counts[0] + seen[0]

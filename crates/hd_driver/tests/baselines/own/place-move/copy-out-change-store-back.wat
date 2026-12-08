@@ -34,17 +34,9 @@
     local.set $t2
     local.get $xs
     i32.load $heap
-    local.set $xs
+    ;; 16 |     let mut c = xs[i]
     local.get $i
-    local.get $xs
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $xs
-    local.get $i
+    ;; 17 |     c.a += 1
     i32.const 32
     i32.mul
     i32.add

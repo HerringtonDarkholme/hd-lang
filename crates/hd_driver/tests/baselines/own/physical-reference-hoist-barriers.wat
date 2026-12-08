@@ -44,14 +44,6 @@
         local.get $items
         local.get $t1
         i32.store $heap
-        i32.const 0
-        local.get $t1
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
         local.get $t1
         local.get $t0
         i32.store $heap offset=16
@@ -117,14 +109,6 @@
         local.get $items
         local.get $t1
         i32.store $heap
-        i32.const 0
-        local.get $t1
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
         local.get $t1
         local.get $t0
         i32.store $heap offset=16
@@ -172,20 +156,11 @@
           unreachable
         end
         local.get $t1
+        local.get $t1
         i32.load $heap offset=16
         local.get $i
         call $"impl Probes.step"
         i32.add
-        local.set $items
-        i32.const 0
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t1
-        local.get $items
         i32.store $heap offset=16
     ;; 20 |             items[1] += 1
         i32.const 1
@@ -196,19 +171,10 @@
           unreachable
         end
         local.get $t1
+        local.get $t1
         i32.load $heap offset=20
         i32.const 1
         i32.add
-        local.set $items
-        i32.const 1
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t1
-        local.get $items
         i32.store $heap offset=20
     ;; 21 |             i += 1
         local.get $i
@@ -264,14 +230,6 @@
         local.get $items
         local.get $t1
         i32.store $heap
-        i32.const 0
-        local.get $t1
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
         local.get $t1
         local.get $t0
         i32.store $heap offset=16

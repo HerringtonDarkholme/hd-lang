@@ -94,7 +94,7 @@ use hd_tir::ir::{
 use hd_types::Ty;
 
 /// The intrinsic calls that write no memory and always return.
-const PURE: &[&str] = &[
+pub(super) const PURE: &[&str] = &[
     "ptr_offset",
     "ptr_ref",
     "ptr_mut",
