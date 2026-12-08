@@ -60,7 +60,8 @@ order 42 done                        # waits the hours left, then reminds
 
 ## Questions, Answered
 
-Answered by the owner on 2026-12-07, except question 9. Every host call
+Answered by the owner on 2026-12-07, except question 9 (parked) and
+question 11 (open). Every host call
 is recorded by default ("keep every host call recorded by default"), and a
 trailing-block step is added now ("add it now, think about its naming").
 
@@ -75,7 +76,12 @@ trailing-block step is added now ("add it now, think about its naming").
 7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
 8. **Decided (owner, 2026-12-07):** `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
 9. **Parked (owner, 2026-12-07):** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
-10. **Decided (owner, 2026-12-07: "No, run in place"):** outside a durable run, a step runs in place, so tests keep their `$.with` fakes. In a durable run it runs in its own instance (owner: "approve"). The difference: outside a durable run, a step may use a `$.with` provider, and the caller sees the step's changes to it and to a global `box`.
+10. **Decided (owner, 2026-12-07: "No, run in place"):** outside a durable run, a step runs in place, so tests keep their `$.with` fakes. In a durable run it runs in its own instance (owner: "approve"). `hd test` catches none of the four differences between the two:
+    - In place, a step may use a `$.with` provider. In a durable run, the run ends with `durable-unsupported`.
+    - In place, the caller sees the step's changes to a provider or a global `box`. In a durable run, they stay in the step's instance.
+    - In place, a step sees the globals its caller set, such as a logger configured in `main`. In a durable run, it starts from the program's initial globals, since a worker runs `hd.init` before it serves a frame ([`std-remote.workers.serve`](../../spec/std/remote.md#r-std-remote.workers.serve)).
+    - In place, a worker the step started outlives it, so a returned remote reference works. In a durable run, calls through it return `CrossError`.
+11. **Open:** should `hd test --durable` run each step in its own instance, as a durable run does, so tests catch the four differences in question 10? Recommended: yes; it reuses the step instance and needs no journal.
 
 ## Problems It Solves
 
@@ -100,15 +106,19 @@ No language rule is added.
 
 **Coverage contract.** Each host import that tier 1 links gets one
 recovery class in the import table. An import with no class is treated
-as "step only", so coverage cannot silently miss a path.
+as "step only", so coverage cannot silently miss a path. The table
+summarizes that list. A test walks the host's import list
+(`crates/hd_run_wasmtime/src/host/call.rs`) and fails on an import with
+no class.
 
 | Class | Imports | At the resume boundary |
 | --- | --- | --- |
 | Pure | `hd:prim`, the console's output | not an operation |
-| Restartable | an HTTP request; `FsWrite`'s `write_bytes!`, `write_text!`, `copy!`, `create_dir_all!`, `set_permissions!`, `set_readonly!`; `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
+| Pinned | `Args`' program and list | served from the run's pinned arguments in `run.json` |
+| Restartable | an HTTP request; `FsRead`'s `read_bytes`, `read_text`, `list_dir`, `stat`, `lstat`, `read_link`, `canonicalize`; `FsWrite`'s `write_bytes!`, `write_text!`, `copy!`, `create_dir_all!`, `set_permissions!`, `set_readonly!`; `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
 | Checked | `FsWrite`'s `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `remove_temp_dir!`, `create_dir!`, `create_temp_dir!`, `hard_link!`, `symlink!` | the host compares the file system with the state the call's intent recorded (below). Done: the call returns what it returned. Untouched: it is sent again. Anything else: `FsError.Other` naming the path |
 | Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
-| On a resource | stream reads and writes, a socket, a child's I/O, and `FsWrite`'s `open_options!` and `create!`, which return handles | the resource is lost: the next call returns the domain's error |
+| On a resource | stream reads and writes, a socket, a child's I/O, `FsRead`'s `open` and every open file's method, and `FsWrite`'s `open_options!` and `create!`, which return handles | the resource is lost: the next call returns the domain's error |
 | Step | `step_do!`, and so every `@step` function | an unfinished step starts a new attempt (below) |
 | Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run ends before the call with `durable-unsupported`, naming the import and the line. The run is pinned to its program (question 7), so it cannot resume; a fixed program starts a new run. `hd run --durable` warns at start when the program links a step-only import |
 
@@ -143,14 +153,18 @@ Windows.
 
 | Call | The intent records | Done when | Untouched when |
 | --- | --- | --- | --- |
-| `append_text!`, `append_bytes!` | the file's identity and length `L` | same file, length `L + n`, and bytes `L..L + n` equal the request | same file, length `L` |
+| `append_text!`, `append_bytes!` | the file's identity and length `L`, or its absence | same file, length `L + n`, and bytes `L..L + n` equal the request; or it was absent and is a file holding exactly the request | same file, length `L`; or still absent |
 | `rename!(a, b)` | the identities of `a` and `b`, or their absence | `a` is gone and `b` has `a`'s identity | `a` and `b` as recorded |
 | `remove_file!`, `remove_dir!`, `remove!` | the path's identity, or its absence | it was present and is gone | as recorded |
-| `remove_dir_all!`, `remove_temp_dir!` | the path's identity | it is gone | anything left (sending again removes the rest) |
+| `remove_dir_all!`, `remove_temp_dir!` | the path's identity, or its absence | it was present and is gone | absent as recorded, or anything left (sending again removes the rest) |
 | `create_dir!`, `create_temp_dir!` | the path's state; for a temp directory, the name the host drew | it was absent and is a directory | as recorded |
 | `hard_link!(a, b)` | `a`'s identity and `b`'s state | `b` was absent and has `a`'s identity | as recorded |
 | `symlink!(t, l)` | `l`'s state | `l` was absent and is a link that reads `t` | as recorded |
 
+An empty append (`n = 0`) is always sent again, since done and untouched
+look the same and opening the file may fail. A partial write, such as a
+new file shorter than the request, is neither, so it fails with
+`FsError.Other`.
 Sending an untouched call again keeps its original errors: `create_dir!`
 on a directory that was already there still returns `AlreadyExists`.
 Another writer's bytes in an append fail the byte comparison, so they are
@@ -168,12 +182,15 @@ resume(id):
         a bad row with any valid row after it is corruption: refuse, change nothing
     replay every row silently, through the end
         a step with no StepEnd stays Pending until here (below)
+        a handle a result created and no result closed is registered lost
     at the boundary, for every intent with no result:
         Restartable   → dispatch its recorded request again, same identity
         Checked       → run its check: done, untouched, or FsError (above)
         Timer         → set it for its recorded deadline
         Step          → start a new attempt
         open resource → mark lost; its pending or next operation fails
+    a lost handle's next operation returns its domain's closed error
+        (`IoError.Closed`), never a host contract failure
     an intent with no handle finished inline: the guest's next call is
         that call again, by determinism; the host repairs it as above
     new handles start after the largest recorded one
@@ -244,6 +261,17 @@ pub fn step_key() -> string?
   never starts its instance, so none of its descendants run. A provider
   key covers one request, so a step with several requests builds one key
   per request, such as `"$key/create"`.
+- **Reused identities are checked.** A retried parent may find different
+  work: it fetched `[A, B]` and charged A, and now fetches `[B]`, so
+  `charge!(B)` gets the identity, and the key, that A had. So a new
+  attempt that reaches an identity an earlier attempt recorded compares
+  the captures' frame with the recorded `StepBegin`. A different frame
+  ends the run with `durable-mismatch`, naming the step and the line,
+  before the body runs or any request goes out. Work whose set or order
+  can change names each step from a durable id:
+  `step_do!("charge $order.id"):`, whose identity sits under A's own name,
+  wherever A is in the list. A changed argument is never hashed into a
+  new key, since that would turn changed input into a second payment.
 - **Rules.** The body is a `Wire` crossing closure (2b): its captures are
   copied or moved in, a write to one is `crossing-capture-written`, and a
   captured `box` is not `Wire`. The result is `Wire`, so the journal can
@@ -256,9 +284,34 @@ pub fn step_key() -> string?
   so a dead reference is a typed error its caller already handles, as
   for an expired lease ([`module.remote.lease`](../../spec/lang/10-modules.md#r-module.remote.lease)).
   The step's instance ends when the step returns, and the workers it
-  started end with it. So a remote reference a step returns fails with
-  `CrossError` when called, in a live run and after a resume alike. No
-  rule is added. Tier 2 can run the step's instance in another process.
+  started end with it. Today's worker frames cannot carry such a
+  reference: a crossing's result has no home, and encoding a reference
+  needs one, so the crossing fails with no answer. The step frame
+  therefore differs from a worker's:
+  - The step instance answers as a home. A reference in its result is
+    encoded as its interface, object number and token, and the journal
+    records those bytes.
+  - The caller decodes it as a stub on the step's transport, which closes
+    when the step ends. Replay decodes the recorded bytes onto a closed
+    transport. So a call through it returns `CrossError.Unreachable`, in
+    a live run and after a resume alike.
+  - A capture holding a remote reference is refused, as the worker frame
+    refuses it today: a live transport back would let the step change the
+    caller's objects. The run ends with `durable-unsupported` before the
+    step starts.
+  - `step_do!` returns `T`, not a `Result`, so the frame failing at the
+    boundary (the instance cannot start, or its answer cannot be decoded)
+    is a host failure. The run stops and stays resumable.
+
+  No language rule is added. Tier 2 can run the step's instance in another process.
+- **Panics and traps.** A panic in a step's instance is that step's
+  result: `StepEnd` records it, and the caller panics with it at the
+  step's call, live and on replay alike. A panic in the main instance
+  writes an `End` row with the panic, so `hd resume` refuses the run
+  instead of running into the same panic; `hd resume --list` shows it as
+  failed. A run stopped by something another run may not repeat stays
+  resumable, with no `End` row: `heap-exhausted`, a stack overflow, a
+  host limit, or the process being killed.
 - **Retries** compose: an `@step` function whose body is
   `apply!(retry(...)):` keeps the attempts inside one step.
 
@@ -313,7 +366,8 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| Steps | ≈450–700 lines more: `std.durable`, the step instance (the worker's second instance and crossing frames, with a row and suspension), step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check |
+| Step instance | ≈700–1,100 lines more, its own milestone: a second instance that suspends and has a row, unlike `Workers.run!`'s plain `fn()` ([`std-remote.workers.run`](../../spec/std/remote.md#r-std-remote.workers.run)); one reactor shared by the instances; the run's grants passed on; nested instances for nested steps; the panic result; a step frame that answers as a home, and the closed transport its returned references decode onto |
+| Steps | ≈450–700 lines more: `std.durable`, step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
 | A durable run | two writes and two syncs per host call (intent, then result), plus a file sync per write, and one instance per step attempt; deliberately unoptimized |
@@ -668,6 +722,16 @@ handle is live or failed in a defined way, not only the final output.
 | A crash after each inline Checked call, before its result row | The check returns the original result; nothing runs twice |
 | A completed step that suspended before a sibling's call | Replay serves the sibling's call first, as recorded |
 | Two concurrent resumes | Only one runs live |
+| A step that panics on every attempt | `StepEnd` records the panic; the caller panics at the step's call; a resume replays the same panic and makes no new attempt |
+| `main` panics after three calls | An `End` row records it; `hd resume` refuses the run |
+| An outer step fetches `[A, B]`, its `charge!(A)` completes, crash; the retry fetches `[B]` | `charge!(B)` reaches A's identity with a different frame: `durable-mismatch`, and B is never sent with A's key. With `step_do!("charge $order.id"):` B gets its own identity and runs |
+| Connect completes, a recorded sleep, crash, then the first read after resume | The handle is registered lost during replay; the read returns `IoError.Closed`, not a host contract failure |
+| The first append to an absent `log.txt`, crash before its result row | The file holds exactly the request: done, and the call returns what it returned |
+| The first append creates the file but writes only part, crash | `FsError.Other` naming the path |
+| An empty append to a file that cannot be opened for writing, crash after the intent | Sent again; it returns `PermissionDenied` |
+| A step returns a remote reference; then a resume | The caller's stub calls return `CrossError.Unreachable`, live and replayed alike |
+| A step captures a remote reference | `durable-unsupported` before the step starts |
+| The process is killed by an out-of-memory limit | No `End` row; the run stays resumable |
 
 **Tier 1 phases** (re-estimated, each with its tests above):
 1. import classes and the refusal check;
@@ -675,9 +739,10 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. steps: the step instance, step rows with attempts, the boundary rerun, the `@step` rewrite. Tests: the stress rows above for steps;
-7. the CLI;
-8. docs: the guide's workflow section, the limitations row and live-execution §6.
+6. the step instance, as its own milestone: a second instance with a row and suspension, the shared reactor, grants, nesting, and a panic as the step's result. Tests: the step stress rows that run live, including returned and captured remote references;
+7. steps: step rows with attempts, the boundary rerun, the frame check on a reused identity, the `@step` rewrite. Tests: the remaining stress rows for steps;
+8. the CLI;
+9. docs: the guide's workflow section, the limitations row and live-execution §6.
 
 **Tier 2 phases** (each designed in detail after tier 1):
 1. store and group commit;
