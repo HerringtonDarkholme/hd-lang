@@ -2900,22 +2900,26 @@ fn identifiers(text: &str) -> BTreeSet<&str> {
         let Some(piece) = text.get(tokens.start[i] as usize..tokens.end[i] as usize) else {
             continue;
         };
-        match tokens.kind[i] {
-            T::Ident => {
-                out.insert(piece);
+        let kind = tokens.kind[i];
+        if matches!(kind, T::Ident) {
+            out.insert(piece);
+            continue;
+        }
+        // Only a string piece or a format spec reads names: its `$name`s.
+        if !matches!(
+            kind,
+            T::String | T::StrHead | T::StrMid | T::StrTail | T::FormatSpec
+        ) {
+            continue;
+        }
+        for (at, _) in piece.match_indices('$') {
+            let rest = &piece[at + 1..];
+            let end = rest
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            if end > 0 {
+                out.insert(&rest[..end]);
             }
-            T::String | T::StrHead | T::StrMid | T::StrTail | T::FormatSpec => {
-                for (at, _) in piece.match_indices('$') {
-                    let rest = &piece[at + 1..];
-                    let end = rest
-                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .unwrap_or(rest.len());
-                    if end > 0 {
-                        out.insert(&rest[..end]);
-                    }
-                }
-            }
-            _ => {}
         }
     }
     out
