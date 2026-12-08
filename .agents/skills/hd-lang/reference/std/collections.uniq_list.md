@@ -6,7 +6,6 @@
 - [`UniqListIter`](#UniqListIter): A cursor that borrows a `UniqList` and yields its elements by reference.
 - [`UniqListDrain`](#UniqListDrain): A borrowing cursor that moves a list range out and restores the remaining tail on drop.
 - [`UniqListIntoIter`](#UniqListIntoIter): The consuming cursor of a `UniqList`; it moves the elements out in order.
-- [`finish_sorted_list`](#finish_sorted_list)
 - [`collection_capacity_sum`](spec/std/iter.md): re-export of `std.rt.bytes.collection_capacity_sum`
 
 <a id="UniqList"></a>
@@ -514,12 +513,5 @@ pub fn rev(self) -> Rev[Self, T]
 
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
-
-<a id="finish_sorted_list"></a>
-## `finish_sorted_list`
-
-```hd
-pub fn finish_sorted_list[T](sorted: &mut UniqList[T]) -> List[T]
-```
 
 Reference: [std.collections.uniq_list](spec/std/collections.md)

@@ -1,0 +1,91 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# expected: a traced boxed UniqList owner survives comparator collection
+# while the shared raw sort temporarily moves its element owners.
+use std.collections.UniqList
+use std.meta.inline
+use std.rt.Drop
+use std.rt.cycle.{marking, pending}
+use std.testing.{assert, assert_equal}
+
+let destroyed: usize = 0
+let trash_destroyed: usize = 0
+
+struct Item:
+    key: i32
+    items: UniqList[Entry]
+    tracked: bool
+
+struct Entry:
+    key: i32
+    node: *mut Item
+
+impl !Copy for Item
+
+impl Drop for Item:
+    fn drop(&mut self) -> void:
+        if !marking() && self.tracked:
+            destroyed += 1
+
+struct Trash:
+    next: *mut Trash?
+
+impl !Copy for Trash
+
+impl Drop for Trash:
+    fn drop(&mut self) -> void:
+        if !marking():
+            trash_destroyed += 1
+
+@inline(.Never)
+fn garbage() -> void:
+    for _ in 0..10050:
+        value := box(Trash { next: .None })
+        value.next = .Some(value)
+
+@inline(.Never)
+fn candidate(items: &UniqList[Entry]) -> void:
+    let mut other = [for at in 0..items.len() => items[at]]
+    other.push(
+        Entry { key: +0, node: box(Item { key: +0, items: UniqList::new(), tracked: false }) },
+    )
+    assert_equal(other.len(), 33)
+
+fn exercise() -> void:
+    a := box(Item { key: +3, items: UniqList::new(), tracked: true })
+    let mut entries = UniqList::[Entry].new()
+    for i in 0..16:
+        entries.push(
+            Entry {
+                key: +100 + i32(i),
+                node: box(Item { key: +0, items: UniqList::new(), tracked: false }),
+            },
+        )
+    for _ in 0..16:
+        entries.push(Entry { key: +3, node: a })
+    a.items = entries
+    candidate(&a.items)
+    assert(pending() > 0)
+    let repeated: usize = 0
+    let pressured = false
+    a.items.sort_by(fn(left, right):
+        if left.key == +3 && right.key == +100:
+            repeated += 1
+            if repeated == 2:
+                before := trash_destroyed
+                garbage()
+                assert(trash_destroyed > before, reason="comparator triggered collection")
+                assert_equal(destroyed, 0, reason="sorting retains every live owner")
+                pressured = true
+        left.key.cmp(&right.key)
+    )
+    assert(pressured, reason="merge compared repeated right-run heads")
+    for i in 0..16:
+        assert_equal(a.items[i].key, +3)
+        assert_equal(a.items[i + 16].key, +100 + i32(i))
+    a.items = UniqList::new()
+
+pub fn main() -> void $ Console:
+    exercise()
+    assert_equal(destroyed, 1)
+    println("sorting retained live owners")

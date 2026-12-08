@@ -10,7 +10,6 @@
 # @helper: std/collections.list/impl[T] List[T].windows
 # @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.entries
 # @helper: std/collections.view/impl[T] ListView[T].to_list
-# @helper: std/collections.uniq_list/finish_sorted_list
 # Exact reservations preserve values, aliases, view snapshots and callback order.
 use std.collections.UniqList
 use std.meta.inline

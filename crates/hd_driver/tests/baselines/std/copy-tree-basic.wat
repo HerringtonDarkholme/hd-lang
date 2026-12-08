@@ -161,7 +161,7 @@
                 i32.const 9
                 local.get $provider0
                 i32.const 2936 ;; &vtable[rt:dyn_slot]
-                i32.const 64
+                i32.const 61
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
                 i32.const 0
@@ -346,7 +346,7 @@
                 i32.const 9
                 local.get $provider0
                 i32.const 3276 ;; &vtable[rt:dyn_slot]
-                i32.const 64
+                i32.const 61
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
                 i32.const 0
@@ -437,7 +437,7 @@
         i32.const 9
         local.get $t2
         i32.const 2896 ;; &vtable[rt:dyn_slot]
-        i32.const 54
+        i32.const 55
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

@@ -3,7 +3,7 @@
 use std.meta.inline
 pub use std.rt.{collection_capacity_sum}
 use std.collections.list.list_room
-use std.collections.sort.{DriftOrder, drift_sort}
+use std.collections.sort.{DriftOrder, drift_sort, sort_storage, sort_storage_by}
 use std.format.DebugWriter
 use std.ops.FnMut
 use std.hash.Hasher
@@ -44,21 +44,6 @@ pub struct UniqList[T < ?Copy]:
     len: usize
 
 impl[T < ?Copy] !Copy for UniqList[T]
-
-struct DriftByOrd:
-    unused: bool
-
-impl[T < ?Copy & Ord] DriftOrder[T] for DriftByOrd:
-    @inline
-    fn order(&mut self, left: &T, right: &T) -> Ordering:
-        left.cmp(right)
-
-struct DriftByFn[F < ?Copy]:
-    compare: F
-
-impl[T < ?Copy, F < ?Copy & FnMut(&T, &T) -> Ordering] DriftOrder[T] for DriftByFn[F]:
-    fn order(&mut self, left: &T, right: &T) -> Ordering:
-        (self.compare)(left, right)
 
 # Orders `(key, value)` pairs by key alone, for `sort_by_key`.
 struct DriftByKey:
@@ -430,8 +415,12 @@ impl[T < ?Copy] UniqList[T]:
     ## Stably sorts the elements in ascending order by `compare`, in place.
     ## See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
     pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void:
-        let mut by = DriftByFn { compare: compare }
-        drift_sort(&self.buffer, self.len, &mut by)
+        size := self.len
+        # A boxed holder can be traced from a comparator's allocation.
+        # Its raw moving range owns the elements until sorting finishes.
+        self.len = 0
+        sort_storage_by(self.buffer.at(0), size, compare)
+        self.len = size
 
     ## Stably sorts the elements by `key(element)`, calling `key` once per element.
     ## See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
@@ -451,7 +440,7 @@ impl[T < ?Copy] UniqList[T]:
             index += 1
         self.len = 0
         let mut compare_key = DriftByKey { unused: false }
-        drift_sort(&keyed.buffer, keyed.len, &mut compare_key)
+        drift_sort(keyed.buffer.at(0), keyed.len, &mut compare_key)
         # Drain by index so each element moves once, with no tail shifts.
         keyed.len = 0
         index = 0
@@ -614,8 +603,10 @@ impl[T < ?Copy & Ord] UniqList[T]:
     ## Stably sorts the elements in ascending order by `Ord`, in place.
     ## See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
     pub fn sort(&mut self) -> void:
-        let mut compare = DriftByOrd { unused: false }
-        drift_sort(&self.buffer, self.len, &mut compare)
+        size := self.len
+        self.len = 0
+        sort_storage(self.buffer.at(0), size)
+        self.len = size
 
 ## A cursor that borrows a `UniqList` and yields its elements by reference.
 ## See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
@@ -805,19 +796,6 @@ fn unique_uniq_list[T < ?Copy](items: &mut UniqList[T]) -> void:
     while index < items.len:
         unique(items.buffer.at(index).as_mut())
         index += 1
-
-# Sorting lives with List; transferring the private unique buffer stays here.
-@inline(.Always)
-pub fn finish_sorted_list[T](sorted: &mut UniqList[T]) -> List[T]:
-    let mut out: List[T] = []
-    list_room(&mut out, sorted.len(), ~usize(0))
-    let index: usize = 0
-    size := sorted.len
-    sorted.len = 0
-    while index < size:
-        out.push(sorted.buffer.at(index).read())
-        index += 1
-    out
 
 tests:
     it("growth sizing handles the address-space boundary without allocating"):

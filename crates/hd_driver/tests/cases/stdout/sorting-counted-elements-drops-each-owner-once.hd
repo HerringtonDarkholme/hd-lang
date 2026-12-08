@@ -1,0 +1,43 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# expected: unique and shared List sorts both preserve all owners and
+# snapshots; the 17 boxed elements from each call drop exactly once.
+use std.rt.Drop
+use std.rt.cycle.marking
+use std.testing.assert_equal
+
+let drops: usize = 0
+
+struct Ticket:
+    serial: usize
+    label: string
+
+impl !Copy for Ticket
+
+impl Drop for Ticket:
+    fn drop(&mut self) -> void:
+        if !marking():
+            drops += 1
+
+fn sort_unique(size: usize) -> void:
+    let mut items = [for at in 0..size => box(Ticket { serial: size - at, label: "ticket_$at" })]
+    items.sort_by(fn(left, right): left.serial.cmp(&right.serial))
+    for at in 0..size:
+        assert_equal(items[at].serial, at + 1)
+        assert_equal(items[at].label, "ticket_${size - at - 1}")
+
+fn sort_shared(size: usize) -> void:
+    let mut items = [for at in 0..size => box(Ticket { serial: size - at, label: "ticket_$at" })]
+    snapshot := items
+    items.sort_by(fn(left, right): left.serial.cmp(&right.serial))
+    for at in 0..size:
+        assert_equal(items[at].serial, at + 1)
+        assert_equal(snapshot[at].serial, size - at)
+        assert_equal(snapshot[at].label, "ticket_$at")
+
+pub fn main() -> void $ Console:
+    sort_unique(17)
+    assert_equal(drops, 17)
+    sort_shared(17)
+    assert_equal(drops, 34)
+    println(drops)

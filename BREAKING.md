@@ -29,6 +29,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `List.sort` and `sort_by` reuse uniquely owned element storage and may
+  preserve spare capacity that the old conversion path discarded. Call
+  `shrink_to_fit()` when reducing capacity is intended; value snapshots
+  and stable ordering are unchanged. The std implementation helper
+  `std.collections.sort.drift_sort` now accepts `Ptr[T]` instead of
+  `&Buffer[T]`; the obsolete `std.collections.uniq_list.finish_sorted_list`
+  helper is removed.
+
 - Public examples and the playground menu now contain nine real tasks.
   The old counter, hello, Fibonacci and isolated feature/panic demos are
   removed. Use `hd examples/contracts.hd` for a standalone walkthrough

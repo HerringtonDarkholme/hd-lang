@@ -36,6 +36,134 @@
     i32.const 0
     i32.const 0
   )
+  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t5 i32) (param $t1 i32) (param $t0 i32) (param $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32)
+    ;; (no span)
+    local.get $t0
+    i32.const 1
+    i32.add
+    local.set $t1
+    block
+      loop
+        local.get $t1
+        local.get $t2
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $t1
+        local.set $t3
+        block
+          loop
+            local.get $t3
+            local.get $t0
+            i32.gt_u
+            i32.eqz
+            br_if 1
+            local.get $t3
+            i32.const 1
+            i32.sub
+            local.set $t4
+            local.get $t5
+            i32.load $heap
+            local.get $t1
+            i32.const 4
+            i32.mul
+            i32.add
+            local.get $t5
+            i32.load $heap
+            local.get $t4
+            i32.const 4
+            i32.mul
+            i32.add
+            local.set $t4
+            i32.load $heap
+            local.get $t4
+            i32.load $heap
+            i32.lt_s
+            local.set $t4
+            block
+              block
+                block
+                  local.get $t4
+                  br_if 0
+                  br 1
+                  unreachable
+                end
+                i32.const 1
+                local.set $t4
+                br 1
+              end
+              i32.const 0
+              local.set $t4
+            end
+            local.get $t4
+            i32.eqz
+            br_if 1
+            local.get $t3
+            i32.const 1
+            i32.sub
+            local.set $t3
+            br 0
+          end
+        end
+        local.get $t3
+        local.get $t1
+        i32.ne
+        if
+          local.get $t5
+          i32.load $heap
+          local.tee $t4
+          local.get $t1
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $t6
+          local.get $t1
+          local.set $t7
+          block
+            loop
+              local.get $t7
+              local.get $t3
+              i32.gt_u
+              i32.eqz
+              br_if 1
+              local.get $t4
+              local.get $t7
+              i32.const 4
+              i32.mul
+              i32.add
+              local.get $t4
+              local.get $t7
+              i32.const 1
+              i32.sub
+              i32.const 4
+              i32.mul
+              i32.add
+              i32.load $heap
+              i32.store $heap
+              local.get $t7
+              i32.const 1
+              i32.sub
+              local.set $t7
+              br 0
+            end
+          end
+          local.get $t4
+          local.get $t3
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $t6
+          i32.store $heap
+        end
+        local.get $t1
+        i32.const 1
+        i32.add
+        local.set $t1
+        br 0
+      end
+    end
+  )
   (func $"Iterator.fold[std.iter.ListIter[i32], i32, i32, std.rt_tests.stage_case.folded#closure1, {open row}]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t5 i32) (param $t0 i32) (param $t4 i32) (param $ctx i32) (result i32)
     ;; (no span)
     global.get $stack
@@ -235,142 +363,10 @@
     i32.const 0
     local.get $t0
     i32.const 0
-    i32.const 1
+    i32.const 3
     local.get $scale
     i32.const 0
     call $"Iterator.fold[std.iter.ListIter[i32], i32, i32, std.rt_tests.stage_case.folded#closure1, {open row}]"
-  )
-  (func $"drift_insertion_sort[i32, std.collections.uniq_list.DriftByOrd]" (param $t5 i32) (param $t1 i32) (param $t0 i32) (param $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32)
-    ;; (no span)
-    local.get $t0
-    i32.const 1
-    i32.add
-    local.set $t1
-    block
-      loop
-        local.get $t1
-        local.get $t2
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.set $t3
-        block
-          loop
-            local.get $t3
-            local.get $t0
-            i32.gt_u
-            i32.eqz
-            br_if 1
-            local.get $t3
-            i32.const 1
-            i32.sub
-            local.set $t4
-            local.get $t5
-            i32.load $heap
-            local.get $t1
-            i32.const 4
-            i32.mul
-            i32.add
-            local.get $t5
-            i32.load $heap
-            local.get $t4
-            i32.const 4
-            i32.mul
-            i32.add
-            local.set $t4
-            i32.load $heap
-            local.get $t4
-            i32.load $heap
-            i32.lt_s
-            local.set $t4
-            block
-              block
-                block
-                  local.get $t4
-                  br_if 0
-                  br 1
-                  unreachable
-                end
-                i32.const 1
-                local.set $t4
-                br 1
-              end
-              i32.const 0
-              local.set $t4
-            end
-            local.get $t4
-            i32.eqz
-            br_if 1
-            local.get $t3
-            i32.const 1
-            i32.sub
-            local.set $t3
-            br 0
-          end
-        end
-        local.get $t3
-        local.get $t1
-        i32.ne
-        if
-          local.get $t5
-          i32.load $heap
-          local.get $t1
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          local.set $t4
-          local.get $t1
-          local.set $t6
-          block
-            loop
-              local.get $t6
-              local.get $t3
-              i32.gt_u
-              i32.eqz
-              br_if 1
-              local.get $t5
-              i32.load $heap
-              local.get $t6
-              i32.const 4
-              i32.mul
-              i32.add
-              local.get $t6
-              i32.const 1
-              i32.sub
-              local.set $t7
-              local.get $t5
-              i32.load $heap
-              local.get $t7
-              i32.const 4
-              i32.mul
-              i32.add
-              i32.load $heap
-              i32.store $heap
-              local.get $t6
-              i32.const 1
-              i32.sub
-              local.set $t6
-              br 0
-            end
-          end
-          local.get $t5
-          i32.load $heap
-          local.get $t3
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $t4
-          i32.store $heap
-        end
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-        br 0
-      end
-    end
   )
   (func $any#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
@@ -385,7 +381,7 @@
   (func $any (param $values i32) (param $target i32) (result i32)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
     local.get $values
-    i32.const 5
+    i32.const 4
     local.get $target
     call $"impl[T] List[T].any[i32, std.rt_tests.stage_case.any#closure1]"
   )

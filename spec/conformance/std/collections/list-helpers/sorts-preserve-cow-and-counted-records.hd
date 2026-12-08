@@ -1,0 +1,120 @@
+# test: sorting reuses unique storage while preserving shared snapshots and counted payloads
+# expect: test
+# Spec std/collections: std-collections.helper.sort, std-collections.helper.sort-by, std-collections.helper.sort-by-key, std-collections.helper.sort.stable, std-collections.helper.sorted, std-collections.access.sorted-by, std-collections.helper.unchanged.
+
+@derive(Eq, Debug)
+struct Entry:
+    rank: usize
+    serial: usize
+    parts: List[string]
+
+struct WideEntry:
+    rank: usize
+    serial: usize
+    a: string
+    b: string
+    c: string
+    d: string
+    parts: List[string]
+
+@derive(Eq, PartialOrd, Ord)
+struct Empty: pass
+
+fn entries(size: usize) -> List[Entry]:
+    [for serial in 0..size => Entry {
+        rank: serial * 7 % 5,
+        serial: serial,
+        parts: ["item_$serial"],
+    }]
+
+fn stable_serials(size: usize) -> List[usize]:
+    [for rank in 0..5 for serial in 0..size if serial * 7 % 5 == rank => serial]
+
+tests:
+    it("sort_by preserves snapshots, comparator reads and nested counted values"):
+        for size in [0, 1, 2, 16, 17, 65, 257]:
+            original := entries(size)
+            let mut changed = original
+            changed.sort_by(fn(left: &Entry, right: &Entry) -> Ordering:
+                assert_equal(original[0].serial, 0, reason="the comparator sees its snapshot")
+                left.rank.cmp(&right.rank)
+            )
+            assert_equal(
+                changed.map(fn(item: &Entry) -> usize: item.serial),
+                stable_serials(size),
+                reason="equal ranks stay in input order",
+            )
+            for serial in 0..size:
+                assert_equal(original[serial].serial, serial)
+                assert_equal(original[serial].parts, ["item_$serial"])
+            if size > 0:
+                serial := changed[0].serial
+                changed[0].parts.push("changed")
+                assert_equal(original[serial].parts, ["item_$serial"], reason="nested COW")
+
+    it("sorted_by keeps the source and both outputs independent"):
+        original := entries(129)
+        let mut first = original.sorted_by(
+            fn(a: &Entry, b: &Entry) -> Ordering: a.rank.cmp(&b.rank)
+        )
+        second := original.sorted_by(fn(a: &Entry, b: &Entry) -> Ordering: .Equal)
+        assert_equal(second, original, reason="an equal comparator is stable")
+        first[0].parts.push("changed")
+        assert_equal(original[0].parts, ["item_0"])
+        assert_equal(second[0].parts, ["item_0"])
+
+    it("Ord sorting keeps a shared scalar list and immutable output independent"):
+        for size in [0, 1, 2, 17, 129]:
+            input := [for index in 0..size => size - index]
+            let mut changed = input
+            changed.sort()
+            expected := [for index in 0..size => index + 1]
+            assert_equal(changed, expected)
+            assert_equal(input, [for index in 0..size => size - index])
+            assert_equal(input.sorted(), expected)
+
+    it("key sorting still visits every element exactly once"):
+        for size in [0, 1, 17, 129]:
+            let mut items = entries(size)
+            let calls: usize = 0
+            items.sort_by_key(fn(item: &Entry) -> usize:
+                calls += 1
+                item.rank
+            )
+            assert_equal(calls, size)
+            assert_equal(items.map(fn(item: &Entry) -> usize: item.serial), stable_serials(size))
+
+    it("a wide counted value keeps every leaf and its shared snapshot"):
+        size := 129
+        original := [for serial in 0..size => WideEntry {
+            rank: serial * 7 % 5,
+            serial: serial,
+            a: "a_$serial",
+            b: "b_$serial",
+            c: "c_$serial",
+            d: "d_$serial",
+            parts: ["item_$serial"],
+        }]
+        let mut changed = original
+        changed.sort_by(fn(a: &WideEntry, b: &WideEntry) -> Ordering: a.rank.cmp(&b.rank))
+        serials := stable_serials(size)
+        for at in 0..size:
+            serial := serials[at]
+            item := changed[at]
+            assert_equal(item.serial, serial)
+            assert_equal(
+                (item.a, item.b, item.c, item.d),
+                ("a_$serial", "b_$serial", "c_$serial", "d_$serial"),
+            )
+            assert_equal(item.parts, ["item_$serial"])
+            assert_equal(original[at].serial, at)
+        changed[0].parts.push("changed")
+        assert_equal(original[0].parts, ["item_0"])
+
+    it("zero-sized ordered values retain their logical length"):
+        for size in [0, 1, 17, 129]:
+            let mut values = [for _ in 0..size => Empty {}]
+            snapshot := values
+            values.sort()
+            assert_equal(values.len(), size)
+            assert_equal(snapshot.len(), size)

@@ -2,7 +2,7 @@
 
 use std.rt.{inline, TextBuilderValue}
 use std.text.StringBuilder
-use std.collections.uniq_list.{UniqList, finish_sorted_list}
+use std.collections.sort.{sort_storage, sort_storage_by}
 use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
 use std.collections.set.Set
 use std.collections.view.{ListView, list_view}
@@ -12,7 +12,7 @@ use std.num.Num
 use std.ops.Range
 use std.rt.{Drop}
 use std.rt.{panic_with}
-use std.rt.{address_of, copy_bytes, load_u32, needs_drop, size_of}
+use std.rt.{Ptr, address_of, copy_bytes, load_u32, needs_drop, size_of, store_u32}
 
 impl[T] List[T]:
     # cost: O(1) for unique storage, O(n) for the first copy-on-write change.
@@ -438,11 +438,22 @@ impl[T] List[T]:
             backwards.push(self[index])
         backwards
 
-    # In place, by the stable sort `sorted_by` makes.
+    # cost: O(n log n) comparisons; only a shared List copies its elements.
+    # The mutable element loan runs the existing COW path once. Its raw
+    # address stays valid while this exclusive receiver loan is live.
     ## Sorts the list in ascending order by `compare`, in place. The sort is stable.
     ## See [std-collections.helper.sort-by](../../../spec/std/collections.md#r-std-collections.helper.sort-by).
     pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void:
-        *self = self.sorted_by(compare)
+        size := self.len()
+        if size <= 1:
+            return
+        items := Ptr::[T] { address: address_of(&mut self[0]) }
+        # Raw sorting temporarily duplicates slots. Hide those edges from
+        # comparator-triggered collection, as UniqList.sort_by_key does.
+        header := usize(load_u32(address_of(self)))
+        store_u32(header + 4, 0)
+        sort_storage_by(items, size, compare)
+        store_u32(header + 4, u32(size))
 
     # In place, by `sorted_by_key`: `key` is called once per element.
     ## Sorts the list in ascending order of `key(element)` by `Ord`, in place, calling `key` once per element. The sort is stable.
@@ -636,11 +647,9 @@ impl[T] List[T]:
     ## Returns a new list in ascending order by `compare`. The sort is stable.
     ## See [std-collections.access.sorted-by](../../../spec/std/collections.md#r-std-collections.access.sorted-by).
     pub fn sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]:
-        if self.len() <= 1:
-            return *self
-        let mut sorted = UniqList::[T].from_list(*self)
+        let mut sorted = *self
         sorted.sort_by(compare)
-        finish_sorted_list(&mut sorted)
+        sorted
 
 impl[T < PartialOrd] List[T]:
     # cost: O(n), at most n-1 adjacent comparisons with early termination.
@@ -740,7 +749,14 @@ impl[T < Ord] List[T]:
     ## Sorts the list in ascending order by `Ord`, in place. The sort is stable.
     ## See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
     pub fn sort(&mut self) -> void:
-        *self = self.sorted()
+        size := self.len()
+        if size <= 1:
+            return
+        items := Ptr::[T] { address: address_of(&mut self[0]) }
+        header := usize(load_u32(address_of(self)))
+        store_u32(header + 4, 0)
+        sort_storage(items, size)
+        store_u32(header + 4, u32(size))
 
     # The first of the smallest elements.
     ## Returns a copy of the first smallest element by `Ord` in `.Some`, or `.None` for an empty list.
@@ -774,11 +790,9 @@ impl[T < Ord] List[T]:
     ## Returns the elements in ascending order by `Ord`.
     ## See [std-collections.helper.sorted](../../../spec/std/collections.md#r-std-collections.helper.sorted).
     pub fn sorted(&self) -> List[T]:
-        if self.len() <= 1:
-            return *self
-        let mut sorted = UniqList::[T].from_list(*self)
+        let mut sorted = *self
         sorted.sort()
-        finish_sorted_list(&mut sorted)
+        sorted
 
 impl[T < Eq & Hash] List[T]:
     ## Returns the list with each element after its first occurrence dropped, in list order.

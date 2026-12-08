@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: release
+# @helper: std/collections.list/impl[T < Ord] List[T].sort
+# @helper: std/collections.list/impl[T] List[T].sort_by
+# expected: one existing COW preparation, then sort the List's element
+# range directly; no from_list, allocation/transfer back, or scalar push.
+# Shared Lists must still take the existing ListUnique copy branch.
+fn ordinary(items: &mut List[u32]) -> void:
+    items.sort()
+
+fn shared(items: List[u32]) -> (List[u32], List[u32]):
+    let mut changed = items
+    changed.sort()
+    (items, changed)
+
+fn counted(items: &mut List[(i64, string, List[i32])]) -> void:
+    items.sort_by(
+        fn(left: &(i64, string, List[i32]), right: &(i64, string, List[i32])) -> Ordering:
+            left._0.cmp(&right._0)
+    )

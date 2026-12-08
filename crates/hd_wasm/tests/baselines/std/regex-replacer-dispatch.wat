@@ -868,7 +868,7 @@
       end
       i32.const 1522 ;; &"whole"
       i32.const 5
-      i32.const 11
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
