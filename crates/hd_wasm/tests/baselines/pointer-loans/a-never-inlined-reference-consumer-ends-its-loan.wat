@@ -8,7 +8,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -236,7 +236,7 @@
       local.get $p
       local.set $t0
       local.get $t0
-      call $rt:retain_known
+      call $retain_known
       local.get $p
       local.set $t1
       i32.const 0

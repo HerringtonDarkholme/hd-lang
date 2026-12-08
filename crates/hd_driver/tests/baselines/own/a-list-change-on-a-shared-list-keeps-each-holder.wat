@@ -9,7 +9,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:list_extend" (func $rt:list_extend (param i32 i32) (result i32)))
@@ -146,7 +146,7 @@
     i32.store $heap offset=16
     local.get $copy
     ;; 24 |     copy := xs
-    call $rt:retain_coll
+    call $retain_known
     ;; 23 |     let mut xs: List[usize] = [count]
     local.get $copy
     ;; 25 |     xs.reserve(count)
@@ -382,7 +382,7 @@
     local.get $xs
     i32.load $heap
     local.tee $count
-    call $rt:retain_coll
+    call $retain_known
     local.get $count
     i32.load $heap offset=4
     local.get $count

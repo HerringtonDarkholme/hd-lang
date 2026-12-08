@@ -50,7 +50,6 @@ rt:free_class_loaded
 rt:str
 rt:release_ref#0
 rt:release_drain
-rt:retain_known
 rt:release_ref#1
 rt:dyn_slot#0
 rt:dyn_slot#1
@@ -195,7 +194,6 @@ rt:free_class_loaded
 rt:str
 rt:release_ref#0
 rt:release_drain
-rt:retain_known
 rt:release_ref#1
 rt:dyn_slot#0
 rt:dyn_slot#1

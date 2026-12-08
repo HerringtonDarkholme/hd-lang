@@ -8,7 +8,7 @@
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -173,7 +173,7 @@
               local.get $t5
               local.set $f
               local.get $f
-              call $rt:retain_known
+              call $retain_known
               local.get $t5
               call $rt:release_ref'1
               i32.const 0
@@ -188,7 +188,7 @@
               i32.load $heap
               local.set $f
               local.get $f
-              call $rt:retain_known
+              call $retain_known
               local.get $f
               local.set $t5
               i32.const 0

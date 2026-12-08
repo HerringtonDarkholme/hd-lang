@@ -36,5 +36,4 @@ rt:new/class-1
 rt:alloc_class/1
 rt:free_class_loaded
 rt:release_drain
-rt:retain_known
 rt:release_ref

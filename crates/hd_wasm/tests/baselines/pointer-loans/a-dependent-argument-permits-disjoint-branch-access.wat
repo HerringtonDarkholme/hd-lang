@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
@@ -56,12 +56,12 @@
               local.get $other
               local.set $alias
               local.get $alias
-              call $rt:retain_known
+              call $retain_known
             else
               local.get $p
               local.set $alias
               local.get $alias
-              call $rt:retain_known
+              call $retain_known
             end
     ;; 29 |         _ := observe(if pick: p.items.at(0) else: other.items.at(0), later(alias))
             local.get $t0
@@ -282,7 +282,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -320,7 +320,7 @@
             i32.load $heap
             if
               local.get $other
-              call $rt:retain_known
+              call $retain_known
             end
           end
           local.get $other
@@ -333,7 +333,7 @@
             i32.load $heap
             if
               local.get $p
-              call $rt:retain_known
+              call $retain_known
             end
           end
           local.get $p

@@ -9,7 +9,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -297,7 +297,7 @@
             i32.load $heap
             if
               local.get $env
-              call $rt:retain_known
+              call $retain_known
             end
           end
         end
@@ -1038,7 +1038,7 @@
       i32.load $heap
       if
         local.get $t2
-        call $rt:retain_known
+        call $retain_known
       end
     end
     local.get $t0

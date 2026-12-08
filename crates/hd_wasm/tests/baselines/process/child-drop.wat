@@ -7,7 +7,7 @@
   (import "fixture" "Command.stderr" (func $Command.stderr (result i32 i32 i32 i64 i32)))
   (import "fixture" "Command.stdin_bytes" (func $Command.stdin_bytes (result i32)))
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "retain_value[std.process.Command]" (func $"retain_value[std.process.Command]" (param i32)))
   (import "fixture" "impl Command.spawn" (func $"impl Command.spawn" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -225,7 +225,7 @@
               i32.load $heap
               if
                 local.get $provider0
-                call $rt:retain_known
+                call $retain_known
               end
             end
             local.get $provider0

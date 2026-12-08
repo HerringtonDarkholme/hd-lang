@@ -10,7 +10,7 @@
   (import "fixture" "rt:list_room'4" (func $rt:list_room'4 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_room'5" (func $rt:list_room'5 (param i32 i32 i32) (result i32)))
   (import "fixture" "main#3" (func $main#3 (param i32 i32 i32) (result i32)))
@@ -460,7 +460,7 @@
     local.get $t1
     i32.load $heap
     local.tee $t1
-    call $rt:retain_known
+    call $retain_known
     local.get $t1
     i32.load $heap offset=4
     local.set $t3
@@ -909,7 +909,7 @@
     local.get $t1
     i32.load $heap
     local.tee $t1
-    call $rt:retain_known
+    call $retain_known
     local.get $t1
     i32.load $heap offset=4
     local.set $t3
