@@ -142,7 +142,7 @@ The artifact is the program built from the user's code.
 | `proptest-perf` | a fixed property-test suite of user-style code: cases per second, time to shrink a known failure | e.g. ≥ 100k cases/s for simple generators; shrink ≤ 1 s |
 | `unit-test-perf` | a generated suite of unit tests: time for `hd test` per 1,000 tests, warm, plus per-test overhead | e.g. ≤ 1 ms of overhead per test; 1,000 unit tests ≤ 1 s |
 | `integration-test-perf` | a generated `tests/` suite and doc tests: time per test and setup cost per test program | e.g. ≤ 20 ms setup per test program |
-| `runtime` | the default bench workloads on wasmtime `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; V8 is the second engine | each within 1.5x of native |
+| `runtime` | the default bench workloads on wasmtime `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
 | `allocations` | allocations per iteration in counted loops and iterator chains | 0 for counted loops; ≤ 1 for chains |
 | `size-startup-heap` | release Wasm size of user programs, instantiate to first output, peak heap | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node |
 | `host-call-overhead` | cost per crossing for Console, Fs and serde-boundary calls | e.g. ≤ 1 µs for a scalar call |
