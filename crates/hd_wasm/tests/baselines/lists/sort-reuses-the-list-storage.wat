@@ -67,13 +67,12 @@
       i64.const 0
       i64.store $heap
       local.get $t0
+      i32.const 0
+      i32.store8 $heap offset=8
+      local.get $t2
+      local.get $t0
       i32.const 8
       i32.add
-      local.tee $t3
-      i32.const 0
-      i32.store8 $heap
-      local.get $t2
-      local.get $t3
       call $"drift_sort[u32, std.collections.sort.DriftByOrd]"
       local.get $t1
       local.get $t2
@@ -158,13 +157,12 @@
       i64.const 0
       i64.store $heap
       local.get $t0
+      local.get $t4
+      i32.store $heap offset=8
+      local.get $t2
+      local.get $t0
       i32.const 8
       i32.add
-      local.tee $t3
-      local.get $t4
-      i32.store $heap
-      local.get $t2
-      local.get $t3
       call $"drift_sort[(i64, string, List[i32]), std.collections.sort.DriftByFn[counted#closure1]]"
       local.get $t1
       local.get $t2
@@ -181,7 +179,7 @@
     i32.const 4
     return_call $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]"
   )
-  (func $shared (param $items i32) (result i32 i32) (local $changed i32) (local $t0 i32)
+  (func $shared (param $items i32) (result i32 i32) (local $t0 i32)
     ;; 12 |     let mut changed = items
     global.get $stack
     global.get $stack_limit
@@ -203,21 +201,20 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $items
+    i32.store $heap offset=8
+    ;; 13 |     changed.sort()
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $changed
-    local.get $items
-    i32.store $heap
-    ;; 13 |     changed.sort()
-    local.get $changed
     call $"impl[T < Ord] List[T].sort[u32]"
     ;; 14 |     (items, changed)
     local.get $items
-    local.get $changed
-    i32.load $heap
-    local.get $changed
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
     i32.const 0
-    i32.store $heap
+    i32.store $heap offset=8
     ;; 12 |     let mut changed = items
     local.get $t0
     i32.const 16
