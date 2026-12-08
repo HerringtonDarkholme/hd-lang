@@ -35,6 +35,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   use their native peers' defaults, which can differ from the catalog
   workload. The benchmark harness supplies the catalog arguments.
 
+- At a workspace root, `hd fmt` now formats every member's sources, tests,
+  and tasks. Use `hd fmt -p NAME` to select members, or name files explicitly
+  to limit formatting. Inside a member, bare `hd fmt` still formats that package.
+
 - `List.sort` and `sort_by` reuse uniquely owned element storage and may
   preserve spare capacity that the old conversion path discarded. Call
   `shrink_to_fit()` when reducing capacity is intended; value snapshots

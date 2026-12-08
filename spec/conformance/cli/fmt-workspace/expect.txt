@@ -1,0 +1,20 @@
+# Check every workspace member with unambiguous member-prefixed paths.
+run: hd fmt --check
+exit: 1
+stdout: alpha/code/lib.hd
+stdout: alpha/tasks/build.hd
+stdout: alpha/tests/check.hd
+stdout: beta/src/lib.hd
+run: hd fmt --package=alpha -p alpha
+same-text: alpha/code/lib.hd want/value.hd
+same-text: alpha/tests/check.hd want/value.hd
+same-text: alpha/tasks/build.hd want/value.hd
+same-text: beta/src/lib.hd want/input.hd
+run: hd fmt --check --package alpha
+stdout-json: []
+run: hd fmt
+same-text: beta/src/lib.hd want/value.hd
+run: hd fmt --check -p beta -p alpha
+stdout-json: []
+run: hd fmt -p missing
+exit: 101

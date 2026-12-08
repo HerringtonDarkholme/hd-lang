@@ -45,7 +45,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd release X.Y.Z` | [tags the package version](#releasing-a-package) without building or uploading artifacts |
 | `hd install SOURCE`, `hd install --list`, `hd uninstall NAME` | [install, list or remove executable commands](#installing-executables) |
 | `hd clean`, `hd clean --cache` | [removes the package's build directory, or the dependency cache](#cleaning) |
-| `hd fmt [--check] [FILE]` | [formats the package's source files](#formatting), or one FILE |
+| `hd fmt [--check] [FILE...]` | [formats the selected packages' source files](#formatting), or each named FILE |
 | `hd cache gc` | [evicts compiled entries](#compiled-cache) down to the size cap |
 | `hd --version` | prints the compiler release version and exits |
 | `hd help`, `hd --help`, `hd help COMMAND` | prints the command list, or one command's usage and flags |
@@ -1536,10 +1536,12 @@ does:
 hd fmt                  # formats every .hd file of the package in place
 hd fmt src/cart.hd      # formats one file
 hd fmt --check          # writes nothing; lists each file that would change
+hd fmt src/cart.hd src/item.hd  # formats the named files
+hd fmt -p shop          # formats one workspace member
 ```
 
 1. r[cli.fmt.package] In package mode, `hd fmt` formats every `.hd` file under the package's source root, test root, and `tasks`, and writes each changed file in place.
-2. r[cli.fmt.file] `hd fmt FILE` formats FILE alone, in a package or outside one. Outside any package, `hd fmt` without a FILE is an error.
+2. r[cli.fmt.file] `hd fmt FILE...` formats each named FILE, in a package or outside one. FILE arguments cannot be combined with `-p NAME`. Outside any package or workspace, `hd fmt` without a FILE is an error.
 3. r[cli.fmt.meaning] Formatting changes only the layout of a file. It keeps the file's meaning and every comment.
 4. r[cli.fmt.idempotent] Formatting a formatted file changes nothing.
 5. r[cli.fmt.check] `hd fmt --check` writes no file. It prints the path of each file that formatting would change.
@@ -1634,7 +1636,7 @@ hd test           # the tests of every member
 hd run invoice    # the one member executable or task named invoice
 ```
 
-1. r[cli.workspace.members] In workspace mode, `hd check`, `hd test`, and `hd build` act on every member of the workspace.
+1. r[cli.workspace.members] In workspace mode, `hd check`, `hd test`, `hd build`, and `hd fmt` act on every member of the workspace.
 2. r[cli.workspace.run-name] In workspace mode, `hd run NAME` runs the executable or task named `NAME` when exactly one member has one.
 3. r[cli.workspace.run-ambiguous] When several members have one, `hd run NAME` is an error whose message lists those members.
 4. r[cli.workspace.run-missing] When no member has one, `hd run NAME` is an error.
@@ -1649,7 +1651,7 @@ hd run -p web serve        # serve of member web
 cd libs/ui && hd test -p shared    # from inside member ui, the tests of shared
 ```
 
-1. r[cli.workspace.select.anywhere] `-p NAME` or `--package NAME` selects the member whose package is named `NAME`. This works wherever a command finds a workspace: at its root, or inside a member by [`cli.mode.member`](#r-cli.mode.member). It works on `hd run`, `hd test`, `hd check`, and `hd build`.
+1. r[cli.workspace.select.anywhere] `-p NAME` or `--package NAME` selects the member whose package is named `NAME`. This works wherever a command finds a workspace: at its root, or inside a member by [`cli.mode.member`](#r-cli.mode.member). It works on `hd run`, `hd test`, `hd check`, `hd build`, and `hd fmt`.
 2. r[cli.workspace.select.repeat] The flag may be repeated, and the command then acts on the selected members only, by the rules above.
 3. r[cli.workspace.select.unknown] A `-p NAME` that names no member of the workspace is an error.
 

@@ -1,0 +1,16 @@
+# Explicit files work outside packages and keep command-line order.
+run: hd fmt --check second.hd ready.hd first.hd
+exit: 1
+stdout: second.hd
+stdout: first.hd
+same-text: first.hd want/input.hd
+same-text: second.hd want/input.hd
+same-text: ready.hd want/value.hd
+run: hd fmt second.hd ready.hd first.hd
+same-text: first.hd want/value.hd
+same-text: second.hd want/value.hd
+run: hd fmt --check first.hd second.hd ready.hd
+stdout-json: []
+# File selection and workspace selection are separate invocation modes.
+run: hd fmt first.hd -p missing
+exit: 101

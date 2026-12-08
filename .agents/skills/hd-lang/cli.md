@@ -75,7 +75,7 @@ echo 'println("héllo".len())' | hd       # prints 6: len() counts bytes
 | `hd test --filter TEXT` | only the cases whose name contains `TEXT` |
 | `hd test --update` | rewrite failing snapshots |
 | `hd test --affected` | only the test programs that changed since they last passed |
-| `hd fmt [FILE.hd]` | format in place: one fixed style, four-space indentation, 100 columns |
+| `hd fmt [FILE.hd...]` | format named files, the package, or workspace members; `-p NAME` selects members |
 | `hd fmt --check` | write nothing; list the files that would change |
 | `hd lint [FILE.hd]` | optional advice on code that already checks; `--fix` applies it |
 | `hd build [--release]` | write `build/debug/NAME.wasm` (or `build/release/`) |
@@ -217,8 +217,8 @@ Common categories: `explicit-panic` (a `panic(...)` call, a failed
 
 - `hd run FILE.hd` is an error: `hd run` runs a package. For one file,
   write `hd FILE.hd`.
-- `hd fmt` takes at most one file. Format several with one command each,
-  or run `hd fmt` with no file in the package.
+- `hd fmt a.hd b.hd` formats both files; shell globs such as `hd fmt src/*.hd`
+  work too. Without files, it formats the package or every workspace member.
 - `hd fmt` leaves a file with a syntax error untouched.
 - `hd check`, `hd build` and `hd test` report errors only. Advice such as
   `redundant-let-mut` comes from `hd lint`.

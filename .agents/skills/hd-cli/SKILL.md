@@ -51,7 +51,7 @@ spec chapter or `hd doc` the std item instead of guessing again.
 | `hd test --seed N`                         | fix the base seed of property tests                                                                                                                                 |
 | `hd run [NAME] [-- ARGS]`                  | run the package's executable, or the executable or task NAME                                                                                                        |
 | `hd build [--release] [FILE]`              | requires a package; build its executables, or one FILE in that package, into `build/debug/NAME.wasm` (or `build/release/`)                                          |
-| `hd fmt [--check] [FILE]`                  | apply the one canonical style (100 columns, four-space indentation, no settings); `--check` only lists files that would change                                      |
+| `hd fmt [--check] [FILE...]`               | format the named files, package, or workspace members; `-p NAME` selects members; `--check` only lists files that would change                                      |
 | `hd new PATH --app` / `--lib`              | create an application or a library package                                                                                                                          |
 | `hd new PATH -t OWNER/REPO[@VERSION]`      | create a package from a template repository's files                                                                                                                 |
 | `hd add ../money`, `hd add OWNER/REPO@1.2` | require a dependency; `--dev` for test-only                                                                                                                         |

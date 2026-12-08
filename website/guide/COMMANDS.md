@@ -205,6 +205,8 @@ opinionated, like `gofmt`: its one style uses four-space indentation and a
 ```sh
 $ hd fmt                  # rewrite every package source, test, and task
 $ hd fmt src/cart.hd      # rewrite one file
+$ hd fmt src/cart.hd src/item.hd  # rewrite the named files
+$ hd fmt -p shop          # rewrite one workspace member
 $ hd fmt --check          # write nothing; list files that differ
 ```
 
@@ -212,6 +214,10 @@ Formatting depends on syntax, comments, and authored sibling blank lines, not
 on the spacing or wrapping it replaces. It keeps comments and meaning, and is
 idempotent. A syntax-error file is left untouched while the other selected
 files are formatted.
+
+At a workspace root, bare `hd fmt` formats every member. From inside a member,
+it formats that package; `-p NAME` can select any workspace member from either location.
+Shell globs work too: `hd fmt src/*.hd`.
 
 Read next: [Formatting](../../spec/cli/command-line.md#formatting).
 

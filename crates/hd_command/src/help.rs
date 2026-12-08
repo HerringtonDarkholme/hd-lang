@@ -367,14 +367,15 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         name: "fmt",
-        summary: "format the package's source files, or FILE",
-        usage: "hd fmt [--check] [FILE]",
-        about: &["Format every .hd file of the package in place, or FILE alone."],
+        summary: "format the selected packages' source files, or FILEs",
+        usage: "hd fmt [--check] [FILE...]",
+        about: &["Format every .hd file of the selected packages in place, or each named FILE."],
         flags: &[
             (
                 "--check",
                 "write nothing; print each file that formatting would change",
             ),
+            PACKAGE,
             JOBS,
         ],
     },

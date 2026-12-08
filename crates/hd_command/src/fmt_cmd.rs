@@ -1,6 +1,6 @@
-//! `hd fmt [--check] [FILE]` (Formatting, `cli.fmt.*`): each `.hd` file of
-//! the package, or FILE alone, through `hd_fmt::format`. No other module is
-//! read and no type is checked (`cli.fmt.no-check`).
+//! `hd fmt [--check] [FILE...]` (Formatting, `cli.fmt.*`): each `.hd` file of
+//! the selected packages, or the named FILEs, through `hd_fmt::format`.
+//! No other module is read and no type is checked (`cli.fmt.no-check`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,11 +14,12 @@ use crate::{HD_FAILURE, disk, fail};
 
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
     let mut check = false;
-    let mut file: Option<PathBuf> = None;
+    let mut files = Vec::new();
+    let mut flags = crate::Flags::default();
     let mut i = 0;
     while i < args.len() {
         // `cli.jobs` is accepted; files are formatted one by one.
-        match crate::Flags::default().take(args, &mut i, &[crate::Flag::Jobs]) {
+        match flags.take(args, &mut i, &[crate::Flag::Jobs, crate::Flag::Package]) {
             Ok(true) => continue,
             Ok(false) => {}
             Err(e) => return fail(&e),
@@ -30,35 +31,54 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
             check = true;
         } else if text.starts_with('-') {
             return fail(&format!("`hd fmt` has no option `{text}`"));
-        } else if file.replace(PathBuf::from(a)).is_some() {
-            return fail("`hd fmt` takes at most one FILE");
+        } else {
+            let path = PathBuf::from(a);
+            let shown = path.to_string_lossy().into_owned();
+            files.push((path, shown));
         }
     }
+    if !files.is_empty() && !flags.packages.is_empty() {
+        return fail("`hd fmt` takes FILEs or `-p NAME`, not both");
+    }
     // Each file to format: its path on disk and the path to show.
-    let files: Vec<(PathBuf, String)> = if let Some(f) = file {
-        // `cli.fmt.file`: FILE alone, in a package or outside one.
-        let shown = f.to_string_lossy().into_owned();
-        vec![(f, shown)]
-    } else {
+    if files.is_empty() {
         let cwd = match std::env::current_dir() {
             Ok(c) => c,
             Err(e) => return fail(&e.to_string()),
         };
-        let Some(root) = disk::package_root(&cwd) else {
-            return fail(
-                "outside any package, `hd fmt` needs a FILE; pass one, or create a package with `hd new`",
-            );
-        };
-        // `cli.fmt.package`: the source root, the test root and `tasks`.
-        match disk::sources_of(&root) {
-            Ok((sources, _)) => sources
-                .list()
+        let roots: Vec<_> = match disk::scope(&cwd, &flags.packages) {
+            Ok(Some(members)) => members
                 .into_iter()
-                .map(|e| (sources.disk_path(&e.path), sources.display(&e.path)))
+                .map(|(root, member)| (root, Some(member)))
                 .collect(),
+            Ok(None) => match disk::package_root(&cwd) {
+                Some(root) => vec![(root, None)],
+                None => {
+                    return fail(
+                        "outside any package, `hd fmt` needs a FILE; pass one, or create a package with `hd new`",
+                    );
+                }
+            },
             Err(e) => return fail(&e),
+        };
+        // cost: reuse command scope once, then discover each selected package
+        // once; formatting below reads each selected file once, in order.
+        for (root, member) in roots {
+            // `cli.fmt.package`: the source root, the test root and `tasks`.
+            let (sources, _) = match disk::sources_of(&root) {
+                Ok(sources) => sources,
+                Err(e) => return fail(&e),
+            };
+            files.extend(sources.list().into_iter().map(|e| {
+                let shown = sources.display(&e.path);
+                let shown = match &member {
+                    Some(member) => format!("{member}/{shown}"),
+                    None => shown,
+                };
+                (sources.disk_path(&e.path), shown)
+            }));
         }
-    };
+    }
     let mut failed = false;
     let mut unformatted = false;
     for (path, shown) in files {

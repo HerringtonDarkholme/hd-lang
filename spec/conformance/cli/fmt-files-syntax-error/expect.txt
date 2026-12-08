@@ -1,0 +1,13 @@
+# A syntax failure wins over --check's unformatted status and writes nothing.
+run: hd fmt --check bad.hd good.hd
+exit: 101
+stdout: good.hd
+same-text: bad.hd want/bad.hd
+same-text: good.hd want/input.hd
+# The bad first input does not stop formatting the later good input.
+run: hd fmt bad.hd good.hd
+exit: 101
+same-text: bad.hd want/bad.hd
+same-text: good.hd want/value.hd
+run: hd fmt --check good.hd
+stdout-json: []

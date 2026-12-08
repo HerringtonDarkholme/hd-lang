@@ -1,0 +1,11 @@
+# Bare fmt stays in the current member; -p selects a sibling from here.
+run: hd fmt
+same-text: alpha/src/lib.hd want/value.hd
+same-text: beta/src/lib.hd want/input.hd
+run: hd fmt --check -p beta
+exit: 1
+stdout: beta/src/lib.hd
+run: hd fmt -p beta
+same-text: beta/src/lib.hd want/value.hd
+run: hd fmt --check -p beta -p alpha
+stdout-json: []
