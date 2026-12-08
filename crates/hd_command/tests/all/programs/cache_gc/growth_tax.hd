@@ -1,0 +1,162 @@
+pub fn of(price: i32) -> i32:
+    price / 10 + step0(price)
+
+fn step0(x: i32) -> i32:
+    let y = x * 1000 + 0
+    y / 3 + step1(x)
+
+fn step1(x: i32) -> i32:
+    let y = x * 1000 + 1
+    y / 3 + step2(x)
+
+fn step2(x: i32) -> i32:
+    let y = x * 1000 + 2
+    y / 3 + step3(x)
+
+fn step3(x: i32) -> i32:
+    let y = x * 1000 + 3
+    y / 3 + step4(x)
+
+fn step4(x: i32) -> i32:
+    let y = x * 1000 + 4
+    y / 3 + step5(x)
+
+fn step5(x: i32) -> i32:
+    let y = x * 1000 + 5
+    y / 3 + step6(x)
+
+fn step6(x: i32) -> i32:
+    let y = x * 1000 + 6
+    y / 3 + step7(x)
+
+fn step7(x: i32) -> i32:
+    let y = x * 1000 + 7
+    y / 3 + step8(x)
+
+fn step8(x: i32) -> i32:
+    let y = x * 1000 + 8
+    y / 3 + step9(x)
+
+fn step9(x: i32) -> i32:
+    let y = x * 1000 + 9
+    y / 3 + step10(x)
+
+fn step10(x: i32) -> i32:
+    let y = x * 1000 + 10
+    y / 3 + step11(x)
+
+fn step11(x: i32) -> i32:
+    let y = x * 1000 + 11
+    y / 3 + step12(x)
+
+fn step12(x: i32) -> i32:
+    let y = x * 1000 + 12
+    y / 3 + step13(x)
+
+fn step13(x: i32) -> i32:
+    let y = x * 1000 + 13
+    y / 3 + step14(x)
+
+fn step14(x: i32) -> i32:
+    let y = x * 1000 + 14
+    y / 3 + step15(x)
+
+fn step15(x: i32) -> i32:
+    let y = x * 1000 + 15
+    y / 3 + step16(x)
+
+fn step16(x: i32) -> i32:
+    let y = x * 1000 + 16
+    y / 3 + step17(x)
+
+fn step17(x: i32) -> i32:
+    let y = x * 1000 + 17
+    y / 3 + step18(x)
+
+fn step18(x: i32) -> i32:
+    let y = x * 1000 + 18
+    y / 3 + step19(x)
+
+fn step19(x: i32) -> i32:
+    let y = x * 1000 + 19
+    y / 3 + step20(x)
+
+fn step20(x: i32) -> i32:
+    let y = x * 1000 + 20
+    y / 3 + step21(x)
+
+fn step21(x: i32) -> i32:
+    let y = x * 1000 + 21
+    y / 3 + step22(x)
+
+fn step22(x: i32) -> i32:
+    let y = x * 1000 + 22
+    y / 3 + step23(x)
+
+fn step23(x: i32) -> i32:
+    let y = x * 1000 + 23
+    y / 3 + step24(x)
+
+fn step24(x: i32) -> i32:
+    let y = x * 1000 + 24
+    y / 3 + step25(x)
+
+fn step25(x: i32) -> i32:
+    let y = x * 1000 + 25
+    y / 3 + step26(x)
+
+fn step26(x: i32) -> i32:
+    let y = x * 1000 + 26
+    y / 3 + step27(x)
+
+fn step27(x: i32) -> i32:
+    let y = x * 1000 + 27
+    y / 3 + step28(x)
+
+fn step28(x: i32) -> i32:
+    let y = x * 1000 + 28
+    y / 3 + step29(x)
+
+fn step29(x: i32) -> i32:
+    let y = x * 1000 + 29
+    y / 3 + step30(x)
+
+fn step30(x: i32) -> i32:
+    let y = x * 1000 + 30
+    y / 3 + step31(x)
+
+fn step31(x: i32) -> i32:
+    let y = x * 1000 + 31
+    y / 3 + step32(x)
+
+fn step32(x: i32) -> i32:
+    let y = x * 1000 + 32
+    y / 3 + step33(x)
+
+fn step33(x: i32) -> i32:
+    let y = x * 1000 + 33
+    y / 3 + step34(x)
+
+fn step34(x: i32) -> i32:
+    let y = x * 1000 + 34
+    y / 3 + step35(x)
+
+fn step35(x: i32) -> i32:
+    let y = x * 1000 + 35
+    y / 3 + step36(x)
+
+fn step36(x: i32) -> i32:
+    let y = x * 1000 + 36
+    y / 3 + step37(x)
+
+fn step37(x: i32) -> i32:
+    let y = x * 1000 + 37
+    y / 3 + step38(x)
+
+fn step38(x: i32) -> i32:
+    let y = x * 1000 + 38
+    y / 3 + step39(x)
+
+fn step39(x: i32) -> i32:
+    let y = x * 1000 + 39
+    y / 3

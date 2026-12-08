@@ -86,6 +86,11 @@ mod cost {
         pub pages_read: u64,
         /// Index rows decoded or encoded.
         pub rows_visited: u64,
+        /// Packs a settlement over the cap removed, least recently used
+        /// first.
+        pub packs_evicted: u64,
+        /// Packs a read marked used, renewing their mtime.
+        pub packs_marked: u64,
     }
 
     thread_local! {
@@ -1069,6 +1074,12 @@ mod packed {
         /// The home shards of the packs this process published, a bit
         /// each: its settlement merges small packs there.
         published: AtomicU32,
+        /// The one pack a store beside other runs appends each of its
+        /// publications to (#2842), finished as the store settles.
+        active: Mutex<Option<Active>>,
+        /// When the store was made: a pack it reads that was last used
+        /// before is marked used ([`Store::mark_pack`]).
+        start: SystemTime,
         /// Called at a collection's walk and a rewrite's copy, so a test can
         /// act while one is in progress.
         #[cfg(test)]
@@ -1084,6 +1095,7 @@ mod packed {
     /// first such probe until it has claimed the misses it computes
     /// alone (#2056): a run that finds another waits for it first.
     struct RunLocks {
+        root: PathBuf,
         run: LockFile,
         gate: LockFile,
         solo: LockFile,
@@ -1109,6 +1121,7 @@ mod packed {
             gate.unlock()?;
             joined?;
             Ok(Self {
+                root: root.to_path_buf(),
                 run,
                 gate,
                 solo,
@@ -1135,6 +1148,9 @@ mod packed {
                     self.solo_held = alone;
                     count!(solo_locks, u64::from(alone));
                 }
+                if !alone {
+                    self.begin_group();
+                }
                 Ok(alone)
             })();
             self.gate.unlock()?;
@@ -1142,10 +1158,54 @@ mod packed {
         }
     }
 
+    impl RunLocks {
+        /// Records when the runs that meet now began to: the first probe
+        /// that finds another run, inside the gate, makes `group` with the
+        /// time, so no pack a member makes beside another is older
+        /// ([`Store::consolidate`]). It stays until the last of them
+        /// leaves. Cost: one failed create per probe that finds a run.
+        fn begin_group(&self) {
+            let ms = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            let fresh = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(self.root.join("group"));
+            if let Ok(mut file) = fresh {
+                let _ = file.write_all(&u64::try_from(ms).unwrap_or(u64::MAX).to_le_bytes());
+            }
+        }
+    }
+
+    /// A claim file this store has locked and found live, which it removes
+    /// as it lets the claim go (#2842), as Nix's `PathLocks` deletes a lock
+    /// file (`deleteLockFile`, `src/libstore/pathlocks.cc`): unlink the
+    /// path, then write a byte into the file, then unlock. A run that
+    /// opened the path before the unlink and locks it after finds the byte
+    /// and opens the path again ([`Store::get_or_claim_any`]); one that opens
+    /// after the unlink makes a new file. So a finished claim leaves no
+    /// file, and no two runs hold one path's live file. A crash between
+    /// the unlink and the byte lets one waiter hold the unlinked file
+    /// beside a new claim: a bounded duplicate of one entry, as a stall's.
+    /// Cost: one unlink and one one-byte write per claim released.
+    struct Held {
+        lock: LockFile,
+        path: PathBuf,
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            let _ = (&*self.lock).write_all(b"x");
+            // `LockFile`'s drop unlocks, then closes.
+        }
+    }
+
     /// A claim this store holds: its locked file, the thread computing the
     /// entry, and whether the entry is computed, put but not yet published.
     struct Claim {
-        _lock: LockFile,
+        _lock: Held,
         thread: std::thread::ThreadId,
         /// The thread's [`crate::task`] depth at the miss: a claim of a
         /// smaller depth belongs to a task suspended below this one.
@@ -1160,6 +1220,11 @@ mod packed {
         depth: u32,
         done: bool,
     }
+
+    /// How often a miss opens its claim file again after finding it
+    /// stale, removed by a holder that published nothing (#2842): past
+    /// that, it computes the entry without a claim, a bounded duplicate.
+    const CLAIM_TRIES: usize = 3;
 
     /// The kinds whose misses are claimed (#1932): entries a run computes
     /// right after it misses them, once everything they depend on is in
@@ -1233,6 +1298,17 @@ mod packed {
         }
     }
 
+    /// The pack a store beside other runs appends to (#2842): its lease,
+    /// held until the store settles, its home shard, and the frames
+    /// written so far. Each publication appends frames and commits their
+    /// rows; the footer is written once, as the store settles.
+    struct Active {
+        lease: Lease,
+        home: u8,
+        len: u64,
+        frames: Frames,
+    }
+
     /// The index shard of a key, or the home shard of a pack ID.
     fn shard_of(key: u128) -> u8 {
         u8::try_from(key >> 124).expect("four bits")
@@ -1256,6 +1332,27 @@ mod packed {
         h.u64(NEXT.fetch_add(1, Ordering::Relaxed));
         h.finish().0
     }
+
+    /// A new pack's ID (#2842): its home shard in the top four bits, the
+    /// Unix milliseconds of its creation in the next 44, as a `UUIDv7` or a
+    /// ULID leads with its time, then 80 unique bits. So a table lists a
+    /// shard's packs oldest first, and the packs a group of runs made are
+    /// known by their IDs alone ([`born`]). IDs stay storage addresses.
+    fn pack_id(home: u8) -> u128 {
+        let ms = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        (u128::from(home) << 124) | ((ms & BORN_MASK) << 80) | (unique() & ((1 << 80) - 1))
+    }
+
+    /// The Unix milliseconds pack `id` was made at ([`pack_id`]).
+    fn born(id: u128) -> u128 {
+        (id >> 80) & BORN_MASK
+    }
+
+    /// The 44 bits of a pack ID's creation time: Unix milliseconds for
+    /// about 550 years.
+    const BORN_MASK: u128 = (1 << 44) - 1;
 
     fn checksum(bytes: &[u8]) -> u128 {
         let mut h = StableHasher::new("cache-storage-index-v1");
@@ -3120,6 +3217,8 @@ mod packed {
                 packs: Mutex::new(BTreeMap::new()),
                 used: AtomicU64::new(0),
                 published: AtomicU32::new(0),
+                active: Mutex::new(None),
+                start: SystemTime::now(),
                 rooted: AtomicBool::new(false),
                 claims: Mutex::new(BTreeMap::new()),
                 claiming: false,
@@ -3329,7 +3428,7 @@ mod packed {
         fn lease(&self, home: u8) -> io::Result<Lease> {
             self.ensure_root()?;
             loop {
-                let id = (unique() & !(0xf << 124)) | (u128::from(home) << 124);
+                let id = pack_id(home);
                 if self.path(id).try_exists()? {
                     continue;
                 }
@@ -3526,7 +3625,20 @@ mod packed {
                 }
                 (loc, file, len)
             };
-            if loc.len > MAX_ENTRY || loc.offset.checked_add(loc.len)? > len {
+            let end = loc.offset.checked_add(loc.len)?;
+            // A pack a run beside this one appends to (#2842) may have grown
+            // since this store opened it: its length is read again, once
+            // per row past it.
+            let len = if end > len {
+                let now = file.metadata().ok()?.len();
+                if let Some(opened) = self.packs().get_mut(&loc.pack) {
+                    opened.len = opened.len.max(now);
+                }
+                now
+            } else {
+                len
+            };
+            if loc.len > MAX_ENTRY || end > len {
                 return None;
             }
             let mut bytes: Arc<[u8]> =
@@ -3557,6 +3669,7 @@ mod packed {
                 }
                 match self.open(loc.pack) {
                     Ok(opened) => {
+                        self.mark_pack(loc.pack, &opened.file);
                         if packs.len() >= MAX_HANDLES {
                             packs.pop_first();
                         }
@@ -3573,6 +3686,36 @@ mod packed {
                     }
                     Err(_) => return None,
                 }
+            }
+        }
+
+        /// Marks pack `id`, which a read just opened, used (#2842): its
+        /// mtime, which [`Store::evict_packs`] orders packs by, as ccache
+        /// renews a result's mtime on a hit. A pack last used before this
+        /// store started, or over [`USE_MARK_AGE`] ago for a store kept
+        /// across commands, is marked; the rest are already as recent as the
+        /// eviction can tell. A cache this user cannot write is not marked.
+        /// Cost: one `fstat` per pack opened, and one time update per pack
+        /// a run opens first.
+        fn mark_pack(&self, id: u128, file: &File) {
+            let Ok(modified) = file.metadata().and_then(|meta| meta.modified()) else {
+                return;
+            };
+            let now = SystemTime::now();
+            if modified >= self.start
+                && now
+                    .duration_since(modified)
+                    .is_ok_and(|age| age <= USE_MARK_AGE)
+            {
+                return;
+            }
+            count!(packs_marked, 1);
+            // Windows sets times only through a handle opened for writing.
+            if file.set_modified(now).is_err() {
+                let _ = OpenOptions::new()
+                    .write(true)
+                    .open(self.path(id))
+                    .and_then(|file| file.set_modified(now));
             }
         }
 
@@ -3669,7 +3812,9 @@ mod packed {
         /// pack's home shard, where the pack table tracks it and which
         /// holds its first row, commits first, renaming the pack into
         /// place after recording its bytes. Runs whose keys lie in other
-        /// shards never wait for this one. Cost: one appended batch of 59
+        /// shards never wait for this one. A store beside other runs, which
+        /// publishes as each claimed entry is put, appends to one pack
+        /// instead ([`Store::append`]). Cost: one appended batch of 59
         /// bytes per entry in each of at most min(entries, 16) shards, and
         /// a fold of a log that passes [`FOLD_AT`].
         pub(super) fn publish(&self, batch: &Batch) -> io::Result<()> {
@@ -3683,11 +3828,33 @@ mod packed {
             }) {
                 return Err(invalid("cache entry exceeds its size limit or is private"));
             }
+            if self.crowded.load(Ordering::Relaxed) {
+                return self.append(batch);
+            }
             let home = shard_of(batch[0].1.0);
             let mut lease = self.lease(home)?;
-            let mut offset = 0_u64;
-            let mut rows = BTreeMap::<u8, Entries>::new();
             let mut frames = Frames::with_capacity(batch.len());
+            let (rows, offset) = Self::write_frames(&mut lease, batch, 0, &mut frames)?;
+            let foot = footer(&frames);
+            lease.file.write_all(&foot)?;
+            let pack_len = offset + foot.len() as u64;
+            self.commit_rows(&mut lease, home, rows, pack_len, Some(pack_len), true)?;
+            // Every row is committed: a collection may judge the pack now.
+            drop(lease);
+            self.published.fetch_or(1 << home, Ordering::Relaxed);
+            Ok(())
+        }
+
+        /// Writes `batch`'s frames into `lease` from `offset`, noting each
+        /// in `frames`: their rows, by shard, and the frames' end.
+        fn write_frames(
+            lease: &mut Lease,
+            batch: &Batch,
+            mut offset: u64,
+            frames: &mut Frames,
+        ) -> io::Result<(BTreeMap<u8, Entries>, u64)> {
+            lease.file.seek(SeekFrom::Start(offset))?;
+            let mut rows = BTreeMap::<u8, Entries>::new();
             let at = unix_now();
             for (kind, key, bytes) in batch {
                 lease.file.write_all(bytes)?;
@@ -3707,20 +3874,35 @@ mod packed {
                     .checked_add(len)
                     .ok_or_else(|| invalid("cache pack length overflow"))?;
             }
-            let foot = footer(&frames);
-            lease.file.write_all(&foot)?;
-            let pack_len = offset + foot.len() as u64;
+            Ok((rows, offset))
+        }
+
+        /// Commits rows into `lease`'s pack, its `home` shard first: there
+        /// the total grows by the `added` bytes, the table tracks the pack
+        /// at `len` when given, and a `new` pack is renamed into place.
+        /// Then every other shard of the rows, one lock at a time.
+        fn commit_rows(
+            &self,
+            lease: &mut Lease,
+            home: u8,
+            mut rows: BTreeMap<u8, Entries>,
+            added: u64,
+            len: Option<u64>,
+            new: bool,
+        ) -> io::Result<()> {
             let id = lease.id;
             let home_rows = rows.remove(&home).unwrap_or_default();
             self.commit_shard(
                 home,
-                pack_len,
-                || self.finish(&mut lease),
+                added,
+                || if new { self.finish(lease) } else { Ok(()) },
                 |shard| {
                     for (key, loc) in home_rows {
                         shard.set(key, loc);
                     }
-                    shard.track(id, pack_len);
+                    if let Some(len) = len {
+                        shard.track(id, len);
+                    }
                     Ok(())
                 },
             )?;
@@ -3737,10 +3919,129 @@ mod packed {
                     },
                 )?;
             }
-            // Every row is committed: a collection may judge the pack now.
-            drop(lease);
-            self.published.fetch_or(1 << home, Ordering::Relaxed);
             Ok(())
+        }
+
+        /// A store beside other runs publishes each claimed entry as it is
+        /// put, so that the runs waiting for it read it (#1932). A pack per
+        /// publication made one file per entry, about a hundred for one
+        /// cold `hd check` (#2842). So such a store appends every
+        /// publication to one pack, as a Bitcask writer appends to its
+        /// active file: the frames go after the last ones, their rows are
+        /// committed as for a new pack, and the table tracks the pack's
+        /// new length. Readers read only committed ranges, and the lease,
+        /// held until the store settles, keeps merges and collections off
+        /// the growing pack. The footer is written once, at the end
+        /// ([`Store::finish_active`]). Cost: as [`Store::publish`], less
+        /// one lease, rename and table row per publication after the first.
+        fn append(&self, batch: &Batch) -> io::Result<()> {
+            let mut guard = self
+                .active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let new = guard.is_none();
+            if new {
+                let home = shard_of(batch[0].1.0);
+                *guard = Some(Active {
+                    lease: self.lease(home)?,
+                    home,
+                    len: 0,
+                    frames: Frames::new(),
+                });
+            }
+            let active = guard.as_mut().expect("leased above");
+            let appended =
+                Self::write_frames(&mut active.lease, batch, active.len, &mut active.frames)
+                    .and_then(|(rows, end)| {
+                        let added = end - active.len;
+                        active.len = end;
+                        // The table tracks the pack from its first publication
+                        // and learns its length once, when it ends: an op per
+                        // publication would fill the home shard's log. Until
+                        // then the lease keeps every merge and collection off it.
+                        let len = new.then_some(end);
+                        self.commit_rows(&mut active.lease, active.home, rows, added, len, new)
+                    });
+            if appended.is_err() {
+                // The store writes nothing more; a pack never renamed goes
+                // with its lease.
+                guard.take();
+            }
+            appended
+        }
+
+        /// Ends the store's appended pack, if any: its footer, the table's
+        /// final length, then its lease.
+        fn finish_active(&self) -> io::Result<()> {
+            let Some(mut active) = self
+                .active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            else {
+                return Ok(());
+            };
+            let foot = footer(&active.frames);
+            active.lease.file.seek(SeekFrom::Start(active.len))?;
+            active.lease.file.write_all(&foot)?;
+            let len = active.len + foot.len() as u64;
+            let foot_len = foot.len() as u64;
+            self.commit_rows(
+                &mut active.lease,
+                active.home,
+                BTreeMap::new(),
+                foot_len,
+                Some(len),
+                false,
+            )?;
+            self.published.fetch_or(1 << active.home, Ordering::Relaxed);
+            drop(active);
+            Ok(())
+        }
+
+        /// Leaves the runs as the store settles (#2842). Under the gate it
+        /// lets its shared lock on `run` go and tries `run` exclusively.
+        /// Granted, no other run is a member: the runs that met since one
+        /// last ran alone are over, and this one, the last of them, clears
+        /// what they shared, `waits` and the `claims` directory, and takes
+        /// `group`'s start time, for merging their packs. A run joining
+        /// meanwhile waits for the gate, then starts a new group. Cost:
+        /// three lock calls; for the last run, a read of 8 bytes and three
+        /// removals.
+        fn leave(&self) -> Option<u128> {
+            let mut locks = self
+                .runs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()?;
+            locks.gate.lock().ok()?;
+            let _ = locks.run.unlock();
+            let last = locks.run.try_lock().is_ok();
+            let start = if last {
+                // The store's own handle goes first, so Windows frees the name.
+                drop(
+                    self.waits
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take(),
+                );
+                let _ = std::fs::remove_file(self.root.join("waits"));
+                let _ = std::fs::remove_dir(self.root.join("claims"));
+                let path = self.root.join("group");
+                let start = read_small(&path, 8)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| Some(u128::from(u64::from_le_bytes(bytes.try_into().ok()?))));
+                let _ = std::fs::remove_file(&path);
+                start
+            } else {
+                None
+            };
+            let _ = locks.run.unlock();
+            let _ = locks.gate.unlock();
+            locks.solo_held = false;
+            drop(locks);
+            start
         }
 
         fn claims(&self) -> MutexGuard<'_, BTreeMap<Key, Claim>> {
@@ -3827,7 +4128,7 @@ mod packed {
                 let key = self.lone().first_key_value().map(|(&key, _)| key);
                 let Some(k) = key else { break };
                 count!(lone_transfers, 1);
-                let file = self.open_claim(k).filter(|file| file.try_lock().is_ok());
+                let file = self.try_claim(k);
                 #[cfg(test)]
                 self.pause("claim-lone-transfer");
                 // Match release's lock order, claims -> lone. Keep the
@@ -3935,8 +4236,10 @@ mod packed {
         }
 
         /// `claims/<kind><key>`, opened, made with its directory at the
-        /// first claim; `None` when the cache is unwritable.
-        fn open_claim(&self, k: Key) -> Option<LockFile> {
+        /// first claim, and its path. `None` when it cannot be opened: an
+        /// unwritable cache, or, on Windows, a claim file its holder
+        /// removed while a waiter still holds it open (delete pending).
+        fn open_claim(&self, k: Key) -> Option<(LockFile, PathBuf)> {
             let dir = self.root.join("claims");
             let path = dir.join(format!("{:04x}{:032x}", k.0, k.1));
             let open = || {
@@ -3953,7 +4256,32 @@ mod packed {
                 }
                 opened => opened,
             };
-            file.map(LockFile::from).ok()
+            Some((LockFile::from(file.ok()?), path))
+        }
+
+        /// A claim file this store has just locked, as a held claim when it
+        /// is live; `None` when its holder removed it before letting go
+        /// ([`Held`]): the byte it wrote says so, and the path names another
+        /// file or none.
+        fn live(lock: LockFile, path: PathBuf) -> Option<Held> {
+            lock.metadata()
+                .is_ok_and(|meta| meta.len() == 0)
+                .then_some(Held { lock, path })
+        }
+
+        /// `k`'s claim when its file is free: a lone run's transfer
+        /// ([`Store::claim_lone`]). A stale file is opened again, up to
+        /// [`CLAIM_TRIES`] times in all, since
+        /// its holder removed it; `None` when another run holds it.
+        fn try_claim(&self, k: Key) -> Option<Held> {
+            for _ in 0..CLAIM_TRIES {
+                let (file, path) = self.open_claim(k)?;
+                file.try_lock().ok()?;
+                if let Some(held) = Self::live(file, path) {
+                    return Some(held);
+                }
+            }
+            None
         }
 
         /// Reads `key`; a miss of a [`CLAIMED`] kind, beside another run,
@@ -3997,81 +4325,108 @@ mod packed {
             if self.claims().contains_key(&k) {
                 return None;
             }
-            // An unwritable cache computes without a claim.
-            let file = self.open_claim(k)?;
-            // Establish the notification baseline before owning any claim:
-            // a waiter can announce itself as soon as this lock is taken.
-            drop(self.waits());
-            if file.try_lock().is_err() {
-                // A store that waited out a stall waits for no run again:
-                // the run it waited for may still be blocked on it.
-                if self.stalled.load(Ordering::Relaxed) {
-                    return None;
-                }
-                // A task that runs inside another's join on this thread
-                // computes the entry itself (#2018): waiting would hold the
-                // suspended task's claim, which another run may wait for.
-                if !self.before_waiting() {
-                    count!(claim_nested, 1);
-                    return None;
-                }
-                // Announce before checking completed entries. A concurrent
-                // put either sees this notification or precedes the check,
-                // which then requests publication before we can block.
-                self.signal_wait();
-                // Entries this store computed and has not published may be
-                // what the holder waits for: its caller publishes them, and
-                // asks again, before this run waits.
-                if self.claims().values().any(|c| c.done) {
-                    let me = std::thread::current().id();
-                    let mut asking = self.flush_asked();
-                    if !asking.contains(&me) {
-                        asking.push(me);
+            // A claim file found stale was let go by a holder that removed
+            // it: the path is opened again, a bounded number of times.
+            for _ in 0..CLAIM_TRIES {
+                // An unwritable cache computes without a claim.
+                let Some((file, path)) = self.open_claim(k) else {
+                    // A claim file being removed on Windows: its holder
+                    // let go, so the entry may be published.
+                    if let Some(bytes) = self.reread(kind, key) {
+                        return Some(bytes);
                     }
-                    return None;
-                }
-                #[cfg(test)]
-                self.pause("claim-before-wait");
-                count!(claim_waits, 1);
-                // A holder that keeps its claim past the deadline may be
-                // blocked on this run: compute the entry beside it.
-                if !self.wait_for(
-                    || format!("claim {:04x}{:032x}", k.0, k.1),
-                    || file.try_lock().is_ok(),
-                ) {
-                    return None;
-                }
-                for shard in 0..SHARDS {
+                    continue;
+                };
+                // Establish the notification baseline before owning any claim:
+                // a waiter can announce itself as soon as this lock is taken.
+                drop(self.waits());
+                if file.try_lock().is_err() {
+                    // A store that waited out a stall waits for no run again:
+                    // the run it waited for may still be blocked on it.
+                    if self.stalled.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    // A task that runs inside another's join on this thread
+                    // computes the entry itself (#2018): waiting would hold the
+                    // suspended task's claim, which another run may wait for.
+                    if !self.before_waiting() {
+                        count!(claim_nested, 1);
+                        return None;
+                    }
+                    // Announce before checking completed entries. A concurrent
+                    // put either sees this notification or precedes the check,
+                    // which then requests publication before we can block.
+                    self.signal_wait();
+                    // Entries this store computed and has not published may be
+                    // what the holder waits for: its caller publishes them, and
+                    // asks again, before this run waits.
+                    if self.claims().values().any(|c| c.done) {
+                        let me = std::thread::current().id();
+                        let mut asking = self.flush_asked();
+                        if !asking.contains(&me) {
+                            asking.push(me);
+                        }
+                        return None;
+                    }
+                    #[cfg(test)]
+                    self.pause("claim-before-wait");
+                    count!(claim_waits, 1);
+                    // A holder that keeps its claim past the deadline may be
+                    // blocked on this run: compute the entry beside it.
+                    if !self.wait_for(
+                        || format!("claim {:04x}{:032x}", k.0, k.1),
+                        || file.try_lock().is_ok(),
+                    ) {
+                        return None;
+                    }
+                    for shard in 0..SHARDS {
+                        if let Some(state) = self.state(shard).as_mut() {
+                            state.clear_views();
+                            state.pages.clear();
+                        }
+                    }
+                } else {
+                    // The snapshot may predate another run's publication of
+                    // this entry, which let the claim go: read its shard again.
+                    let shard = shard_of(key.0);
                     if let Some(state) = self.state(shard).as_mut() {
-                        state.clear_views();
-                        state.pages.clear();
+                        state.set_view(shard, None);
+                        state.pages.retain(|(s, _), _| *s != shard);
                     }
                 }
+                // This store holds the file's lock. A hit lets a live claim
+                // go at once, which removes its file.
+                let held = Self::live(file, path);
                 if let Some(bytes) = self.get(kind, key) {
                     return Some(bytes);
                 }
-            } else {
-                // The snapshot may predate another run's publication of
-                // this entry, which let the claim go: read its shard again.
-                let shard = shard_of(key.0);
-                if let Some(state) = self.state(shard).as_mut() {
-                    state.set_view(shard, None);
-                    state.pages.retain(|(s, _), _| *s != shard);
-                }
-                if let Some(bytes) = self.get(kind, key) {
-                    return Some(bytes);
-                }
+                // A stale file: its holder published nothing and let go.
+                let Some(held) = held else {
+                    continue;
+                };
+                self.claims().insert(
+                    k,
+                    Claim {
+                        _lock: held,
+                        thread: std::thread::current().id(),
+                        depth: crate::task_depth(),
+                        done: false,
+                    },
+                );
+                return None;
             }
-            self.claims().insert(
-                k,
-                Claim {
-                    _lock: file,
-                    thread: std::thread::current().id(),
-                    depth: crate::task_depth(),
-                    done: false,
-                },
-            );
             None
+        }
+
+        /// Reads `key` again from a fresh view of its shard: another run
+        /// may have published it since this store read the shard.
+        fn reread(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+            let shard = shard_of(key.0);
+            if let Some(state) = self.state(shard).as_mut() {
+                state.set_view(shard, None);
+                state.pages.retain(|(s, _), _| *s != shard);
+            }
+            self.get(kind, key)
         }
 
         /// Before this thread waits for a claim: whether it may. The only
@@ -4558,6 +4913,19 @@ mod packed {
             }
             let foot = footer(&frames);
             lease.file.write_all(&foot)?;
+            // The copy is as recently used as its newest source (#2842).
+            if let Some(used) = sources
+                .iter()
+                .filter_map(|s| {
+                    std::fs::symlink_metadata(self.path(s.id))
+                        .ok()?
+                        .modified()
+                        .ok()
+                })
+                .max()
+            {
+                let _ = lease.file.set_modified(used);
+            }
             let len = offset + foot.len() as u64;
             let new = lease.id;
             let mut keys = BTreeMap::<u8, Vec<(u128, Key)>>::new();
@@ -4655,29 +5023,23 @@ mod packed {
                 }
                 snapshot.views.insert(shard, view);
             }
-            let Some((_, ids)) = classes.into_iter().find(|(_, ids)| ids.len() >= FANOUT) else {
+            // A leased pack is still being written: one a run beside others
+            // appends to stays leased until that run ends (#2842).
+            let Some(ids) = classes.into_values().find_map(|ids| {
+                let free: Vec<u128> = ids
+                    .into_iter()
+                    .filter(|&id| !self.leased(id))
+                    .take(FANOUT)
+                    .collect();
+                (free.len() >= FANOUT).then_some(free)
+            }) else {
                 return Ok(());
             };
             let mut sources = Vec::with_capacity(FANOUT);
             let mut lost = Vec::new();
-            for id in ids.into_iter().take(FANOUT) {
-                match self
-                    .open(id)
-                    .and_then(|opened| read_footer(&opened.file, opened.len))
-                {
-                    Ok(frames) => {
-                        let mut copy = Frames::new();
-                        for &(key, from, len) in &frames {
-                            if self
-                                .locate(&mut snapshot, key)
-                                .is_some_and(|l| (l.pack, l.offset, l.len) == (id, from, len))
-                            {
-                                copy.push((key, from, len));
-                            }
-                        }
-                        let keys = frames.into_iter().map(|(key, _, _)| key).collect();
-                        sources.push(Source { id, copy, keys });
-                    }
+            for id in ids {
+                match self.source(&mut snapshot, id) {
+                    Ok(source) => sources.push(source),
                     // A pack another merge removed, or one without a footer,
                     // leaves the table; a collection's walk still finds it.
                     Err(_) => lost.push(id),
@@ -4692,13 +5054,90 @@ mod packed {
             Ok(())
         }
 
+        /// Pack `id` as a merge's source: the frames its footer lists whose
+        /// rows, as `snapshot` reads them, still name them, and every key of
+        /// its footer.
+        fn source(&self, snapshot: &mut Snapshot, id: u128) -> io::Result<Source> {
+            let opened = self.open(id)?;
+            let frames = read_footer(&opened.file, opened.len)?;
+            let mut copy = Frames::new();
+            for &(key, from, len) in &frames {
+                if self
+                    .locate(snapshot, key)
+                    .is_some_and(|l| (l.pack, l.offset, l.len) == (id, from, len))
+                {
+                    copy.push((key, from, len));
+                }
+            }
+            let keys = frames.into_iter().map(|(key, _, _)| key).collect();
+            Ok(Source { id, copy, keys })
+        }
+
+        /// The last run of a group merges the packs made since the group
+        /// began, `start` in Unix milliseconds, into one (#2842). Runs that
+        /// check one input together split its entries between them by
+        /// their claims, each publishing its share into its own pack, so a
+        /// later run of that input would open one pack per run that
+        /// computed a part of it, where a run alone wrote one. As git's
+        /// `repack -d` rolls a burst of small packs into one, and with the
+        /// same copy as [`Store::merge_small`], their live frames go into
+        /// one pack. A pack's ID says when it was made ([`pack_id`]), so the
+        /// group's are found in the pack tables with no list. Packs of
+        /// [`FULL`] size or more stay, as they do for that merge, and a
+        /// leased one is still being written. Cost: the 16 pack tables; the
+        /// live bytes the group's packs hold, copied once, by one run; their
+        /// footers and the pages of their rows.
+        fn consolidate(&self, start: u128) -> io::Result<()> {
+            let mut snapshot = Snapshot::default();
+            let mut sources = Vec::new();
+            for (id, len) in self.tables()? {
+                if born(id) < start || len >= FULL || self.leased(id) {
+                    continue;
+                }
+                // A pack merged or evicted since, or a crashed run's that
+                // has no footer, is not merged.
+                if let Ok(source) = self.source(&mut snapshot, id) {
+                    sources.push(source);
+                }
+            }
+            if sources.len() >= 2 {
+                self.rewrite(&sources)?;
+            }
+            Ok(())
+        }
+
+        /// Every tracked pack and its length: each shard's pack table with
+        /// its log applied, read with no lock.
+        fn tables(&self) -> io::Result<BTreeMap<u128, u64>> {
+            let mut all = BTreeMap::new();
+            for shard in 0..SHARDS {
+                if !self.log_path(shard).exists() {
+                    continue;
+                }
+                let view = self.read_view(shard);
+                let mut table = Txn::open(self.index_dir(shard))?.table()?.clone();
+                for (&id, &len) in &view.overlay.table {
+                    match len {
+                        Some(len) => table.insert(id, len),
+                        None => table.remove(&id),
+                    };
+                }
+                all.extend(table);
+            }
+            Ok(all)
+        }
+
         /// A command's settlement (#1932): this run's remaining recency
-        /// marks, one shard at a time, and, after a publication, one small
-        /// merge. Then, reading the shards' heads and running totals with
-        /// no lock, whether the cache is over `cap` or its total unknown,
-        /// which wants a collection. It never walks or reads the whole
-        /// index. Cost: O(marks), one bounded merge, and 112 bytes per
-        /// shard.
+        /// marks, one shard at a time, the footer of a pack it appended to,
+        /// and, after a publication, one small merge. Then it leaves the
+        /// runs, and the last run of a group merges the group's packs
+        /// ([`Store::consolidate`]). Then, reading the shards' running
+        /// totals with no lock, a cache over `cap` has its least recently
+        /// used packs removed ([`Store::evict_packs`]). Whether a collection
+        /// is wanted: the total is unknown, or still over the cap. It never
+        /// walks or reads the whole index. Cost: O(marks), one bounded merge,
+        /// 112 bytes per shard, and the group's merge and the eviction when
+        /// they happen.
         pub(super) fn settle(&self, cap: u64) -> io::Result<bool> {
             if !is_real_dir(&self.root) {
                 return Ok(false);
@@ -4706,16 +5145,103 @@ mod packed {
             for shard in self.touched_shards() {
                 self.commit_shard(shard, 0, || Ok(()), |_| Ok(()))?;
             }
+            self.finish_active()?;
             let published = self.published.swap(0, Ordering::Relaxed);
             if published != 0 {
                 self.merge_small(published)?;
             }
-            Ok(self.total().is_none_or(|total| total > cap))
+            if let Some(start) = self.leave() {
+                self.consolidate(start)?;
+            }
+            Ok(match self.total() {
+                None => true,
+                Some(total) if total > cap => self.evict_packs(cap, total)? > cap,
+                Some(_) => false,
+            })
         }
 
-        /// The sum of the shards' running totals, read from their logs'
-        /// headers with no lock, but for those this process just wrote;
-        /// `None` when one is unknown or torn.
+        /// Holds the cap as a command ends (#2842): the cache's `total` is
+        /// over `cap`, so it removes whole packs, least recently used first,
+        /// until the rest fit 90% of the cap, as `CacheLib`'s flash cache
+        /// evicts whole regions in LRU order, and ccache cleans a directory
+        /// down to `limit_multiple` by mtime. A pack's last use is its
+        /// mtime: written at publication, kept by a merge as its sources'
+        /// newest, and renewed by each run that reads it
+        /// ([`Store::mark_pack`]). A victim's rows that still name it are
+        /// removed shard by shard, under each shard's lock, before the file
+        /// goes, so a reader finds a miss, never a lost pack. A leased pack
+        /// stays: its run is still writing it. Rows of a merge's in-flight
+        /// copy are moved only while they still name their source, so a
+        /// copy of a victim takes none and is dropped. Unlike the
+        /// collection, it compacts no surviving pack, finds no untracked
+        /// one, and keeps no hot row of a cold pack. Cost: each shard's pack table and one
+        /// `stat` per tracked pack, a bounded count (#1932, "Bounded pack
+        /// count"); the victims' footers and the pages of their keys; one
+        /// commit per shard those keys fall in and per home shard, and an
+        /// unlink per victim. The 10% left free spreads that over the next
+        /// tenth of the cap that runs write. The total left.
+        fn evict_packs(&self, cap: u64, total: u64) -> io::Result<u64> {
+            let low = cap / 10 * 9;
+            let mut packs = Vec::new();
+            for id in self.tables()?.into_keys() {
+                if let Ok(meta) = std::fs::symlink_metadata(self.path(id)) {
+                    let used = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    packs.push((used, id, meta.len()));
+                }
+            }
+            packs.sort_stable();
+            // The index and the logs, which no pack eviction shrinks: past
+            // the low-water mark alone, only a collection's fold reaches it.
+            let packed: u64 = packs.iter().map(|&(_, _, len)| len).sum();
+            if total.saturating_sub(packed) > low {
+                return Ok(total);
+            }
+            let mut victims = Vec::new();
+            let mut rows = BTreeMap::<u8, Vec<(Key, u128)>>::new();
+            let mut freed = 0_u64;
+            for (_, id, len) in packs {
+                if total.saturating_sub(freed) <= low {
+                    break;
+                }
+                if self.leased(id) {
+                    continue;
+                }
+                // A pack without a footer is the collection's to judge.
+                let Some(keys) = self.footer_keys(id) else {
+                    continue;
+                };
+                for key in keys {
+                    rows.entry(shard_of(key.1)).or_default().push((key, id));
+                }
+                victims.push(id);
+                freed = freed.saturating_add(len);
+            }
+            count!(packs_evicted, victims.len());
+            // One commit per shard of the victims' keys, then one per home.
+            for (shard, rows) in rows {
+                self.commit_shard(
+                    shard,
+                    0,
+                    || Ok(()),
+                    |txn| {
+                        for (key, id) in rows {
+                            if txn.get(key)?.is_some_and(|loc| loc.pack == id) {
+                                txn.remove(key)?;
+                            }
+                        }
+                        Ok(())
+                    },
+                )?;
+            }
+            Ok(total.saturating_sub(self.drop_packs(&victims)?))
+        }
+
+        /// The cache's bytes: the sum of the shards' running totals, read
+        /// from their logs' headers with no lock, but for those this process
+        /// just wrote, and the logs themselves, which the totals leave out
+        /// as at most [`FOLD_AT`] bytes each, but which a cap on the
+        /// directory counts (#2842). `None` when a total is unknown or torn.
+        /// Cost: 112 bytes and one `fstat` per shard.
         fn total(&self) -> Option<u64> {
             let mut total = 0_u64;
             // The shards this process just committed to: their totals as it
@@ -4728,19 +5254,19 @@ mod packed {
                 })
                 .collect();
             for shard in 0..SHARDS {
+                let path = self.log_path(shard);
+                let file = match File::open(&path) {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(_) => return None,
+                };
+                total = total.saturating_add(file.metadata().ok()?.len());
                 if let Some(&known) = known.get(&shard) {
                     total = total.saturating_add(known?);
                     continue;
                 }
-                let path = self.log_path(shard);
                 let mut bytes = Vec::with_capacity(LOG_HEADER);
-                match File::open(&path) {
-                    Ok(file) => {
-                        file.take(LOG_HEADER as u64).read_to_end(&mut bytes).ok()?;
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    Err(_) => return None,
-                }
+                file.take(LOG_HEADER as u64).read_to_end(&mut bytes).ok()?;
                 total = total.saturating_add(LogHeader::decode(&bytes)?.total?);
             }
             Some(total)
@@ -5082,12 +5608,19 @@ mod packed {
             for path in &inv.abandoned {
                 let _ = std::fs::remove_file(path);
             }
-            // A claim whose lock is free has no run computing its entry. A
-            // run that opened it just before reads the index again after
-            // its lock, so at worst it computes once more.
+            // A claim whose lock is free has no run computing its entry: a
+            // crashed holder's. It goes as a holder lets one go ([`Held`]),
+            // so a run that opened it before reads the byte and opens the
+            // path again.
             for path in &inv.claims {
-                if File::open(path).is_ok_and(|file| LockFile::from(file).try_lock().is_ok()) {
-                    let _ = std::fs::remove_file(path);
+                if let Ok(file) = OpenOptions::new().read(true).write(true).open(path) {
+                    let lock = LockFile::from(file);
+                    if lock.try_lock().is_ok() {
+                        drop(Held {
+                            lock,
+                            path: path.clone(),
+                        });
+                    }
                 }
             }
             Ok(doomed)
@@ -5714,17 +6247,20 @@ mod packed {
                 assert_eq!((counts.walks, counts.dirs_listed), (0, 0), "{counts:?}");
                 wanted
             };
-            // A publication adds its pack; log records are not counted.
+            // A publication adds its pack, and the total counts the logs.
             let one = pack_len(1, 64);
             store.publish(&[item(1, &[7; 64])]).unwrap();
             // A namespace the store created starts at a known zero.
-            assert!(!settle(one));
-            assert!(settle(one - 1), "over the cap");
+            assert!(!settle(one + logs(&store)));
+            assert_eq!(store.total(), Some(one + logs(&store)));
             // An unindexed pack no writer recorded: only a walk sees it.
             let stray = store.path(unique());
             std::fs::write(&stray, [0; 100]).unwrap();
             store.publish(&[item(1, &[8; 64])]).unwrap();
-            assert!(!settle(2 * one), "a publication adds its pack");
+            assert!(
+                !settle(2 * one + logs(&store)),
+                "a publication adds its pack"
+            );
             assert!(stray.exists(), "a fitting total walks nothing");
             // The collection reclaims dead bytes without evicting the
             // fitting live set, folds the log, and records the exact total.
@@ -5733,7 +6269,7 @@ mod packed {
             assert_eq!((run.before, run.after), (2 * one + 100, folded));
             assert!(!stray.exists());
             assert_eq!(store.get(EntryKind::Check, &Hash128(1)).unwrap()[0], 8);
-            assert!(!settle(folded));
+            assert!(!settle(folded + logs(&store)));
             // An unknown total wants a collection.
             ages(&store, &[(1, 5)]);
             unrecorded(&store);
@@ -5742,7 +6278,8 @@ mod packed {
             assert!(!settle(u64::MAX));
             // A hit's recency mark appends one change and keeps the total.
             store.get(EntryKind::Check, &Hash128(1)).unwrap();
-            assert!(!settle(folded));
+            assert!(!settle(u64::MAX));
+            assert_eq!(store.total(), Some(folded + logs(&store)));
             assert!(load(&store).values().all(|loc| loc.used > 5));
             // A torn header is unknown, not a wrong total.
             let mut log = OpenOptions::new()
@@ -5758,6 +6295,15 @@ mod packed {
                 other.settle(u64::MAX).unwrap(),
                 "a torn header wants a collection"
             );
+        }
+
+        /// The bytes of the shards' logs, which a store's total counts
+        /// beside the running totals of their headers.
+        fn logs(store: &Store) -> u64 {
+            (0..SHARDS)
+                .filter_map(|shard| std::fs::metadata(store.log_path(shard)).ok())
+                .map(|meta| meta.len())
+                .sum()
         }
 
         /// The index files' names, bytes and modification times.
@@ -6772,7 +7318,7 @@ mod packed {
             assert_eq!(segments(), 2);
             let collected = writer.collect(DEFAULT).unwrap();
             assert_eq!(segments(), 0);
-            assert_eq!(writer.total(), Some(collected.after));
+            assert_eq!(writer.total(), Some(collected.after + logs(&writer)));
             assert_eq!(load(&writer).len(), 2080);
             assert_eq!(
                 Store::new(&root)
@@ -7001,6 +7547,8 @@ mod packed {
             for n in [1000, 10_000] {
                 let under = cache(n, false);
                 states.push(("under the cap", under, DEFAULT, false));
+                // Its index alone passes a cap of one byte, so the command
+                // evicts no pack and asks for a collection (#2842).
                 states.push(("over the cap", cache(n, false), 1, true));
                 let unknown = cache(n, false);
                 unrecorded(&Store::new(&unknown));
@@ -7079,9 +7627,11 @@ mod packed {
         }
 
         /// Convergence (#1932): 10,000 packs, most of them dead, and a live
-        /// set over the cap. Commands keep listing nothing and ask for a
-        /// collection; one collection brings the bytes on disk to the
-        /// low-water mark, and the commands after it ask for none.
+        /// set over the cap, whose index alone passes the low-water mark.
+        /// No pack eviction can reach it, so commands evict nothing (#2842),
+        /// keep listing nothing and ask for a collection; one collection
+        /// brings the bytes on disk to the low-water mark, and the commands
+        /// after it ask for none.
         #[test]
         fn an_over_cap_cache_of_ten_thousand_packs_reaches_the_low_water_mark_in_one_collection() {
             const PACKS: u128 = 10_000;
@@ -7090,6 +7640,7 @@ mod packed {
             let store = Store::new(&root);
             {
                 let mut txn = store.open_shard(0).unwrap();
+                let mut published = 0;
                 for key in 0..PACKS {
                     // Home shard 0, whose table tracks it.
                     let id = unique() & !(0xf << 124);
@@ -7098,6 +7649,7 @@ mod packed {
                     bytes.extend(footer(&vec![((EntryKind::Check as u16, key), 0, 100)]));
                     std::fs::write(store.path(id), &bytes).unwrap();
                     txn.track(id, bytes.len() as u64);
+                    published += bytes.len() as u64;
                     if key < LIVE {
                         let used = 1_000 + u64::try_from(key).unwrap();
                         let loc = Location {
@@ -7109,7 +7661,8 @@ mod packed {
                         txn.set((EntryKind::Check as u16, key), loc);
                     }
                 }
-                txn.commit(0, || Ok(())).unwrap();
+                // The running total, as the publishers would have left it.
+                txn.commit(published, || Ok(())).unwrap();
             }
             let physical = || DiskStore::new(root.clone()).packed.bytes();
             let cap = 200_000;
@@ -7117,7 +7670,11 @@ mod packed {
             for new in 0..3 {
                 let (run, asked) = command(&root, cap, PACKS + new);
                 assert!(asked);
-                assert_eq!((run.dirs_listed, run.walks), (0, 0), "{run:?}");
+                assert_eq!(
+                    (run.dirs_listed, run.walks, run.packs_evicted),
+                    (0, 0, 0),
+                    "{run:?}"
+                );
             }
             cost::take();
             DiskStore::new(root.clone()).with_cap(cap).collect_due();
@@ -7127,13 +7684,88 @@ mod packed {
             assert!(after <= cap * 9 / 10 + page_len(1) as u64, "{after}");
             let (run, asked) = command(&root, cap, PACKS + 10);
             assert!(!asked);
-            assert_eq!((run.dirs_listed, run.walks), (0, 0), "{run:?}");
+            assert_eq!(
+                (run.dirs_listed, run.walks, run.packs_evicted),
+                (0, 0, 0),
+                "{run:?}"
+            );
             // The newest live entries survived.
             assert!(
                 Store::new(&root)
                     .get(EntryKind::Check, &Hash128(LIVE - 1))
                     .is_some()
             );
+        }
+
+        /// A command over the cap evicts whole packs, least recently used
+        /// first, before it ends (#2842). Three packs: `cold` and `read`,
+        /// both last used two hours ago, and `large`, of `n` entries, used
+        /// now. The command reads one entry of `read` and the first of
+        /// `large`, so `cold` is the least recently used, and evicting it
+        /// alone reaches the low-water mark. Counted: no listing or walk,
+        /// one pack evicted, and the index read and written for it the
+        /// same at ten times the entries.
+        #[test]
+        fn a_command_over_the_cap_evicts_the_least_recently_used_pack_at_a_cost_flat_in_the_cache()
+        {
+            let run = |n: u128| {
+                let root = scratch(&format!("evict-lru-{n}"));
+                let store = Store::new(&root);
+                let big = vec![3; 64 << 10];
+                // Keys of shard 0 above `n`, so `large` holds 0..n.
+                let cold: Vec<_> = (0..64).map(|k| item(n + k, &big)).collect();
+                let read: Vec<_> = (64..72).map(|k| item(n + k, &big[..4096])).collect();
+                store.publish(&cold).unwrap();
+                store.publish(&read).unwrap();
+                let large: Vec<_> = (0..n).map(|k| item(k, &[7; 16])).collect();
+                store.publish(&large).unwrap();
+                let pack_of =
+                    |key: u128| load(&Store::new(&root))[&(EntryKind::Check as u16, key)].pack;
+                let old = SystemTime::now() - Duration::from_hours(2);
+                for key in [n, n + 64] {
+                    File::options()
+                        .write(true)
+                        .open(store.path(pack_of(key)))
+                        .unwrap()
+                        .set_modified(old)
+                        .unwrap();
+                }
+                let total = Store::new(&root).total().unwrap();
+                let size = |key: u128| std::fs::metadata(store.path(pack_of(key))).unwrap().len();
+                // Over the cap, and within 90% of it once `cold` goes.
+                let cap = total - size(n) / 2;
+                assert!(total - size(n) + 4096 <= cap / 10 * 9, "{total} {cap}");
+                cost::take();
+                {
+                    let disk = DiskStore::new(root.clone())
+                        .with_cap(cap)
+                        .on_collection_due(|root| {
+                            panic!("{} asked for a collection", root.display())
+                        });
+                    assert!(disk.get(EntryKind::Check, &Hash128(n + 64)).is_some());
+                    assert!(disk.get(EntryKind::Check, &Hash128(0)).is_some());
+                }
+                let counts = cost::take();
+                let reader = Store::new(&root);
+                assert!(reader.get(EntryKind::Check, &Hash128(n)).is_none());
+                assert!(reader.get(EntryKind::Check, &Hash128(n + 64)).is_some());
+                assert!(reader.get(EntryKind::Check, &Hash128(n - 1)).is_some());
+                assert!(reader.total().unwrap() <= cap / 10 * 9);
+                counts
+            };
+            let (small, large) = (run(1000), run(10_000));
+            eprintln!("{small:?}\n{large:?}");
+            for counts in [small, large] {
+                assert_eq!(
+                    (counts.dirs_listed, counts.walks, counts.packs_evicted),
+                    (0, 0, 1),
+                    "{counts:?}"
+                );
+            }
+            // The victim's 64 keys and the two read: a page each at most.
+            for counts in [small, large] {
+                assert!(counts.pages_read <= 64 + 2, "{counts:?}");
+            }
         }
 
         /// Sixteen stores publish at once (#1932), each its own keys in
@@ -7455,6 +8087,112 @@ mod packed {
                 reader.get(EntryKind::Check, &Hash128(1)).as_deref(),
                 Some(b"new".as_slice())
             );
+        }
+
+        /// A holder removes its claim file as it lets the claim go
+        /// (#2842), Nix's `PathLocks` way: a run that opened the file
+        /// before and locks it after finds the byte the holder wrote, and
+        /// the next miss of the key makes a new, live file. Counted: one
+        /// claim file while a claim is held, none after.
+        #[test]
+        fn a_released_claim_leaves_no_file_and_a_late_locker_finds_it_stale() {
+            let root = scratch("claim-stale");
+            let store = |root: &Path| {
+                let mut store = Store::new(root);
+                store.claiming = true;
+                store
+            };
+            let (holder, other) = (store(&root), store(&root));
+            drop(holder.join());
+            drop(other.join());
+            let key = Hash128(5);
+            let claims = root.join(NAMESPACE).join("claims");
+            // cost: a test listing one small directory.
+            let files = || std::fs::read_dir(&claims).map_or(0, Iterator::count);
+            assert!(holder.get_or_claim(EntryKind::Check, &key).is_none());
+            assert!(holder.held(EntryKind::Check, &key));
+            assert_eq!(files(), 1);
+            // A run opens the claim file while the holder computes.
+            let (early, path) = other.open_claim((EntryKind::Check as u16, key.0)).unwrap();
+            holder.abandon(EntryKind::Check, &key);
+            assert_eq!(files(), 0, "the holder removed its claim file");
+            early.try_lock().unwrap();
+            assert_eq!(
+                early.metadata().unwrap().len(),
+                1,
+                "the byte says it is stale"
+            );
+            assert!(Store::live(early, path).is_none());
+            // The next miss makes a new, live claim file, and lets it go.
+            assert!(other.get_or_claim(EntryKind::Check, &key).is_none());
+            assert!(other.held(EntryKind::Check, &key));
+            assert_eq!(files(), 1);
+            other.abandon(EntryKind::Check, &key);
+            assert_eq!(files(), 0);
+        }
+
+        /// Runs beside each other publish as each claimed entry is put; each
+        /// appends its publications to one pack, which a reader that opened
+        /// it before reads past its old end (#2842). The last run to leave
+        /// merges the group's packs into one and removes `group`, `waits`
+        /// and `claims`. Counted: one pack per run, then one in all.
+        #[test]
+        fn runs_beside_each_other_append_to_a_pack_each_and_the_last_merges_them() {
+            let root = scratch("group");
+            let ns = root.join(NAMESPACE);
+            let packs = || {
+                // cost: a test listing one small directory.
+                std::fs::read_dir(&ns)
+                    .unwrap()
+                    .filter(|e| {
+                        e.as_ref()
+                            .unwrap()
+                            .path()
+                            .extension()
+                            .is_some_and(|x| x == "pack")
+                    })
+                    .count()
+            };
+            let (a, b) = (Store::new(&root), Store::new(&root));
+            drop(a.join());
+            drop(b.join());
+            assert!(a.crowded(None) && b.crowded(None), "each finds the other");
+            assert!(ns.join("group").is_file());
+            a.publish(&[item(1, b"one")]).unwrap();
+            let reader = Store::new(&root);
+            assert_eq!(
+                reader.get(EntryKind::Check, &Hash128(1)).as_deref(),
+                Some(&b"one"[..])
+            );
+            a.publish(&[item(2, b"two"), item(3, b"three")]).unwrap();
+            b.publish(&[item(4, b"four")]).unwrap();
+            b.publish(&[item(5, b"five")]).unwrap();
+            assert_eq!(packs(), 2, "one pack per run");
+            // The reader's pack handle predates the second append.
+            if let Some(state) = reader.state(0).as_mut() {
+                state.clear_views();
+                state.pages.clear();
+            }
+            assert_eq!(
+                reader.get(EntryKind::Check, &Hash128(3)).as_deref(),
+                Some(&b"three"[..])
+            );
+            std::fs::write(ns.join("waits"), b"w").unwrap();
+            assert!(!a.settle(u64::MAX).unwrap());
+            assert_eq!(packs(), 2, "a run with another beside it merges nothing");
+            assert!(ns.join("group").is_file());
+            assert!(!b.settle(u64::MAX).unwrap());
+            assert_eq!(packs(), 1, "the last run merges the group's packs");
+            for name in ["group", "waits", "claims"] {
+                assert!(!ns.join(name).exists(), "{name}");
+            }
+            let fresh = Store::new(&root);
+            for (key, bytes) in [(1, &b"one"[..]), (3, b"three"), (5, b"five")] {
+                assert_eq!(
+                    fresh.get(EntryKind::Check, &Hash128(key)).as_deref(),
+                    Some(bytes)
+                );
+            }
         }
 
         /// A run alone claims nothing (#1932): no claim file, no wait.
@@ -7883,12 +8621,10 @@ mod packed {
                 assert_eq!(waits, 7, "key {key}");
             }
             assert_eq!(DiskStore::new(root.clone()).index_entries().len(), 200);
-            let claims = root.join(NAMESPACE).join("claims");
-            // cost: one final listing of the 200 fixture claim files.
-            assert_eq!(std::fs::read_dir(&claims)?.count(), 200);
-            Store::new(&root).collect(u64::MAX)?;
-            // cost: one final listing to verify collection left no claims.
-            assert_eq!(std::fs::read_dir(&claims)?.count(), 0);
+            // A holder removes its claim file as it lets go, and the last
+            // run of each round removes the directory (#2842).
+            assert!(!root.join(NAMESPACE).join("claims").exists());
+            assert!(!root.join(NAMESPACE).join("waits").exists());
             Ok(())
         }
 

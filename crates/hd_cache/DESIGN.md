@@ -279,7 +279,8 @@ obj/
     <32 hex>.new              a lease marker being created, before its lock
     <32 hex>.pending          zero-byte marker, exclusively leased by its writer
     <32 hex>.data             unpublished payload, written without locking its data
-    <32 hex>.pack             immutable HDCE frames, then a footer of their keys
+    <32 hex>.pack             HDCE frames, then a footer of their keys; a
+                              crowded run appends to its own until it ends
     index/<1 hex>.lock        writer exclusion, separate from readable data
     index/<1 hex>.log         one of 16 index shards, by a key's top four bits:
                               a header (fold epoch, head copy, running total)
@@ -290,6 +291,10 @@ obj/
                               the fold epoch that wrote it, replaced whole
       packs                   the pack table: the packs whose home is this shard
       <32 hex>.seg            a segment: changes the log spilled, by bucket
+    run, run-lock, solo       run membership (each entry computed once)
+    claims/<kind><key>        a claim's lock file, removed by its holder
+    waits                     announced waits, removed by the last run to leave
+    group                     when runs met, removed by the last run to leave
   clpack/<2 hex>/<32 hex>      private native code, with the existing owner checks
   gc                          the collection lock and the last collection's time and cap
 ```
@@ -305,8 +310,20 @@ obj/
   sends the pending batch to `CacheStore::put_many`. `DiskStore` writes one
   data pack; the default batch implementation preserves individual put order
   for memory/browser stores. Explicit publishes can create more than one
-  pack in a command. A same-key update, including Graph coherence rows,
+  pack in a command, except beside other runs (next item). A same-key update, including Graph coherence rows,
   replaces that key's index location; keys are not assumed insert-only.
+- **One pack per crowded run.** Beside other runs a store publishes each
+  claimed entry as it is put, so packs per batch would leave a pack per
+  entry: 106 packs for eight checks of one package (#2842). Instead a
+  crowded run keeps one leased pack open and appends each publication's
+  frames to it, as Bitcask appends to its one active file. Each
+  publication writes its frames past the pack's end, then commits its
+  rows; the first also renames the pack into place and tracks it. A
+  reader whose row ends past the length it opened re-reads the length.
+  The run ends the pack at settlement: it writes the footer, records the
+  final length and drops the lease. GC and merges skip a leased pack, so
+  appends never race a copy. Cost: one lease per run, and per
+  publication the frames, one seek and the shards' commits.
 - **Lease, then publish, shard by shard.** Each new pack has its
   own lease marker. Create a zero-byte `<id>.new` marker, lock it and
   rename it `.pending` before creating the separate `<id>.data` payload.
@@ -314,7 +331,9 @@ obj/
   and footer without locking the payload. The index is 16 shards by a
   key's top four bits. Each has a readable `index/<x>.log`, writer exclusion
   on the separate `index/<x>.lock`, and folded pages under `index/<x>/`.
-  The pack's ID carries its home shard, that of its first key. Commit
+  The pack's ID carries its home shard, that of its first key, in its top
+  four bits, then its creation time in Unix milliseconds (44 bits), then
+  80 random bits, as UUIDv7 and ULID do. Commit
   the home shard first: under its lock, grow its total by the pack's bytes,
   rename `.data` to `.pack`, then append one framed record batch. Commit
   the other shards in order, one lock and one append at a time. Release,
@@ -481,7 +500,13 @@ obj/
   seen within 100 ms of release.
   Beside other runs, a miss of
   `parse`, `iface`, `check`, `check-test` or `graph` locks
-  `claims/<kind><key>`.
+  `claims/<kind><key>`. A holder removes the file as it lets the claim
+  go, as Nix's `PathLocks` do (`deleteLockFile`): it unlinks the file,
+  writes one byte to it, then unlocks. A waiter that locks a file holding
+  a byte opened it before the unlink, so it reads the index again, and
+  opens the name anew at most three times before it computes without a
+  claim. So a claim file lives only while its entry is computed (#2842:
+  eight checks of one package had left 105).
   - If the lock is free, the store reads the key's shard again: its
     snapshot may predate another run's publication. If the entry is still
     missing, the run computes it. At its put, `DeferredStore` publishes it
@@ -535,6 +560,16 @@ obj/
     (a package of many units) is computed beside it, a logged stall. Native std lexical facts come directly from
     its build manifest, without a separate std-skims cache record. Browser
     std uses the ordinary stamped source-set record.
+- **The last run to leave cleans up.** The first run to find another
+  beside it creates `group` holding the time, under the `run-lock` gate.
+  A store that ends releases its shared `run` lock and, under the gate,
+  tries `run` exclusively. Granted, it is the last run: it removes
+  `waits`, the empty `claims` directory and `group`. It then merges the
+  group's small unleased packs, those whose ID time is no earlier than
+  `group`'s, into one, as `git repack` consolidates a burst of small
+  packs, so a crowded burst leaves the packs of one run. Cost: one gate
+  lock and one try-lock per store; for the last run, the pack tables and
+  the copy of the group's packs, whose size the burst bounds.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
   the same entry. Every place `hd_driver` misses a claimed kind, and what
   it reads while it holds the claim (`crates/hd_driver/src/lib.rs`):
@@ -811,10 +846,11 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
 - **Entry recency.** A packed entry's last-use timestamp is refreshed when
   over an hour old and merged at publication/settlement into its page, at
   most one page write per marked entry per hour. Compaction preserves every surviving entry's
-  age; pack age never substitutes for entry recency. Eviction orders live
+  age. The collection orders live
   entries by age, ties by kind and key, down to 90% when the live set exceeds
   its available cap. Dead records/orphan bytes alone do not evict a live set
-  that already fits.
+  that already fits. A command's own eviction (below) orders whole packs
+  by file mtime instead.
 - **Physical accounting.** Final pack files, including dead/unindexed
   records, and the index count toward the compiled-data cap. Pending leased
   writes and the 32-byte lock are not
@@ -823,14 +859,14 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
 - **Running total.** Each shard's log header records that shard's
   physical share (its folded index files and the packs whose home it is),
   under the header's checksum, written only under the shard's lock; the
-  total is their sum. Log records are not counted: at most 4,096 bytes per
-  shard. A commit grows the total by its pack before renaming it; a fold
+  total is their sum. A commit grows the total by its pack before renaming it; a fold
   grows it by its page growth before writing, and records the exact change
   after. A collection records its walk's total plus the tracked packs
   published since. A command reads the headers with no lock; a torn header
   fails its checksum and the total is unknown. A shard a writer creates
   starts with a known zero. Deletions without an index change only lower
-  the true total.
+  the true total. The total read adds each log's length, from the open
+  log's `fstat`, so the logs count toward the cap as the files do.
 - **Compaction.** In a collection, a referenced pack over 25% dead, or any
   pack with dead bytes when the walk found the cache over the cap, is
   copied by live frame range into a new leased pack. The copy takes no
@@ -851,6 +887,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   each shard's lock for its commit and at most four unlinks. A frame is copied once per
   class it climbs; packs stay at most three per class plus the 8 MiB packs,
   which the cap bounds. 1,000 publishing commands leave at most 14 packs.
+  A leased pack, a crowded run's open one, is not a source.
 - **Private accounting.** Private Clpack code keeps no size
   record: a command that publishes a loose entry asks for a collection,
   which lists every loose shard and cleans each one over its share of the
@@ -862,10 +899,27 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   unreadable loose store as empty; explicit `hd cache gc` returns its
   error before packed reclamation. The two stores do not each get a fresh
   10 GiB.
+- **A command evicts what it must.** The collection runs at most once
+  an hour, and a hundred edits' checks take seconds, so a cap held only
+  by it was passed 2.7 times (#2842). A command's settlement therefore
+  holds the cap itself. Over the cap, it removes whole packs, least
+  recently used first, until the total fits 90% of it, as CacheLib's
+  flash cache evicts whole regions in LRU order and ccache cleans down to
+  `limit_multiple` by mtime. A pack's last use is its mtime: written at
+  publication, kept by a merge as its sources' newest, and renewed when a
+  run first opens a pack older than its start or an hour. A victim's
+  rows that still name it go first, shard by shard under each lock, then
+  the file; a leased pack stays. Entries stored together go together, so
+  this is coarser than the collection's row order. When the index and
+  logs alone pass 90% of the cap, no pack eviction reaches it, and the
+  command asks for a collection, as it does when the total is unknown.
+  Cost: each pack table and one `stat` per tracked pack, a count the
+  merges bound; the victims' footers and pages, one commit per shard,
+  and an unlink per victim. Nothing when under the cap.
 - **A command never walks.** A command's settlement applies its
   recency marks and, after a publication, one small-pack merge: O(entries
   written and marked). It then reads each shard's 112-byte log header with
-  no lock. Over the cap, or unknown, it asks for a collection.
+  no lock, and evicts as above when over the cap.
   It also asks when it published a private loose entry.
   The only wall-clock deadline is a wait for another run's claim or
   `solo` lock.
@@ -883,8 +937,8 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   compacts, merges one size class, sweeps crashed files, walks again and
   records the total. Every loose shard is cleaned too. Cost: O(packs +
   rows) once per interval, plus the bytes it reclaims; a shard lock
-  covers that shard's index commits only. Writes within the interval can take the
-  cache past the cap, as ccache's cleanup lags its counters.
+  covers that shard's index commits only. Writes within the interval pass
+  the cap only where a command's own eviction cannot reach it.
 - **References.** cargo's global cache GC runs at most once per
   `gc.auto.frequency` (a day), its last run recorded in its SQLite
   tracker, and holds the package-cache lock that other cargos wait for;
@@ -896,6 +950,9 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   evicts on insert; hd has no server, so LRU order lives in the shared
   index. rustc's incremental GC try-locks other sessions' lock files and
   deletes only those it can lock, as hd's lease and collection locks do.
+  CacheLib's navy engine evicts whole regions, not items, for the reason
+  hd's command evicts whole packs: an item's bytes free only with its
+  region.
 - `hd cache gc` takes the collection lock, waiting for a running
   collection, has no time limit and prints physical bytes before/after,
   subject to outstanding readers preventing deletion.

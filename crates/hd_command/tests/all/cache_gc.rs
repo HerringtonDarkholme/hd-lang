@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
-use hd_base::Hash128;
+use hd_base::{Hash128, SliceSort as _};
 use hd_cache::{CacheStore, DiskStore, EntryKind};
 use hd_testkit::{Ran, Scratch};
 
@@ -19,6 +19,7 @@ fn scratch(name: &str) -> Scratch {
 const CART: &str = include_str!("programs/cache_gc/cart.hd");
 const TAX: &str = include_str!("programs/cache_gc/tax.hd");
 const MAIN: &str = include_str!("programs/cache_gc/main.hd");
+const GROWTH_TAX: &str = include_str!("programs/cache_gc/growth_tax.hd");
 
 /// A package `shop` of three modules in `src`.
 fn package(name: &str) -> Scratch {
@@ -266,7 +267,8 @@ fn commands_evict_over_the_cap_from_hd_cache_max_size() {
     assert!(total(&obj) > 64 * 1024);
     let store = DiskStore::new(obj.clone());
     assert_eq!(store.last_collection_cap(), None, "the build fits its cap");
-    // One command over a smaller cap asks for a collection, which a
+    // One command over a smaller cap, whose index alone passes 90% of it,
+    // evicts no pack itself (#2842) and asks for a collection, which a
     // detached `hd cache gc` runs to the low-water mark (#1932); the
     // command does not wait for it. The test does, on the collector's own
     // signals: it records its cap under `obj/gc`'s lock before it
@@ -532,17 +534,9 @@ fn assert_computed_once(
     );
 }
 
-/// Runs `files` together over one empty cache, each `hd check`ing its
-/// file, and returns each run's `item_body_checks` and `header_types`.
-fn together(dir: &Path, cache: &Path, files: &[String]) -> Vec<(u64, u64)> {
-    // cost: one process per file, run together.
-    let runs: Vec<_> = files
-        .iter()
-        .enumerate()
-        .map(|(i, f)| counted_check(dir, cache, f, i).spawn().expect("spawn hd"))
-        .collect();
-    // Every run must exit: one that does not within the harness timeout
-    // is a deadlock, and the test fails rather than hang.
+/// Waits for every run to exit, each successfully. One that does not
+/// within a minute is a deadlock, and the test fails rather than hang.
+fn exit_all(runs: Vec<std::process::Child>) {
     let deadline = std::time::Instant::now() + Duration::from_mins(1);
     for mut run in runs {
         let status = loop {
@@ -557,6 +551,19 @@ fn together(dir: &Path, cache: &Path, files: &[String]) -> Vec<(u64, u64)> {
         };
         assert!(status.success());
     }
+}
+
+/// Runs `files` together over one empty cache, each `hd check`ing its
+/// file, and returns each run's `item_body_checks` and `header_types`.
+fn together(dir: &Path, cache: &Path, files: &[String]) -> Vec<(u64, u64)> {
+    // cost: one process per file, run together.
+    exit_all(
+        files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| counted_check(dir, cache, f, i).spawn().expect("spawn hd"))
+            .collect(),
+    );
     (0..files.len())
         .map(|i| {
             (
@@ -580,6 +587,134 @@ fn processes_checking_one_program_together_compute_each_entry_once() {
         let runs = together(&dir, &cache, &vec!["a.hd".to_owned(); n]);
         assert_computed_once(&cache, &runs, &alone, alone[0]);
     }
+}
+
+/// The files under `cache`, each by its path relative to it with every
+/// name of sixteen or more hex digits (a pack, a key) as `*`, sorted: two
+/// caches of the same shape hold as many files of each kind.
+fn shape(cache: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    // cost: walks the cache's few directories once, after the runs exit.
+    let mut dirs = vec![cache.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("cache directory") {
+            let path = entry.expect("cache entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(cache).expect("under the cache");
+            let mut shaped = String::new();
+            let name = name.to_string_lossy();
+            for part in name.split_inclusive(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                let word = part.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+                if word.len() >= 16 && word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    shaped.push('*');
+                    shaped.push_str(&part[word.len()..]);
+                } else {
+                    shaped.push_str(part);
+                }
+            }
+            files.push(shaped);
+        }
+    }
+    files.sort_stable();
+    files
+}
+
+/// Eight `hd check`s of one package at once, twice, leave the files one
+/// check leaves alone (#2842): one pack, each shard's log and lock, and
+/// the run files. Each entry is published once; the runs that met share
+/// one pack each, which the last to leave merges, and it removes the
+/// claim files, `waits` and `group`. A stall, which a loaded machine may
+/// cause, adds its log and nothing else.
+#[test]
+fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
+    let pkg = package("contend");
+    let alone = pkg.join("alone");
+    let r = hd(&pkg, &alone, None, &["check"]);
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    let cache = pkg.join("shared");
+    for _ in 0..2 {
+        // cost: eight processes, run together.
+        exit_all(
+            (0..8)
+                .map(|_| {
+                    let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
+                    c.env("HD_CACHE", &cache)
+                        .env_remove("HD_CACHE_MAX_SIZE")
+                        .current_dir(&pkg)
+                        .arg("check")
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null());
+                    c.spawn().expect("spawn hd")
+                })
+                .collect(),
+        );
+    }
+    let mut files = shape(&cache);
+    if stalls(&cache).is_some() {
+        files.retain(|name| !name.ends_with("stalls"));
+    }
+    assert_eq!(files, shape(&alone));
+}
+
+/// A hundred edits keep the cache under its cap (#2842). Each edit
+/// rewrites the forty steps of `tax`, so the entries it leaves behind
+/// would pass the cap many times over; each check that ends over the cap
+/// evicts the least recently used entries before it exits, and no check
+/// waits for a collection.
+#[test]
+fn a_hundred_edits_keep_the_cache_under_its_cap() {
+    let pkg = package("growth");
+    let cache = pkg.cache();
+    // Every step multiplies by the edit number, so each edit changes every
+    // function's entry.
+    let tax = |edit: usize| GROWTH_TAX.replace("x * 1000", &format!("x * {edit}"));
+    let check = |edit: usize, cap: Option<&str>| {
+        std::fs::write(pkg.join("src/tax.hd"), tax(edit)).expect("write");
+        let r = hd(&pkg, &cache, cap, &["check"]);
+        assert_eq!(r.code, Some(0), "{}", r.err);
+        tree(&cache)
+    };
+    let first = check(0, None);
+    let grown = check(1, None) - first;
+    // One check's entries fit within 90% of the cap, with room for eight
+    // edits' more; a hundred edits' entries are twice the cap.
+    let cap = first * 10 / 9 + 8 * grown;
+    assert!(first + 100 * grown > 2 * cap, "{first} {grown}");
+    let cap = cap.to_string();
+    let mut most = 0;
+    for edit in 2..102 {
+        most = most.max(check(edit, Some(&cap)));
+    }
+    let cap: u64 = cap.parse().expect("cap");
+    assert!(most <= cap, "{most} bytes over the cap {cap}");
+    assert!(
+        DiskStore::new(cache.join("obj"))
+            .last_collection_cap()
+            .is_none(),
+        "no check asked for a collection"
+    );
+}
+
+/// The bytes of every file under `dir`.
+fn tree(dir: &Path) -> u64 {
+    // cost: walks the cache's few directories once per check.
+    let mut bytes = 0;
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("cache directory") {
+            let entry = entry.expect("cache entry");
+            if entry.file_type().expect("type").is_dir() {
+                dirs.push(entry.path());
+            } else {
+                bytes += entry.metadata().expect("size").len();
+            }
+        }
+    }
+    bytes
 }
 
 /// Runs of different programs wait for each other only on what they all

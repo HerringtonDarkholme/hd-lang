@@ -394,9 +394,10 @@ pub(crate) fn cache_cap() -> Result<u64, String> {
 }
 
 /// The store of the compiled entries under their cap. Dropping it records
-/// what it wrote; a cache over its cap or of unknown size is collected by
-/// a detached `hd cache gc`, so the command never waits for a walk
-/// (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
+/// what it wrote and evicts least recently used packs while over the cap
+/// (#2842); a cache it cannot bring under the cap, or of unknown size, is
+/// collected by a detached `hd cache gc`, so the command never waits for a
+/// walk (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
 /// misses, which the command's `DeferredStore` publishes as it puts it. A
 /// command that compiles rejects an invalid cap before it gets here.
 pub(crate) fn disk_store() -> work::Store {
