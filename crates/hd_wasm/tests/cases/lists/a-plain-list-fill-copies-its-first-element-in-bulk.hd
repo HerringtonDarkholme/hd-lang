@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: std/collections.list/impl[T] List[T].fill
+fn clear(counts: &mut List[u8]) -> void:
+    counts.fill(0)
+
+fn rename(names: &mut List[string]) -> void:
+    names.fill("x")

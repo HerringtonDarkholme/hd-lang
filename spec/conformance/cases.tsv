@@ -6651,6 +6651,7 @@ lang/references/dependent-results/conflicts-through-aliases/map-drain-through-an
 std/collections/list-methods/list-drain.hd	runtime	accept	std/collections.md#r-std-collections.list.drain
 std/collections/list-methods/list-resize.hd	runtime	accept	std/collections.md#r-std-collections.list.resize
 std/collections/list-methods/list-fill.hd	runtime	accept	std/collections.md#r-std-collections.list.fill
+std/collections/list-methods/list-fill-plain-elements.hd	runtime	accept	std/collections.md#r-std-collections.list.fill
 std/collections/list-methods/list-reverse.hd	runtime	accept	std/collections.md#r-std-collections.list.reverse
 std/collections/list-methods/list-binary-search.hd	runtime	accept	std/collections.md#r-std-collections.list.binary-search
 std/collections/map-methods/map-retain.hd	runtime	accept	std/collections.md#r-std-collections.map.retain

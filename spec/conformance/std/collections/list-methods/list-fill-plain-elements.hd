@@ -1,0 +1,44 @@
+# test: list-fill sets every element of a list of plain values, at any length
+# expect: test
+# Spec std/collections: std-collections.list.fill.
+
+struct Pair:
+    wide: i64
+    narrow: u8
+
+enum Shade:
+    Light
+    Dark(level: u16)
+
+fn is_dark_four(shade: &Shade) -> bool:
+    match shade:
+        .Dark(level) => level == 4
+        .Light => false
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("list-fill-plain-elements"):
+        for count in [0, 1, 2, 3, 5, 63, 64, 65, 1000]:
+            let mut bytes: List[u8] = [for i in 0..count => u8(i % 251)]
+            snapshot := bytes
+            bytes.fill(7)
+            assert_equal(bytes, [for _ in 0..count => u8(7)])
+            assert_equal(snapshot, [for i in 0..count => u8(i % 251)])
+            let mut wide: List[i64] = [for i in 0..count => i64(i)]
+            wide.fill(-3)
+            assert_equal(wide, [for _ in 0..count => i64(-3)])
+            let mut pairs = [for i in 0..count => Pair { wide: i64(i), narrow: 1 }]
+            pairs.fill(Pair { wide: -9, narrow: 200 })
+            assert_equal(pairs.len(), count)
+            assert(pairs.iter().all(fn(p: &Pair): p.wide == -9 && p.narrow == 200))
+            let mut tuples: List[(u32, bool)] = [for i in 0..count => (u32(i), false)]
+            tuples.fill((5, true))
+            assert_equal(tuples, [for _ in 0..count => (u32(5), true)])
+            let mut options: List[u32?] = [for i in 0..count => .Some(u32(i))]
+            options.fill(.None)
+            assert(options.iter().all(fn(o: &(u32?)): o.is_none()))
+            let mut shades: List[Shade] = [for _ in 0..count => .Light]
+            shades.fill(.Dark(4))
+            assert_equal(shades.len(), count)
+            assert(shades.iter().all(is_dark_four))

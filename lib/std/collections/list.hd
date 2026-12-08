@@ -12,6 +12,7 @@ use std.num.Num
 use std.ops.Range
 use std.rt.{Drop}
 use std.rt.{panic_with}
+use std.rt.{address_of, copy_bytes, load_u32, needs_drop, size_of}
 
 impl[T] List[T]:
     # cost: O(1) for unique storage, O(n) for the first copy-on-write change.
@@ -266,10 +267,26 @@ impl[T] List[T]:
     ## Replaces every element with a copy of `value`.
     ## See [std-collections.list.fill](../../../spec/std/collections.md#r-std-collections.list.fill).
     pub fn fill(&mut self, value: T) -> void:
-        let index: usize = 0
-        while index < self.len():
-            self[index] = value
-            index += 1
+        if needs_drop::[T]():
+            let index: usize = 0
+            while index < self.len():
+                self[index] = value
+                index += 1
+        else if self.len() > 0:
+            # An element that needs no drop is plain bytes. The first
+            # write takes the buffer as its own; the rest copy the filled
+            # prefix onto the next stretch, doubling it: log2(len) bulk
+            # copies, as `UniqList::filled` does. The elements start 16
+            # bytes into the buffer (crates/hd_wasm/DESIGN.md §23.7).
+            count := self.len()
+            self[0] = value
+            size := size_of::[T]()
+            first := usize(load_u32(address_of(self))) + 16
+            let done: usize = 1
+            while done < count:
+                step := if count - done < done: count - done else: done
+                copy_bytes(first + done * size, first, step * size)
+                done += step
 
     ## Reverses the elements in place.
     ## See [std-collections.list.reverse](../../../spec/std/collections.md#r-std-collections.list.reverse).
