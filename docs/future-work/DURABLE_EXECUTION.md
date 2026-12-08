@@ -186,6 +186,10 @@ resume(id):
         a handle a result created and no result closed is registered lost
         an Abort row, or a Cancel of its scope, ends an operation:
             replay rebuilds the cancellation, as it does today
+            Abort is one row, synced before the provider is told to stop,
+            so the row is the program's decision: a crash after it
+            leaves the operation aborted; a crash before it leaves the
+            operation active, and the replayed program aborts it again
     at the boundary, for every intent still active (no result, no abort):
         Restartable   → dispatch its recorded request again, same identity
         Checked       → run its check: done, untouched, or FsError (above)
@@ -322,7 +326,9 @@ pub fn step_key() -> string?
   its boundary. Replay and downtime are not counted, unlike durable time
   (question 4), which counts downtime. So a resume gets the same limit
   afresh, and a step that ran out of time waiting on a slow service gets
-  another attempt.
+  another attempt. `hd resume --time-limit DURATION` replaces the pinned
+  limit, so a step that needs longer than the limit can finish. Raising
+  it changes nothing replayed, since replay is not counted.
 - **Retries** compose: an `@step` function whose body is
   `apply!(retry(...)):` keeps the attempts inside one step.
 
@@ -702,7 +708,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
   - a `Cancel` row is recorded as today;
   - Ctrl-C exits with no `End` row;
   - `hd resume --cancel ID` takes the lock, failing while the run is running. It writes a new `run.json` marked cancelled, syncs it, renames it over the old one and syncs the directory. It does no replay, so it works after any upgrade. The program's cleanup does not run, as after `kill -9`.
-- **Sandbox:** grants come from `run.json`, and `--cap` is refused on resume.
+- **Sandbox:** grants come from `run.json`, and `--cap` is refused on resume. Of the limits, only `--time-limit` may change on resume.
 
 **CLI.**
 - `hd run --durable FILE [ARGS]` prints the run id.
@@ -736,6 +742,8 @@ handle is live or failed in a defined way, not only the final output.
 | A step is cancelled and its cancellation completes; the program continues, then crashes during unrelated work | The step does not start again on resume |
 | A step passes `--time-limit` while the host is live | The host catches the `time-limit` panic: no `StepEnd`, no `End`; a resume starts a new attempt |
 | `main` exhausts the heap | An `End` row records `heap-exhausted`; `hd resume` refuses the run |
+| A step needs 50 s under `--time-limit 30s`; `hd resume --time-limit 60s` | The step's new attempt finishes; the replayed part is unchanged |
+| A crash after an `Abort` row is synced, before the provider stops H | H is aborted on resume and never sent again |
 | A run with `--time-limit 30s` resumed after a 2 h outage | The limit counts live time past the boundary, so the resume runs |
 | A step that panics on every attempt | `StepEnd` records the panic; the caller panics at the step's call; a resume replays the same panic and makes no new attempt |
 | `main` panics after three calls | An `End` row records it; `hd resume` refuses the run |
