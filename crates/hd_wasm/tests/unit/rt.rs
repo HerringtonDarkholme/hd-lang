@@ -479,6 +479,7 @@ mod list_size_overflow_tests {
             counted: Counted::None,
             parts: vec![],
             cyclic: false,
+            leaf: false,
         };
         // Zero-sized elements let us construct valid near-limit lengths with
         // only a header allocation; no giant buffers or billion-step loops.

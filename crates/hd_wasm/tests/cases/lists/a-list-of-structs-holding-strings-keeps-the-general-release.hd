@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: drop_elems
+# Neighbour of a-list-of-strings-frees-each-last-count-with-no-drain: an
+# element that counts as a struct of two strings is no single leaf, so
+# each string still goes through `rt:release_ref` and its drain.
+struct Pair:
+    name: string
+    note: string
+
+fn count(text: string) -> usize:
+    pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
+    pairs.len()

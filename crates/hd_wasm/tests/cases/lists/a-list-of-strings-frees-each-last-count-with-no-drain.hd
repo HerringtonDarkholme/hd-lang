@@ -1,0 +1,9 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: drop_elems
+# A string's block holds nothing to release, so the list's glue takes
+# each element's count through std's `release` and frees the block at
+# its last count, inline, with no drain (#2931).
+fn count(text: string) -> usize:
+    parts := text.split(",").collect::[List[string]]()
+    parts.len()

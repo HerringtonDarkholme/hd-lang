@@ -244,6 +244,7 @@ impl Sample for Elem {
             counted: s(seed + 2),
             parts: s(seed + 3),
             cyclic: s(seed + 4),
+            leaf: s(seed + 5),
         }
     }
 }

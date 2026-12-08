@@ -1,0 +1,60 @@
+# @dump: stdout
+# @build: release | release checked
+# A list whose elements are leaves (strings, optional strings, counted
+# references to plain values) frees each element's block at its last
+# count, with no drain (#2931): dropped while unique, while the list is
+# shared, and while its elements are shared. The checked build's exit
+# audit sees every block freed once.
+use std.console.println
+
+struct Point:
+    x: i64
+    y: i64
+
+fn words(n: usize, tag: string) -> List[string]:
+    let mut out: List[string] = []
+    for i in 0..n:
+        out.push("${tag}${i}")
+    out
+
+fn unique(n: usize) -> usize:
+    xs := words(n, "u")
+    xs.len()
+
+fn shared_list(n: usize) -> usize:
+    xs := words(n, "s")
+    ys := xs
+    xs.len() + ys.len()
+
+fn shared_elements(n: usize) -> usize:
+    xs := words(n, "e")
+    let mut kept: List[string] = []
+    for i in 0..n:
+        if i % 2 == 0:
+            kept.push(xs[i])
+    total := xs.len()
+    _ := xs
+    total + kept.len() + kept[0].len()
+
+fn optional(n: usize) -> usize:
+    let mut xs: List[string?] = []
+    for i in 0..n:
+        xs.push(if i % 3 == 0: .None else: .Some("o${i}"))
+    xs.len()
+
+fn points(n: usize) -> i64:
+    let mut xs: List[*Point] = []
+    for i in 0..n:
+        xs.push(box(Point { x: i64(i), y: 2 }))
+    first := xs[0]
+    let sum: i64 = 0
+    for p in xs:
+        sum += p.x + p.y
+    sum + first.x
+
+pub fn main() -> void $ Console:
+    println(unique(5))
+    println(shared_list(4))
+    println(shared_elements(6))
+    println(optional(7))
+    println(points(5))
