@@ -50,6 +50,7 @@ mod json_object_remove;
 mod lazy_borrow_work;
 mod lazy_ifaces;
 mod least_common_type_run;
+mod map_probe_work;
 mod map_run;
 mod match_decision_tree_run;
 mod match_work;

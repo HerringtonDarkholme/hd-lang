@@ -273,89 +273,110 @@ impl Em<'_, '_, '_> {
     /// aliasing store, mutable reference and collection change is rejected
     /// conservatively.
     fn preserves_map_probe(&self, i: u32, map: u32) -> bool {
-        let k = i as usize;
-        // Boundary counts lower at their target, not at this metadata row.
-        if hd_tir::ir::count::boundary(self.b, k) {
-            return true;
-        }
-        match self.b.tags[k] {
-            Tag::ItemRef
-            | Tag::Prim
-            | Tag::Is
-            | Tag::Coerce
-            | Tag::NewStruct
-            | Tag::CopyStruct
-            | Tag::NewVariant
-            | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap
-            | Tag::RefIdentity
-            | Tag::Read
-            | Tag::Drop
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::IsUnique => true,
-            Tag::Call => self
-                .b
-                .callee(k)
-                .is_some_and(|callee| !self.input.own_cx.may_write(&callee)),
-            Tag::Block => self.block_preserves_map_probe(i, map),
-            // An inlined body's scope, which runs no cleanup suite.
-            Tag::Scope => {
-                let [body, suites] = self.b.data[k];
-                (suites == NONE || self.b.record(suites).is_empty())
-                    && self.block_preserves_map_probe(body, map)
+        // cost: visit each statement in this intervening subtree once.
+        // The enclosing backward search stops at the preceding probe, so
+        // searches inspect disjoint statement ranges. No native recursion.
+        let mut pending = Vec::new();
+        let mut next = Some(i);
+        while let Some(i) = next.take().or_else(|| pending.pop()) {
+            crate::work::map_probe();
+            let k = i as usize;
+            // Boundary counts lower at their target, not at this metadata row.
+            if hd_tir::ir::count::boundary(self.b, k) {
+                continue;
             }
-            Tag::Store => {
-                let map_place = self
+            let preserves = match self.b.tags[k] {
+                Tag::ItemRef
+                | Tag::Prim
+                | Tag::Is
+                | Tag::Coerce
+                | Tag::NewStruct
+                | Tag::CopyStruct
+                | Tag::NewVariant
+                | Tag::NewTuple
+                | Tag::NewList
+                | Tag::NewMap
+                | Tag::RefIdentity
+                | Tag::Read
+                | Tag::Drop
+                | Tag::LoanEnd
+                | Tag::Retain
+                | Tag::Release
+                | Tag::IsUnique => true,
+                Tag::Call => self
                     .b
-                    .tags
-                    .get(map as usize)
-                    .filter(|&&tag| tag == Tag::Read)
-                    .and_then(|_| self.b.decode_place(self.b.data[map as usize][0]));
-                let stored = self.b.decode_place(self.b.data[k][0]);
-                matches!((map_place, stored), (Some(map), Some(stored))
-                    if matches!((map.root, stored.root),
-                        (PlaceRoot::Local(a), PlaceRoot::Local(b)) if a != b)
-                    && stored.proj.is_empty())
+                    .callee(k)
+                    .is_some_and(|callee| !self.input.own_cx.may_write(&callee)),
+                Tag::Block => {
+                    pending.extend_from_slice(self.b.record(self.b.data[k][0]));
+                    true
+                }
+                // An inlined body's scope, which runs no cleanup suite.
+                Tag::Scope => {
+                    let [body, suites] = self.b.data[k];
+                    if (suites != NONE && !self.b.record(suites).is_empty())
+                        || self.b.tags.get(body as usize) != Some(&Tag::Block)
+                    {
+                        false
+                    } else {
+                        pending.push(body);
+                        true
+                    }
+                }
+                Tag::Store => {
+                    let map_place = self
+                        .b
+                        .tags
+                        .get(map as usize)
+                        .filter(|&&tag| tag == Tag::Read)
+                        .and_then(|_| self.b.decode_place(self.b.data[map as usize][0]));
+                    let stored = self.b.decode_place(self.b.data[k][0]);
+                    matches!((map_place, stored), (Some(map), Some(stored))
+                        if matches!((map.root, stored.root),
+                            (PlaceRoot::Local(a), PlaceRoot::Local(b)) if a != b)
+                        && stored.proj.is_empty())
+                }
+                Tag::Match => {
+                    let arms = self.b.record(self.b.data[k][1]);
+                    if arms
+                        .iter()
+                        .any(|&arm| self.b.tags.get(arm as usize) != Some(&Tag::Block))
+                    {
+                        false
+                    } else {
+                        pending.extend_from_slice(arms);
+                        true
+                    }
+                }
+                Tag::SwitchTag | Tag::SwitchInt | Tag::ToArm | Tag::Break | Tag::Unreachable => {
+                    true
+                }
+                Tag::Intrinsic => matches!(
+                    IntrinsicOp::from_u32(self.b.data[k][0]),
+                    Some(
+                        IntrinsicOp::ListLen
+                            | IntrinsicOp::MapLen
+                            | IntrinsicOp::MapSlots
+                            | IntrinsicOp::MapSlotNext
+                            | IntrinsicOp::MapSlotEntry
+                            | IntrinsicOp::StrIndex
+                            | IntrinsicOp::StrConcat
+                            | IntrinsicOp::StrEq
+                            // A moved place left empty is no map's buffer.
+                            | IntrinsicOp::Empty
+                    )
+                ),
+                _ => false,
+            };
+            if !preserves {
+                return false;
             }
-            Tag::Match => self
-                .b
-                .record(self.b.data[k][1])
-                .iter()
-                .all(|&block| self.block_preserves_map_probe(block, map)),
-            Tag::SwitchTag | Tag::SwitchInt | Tag::ToArm | Tag::Break | Tag::Unreachable => true,
-            Tag::Intrinsic => matches!(
-                IntrinsicOp::from_u32(self.b.data[k][0]),
-                Some(
-                    IntrinsicOp::ListLen
-                        | IntrinsicOp::MapLen
-                        | IntrinsicOp::MapSlots
-                        | IntrinsicOp::MapSlotNext
-                        | IntrinsicOp::MapSlotEntry
-                        | IntrinsicOp::StrIndex
-                        | IntrinsicOp::StrConcat
-                        | IntrinsicOp::StrEq
-                        // A moved place left empty is no map's buffer.
-                        | IntrinsicOp::Empty
-                )
-            ),
-            _ => false,
         }
-    }
-
-    fn block_preserves_map_probe(&self, block: u32, map: u32) -> bool {
-        self.b.tags.get(block as usize) == Some(&Tag::Block)
-            && self
-                .b
-                .record(self.b.data[block as usize][0])
-                .iter()
-                .all(|&i| self.preserves_map_probe(i, map))
+        true
     }
 
     /// The preceding `MapGet` or `MapEntry`
-    /// whose hash and entry a `MapSet` may reuse. Both operations must be statements of
+    /// whose hash and entry a later map operation may reuse. Both operations must be statements of
     /// one block, name equivalent reads of the map and key, and have no
     /// possibly-changing statement between them.
     fn map_probe_source(&self, i: u32, map: u32, key: u32) -> Option<u32> {
@@ -366,6 +387,7 @@ impl Em<'_, '_, '_> {
         }
         let items = self.b.record(self.b.data[block as usize][0]);
         for &candidate in items.get(..pos)?.iter().rev() {
+            crate::work::map_probe();
             let k = candidate as usize;
             if self.b.tags.get(k) == Some(&Tag::Intrinsic)
                 && matches!(
@@ -447,7 +469,20 @@ impl Em<'_, '_, '_> {
             self.map_put_taking_key(m, vt, &e, (&kl, h, probe), &Src::Ref(args[2]))?;
             return self.put_back(args[0], m);
         }
-        let (h, ent, lookup) = if matches!(ops, KeyOps::Call { .. }) {
+        // Reuse only the probe, not the returned value: each read still
+        // loads and counts its own result. Custom key operations retain
+        // their complete hash/equality call sequence.
+        let reused = if matches!(op, IntrinsicOp::MapGet | IntrinsicOp::MapEntry)
+            && !matches!(ops, KeyOps::Call { .. })
+        {
+            self.map_probe_source(i, args[0], args[1])
+                .and_then(|source| self.map_probes.get(&source).copied())
+        } else {
+            None
+        };
+        let (h, ent, lookup) = if let Some(probe) = reused {
+            (probe.hash, probe.entry, probe.lookup)
+        } else if matches!(ops, KeyOps::Call { .. }) {
             // User-defined hash/equality operations keep their exact call
             // sequence, ownership and previously cached probe semantics.
             let (kl, h) = self.map_key(m, args[1], &e, &ops)?;

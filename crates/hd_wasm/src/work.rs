@@ -22,6 +22,17 @@ thread_local! {
     static DROP_PARTS: Cell<Option<u64>> = const { Cell::new(None) };
     static LOOP_VERSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMPTY_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static MAP_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts preceding statements and nested statements inspected by the
+/// emitter's map-probe reuse proof.
+pub fn count_map_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&MAP_PROBES, run)
+}
+
+pub(crate) fn map_probe() {
+    add(&MAP_PROBES, 1);
 }
 
 /// Counts the members of a block that emitting a whole-value `Drop` after

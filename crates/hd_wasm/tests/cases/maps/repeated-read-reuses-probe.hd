@@ -1,0 +1,56 @@
+# @dump: wat
+# @build: release | wasmtime release
+# expected: repeated builtin-key reads share one lookup, including misses
+# and indexed reads. Each counted result still owns its own copy.
+# Writes and custom hash/equality calls keep separate probes.
+
+fn integer(values: &Map[i32, i64], key: i32) -> i64:
+    first := values.get(key).unwrap_or(0)
+    second := values.get(key).unwrap_or(0)
+    first + second
+
+fn text(values: &Map[string, i64], key: string) -> i64:
+    first := values.get(key).unwrap_or(0)
+    second := values.get(key).unwrap_or(0)
+    first + second
+
+fn wide_key(values: &Map[u64, i64], key: u64) -> i64:
+    first := values.get(key).unwrap_or(0)
+    second := values.get(key).unwrap_or(0)
+    first + second
+
+fn counted(values: &Map[string, List[string]], key: string) -> (List[string]?, List[string]?):
+    first := values.get(key)
+    second := values.get(key)
+    (first, second)
+
+fn indexed(values: &Map[string, i64], key: string) -> i64:
+    values[key] + values[key]
+
+fn update_after_reads(values: &mut Map[string, i64], key: string) -> i64:
+    first := values.get(key).unwrap_or(0)
+    second := values.get(key).unwrap_or(0)
+    values[key] = first + second + 1
+    first + second
+
+fn changed(values: &mut Map[string, i64], key: string) -> i64:
+    first := values.get(key).unwrap_or(0)
+    values[key] = first + 1
+    second := values.get(key).unwrap_or(0)
+    first + second
+
+fn changed_key(values: &Map[string, i64], first_key: string, second_key: string) -> i64:
+    let key = first_key
+    first := values.get(key).unwrap_or(0)
+    key = second_key
+    second := values.get(key).unwrap_or(0)
+    first + second
+
+@derive(Eq, Hash)
+struct Key:
+    value: i32
+
+fn custom(values: &Map[Key, i64], key: Key) -> i64:
+    first := values.get(key).unwrap_or(0)
+    second := values.get(key).unwrap_or(0)
+    first + second
