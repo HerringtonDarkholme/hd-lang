@@ -184,7 +184,9 @@ resume(id):
     replay every row silently, through the end
         a step with no StepEnd stays Pending until here (below)
         a handle a result created and no result closed is registered lost
-    at the boundary, for every intent with no result:
+        an Abort row, or a Cancel of its scope, ends an operation:
+            replay rebuilds the cancellation, as it does today
+    at the boundary, for every intent still active (no result, no abort):
         Restartable   → dispatch its recorded request again, same identity
         Checked       → run its check: done, untouched, or FsError (above)
         Timer         → set it for its recorded deadline
@@ -198,6 +200,9 @@ resume(id):
     continue live, appending to the same journal
 ```
 
+An aborted operation is finished, not unfinished. A `race!` loser or a
+timed-out request whose abort was recorded is never dispatched again,
+and neither is a cancelled step, which has an abort and no `StepEnd`.
 No row is ever discarded. So every guest-visible handle at the boundary
 is either live again or failed in a defined way. A logical operation's
 identity, the run id plus the row that started it, never changes.
@@ -245,8 +250,8 @@ pub fn step_key() -> string?
   does. So a sibling in a `join!` that ran while the step was suspended
   runs at the same point on replay, and the wake poll counts the replayer
   checks still match. The step's instance is never started. A step with
-  no `StepEnd` is unfinished: at the boundary a new attempt reruns the
-  body from its start (2a). The old attempt's rows are kept but never
+  no `StepEnd` and no abort is unfinished: at the boundary a new attempt
+  reruns the body from its start (2a). The old attempt's rows are kept but never
   served; no row is ever discarded. Calls inside a step must therefore be
   idempotent or carry keys built from `step_key()`. A file or socket the
   step opened is reopened, so the lost-resource rule (question 3) never
@@ -257,7 +262,11 @@ pub fn step_key() -> string?
   nested `ctx.run` the same way. The panic is the outer step's result, by
   the panic rule below. So only the main instance starts steps, and
   replay keeps their order. In place, a nested step runs as plain code,
-  and `hd test --durable` (question 11) catches it.
+  and `hd test --durable` (question 11) catches it. `hd lint` also flags
+  the direct case before a run: an `@step` function or `step_do!` body
+  that calls an `@step` function or `step_do!` by name. A call through a
+  function value is left to the run-time check. The lint is a second,
+  small compiler change, and needs approval too.
 - **Identity and attempts.** The identity is the run id, the name (an
   `@step` function's path), and the count of earlier same-named steps in
   the run. The attempt number is not part of it, so a retried step keeps
@@ -296,14 +305,24 @@ pub fn step_key() -> string?
     is a host failure. The run stops and stays resumable.
 
   No language rule is added. Tier 2 can run the step's instance in another process.
-- **Panics and traps.** A panic in a step's instance is that step's
-  result: `StepEnd` records it, and the caller panics with it at the
-  step's call, live and on replay alike. A panic in the main instance
-  writes an `End` row with the panic, so `hd resume` refuses the run
-  instead of running into the same panic; `hd resume --list` shows it as
-  failed. A run stopped by something another run may not repeat stays
-  resumable, with no `End` row: `heap-exhausted`, a stack overflow, a
-  host limit, or the process being killed.
+- **Panics and traps.** The host classifies a stop before it writes
+  any terminal row:
+
+  | Stop | In a step | In `main` | A later resume |
+  | --- | --- | --- | --- |
+  | Normal return | `StepEnd` with the value | `End` | replays the value; a finished run is refused |
+  | A panic, including `heap-exhausted` and `stack-exhausted` | `StepEnd` with the panic; the caller panics with it | `End` with the panic; `hd resume --list` shows it failed | replays the panic; a failed run is refused |
+  | `time-limit` | no `StepEnd` | no `End` | starts a new attempt or continues live |
+  | The process is killed, or a host failure at the step frame | no `StepEnd` | no `End` | starts a new attempt or continues live |
+
+  Heap and stack exhaustion are final because they repeat: the program
+  bytes, the host's limits and every recorded host result are fixed, so
+  a resume would stop at the same allocation. Under `--durable`,
+  `--time-limit` counts the time each process spends running live past
+  its boundary. Replay and downtime are not counted, unlike durable time
+  (question 4), which counts downtime. So a resume gets the same limit
+  afresh, and a step that ran out of time waiting on a slow service gets
+  another attempt.
 - **Retries** compose: an `@step` function whose body is
   `apply!(retry(...)):` keeps the attempts inside one step.
 
@@ -713,6 +732,11 @@ handle is live or failed in a defined way, not only the final output.
 | A crash after each inline Checked call, before its result row | The check returns the original result; nothing runs twice |
 | A completed step that suspended before a sibling's call | Replay serves the sibling's call first, as recorded |
 | Two concurrent resumes | Only one runs live |
+| A `race!` whose timer wins aborts request H; the program continues, then crashes during a later sleep | H is not sent again on resume; the sleep is reset for its deadline |
+| A step is cancelled and its cancellation completes; the program continues, then crashes during unrelated work | The step does not start again on resume |
+| A step passes `--time-limit` while the host is live | The host catches the `time-limit` panic: no `StepEnd`, no `End`; a resume starts a new attempt |
+| `main` exhausts the heap | An `End` row records `heap-exhausted`; `hd resume` refuses the run |
+| A run with `--time-limit 30s` resumed after a 2 h outage | The limit counts live time past the boundary, so the resume runs |
 | A step that panics on every attempt | `StepEnd` records the panic; the caller panics at the step's call; a resume replays the same panic and makes no new attempt |
 | `main` panics after three calls | An `End` row records it; `hd resume` refuses the run |
 | Connect completes, a recorded sleep, crash, then the first read after resume | The handle is registered lost during replay; the read returns `IoError.Closed`, not a host contract failure |
