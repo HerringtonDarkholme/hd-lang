@@ -82,7 +82,7 @@ trailing-block step is added now ("add it now, think about its naming").
     - In place, a step sees the globals its caller set, such as a logger configured in `main`. In a durable run, it starts from the program's initial globals, since a worker runs `hd.init` before it serves a frame ([`std-remote.workers.serve`](../../spec/std/remote.md#r-std-remote.workers.serve)).
     - In place, a worker the step started outlives it, so a returned remote reference works. In a durable run, calls through it return `CrossError`.
 11. **Decided (owner, 2026-12-08):** `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in question 10. It reuses the step instance and needs no journal.
-12. **Decided (owner, 2026-12-08: "let's forbid nested steps"):** a step started inside a running step panics. Nesting was the only way a retried step could rerun a finished step under its old identity with different work (it charged A, and the retry charges B under A's key). Temporal, DBOS, Vercel, Cloudflare, void and Inngest key a step by its position or name and compare no inputs; none nests steps.
+12. **Decided (owner, 2026-12-08: "let's forbid nested steps"; "Durable runs only"):** in a durable run, a step started inside a running step panics; in place it runs as plain code, and `hd test --durable` catches it. Nesting was the only way a retried step could rerun a finished step under its old identity with different work (it charged A, and the retry charges B under A's key). Temporal, DBOS, Vercel, Cloudflare, void and Inngest key a step by its position or name and compare no inputs; none nests steps.
 
 ## Problems It Solves
 
@@ -251,11 +251,13 @@ pub fn step_key() -> string?
   idempotent or carry keys built from `step_key()`. A file or socket the
   step opened is reopened, so the lost-resource rule (question 3) never
   applies inside a step.
-- **No nested steps.** A step started while a step is running panics
-  with "nested step", in place and in a durable run alike, so `hd test`
-  catches it. Restate refuses a nested `ctx.run` the same way. The panic
-  is the outer step's result, by the panic rule below. So only the main
-  instance starts steps, and replay keeps their order.
+- **No nested steps.** In a durable run, `step_do!` in a step's
+  instance panics with "nested step": that instance's host serves a step,
+  so it refuses another, however the call was reached. Restate refuses a
+  nested `ctx.run` the same way. The panic is the outer step's result, by
+  the panic rule below. So only the main instance starts steps, and
+  replay keeps their order. In place, a nested step runs as plain code,
+  and `hd test --durable` (question 11) catches it.
 - **Identity and attempts.** The identity is the run id, the name (an
   `@step` function's path), and the count of earlier same-named steps in
   the run. The attempt number is not part of it, so a retried step keeps
@@ -442,7 +444,7 @@ place of `ApiError`.
 | A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
 | `step_do!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start at the boundary, under the same step key |
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
-| A step inside a step, such as an `@step` helper called from another step | Nesting would let a retried step rerun a finished one under its old identity with different work | Panics with "nested step", in place and durably alike; `hd test` catches it |
+| A step inside a step, such as an `@step` helper called from another step | Nesting would let a retried step rerun a finished one under its old identity with different work | In a durable run it panics with "nested step"; in place it runs as plain code; `hd test --durable` catches it |
 | `join!(left: step S then call C, right: call B)`; S suspends, so B runs before C; S completes | Returning S at `StepBegin` would run C before B | S stays `Pending` until its `StepEnd` row, so B is served first, then C |
 | A step increments a `Counter` installed with `$.with` | A replayed step would lose the change | Refused before the step starts: `durable-unsupported` naming `Counter` |
 | A step changes a global `box` through a helper | The caller would see a change that replay loses | The change stays in the step's instance, live and on replay alike |

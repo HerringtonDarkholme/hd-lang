@@ -20,8 +20,8 @@ pub fn step() -> Step:
 ## from its start at the resume boundary, under the same step key.
 ## Workers the step starts end with it, so a remote reference it returns
 ## fails with `CrossError` when called. Outside a durable run, `step_do!`
-## just runs `body`. A step started while a step is running panics with
-## "nested step", in place and in a durable run alike.
+## just runs `body`. In a durable run, a step started inside a running step
+## panics with "nested step"; in place it runs as plain code.
 pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
     panic("todo")
 
