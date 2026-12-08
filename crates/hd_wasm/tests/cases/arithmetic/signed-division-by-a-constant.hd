@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: release
+# expected: a signed quotient by a constant other than 0 and -1 is
+# `i32.div_s` or `i64.div_s` at the operands' width, with no widening and
+# no range check (#2922): only `MIN / -1` leaves the type. `negated`
+# keeps the widened division and its range check.
+fn seventh(x: i32) -> i32:
+    x / 7
+
+fn wide_third(x: i64) -> i64:
+    x / -3
+
+fn small_third(x: i8) -> i8:
+    x / 3
+
+fn negated(x: i32) -> i32:
+    x / -1

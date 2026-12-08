@@ -25,6 +25,9 @@
 //! check covers, nothing on the way changing either ([`dominated`],
 //! #2882).
 //!
+//! In release, each signed `/` and `%` whose operands an integer range
+//! proof shows nonnegative divides unsigned ([`signs`], #2922).
+//!
 //! In release, a loop that writes no memory then reads each load through
 //! a reference, and each element prefix whose list and index it never
 //! changes (#2935), once before it, and loses each `if i >= n: panic`
@@ -52,6 +55,7 @@ mod load_reuse;
 mod loop_loads;
 mod places;
 mod room;
+mod signs;
 mod table;
 mod vectors;
 
@@ -126,8 +130,12 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     let mut room = Vec::new();
     let mut headers = Vec::new();
     let dominated = release && dominated::candidates(b);
-    let facts = (dominated || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
+    let divides = release && signs::divides(b);
+    let facts = (dominated || divides || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
     if let Some(f) = &facts {
+        if divides {
+            signs::run(b, f);
+        }
         if dominated {
             proven.extend(dominated::proofs(b, &f.topo, &f.nest, &f.awaits, &|i| {
                 call_writes(b, cx, i)

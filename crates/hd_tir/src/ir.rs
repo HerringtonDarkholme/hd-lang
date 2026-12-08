@@ -507,9 +507,23 @@ impl PrimOp {
         PrimOp::SatSub,
         PrimOp::Select,
     ];
+    /// The bit of a `Prim` operator word that says a proof showed both
+    /// operands of a signed `/` or `%` nonnegative (`hd_opt::prove`'s
+    /// `signs`, #2922): the quotient and remainder are then the unsigned
+    /// ones, so a backend divides unsigned, with no sign correction and
+    /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past it.
+    pub const NONNEG: u32 = 1 << 31;
+
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get(v as usize).copied()
+        Self::ALL.get((v & !Self::NONNEG) as usize).copied()
+    }
+
+    /// Whether operator word `v` is a division a proof gave nonnegative
+    /// operands.
+    #[must_use]
+    pub fn nonneg(v: u32) -> bool {
+        v & Self::NONNEG != 0 && matches!(Self::from_u32(v), Some(Self::Div | Self::Rem))
     }
 
     /// The lane-wise operator a `std.simd` method's `@intrinsic` key

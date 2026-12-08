@@ -265,6 +265,10 @@ pub struct Input<'a> {
     /// Whether the count fast paths on known block starts are emitted
     /// inline (`opt::inline_counts`): the wasmtime pipeline's choice.
     pub inline_counts: bool,
+    /// Whether a nonnegative 32-bit dividend's division by a constant is
+    /// a 64-bit multiply and shift (`hd_opt::passes::flags::MUL_DIVIDE`):
+    /// the wasmtime pipeline's choice.
+    pub mul_divide: bool,
     pub host_refs: &'a [(Ty, Hash128)],
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
@@ -841,6 +845,7 @@ fn link(
         promote_args: input.promote_args,
         runtime: input.runtime,
         inline_counts: input.inline_counts,
+        mul_divide: input.mul_divide,
         host_refs: input.host_refs,
         own_cx: input.own_cx,
         mutation_targets: input.mutation_targets,

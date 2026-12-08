@@ -3,7 +3,6 @@
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[N < Integer] N.checked_add[i64]" (func $"impl[N < Integer] N.checked_add[i64]" (param i64 i64) (result i32 i64)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "days_in_month" (func $days_in_month (param i64 i64) (result i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "days_from_civil" (func $days_from_civil (param i64 i64 i64) (result i64)))
@@ -97,16 +96,6 @@
         br 1
       end
       local.get $t17
-      local.tee $t15
-      i64.const -9223372036854775808
-      i64.eq
-      i32.const 0
-      i32.and
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t15
       i64.const 12
       i64.div_s
       local.set $t15
@@ -490,7 +479,6 @@
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[N < Integer] N.checked_add[i64]" (func $"impl[N < Integer] N.checked_add[i64]" (param i64 i64) (result i32 i64)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "days_in_month" (func $days_in_month (param i64 i64) (result i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "days_from_civil" (func $days_from_civil (param i64 i64 i64) (result i64)))
@@ -584,16 +572,6 @@
         br 1
       end
       local.get $t17
-      local.tee $t15
-      i64.const -9223372036854775808
-      i64.eq
-      i32.const 0
-      i32.and
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t15
       i64.const 12
       i64.div_s
       local.set $t15

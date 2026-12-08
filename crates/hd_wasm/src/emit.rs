@@ -5000,6 +5000,7 @@ impl Em<'_, '_, '_> {
 
     fn prim(&mut self, i: u32, op: u32, rec: u32) -> StageResult<()> {
         // The checker writes a `PrimOp` word.
+        let nonneg = PrimOp::nonneg(op);
         let op = PrimOp::from_u32(op).expect("an operator");
         let ops = self.rec(rec);
         if let Some(&x) = ops.first()
@@ -5010,7 +5011,7 @@ impl Em<'_, '_, '_> {
         if op == PrimOp::Select {
             self.select_value(&ops, self.ty(i))?;
         } else {
-            self.prim_value(op, &ops, self.ty(i))?;
+            self.prim_value_of(op, &ops, self.ty(i), nonneg)?;
         }
         self.store(i)
     }
@@ -5061,6 +5062,12 @@ impl Em<'_, '_, '_> {
     /// primitives' operator and comparison impls
     /// (`expr.op.std.intrinsic-method`) share it.
     fn prim_value(&mut self, op: PrimOp, ops: &[u32], ty: Ty) -> StageResult<()> {
+        self.prim_value_of(op, ops, ty, false)
+    }
+
+    /// [`Self::prim_value`] of a `Prim` whose word may say its operands
+    /// are nonnegative (`nonneg`, [`PrimOp::NONNEG`]).
+    fn prim_value_of(&mut self, op: PrimOp, ops: &[u32], ty: Ty, nonneg: bool) -> StageResult<()> {
         let t0 = ops.first().map_or(Ty::I32, |r| self.ty_of(*r));
         let (bits, signed, float) = self.num(t0);
         let v0 = self.vals(t0)?;
@@ -5077,7 +5084,7 @@ impl Em<'_, '_, '_> {
                 self.wrapping(op, ops, bits, signed)?;
             }
             PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Div | PrimOp::Rem | PrimOp::Neg => {
-                self.checked(op, ops, bits, signed)?;
+                self.checked(op, ops, bits, signed, nonneg)?;
             }
             PrimOp::Pow => self.int_pow(ops, bits, signed)?,
             PrimOp::Eq | PrimOp::Ne | PrimOp::Lt | PrimOp::Le | PrimOp::Gt | PrimOp::Ge => {
@@ -5455,44 +5462,33 @@ impl Em<'_, '_, '_> {
     /// Checked integer arithmetic (`types.arith.checked`): sub-word widths
     /// compute exactly in `i32` and 32-bit widths in `i64`, each checked
     /// against the type's range; 64-bit widths test the native result.
-    fn checked(&mut self, op: PrimOp, ops: &[u32], bits: u8, signed: bool) -> StageResult<()> {
+    fn checked(
+        &mut self,
+        op: PrimOp,
+        ops: &[u32],
+        bits: u8,
+        signed: bool,
+        nonneg: bool,
+    ) -> StageResult<()> {
         // An unsigned quotient or remainder is never larger than its
-        // dividend, so it needs only the zero check, at its own width.
-        if !signed && bits <= 32 && matches!(op, PrimOp::Div | PrimOp::Rem) {
-            // A nonzero literal divisor needs no check, and a power of two
-            // is a shift or a mask.
-            if let Some(c) = self.const_u32(ops[1]).filter(|c| *c != 0) {
-                self.comp(ops[0], 0)?;
-                if c.is_power_of_two() {
-                    if op == PrimOp::Div {
-                        self.f.u32(c.trailing_zeros());
-                        self.f.op(I::I32ShrU);
-                    } else {
-                        self.f.u32(c - 1);
-                        self.f.op(I::I32And);
-                    }
-                } else {
-                    self.f.u32(c);
-                    self.f.op(if op == PrimOp::Div {
-                        I::I32DivU
-                    } else {
-                        I::I32RemU
-                    });
-                }
-                return Ok(());
-            }
-            let y = self.f.local(Val::I32);
+        // dividend, so it needs only the zero check, at its own width; so
+        // is a signed one of two operands a proof showed nonnegative
+        // (`PrimOp::NONNEG`), whose bits are the unsigned operands'.
+        if matches!(op, PrimOp::Div | PrimOp::Rem) && (nonneg || !signed && bits <= 32) {
+            return self.unsigned_divide(op, ops, bits == 64, nonneg && bits <= 32);
+        }
+        // `MIN / -1` is the one signed quotient outside its type
+        // (`types.arith.min-division`): any other constant divisor but 0
+        // divides at the operands' own width, unchecked.
+        if op == PrimOp::Div
+            && signed
+            && self
+                .const_int(ops[1], bits, true)
+                .is_some_and(|c| c != 0 && c != -1)
+        {
             self.comp(ops[0], 0)?;
             self.comp(ops[1], 0)?;
-            self.f.set(y);
-            self.f.get(y);
-            self.zero_check(false);
-            self.f.get(y);
-            self.f.op(if op == PrimOp::Div {
-                I::I32DivU
-            } else {
-                I::I32RemU
-            });
+            self.f.op(if bits == 64 { I::I64DivS } else { I::I32DivS });
             return Ok(());
         }
         // A remainder's magnitude is below its divisor's, so it always
@@ -5600,6 +5596,99 @@ impl Em<'_, '_, '_> {
         if bits == 32 {
             self.f.op(I::I32WrapI64);
         }
+        Ok(())
+    }
+
+    /// An unsigned `/` or `%` at the operands' width (`wide`: 64 bits):
+    /// only a divisor that may be zero is checked, a power of two is a
+    /// shift or a mask, and where the dividend is below 2^31 (`small`)
+    /// and the pipeline asks ([`crate::Input::mul_divide`]), another
+    /// constant divisor is a multiply and shift ([`magic31`]).
+    fn unsigned_divide(
+        &mut self,
+        op: PrimOp,
+        ops: &[u32],
+        wide: bool,
+        small: bool,
+    ) -> StageResult<()> {
+        let div = op == PrimOp::Div;
+        let c = if wide {
+            self.const_i64(ops[1]).map(i64::cast_unsigned)
+        } else {
+            self.const_u32(ops[1]).map(u64::from)
+        };
+        let Some(c) = c.filter(|c| *c != 0) else {
+            let y = self.f.local(if wide { Val::I64 } else { Val::I32 });
+            self.comp(ops[0], 0)?;
+            self.comp(ops[1], 0)?;
+            self.f.set(y);
+            self.f.get(y);
+            self.zero_check(wide);
+            self.f.get(y);
+            self.f.op(match (div, wide) {
+                (true, false) => I::I32DivU,
+                (false, false) => I::I32RemU,
+                (true, true) => I::I64DivU,
+                (false, true) => I::I64RemU,
+            });
+            return Ok(());
+        };
+        let konst = |em: &mut Self, v: u64| {
+            em.f.op(if wide {
+                I::I64Const(v.cast_signed())
+            } else {
+                I::I32Const(low_u32(v).cast_signed())
+            });
+        };
+        if c.is_power_of_two() {
+            self.comp(ops[0], 0)?;
+            konst(
+                self,
+                if div {
+                    u64::from(c.trailing_zeros())
+                } else {
+                    c - 1
+                },
+            );
+            self.f.op(match (div, wide) {
+                (true, false) => I::I32ShrU,
+                (false, false) => I::I32And,
+                (true, true) => I::I64ShrU,
+                (false, true) => I::I64And,
+            });
+            return Ok(());
+        }
+        if small
+            && self.input.mul_divide
+            && let Some((m, shift)) = magic31(low_u32(c))
+        {
+            let x = self.f.local(Val::I32);
+            self.comp(ops[0], 0)?;
+            if !div {
+                self.f.op(I::LocalTee(x));
+                self.f.get(x);
+            }
+            self.f.op(I::I64ExtendI32U);
+            self.f.op(I::I64Const(m.cast_signed()));
+            self.f.op(I::I64Mul);
+            self.f.op(I::I64Const(i64::from(shift)));
+            self.f.op(I::I64ShrU);
+            self.f.op(I::I32WrapI64);
+            if !div {
+                konst(self, c);
+                self.f.op(I::I32Mul);
+                self.f.op(I::I32Sub);
+            }
+            return Ok(());
+        }
+        self.comp(ops[0], 0)?;
+        konst(self, c);
+        self.f.op(match (div, wide) {
+            (true, false) => I::I32DivU,
+            (false, false) => I::I32RemU,
+            (true, true) => I::I64DivU,
+            (false, true) => I::I64RemU,
+        });
         Ok(())
     }
 
@@ -5972,4 +6061,61 @@ fn float_unary(name: &str) -> Option<[I; 2]> {
         "sqrt" => [I::F32Sqrt, I::F64Sqrt],
         _ => return None,
     })
+}
+
+/// The multiplier `m` and shift `s` with `x / c == (x * m) >> s` for
+/// every `x` below 2^31: Granlund and Montgomery's round-up method
+/// ("Division by Invariant Integers using Multiplication", 1994, Thm.
+/// 4.2) at a 31-bit dividend. The least `s >= 32` with `m = ceil(2^s /
+/// c)` and `m * c - 2^s <= 2^(s - 31)` exists below 63 for every `c`
+/// from 1 to 2^31, and gives `m <= 2^32`, so the 64-bit product cannot
+/// wrap; `None` past 63 would mean a divisor outside that range. A 32-bit
+/// dividend needs a 33-bit `m` for some divisors, which is why
+/// Cranelift's `i32.rem_u` lowering adds a fixup step.
+fn magic31(c: u32) -> Option<(u64, u32)> {
+    let c = u128::from(c.max(1));
+    (32..64).find_map(|s| {
+        let m = (1u128 << s).div_ceil(c);
+        (m * c - (1u128 << s) <= 1u128 << (s - 31))
+            .then(|| u64::try_from(m).ok().map(|m| (m, s)))
+            .flatten()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::magic31;
+
+    /// Each magic pair divides exactly at the edges of the 31-bit
+    /// dividends and the divisor's multiples, with no 64-bit wrap.
+    #[test]
+    fn magic31_divides_every_31_bit_dividend() {
+        let mut divisors: Vec<u32> = (1..=4100).collect();
+        divisors.extend([
+            10_007,
+            100_003,
+            1_000_003,
+            641,
+            6_700_417,
+            0x7fff_ffff,
+            0x8000_0000,
+        ]);
+        divisors.extend((1..31).map(|k| (1u32 << k) + 1));
+        divisors.extend((2..32).map(|k| (1u32 << k) - 1));
+        for c in divisors {
+            let Some((m, s)) = magic31(c) else {
+                panic!("no multiplier for {c}");
+            };
+            assert!(m <= 1 << 32, "{c}: {m} {s}");
+            let top = (1u64 << 31) - 1;
+            let q = u64::from(c);
+            let mut xs = vec![0, 1, top, top - 1, q - 1, q, q + 1];
+            xs.extend((1..=8).flat_map(|k| [(top / q) * q - k, (top / q) * q]));
+            xs.extend((0..64).map(|k| top / 64 * k + u64::from(c) % 97));
+            for x in xs.into_iter().filter(|&x| x <= top) {
+                let product = x.checked_mul(m).expect("no wrap");
+                assert_eq!(product >> s, x / q, "{x} / {c}");
+            }
+        }
+    }
 }

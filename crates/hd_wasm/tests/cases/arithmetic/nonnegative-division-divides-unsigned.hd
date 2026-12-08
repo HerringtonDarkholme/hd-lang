@@ -1,0 +1,48 @@
+# @dump: wat
+# @build: release | wasmtime release
+# expected: `checksum`'s three remainders divide unsigned (#2922): the
+# induction variable, a remainder by a positive constant, its square and
+# the running sum reduced each step are never negative. Wasmtime
+# multiplies by a 31-bit magic number and shifts; V8 keeps `i32.rem_u`.
+# `bucketed` divides by a positive non-constant unsigned, still testing
+# it against zero, and keeps `% 1000`: its sum may wrap. `of_param`,
+# `from_below`, `unreduced` and `after_step` keep `i32.rem_s`: their
+# dividends may be negative.
+fn checksum(n: i32) -> i32:
+    let total = +0
+    for i in 0..n:
+        r := i % 10007
+        total = (total + (r * r) % 10007) % 1000003
+    total
+
+fn bucketed(n: i32) -> i32:
+    let sum = +0
+    for i in 0..n:
+        b := i % 64 + 1
+        sum = (sum + i / b) % 1000
+    sum
+
+fn of_param(x: i32) -> i32:
+    x % 10
+
+fn from_below(n: i32) -> i32:
+    let total = +0
+    for i in -3..n:
+        total = total ^ i % 7
+    total
+
+fn unreduced(xs: &List[i32]) -> i32:
+    let total = +0
+    for x in xs:
+        total = total + (x & 255)
+    total % 10
+
+fn after_step(n: i32) -> i32:
+    let i = 0
+    let total = 0
+    while true:
+        i += 1
+        total = total ^ i % 5
+        if i >= n:
+            break
+    total

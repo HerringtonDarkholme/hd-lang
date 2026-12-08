@@ -13341,6 +13341,7 @@ impl Run<'_> {
                 promote_args: self.promote_args,
                 runtime,
                 inline_counts: self.inline_counts,
+                mul_divide: self.planner.has(hd_opt::passes::flags::MUL_DIVIDE),
                 host_refs: &c.host_refs,
                 own_cx: env,
                 mutation_targets: &mutation_targets,

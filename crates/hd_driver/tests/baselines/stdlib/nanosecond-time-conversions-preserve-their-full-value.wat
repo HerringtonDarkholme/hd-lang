@@ -2,7 +2,6 @@
 == @build: v8
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[N < Integer] N.checked_add[i64]" (func $"impl[N < Integer] N.checked_add[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "impl Duration #2.from_nanos" (func $"impl Duration #2.from_nanos" (param i64) (result i64)))
   (import "fixture" "impl Duration #2.from_micros" (func $"impl Duration #2.from_micros" (param i64) (result i64)))
@@ -16,7 +15,7 @@
   (import "fixture" "parse_duration_text" (func $parse_duration_text (param i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "f64_text" (func $f64_text (param f64) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -26,6 +25,7 @@
   (import "fixture" "impl Timestamp.checked_sub" (func $"impl Timestamp.checked_sub" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "table0" (table $table0 37 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
@@ -57,34 +57,10 @@
     local.get $t1
     i32.wrap_i64
     local.set $t3
+    local.get $t0
     i64.const 1000000000
-    local.set $t1
-    local.get $t1
-    i64.eqz
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i64.const -9223372036854775808
-    i64.eq
-    local.get $t1
-    i64.const -1
-    i64.eq
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    local.get $t1
     i64.div_s
     local.set $t0
-    i32.const 0
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t3
     i32.const 1000000000
     i32.ge_u
@@ -143,7 +119,7 @@
     local.get $t5
     local.get $t3
   )
-  (func $main (local $value i64) (local $self i64) (local $t0 i32) (local $point.1 i32) (local $t1 i64) (local $t2 i32) (local $factor f64) (local $t3 f64) (local $t4 i32)
+  (func $main (local $value i64) (local $self i64) (local $t0 i32) (local $point.1 i32) (local $t1 i32) (local $factor f64) (local $t2 f64) (local $t3 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     block
       i64.const 3123456789
@@ -175,34 +151,10 @@
     ;; 21 |     assert_equal(value.as_milliseconds(), 3123)
       block
         block
+          local.get $value
           i64.const 1000000
-          local.set $self
-          local.get $self
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $value
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $self
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $value
-          local.get $self
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           br 0
         end
       end
@@ -223,34 +175,10 @@
     ;; 22 |     assert_equal(value.as_micros(), 3123456)
       block
         block
+          local.get $value
           i64.const 1000
-          local.set $self
-          local.get $self
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $value
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $self
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $value
-          local.get $self
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           br 0
         end
       end
@@ -297,34 +225,10 @@
           i64.const 1000000000
           i64.rem_s
           local.set $self
+          local.get $self
           i64.const 1000000
-          local.set $t1
-          local.get $t1
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $self
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $t1
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $self
-          local.get $t1
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           local.get $self
           i32.wrap_i64
           local.set $point.1
@@ -336,13 +240,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 123
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[u32]"
     ;; 25 |     assert_equal(value.subsec_micros(), 123456u32)
@@ -352,34 +256,10 @@
           i64.const 1000000000
           i64.rem_s
           local.set $self
+          local.get $self
           i64.const 1000
-          local.set $t1
-          local.get $t1
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $self
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $t1
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $self
-          local.get $t1
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           local.get $self
           i32.wrap_i64
           local.set $point.1
@@ -391,13 +271,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 123456
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[u32]"
     ;; 26 |     assert_equal(value.subsec_nanos(), 123456789u32)
@@ -418,13 +298,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 123456789
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[u32]"
     ;; 27 |     assert_equal(Duration::from_micros(123).as_nanos(), 123000)
@@ -465,13 +345,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 0
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[bool]"
     ;; 29 |     assert_equal(Duration::from_nanos(0).is_zero(), true)
@@ -492,13 +372,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 1
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[bool]"
     ;; 30 |     assert_equal(Duration::seconds(3).mul_f64(0.5).as_nanos(), 1500000000)
@@ -511,9 +391,9 @@
         block
           local.get $value
           call $"impl Duration.as_secs_f64"
-          local.set $t3
+          local.set $t2
           local.get $factor
-          local.get $t3
+          local.get $t2
           f64.mul
           local.set $factor
           local.get $factor
@@ -551,8 +431,8 @@
         block
           local.get $value
           call $"impl Duration.as_secs_f64"
-          local.set $t3
-          local.get $t3
+          local.set $t2
+          local.get $t2
           local.get $factor
           f64.div
           local.set $factor
@@ -607,8 +487,8 @@
         block
           i32.const 16 ;; &""
           i32.const 0
-          local.set $t2
-          local.set $t4
+          local.set $t1
+          local.set $t3
           br 0
         end
       end
@@ -616,8 +496,8 @@
       local.get $t0
       local.get $value
       local.get $point.1
-      local.get $t4
-      local.get $t2
+      local.get $t3
+      local.get $t1
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
       i32.const 3096 ;; &"0.0000000000025h"
@@ -693,34 +573,10 @@
     local.get $t2
     i32.lt_u
     local.set $t4
+    local.get $t0
     i64.const 1000000000
-    local.set $t1
-    local.get $t1
-    i64.eqz
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i64.const -9223372036854775808
-    i64.eq
-    local.get $t1
-    i64.const -1
-    i64.eq
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    local.get $t1
     i64.div_s
     local.set $t0
-    i32.const 0
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t4
     if
       i64.const 1
@@ -844,7 +700,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -888,7 +744,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -1131,7 +987,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -1156,7 +1012,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -1189,7 +1045,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -1207,7 +1063,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -1221,7 +1077,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -1270,7 +1126,7 @@
           i64.const 64
           i64.ge_u
           if
-            call $rt:panic'3
+            call $rt:panic'2
             unreachable
           end
           local.get $t1
@@ -1444,7 +1300,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t1
@@ -1495,7 +1351,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t14
@@ -1506,7 +1362,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t14
@@ -1543,7 +1399,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t14
@@ -1634,7 +1490,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t14
@@ -1815,7 +1671,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t14
@@ -1826,7 +1682,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -1841,7 +1697,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -1878,7 +1734,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -2109,7 +1965,7 @@
                   local.get $t10
                   i64.eqz
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t10
@@ -2131,7 +1987,7 @@
         local.get $t9
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t1
@@ -2158,7 +2014,7 @@
         local.get $t10
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t10
@@ -2179,7 +2035,7 @@
         local.get $t9
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t3
@@ -2205,7 +2061,7 @@
         local.get $t10
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t5
@@ -2282,7 +2138,6 @@
 == @build: v8 checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[N < Integer] N.checked_add[i64]" (func $"impl[N < Integer] N.checked_add[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "impl Duration #2.from_nanos" (func $"impl Duration #2.from_nanos" (param i64) (result i64)))
   (import "fixture" "impl Duration #2.from_micros" (func $"impl Duration #2.from_micros" (param i64) (result i64)))
@@ -2296,7 +2151,7 @@
   (import "fixture" "parse_duration_text" (func $parse_duration_text (param i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "f64_text" (func $f64_text (param f64) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -2306,6 +2161,7 @@
   (import "fixture" "impl Timestamp.checked_sub" (func $"impl Timestamp.checked_sub" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "table0" (table $table0 37 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
@@ -2337,34 +2193,10 @@
     local.get $t1
     i32.wrap_i64
     local.set $t3
+    local.get $t0
     i64.const 1000000000
-    local.set $t1
-    local.get $t1
-    i64.eqz
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i64.const -9223372036854775808
-    i64.eq
-    local.get $t1
-    i64.const -1
-    i64.eq
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    local.get $t1
     i64.div_s
     local.set $t0
-    i32.const 0
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t3
     i32.const 1000000000
     i32.ge_u
@@ -2423,7 +2255,7 @@
     local.get $t5
     local.get $t3
   )
-  (func $main (local $value i64) (local $self i64) (local $t0 i32) (local $point.1 i32) (local $t1 i64) (local $t2 i32) (local $factor f64) (local $t3 f64) (local $t4 i32)
+  (func $main (local $value i64) (local $self i64) (local $t0 i32) (local $point.1 i32) (local $t1 i32) (local $factor f64) (local $t2 f64) (local $t3 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     block
       i64.const 3123456789
@@ -2455,34 +2287,10 @@
     ;; 21 |     assert_equal(value.as_milliseconds(), 3123)
       block
         block
+          local.get $value
           i64.const 1000000
-          local.set $self
-          local.get $self
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $value
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $self
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $value
-          local.get $self
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           br 0
         end
       end
@@ -2503,34 +2311,10 @@
     ;; 22 |     assert_equal(value.as_micros(), 3123456)
       block
         block
+          local.get $value
           i64.const 1000
-          local.set $self
-          local.get $self
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $value
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $self
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $value
-          local.get $self
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           br 0
         end
       end
@@ -2577,34 +2361,10 @@
           i64.const 1000000000
           i64.rem_s
           local.set $self
+          local.get $self
           i64.const 1000000
-          local.set $t1
-          local.get $t1
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $self
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $t1
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $self
-          local.get $t1
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           local.get $self
           i32.wrap_i64
           local.set $point.1
@@ -2616,13 +2376,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 123
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[u32]"
     ;; 25 |     assert_equal(value.subsec_micros(), 123456u32)
@@ -2632,34 +2392,10 @@
           i64.const 1000000000
           i64.rem_s
           local.set $self
+          local.get $self
           i64.const 1000
-          local.set $t1
-          local.get $t1
-          i64.eqz
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $self
-          i64.const -9223372036854775808
-          i64.eq
-          local.get $t1
-          i64.const -1
-          i64.eq
-          i32.and
-          if
-            call $rt:panic'1
-            unreachable
-          end
-          local.get $self
-          local.get $t1
           i64.div_s
           local.set $self
-          i32.const 0
-          if
-            call $rt:panic'1
-            unreachable
-          end
           local.get $self
           i32.wrap_i64
           local.set $point.1
@@ -2671,13 +2407,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 123456
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[u32]"
     ;; 26 |     assert_equal(value.subsec_nanos(), 123456789u32)
@@ -2698,13 +2434,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 123456789
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[u32]"
     ;; 27 |     assert_equal(Duration::from_micros(123).as_nanos(), 123000)
@@ -2745,13 +2481,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 0
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[bool]"
     ;; 29 |     assert_equal(Duration::from_nanos(0).is_zero(), true)
@@ -2772,13 +2508,13 @@
           i32.const 16 ;; &""
           i32.const 0
           local.set $t0
-          local.set $t2
+          local.set $t1
           br 0
         end
       end
       local.get $point.1
       i32.const 1
-      local.get $t2
+      local.get $t1
       local.get $t0
       call $"assert_equal[bool]"
     ;; 30 |     assert_equal(Duration::seconds(3).mul_f64(0.5).as_nanos(), 1500000000)
@@ -2791,9 +2527,9 @@
         block
           local.get $value
           call $"impl Duration.as_secs_f64"
-          local.set $t3
+          local.set $t2
           local.get $factor
-          local.get $t3
+          local.get $t2
           f64.mul
           local.set $factor
           local.get $factor
@@ -2831,8 +2567,8 @@
         block
           local.get $value
           call $"impl Duration.as_secs_f64"
-          local.set $t3
-          local.get $t3
+          local.set $t2
+          local.get $t2
           local.get $factor
           f64.div
           local.set $factor
@@ -2887,8 +2623,8 @@
         block
           i32.const 16 ;; &""
           i32.const 0
-          local.set $t2
-          local.set $t4
+          local.set $t1
+          local.set $t3
           br 0
         end
       end
@@ -2896,8 +2632,8 @@
       local.get $t0
       local.get $value
       local.get $point.1
-      local.get $t4
-      local.get $t2
+      local.get $t3
+      local.get $t1
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
       i32.const 3636 ;; &"0.0000000000025h"
@@ -2973,34 +2709,10 @@
     local.get $t2
     i32.lt_u
     local.set $t4
+    local.get $t0
     i64.const 1000000000
-    local.set $t1
-    local.get $t1
-    i64.eqz
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i64.const -9223372036854775808
-    i64.eq
-    local.get $t1
-    i64.const -1
-    i64.eq
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    local.get $t1
     i64.div_s
     local.set $t0
-    i32.const 0
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t4
     if
       i64.const 1
@@ -3124,7 +2836,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3168,7 +2880,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3411,7 +3123,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3436,7 +3148,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3469,7 +3181,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3487,7 +3199,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3501,7 +3213,7 @@
       i32.const 64
       i32.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t2
@@ -3550,7 +3262,7 @@
           i64.const 64
           i64.ge_u
           if
-            call $rt:panic'3
+            call $rt:panic'2
             unreachable
           end
           local.get $t1
@@ -3724,7 +3436,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t1
@@ -3775,7 +3487,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t14
@@ -3786,7 +3498,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t14
@@ -3823,7 +3535,7 @@
         i64.const 64
         i64.ge_u
         if
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         local.get $t14
@@ -3914,7 +3626,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t14
@@ -4095,7 +3807,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t14
@@ -4106,7 +3818,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -4121,7 +3833,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -4158,7 +3870,7 @@
       i64.const 64
       i64.ge_u
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
       local.get $t1
@@ -4389,7 +4101,7 @@
                   local.get $t10
                   i64.eqz
                   if
-                    call $rt:panic'2
+                    call $rt:panic'3
                     unreachable
                   end
                   local.get $t10
@@ -4411,7 +4123,7 @@
         local.get $t9
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t1
@@ -4438,7 +4150,7 @@
         local.get $t10
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t10
@@ -4459,7 +4171,7 @@
         local.get $t9
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t3
@@ -4485,7 +4197,7 @@
         local.get $t10
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'3
           unreachable
         end
         local.get $t5
@@ -4561,7 +4273,6 @@
 )
 == @build: v8 release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[N < Integer] N.checked_add[i64]" (func $"impl[N < Integer] N.checked_add[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "impl Duration #2.from_nanos" (func $"impl Duration #2.from_nanos" (param i64) (result i64)))
   (import "fixture" "impl Duration #2.from_micros" (func $"impl Duration #2.from_micros" (param i64) (result i64)))
@@ -4584,6 +4295,7 @@
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 35 funcref))
@@ -4596,15 +4308,6 @@
     i32.wrap_i64
     i32.add
     local.set $t0
-    local.get $t1
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t2
     local.get $t1
     i64.const 1000000000
@@ -4631,7 +4334,7 @@
     local.get $t2
     local.get $t0
   )
-  (func $main (local $value i64) (local $self i64) (local $t0 f64) (local $start.nanos i32) (local $t1 i32) (local $value.seconds i64) (local $value.nanos i32) (local $t2 i32) (local $t3 i32)
+  (func $main (local $value i64) (local $t0 f64) (local $start.nanos i32) (local $delay i64) (local $t1 i32) (local $value.seconds i64) (local $value.nanos i32) (local $t2 i32) (local $t3 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     i64.const 3123456789
     call $"impl Duration #2.from_nanos"
@@ -4644,16 +4347,6 @@
     i32.const 0
     call $"check_equal[i64]"
     ;; 21 |     assert_equal(value.as_milliseconds(), 3123)
-    local.tee $self
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $self
     i64.const 1000000
     i64.div_s
     i64.const 3123
@@ -4661,15 +4354,6 @@
     i32.const 0
     call $"check_equal[i64]"
     ;; 22 |     assert_equal(value.as_micros(), 3123456)
-    local.get $value
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $value
     i64.const 1000
     i64.div_s
@@ -4687,16 +4371,6 @@
     local.get $value
     i64.const 1000000000
     i64.rem_s
-    local.tee $self
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $self
     i64.const 1000000
     i64.div_s
     i32.wrap_i64
@@ -4708,16 +4382,6 @@
     local.get $value
     i64.const 1000000000
     i64.rem_s
-    local.tee $self
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $self
     i64.const 1000
     i64.div_s
     i32.wrap_i64
@@ -4762,15 +4426,6 @@
     i64.const 3
     call $"impl Duration.seconds"
     local.tee $value
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $value
     i64.const 1000000000
     i64.div_s
     f64.convert_i64_s
@@ -4794,15 +4449,6 @@
     i64.const 7
     call $"impl Duration.seconds"
     local.tee $value
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $value
     i64.const 1000000000
     i64.div_s
     f64.convert_i64_s
@@ -4828,9 +4474,9 @@
     ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
     i64.const 999999
     call $"impl Duration #2.from_nanos"
-    local.set $self
+    local.set $delay
     local.get $start.nanos
-    local.get $self
+    local.get $delay
     call $"impl Timestamp.checked_add"
     local.set $value.nanos
     local.set $value.seconds
@@ -4854,10 +4500,10 @@
     end
     local.get $value.seconds
     local.get $value.nanos
-    local.get $self
+    local.get $delay
     call $"impl Timestamp.checked_sub"
     local.set $value.nanos
-    local.set $self
+    local.set $delay
     local.set $t1
     block
       block
@@ -4876,7 +4522,7 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $self
+    local.get $delay
     local.get $value.nanos
     local.get $value
     local.get $start.nanos
@@ -4897,7 +4543,7 @@
     local.get $value
     local.get $start.nanos
     call $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
-    local.set $self
+    local.set $delay
     local.get $t2
     i32.const 0
     i32.lt_u
@@ -4922,7 +4568,7 @@
       local.get $start.nanos
       call $"release_value[Result[std.time.Duration, std.time.ParseTimeError]]"
     end
-    local.get $self
+    local.get $delay
     i64.const 9
     i32.const 16 ;; &""
     i32.const 0
@@ -4981,15 +4627,6 @@
     local.get $t1
     i32.lt_u
     local.set $t3
-    local.get $t0
-    i64.const -9223372036854775808
-    i64.eq
-    i32.const 0
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t0
     i64.const 1000000000
     i64.div_s
@@ -5524,7 +5161,7 @@
         local.get $t11
         i64.eqz
         if
-          call $rt:panic'2
+          call $rt:panic'1
           unreachable
         end
         local.get $t11
@@ -5539,7 +5176,7 @@
     local.tee $t11
     i64.eqz
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     local.get $t8
@@ -5550,7 +5187,7 @@
     i64.eq
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $t8
@@ -5561,7 +5198,7 @@
     local.get $t8
     i64.eqz
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     local.get $t8
@@ -5577,7 +5214,7 @@
     local.get $t10
     i64.eqz
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     i64.const -9223372036854775808
@@ -5587,7 +5224,7 @@
     i64.eq
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $t7
@@ -5598,7 +5235,7 @@
     local.get $t8
     i64.eqz
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     i64.const -9223372036854775808
@@ -5608,7 +5245,7 @@
     i64.eq
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     i32.const 1

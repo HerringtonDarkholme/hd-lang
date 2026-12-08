@@ -375,6 +375,9 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                             && let Some(op) = hd_tir::ir::PrimOp::from_u32(word) =>
                     {
                         ops.push(format!("{op:?}"));
+                        if hd_tir::ir::PrimOp::nonneg(word) {
+                            ops.push("nonneg".into());
+                        }
                     }
                     Op::Meta
                         if tag == Tag::Intrinsic
