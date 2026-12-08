@@ -2637,6 +2637,57 @@ impl InlineEnv for Env<'_> {
         Some((hd_tir::inline::function_body(&body, sub, budget)?, *hash))
     }
 
+    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
+        let TyData::Closure {
+            item,
+            sub,
+            args,
+            captures,
+            ..
+        } = self.run.pool.get(closure)
+        else {
+            return None;
+        };
+        if args != TyList::EMPTY {
+            return None;
+        }
+        let (checked, hash) = InlineEnv::checked_body(self, item)?;
+        // The literal that makes the closure: its captures, by value and
+        // in the order of the type's, are the copy's first locals.
+        let made = (0..checked.len()).find(|&i| {
+            checked.tags[i] == hd_tir::Tag::Closure
+                && checked.data[i][0] == sub
+                && !checked.is_instantiation(i)
+        })?;
+        let record = checked.record(checked.data[made][1]);
+        let (start, count) = (*record.first()? as usize, *record.get(1)? as usize);
+        let modes = checked.cap_mode.get(start..start + count)?;
+        if count != self.run.pool.list_items(captures).len() || modes.iter().any(|m| m.shares()) {
+            return None;
+        }
+        let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let body = hd_mono::instantiate(
+            &self.run.pool,
+            self,
+            item,
+            TyList::EMPTY,
+            Cow::Borrowed(checked),
+            &choose,
+        );
+        let budget = hd_opt::inline::AUTO_INLINE_LIMIT.saturating_mul(16);
+        let copy = hd_tir::inline::function_body(&body, sub as usize, budget)?;
+        // A generic local function inside would need the item's instance
+        // arguments, which the copy's caller does not have.
+        if (0..copy.len()).any(|i| copy.tags[i] == hd_tir::Tag::Closure && copy.is_instantiation(i))
+        {
+            return None;
+        }
+        let mut h = StableHasher::new("closure-code");
+        h.hash(*hash);
+        h.u32(sub);
+        Some((copy, h.finish()))
+    }
+
     fn call_may_write(&self, callee: &Callee) -> bool {
         self.declared_may_write(callee)
     }

@@ -165,6 +165,15 @@ pub trait InlineEnv: ProgramEnv {
     /// locals are its captures (`hd_tir::inline::function_body`), and the
     /// checked body's hash; `None` for any other instance.
     fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)>;
+    /// The code of the closure of own type `closure`, a non-generic
+    /// item's literal whose captures are all by value, as a body of its
+    /// own whose first locals are its captures
+    /// (`hd_tir::inline::function_body`), and a hash of it; `None` for
+    /// any other closure (#2910).
+    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
+        let _ = closure;
+        None
+    }
 }
 
 /// What preparing one copy read ([`InlineEnv::reads_close`]).
@@ -260,18 +269,41 @@ type Frame = (DefId, Option<TyList>);
 
 /// A callee, as rustc's `Instance`: item `def` at `args`, or, `lifted`,
 /// the generic local function item `def`'s instance at `args` runs
-/// (`hd_tir::ir::lift`), which declares no hint or result of its own.
+/// (`hd_tir::ir::lift`), or, `closure`, the code of the closure literal
+/// of item `def` whose own type is `args`' one type (#2910). Neither of
+/// the last two declares a hint or result of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Key {
     def: DefId,
     args: TyList,
     lifted: bool,
+    closure: bool,
 }
 
 impl Key {
-    fn new(def: DefId, args: TyList, lifted: bool) -> Self {
-        Self { def, args, lifted }
+    fn new(def: DefId, args: TyList, lifted: bool, closure: bool) -> Self {
+        Self {
+            def,
+            args,
+            lifted,
+            closure,
+        }
     }
+
+    /// Whether the callee is a local function's or a closure's, with no
+    /// declaration of its own.
+    fn local(self) -> bool {
+        self.lifted || self.closure
+    }
+}
+
+/// A `CallValue` of a closure whose own type is known (#2910): the
+/// closure's type, its item, and its captures' types.
+#[derive(Clone)]
+struct KnownClosure {
+    ty: Ty,
+    item: DefId,
+    captures: Vec<Ty>,
 }
 
 /// A copy a call inlines, and its hash ([`Memo`]).
@@ -465,14 +497,15 @@ impl Stack {
             .min()
     }
     /// The first active copy of `(def, args)`, or past the depth bound.
-    /// For a lifted function's (`lifted`), keyed by its item `def`, the
-    /// root's frame, which names `def` at any arguments, is one only at
-    /// the root's own.
-    fn cycle(&self, def: DefId, args: TyList, lifted: bool) -> Option<usize> {
+    /// For a lifted function's or a closure's (`local`, [`Key::local`]),
+    /// keyed by its item `def`, the root's frame, which names `def` at
+    /// any arguments, is one only at the root's own: a closure's code
+    /// copied into a callee of its item is no call of the item.
+    fn cycle(&self, def: DefId, args: TyList, local: bool) -> Option<usize> {
         let keys = self.by_key.borrow();
         let first = |key: Frame| keys.get(&key).and_then(|v| v.first()).copied();
         let root = || (self.root_args.get() == args).then(|| first((def, None)))?;
-        let active = if lifted {
+        let active = if local {
             first((def, Some(args))).or_else(root)
         } else {
             self.exact(def, args)
@@ -657,6 +690,8 @@ impl dyn InlineEnv + '_ {
         // LLVM's analysis manager does: a body with no known call builds
         // none, and the copy-in reuses this round's topology.
         let topo = OnceCell::new();
+        // Whether `body` may be copied into its callers whole.
+        let small = OnceCell::new();
         let release = self.memo().is_some();
         let (origins, uses) = (OnceCell::new(), OnceCell::new());
         let writer_origins = || {
@@ -677,25 +712,45 @@ impl dyn InlineEnv + '_ {
             counts.rows += 1;
             stack.work.set(counts);
             let lifted = (sets.as_ref()).and_then(|sets| self.lifted_call(body, sets, c, args));
+            let in_loop =
+                topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of[c] != hd_tir::ir::NONE;
+            // A closure's code goes where the body calls it in a loop, or
+            // where the body stays a call. A body small enough to be copied
+            // into its callers takes the call along, to a caller's loop or
+            // to the closure's item, whose literal call
+            // `hd_tir::inline::inline_local_closures` copies; a copy made
+            // here first could push the body past that size.
+            let closure = (release
+                && lifted.is_none()
+                && body.tags[c] == Tag::CallValue
+                && (in_loop || !*small.get_or_init(|| self.copied_whole(body))))
+            .then(|| self.closure_call(body, c))
+            .flatten();
+
             let Some((def, targs)) = hd_tir::inline::known_call(body, c)
                 .and_then(|callee| match callee {
                     Callee::Item { def, targs } => Some((def, targs)),
                     Callee::TraitMethod { .. } => self.impl_target(&callee),
                 })
                 .or(lifted.as_ref().map(|l| (body.item, l.0)))
+                .or(closure
+                    .as_ref()
+                    .map(|k| (k.item, self.pool().list(&[k.ty]))))
             else {
                 continue;
             };
             // A bang Call constructs a cold suspension; only Await runs its
             // body here. Preserve constructors even when inlining is preferred.
-            if lifted.is_none() && body.tags[c] != Tag::Await && self.suspends(def) {
+            if lifted.is_none()
+                && closure.is_none()
+                && body.tags[c] != Tag::Await
+                && self.suspends(def)
+            {
                 continue;
             }
-            let in_loop =
-                topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of[c] != hd_tir::ir::NONE;
-            let key = Key::new(def, targs, lifted.is_some());
+            let key = Key::new(def, targs, lifted.is_some(), closure.is_some());
             let hint = self.hint(key);
-            if loops_only && !in_loop && (key.lifted || !self.declares_local_reference(def)) {
+            if loops_only && !in_loop && (key.local() || !self.declares_local_reference(def)) {
                 continue;
             }
             if body.tags[c] == Tag::DefaultCall
@@ -723,7 +778,7 @@ impl dyn InlineEnv + '_ {
             // one function, collection's own bound on instance nesting,
             // which stops a polymorphic recursion's ever-larger types.
             if folded.is_none()
-                && let Some(at) = stack.cycle(def, targs, key.lifted)
+                && let Some(at) = stack.cycle(def, targs, key.local())
             {
                 self.found_stack_cycle(stack, at);
                 continue;
@@ -849,6 +904,7 @@ impl dyn InlineEnv + '_ {
                 copy,
                 by_value,
                 by_ref,
+                callee: closure.as_ref().is_some_and(|c| !c.captures.is_empty()),
             };
             lifted_sites |= lifted.is_some();
             sites.push((site, lifted.map_or_default(|l| l.1)));
@@ -973,7 +1029,7 @@ impl dyn InlineEnv + '_ {
                 return made.flatten();
             }
         }
-        if !key.lifted
+        if !key.local()
             && self.const_fold()
             && let Some(c) = self
                 .quiet_constant(def, targs, stack)
@@ -1109,7 +1165,7 @@ impl dyn InlineEnv + '_ {
     /// with every flag it reaches on first ask. Dev keeps every call, and
     /// its runtime flag answers a re-entry.
     fn flag_site(&self, key: Key, solving: bool) -> FlagSite {
-        let (Some(memo), false) = (self.memo(), key.lifted) else {
+        let (Some(memo), false) = (self.memo(), key.local()) else {
             return FlagSite::Plain;
         };
         let (def, targs) = (key.def, key.args);
@@ -1267,10 +1323,14 @@ impl dyn InlineEnv + '_ {
     /// its types do not settle.
     fn instance(&self, key: Key) -> Option<(Body, Hash128, bool)> {
         let (pool, def) = (self.pool(), key.def);
-        let (copy, hash) = if !key.lifted && self.const_fold() && self.intrinsic(def).is_some() {
+        let (copy, hash) = if !key.local() && self.const_fold() && self.intrinsic(def).is_some() {
             self.constant_numeric_intrinsic(key)?
-        } else if key.lifted {
-            let made = self.lifted_body(def, key.args)?;
+        } else if key.local() {
+            let made = if key.lifted {
+                self.lifted_body(def, key.args)?
+            } else {
+                self.closure_code(key.args)?
+            };
             (copy_metadata_fits(&made.0) && self.priced(&made.0, false)).then_some(made)?
         } else {
             let (copy, hash) = self.inline_callee(def)?;
@@ -1441,18 +1501,20 @@ impl dyn InlineEnv + '_ {
                 && fits(AUTO_INLINE_LIMIT))
     }
 
-    /// `key`'s hint: an undecorated function's for a lifted one.
+    /// `key`'s hint: an undecorated function's for a lifted one or a
+    /// closure's.
     fn hint(&self, key: Key) -> InlineHint {
-        if key.lifted {
+        if key.local() {
             InlineHint::Default
         } else {
             self.inline_hint(key.def)
         }
     }
 
-    /// `key`'s declared result: a lifted function's is its copy's.
+    /// `key`'s declared result: a lifted function's or a closure's is its
+    /// copy's.
     fn declared(&self, key: Key, copy: &Body) -> Option<Ty> {
-        if key.lifted {
+        if key.local() {
             root_type(copy)
         } else {
             self.result(key.def)
@@ -1500,6 +1562,92 @@ impl dyn InlineEnv + '_ {
         )?;
         let environment = (0..count).map(|j| (j, body.cap_local[(start + j) as usize].raw()));
         Some((at, environment.collect()))
+    }
+
+    /// The closure `CallValue` `c` calls when its own type names it, so
+    /// collection already calls its code directly (`Target::KnownClosure`,
+    /// `crates/hd_opt/DESIGN.md`, "Calling Known Closures Directly"), and
+    /// a copy of that code can stand for the call (#2910): a literal of a
+    /// non-generic item, that does not suspend, changes none of its
+    /// captures, and captures only numbers, `bool`s and `char`s, which
+    /// count nothing, by value. A call through a reference to it passes
+    /// no value the copy could read captures from, so it copies only a
+    /// closure with no captures. This is LLVM's inliner on a call that
+    /// became direct, as its CGSCC pass revisits one (`InlinerPass` on
+    /// `CallBase::getCalledFunction`), with the closure's captures read
+    /// from its value, as a Rust closure's call through `Fn::call` reads
+    /// its upvars from `self`.
+    fn closure_call(&self, body: &Body, c: usize) -> Option<KnownClosure> {
+        if body.tags[c] != Tag::CallValue || body.call_providers(c) != hd_tir::ir::Providers::None {
+            return None;
+        }
+        let pool = self.pool();
+        let mut ty = body.value_ty(body.data[c][0])?;
+        let mut through_ref = false;
+        if let TyData::Ref { inner, .. } = pool.get(ty) {
+            (ty, through_ref) = (inner, true);
+        }
+        let TyData::Closure {
+            item,
+            args,
+            sig,
+            captures,
+            writes,
+            ..
+        } = pool.get(ty)
+        else {
+            return None;
+        };
+        let captures = pool.list_items(captures).to_vec();
+        let plain = captures
+            .iter()
+            .all(|&t| matches!(pool.get(t), TyData::Prim(p) if p != hd_types::Prim::String));
+        (args == TyList::EMPTY
+            && !writes
+            && plain
+            && (captures.is_empty() || !through_ref)
+            && matches!(
+                pool.get(sig),
+                TyData::Fn {
+                    suspends: false,
+                    ..
+                }
+            ))
+        .then_some(KnownClosure { ty, item, captures })
+    }
+
+    /// Whether `body` may be copied into its callers whole: its item is
+    /// not `.Never` and it fits the ordinary budget ([`INLINE_LIMIT`]).
+    /// One budget pricing of `body`.
+    fn copied_whole(&self, body: &Body) -> bool {
+        self.inline_hint(body.item) != InlineHint::Never && self.fits_size(body, INLINE_LIMIT)
+    }
+
+    /// The copy a [`Key::closure`] key with arguments `args` inlines: the
+    /// closure's code ([`InlineEnv::closure_body`]) with its captures
+    /// read from the closure value, its last parameter
+    /// (`hd_tir::inline::bind_captures`).
+    fn closure_code(&self, args: TyList) -> Option<(Body, Hash128)> {
+        let pool = self.pool();
+        let &[ty] = pool.list_items(args) else {
+            return None;
+        };
+        let TyData::Closure { captures, .. } = pool.get(ty) else {
+            return None;
+        };
+        let (mut copy, hash) = self.closure_body(ty)?;
+        let captures = pool.list_items(captures).to_vec();
+        if !captures.is_empty() {
+            let fields: Vec<Ty> = std::iter::once(Ty::I32)
+                .chain(captures.iter().copied())
+                .collect();
+            let repr = pool.intern_ty(&TyData::Adt(
+                hd_types::AdtId::Product { rest: false },
+                pool.list(&fields),
+            ));
+            hd_tir::inline::bind_captures(&mut copy, ty, repr, &captures)?;
+        }
+        Some((copy, hash))
     }
 
     fn copy_metadata_fits(&self, def: DefId, body: &Body) -> bool {

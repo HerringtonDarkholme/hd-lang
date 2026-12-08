@@ -463,7 +463,7 @@ pub fn inline_args(
     may_write: &dyn Fn(&crate::ir::Callee) -> bool,
 ) -> u64 {
     let b = effects.body;
-    if b.tags[call] != Tag::Call || effects.suspends {
+    if !matches!(b.tags[call], Tag::Call | Tag::CallValue) || effects.suspends {
         return 0;
     }
     let args = b.call_args(call);

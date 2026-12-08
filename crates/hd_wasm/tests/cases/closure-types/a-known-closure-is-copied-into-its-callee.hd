@@ -1,0 +1,66 @@
+# @dump: wat
+# @build: release
+# A callee whose callback's type is a closure's own type knows its code,
+# so the release inliner copies that code where the callee calls it in a
+# loop or stays a call (#2910): `each[scale#closure1]`,
+# `keep[odd#closure1]` and `.Never` `once[bump#closure1]` call no
+# closure, and `scale`'s capture `k` is read from the value's own leaf.
+# A callee small enough to be copied whole keeps the call for its caller:
+# `lift` is copied into `lifted`, which copies the closure there, so no
+# `lift` instance is left. Neighbours keep the call: `label`'s closure
+# captures a `string`, which counts, and `tally`'s closure changes its
+# capture `seen`.
+use std.ops.{Fn, FnMut}
+use std.meta.inline
+
+@inline(.Never)
+fn each[F < ?Copy & FnMut(i64) -> i64](xs: &List[i64], mut f: F) -> i64:
+    let mut total = 0
+    for x in xs:
+        total += f(x)
+    total
+
+@inline(.Never)
+fn keep[F < ?Copy & Fn(i64) -> bool](xs: &List[i64], f: F) -> i64:
+    let mut count = 0
+    for x in xs:
+        if f(x):
+            count += 1
+    count
+
+@inline(.Never)
+fn lengths[F < ?Copy & Fn(i64) -> usize](xs: &List[i64], f: F) -> usize:
+    let mut total: usize = 0
+    for x in xs:
+        total += f(x)
+    total
+
+@inline(.Never)
+fn once[F < ?Copy & Fn(i64) -> i64](x: i64, f: F) -> i64:
+    f(x) + 1
+
+fn lift[F < ?Copy & Fn(i64) -> i64](x: i64, f: F) -> i64:
+    f(x) * 2
+
+fn scale(xs: &List[i64], k: i64) -> i64:
+    each(xs, fn(x): x * k + 1)
+
+fn odd(xs: &List[i64]) -> i64:
+    keep(xs, fn(x): x % 2 != 0)
+
+fn label(xs: &List[i64], name: string) -> usize:
+    lengths(xs, fn(x): name.len() + usize(x))
+
+fn tally(xs: &List[i64]) -> i64:
+    let mut seen = 0
+    let sum = each(xs, fn(x):
+        seen += 1
+        x + seen
+    )
+    sum + seen
+
+fn bump(x: i64, k: i64) -> i64:
+    once(x, fn(y): y + k)
+
+fn lifted(x: i64, k: i64) -> i64:
+    lift(x, fn(y): y - k)

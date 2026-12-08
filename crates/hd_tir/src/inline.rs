@@ -21,7 +21,9 @@ use crate::own::splice::permute_columns;
 
 mod closures;
 pub(crate) use closures::extract_subs;
-pub use closures::{function_body, inline_local_closures, remove_unused_instantiations};
+pub use closures::{
+    bind_captures, function_body, inline_local_closures, remove_unused_instantiations,
+};
 
 /// The statically known callee of call `i` when its requirement context
 /// needs no copying: a `Call` or driven `Await` with no providers. Its
@@ -240,6 +242,10 @@ pub struct Site {
     /// argument, without an intermediate owning binding. The caller proves
     /// that removing the binding preserves the call-entry loan boundary.
     pub by_ref: u64,
+    /// Whether the call, a `CallValue`, passes its callee value after its
+    /// written arguments, to the copy's last parameter: the closure whose
+    /// captures the copy reads ([`bind_captures`], #2910).
+    pub callee: bool,
 }
 
 /// A site that passed its checks: its parameters a `Store` binds (local,
@@ -322,8 +328,11 @@ pub fn inline_bound_calls(
     let subs = subs.unwrap_or_else(|| b.inst_subs());
     let (mut ready, mut by_value_reads) = (Vec::new(), Vec::new());
     for (s, (site, environment)) in sites.into_iter().enumerate() {
-        let (c, by_value) = (site.call, site.by_value);
+        let (c, by_value, callee) = (site.call, site.by_value, site.callee);
         if let Some(mut r) = prepare(b, site, &outer) {
+            if callee {
+                pass_callee(b, c).ok_or("a callee passed on a call with no footer")?;
+            }
             r.environment = environment;
             r.sub = SubId::from_raw(subs[c]);
             // A by-value parameter's argument reads its place, at the
@@ -453,6 +462,18 @@ fn still_reached(b: &Body, l: u32) -> bool {
         })
 }
 
+/// Appends `CallValue` `c`'s callee value to its arguments, before the
+/// provider footer, for a copy that takes it as its last parameter
+/// ([`Site::callee`]).
+fn pass_callee(b: &mut Body, c: usize) -> Option<()> {
+    let footer = b.call_footer(c)?;
+    let mut words = arguments(b, c).to_vec();
+    words.push(b.data[c][0]);
+    words.extend_from_slice(b.extra.get(footer..footer + 3)?);
+    b.data[c][1] = b.push_record(&words);
+    Some(())
+}
+
 /// Checks `site` against the caller, unchanged yet, and lists the
 /// parameters it binds; `None` skips it.
 fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
@@ -461,6 +482,7 @@ fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
         copy: k,
         by_ref,
         by_value,
+        callee,
     } = site;
     let args = arguments(b, c);
     // Earlier default arguments are already evaluated for the enclosing
@@ -497,7 +519,8 @@ fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
         count += 1;
     }
     let outer = *outer.get(c).filter(|&&o| o != NONE)?;
-    (args.len() == count && by_ref & by_value == 0 && !k.is_empty()).then_some(Ready {
+    let passed = args.len() + usize::from(callee);
+    (passed == count && by_ref & by_value == 0 && !k.is_empty()).then_some(Ready {
         c,
         k,
         params,
@@ -839,6 +862,7 @@ mod tests {
                 copy,
                 by_value: 0,
                 by_ref: 0,
+                callee: false,
             }],
         )?[..]
         {
@@ -881,6 +905,7 @@ mod tests {
                     copy,
                     by_value: 0,
                     by_ref: 1,
+                    callee: false,
                 }]
             ),
             Ok(vec![true])
@@ -1121,6 +1146,7 @@ mod tests {
             copy: copy(),
             by_value: 0,
             by_ref: 0,
+            callee: false,
         };
         let mut one = b.clone();
         let sites = calls.iter().map(|&c| site(c)).collect();

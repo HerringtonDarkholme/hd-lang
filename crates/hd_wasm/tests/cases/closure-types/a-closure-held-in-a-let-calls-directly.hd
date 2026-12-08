@@ -1,10 +1,10 @@
 # @dump: counts wat
 # @build: release
 # A closure literal bound by `let` has its own type wherever it goes
-# (`fn.closure.own-type`): `f(2)` calls the closure's code directly with `k`
-# as its environment, and passing `f` on instantiates `apply` for that
-# type, which calls it directly too. No `call_indirect`, no closure
-# object, no `rt:new`.
+# (`fn.closure.own-type`), so its code is known where it is called:
+# `main` and `.Never` `apply[main#closure1]`, both kept as calls, copy it
+# and read `k` from the value (#2910); `f(2)` folds to 5. No
+# `call_indirect`, no closure object, no `rt:new`.
 use std.ops.Fn
 use std.meta.inline
 

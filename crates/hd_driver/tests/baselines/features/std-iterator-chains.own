@@ -52,7 +52,7 @@ fn lens(xs: List[string]) -> List[usize]:
 >   %35 = Block %34 : List[usize]
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
->   summary kept [$0] writes
+>   summary kept [$0]
 
 fn loud(xs: List[string]) -> List[string]:
 > app/main/loud
@@ -125,5 +125,5 @@ fn loud(xs: List[string]) -> List[string]:
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
 >   exit sub 2 drops [$2]
->   summary kept [$0] writes
+>   summary kept [$0]
         .collect()

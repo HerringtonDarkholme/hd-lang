@@ -286,7 +286,7 @@ fn fixed(seed: i32) -> i32:
 >   %13 = Call app/main/invoke[closure fn() -> i32] (%12) : i32
 >   %14 = Retain %13 Operation operand 0 #0 : ()
 >   %15 = Drop [%12] : ()
->   summary kept [] writes
+>   summary kept []
 
 pub fn main() -> void $ Console:
     println(read(+7))

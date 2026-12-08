@@ -66,4 +66,4 @@ fn kept(text: &string) -> &string:
 >   %4 = Retain %3 Operation operand 1 #0 : ()
 >   %5 = Drop [%2] : ()
 >   %6 = Block %3 : &string
->   summary kept [] writes
+>   summary kept []

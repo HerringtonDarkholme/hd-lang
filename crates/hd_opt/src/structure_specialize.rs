@@ -162,6 +162,7 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
             copy,
             by_value: 0,
             by_ref: 0,
+            callee: false,
         });
         let mut site_key = StableHasher::new("structure-walk-site-v1");
         site_key.hash(copy_hash);
@@ -441,6 +442,7 @@ fn inline_selected_methods_with(
             copy,
             by_value: 0,
             by_ref: 0,
+            callee: false,
         });
         hashes.push(hash);
     }

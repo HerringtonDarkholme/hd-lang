@@ -435,10 +435,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"invoke[read#closure1]'1" (param $callback i32) (result i32)
     ;; 28 |     callback()
     local.get $callback
@@ -453,7 +450,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 40 |     println(read("eight..."))
-    i32.const 762 ;; &"eight..."
+    i32.const 686 ;; &"eight..."
     i32.const 8
     call $"read[string]"
     local.get $provider0
@@ -472,7 +469,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 43 |     println(Wrap { value: "eleven....." }.read())
-    i32.const 770 ;; &"eleven....."
+    i32.const 694 ;; &"eleven....."
     i32.const 11
     call $"impl[T < Number & 'static] Wrap[T].read[string]"
     local.get $provider0
@@ -587,32 +584,7 @@
   )
   (func $"invoke[fixed#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32)
     ;; 28 |     callback()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $callback.0
-    global.set $stack
-    local.get $callback.0
     local.get $callback.1
-    i32.store $heap offset=12
-    local.get $callback.0
-    i32.const 8
-    i32.add
-    i32.const 0
-    call $"read#1[i32]"
-    local.get $callback.0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $"read#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 32 |     invoke(fn() -> i32: token.number())

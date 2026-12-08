@@ -1,7 +1,8 @@
 # @dump: own stdout
 # @build: release checked
-# expected: wide-capture and reference-writing literals retain valid call boundaries; a
-# generic local function's call is the ordinary inliner's (#2222).
+# expected: wide-capture literals retain valid call boundaries; the reference-writing
+# literal in `written`, which stays a call, is copied as a known closure (#2910) and adds
+# in place; a generic local function's call is the ordinary inliner's (#2222).
 use std.meta.cold
 use std.testing.assert_equal
 

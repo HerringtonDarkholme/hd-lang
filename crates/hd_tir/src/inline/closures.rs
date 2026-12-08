@@ -5,6 +5,7 @@ use super::{Site, inlinable, inline_bound_calls};
 use crate::ir::{CaptureMode, ReadMode, Topology, Word};
 use crate::own::splice::{self, Tables};
 use hd_base::{HashMap, HashSet, Range32, SliceSort as _, SubId};
+use hd_types::Ty;
 
 use crate::ir::{
     Body, BodyKind, INLINED, Loc, NONE, Op, Ref, Remap, SideRows, Tag, copy_rows, grow,
@@ -695,6 +696,63 @@ pub fn function_body(b: &Body, sub: usize, budget: usize) -> Option<Body> {
     Some(copy)
 }
 
+/// Binds the captures of `copy`, a closure's code as [`function_body`]
+/// makes it, its first `captures.len()` locals, from the closure value
+/// itself (#2910): a new last parameter of the closure's own type
+/// `closure`, which a call passes after its written arguments
+/// ([`super::Site::callee`]), and at the copy's entry, per capture `j`,
+/// field `1 + j` of that value read as `repr`, the tuple of the code's
+/// table slot and the captures the closure's own type is laid out as
+/// (`fn.closure.own-type`, `hd_mono::layout::strip_newtype`), stored to
+/// the capture's local. So the copy reads each capture once, where the
+/// code would load it from its environment. Only by-value captures of
+/// types that count nothing are bound this way; the caller checks that.
+/// O(captures) new rows and one rebuild.
+#[must_use]
+pub fn bind_captures(copy: &mut Body, closure: Ty, repr: Ty, captures: &[Ty]) -> Option<()> {
+    let root = *copy.sub_root.first()?;
+    if copy.tags.get(root as usize) != Some(&Tag::Block) || copy.local_ty.len() < captures.len() {
+        return None;
+    }
+    let syn = copy.syn[root as usize];
+    let env = u32_of(copy.local_ty.len());
+    copy.local_ty.push(closure);
+    copy.local_name
+        .push(copy.local_name.first().copied().unwrap_or_default());
+    copy.local_syn.push(syn);
+    copy.local_flags
+        .push(local_flags::PARAM | local_flags::READ);
+    let topo = Topology::new(copy);
+    let first = u32_of(copy.len());
+    let at = |tag, data, ty| splice::BatchInsert {
+        block: root,
+        pos: 0,
+        tag,
+        data,
+        ty,
+        syn,
+    };
+    let coerce = copy.push_record(&[crate::ir::Coercion::Identity as u32, crate::ir::NONE]);
+    let mut inserts = vec![
+        at(
+            Tag::Read,
+            [place::BARE_LOCAL | env, ReadMode::Use as u32],
+            closure,
+        ),
+        at(Tag::Coerce, [first, coerce], repr),
+    ];
+    for (j, &ty) in captures.iter().enumerate() {
+        let j = u32_of(j);
+        let field = copy.push_record(&[place::ROOT_VALUE, first + 1, place::PROJ_FIELD | (j + 1)]);
+        let read = first + u32_of(inserts.len());
+        inserts.push(at(Tag::Read, [field, ReadMode::Use as u32], ty));
+        inserts.push(at(Tag::Store, [place::BARE_LOCAL | j, read], Ty::VOID));
+        copy.local_flags[j as usize] |= local_flags::ASSIGNED;
+    }
+    splice::insert_batch(copy, &topo, &inserts).ok()?;
+    Some(())
+}
+
 /// Copy ordinary small literals only when every use of their function value
 /// is a visible call or an immutable alias. Escaping values retain their
 /// environment and its existing ownership contract.
@@ -797,6 +855,7 @@ pub fn inline_local_closures(
                         copy,
                         by_value: 0,
                         by_ref: 0,
+                        callee: false,
                     },
                     bindings.clone(),
                 ));
@@ -1238,7 +1297,8 @@ mod tests {
                     call: call.0 as usize,
                     copy,
                     by_value: 0,
-                    by_ref: 0
+                    by_ref: 0,
+                    callee: false
                 }]
             ),
             Ok(vec![true])
@@ -1287,7 +1347,8 @@ mod tests {
                     call: call.0 as usize,
                     copy,
                     by_value: 0,
-                    by_ref: 0
+                    by_ref: 0,
+                    callee: false
                 }]
             ),
             Ok(vec![true])
