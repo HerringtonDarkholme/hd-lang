@@ -1258,6 +1258,9 @@ type Carried = Vec<(u32, Ty, hd_layout::shims::Portion)>;
 /// A move or drop of a part of a value in a block: its position in the
 /// block and the part's projection ([`Em::own_drop_rest`]).
 type TakenPart = (u32, Vec<hd_tir::ir::Proj>);
+/// A lent `*T` read, the local its loan's check loaded the pointer into,
+/// and the memory the pointer lies in ([`Em::lent_read`]).
+type LentRead = (u32, u32, Option<(u32, u32)>);
 
 struct Em<'i, 'a, 'm> {
     input: &'i Input<'a>,
@@ -1505,6 +1508,11 @@ struct Em<'i, 'a, 'm> {
     walked: Option<(u32, u32)>,
     /// The next element store and its already resolved collection header.
     walked_store: Option<(u32, usize, u32)>,
+    /// A `Read` of a `*T` a call lends, and the local holding the pointer
+    /// its loan's check loaded from the place, with the memory it lies in:
+    /// the read takes that local instead of walking the place again
+    /// ([`Em::borrow_lend_pointer`], [`Em::place_read`]).
+    lent_read: Option<LentRead>,
     /// Each `block_on` whose cold call has already had its first drive.
     driven: HashMap<u32, Driven>,
 }
@@ -1684,6 +1692,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             deferred_uniques: HashMap::default(),
             walked: None,
             walked_store: None,
+            lent_read: None,
             driven: HashMap::default(),
         }
     }
@@ -2577,6 +2586,8 @@ impl Em<'_, '_, '_> {
         } else {
             self.inst_tag(i, a, bw)?;
         }
+        // A read that took another path leaves the loaded pointer unused.
+        self.lent_read = None;
         Ok(())
     }
 

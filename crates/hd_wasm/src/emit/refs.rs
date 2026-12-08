@@ -78,6 +78,14 @@ impl At {
         }
     }
 
+    /// The memory a value walk ended in, if it ended in memory.
+    pub(super) fn in_memory(&self) -> Option<(u32, u32)> {
+        match self.value() {
+            ValueAt::Mem(a, off) => Some((a, off)),
+            ValueAt::Vals(_) => None,
+        }
+    }
+
     fn value(&self) -> ValueAt<'_> {
         match self {
             Self::Vals(ls) => ValueAt::Vals(ls),
@@ -882,6 +890,20 @@ impl Em<'_, '_, '_> {
         }
         let p = self.place(self.b.data[i as usize][0]);
         let last = self.last_through(&p)?;
+        // A lent `*T` whose loan's check already loaded it from this place
+        // ([`Em::borrow_lend_pointer`]): the same bits, with no second walk.
+        let lent = self.lent_read.take().filter(|&(x, ..)| x == i);
+        if let Some((_, o, src)) = lent
+            && !matches!(last, Some((_, Some(_))))
+            && self.b.data[i as usize][1] != hd_tir::ir::ReadMode::Move as u32
+        {
+            self.f.get(o);
+            self.store(i)?;
+            if let Some((a, off)) = src {
+                self.note_copied_from(i, a, off);
+            }
+            return Ok(());
+        }
         let start = self.place_start(i, &p, last)?;
         if let Some((d, Some((target, fat)))) = last {
             let (at, ref_ty) = self.walk_place(i, &p, d, start)?;

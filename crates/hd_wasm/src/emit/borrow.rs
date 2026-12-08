@@ -1445,6 +1445,9 @@ impl Em<'_, '_, '_> {
             self.f.get(header);
             self.f.op(I::If(BlockType::Empty));
         } else {
+            // The read itself takes this pointer: one walk of the place,
+            // its bounds checks once (#2906).
+            self.lent_read = Some((i, o, at.in_memory()));
             self.f.get(o);
             self.f.u32(crate::module::HEADER - 4);
             self.f.op(I::I32Sub);

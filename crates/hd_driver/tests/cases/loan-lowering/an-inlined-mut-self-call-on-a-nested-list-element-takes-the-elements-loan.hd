@@ -1,13 +1,12 @@
 # @dump: wat
 # @build: release
 # The release loop over a grid of boxed cells (#2904): the call lends
-# `self.cells[y][x]` and counts that loan in `$t2`, the loans this body
+# `self.cells[y][x]` and counts that loan in a local, the loans this body
 # holds through the element's key. The inlined `update` reads and writes
-# `alive` through the element's pointer `$self'1`, and each access
-# compares the cell's loan bits with `$t2`, so its own loan passes.
-# expected: the element's pointer derived once; today the loan's pointer
-# (`$t0`) and the receiver (`$self'1`) each load `cells[y][x]` again,
-# with its two bounds checks.
+# `alive` through the element's pointer, and each access compares the
+# cell's loan bits with the count, so its own loan passes. The element's
+# pointer is loaded once, with its two bounds checks: the loan's header
+# and the receiver both take it (#2906).
 struct Cell:
     alive: bool = false
     next_state: bool = true
