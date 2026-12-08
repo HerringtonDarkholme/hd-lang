@@ -116,8 +116,8 @@ impl[T] Show for T by Structure:
 }
 
 /// The calls of the generated field handle named `suffix` to the count
-/// of a known address (`rt:retain_known`): a copy of its facts buffer
-/// is one.
+/// of a known address (std's `retain_known`, which release builds call
+/// directly): a copy of its facts buffer is one.
 fn handle_copies(out: &Output, suffix: &str) -> Result<usize, Box<dyn std::error::Error>> {
     use wasmparser::{BinaryReader, Name, NameSectionReader, Operator, Parser, Payload, TypeRef};
 
@@ -144,7 +144,7 @@ fn handle_copies(out: &Output, suffix: &str) -> Result<usize, Box<dyn std::error
                             if entry.name.ends_with(suffix) {
                                 handle = Some(entry.index as usize);
                             }
-                            if entry.name == "rt:retain_known" {
+                            if entry.name == "std/rt.alloc/retain_known#0" {
                                 copy = Some(entry.index);
                             }
                         }

@@ -3,7 +3,7 @@
   (import "fixture" "Iterator.count[std.collections.set.Difference[i32], i32]" (func $"Iterator.count[std.collections.set.Difference[i32], i32]" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].is_subset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_subset[i32]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].is_superset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_superset[i32]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -73,7 +73,7 @@
     local.get $t0
     i32.load $heap
     local.tee $t0
-    call $rt:retain_coll
+    call $retain_known
     i32.const 12
     i32.const 32770
     call $rt:new/class-2
@@ -103,7 +103,7 @@
     local.get $t2
     i32.load $heap
     local.tee $t0
-    call $rt:retain_coll
+    call $retain_known
     local.get $t1
     i32.const 0
     local.get $t0

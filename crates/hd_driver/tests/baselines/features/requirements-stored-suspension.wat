@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -125,7 +125,7 @@
               i32.load $heap
               if
                 local.get $s.0
-                call $rt:retain_known
+                call $retain_known
               end
             end
             local.get $s.0

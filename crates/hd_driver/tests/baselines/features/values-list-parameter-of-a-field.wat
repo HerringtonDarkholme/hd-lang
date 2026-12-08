@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -110,7 +110,7 @@
     local.get $i
     i32.load $heap
     local.tee $t1
-    call $rt:retain_coll
+    call $retain_known
     ;; 31 |     set_first(&mut local, 9)
     local.get $i
     i64.const 9

@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
@@ -33,7 +33,7 @@
       i32.const 692 ;; &vtable[apply#1]
       local.set $t0
       local.get $t0
-      call $rt:retain_known
+      call $retain_known
       i64.const 9205219690481346809
       local.get $t0
       call $"crossing_number[fn((i32)) -> i32]"
@@ -118,7 +118,7 @@
       i32.const 740 ;; &vtable[apply#1]
       local.set $t0
       local.get $t0
-      call $rt:retain_known
+      call $retain_known
       i64.const -1240979003453888366
       local.get $t0
       call $"crossing_number[fn((i32)) -> i32]"

@@ -7,7 +7,7 @@
   (import "fixture" "impl[T < ?Copy] T?.as_mut[*std.regex.Vm]" (func $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]" (param i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "impl SearchCursor.finish" (func $"impl SearchCursor.finish" (param i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl Vm.whole" (func $"impl Vm.whole" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -186,7 +186,7 @@
       local.get $t0
       i32.load $heap offset=48
       local.tee $t0
-      call $rt:retain_coll
+      call $retain_known
       local.get $t0
       call $"impl Vm.groups"
       return

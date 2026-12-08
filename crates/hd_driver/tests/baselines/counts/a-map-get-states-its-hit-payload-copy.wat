@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:map_lookup'1" (func $rt:map_lookup'1 (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_lookup'2" (func $rt:map_lookup'2 (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $unused (param $values i32) (param $key.0 i32) (param $key.1 i32)
@@ -37,7 +37,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $values
-      call $rt:retain_coll
+      call $retain_known
       local.get $values
     else
       i32.const 0

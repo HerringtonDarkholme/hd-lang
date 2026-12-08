@@ -9,7 +9,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "release_value[(List[i32], List[i32])]" (func $"release_value[(List[i32], List[i32])]" (param i32 i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "rt:map_table" (func $rt:map_table (param i32 i64) (result i32)))
@@ -412,7 +412,7 @@
     i32.store $heap offset=16
     local.get $t0
     ;; 46 |     pair := (xs, xs)
-    call $rt:retain_coll
+    call $retain_known
     ;; 45 |     xs := [n]
     local.get $t0
     ;; 47 |     pair._0.len() + pair._1.len()

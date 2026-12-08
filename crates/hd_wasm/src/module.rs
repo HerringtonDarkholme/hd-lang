@@ -3063,6 +3063,49 @@ impl Module {
         Ok(())
     }
 
+    /// Calls std's retain directly where code calls a retain helper that
+    /// only forwards to it: [`Helper::RetainKnown`] and
+    /// [`Helper::RetainColl`] to `retain_known`, [`Helper::RetainAny`] to
+    /// `retain`. The helpers stay distinct symbols until here, for the count
+    /// passes that read them (`opt::inline_counts`, `count_tests`); after
+    /// the last of those, each is one call level that V8 charges to the
+    /// caller's inlining budget and Cranelift runs as a call. A checked
+    /// build keeps them, as its audit reads them, and so does a REPL
+    /// session, whose later inputs link against its symbols (§23.30).
+    /// Cost: one pass over the bodies.
+    fn call_retains_directly(&mut self) {
+        let r = self.runtime;
+        let target = |key: Hash128| {
+            let id = self.symbols.find(&Sym::Inst(key))?;
+            self.funcs.get(id.idx())?.as_ref().map(|_| id)
+        };
+        let (known, any) = (target(r.retain_known), target(r.retain));
+        let symbols = &self.symbols;
+        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+            let Some(f) = f else { return };
+            let forwarded = |id: SymId| match &*symbols.get(id) {
+                Sym::Helper(Helper::RetainKnown | Helper::RetainColl) => known,
+                Sym::Helper(Helper::RetainAny) => any,
+                _ => None,
+            };
+            if !f
+                .body
+                .iter()
+                .any(|i| matches!(i, Ins::Call(id, _) if forwarded(*id).is_some()))
+            {
+                return;
+            }
+            for ins in &mut f.body {
+                if let Ins::Call(id, _) = ins
+                    && let Some(to) = forwarded(*id)
+                {
+                    *id = to;
+                }
+            }
+            f.rebuild_callees();
+        });
+    }
+
     /// Gives each object whose release glue an owned-address mask
     /// describes ([`crate::rt::drop_mask`]) that mask in its descriptor's
     /// glue field, in place of the glue's table slot: the allocation's
@@ -3732,6 +3775,9 @@ impl Module {
                 crate::bulk::lower(f, static_bytes);
             }
         });
+        if self.runtime.checked.is_none() && !session {
+            self.call_retains_directly();
+        }
         #[cfg(feature = "checked-report")]
         let mut count_sites = hd_base::wire::Writer::default();
         #[cfg(feature = "checked-report")]

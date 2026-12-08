@@ -10,7 +10,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:map_unique" (func $rt:map_unique (param i32) (result i32)))
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
@@ -694,7 +694,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $t29
-      call $rt:retain_known
+      call $retain_known
     end
     block
       block
@@ -1490,7 +1490,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $t30
-      call $rt:retain_known
+      call $retain_known
     end
     block
       block
@@ -1847,7 +1847,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:map_unique" (func $rt:map_unique (param i32) (result i32)))
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
@@ -2651,7 +2651,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $t29
-      call $rt:retain_coll
+      call $retain_known
     end
     block
       block
@@ -3495,7 +3495,7 @@
       i32.add
       i32.load $heap offset=40
       local.tee $t30
-      call $rt:retain_coll
+      call $retain_known
     end
     block
       block

@@ -17,7 +17,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -649,7 +649,7 @@
             local.get $provider0.vtable
             local.set $provider0
             local.get $provider0
-            call $rt:retain_known
+            call $retain_known
             local.get $provider0.vtable
             call $rt:release_ref'1
             i32.const 0
@@ -664,12 +664,12 @@
             i32.load $heap offset=16
             local.set $provider0
             local.get $provider0
-            call $rt:retain_known
+            call $retain_known
             local.get $t1
             i32.load $heap offset=16
             local.set $provider0.vtable
             local.get $provider0.vtable
-            call $rt:retain_known
+            call $retain_known
             local.get $provider0.vtable
             local.get $provider0
             local.get $t1
@@ -2043,7 +2043,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32) (result i32 i32 i32)))
@@ -2647,7 +2647,7 @@
               i32.load $heap
               if
                 local.get $provider0.vtable
-                call $rt:retain_known
+                call $retain_known
               end
             end
             local.get $provider0.vtable
@@ -2677,7 +2677,7 @@
               i32.load $heap
               if
                 local.get $provider0
-                call $rt:retain_known
+                call $retain_known
               end
             end
             local.get $t1
@@ -2690,7 +2690,7 @@
               i32.load $heap
               if
                 local.get $provider0.vtable
-                call $rt:retain_known
+                call $retain_known
               end
             end
             local.get $provider0.vtable

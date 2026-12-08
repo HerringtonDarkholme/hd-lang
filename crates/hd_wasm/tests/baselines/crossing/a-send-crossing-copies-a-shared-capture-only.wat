@@ -5,7 +5,7 @@
   (import "fixture" "unique[List[i32]]" (func $"unique[List[i32]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:list_truncate" (func $rt:list_truncate (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -129,7 +129,7 @@
     i32.store $heap offset=4
     ;; 20 |     n := run(fn() -> usize: kept.len())
     local.get $items
-    call $rt:retain_coll
+    call $retain_known
     ;; 18 |     let mut kept = items
     local.get $t0
     i64.const 0

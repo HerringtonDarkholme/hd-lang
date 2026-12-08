@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl OpenOptions.read" (func $"impl OpenOptions.read" (param i32 i32) (result i32)))
   (import "fixture" "impl OpenOptions.write" (func $"impl OpenOptions.write" (param i32 i32) (result i32)))
@@ -130,7 +130,7 @@
                 local.get $t6
                 local.set $path.0
                 local.get $path.0
-                call $rt:retain_known
+                call $retain_known
                 local.get $t6
                 call $rt:release_ref'1
                 i32.const 0
