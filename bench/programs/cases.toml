@@ -1223,3 +1223,17 @@ js = "bench/programs/plb2-sudoku/main.js"
 go = "bench/programs/plb2-sudoku/main.go"
 rust = "bench/programs/plb2-sudoku/main.rs"
 expected = "bench/programs/plb2-sudoku/expected.out"
+
+[[cases]]
+name = "langarena-life"
+audit = true
+tags = ["default", "graph", "alloc", "simulation"]
+quickInput = "64x64 cells; 3000 generations; seed 42"
+fullInput = "64x64 cells; 3000 generations; seed 42"
+quick = []
+full = []
+hd = "bench/programs/langarena-life/main.hd"
+js = "bench/programs/langarena-life/main.js"
+go = "bench/programs/langarena-life/main.go"
+rust = "bench/programs/langarena-life/main.rs"
+expected = "bench/programs/langarena-life/expected.out"
