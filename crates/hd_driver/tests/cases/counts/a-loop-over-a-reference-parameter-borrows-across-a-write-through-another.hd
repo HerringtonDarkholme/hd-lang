@@ -1,0 +1,28 @@
+# @dump: wat
+# @build: v8 release
+# #2943: `total` loops over `items` while it writes through `count`. In
+# its exclusive copy the loop borrows the list with no count: the caller's
+# loans keep `*count` apart from `*items`, and only `items` reaches that.
+# `run` lends `&names` of a local, so it calls the exclusive copy.
+# `run_element` lends an element, which stage 7 does not keep exclusive,
+# so it calls the plain body, which still counts the list.
+use std.meta.inline
+
+@inline(.Never)
+fn bump(count: &mut i32) -> void:
+    *count += 1
+
+@inline(.Never)
+fn total(items: &List[string], count: &mut i32) -> usize:
+    let mut sum: usize = 0
+    for item in items:
+        sum += item.len()
+        *count += 1
+        bump(count)
+    sum
+
+fn run(names: List[string], count: &mut i32) -> usize:
+    total(&names, count)
+
+fn run_element(groups: List[List[string]], count: &mut i32) -> usize:
+    total(&groups[0], count)

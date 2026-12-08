@@ -108,6 +108,10 @@ struct Effect {
     /// A `CallValue`'s callee read through a local reference, which the
     /// call cannot change ([`borrowed_callee`]).
     callee: u32,
+    /// In exclusive mode, the parameter whose reference a write goes
+    /// through, one dereference deep: it reaches only that parameter's
+    /// referent, which no other reference parameter's overlaps.
+    writer: u32,
 }
 
 /// The facts of one value.
@@ -313,6 +317,7 @@ impl Tables {
             may: false,
             through: NONE,
             callee: NONE,
+            writer: NONE,
         };
         fill(&mut self.v, n, value);
         fill(&mut self.l, locals, local);
@@ -651,7 +656,22 @@ impl Tables {
         // solve finds `heap`, exposed or no frame slot's ([`effective`]).
         self.mask.fill(!0);
         if e.reach {
+            // Exclusive mode: a write through one reference parameter's
+            // referent reaches no other's. The caller's loans keep a `&mut`
+            // from overlapping any other reference it passes, and an
+            // exclusive argument has no other way to it.
+            if e.writer != NONE {
+                for &(bit, _, param) in &self.excl_reads {
+                    if param != e.writer && self.eff[bit as usize].source.excl.is_some() {
+                        self.mask[bit as usize / 64] &= !(1u64 << (bit % 64));
+                        if s.get(live, bit) {
+                            self.bits[bit as usize].relied |= 1 << param;
+                        }
+                    }
+                }
+            }
             mark(&mut self.reached, row, &self.mask, except);
+            self.mask.fill(!0);
         }
         if e.may {
             // A callee the call cannot change (`borrowed_callee`) borrows in
@@ -1159,6 +1179,31 @@ fn sources(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     }
 }
 
+/// The exclusive parameter (`Local::excl`) whose referent a write's place
+/// `p` names as its first step, through the parameter itself or a whole
+/// read of it, else `NONE`. The body never stores the parameter, so it
+/// still holds the reference its caller lent. The caller checks that no
+/// later step dereferences again.
+fn exclusive_writer(b: &Body, t: &Tables, p: &crate::ir::PlaceView) -> u32 {
+    if p.steps(b).next() != Some(crate::ir::Proj::Deref) {
+        return NONE;
+    }
+    let local = match p.root {
+        Root::Local(l) => Some(l),
+        Root::Value(v) => {
+            let v = v as usize;
+            let q = (b.tags[v] == Tag::Read).then(|| b.view(b.data[v][0]));
+            q.filter(|q| q.whole())
+                .and_then(crate::ir::PlaceView::local)
+        }
+        _ => None,
+    };
+    local
+        .map(|l| t.l[l as usize])
+        .filter(|f| f.stores == 0)
+        .map_or(NONE, |f| f.excl)
+}
+
 /// Each bit's effective source ([`Effective`]), parents first: its own
 /// walk folded with its parent's effective source, through a value parent
 /// always, and through a binding while it borrows (`all`: whether every
@@ -1316,6 +1361,11 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                     _ => true,
                 };
             t.effects[i].through = p.value().unwrap_or(NONE);
+            t.effects[i].writer = if t.excl && derefs == 1 {
+                exclusive_writer(b, t, &p)
+            } else {
+                NONE
+            };
             if mutable_ref || tag == Tag::Store {
                 t.source(b, a, false, Walk::Write);
                 // ruled out: writing a value parent's own words. TIR

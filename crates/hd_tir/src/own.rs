@@ -3255,6 +3255,53 @@ pub(crate) mod tests {
         assert!(!verify_owned(&body, &Cx).is_empty(), "{text}");
     }
 
+    /// Exclusive mode (#2943): a read through one `&T` parameter borrows
+    /// across a store through another parameter's reference, which the
+    /// caller's loans keep apart, but not across a store through its own.
+    #[test]
+    fn exclusive_mode_borrows_across_a_store_through_another_reference_parameter() {
+        use crate::ir::sub_flags::EXCLUSIVE;
+        let n = NodeIdx::from_raw(1);
+        let build = |target: &str| {
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let blk = b.open_block();
+            let p = local(&mut b, local_flags::PARAM);
+            local(&mut b, local_flags::PARAM);
+            let word = b.place(&"[*$0 .0]".parse().expect("place"));
+            let r = b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n);
+            let v = call(&mut b, 7, &[], Ty::STRING);
+            let word = b.place(&target.parse().expect("place"));
+            b.emit(Tag::Store, word, v.0, Ty::VOID, n);
+            call(&mut b, 8, &[r], Ty::VOID);
+            // Keeps the owned parameter, and so its referent, past the span.
+            let whole = b.get(p, Ty::STRING, n);
+            call(&mut b, 8, &[whole], Ty::VOID);
+            let root = b.close_block(blk, None, Ty::VOID, n);
+            b.finish(root, &[]).expect("verifies")
+        };
+        let passes = |mut body: Body, excl: bool| {
+            if excl {
+                body.sub_flags[0] |= EXCLUSIVE;
+            }
+            let mut scratch = OwnScratch::default();
+            run(&mut body, &Cx, &mut scratch).expect("passes");
+            let errs = verify_owned(&body, &Cx);
+            assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
+            (show(&body), scratch.relies(), body)
+        };
+        let (text, relies, _) = passes(build("[*$1 .0]"), false);
+        assert!(text.contains("Read copy [*$0 .0]") && relies == 0, "{text}");
+        let (text, relies, _) = passes(build("[*$0 .0]"), true);
+        assert!(text.contains("Read copy [*$0 .0]") && relies == 0, "{text}");
+        let (text, relies, mut body) = passes(build("[*$1 .0]"), true);
+        assert!(
+            text.contains("Read borrow [*$0 .0]") && relies == 1,
+            "{text}"
+        );
+        body.sub_flags[0] &= !EXCLUSIVE;
+        assert!(!verify_owned(&body, &Cx).is_empty(), "{text}");
+    }
+
     /// The verifier rejects a borrow whose place a store replaces while the
     /// borrowed value lives.
     #[test]

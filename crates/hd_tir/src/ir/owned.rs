@@ -28,7 +28,9 @@
 //!   stores. Nor one of a place behind a
 //!   parameter's reference across a call that may write, unless the body
 //!   is exclusive (`sub_flags::EXCLUSIVE`), the parameter is declared `&T`
-//!   or `&mut T` and the call does not receive the reference itself. Behind
+//!   or `&mut T` and the call does not receive the reference itself. In
+//!   such a body, a write one dereference behind another such parameter
+//!   ends no such borrow: the caller's loans keep the referents apart. Behind
 //!   a never-stored `&T` parameter only a write through it or a copy of it
 //!   does ([`reference_copies`]);
 //! - a local the body does not own holds no count: a binding local, which
@@ -2068,13 +2070,23 @@ impl Backward for Live<'_> {
         if writes && let Some(q) = &self.cx.places[i] {
             let words = std::mem::take(&mut self.words);
             let copies = std::mem::take(&mut self.copies);
+            let excl = std::mem::take(&mut self.excl);
+            let frame = std::mem::take(&mut self.frame);
             let capture_drop = self.capture_drops.at(i);
             let (cx, n) = (self.cx, self.cx.b.len());
             // Behind a frozen reference, a write through a copy of it, but
             // not one on through the borrowed place's value, which it keeps.
             let through = copy_of(&copies, n, q.root);
+            // Exclusive mode: a write one dereference behind an exclusive
+            // parameter the body never stores reaches no other exclusive
+            // parameter's referent.
+            let apart = |m: u32| excl[m as usize] && frame[m as usize];
+            let through_param =
+                behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
+                    && through_param
+                        .is_none_or(|m| behind_param(cx, p).is_none_or(|l| l == m || !apart(l)))
                     && behind_param(cx, p).is_none_or(|l| {
                         let k = p.proj.len();
                         copies[n + l as usize] != l
@@ -2097,6 +2109,8 @@ impl Backward for Live<'_> {
             });
             self.words = words;
             self.copies = copies;
+            self.excl = excl;
+            self.frame = frame;
         }
         let k = self.frame_uses.partition_point(|u| u.0 < x);
         for u in k..self.frame_uses.len() {
