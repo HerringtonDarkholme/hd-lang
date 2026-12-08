@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $local.items i32) (local $buffers i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t8 i32) (local $t10 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $local.items i32) (local $buffers i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t8 i32)
     ;; 30 |     let mut buffers = Buffers { items: [7], count: 0 }
     global.get $stack
     global.get $stack_limit
@@ -132,27 +132,26 @@
     end
     local.get $t1
     local.get $t9
-    local.tee $t10
     local.get $local.items
     call $write_unsigned_sized
-    local.get $t10
+    local.get $t9
     local.get $local.items
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t3
-    local.get $t10
+    local.get $t9
     local.get $t4
     i32.add
     local.get $t2
     call $write_unsigned_sized
-    local.get $t10
+    local.get $t9
     local.get $t6
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t5
-    local.get $t10
+    local.get $t9
     local.get $t7
     i32.add
     local.get $buffers
@@ -239,27 +238,26 @@
     end
     local.get $t1
     local.get $t9
-    local.tee $t10
     local.get $buffers
     call $write_unsigned_sized
-    local.get $t10
+    local.get $t9
     local.get $buffers
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t3
-    local.get $t10
+    local.get $t9
     local.get $t4
     i32.add
     local.get $t2
     call $write_unsigned_sized
-    local.get $t10
+    local.get $t9
     local.get $t6
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t5
-    local.get $t10
+    local.get $t9
     local.get $t7
     i32.add
     local.get $local.items

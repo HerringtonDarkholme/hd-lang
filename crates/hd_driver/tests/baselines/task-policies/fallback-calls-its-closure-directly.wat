@@ -1058,7 +1058,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.0 i32) (local $t4 i32) (local $at i32) (local $offset i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.0 i32) (local $t5 i32) (local $t4 i32) (local $offset i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 8 |     let base: i32 = 40
     global.get $stack
     global.get $stack_limit
@@ -1177,7 +1177,7 @@
               call $"apply[Result[i32, string], Result[i32, string], {open row}, {open row}, ((), std.task.Fallback[main#closure1])]"
               local.set $result.0
               local.set $offset
-              local.set $at
+              local.set $t4
               local.get $t1
               i32.const 0
               i32.store $heap offset=16
@@ -1248,10 +1248,10 @@
               end
             end
             i32.const 1
-            local.set $t4
+            local.set $t5
             br 1
           end
-          local.get $at
+          local.get $t4
           local.get $offset
     ;; 13 |     println("${result.unwrap_or(0)}")
           local.set $provider0
@@ -1306,10 +1306,8 @@
             call $rt:str
             local.set $provider0.vtable
           end
-          local.get $provider0.vtable
-          local.set $at
           local.get $value
-          local.get $at
+          local.get $provider0.vtable
           local.get $provider0
           call $write_signed_sized
           local.get $provider0.vtable
@@ -1335,7 +1333,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t4
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame

@@ -402,7 +402,7 @@
     ;; 37 |     s
     local.get $s
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t18 i32) (local $t17 i32) (local $t19 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t18 i32) (local $t17 i32) (local $t4 i32)
     ;; 70 |     println("${sieve(100)} ${drained([1, 2, 3])} ${squares(5)} ${constant()} ${literal()}")
     i32.const 100
     call $sieve
@@ -509,49 +509,48 @@
     end
     local.get $t0
     local.get $t18
-    local.tee $t19
     local.get $t1
     call $write_unsigned_sized
-    local.get $t19
+    local.get $t18
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t5
-    local.get $t19
+    local.get $t18
     local.get $t10
     i32.add
     local.get $t2
     call $write_unsigned_sized
-    local.get $t19
+    local.get $t18
     local.get $t11
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t6
-    local.get $t19
+    local.get $t18
     local.get $t12
     i32.add
     local.get $t3
     call $write_unsigned_sized
-    local.get $t19
+    local.get $t18
     local.get $t13
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t7
-    local.get $t19
+    local.get $t18
     local.get $t14
     i32.add
     local.get $t4
     call $write_unsigned_sized
-    local.get $t19
+    local.get $t18
     local.get $t15
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t8
-    local.get $t19
+    local.get $t18
     local.get $t16
     i32.add
     local.get $t9

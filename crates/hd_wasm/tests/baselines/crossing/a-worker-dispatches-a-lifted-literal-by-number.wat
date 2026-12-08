@@ -593,7 +593,7 @@
     i32.store $heap offset=32
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $value.0 i32) (local $value.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $value.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     global.get $stack
     global.get $stack_limit
@@ -1196,13 +1196,13 @@
                   local.get $provider0
                   local.get $provider0.vtable
                   local.set $value.1
-                  local.set $value.0
+                  local.set $fallback
                   br 1
                 end
                 i32.const 16 ;; &""
                 i32.const 0
                 local.set $self.0
-                local.set $value.0
+                local.set $fallback
               end
               local.get $self.0
               if
@@ -1228,32 +1228,26 @@
                 call $rt:str
                 local.set $self.2
               end
-              local.get $self.2
-              local.set $fallback
               local.get $t3
-              local.get $fallback
+              local.get $self.2
               local.get $self.1
               call $write_unsigned_sized
-              local.get $fallback
+              local.get $self.2
               local.get $provider0.vtable
               i32.add
               i32.const 32
               i32.store8 $heap
               i32.const 2829 ;; &" "
               call $rt:release_ref'2
-              local.get $value.0
-              local.get $value.1
-              local.set $self.0
-              local.set $value.1
-              local.get $fallback
+              local.get $self.2
               local.get $provider0
               i32.add
+              local.get $fallback
               local.get $value.1
-              local.get $self.0
               call $rt:memory_copy/0/0
-              local.get $value.1
+              local.get $fallback
               if
-                local.get $value.1
+                local.get $fallback
                 call $rt:release_ref'2
               end
               local.get $self.2

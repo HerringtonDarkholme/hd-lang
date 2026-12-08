@@ -47,7 +47,6 @@ std/encoding.json/impl JsonWriter.start_value#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].scalar#0 [std.encoding.json.TrustedText]
 std/rt.alloc/full#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flatten#0 [std.encoding.json.TrustedText]
-std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.ObservedText]
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
@@ -57,7 +56,6 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/fs/impl OpenOptions.write#0
 std/text/impl StringBuilder.push#0
 std/text/impl string.repeat#0
-std/text/impl StringBuilder.room_end#0
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
@@ -91,6 +89,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].null#0 [std.encoding.json.TrustedText]
+std/text/impl StringBuilder.reserve#0
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
@@ -102,9 +101,12 @@ std/encoding.json/impl Serializer for JsonWriter.text#0
 std/encoding.json/line_break#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/collection_due#0
+std/text/impl TextSink for StringBuilder.append_unsigned#0
+std/format/impl Display for usize.write#0
 std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
+std/rt.bytes/impl TextSink for TextBuffer.append_unsigned#0
 std/rt.cycle/mark#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]
 std/encoding.json/key_print#0

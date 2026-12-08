@@ -2,9 +2,8 @@
 (module
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
+  (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.value_signed" (func $"impl StringBuilder.value_signed" (param i32 i32 i32 i64 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -14,7 +13,7 @@
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $named (param $n i32) (result i32) (local $t2 i32) (local $t0 i64) (local $t1 i32) (local $t3 i32)
+  (func $named (param $n i32) (result i32) (local $t2 i32) (local $t0 i64) (local $t1 i32)
     ;; 27 |     let w = make(n)
     local.get $n
     i64.extend_i32_s
@@ -28,17 +27,16 @@
     local.set $t1
     local.tee $t2
     local.get $t1
-    call $"impl StringBuilder.value_at"
-    local.tee $t3
     i32.const 0
     i32.const 326 ;; &"x"
     i32.const 1
-    call $"impl StringBuilder.room_text"
-    local.get $t3
+    call $"impl StringBuilder.value_text"
+    local.get $t2
+    local.get $t1
     i32.const 1
     local.get $t0
     local.get $n
-    call $"impl StringBuilder.room_signed"
+    call $"impl StringBuilder.value_signed"
     local.get $t2
     local.get $t1
     ;; 28 |     w.size()
@@ -200,7 +198,7 @@
     local.get $self.name.0
     i32.div_u
   )
-  (func $total (param $n i32) (result i32) (local $t2 i32) (local $t0 i64) (local $t1 i32) (local $t3 i32)
+  (func $total (param $n i32) (result i32) (local $t2 i32) (local $t0 i64) (local $t1 i32)
     ;; 24 |     make(n).size()
     local.get $n
     i64.extend_i32_s
@@ -214,17 +212,16 @@
     local.set $t1
     local.tee $t2
     local.get $t1
-    call $"impl StringBuilder.value_at"
-    local.tee $t3
     i32.const 0
     i32.const 326 ;; &"x"
     i32.const 1
-    call $"impl StringBuilder.room_text"
-    local.get $t3
+    call $"impl StringBuilder.value_text"
+    local.get $t2
+    local.get $t1
     i32.const 1
     local.get $t0
     local.get $n
-    call $"impl StringBuilder.room_signed"
+    call $"impl StringBuilder.value_signed"
     local.get $t2
     local.get $t1
     call $"impl Wrap.size'1"

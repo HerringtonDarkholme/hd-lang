@@ -17,7 +17,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $replaced (param $d i32) (result i32) (local $k i32) (local $t0 i32) (local $ps i32) (local $p i32) (local $q i32) (local $offset'1 i32) (local $value i64) (local $t1 i64) (local $t2 i64) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32)
+  (func $replaced (param $d i32) (result i32) (local $k i32) (local $t0 i32) (local $ps i32) (local $p i32) (local $q i32) (local $offset'1 i32) (local $value i64) (local $t1 i64) (local $t2 i64) (local $size i32) (local $result.0 i32) (local $offset'2 i32) (local $text.0 i32) (local $text.1 i32)
     ;; 14 |     p := make(k)
     global.get $stack
     global.get $stack_limit
@@ -264,13 +264,6 @@
           br 0
         end
       end
-      block
-        block
-          local.get $result.0
-          local.set $at
-          br 0
-        end
-      end
       i32.const 0
       local.set $offset'2
       i32.const 447 ;; &"j"
@@ -279,7 +272,7 @@
       local.set $text.0
       block
         block
-          local.get $at
+          local.get $result.0
           i64.extend_i32_u
           local.set $t1
           local.get $offset'2
@@ -314,25 +307,11 @@
       local.set $text.1
       block
         block
-          local.get $at
-          i64.extend_i32_u
-          local.set $t1
+          local.get $result.0
           local.get $offset'1
-          i64.extend_i32_u
-          local.set $t2
-          local.get $t1
-          local.get $t2
-          i64.add
-          local.set $t1
-          local.get $t1
-          i64.const 4294967295
-          i64.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t1
-          i32.wrap_i64
+          i32.const 1
+          i32.mul
+          i32.add
           local.set $offset'1
           local.get $value
           local.get $offset'1

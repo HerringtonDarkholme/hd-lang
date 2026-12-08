@@ -2,16 +2,15 @@
 (module
   (import "fixture" "hd:session:0/hd.session.f.85" (func $hd:session:0/hd.session.f.85 (param i32)))
   (import "fixture" "hd:session:0/hd.session.f.31" (func $hd:session:0/hd.session.f.31 (param i32)))
-  (import "fixture" "hd:session:1/hd.session.f.17" (func $hd:session:1/hd.session.f.17 (param i32 i32) (result i32)))
+  (import "fixture" "hd:session:1/hd.session.f.16" (func $hd:session:1/hd.session.f.16 (param i32 i32) (result i32)))
   (import "fixture" "hd:session:0/hd.session.f.76" (func $hd:session:0/hd.session.f.76))
-  (import "fixture" "hd:session:1/hd.session.f.18" (func $hd:session:1/hd.session.f.18 (param i32) (result i32 i32)))
-  (import "fixture" "hd:session:1/hd.session.f.15" (func $hd:session:1/hd.session.f.15 (param i32 i32) (result i32)))
-  (import "fixture" "hd:session:1/hd.session.f.19" (func $hd:session:1/hd.session.f.19 (param i32 i32 i32 i32)))
+  (import "fixture" "hd:session:1/hd.session.f.17" (func $hd:session:1/hd.session.f.17 (param i32) (result i32 i32)))
+  (import "fixture" "hd:session:1/hd.session.f.20" (func $hd:session:1/hd.session.f.20 (param i32 i32 i32 i32 i32)))
   (import "fixture" "hd:session:0/hd.session.f.78" (func $hd:session:0/hd.session.f.78 (param i32 i32) (result i32)))
   (import "fixture" "hd:rt/stdout" (func $hd:rt/stdout (param i32)))
   (import "fixture" "hd:session:0/hd.session.f.82" (func $hd:session:0/hd.session.f.82 (param i32)))
   (import "fixture" "session_data" (global $session_data i32))
-  (func $app/$repl4/init.init (local $text.1 i32) (local $text.0 i32) (local $ty.0 i32) (local $ty.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32)
+  (func $app/$repl4/init.init (local $text.1 i32) (local $text.0 i32) (local $ty.0 i32) (local $ty.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32)
     block
     ;; 5 | identity::[i32]
       global.get $session_data
@@ -48,7 +47,7 @@
           call $hd:session:0/hd.session.f.31
           local.get $t1
           local.get $t0
-          call $hd:session:1/hd.session.f.17
+          call $hd:session:1/hd.session.f.16
           local.set $text.1
           local.get $ty.0
           local.get $ty.1
@@ -62,7 +61,7 @@
           call $hd:session:0/hd.session.f.31
           local.get $t2
           local.get $text.0
-          call $hd:session:1/hd.session.f.17
+          call $hd:session:1/hd.session.f.16
           local.set $ty.1
           i32.const 0
           local.get $text.1
@@ -100,32 +99,35 @@
           i32.wrap_i64
           local.set $ty.1
           local.get $ty.1
-          call $hd:session:1/hd.session.f.18
+          call $hd:session:1/hd.session.f.17
           local.set $ty.1
           local.set $t5
           local.get $t5
           call $hd:session:0/hd.session.f.31
           local.get $t5
           local.get $ty.1
-          call $hd:session:1/hd.session.f.15
-          local.set $t6
-          local.get $t6
           i32.const 0
           local.get $t1
           local.get $t0
-          call $hd:session:1/hd.session.f.19
-          local.get $t6
+          call $hd:session:1/hd.session.f.20
+          local.get $t5
+          call $hd:session:0/hd.session.f.31
+          local.get $t5
+          local.get $ty.1
           local.get $text.1
           global.get $session_data
           i32.const 30
           i32.add
           i32.const 3
-          call $hd:session:1/hd.session.f.19
-          local.get $t6
+          call $hd:session:1/hd.session.f.20
+          local.get $t5
+          call $hd:session:0/hd.session.f.31
+          local.get $t5
+          local.get $ty.1
           local.get $ty.0
           local.get $t2
           local.get $text.0
-          call $hd:session:1/hd.session.f.19
+          call $hd:session:1/hd.session.f.20
           local.get $t5
           local.get $ty.1
           call $hd:session:0/hd.session.f.78

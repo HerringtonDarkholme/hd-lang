@@ -64,7 +64,7 @@
     local.get $x
     i32.store $heap offset=64
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $value i64) (local $t0 i64) (local $size i32) (local $t1 i64) (local $result.0 i32) (local $at i32) (local $offset i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $value i64) (local $t0 i64) (local $size i32) (local $t1 i64) (local $result.0 i32) (local $offset i32)
     ;; 37 |     println("${sum(mk_outer(+1))}")
     block
       global.get $stack
@@ -159,39 +159,18 @@
           br 0
         end
       end
-      block
-        block
-          local.get $result.0
-          local.set $at
-          br 0
-        end
-      end
       i32.const 0
       local.set $offset
       block
         block
-          local.get $at
-          i64.extend_i32_u
-          local.set $t0
+          local.get $result.0
           local.get $offset
-          i64.extend_i32_u
-          local.set $t1
-          local.get $t0
-          local.get $t1
-          i64.add
-          local.set $t0
-          local.get $t0
-          i64.const 4294967295
-          i64.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          i32.wrap_i64
-          local.set $at
+          i32.const 1
+          i32.mul
+          i32.add
+          local.set $offset
           local.get $value
-          local.get $at
+          local.get $offset
           local.get $width
           call $write_signed_sized
           br 0

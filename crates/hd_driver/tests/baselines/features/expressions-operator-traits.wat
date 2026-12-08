@@ -106,7 +106,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $"sum[string]" (param $items i32) (param $zero.0 i32) (param $zero.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $item.1 i32) (local $item.0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
+  (func $"sum[string]" (param $items i32) (param $zero.0 i32) (param $zero.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $item.1 i32) (local $item.0 i32) (local $t3 i32) (local $t2 i32)
     ;; 30 |     for item in items:
     local.get $items
     i32.load $heap offset=4
@@ -157,11 +157,10 @@
           local.set $t3
         end
         local.get $t3
-        local.tee $t4
         local.get $zero.0
         local.get $t2
         call $rt:memory_copy/0/0
-        local.get $t4
+        local.get $t3
         local.get $t2
         i32.add
         local.get $item.0

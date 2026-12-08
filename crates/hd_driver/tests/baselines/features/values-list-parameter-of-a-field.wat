@@ -32,7 +32,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $trail i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $value'1 i64) (local $t5 i32) (local $value'2 i64) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $trail i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $value'1 i64) (local $t5 i32) (local $value'2 i64) (local $t6 i32) (local $t8 i32) (local $t7 i32)
     ;; 26 |     let mut trail = Trail { steps: [], depth: 0 }
     global.get $stack
     global.get $stack_limit
@@ -245,27 +245,26 @@
     end
     local.get $t3
     local.get $t8
-    local.tee $t9
     local.get $trail
     call $write_unsigned_sized
-    local.get $t9
+    local.get $t8
     local.get $trail
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t4
-    local.get $t9
+    local.get $t8
     local.get $t6
     i32.add
     local.get $t1
     call $write_signed_sized
-    local.get $t9
+    local.get $t8
     local.get $i
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'1
-    local.get $t9
+    local.get $t8
     local.get $t2
     i32.add
     local.get $t5

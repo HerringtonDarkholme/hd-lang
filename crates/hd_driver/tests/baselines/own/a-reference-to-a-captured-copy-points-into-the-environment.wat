@@ -47,7 +47,7 @@
     end
     local.get $t0
   )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $result.0 i32) (local $width i32) (local $value i64) (local $t0 i64) (local $t1 i64) (local $value.0 i32) (local $offset'1 i32) (local $at i32) (local $offset'2 i32)
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32 i32) (local $p.name.1 i32) (local $result.0 i32) (local $width i32) (local $value i64) (local $t0 i64) (local $t1 i64) (local $value.0 i32) (local $offset'1 i32) (local $offset'2 i32)
     ;; 18 |     fn() -> string: "${peek(&p)} ${first(&p.name)}"
     local.get $env
     i32.load $heap offset=12
@@ -194,36 +194,15 @@
           br 0
         end
       end
-      block
-        block
-          local.get $result.0
-          local.set $at
-          br 0
-        end
-      end
       i32.const 0
       local.set $offset'2
       block
         block
-          local.get $at
-          i64.extend_i32_u
-          local.set $t0
+          local.get $result.0
           local.get $offset'2
-          i64.extend_i32_u
-          local.set $t1
-          local.get $t0
-          local.get $t1
-          i64.add
-          local.set $t0
-          local.get $t0
-          i64.const 4294967295
-          i64.gt_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t0
-          i32.wrap_i64
+          i32.const 1
+          i32.mul
+          i32.add
           local.set $offset'2
           local.get $value
           local.get $offset'2
@@ -238,7 +217,7 @@
       local.set $offset'2
       block
         block
-          local.get $at
+          local.get $result.0
           i64.extend_i32_u
           local.set $value
           local.get $p.name.1
@@ -273,7 +252,7 @@
       local.set $width
       block
         block
-          local.get $at
+          local.get $result.0
           i64.extend_i32_u
           local.set $value
           local.get $offset'1

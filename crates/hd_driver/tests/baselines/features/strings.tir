@@ -19,11 +19,10 @@ fn interp(a: string, n: i64) -> string:
 >   %7 = Prim Add [%6 1:usize] : usize
 >   %8 = Prim Add [%7 %5] : usize
 >   %9 = Call std/text/impl StringBuilder.value_new[] (%8) : string
->   %10 = Call std/text/impl StringBuilder.value_at[] (%9) : usize
->   %11 = Call std/text/impl StringBuilder.room_text[] (%10, 0:usize, %0) : ()
->   %12 = Call std/text/impl StringBuilder.room_text[] (%10, %6, ":") : ()
->   %13 = Call std/text/impl StringBuilder.room_signed[] (%10, %7, %4, %5) : ()
->   %14 = Block %9 : string
+>   %10 = Call std/text/impl StringBuilder.value_text[] (%9, 0:usize, %0) : ()
+>   %11 = Call std/text/impl StringBuilder.value_text[] (%9, %6, ":") : ()
+>   %12 = Call std/text/impl StringBuilder.value_signed[] (%9, %7, %4, %5) : ()
+>   %13 = Block %9 : string
 
 fn concat(a: string, b: string) -> string:
     a + b

@@ -65,7 +65,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $interp (param $a.0 i32) (param $a.1 i32) (param $n i64) (result i32 i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $interp (param $a.0 i32) (param $a.1 i32) (param $n i64) (result i32 i32) (local $value i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 7 |     "${a}:${n}"
     local.get $n
     local.tee $value

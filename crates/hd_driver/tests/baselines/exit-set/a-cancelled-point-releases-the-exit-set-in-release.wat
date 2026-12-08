@@ -419,7 +419,7 @@
     end
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t4 i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t4 i32) (local $t5 i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
     global.get $stack
     global.get $stack_limit
@@ -489,10 +489,10 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $at
+          local.set $t4
         end
         block
-          local.get $at
+          local.get $t4
           i32.eqz
           if
             i32.const 756 ;; &"x"
@@ -526,7 +526,7 @@
           end
           block
             block
-              local.get $at
+              local.get $t4
               i32.const 1
               i32.eq
               if
@@ -538,7 +538,7 @@
               end
               i32.const 0
               local.set $provider0
-              local.get $at
+              local.get $t4
               i32.const 1
               i32.eq
               if
@@ -622,7 +622,7 @@
               end
             end
             i32.const 1
-            local.set $t4
+            local.set $t5
             br 1
           end
           local.get $provider1
@@ -638,10 +638,8 @@
             call $rt:str
             local.set $provider0
           end
-          local.get $provider0
-          local.set $at
           local.get $value
-          local.get $at
+          local.get $provider0
           local.get $provider1.vtable
           call $write_unsigned_sized
           local.get $provider0
@@ -666,7 +664,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t4
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame

@@ -2,9 +2,8 @@
 (module
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
+  (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.value_signed" (func $"impl StringBuilder.value_signed" (param i32 i32 i32 i64 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -23,7 +22,7 @@
     i32.const 1
     i32.add
   )
-  (func $temp (param $n i32) (result i32) (local $t0 i64) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $temp (param $n i32) (result i32) (local $t0 i64) (local $t2 i32) (local $t1 i32)
     ;; 22 |     make(n).size()
     local.get $n
     i64.extend_i32_s
@@ -37,17 +36,16 @@
     local.set $t1
     local.tee $t2
     local.get $t1
-    call $"impl StringBuilder.value_at"
-    local.tee $t3
     i32.const 0
     i32.const 282 ;; &"x"
     i32.const 1
-    call $"impl StringBuilder.room_text"
-    local.get $t3
+    call $"impl StringBuilder.value_text"
+    local.get $t2
+    local.get $t1
     i32.const 1
     local.get $t0
     local.get $n
-    call $"impl StringBuilder.room_signed"
+    call $"impl StringBuilder.value_signed"
     local.get $t2
     local.get $t1
     i32.const 1
@@ -159,7 +157,7 @@
     i32.const 1
     i32.add
   )
-  (func $twice (param $n i32) (result i32) (local $t0 i64) (local $t.s.0 i32) (local $t.s.1 i32) (local $t1 i32)
+  (func $twice (param $n i32) (result i32) (local $t0 i64) (local $t.s.0 i32) (local $t.s.1 i32)
     ;; 25 |     let t = make(n)
     local.get $n
     i64.extend_i32_s
@@ -173,17 +171,16 @@
     local.set $t.s.1
     local.tee $t.s.0
     local.get $t.s.1
-    call $"impl StringBuilder.value_at"
-    local.tee $t1
     i32.const 0
     i32.const 282 ;; &"x"
     i32.const 1
-    call $"impl StringBuilder.room_text"
-    local.get $t1
+    call $"impl StringBuilder.value_text"
+    local.get $t.s.0
+    local.get $t.s.1
     i32.const 1
     local.get $t0
     local.get $n
-    call $"impl StringBuilder.room_signed"
+    call $"impl StringBuilder.value_signed"
     local.get $t.s.0
     ;; 26 |     let a = t.size()
     local.get $t.s.1

@@ -19,7 +19,7 @@
     i32.const 4
     call $app/log/record
   )
-  (func $$test0 (local $actual i32) (local $reason.1 i32) (local $expected i32) (local $reason.0 i32) (local $value.0 i32) (local $size i32) (local $t0 i64) (local $t1 i64) (local $result.0 i32) (local $at i32) (local $offset i32)
+  (func $$test0 (local $actual i32) (local $reason.1 i32) (local $expected i32) (local $reason.0 i32) (local $value.0 i32) (local $size i32) (local $t0 i64) (local $t1 i64) (local $result.0 i32) (local $offset i32)
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
     block
       call $app/log/recorded
@@ -162,18 +162,11 @@
           br 0
         end
       end
-      block
-        block
-          local.get $result.0
-          local.set $at
-          br 0
-        end
-      end
       i32.const 0
       local.set $offset
       block
         block
-          local.get $at
+          local.get $result.0
           i64.extend_i32_u
           local.set $t0
           local.get $offset
@@ -208,7 +201,7 @@
       local.set $actual
       block
         block
-          local.get $at
+          local.get $result.0
           i64.extend_i32_u
           local.set $t0
           local.get $expected
@@ -254,7 +247,7 @@
           local.get $result.0
           local.get $size
           local.set $value.0
-          local.set $at
+          local.set $offset
           i32.const 0
           local.set $result.0
           i32.const 0
@@ -275,7 +268,7 @@
           local.set $reason.0
           i32.const 0
           local.set $expected
-          local.get $at
+          local.get $offset
           local.get $value.0
           local.get $result.0
           local.get $size

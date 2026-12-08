@@ -1,9 +1,9 @@
 # @dump: tir
 # A literal pushed onto a builder whose values run code
-# (expr.interp.builder.push): every value is evaluated and every piece
-# measured first, then `b.room` makes room for their total once, the
-# pieces are written there, and `b.room_end` keeps them; no result string
-# is allocated.
+# (expr.interp.builder.push): the values up to the last that is not a
+# name or a field path are evaluated first, a primitive or string held as
+# its value, then the pieces are pushed onto `b` and the rest is written
+# to `b` itself; no result string is allocated.
 use std.text.StringBuilder
 
 struct Point:

@@ -4,7 +4,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $render (param $n i64) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $render (param $n i64) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 7 |     "w${n}"
     local.get $n
     call $unsigned_width

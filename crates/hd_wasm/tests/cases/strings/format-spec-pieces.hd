@@ -2,7 +2,7 @@
 # @build: dev | release
 # The three spec'd pieces of expr.interp.spec.lowering, each inside the
 # one measured allocation (`value_new`): an integer measured by
-# `int_len` and padded by `pad_len` and one `room_fill`; a float's one
+# `int_len` and padded by `pad_len` and one `value_fill`; a float's one
 # `fixed_text` host string; a string's `char_prefix` view.
 fn padded(n: i32) -> string:
     "${n:>8}"

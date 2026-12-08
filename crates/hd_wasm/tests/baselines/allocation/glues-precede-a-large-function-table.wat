@@ -13,7 +13,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 131))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $sum i32) (local $out i32) (local $t1 i32) (local $t0 i32) (local $g.1 i32) (local $g.0 i32) (local $result.0 i32) (local $at i32) (local $value'1 i64) (local $value'2 i64) (local $t2 i64) (local $t3 i64) (local $offset i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $sum i32) (local $out i32) (local $t1 i32) (local $t0 i32) (local $g.1 i32) (local $g.0 i32) (local $result.0 i32) (local $offset i32) (local $value'1 i64) (local $value'2 i64) (local $t2 i64) (local $t3 i64)
     ;; ...
     block
       ;; ...
@@ -224,36 +224,15 @@
             br 0
           end
         end
-        block
-          block
-            local.get $result.0
-            local.set $at
-            br 0
-          end
-        end
         i32.const 0
         local.set $offset
         block
           block
-            local.get $at
-            i64.extend_i32_u
-            local.set $t2
+            local.get $result.0
             local.get $offset
-            i64.extend_i32_u
-            local.set $t3
-            local.get $t2
-            local.get $t3
-            i64.add
-            local.set $t2
-            local.get $t2
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t2
-            i32.wrap_i64
+            i32.const 1
+            i32.mul
+            i32.add
             local.set $offset
             local.get $value'1
             local.get $offset
@@ -268,7 +247,7 @@
         local.set $offset
         block
           block
-            local.get $at
+            local.get $result.0
             i64.extend_i32_u
             local.set $value'1
             local.get $t1
@@ -303,25 +282,11 @@
         local.set $out
         block
           block
-            local.get $at
-            i64.extend_i32_u
-            local.set $value'1
+            local.get $result.0
             local.get $g.1
-            i64.extend_i32_u
-            local.set $t2
-            local.get $value'1
-            local.get $t2
-            i64.add
-            local.set $value'1
-            local.get $value'1
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $value'1
-            i32.wrap_i64
+            i32.const 1
+            i32.mul
+            i32.add
             local.set $out
             local.get $value'2
             local.get $out

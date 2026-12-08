@@ -8,7 +8,7 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "names" (global $names (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $init.init (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
+  (func $init.init (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32)
     ;; 6 | greeting := "hello ${1}"
     i64.const 1
     call $unsigned_width

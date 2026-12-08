@@ -28,19 +28,18 @@ pub fn main!() -> void $ Console + Clock:
 >   local $0 $ref: Counter [read assigned captured captured-assigned]
 >   local $1 counter: *mut Counter [:= read assigned]
 >   local $2 $ref: *mut Counter [read assigned captured]
->   local $3 at: usize [read]
+>   local $3 result: string [read]
 >   local $4 offset: usize [read]
 >   local $5 value: i64 [read]
 >   local $6 width: usize [read]
->   local $7 result: string [read]
->   local $8 size: usize [read]
+>   local $7 size: usize [read]
+>   local $8 value: i64 [read]
 >   local $9 value: i64 [read]
->   local $10 value: i64 [read]
->   local $11 count: i64 [read]
->   %0 = Retain %98 Cold row #0 : ()
->   %1 = Retain %98 Materialize row #0 : ()
->   %2 = Release %98 FrameDrop row #2 : ()
->   %3 = Release %98 FrameDrop child #2 : ()
+>   local $10 count: i64 [read]
+>   %0 = Retain %91 Cold row #0 : ()
+>   %1 = Retain %91 Materialize row #0 : ()
+>   %2 = Release %91 FrameDrop row #2 : ()
+>   %3 = Release %91 FrameDrop child #2 : ()
 >   %4 = NewStruct [0:i32] : Counter
 >   %5 = Box #0 #1 : ()
 >   %6 = Store [$0] %4 : ()
@@ -48,7 +47,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %8 = Retain %7 Value #0 : ()
 >   %9 = Drop [$0] : ()
 >   %10 = Store [$1] %7 : ()
->   %98 = Block - : ()
+>   %91 = Block - : ()
     $.with(Meter=counter):
 >   %11 = Read copy [$1] : *mut Counter
 >   %12 = Retain %11 Value #0 : ()
@@ -64,17 +63,17 @@ pub fn main!() -> void $ Console + Clock:
 >   %39 = With [Meter %20] %38 : ()
 >   %40 = Drop [%20] : ()
         sleep!(ms(1))
->   %22 = Store [$11] 1:i64 : ()
->   %23 = Read copy [$11] : i64
+>   %22 = Store [$10] 1:i64 : ()
+>   %23 = Read copy [$10] : i64
 >   %24 = Call std/time/impl Duration.milliseconds[] (%23) : Duration
->   %25 = Break L5 %24 : never
+>   %25 = Break L4 %24 : never
 >   %26 = Block - : Duration
 >   %27 = Scope %26 [] : Duration
 >   %28 = Await std/time/sleep[] (%27) : ()
 >   %29 = Release %28 Operation child #2 : ()
 >   %38 = Block - : ()
->   %100 = Drop [$1] : ()
->   %101 = Return - #2 : never
+>   %93 = Drop [$1] : ()
+>   %94 = Return - #2 : never
         $.use(Meter).record()
 >   %30 = ProviderGet #29 : Meter
 >   %31 = Coerce %30 [ProviderAsRef -] : &mut dyn Meter
@@ -92,56 +91,49 @@ pub fn main!() -> void $ Console + Clock:
 >   %45 = LoanEnd [%41] : ()
 >   %46 = Prim Conv [%43] : i64
 >   %47 = Drop [$1] : ()
->   %48 = Store [$9] %46 : ()
->   %49 = Read copy [$9] : i64
->   %50 = Store [$10] %49 : ()
->   %51 = Read copy [$10] : i64
+>   %48 = Store [$8] %46 : ()
+>   %49 = Read copy [$8] : i64
+>   %50 = Store [$9] %49 : ()
+>   %51 = Read copy [$9] : i64
 >   %52 = Call std/rt.bytes/signed_magnitude[] (%51) : u64
 >   %53 = Call std/rt.bytes/unsigned_width[] (%52) : usize
->   %54 = Read copy [$10] : i64
+>   %54 = Read copy [$9] : i64
 >   %55 = Prim Lt [%54 0:i64] : bool
 >   %56 = Block 1:usize : usize
 >   %57 = Block 0:usize : usize
 >   %58 = If %55 [%56 %57] : usize
 >   %59 = Prim Add [%53 %58] : usize
->   %60 = Break L3 %59 : never
+>   %60 = Break L2 %59 : never
 >   %61 = Block - : usize
 >   %62 = Scope %61 [] : usize
->   %63 = Break L4 %62 : never
+>   %63 = Break L3 %62 : never
 >   %64 = Block - : usize
 >   %65 = Scope %64 [] : usize
 >   %66 = Prim Add [0:usize %65] : usize
->   %67 = Store [$8] %66 : ()
->   %68 = Read copy [$8] : usize
+>   %67 = Store [$7] %66 : ()
+>   %68 = Read copy [$7] : usize
 >   %69 = Call std/rt.memory/new_string[] (%68) : string
->   %70 = Break L2 %69 : never
+>   %70 = Break L1 %69 : never
 >   %71 = Block - : string
 >   %72 = Scope %71 [] : string
 >   %73 = Read borrow [%72] : string
->   %74 = Store [$7] %73 : ()
->   %75 = Read borrow [$7] : string
->   %76 = Call std/rt.memory/string_bytes[] (%75) : Ptr[u8]
->   %77 = Read copy [%76 .address] : usize
->   %78 = Break L1 %77 : never
->   %79 = Block - : usize
->   %80 = Scope %79 [] : usize
->   %81 = Store [$3] %80 : ()
->   %82 = Store [$4] 0:usize : ()
->   %83 = Store [$5] %46 : ()
->   %84 = Store [$6] %65 : ()
->   %85 = Read copy [$5] : i64
->   %86 = Read copy [$3] : usize
->   %87 = Read copy [$4] : usize
->   %88 = Prim Add [%86 %87] : usize
->   %89 = NewStruct [%88] : Ptr[u8]
->   %90 = Read copy [$6] : usize
->   %91 = Call std/rt.bytes/write_signed_sized[] (%85, %89, %90) : ()
->   %92 = Break L0 - : never
->   %93 = Block - : ()
->   %94 = Scope %93 [] : ()
->   %95 = Call std/console/println[string] (%72) : ()
->   %96 = Retain %95 Operation operand 0 #0 : ()
->   %97 = Drop [%72] : ()
+>   %74 = Store [$3] %73 : ()
+>   %75 = Store [$4] 0:usize : ()
+>   %76 = Store [$5] %46 : ()
+>   %77 = Store [$6] %65 : ()
+>   %78 = Read copy [$5] : i64
+>   %79 = Read borrow [$3] : string
+>   %80 = Call std/rt.memory/string_bytes[] (%79) : Ptr[u8]
+>   %81 = Read copy [$4] : usize
+>   %82 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%80, %81) : Ptr[u8]
+>   %83 = Read copy [$6] : usize
+>   %84 = Call std/rt.bytes/write_signed_sized[] (%78, %82, %83) : ()
+>   %85 = Break L0 - : never
+>   %86 = Block - : ()
+>   %87 = Scope %86 [] : ()
+>   %88 = Call std/console/println[string] (%72) : ()
+>   %89 = Retain %88 Operation operand 0 #0 : ()
+>   %90 = Drop [%72] : ()
 >   exit sub 0 drops [$1]
 >   storage sub 0: $0 cell
 >   summary none

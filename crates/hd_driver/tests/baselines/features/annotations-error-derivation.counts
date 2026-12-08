@@ -42,7 +42,6 @@ enum LoadError:
         error: FsError,
     )
     @error("bad config")
->   release app.main.FsError (last use)
 >   release *std.error.Error (by design)
     Yaml(
         @from
@@ -52,7 +51,8 @@ enum LoadError:
     @error(transparent)
     Fs(
         @from
->   retain app.main.FsError (stored)
+>   retain string (second owner)
+>   release string (last use)
         error: FsError,
     )
 
