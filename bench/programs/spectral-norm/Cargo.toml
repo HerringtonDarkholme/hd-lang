@@ -1,0 +1,17 @@
+[package]
+name = "spectral-norm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "spectral-norm"
+path = "main.rs"
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
