@@ -1,0 +1,33 @@
+# @dump: stdout
+# @build: dev | release
+# A `||` or `&&` whose right side `hd_opt::select` runs eagerly gives the
+# short-circuit result (#2863), and one whose right side may trap still
+# skips it: `past_or_set`'s `i >= xs.len() || xs[i] > 0` reads at `i`
+# only where the left side is false, so it never panics.
+fn any_above(xs: &List[u8], k: u8) -> bool:
+    let found = false
+    for i in 0..xs.len():
+        found = found || xs[i] > k
+    found
+
+fn all_below(xs: &List[u8], k: u8) -> bool:
+    let ok = true
+    for i in 0..xs.len():
+        ok = ok && xs[i] < k
+    ok
+
+fn past_or_set(xs: &List[u8], i: usize) -> bool:
+    i >= xs.len() || xs[i] > 0
+
+fn guarded(xs: &List[u8], n: usize) -> usize:
+    let count: usize = 0
+    for i in 0..n:
+        if past_or_set(xs, i):
+            count += 1
+    count
+
+pub fn main() -> void $ Console:
+    let xs: List[u8] = [1, 5, 9, 0]
+    println("${any_above(&xs, 8)} ${any_above(&xs, 9)}")
+    println("${all_below(&xs, 10)} ${all_below(&xs, 9)}")
+    println("${guarded(&xs, 6)}")

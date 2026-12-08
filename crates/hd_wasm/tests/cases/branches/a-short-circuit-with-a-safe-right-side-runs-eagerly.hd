@@ -1,0 +1,49 @@
+# @dump: wat
+# @build: wasmtime release
+# `||` and `&&` whose right side only reads locals, reads elements a
+# proof bounds, and compares run both sides and join them with `i32.or`
+# or `i32.and`, with no branch (#2863): `any_above`'s `found || xs[i] >
+# k` below `xs.len()`, and `all_below`'s `ok && xs[i] < k`. A right side
+# that may trap keeps its branch: `checked`'s read of an index no proof
+# bounds, `divided`'s division, and `called`'s call. So does a safe
+# one that is a branch's test, as in `count_above`: each side stays its
+# own predicted branch.
+fn any_above(xs: &List[u8], k: u8) -> bool:
+    let found = false
+    for i in 0..xs.len():
+        found = found || xs[i] > k
+    found
+
+fn all_below(xs: &List[u8], k: u8) -> bool:
+    let ok = true
+    for i in 0..xs.len():
+        ok = ok && xs[i] < k
+    ok
+
+fn checked(xs: &List[u8], at: usize) -> bool:
+    let found = false
+    for i in 0..xs.len():
+        found = found || xs[at] > xs[i]
+    found
+
+fn divided(xs: &List[u32], d: u32) -> bool:
+    let found = false
+    for i in 0..xs.len():
+        found = found || xs[i] / d > 3
+    found
+
+fn above(x: u8) -> bool:
+    x > 3
+
+fn called(xs: &List[u8]) -> bool:
+    let found = false
+    for i in 0..xs.len():
+        found = found || above(xs[i])
+    found
+
+fn count_above(xs: &List[u8], k: u8, m: u8) -> usize:
+    let count: usize = 0
+    for i in 0..xs.len():
+        if xs[i] > k || xs[i] < m:
+            count += 1
+    count

@@ -12,13 +12,10 @@
       local.get $t0
       i32.const 65
       i32.ge_s
-      if (result i32)
-        local.get $t0
-        i32.const 90
-        i32.le_s
-      else
-        i32.const 0
-      end
+      local.get $t0
+      i32.const 90
+      i32.le_s
+      i32.and
       return
     end
     call $uppercase_ranges

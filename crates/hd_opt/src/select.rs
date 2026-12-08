@@ -29,6 +29,26 @@
 //! (`InstCombine`'s `select c, 1, 0` to `zext c`), and any other to Wasm's
 //! `select`, which Cranelift lowers to a conditional move.
 //!
+//! - **A short-circuit operator with a cheap right side.** `a || r` and
+//!   `a && r` branch around `r`'s block. When that block only reads
+//!   locals, reads scalar elements whose bounds checks `prove` removed,
+//!   and computes operations that never trap, running it whatever `a`
+//!   gives changes nothing a program can see, so the operator becomes the
+//!   eager `a | r` (`a & r`) of two `bool`s: LLVM `SimplifyCFG`'s
+//!   `SpeculativelyExecuteBB` and `FoldBranchToCommonDest` hoist such
+//!   cheap, safe instructions above the branch the same way. An unchecked
+//!   element read is safe where it moves: `prove` never draws a bound from
+//!   an `||` or `&&` operand, only from loop tests, `if`s and dominating
+//!   checks, each of which holds before the operator as well as in its
+//!   right side. `is_top = is_top || counts[x] > min` in a counting scan
+//!   then runs straight through (#2863). An operator whose value is an
+//!   `if`'s or a loop's test, directly, through `!`, or as an operand of
+//!   another such operator, keeps its branch: there each side is its own
+//!   predicted branch, which an eager `|` would serialise behind both
+//!   sides' compares. LLVM splits a branch on such an `or` back into two
+//!   branches the same way (`SelectionDAGBuilder::visitBr`'s
+//!   `FindMergedConditions`).
+//!
 //! It runs after `prove`, whose interval facts read a conditional step
 //! as it is written, and before the owned verifier.
 //!
@@ -74,6 +94,9 @@ enum Plan {
     },
     /// The value `If` at `at` with arms `arms`, each only reads.
     Value { at: u32, arms: [u32; 2] },
+    /// The `||` or `&&` at `at` whose right side, block `rhs`, runs
+    /// unconditionally as the eager `op` of the two `bool`s.
+    Eager { at: u32, rhs: u32, op: PrimOp },
 }
 
 /// Rewrites `b`'s conditional updates and two-way values as selects;
@@ -85,13 +108,21 @@ enum Plan {
 pub fn run(b: &mut Body, wraps: bool) -> Result<bool, String> {
     let n = b.len();
     charge(n);
-    if !b.tags.contains(&Tag::If) {
+    if !b
+        .tags
+        .iter()
+        .any(|t| matches!(t, Tag::If | Tag::Or | Tag::And))
+    {
         return Ok(false);
     }
     let topo = Topology::new(b);
+    let tests = branch_tests(b);
     let plans: Vec<Plan> = (0..n)
-        .filter(|&i| b.tags[i] == Tag::If)
-        .filter_map(|i| plan(b, &topo, wraps, u32_of(i)))
+        .filter_map(|i| match b.tags[i] {
+            Tag::If => plan(b, &topo, wraps, u32_of(i)),
+            Tag::Or | Tag::And if !tests[i] => eager(b, &topo, wraps, u32_of(i)),
+            _ => None,
+        })
         .collect();
     if plans.is_empty() {
         return Ok(false);
@@ -131,6 +162,152 @@ fn plan(b: &Body, topo: &Topology, wraps: bool, at: u32) -> Option<Plan> {
         at,
         arms: [then, otherwise],
     })
+}
+
+/// Which instructions are an `If`'s test: its condition, and through a
+/// `!`, an `||` or `&&` that is one, a block or scope whose value is one
+/// (an inlined call's), or a read of a local stored only once, that
+/// operator's operand and right side, the block's tail and break values,
+/// or the stored value. Each instruction is marked once, so the work is
+/// linear in the body.
+fn branch_tests(b: &Body) -> Vec<bool> {
+    const MANY: u32 = NONE - 1;
+    let n = b.len();
+    let mut once = vec![NONE; b.local_ty.len()];
+    for i in (0..n).filter(|&i| b.tags[i] == Tag::Store) {
+        let [word, value] = b.data[i];
+        if word & place::BARE_LOCAL != 0
+            && let Some(slot) = once.get_mut((word & !place::BARE_LOCAL) as usize)
+        {
+            *slot = if *slot == NONE { value } else { MANY };
+        }
+    }
+    // The breaks to each block, as a list threaded through `next`.
+    let (mut head, mut next) = (vec![NONE; n], vec![NONE; n]);
+    for i in (0..n).filter(|&i| b.tags[i] == Tag::Break) {
+        if let Some(&to) = b.label_inst.get(b.data[i][0] as usize)
+            && let Some(first) = head.get_mut(to as usize)
+        {
+            next[i] = *first;
+            *first = u32_of(i);
+        }
+    }
+    let mut tests = vec![false; n];
+    let mut work: Vec<u32> = (0..n)
+        .filter(|&i| b.tags[i] == Tag::If)
+        .map(|i| b.data[i][0])
+        .collect();
+    while let Some(r) = work.pop() {
+        charge(1);
+        let Some(i) = Ref(r).as_inst().map(|i| i.0 as usize) else {
+            continue;
+        };
+        if tests[i] {
+            continue;
+        }
+        tests[i] = true;
+        let tag = b.tags[i];
+        if matches!(tag, Tag::Or | Tag::And) {
+            // Its operand and its right side's block.
+            work.extend_from_slice(&b.data[i]);
+        } else if tag == Tag::Prim && b.data[i][0] == PrimOp::Not as u32 {
+            work.extend_from_slice(b.record(b.data[i][1]));
+        } else if tag == Tag::Block {
+            work.push(b.data[i][1]);
+            let mut k = head[i];
+            while k != NONE {
+                charge(1);
+                work.push(b.data[k as usize][1]);
+                k = next[k as usize];
+            }
+        } else if tag == Tag::Scope {
+            work.push(b.data[i][0]);
+        } else if let Some(x) = local_read(b, u32_of(i))
+            && let Some(&value) = once.get(x as usize)
+            && value != MANY
+        {
+            work.push(value);
+        }
+    }
+    tests
+}
+
+/// The eager plan for `||` or `&&` `at`: its right side is a plain block
+/// whose value is a `bool` and whose members all [`speculable`].
+fn eager(b: &Body, topo: &Topology, wraps: bool, at: u32) -> Option<Plan> {
+    let [_, rhs] = b.data[at as usize];
+    let op = if b.tags[at as usize] == Tag::Or {
+        PrimOp::Or
+    } else {
+        PrimOp::And
+    };
+    (b.ty[at as usize] == Ty::BOOL
+        && plain_block(b, topo, rhs)
+        && b.data[rhs as usize][1] != NONE
+        && b.record(b.data[rhs as usize][0]).iter().all(|&m| {
+            charge(1);
+            speculable(b, wraps, m)
+        }))
+    .then_some(Plan::Eager { at, rhs, op })
+}
+
+/// Whether member `m` of a right side may run where its operator does
+/// not: it has no effect and never traps. A read of a scalar local; a
+/// read of a scalar through fields and at least one element, each
+/// element's bounds check removed by a proof, from a value or a local
+/// (no dereference or variant payload, which this pass leaves alone); or
+/// a scalar operation that cannot trap: a comparison, a bitwise or
+/// logical one, a lesser or greater, a select, and where overflow wraps
+/// `+ - * << >>` and negation. Division, remainder, power and conversion
+/// may trap.
+fn speculable(b: &Body, wraps: bool, m: u32) -> bool {
+    use hd_tir::ir::{PlaceRoot, Proj};
+    let i = m as usize;
+    if !scalar(b.ty[i]) {
+        return false;
+    }
+    match b.tags[i] {
+        Tag::Read if local_read(b, m).is_some() => true,
+        Tag::Read => {
+            let Some(p) = b.decode_place(b.data[i][0]) else {
+                return false;
+            };
+            matches!(
+                ReadMode::from_u32(b.data[i][1]),
+                Some(ReadMode::Use | ReadMode::Copy)
+            ) && matches!(p.root, PlaceRoot::Value(_) | PlaceRoot::Local(_))
+                && p.proj.iter().enumerate().all(|(k, step)| match step {
+                    Proj::Field(_) => true,
+                    Proj::Elem(_) => b.elem_unchecked(i, k),
+                    Proj::Deref | Proj::Variant(_) => false,
+                })
+                && p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
+        }
+        Tag::Prim => match PrimOp::from_u32(b.data[i][0]) {
+            Some(
+                PrimOp::Eq
+                | PrimOp::Ne
+                | PrimOp::Lt
+                | PrimOp::Le
+                | PrimOp::Gt
+                | PrimOp::Ge
+                | PrimOp::And
+                | PrimOp::Or
+                | PrimOp::BitAnd
+                | PrimOp::BitOr
+                | PrimOp::BitXor
+                | PrimOp::Not
+                | PrimOp::Min
+                | PrimOp::Max
+                | PrimOp::Select,
+            ) => true,
+            Some(
+                PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Shl | PrimOp::Shr | PrimOp::Neg,
+            ) => wraps,
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// Whether arm `blk` is absent, or a block with no member, no value and
@@ -297,9 +474,16 @@ fn rewrite(b: &mut Body, topo: &Topology, plans: &[Plan]) -> Result<(), String> 
                 b.tags[at as usize] = Tag::Prim;
                 b.data[at as usize] = [PrimOp::Select as u32, b.push_record(&args)];
             }
+            Plan::Eager { at, rhs, op } => {
+                let args = [b.data[at as usize][0], b.data[rhs as usize][1]];
+                spliced.insert(rhs, b.record(b.data[rhs as usize][0]).to_vec());
+                dead[rhs as usize] = true;
+                b.tags[at as usize] = Tag::Prim;
+                b.data[at as usize] = [op as u32, b.push_record(&args)];
+            }
         }
         let at = match *p {
-            Plan::Update { at, .. } | Plan::Value { at, .. } => at,
+            Plan::Update { at, .. } | Plan::Value { at, .. } | Plan::Eager { at, .. } => at,
         };
         touched.push(topo.blk[at as usize]);
     }

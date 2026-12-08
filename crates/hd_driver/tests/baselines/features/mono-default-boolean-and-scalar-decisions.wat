@@ -7,21 +7,14 @@
   (func $or_true (param $value i32) (result i32)
     ;; 10 |     value || true
     local.get $value
-    i32.eqz
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 1
-    end
+    i32.const 1
+    i32.or
   )
   (func $and_false (param $value i32) (result i32)
     ;; 7 |     value && false
     local.get $value
-    if (result i32)
-      i32.const 0
-    else
-      i32.const 0
-    end
+    i32.const 0
+    i32.and
   )
   (func $choose_int (param $value i32) (result i32)
     ;; 13 |     match value:

@@ -5025,7 +5025,7 @@
     local.get $t4
     local.get $t2
   )
-  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t4 i32)
+  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64)
     ;; (no span)
     local.get $t0
     i64.reinterpret_f64
@@ -5281,30 +5281,26 @@
         local.get $t1
         local.get $t2
         i64.eq
-        if (result i32)
-          local.get $t3
-          i64.const 0
-          i64.gt_u
-        else
-          i32.const 0
-        end
-        local.set $t5
+        local.get $t3
+        i64.const 0
+        i64.gt_u
+        i32.and
+        local.set $t4
       else
         i32.const 1
-        local.set $t5
+        local.set $t4
       end
       local.get $t1
       local.get $t2
       i64.eq
-      if
-        local.get $t3
-        i64.const 0
-        i64.eq
-        local.set $t4
-      end
+      local.get $t3
+      i64.const 0
+      i64.eq
+      i32.and
+      local.set $t5
       local.get $t9
-      local.get $t5
       local.get $t4
+      local.get $t5
       return_call $rounded_duration
     end
     local.get $t2

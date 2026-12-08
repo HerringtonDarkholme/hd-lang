@@ -92,3 +92,69 @@ fn a_checked_add_keeps_its_branch_and_an_or_does_not() {
     assert_eq!(selects(&or), 3);
     assert_eq!(verify(&or), []);
 }
+
+/// `k` statements `n = n || m op 1` over a `bool` local `n` and an `i32`
+/// parameter `m`, then `n`.
+fn ors(k: usize, op: PrimOp) -> Body {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let m = b.local(
+        Ty::I32,
+        Symbol::from_raw(0),
+        local_flags::READ | local_flags::PARAM,
+        N,
+    );
+    let n = b.local(
+        Ty::BOOL,
+        Symbol::from_raw(1),
+        local_flags::READ | local_flags::ASSIGNED | local_flags::MUTATED,
+        N,
+    );
+    let root = b.open_block();
+    let no = b.const_value(Ty::BOOL, 0);
+    b.set(n, no, N);
+    for _ in 0..k {
+        let left = b.get(n, Ty::BOOL, N);
+        let rhs = b.open_block();
+        let value = b.get(m, Ty::I32, N);
+        let one = b.const_value(Ty::I32, 1);
+        let ty = if op == PrimOp::Div { Ty::I32 } else { Ty::BOOL };
+        let mut test = b.prim(op as u32, &[value, one], ty, N);
+        if op == PrimOp::Div {
+            test = b.prim(PrimOp::Gt as u32, &[test, one], Ty::BOOL, N);
+        }
+        let rhs = b.close_block(rhs, Some(test), Ty::BOOL, N);
+        let or = b.emit(Tag::Or, left.0, rhs.0, Ty::BOOL, N);
+        b.set(n, or, N);
+    }
+    let value = b.get(n, Ty::BOOL, N);
+    let root = b.close_block(root, Some(value), Ty::BOOL, N);
+    // ruled out: every local is stored before it is read, in one block.
+    b.finish(root, &[]).expect("the ors verify")
+}
+
+/// Each `||` whose right side only reads and compares runs eagerly, in
+/// work linear in the body; one whose right side divides, which may
+/// trap, keeps its branch.
+#[test]
+fn a_safe_right_side_runs_eagerly_in_linear_work() {
+    let work = |k: usize| {
+        let mut body = ors(k, PrimOp::Gt);
+        WORK.with(|w| w.set(0));
+        assert_eq!(run(&mut body, true), Ok(true));
+        assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Or).count(), 0);
+        let eager = (0..body.len())
+            .filter(|&i| body.tags[i] == Tag::Prim && body.data[i][0] == PrimOp::Or as u32)
+            .count();
+        assert_eq!(eager, k);
+        assert_eq!(verify(&body), []);
+        WORK.with(std::cell::Cell::get)
+    };
+    let (small, large) = (work(100), work(1000));
+    assert!(
+        small > 0 && large <= 11 * small && large >= 9 * small,
+        "work {small} then {large}"
+    );
+    let mut divided = ors(3, PrimOp::Div);
+    assert_eq!(run(&mut divided, true), Ok(false));
+    assert_eq!(divided.tags.iter().filter(|&&t| t == Tag::Or).count(), 3);
+}
