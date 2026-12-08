@@ -387,7 +387,7 @@ fn a_release_rebuild_compiles_only_the_edited_function() -> Result<(), Box<dyn s
 #[test]
 fn samples_agree() {
     for sample in [
-        "examples/hello/hello.hd",
+        "examples/contracts.hd",
         "crates/hd_command/tests/cases/samples/arith/main.hd",
         "crates/hd_command/tests/cases/samples/exit/main.hd",
         "crates/hd_command/tests/cases/samples/suspend/main.hd",
@@ -402,7 +402,7 @@ fn samples_agree() {
         "crates/hd_command/tests/cases/samples/data",
         "crates/hd_command/tests/cases/samples/generic",
         "crates/hd_command/tests/cases/samples/trait",
-        "examples/fib",
+        "examples/package",
         "crates/hd_command/tests/cases/samples/std_types",
         "crates/hd_command/tests/cases/samples/init",
         "crates/hd_command/tests/cases/samples/gaps",

@@ -1,0 +1,71 @@
+# Report word frequencies with derived options; real file input needs the CLI host.
+use std.cli.{Args, Cli, positional, short}
+use std.collections.counts
+use std.console.eprintln
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.process.ExitCode
+
+## Print the most frequent words in a file
+@derive(Cli)
+struct Options:
+    ## file to read
+    @positional
+    file: Path
+    ## maximum number of words
+    @short('n')
+    top: usize = 3
+    ## combine upper and lower case
+    @short('i')
+    ignore_case: bool
+
+fn top_words(text: string, options: &Options) -> List[(string, usize)]:
+    source := if options.ignore_case: text.lower() else: text
+    counts(source.split_whitespace().collect::[List[string]]()).most_common(options.top)
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    text := match read_text!(options.file):
+        .Ok(text) => text
+        .Err(error) =>
+            eprintln("wordtop: ${options.file}: $error")
+            return ExitCode(1)
+    for (word, count) in top_words(text, &options):
+        println("$count $word")
+    ExitCode(0)
+
+tests:
+    use std.cli.ScriptedArgs
+    use std.console.MemoryConsole
+    use std.fs.{FsWrite, MemoryFs, write_text}
+    use std.testing.assert_equal
+
+    it("counts a file without touching disk or the host's arguments"):
+        fs := MemoryFs::new()
+        console := MemoryConsole::new()
+        $.with(FsWrite=fs):
+            _ := write_text!(Path("notes.txt"), "tea Tea cake tea")
+        arguments := box(ScriptedArgs::new("wordtop", ["notes.txt", "-n", "1", "-i"]))
+        $.with(Args=arguments, FsRead=fs, Console=console):
+            assert_equal(main!(), ExitCode(0))
+        assert_equal(console.output().join(""), "3 tea\n")
+
+    it("a missing file is a useful error and exit status"):
+        console := MemoryConsole::new()
+        arguments := box(ScriptedArgs::new("wordtop", ["absent.txt"]))
+        $.with(Args=arguments, FsRead=MemoryFs::new(), Console=console):
+            assert_equal(main!(), ExitCode(1))
+        assert_equal(
+            console.error_output().join(""),
+            "wordtop: absent.txt: not found: absent.txt\n",
+        )
+
+    it("help and invalid options return useful statuses without file access"):
+        for (values, status) in [(["--help"], +0), (["notes.txt", "--top", "oops"], +2)]:
+            console := MemoryConsole::new()
+            arguments := box(ScriptedArgs::new("wordtop", values))
+            $.with(Args=arguments, FsRead=MemoryFs::new(), Console=console):
+                assert_equal(main!(), ExitCode(status))
+            assert(console.output().len() + console.error_output().len() > 0, reason="explains status")

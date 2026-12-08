@@ -1,4 +1,9 @@
-# One type, three derivations: JSON, validation, and a table schema.
+# Import customer JSON, validate it, and derive a consistent SQL projection.
+use std.error.{Error, report_of}
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+use std.meta.{Describer, Field, Structure, Variant}
+use std.validate.{Validate, email}
 @derive(Serialize, Deserialize, Table)
 struct User:
     @column("user_id") # ← a typed fact that only Table reads
@@ -8,22 +13,16 @@ struct User:
 impl Validate for User by Structure:
     email = [email()]
 
+fn customer(text: string) -> Result[User, *dyn Error]:
+    record := decode::[User](text).context("decoding customer")?
+    record.validated().context("validating customer")
+
 pub fn main() -> void $ Console:
     println("SELECT ${User::columns()} FROM users")
-    println(encode(User { id: 7, email: "ada@example.com" }).expect("JSON value is writable"))
-    bob := decode::[User]("{\"id\":8,\"email\":\"bob\"}").expect("JSON")
-    println(bob.validated().err().expect("bob is invalid"))
-
-# Run prints:
-#   SELECT user_id, email FROM users
-#   {"id":7,"email":"ada@example.com"}
-#   $.email: must be a valid email address
-
-# ── plumbing ──────────
-use std.encoding.json.{decode, encode}
-use std.encoding.{Deserialize, Serialize}
-use std.meta.{Describer, Field, Structure, Variant}
-use std.validate.{Validate, email}
+    for text in ["{\"id\":7,\"email\":\"ada@example.com\"}", "{\"id\":8,\"email\":\"bob\"}"]:
+        match customer(text):
+            .Ok(record) => println(encode(record).expect("a validated record is JSON-writable"))
+            .Err(error) => println(report_of(error))
 
 # Table is a library trait: its template is plain hd over the type's members.
 struct Column:
@@ -37,12 +36,12 @@ trait Table:
 
 impl[T] Table for T by Structure:
     fn columns() -> string:
-        let mut list = ColumnList { names: "" }
+        let mut list = ColumnList { names: [] }
         _ := T::describe(&mut list)
-        list.names
+        list.names.join(", ")
 
 struct ColumnList:
-    names: string
+    names: List[string]
 
 impl[S] Describer[S] for ColumnList:
     type Error = never
@@ -54,6 +53,17 @@ impl[S] Describer[S] for ColumnList:
         name := match h.info.facts.find::[Column]():
             .Some(column) => column.name
             .None => h.info.name
-        separator := if self.names == "": "" else: ", "
-        self.names = "${self.names}$separator$name"
+        self.names.push(name)
         .Ok(())
+
+tests:
+    it("accepts valid customers and rejects invalid email addresses"):
+        assert(customer("{\"id\":7,\"email\":\"ada@example.com\"}").is_ok(), reason="valid")
+        assert(customer("{\"id\":8,\"email\":\"bob\"}").is_err(), reason="bad email")
+        assert_equal(User::columns(), "user_id, email", reason="typed column names")
+
+# Run prints:
+# SELECT user_id, email FROM users
+# {"id":7,"email":"ada@example.com"}
+# validating customer
+# source: $.email: must be a valid email address

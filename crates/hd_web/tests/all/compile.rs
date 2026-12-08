@@ -28,7 +28,7 @@ fn wasm(r: &CompileResult) -> &[u8] {
 fn an_example_runs_to_wasm() {
     let mut s = Session::new(crate::std_fixture::std().clone());
     let r = s.compile(
-        [("src/main.hd", example("inventory.hd"))],
+        [("src/main.hd", example("contracts.hd"))],
         "src/main.hd",
         Goal::Run,
     );
@@ -96,7 +96,10 @@ fn a_broken_file_reports_what_hd_check_reports() {
 #[test]
 fn a_tests_block_lists_its_cases() {
     let r = Session::new(crate::std_fixture::std().clone()).compile(
-        [("src/main.hd", example("tests.hd"))],
+        [(
+            "src/main.hd",
+            include_str!("../../../../website/playground/test/fixtures/testing-report.hd"),
+        )],
         "src/main.hd",
         Goal::Test,
     );
@@ -152,10 +155,13 @@ fn each_integration_test_file_is_its_own_program() {
 #[test]
 fn a_body_edit_reuses_the_store() {
     let mut s = Session::new(crate::std_fixture::std().clone());
-    let text = example("inventory.hd");
+    let text = example("contracts.hd");
     let cold = s.compile([("src/main.hd", text.as_str())], "src/main.hd", Goal::Run);
     wasm(&cold);
-    let edited = text.replace("println(\"no sofa in stock\")", "println(\"sold out\")");
+    let edited = text.replace(
+        "println(\"reserved $quantity $sku; $left left\")",
+        "println(\"reserved $quantity $sku; remaining $left\")",
+    );
     assert_ne!(edited, text);
     let warm = s.compile([("src/main.hd", edited)], "src/main.hd", Goal::Run);
     wasm(&warm);

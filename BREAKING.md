@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Public examples and the playground menu now contain nine real tasks.
+  The old counter, hello, Fibonacci and isolated feature/panic demos are
+  removed. Use `hd examples/contracts.hd` for a standalone walkthrough
+  and run `hd run` from `examples/package` for the invoice package.
+  The new `examples/wordtop.hd` CLI needs a real file host; its tests use
+  fake files, arguments and console in the playground.
+
 - Releases no longer ship an Intel macOS (`x86_64-apple-darwin`) build,
   and `install.sh` on an Intel Mac stops with an error. Build from
   source with `cargo install --locked --git

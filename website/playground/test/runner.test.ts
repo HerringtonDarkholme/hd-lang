@@ -566,12 +566,12 @@ test("Test judges it_each rows, expected panics, and ignored cases as hd test do
 });
 
 /**
- * The `tests` example with cases added: a failing case, a failing
+ * The dedicated report fixture with cases added: a failing case, a failing
  * `it_each` row, and a passing and a failing property case. `hd test` on
  * this file passes 7 cases and fails these 3, with the same shrunk input.
  */
 async function testsExample(): Promise<string> {
-  const text = await readFile(join(playground, "../../examples/tests.hd"), "utf8");
+  const text = await readFile(join(playground, "test/fixtures/testing-report.hd"), "utf8");
   const added = [
     "        _ := first([])",
     "",
@@ -600,7 +600,7 @@ async function testsExample(): Promise<string> {
 
 test("Test passes and fails the cases hd test passes and fails", async () => {
   const passing = await run(
-    single(await readFile(join(playground, "../../examples/tests.hd"), "utf8")),
+    single(await readFile(join(playground, "test/fixtures/testing-report.hd"), "utf8")),
     "test",
   );
   assert.deepEqual([passing.status, passing.summary, ...passing.stdout], ["ok", "5 tests passed"]);
@@ -813,61 +813,61 @@ test("Test runs the test cases of a file without main", async () => {
   );
 });
 
-/**
- * What Run gives for each bundled example: its status, its summary, then its
- * console lines. Without `main`, an example runs as a script, so
- * `top-level` prints what its statements print, and `tests` and
- * `effects-in-signature` run nothing; Test runs their test cases.
- */
+/** Run expectations for every real-task menu project. File I/O needs a CLI host. */
 const EXAMPLE_RUNS: Readonly<Record<string, readonly string[]>> = {
-  "effects-in-signature": ["ok", "exited normally"],
-  hello: ["ok", "exited normally", "value 42", "42", "λ"],
-  "missing-provider": ["compile-error", "compilation failed"],
-  "least-authority": ["ok", "exited normally", "ada@example.com|Welcome at 1970-01-01T00:00:00Z"],
+  "effects-in-signature": [
+    "ok",
+    "exited normally",
+    "sent 1 reminder",
+    "ada@example.com|Invoice due",
+  ],
   derive: ["ok", "exited normally", "0.05", "1.50", "-10.00"],
   "derive-data": [
     "ok",
     "exited normally",
     "SELECT user_id, email FROM users",
     '{"id":7,"email":"ada@example.com"}',
-    "$.email: must be a valid email address",
+    "validating customer",
+    "source: $.email: must be a valid email address",
   ],
-  capabilities: ["ok", "exited normally"],
-  contracts: ["ok", "exited normally"],
+  contracts: [
+    "ok",
+    "exited normally",
+    "reserved 2 lamp; 1 left",
+    "not enough 'desk': requested 20, available 12",
+  ],
   errors: [
     "ok",
     "exited normally",
-    "listening on 8080",
-    "starting the server",
+    "configured port 8080",
+    "checking service configuration",
     "source: missing key 'port'",
-    "starting the server",
+    "checking service configuration",
     "source: port 'eighty' is not a number",
     "source: invalid digit at position 0",
+    "checking service configuration",
+    "source: port 70000 is outside 1..65535",
   ],
   exhaustive: [
     "ok",
     "exited normally",
-    "waiting for payment; can cancel: true",
-    "paid 49 dollars; can cancel: true",
-    "on its way with DHL; can cancel: false",
+    "OrderState.Paid(cents=1999)",
+    'OrderState.Shipped(tracking="DHL-42")',
+    "this event is not allowed in the current state",
   ],
-  concurrency: ["ok", "exited normally", "user-7 has 2 orders"],
-  tests: ["ok", "exited normally"],
-  closures: ["ok", "exited normally", "sale: 800 2000 320"],
-  numbers: ["ok", "exited normally", "31536000000", "255"],
-  suffixes: ["ok", "exited normally", "width 16px", "3 retry delays"],
-  std: ["ok", "exited normally", "skipped 'bob x'", "ADA, CY"],
-  "top-level": ["ok", "exited normally", "corner at 3, 4", "sum 7, product 12"],
-  inventory: ["ok", "exited normally", "no sofa in stock"],
-  "exit-code": ["failure", "main exited with code 1", "2 files changed"],
-  panic: ["panic", "integer-division-by-zero: division by zero", "average of 10 over 2: 5"],
-  package: ["ok", "exited normally", "hello Ada, visit 4 (regular)", "hello Grace, visit 2"],
+  concurrency: ["ok", "exited normally", "user-7 has 2 orders; total 2499 cents"],
+  wordtop: [
+    "failure",
+    "main needs FsRead, which the playground does not provide; run it with hd run",
+  ],
+  package: [
+    "ok",
+    "exited normally",
+    "Ada: subtotal 42.00; tax 3.36; total 45.36",
+    "Grace: subtotal 21.00; tax 1.68; total 22.68",
+  ],
 };
-
-/** The diagnostics Run and Check give for an example; none for the others. */
-const EXAMPLE_DIAGNOSTICS: Readonly<Record<string, readonly string[]>> = {
-  "missing-provider": ["src/main.hd:9:9:missing-requirement"],
-};
+const EXAMPLE_DIAGNOSTICS: Readonly<Record<string, readonly string[]>> = {};
 
 test("the bundled examples run and check", async () => {
   const { EXAMPLES } = await bundled<{ EXAMPLES: readonly Example[] }>("examples.ts");
@@ -892,15 +892,15 @@ test("the bundled examples run and check", async () => {
   }
   const tested = async (id: string): Promise<string> =>
     (await run(EXAMPLES.find((example) => example.id === id)!.project, "test")).summary;
-  assert.equal(await tested("tests"), "5 tests passed");
   assert.equal(await tested("effects-in-signature"), "1 test passed");
-  assert.equal(await tested("derive"), "1 test passed");
-  assert.equal(await tested("capabilities"), "1 test passed");
-  assert.equal(await tested("contracts"), "2 tests passed");
-  assert.equal(await tested("exhaustive"), "1 test passed");
-  for (const id of ["closures", "numbers", "suffixes", "std", "inventory", "concurrency"]) {
-    assert.match(await tested(id), /^\d+ tests? passed$/, id);
-  }
+  assert.equal(await tested("derive"), "3 tests passed");
+  assert.equal(await tested("derive-data"), "1 test passed");
+  assert.equal(await tested("contracts"), "3 tests passed");
+  assert.equal(await tested("errors"), "2 tests passed");
+  assert.equal(await tested("exhaustive"), "3 tests passed");
+  assert.equal(await tested("concurrency"), "2 tests passed");
+  assert.equal(await tested("wordtop"), "3 tests passed");
+  assert.equal(await tested("package"), "1 test passed");
 });
 
 /**

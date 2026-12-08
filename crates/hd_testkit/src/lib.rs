@@ -294,12 +294,12 @@ mod tests {
     #[test]
     fn every_sample_is_byte_identical_under_every_executor() {
         let samples = [
-            ("examples/hello", "hello"),
+            ("crates/hd_command/tests/cases/samples/std_types", "main"),
             ("crates/hd_command/tests/cases/samples/arith", "main"),
             ("crates/hd_command/tests/cases/samples/data", "main"),
             ("crates/hd_command/tests/cases/samples/generic", "main"),
             ("crates/hd_command/tests/cases/samples/trait", "main"),
-            ("examples/fib", "main"),
+            ("examples/package/src", "main"),
         ];
         // Each sample's matrix is independent, so the samples run side by side.
         let results: Vec<(&str, bool)> = std::thread::scope(|scope| {
@@ -435,7 +435,8 @@ pub fn benchmark_sources(path: &std::path::Path) -> std::io::Result<hd_project::
 mod benchmark_tests {
     #[test]
     fn standalone_programs_keep_the_main_module_name() -> std::io::Result<()> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/core.hd");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/contracts.hd");
         let files = super::benchmark_files(&path)?;
         assert_eq!(
             files,

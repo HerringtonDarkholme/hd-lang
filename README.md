@@ -172,7 +172,7 @@ which embeds the Node host during the build:
 git clone https://github.com/HerringtonDarkholme/hd-lang
 cd hd-lang
 cargo build -j 2 -p hd_command --features wasmtime
-target/debug/hd --engine wasmtime examples/core.hd
+target/debug/hd --engine wasmtime examples/contracts.hd
 ```
 
 Developer builds use the checkout's `lib/std` and a generated manifest.

@@ -183,7 +183,7 @@ describe("website build", () => {
     // A punchline line is marked, and a diagnostic sits in an error pane.
     assert.match(
       home,
-      /<span class="line-mark"><span class="hl-keyword">fn<\/span> <span class="hl-function">welcome!<\/span>/,
+      /<span class="line-mark"><span class="hl-keyword">fn<\/span> <span class="hl-function">send_due!<\/span>/,
     );
     assert.match(home, /<figure class="claim-output claim-output-error">/);
     // Each derivation item shares a key with its code and output lines.

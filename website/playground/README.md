@@ -94,15 +94,13 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
   load and on `hashchange`. When there is no hash, the last project is
   restored from `localStorage`.
 
-- **Examples** bundles programs from the shared [`../../examples`](../../examples)
-  folder and one conformance case ([`println-console-stdout.hd`](../../spec/conformance/lang/modules/prelude/println-console-stdout.hd))
-  as text, so the menu shows the files the test suites run.
-  [`top-level.hd`](../../examples/top-level.hd) has no `main` and runs as a script.
-  The shared examples show recent language
-  features: closures, `i64` and `u8`, `tests:` blocks with `it`, `it_each`,
-  and `snapshot`, `ExitCode`, literal suffixes, `@derive`, and mutable
-  requirement traits. [`test/runner.test.ts`](test/runner.test.ts) runs
-  every example.
+- **Examples** bundles nine real-task programmes from the shared
+  [`../../examples`](../../examples) folder. They cover reminders, money,
+  customer imports, inventory reservations, configuration, an order workflow,
+  a dashboard, a word-frequency CLI and a multi-file invoice report.
+  [`test/runner.test.ts`](test/runner.test.ts) checks every menu entry and its
+  task tests. The CLI task explains why its real file input requires a local
+  `FsRead` host; its tests use fake providers and work in the playground.
 - Light and dark themes follow `prefers-color-scheme`. The layout stacks the
   editor and output on narrow screens.
 

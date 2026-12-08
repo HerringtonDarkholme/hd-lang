@@ -1,12 +1,7 @@
-# Errors are values. `?` passes them up, `.context` says what you were doing.
-fn start(config: string) -> Result[string, *dyn Error]:
-    n := port(config).context("starting the server")? # ← early return, with context
-    .Ok("listening on $n")
-
-# For "port = eighty", `report_of(e)` prints:
-#   starting the server
-#   source: port 'eighty' is not a number
-#   source: invalid digit at position 0
+# Validate a service configuration and keep typed errors with their context.
+fn configure(config: string) -> Result[string, *dyn Error]:
+    n := port(config).context("checking service configuration")? # ← early return, with context
+    .Ok("configured port $n")
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -16,20 +11,22 @@ tests:
             .Err(ConfigError.Missing(key)) => assert_equal(key, "port", reason="the key")
             _ => assert(false, reason="expected Missing")
 
-# ── plumbing ──────────
-use std.meta.cold
+    it("rejects numbers that cannot be configured as service ports"):
+        match port("port = 70000"):
+            .Err(ConfigError.OutOfRange(value)) => assert_equal(value, 70000)
+            _ => assert(false, reason="expected an out-of-range port")
+
+# The parser returns an application error rather than narrowing or wrapping.
 use std.error.{Error, report_of}
 use std.num.{ParseNumberError}
 @error
 enum ConfigError:
     @error("missing key '$key'")
     Missing(key: string)
+    @error("port $port is outside 1..65535")
+    OutOfRange(port: i32)
     @error("port '$text' is not a number")
-    BadPort(
-        text: string,
-        @source
-        error: ParseNumberError,
-    )
+    BadPort(text: string, @source error: ParseNumberError)
 
 fn lookup(config: string, key: string) -> Result[string, ConfigError]:
     for line in config.lines():
@@ -38,20 +35,17 @@ fn lookup(config: string, key: string) -> Result[string, ConfigError]:
                 if k.trim() == key:
                     return .Ok(v.trim())
             .None => pass
-    missing(key)
-
-@cold
-fn missing(key: string) -> Result[string, ConfigError]:
     .Err(ConfigError.Missing(key))
 
 fn port(config: string) -> Result[i32, ConfigError]:
     text := lookup(config, "port")?
     match text.parse::[i32]():
-        .Ok(n) => .Ok(n)
+        .Ok(n) =>
+            if n < 1 || n > 65535: .Err(ConfigError.OutOfRange(n)) else: .Ok(n)
         .Err(e) => .Err(ConfigError.BadPort(text, e))
 
 pub fn main() -> void $ Console:
-    for config in ["port = 8080", "host = local", "port = eighty"]:
-        match start(config):
+    for config in ["port = 8080", "host = local", "port = eighty", "port = 70000"]:
+        match configure(config):
             .Ok(message) => println(message)
             .Err(e) => println(report_of(e))

@@ -1,33 +1,53 @@
-# Effects you can review. Tests without mocks.
-fn welcome!(email: string) -> void $ Mailer + Clock: # ← sends mail, reads the clock
+# Send due reminders; replace mail and time with typed providers in tests.
+use std.time.{Clock, ManualClock, Timestamp}
+
+struct Reminder:
+    email: string
+    subject: string
+    due_milliseconds: i64
+
+trait Mailer:
+    fn send!(&mut self, to: string, subject: string) -> void
+
+fn send_due!(reminders: &List[Reminder]) -> usize $ Mailer + Clock:
+    now := $.use(Clock).now().unix_milliseconds()
     mailer := $.use(Mailer)
-    mailer.send!(email, "Welcome at ${$.use(Clock).now()}")
+    let sent = 0
+    for reminder in reminders:
+        if reminder.due_milliseconds <= now:
+            mailer.send!(reminder.email, reminder.subject)
+            sent += 1
+    sent
+
+struct Outbox:
+    sent: List[string] = []
+
+impl Mailer for Outbox:
+    fn send!(&mut self, to: string, subject: string) -> void:
+        self.sent.push("$to|$subject")
+
+fn reminders() -> List[Reminder]:
+    [
+        Reminder { email: "ada@example.com", subject: "Invoice due", due_milliseconds: 1000 },
+        Reminder { email: "bob@example.com", subject: "Renewal", due_milliseconds: 2000 },
+    ]
+
+# All external capabilities stop here: this application only prints.
+pub fn main!() -> void $ Console:
+    outbox := box(Outbox {})
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(1000))
+    $.with(Mailer=outbox, Clock=clock):
+        count := send_due!(&reminders())
+        println("sent $count reminder")
+    for message in outbox.sent:
+        println(message)
 
 tests:
     use std.testing.assert_equal
 
-    it("welcome mails the user at a fixed time, no mocks"):
-        outbox := box(Outbox { sent: [] })
-        $.with(Mailer=outbox, Clock=epoch()): # ← fakes, for this block only
-            welcome!("ada@example.com")
-        assert_equal(
-            outbox.sent[0],
-            "ada@example.com|Welcome at 1970-01-01T00:00:00Z",
-            reason="body",
-        )
-
-# ── plumbing ──────────
-use std.time.{Clock, ManualClock, Timestamp}
-
-trait Mailer:
-    fn send!(&mut self, to: string, body: string) -> void
-
-struct Outbox:
-    sent: List[string]
-
-impl Mailer for Outbox:
-    fn send!(&mut self, to: string, body: string) -> void:
-        self.sent.push("$to|$body")
-
-fn epoch() -> *mut ManualClock:
-    ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    it("sends due mail and leaves future reminders alone"):
+        outbox := box(Outbox {})
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(1000))
+        $.with(Mailer=outbox, Clock=clock):
+            assert_equal(send_due!(&reminders()), 1, reason="only the due reminder")
+        assert_equal(outbox.sent, ["ada@example.com|Invoice due"], reason="delivery")

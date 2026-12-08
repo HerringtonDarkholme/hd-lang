@@ -128,6 +128,14 @@ async function wholeWat(page: Page, preview: string, id: string): Promise<string
   return whole;
 }
 
+// A UI reporting fixture, independent from the public task catalogue.
+const RUNTIME_PANIC_SOURCE = [
+  "fn average(total: i32, count: i32) -> i32: total / count",
+  "pub fn main() -> void $ Console:",
+  '    println("before panic")',
+  "    println(average(10, 0))",
+].join("\n");
+
 /** Drives the built playground at `origin + base` through every check. */
 export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
   const { browser, origin, base, step, screenshots } = options;
@@ -220,15 +228,14 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
   });
 
   await step("a runtime panic is reported", async () => {
-    const page = await openPage();
-    await page.selectOption("#examples", "panic");
+    const page = await openPage(code(RUNTIME_PANIC_SOURCE));
     await page.click("#run");
     await page.locator(".outcome.panic").waitFor();
     assert.match(
       (await outcome(page).textContent()) ?? "",
       /integer-division-by-zero: division by zero/,
     );
-    assert.match((await page.locator(".stdout").textContent()) ?? "", /average of 10 over 2: 5/);
+    assert.match((await page.locator(".stdout").textContent()) ?? "", /before panic/);
     await page.context().close();
   });
 
@@ -249,7 +256,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.locator(".outcome.passed").waitFor();
     assert.equal(
       await page.locator(".stdout").textContent(),
-      "hello Ada, visit 4 (regular)\nhello Grace, visit 2\n",
+      "Ada: subtotal 42.00; tax 3.36; total 45.36\nGrace: subtotal 21.00; tax 1.68; total 22.68\n",
     );
     await page.click(".tab-add");
     const rename = page.locator(".tab-rename");
@@ -303,11 +310,13 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
     await page.click("#test");
     await page.locator(".outcome.passed").waitFor();
     assert.match((await outcome(page).textContent()) ?? "", /1 test passed/);
-    await page.selectOption("#examples", "tests");
+    await page.selectOption("#examples", "contracts");
     await page.click("#test");
     await page.locator(".outcome.passed").waitFor();
-    assert.match((await outcome(page).textContent()) ?? "", /5 tests passed/);
-    await page.selectOption("#examples", "exit-code");
+    assert.match((await outcome(page).textContent()) ?? "", /3 tests passed/);
+    const exiting = "use std.process.ExitCode\npub fn main() -> ExitCode: ExitCode(1)\n";
+    await page.evaluate((hash) => (location.hash = hash), code(exiting));
+    await page.getByText("Loaded the shared project").waitFor();
     await page.click("#run");
     await page.locator(".outcome.failed").waitFor();
     assert.equal(await outcome(page).textContent(), "✗ main exited with code 1");
@@ -315,8 +324,9 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
   });
 
   await step("the WAT view shows the module, copies, downloads, and reports errors", async () => {
-    const page = await openPage();
-    await page.selectOption("#examples", "hello");
+    const source =
+      'pub fn main() -> void $ Console:\n    println("WAT fixture")\n    println(42)\n';
+    const page = await openPage(code(source));
     assert.equal(await page.locator("#wat-copy").isVisible(), false);
     await page.click("#view-wat");
     assert.equal(await page.locator("#view-wat").getAttribute("aria-selected"), "true");
@@ -381,7 +391,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
           .map((option) => (option as HTMLOptionElement).value)
           .filter((value) => value !== ""),
       );
-    assert.ok(ids.length >= 15, `${ids.length} examples`);
+    assert.equal(ids.length, 9, "the audited real-task catalogue");
     const result = page.locator("#wat .wat-code, #wat .outcome.failed").first();
     for (const id of ids) {
       const previous = await result.elementHandle();
@@ -393,10 +403,7 @@ export async function playgroundSteps(options: PlaygroundE2e): Promise<void> {
       await previous.dispose();
       await result.waitFor();
       const failed = await page.locator("#wat .outcome.failed").count();
-      if (failed > 0) {
-        assert.equal(id, "missing-provider", `${id} does not compile`);
-        continue;
-      }
+      assert.equal(failed, 0, `${id} compiles for the WAT view`);
       const text = (await page.locator(".wat-code").textContent()) ?? "";
       assert.ok(text.startsWith("(module"), `${id}: ${text.slice(0, 40)}`);
       assert.match(await wholeWat(page, text, id), /\(func \$playground\/main\//, id);

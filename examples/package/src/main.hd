@@ -1,7 +1,33 @@
-# Split a program across files. Each folder's `mod.hd` is its public surface.
-use pkg.models.{User, greeting} # ← `models/mod.hd` re-exports `models/user.hd`
+# Produce customer invoices with a reusable model module and exact integer cents.
+use pkg.models.{User, Line, invoice, amount}
+
+fn customers() -> List[User]:
+    [
+        User {
+            name: "Ada",
+            lines: [
+                Line { description: "design", quantity: 2, unit_cents: 1500 },
+                Line { description: "hosting", quantity: 1, unit_cents: 1200 },
+            ],
+        },
+        User {
+            name: "Grace",
+            lines: [Line { description: "support", quantity: 3, unit_cents: 700 }],
+        },
+    ]
 
 pub fn main() -> void $ Console:
-    users := [User { name: "Ada", visits: 3 }, User { name: "Grace", visits: 1 }]
-    for user in users:
-        println(greeting(user))
+    for customer in customers():
+        bill := invoice(&customer, 8)
+        println(
+            "${customer.name}: subtotal ${amount(bill.subtotal)}; tax ${amount(bill.tax)}; total ${amount(bill.total)}",
+        )
+
+tests:
+    use std.testing.assert_equal
+
+    it("totals quantities and a supplied whole-percent tax rate"):
+        customer := customers()[0]
+        bill := invoice(&customer, 8)
+        assert_equal((bill.subtotal, bill.tax, bill.total), (4200, 336, 4536))
+        assert_equal(amount(105), "1.05", reason="two decimal places")

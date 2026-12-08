@@ -1,40 +1,56 @@
-# Structured concurrency: `join!` runs two calls together and joins them.
-fn page!(id: i32) -> string $ Clock:
-    let (profile, orders) = join!(fetch_profile(id), fetch_orders(id)) # ← both at once
-    "${profile.name} has ${orders.len()} orders"
+# Build a customer dashboard from independent calls under one deadline.
+use std.task.{TimedOut, apply, join, timeout}
+use std.time.{Clock, Duration, ManualClock, Timestamp, ms, sleep}
 
-tests:
-    use std.testing.assert_equal
-
-    it("both results arrive together, on a fake clock"):
-        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-        $.with(Clock=clock):
-            assert_equal(page!(7), "user-7 has 2 orders", reason="joined page")
-        assert_equal(
-            clock.now().unix_milliseconds(),
-            120i64,
-            reason="the sleeps overlap: 120 ms, not 200",
-        )
-
-# ── plumbing ──────────
-use std.task.join
-use std.time.{Clock, ManualClock, Timestamp, ms}
+@error
+@derive(Eq, Debug)
+enum PageError:
+    @error("the dashboard services did not answer before the deadline")
+    Deadline(@from error: TimedOut)
 
 struct Profile:
     name: string
 
-# Stand-ins for two services: each waits on the injected clock.
+struct Order:
+    cents: i64
+
+fn page!(id: i32, limit: Duration = 250ms) -> Result[string, PageError] $ Clock:
+    apply!(timeout(limit)):
+        let (profile, orders) = join!(fetch_profile(id), fetch_orders(id))
+        let total = 0i64
+        for order in orders:
+            total += order.cents
+        let result: Result[string, PageError] = .Ok(
+            "${profile.name} has ${orders.len()} orders; total $total cents",
+        )
+        result
+
+# Deterministic service fixtures make the page's waiting policy testable.
 fn fetch_profile!(id: i32) -> Profile $ Clock:
-    let mut clock = $.use(Clock)
-    clock.sleep!(120ms)
+    sleep!(120ms)
     Profile { name: "user-$id" }
 
-fn fetch_orders!(id: i32) -> List[string] $ Clock:
-    let mut clock = $.use(Clock)
-    clock.sleep!(80ms)
-    ["book", "lamp"]
+fn fetch_orders!(id: i32) -> List[Order] $ Clock:
+    sleep!(80ms)
+    [Order { cents: 1299 }, Order { cents: 1200 }]
 
 pub fn main!() -> void $ Console:
     clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
     $.with(Clock=clock):
-        println(page!(7))
+        match page!(7):
+            .Ok(text) => println(text)
+            .Err(error) => println(error)
+
+tests:
+    use std.testing.assert_equal
+
+    it("joins the services without adding their delays"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Clock=clock):
+            assert_equal(page!(7), .Ok("user-7 has 2 orders; total 2499 cents"))
+        assert_equal(clock.now().unix_milliseconds(), 120i64, reason="overlapping waits")
+
+    it("returns a deadline error instead of an incomplete dashboard"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Clock=clock):
+            assert(page!(7, limit=50ms).is_err(), reason="cancel unfinished calls")

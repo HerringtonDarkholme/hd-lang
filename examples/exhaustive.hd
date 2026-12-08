@@ -1,36 +1,65 @@
-# Add a variant. The compiler lists every `match` to update.
-fn can_cancel(status: OrderStatus) -> bool:
-    match status:
-        .Pending => true
-        .Paid(_) => true
-        .Shipped(_) => false
-        .Cancelled => false
+# Apply payment and shipping events; every order state has an explicit policy.
+@derive(Debug, Eq)
+enum OrderState:
+    Awaiting(cents: usize)
+    Paid(cents: usize)
+    Shipped(tracking: string)
+    Cancelled
+    Refunded(cents: usize)
+
+enum OrderEvent:
+    Pay(cents: usize)
+    Ship(tracking: string)
+    Cancel
+
+@error
+enum OrderError:
+    @error("payment must be $expected cents, received $received")
+    WrongAmount(expected: usize, received: usize)
+    @error("payment is required before shipping")
+    Unpaid
+    @error("this event is not allowed in the current state")
+    InvalidEvent
+
+fn apply(state: OrderState, event: OrderEvent) -> Result[OrderState, OrderError]:
+    match state:
+        .Awaiting(total) =>
+            match event:
+                .Pay(amount) =>
+                    if amount != total:
+                        .Err(OrderError.WrongAmount(total, amount))
+                    else:
+                        .Ok(.Paid(total))
+                .Ship(_) => .Err(.Unpaid)
+                .Cancel => .Ok(.Cancelled)
+        .Paid(total) =>
+            match event:
+                .Pay(_) => .Err(.InvalidEvent)
+                .Ship(tracking) => .Ok(.Shipped(tracking))
+                .Cancel => .Ok(.Refunded(total))
+        .Shipped(_) => .Err(.InvalidEvent)
+        .Cancelled => .Err(.InvalidEvent)
+        .Refunded(_) => .Err(.InvalidEvent)
+
+pub fn main() -> void $ Console:
+    let state = OrderState.Awaiting(1999)
+    for event in [OrderEvent.Pay(1999), OrderEvent.Ship("DHL-42"), OrderEvent.Cancel]:
+        match apply(state, event):
+            .Ok(next) =>
+                state = next
+                println(debug(state))
+            .Err(error) => println(error)
 
 tests:
     use std.testing.assert_equal
 
-    it("shipped orders cannot be cancelled"):
-        assert_equal(can_cancel(.Shipped("DHL")), false, reason="too late")
+    it("an unpaid order cannot ship"):
+        assert(apply(.Awaiting(1999), .Ship("DHL-42")).is_err(), reason="payment first")
 
-# Add `Refunded(cents: i32)` to OrderStatus and it won't compile:
-#     main.hd:3:5: nonexhaustive-match: match does not cover: Refunded
-#     main.hd:29:5: nonexhaustive-match: match does not cover: Refunded
-# A `_ =>` arm would have hidden both.
+    it("cancelling a paid order records its refund"):
+        assert_equal(apply(.Paid(1999), .Cancel).ok(), .Some(OrderState.Refunded(1999)))
 
-# ── plumbing ──────────
-enum OrderStatus:
-    Pending
-    Paid(cents: i32)
-    Shipped(carrier: string)
-    Cancelled
-
-fn label(status: OrderStatus) -> string:
-    match status:
-        .Pending => "waiting for payment"
-        .Paid(cents) => "paid ${cents / 100} dollars"
-        .Shipped(carrier) => "on its way with $carrier"
-        .Cancelled => "cancelled"
-
-pub fn main() -> void $ Console:
-    for status in [OrderStatus.Pending, OrderStatus.Paid(4999), OrderStatus.Shipped("DHL")]:
-        println("${label(status)}; can cancel: ${can_cancel(status)}")
+    it("a wrong payment does not change the caller's order"):
+        original := OrderState.Awaiting(1999)
+        assert(apply(original, .Pay(100)).is_err(), reason="wrong amount")
+        assert_equal(original, OrderState.Awaiting(1999), reason="value unchanged")

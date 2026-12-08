@@ -52,16 +52,16 @@ export interface Feature {
 export const EFFECT_STEPS: readonly Feature[] = [
   {
     title: "Require",
-    blurb: "The signature lists everything `welcome!` may touch: mail and the clock.",
+    blurb: "The signature lists everything `send_due!` may touch: mail and the clock.",
     contrast: "Elsewhere, only the body tells you it reads the clock or sends mail.",
     example: "effects-in-signature",
     ranges: [
       {
-        from: "fn welcome!(email: string) -> void $ Mailer + Clock: # ← sends mail, reads the clock",
+        from: "fn send_due!(reminders: &List[Reminder]) -> usize $ Mailer + Clock:",
         lines: 3,
       },
     ],
-    marks: ["fn welcome!(email: string) -> void $ Mailer + Clock: # ← sends mail, reads the clock"],
+    marks: ["fn send_due!(reminders: &List[Reminder]) -> usize $ Mailer + Clock:"],
   },
   {
     title: "Provide",
@@ -69,8 +69,8 @@ export const EFFECT_STEPS: readonly Feature[] = [
     contrast:
       "Python: `mock.patch` or a DI container. Leave a provider out in hd and it does not compile.",
     example: "effects-in-signature",
-    ranges: [{ from: 'it("welcome mails the user at a fixed time, no mocks"):', lines: 4 }],
-    marks: ["$.with(Mailer=outbox, Clock=epoch()): # ← fakes, for this block only"],
+    ranges: [{ from: 'it("sends due mail and leaves future reminders alone"):', lines: 4 }],
+    marks: ["$.with(Mailer=outbox, Clock=clock):"],
   },
   {
     title: "Suspend",
@@ -79,8 +79,13 @@ export const EFFECT_STEPS: readonly Feature[] = [
     contrast:
       "JavaScript: `async` spreads to every caller, and a forgotten `await` still compiles.",
     example: "concurrency",
-    ranges: [{ from: "fn page!(id: i32) -> string $ Clock:", lines: 3 }],
-    marks: ["let (profile, orders) = join!(fetch_profile(id), fetch_orders(id)) # ← both at once"],
+    ranges: [
+      {
+        from: "fn page!(id: i32, limit: Duration = 250ms) -> Result[string, PageError] $ Clock:",
+        lines: 3,
+      },
+    ],
+    marks: ["let (profile, orders) = join!(fetch_profile(id), fetch_orders(id))"],
   },
 ];
 
@@ -114,7 +119,7 @@ export const DERIVATION: Feature = {
       detail:
         "`@derive(X)` means this block with an empty body. Write the block when the derive needs settings: here `Validate` takes a rule for each field, `email = [email()]`, and a failure names its path, `$.email`.",
       code: ["impl Validate for User by Structure:", "email = [email()]"],
-      output: ["$.email: must be a valid email address"],
+      output: ["source: $.email: must be a valid email address"],
     },
     {
       key: "schema",
@@ -134,7 +139,8 @@ export const DERIVATION: Feature = {
     lines: [
       "SELECT user_id, email FROM users",
       '{"id":7,"email":"ada@example.com"}',
-      "$.email: must be a valid email address",
+      "validating customer",
+      "source: $.email: must be a valid email address",
     ],
     kind: "output",
     source: "comment",
@@ -146,32 +152,27 @@ export const STD_FEATURES: readonly Feature[] = [
   {
     title: "Effects in every signature",
     blurb:
-      "`read_text!`, `write_text!`, and `now()` each carry a requirement, so `stamp!` must list them. Drop `Clock` from the row and `hd check` stops at `now()` with `missing-requirement`.",
-    contrast:
-      "Python: `open()` and `time.time()` appear in no signature, so only the body tells you what a function touches.",
-    example: "capabilities",
-    ranges: [
-      {
-        from: "fn stamp!(path: Path) -> Result[void, FsError] $ FsRead + FsWrite + Clock: # ← files and the clock",
-        lines: 3,
-      },
-    ],
-    marks: [
-      "fn stamp!(path: Path) -> Result[void, FsError] $ FsRead + FsWrite + Clock: # ← files and the clock",
-    ],
+      "The word-frequency CLI declares its arguments, console and file reads. Its pure counting function needs no capabilities.",
+    contrast: "A caller can review I/O requirements before reading the implementation.",
+    example: "wordtop",
+    ranges: [{ from: "pub fn main!() -> ExitCode $ Args + Console + FsRead:", lines: 8 }],
+    marks: ["pub fn main!() -> ExitCode $ Args + Console + FsRead:"],
   },
   {
-    title: "A fake for every capability",
+    title: "A CLI test without real I/O",
     blurb:
-      "`MemoryFs` and `ManualClock` ship with std. The test touches no disk and no wall clock.",
-    contrast: "Same result on every run, on every machine.",
-    example: "capabilities",
-    ranges: [{ from: 'it("stamps a note in memory at a fixed time"):', lines: 6 }],
-    marks: ["$.with(FsRead=files, FsWrite=files, Clock=epoch()): # ← no disk, no wall clock"],
+      "MemoryFs, MemoryConsole and ScriptedArgs test a real CLI without disk access or host arguments.",
+    contrast: "The same application function returns the same output and exit status in its test.",
+    example: "wordtop",
+    ranges: [
+      { from: 'it("counts a file without touching disk or the host\'s arguments"):', lines: 8 },
+    ],
+    marks: ["$.with(Args=arguments, FsRead=fs, Console=console):"],
   },
   {
     title: "Property tests from a derive",
-    blurb: "`@derive(Arbitrary)` makes the inputs. It caught a bug two hand-picked cases missed.",
+    blurb:
+      "`@derive(Arbitrary)` makes the inputs. It checks the money formatter across generated amounts and signed boundaries.",
     example: "derive",
     ranges: [
       { from: "@derive(Arbitrary, Debug, Eq)", lines: 3 },
@@ -185,18 +186,22 @@ export const STD_FEATURES: readonly Feature[] = [
       'it_prop("parse undoes print", prop=round_trips) # ← 100 generated Money values',
     ],
     output: {
-      caption: "hd test, on the first version of print",
-      lines: ['property test "parse undoes print" shrunk input Money { cents: -1000 };'],
+      caption: "hd test --seed 42, with zero-padding removed",
+      lines: ["input: Money { cents: 0 }"],
       kind: "error",
       source: "comment",
     },
   },
   {
     title: "Contracts: require, ensure",
-    blurb: "`require` checks the input and `ensure` checks every return, in debug and test builds.",
+    blurb:
+      "Require positive quantities; ensure that a successful reservation removes exactly that many units.",
     example: "contracts",
-    ranges: [{ from: "fn withdraw(balance: i64, amount: i64) -> i64:", lines: 7 }],
-    marks: ['ensure("an account is never overdrawn"): # ← checked at every return'],
+    ranges: [
+      { from: 'require("an order requests a positive quantity"):', lines: 2 },
+      { from: "stock[sku] = before - quantity", lines: 5 },
+    ],
+    marks: ['ensure("reservation conserves stock"):'],
   },
 ];
 

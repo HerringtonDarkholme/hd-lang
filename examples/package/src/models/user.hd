@@ -1,10 +1,26 @@
+# Customer invoice values stay separate from presentation and console effects.
+pub struct Line:
+    pub description: string
+    pub quantity: usize
+    pub unit_cents: u64
+
 pub struct User:
     pub name: string
-    pub visits: i32
+    pub lines: List[Line]
 
-pub fn greeting(user: User) -> string:
-    "hello ${user.name}, visit ${user.visits + 1}${suffix(user.visits)}"
+pub struct Invoice:
+    pub subtotal: u64
+    pub tax: u64
+    pub total: u64
 
-# Private to this module: other modules cannot use it.
-fn suffix(visits: i32) -> string:
-    if visits > 2: " (regular)" else: ""
+pub fn invoice(customer: &User, tax_percent: u64) -> Invoice:
+    let subtotal = 0u64
+    for line in customer.lines:
+        subtotal += u64(line.quantity) * line.unit_cents
+    tax := subtotal * tax_percent / 100
+    Invoice { subtotal, tax, total: subtotal + tax }
+
+pub fn amount(cents: u64) -> string:
+    fraction := cents % 100
+    digits := if fraction < 10: "0$fraction" else: "$fraction"
+    "${cents / 100}.$digits"
