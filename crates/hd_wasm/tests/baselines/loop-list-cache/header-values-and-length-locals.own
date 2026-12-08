@@ -6,7 +6,8 @@
 # before the loop (#2175): the hoisted `IsUnique`'s value where the loop
 # writes, a `Read borrow` where it only reads. `ListLen` in the loop reads
 # the local. A later loop over the same list gets its own; an inner loop
-# uses its outer loop's. A list in a frame slot, one with counted elements, and
+# uses its outer loop's. A list in a frame slot gets them too when no
+# reference to it lives in the loop (#2863). One with counted elements and
 # one behind a field keep their place accesses, and so do element
 # references.
 fn twice(xs: &mut List[i64]) -> i64:
@@ -148,10 +149,11 @@ fn addressed(n: usize) -> usize:
 >   local $4 $end: usize [assigned]
 >   local $5 $incl: bool [assigned]
 >   local $6 i: usize [read assigned]
+>   local $7 $len: usize [read assigned]
 >   %0 = NewList - [1:usize 2:usize 3:usize] : List[usize]
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
->   %37 = Block %36 : usize
+>   %40 = Block %39 : usize
     let s: usize = size(&xs, n)
 >   %3 = Ref local frame [$1] : &List[usize]
 >   %4 = Read copy [$0] : usize
@@ -167,32 +169,35 @@ fn addressed(n: usize) -> usize:
 >   %13 = Store [$4] %12 : ()
 >   %14 = Read copy [%9 .inclusive] : bool
 >   %15 = Store [$5] %14 : ()
->   %16 = Read copy [$3] : usize
->   %17 = Read copy [$4] : usize
->   %18 = Prim Lt [%16 %17] : bool
+>   %16 = Read borrow [$1] : List[usize]
+>   %17 = Intrinsic ListLen [%16] : usize
+>   %18 = Store [$7] %17 : ()
 >   %19 = Read copy [$3] : usize
->   %20 = Store [$6] %19 : ()
->   %21 = Read copy [$3] : usize
->   %22 = Prim Add [%21 1:usize] : usize
->   %23 = Store [$3] %22 : ()
->   %29 = Block - : ()
->   %30 = Break L0 - : never
->   %31 = Block - : ()
->   %32 = If %18 [%29 %31] : ()
->   %33 = Block - : ()
->   %34 = Loop %33 - : ()
->   %35 = Drop [$1] : ()
+>   %20 = Read copy [$4] : usize
+>   %21 = Prim Lt [%19 %20] : bool
+>   %22 = Read copy [$3] : usize
+>   %23 = Store [$6] %22 : ()
+>   %24 = Read copy [$3] : usize
+>   %25 = Prim Add [%24 1:usize] : usize
+>   %26 = Store [$3] %25 : ()
+>   %32 = Block - : ()
+>   %33 = Break L0 - : never
+>   %34 = Block - : ()
+>   %35 = If %21 [%32 %34] : ()
+>   %36 = Block - : ()
+>   %37 = Loop %36 - : ()
+>   %38 = Drop [$1] : ()
         s = s + xs[i]
->   %24 = Read copy [$2] : usize
->   %25 = Read copy [$6] : usize
->   %26 = Read copy [$1 [%25]] : usize
->   %27 = Prim Add [%24 %26] : usize
->   %28 = Store [$2] %27 : ()
+>   %27 = Read copy [$2] : usize
+>   %28 = Read copy [$6] : usize
+>   %29 = Read copy [%16 [%28]] : usize
+>   %30 = Prim Add [%27 %29] : usize
+>   %31 = Store [$2] %30 : ()
     s
->   %36 = Read copy [$2] : usize
+>   %39 = Read copy [$2] : usize
 >   storage sub 0: $1 slot
 >   summary kept []
->   loop %34 keeps [$1] (%6..%35)
+>   loop %37 keeps [$1] (%6..%38)
 
 fn by_value(xs: List[i64]) -> i64:
     let s: i64 = 0

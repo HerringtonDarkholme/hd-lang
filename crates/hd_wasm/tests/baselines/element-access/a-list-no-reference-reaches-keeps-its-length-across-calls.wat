@@ -696,7 +696,7 @@
     local.get $s
     i64.add
   )
-  (func $shrunk_between (param $xs i32) (result i64) (local $ys i32) (local $t0 i32) (local $out i32) (local $t1 i32) (local $i i32) (local $t2 i64) (local $t3 i32) (local $s i64) (local $t4 i32)
+  (func $shrunk_between (param $xs i32) (result i64) (local $ys i32) (local $t0 i32) (local $out i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t3 i64) (local $t4 i32) (local $s i64) (local $t5 i32)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -730,32 +730,34 @@
     i32.const 520 ;; &empty-buffer
     local.set $out
     ;; 56 |     for i in 0..n:
+    local.get $ys
+    i32.load $heap
+    local.set $t1
     block
       loop
-        local.get $t1
+        local.get $t2
         local.get $xs
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t1
+        local.get $t2
         local.set $i
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 57 |         out.push(ys[i])
-        local.get $ys
-        i32.load $heap
+        local.get $t1
         local.get $i
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap offset=16
-        local.set $t2
+        local.set $t3
         local.get $out
         local.tee $i
         i32.load $heap offset=4
-        local.tee $t3
+        local.tee $t4
         local.get $i
         i32.load $heap
         i32.eq
@@ -767,14 +769,14 @@
           local.set $out
         end
         local.get $i
-        local.get $t3
+        local.get $t4
         i32.const 8
         i32.mul
         i32.add
-        local.get $t2
+        local.get $t3
         i64.store $heap offset=16
         local.get $i
-        local.get $t3
+        local.get $t4
         i32.const 1
         i32.add
         i32.store $heap offset=4
@@ -788,32 +790,33 @@
     drop
     drop
     ;; 60 |     for i in 0..n:
+    local.get $ys
+    i32.load $heap
+    local.tee $t2
+    i32.load $heap offset=4
+    local.set $t1
     block
       loop
-        local.get $t4
+        local.get $t5
         local.get $xs
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t4
-        local.get $t4
+        local.get $t5
+        local.get $t5
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 61 |         s = s + ys[i]
-        local.get $ys
-        i32.load $heap
-        local.set $t1
         local.tee $i
         local.get $t1
-        i32.load $heap offset=4
         i32.ge_u
         if
           call $rt:panic'2
           unreachable
         end
         local.get $s
-        local.get $t1
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul

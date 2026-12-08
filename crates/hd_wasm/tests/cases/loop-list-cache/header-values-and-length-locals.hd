@@ -5,7 +5,8 @@
 # before the loop (#2175): the hoisted `IsUnique`'s value where the loop
 # writes, a `Read borrow` where it only reads. `ListLen` in the loop reads
 # the local. A later loop over the same list gets its own; an inner loop
-# uses its outer loop's. A list in a frame slot, one with counted elements, and
+# uses its outer loop's. A list in a frame slot gets them too when no
+# reference to it lives in the loop (#2863). One with counted elements and
 # one behind a field keep their place accesses, and so do element
 # references.
 fn twice(xs: &mut List[i64]) -> i64:

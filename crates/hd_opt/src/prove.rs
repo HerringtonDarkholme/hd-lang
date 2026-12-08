@@ -519,6 +519,18 @@ fn stored(b: &Body, sub: u32, local: usize) -> bool {
         .is_ok()
 }
 
+/// Whether local `local` of sub-body `sub` lives in a cell or static data,
+/// which a closure shares, rather than in a frame slot or Wasm locals. A
+/// frame slot's local is as private as a Wasm local in a loop its row
+/// keeps: the row's proof (`hoist::hoist_loop`) found no reference to it
+/// live in the loop and no closure capturing it (#1353), so the loop may
+/// hold its header and length in locals as it does a Wasm local's (#2863).
+fn shared_storage(b: &Body, sub: u32, local: usize) -> bool {
+    b.storage
+        .binary_search_by(|&(s, x, _)| (s.idx(), x.idx()).cmp(&(sub as usize, local)))
+        .is_ok_and(|k| b.storage[k].2 != hd_tir::ir::Storage::Slot)
+}
+
 /// Each comparison's negation, on `usize` operands.
 const NEGATION: [(PrimOp, PrimOp); 6] = [
     (PrimOp::Lt, PrimOp::Ge),
@@ -628,7 +640,8 @@ fn access_index(b: &Body, x: usize) -> Option<u32> {
 impl Lists<'_> {
     /// The lists loop `l` keeps whole (`Body::stable_lists` rows with the
     /// buffer bit) that the backend holds whole: a local's own list or
-    /// its thin reference's referent, in no cell, whose elements hold no
+    /// its thin reference's referent, in no cell (a frame slot is no cell
+    /// here: [`shared_storage`]), whose elements hold no
     /// counts. Each with its hoisted `IsUnique`. O(the loop's rows and
     /// hoisted checks).
     fn kept(&self, l: u32) -> Vec<Header> {
@@ -645,7 +658,10 @@ impl Lists<'_> {
             if indirect {
                 ty = self.cx.ref_target(ty).map_or(ty, |(target, _)| target);
             }
-            if (self.cell)(local) || !self.cx.list(ty) || self.cx.elems_tracked(ty) {
+            if shared_storage(b, self.topo.sub[l as usize], local)
+                || !self.cx.list(ty)
+                || self.cx.elems_tracked(ty)
+            {
                 continue;
             }
             // A row keeps its buffer only under an eager hoisted check,

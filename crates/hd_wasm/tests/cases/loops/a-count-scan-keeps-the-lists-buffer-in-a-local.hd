@@ -1,0 +1,16 @@
+# @dump: wat
+# @build: wasmtime release
+# A list lent with `&mut` to a call lives in a frame slot. A loop whose
+# list no reference reaches while it runs still keeps the buffer and the
+# length in locals, as for a list in Wasm locals (#2863): the scan loads
+# each element with one bounds test and no reload of the slot.
+fn top(n: usize) -> usize:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    counts.fill(0)
+    let best: usize = 0
+    let min_tags: u8 = 0
+    for x in 0..n:
+        if counts[x] > min_tags:
+            min_tags = counts[x]
+            best = x
+    best

@@ -445,6 +445,11 @@
     i32.const 1
     call $"impl[T] List[T].truncate[usize]"
     ;; 19 |     for j in 0..n:
+    local.get $t2
+    i32.load $heap
+    local.tee $t1
+    i32.load $heap offset=4
+    local.set $k
     block
       loop
         local.get $t4
@@ -458,12 +463,8 @@
         i32.add
         local.set $t4
     ;; 20 |         s += xs[j]
-        local.get $t2
-        i32.load $heap
-        local.set $t1
-        local.tee $k
-        local.get $t1
-        i32.load $heap offset=4
+        local.tee $t3
+        local.get $k
         i32.ge_u
         if
           call $rt:panic'1
@@ -471,7 +472,7 @@
         end
         local.get $s
         local.get $t1
-        local.get $k
+        local.get $t3
         i32.const 4
         i32.mul
         i32.add
@@ -603,6 +604,11 @@
       end
     end
     ;; 26 |     for j in 0..n:
+    local.get $t2
+    i32.load $heap
+    local.tee $t1
+    i32.load $heap offset=4
+    local.set $k
     block
       loop
         local.get $t4
@@ -616,12 +622,8 @@
         i32.add
         local.set $t4
     ;; 27 |         s += xs[j]
-        local.get $t2
-        i32.load $heap
-        local.set $t1
-        local.tee $k
-        local.get $t1
-        i32.load $heap offset=4
+        local.tee $t3
+        local.get $k
         i32.ge_u
         if
           call $rt:panic'1
@@ -629,7 +631,7 @@
         end
         local.get $value
         local.get $t1
-        local.get $k
+        local.get $t3
         i32.const 4
         i32.mul
         i32.add
