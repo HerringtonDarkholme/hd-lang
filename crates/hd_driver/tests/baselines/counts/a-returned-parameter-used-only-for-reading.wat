@@ -175,7 +175,7 @@
     drop
     local.get $value
   )
-  (func $takes_temporary (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $takes_temporary (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 47 |     ident("a longer heap string ${41 + 1}")
     i64.const 42
     call $unsigned_width

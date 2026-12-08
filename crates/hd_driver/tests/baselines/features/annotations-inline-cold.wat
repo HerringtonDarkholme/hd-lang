@@ -109,7 +109,7 @@
     drop
     local.get $xs
   )
-  (func $unexpected (param $at i32) (result i32 i32) (local $t0 i64) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $unexpected (param $at i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 12 |     "unexpected byte at $at"
     local.get $at
     i64.extend_i32_u

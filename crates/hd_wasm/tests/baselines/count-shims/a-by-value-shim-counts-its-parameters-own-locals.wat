@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.z.c i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c i32) (local $t.a.0 i32) (local $t.a.1 i32) (local $t.b.0 i32) (local $t.b.1 i32) (local $t.c.0 i32) (local $t.c.1 i32) (local $t.d.0 i32) (local $t.d.1 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3 i32) (local $u.4 i32) (local $s i32)
+  (func $pick (param $x i32) (result i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32) (local $r.c.0 i32) (local $r.c.1 i32) (local $r.d.0 i32) (local $r.d.1 i32) (local $r.e i32) (local $r.f.0 i32) (local $r.f.1 i32) (local $r.n i32) (local $o.x.a.0 i32) (local $o.x.a.1 i32) (local $o.x.b.0 i32) (local $o.x.b.1 i32) (local $o.x.c i32) (local $o.y.0 i32) (local $o.y.1 i32) (local $o.z.a.0 i32) (local $o.z.a.1 i32) (local $o.z.b.0 i32) (local $o.z.b.1 i32) (local $o.z.c i32) (local $t.a.0 i32) (local $t.a.1 i32) (local $t.b.0 i32) (local $t.b.1 i32) (local $t.c.0 i32) (local $t.c.1 i32) (local $t.d.0 i32) (local $t.d.1 i32) (local $u.0.0 i32) (local $u.0.1 i32) (local $u.1.0 i32) (local $u.1.1 i32) (local $u.2.0 i32) (local $u.2.1 i32) (local $u.3 i32) (local $u.4 i32) (local $s i32)
     ;; ...
     block
       ;; ...
@@ -106,23 +106,6 @@
     end
     ;; ...
   )
-  (func $"release_value[Outer]" (param $t0 i32) (param $t7 i32) (param $t1 i32) (param $t8 i32) (param $t2 i32) (param $t3 i32) (param $t9 i32) (param $t4 i32) (param $t10 i32) (param $t5 i32) (param $t11 i32) (param $t6 i32)
-    ;; (no span)
-    local.get $t0
-    call $rt:release_ref'1
-    local.get $t1
-    call $rt:release_ref'1
-    local.get $t2
-    call $rt:release_ref'2
-    local.get $t3
-    call $rt:release_ref'1
-    local.get $t4
-    call $rt:release_ref'1
-    local.get $t5
-    call $rt:release_ref'1
-    local.get $t6
-    call $rt:release_ref'2
-  )
   (func $"release_value[Shape]" (param $t0 i32) (param $t1 i32) (param $t6 i32) (param $t2 i32) (param $t7 i32) (param $t3 i32) (param $t5 i32) (param $t4 i32)
     block
       block
@@ -175,6 +158,23 @@
     call $rt:release_ref'1
     local.get $t3
     call $rt:release_ref'1
+  )
+  (func $"release_value[Outer]" (param $t0 i32) (param $t7 i32) (param $t1 i32) (param $t8 i32) (param $t2 i32) (param $t3 i32) (param $t9 i32) (param $t4 i32) (param $t10 i32) (param $t5 i32) (param $t11 i32) (param $t6 i32)
+    ;; (no span)
+    local.get $t0
+    call $rt:release_ref'1
+    local.get $t1
+    call $rt:release_ref'1
+    local.get $t2
+    call $rt:release_ref'2
+    local.get $t3
+    call $rt:release_ref'1
+    local.get $t4
+    call $rt:release_ref'1
+    local.get $t5
+    call $rt:release_ref'1
+    local.get $t6
+    call $rt:release_ref'2
   )
   (func $"release_value[Rec]" (param $t0 i32) (param $t6 i32) (param $t1 i32) (param $t7 i32) (param $t2 i32) (param $t8 i32) (param $t3 i32) (param $t9 i32) (param $t4 i32) (param $t5 i32) (param $t10 i32) (param $t11 i32)
     ;; (no span)

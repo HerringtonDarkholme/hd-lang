@@ -11,7 +11,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $t.1 i32) (local $s i32) (local $l.0 i32) (local $l.1 i32) (local $t.0 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $t.1 i32) (local $s i32) (local $l.0 i32) (local $l.1 i32) (local $t.0 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; 20 |     let (s, l, t) = total([1, 2, 3], 10, "t", "l")
     i32.const 3
     call $rt:list_buf
@@ -120,14 +120,15 @@
     end
     local.get $t0
     local.get $t4
+    local.tee $t5
     local.get $t1
     call $write_signed_sized
-    local.get $t4
+    local.get $t5
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
+    local.get $t5
     local.get $value.0
     i32.add
     local.get $l.0
@@ -138,12 +139,12 @@
       local.get $l.0
       call $rt:release_ref'2
     end
-    local.get $t4
+    local.get $t5
     local.get $s
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
+    local.get $t5
     local.get $t2
     i32.add
     local.get $t.0

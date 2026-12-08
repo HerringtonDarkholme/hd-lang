@@ -18,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $b i32) (local $t0 i32) (local $t2 i64) (local $value i64) (local $t3 i32) (local $t5 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $b i32) (local $t0 i32) (local $t2 i64) (local $value i64) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32)
     ;; 74 |     let mut b = Bag { items: [1i64, 2, 3, 4] }
     global.get $stack
     global.get $stack_limit
@@ -125,15 +125,16 @@
     end
     local.get $t2
     local.get $t5
+    local.tee $t6
     local.get $t3
     call $write_signed_sized
-    local.get $t5
+    local.get $t6
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value
-    local.get $t5
+    local.get $t6
     local.get $b
     i32.add
     local.get $t1

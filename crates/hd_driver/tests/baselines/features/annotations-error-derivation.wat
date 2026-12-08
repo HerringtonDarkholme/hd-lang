@@ -4,9 +4,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
-  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
@@ -64,13 +61,14 @@
         local.set $t1
       end
       local.get $t1
+      local.tee $t2
       local.tee $t4
       i32.const 543449445
       i32.store $heap offset=8 align=1
       local.get $t4
       i64.const 8223700941521445219
       i64.store $heap align=1
-      local.get $t1
+      local.get $t2
       i32.const 12
       i32.add
       local.get $t0
@@ -94,43 +92,20 @@
       else
     ;; 40 |         @from
         local.get $t2
-        if (result i32)
+        if
           local.get $t2
-          if
-            local.get $t2
-            call $retain
-          end
-          i32.const 11
-          local.get $t2
-          local.get $t1
-          call $"impl StringBuilder.text_width"
-          i32.add
-          call $"impl StringBuilder.value_new"
-          local.set $t3
-          local.tee $self
-          local.get $t3
-          i32.const 0
-          i32.const 426 ;; &"not found: "
-          i32.const 11
-          call $"impl StringBuilder.value_text"
-          local.get $self
-          local.get $t3
-          i32.const 11
-          local.get $t2
-          local.get $t1
-          call $"impl StringBuilder.value_text"
-          local.get $t2
-          if
-            local.get $t2
-            call $rt:release_ref
-          end
-          local.get $self
-        else
-          i32.const 437 ;; &"Busy"
-          i32.const 4
-          local.set $t3
+          call $retain
         end
+        local.get $t2
+        local.get $t1
+        call $"error Display for FsError.to_string'1"
+        local.get $t2
     ;; 33 |     @error("bad config")
+        if
+          local.get $t2
+          call $rt:release_ref
+        end
+        local.set $t3
       end
     ;; 27 |     @error("cannot read $path")
     end
@@ -374,7 +349,7 @@
     i32.wrap_i64
     i32.const 0
   )
-  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"error Display for FsError.to_string'2" (param $self i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
     ;; 19 | @error
     local.get $self
     i32.load $heap
@@ -404,15 +379,16 @@
       end
       local.get $t2
       local.tee $t3
+      local.tee $t4
       i32.const 32
       i32.store8 $heap offset=10
-      local.get $t3
+      local.get $t4
       i32.const 14948
       i32.store16 $heap offset=8 align=1
-      local.get $t3
+      local.get $t4
       i64.const 7959390400869068654
       i64.store $heap align=1
-      local.get $t2
+      local.get $t3
       i32.const 11
       i32.add
       local.get $t0
@@ -425,11 +401,52 @@
       end
       local.get $t2
     else
-      i32.const 437 ;; &"Busy"
+      i32.const 454 ;; &"Busy"
       i32.const 4
       local.set $t1
     end
     ;; 19 | @error
     local.get $t1
+  )
+  (func $"error Display for FsError.to_string'1" (param $self.0 i32) (param $self.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 19 | @error
+    local.get $self.0
+    ;; 21 |     @error("not found: $path")
+    if (result i32)
+      i32.const 11
+      local.get $self.1
+      i32.add
+      local.tee $t0
+      i32.const 16
+      local.set $t1
+      if
+        local.get $t0
+        call $rt:str
+        local.set $t1
+      end
+      local.get $t1
+      local.tee $t2
+      i32.const 32
+      i32.store8 $heap offset=10
+      local.get $t2
+      i32.const 14948
+      i32.store16 $heap offset=8 align=1
+      local.get $t2
+      i64.const 7959390400869068654
+      i64.store $heap align=1
+      local.get $t1
+      i32.const 11
+      i32.add
+      local.get $self.0
+      local.get $self.1
+      call $rt:memory_copy/0/0
+      local.get $t1
+    else
+      i32.const 454 ;; &"Busy"
+      i32.const 4
+      local.set $t0
+    end
+    ;; 19 | @error
+    local.get $t0
   )
 )

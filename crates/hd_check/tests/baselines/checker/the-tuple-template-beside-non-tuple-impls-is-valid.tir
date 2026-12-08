@@ -18,8 +18,9 @@ impl Encode for i64:
 >   %3 = Call std/text/impl StringBuilder.signed_width[] (%2) : usize
 >   %4 = Prim Add [0:usize %3] : usize
 >   %5 = Call std/text/impl StringBuilder.value_new[] (%4) : string
->   %6 = Call std/text/impl StringBuilder.value_signed[] (%5, 0:usize, %2, %3) : ()
->   %7 = Block %5 : string
+>   %6 = Call std/text/impl StringBuilder.value_at[] (%5) : usize
+>   %7 = Call std/text/impl StringBuilder.room_signed[] (%6, 0:usize, %2, %3) : ()
+>   %8 = Block %5 : string
 
 struct Encoder:
     out: string

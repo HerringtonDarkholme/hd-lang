@@ -10,7 +10,6 @@ std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.json.JsonWri
 std/rt.cycle/push#0
 app/main/Pair.structure handle 0 0#0
 app/main/Pair.structure handle 0 1#2
-std/format/impl Display for usize.write#0
 std/encoding.serde/inline_kind#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_variant#0 [std.encoding.json.TrustedText]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].new#0 [std.encoding.json.ObservedText]
@@ -77,6 +76,7 @@ std/encoding.json/impl JsonWriter.start_value#0
 std/rt.alloc/full#0
 std/encoding.json/impl JsonWriter.closed_value_path#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flatten#0 [std.encoding.json.TrustedText]
+std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/meta/Structure.structure tuple.structure handle 0 1#0 [(usize, usize?), usize?]
@@ -197,7 +197,6 @@ std/encoding.json/impl JsonObject.get#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].int#0 [std.encoding.json.TrustedText]
 app/main/Pair.structure member facts 0 0#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
-std/text/impl StringBuilder.reserve#0
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
@@ -224,7 +223,6 @@ std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.
 std/rt.cycle/collection_due#0
 std/rt.hash/rotate_right#0
 std/encoding.serde/impl[E, 'a] InlineWriter[E, 'a].scalar#0 [std.encoding.json.Irregular]
-std/text/impl TextSink for StringBuilder.append_unsigned#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].member#0 [std.encoding.json.TrustedText]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.Irregular]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encoding.json.ObservedText]
@@ -237,7 +235,6 @@ std/encoding.serde/impl InlineFrame.kind#0
 std/encoding.serde/impl[E, 'a] InlineWriter[E, 'a].start_root#0 [std.encoding.json.JsonWriteError]
 std/rt.bytes/impl TextBuffer.new#0
 std/float_text_internal/put_digits#0
-std/rt.bytes/impl TextSink for TextBuffer.append_unsigned#0
 std/rt.cycle/mark#0
 std/float_text_internal/put_zeros#0
 std/meta/Structure.structure tuple.structure handle 0#0 [(usize, usize?)]

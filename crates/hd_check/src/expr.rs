@@ -51,22 +51,25 @@ pub(crate) use hd_resolve::literal::{
     Piece, decode_piece, literal_text, normalize_line_endings, strip_piece,
 };
 
-/// An interpolation being lowered: evaluated pieces for a value, or an
-/// existing streaming builder, and the text read since the last value.
+/// An interpolation being lowered: its measured pieces, and the text
+/// read since the last value.
 #[derive(Default)]
 pub(crate) struct Interpolation {
-    builder: Option<InterpolationBuilder>,
-    /// A pushed literal whose values may run code: the index of the last
-    /// such `${...}` value and the receiver. Its values before that one
-    /// are gathered, and the receiver takes them once it is evaluated
-    /// (`expr.interp.builder.push`).
-    gather: Option<(usize, InterpolationBuilder)>,
-    /// The gathered pieces and held values before the latest `pieces`,
-    /// in source order.
-    held: Vec<Held>,
+    /// A literal pushed onto a builder, which takes its pieces.
+    push: Option<PushTarget>,
     text: String,
-    reserved: bool,
     pub(crate) pieces: Vec<(InterpolationPiece, Ref)>,
+}
+
+/// The receiver of a pushed literal (`expr.interp.builder.push`), and the
+/// index of its last `${...}` value that may run code until that value
+/// is evaluated. A custom `write` before then writes into text of its
+/// own; one after it writes to the receiver, which first takes the
+/// pieces measured so far.
+#[derive(Clone, Copy)]
+struct PushTarget {
+    receiver: Ref,
+    last: Option<usize>,
 }
 
 /// Evaluated pieces of a value interpolation. Only primitive writes can be
@@ -85,20 +88,8 @@ pub(crate) enum InterpolationPiece {
     Spec(SpecWrite),
 }
 
-/// What a pushed literal gathers before its receiver takes any text
-/// (`expr.interp.builder.push`).
-#[derive(Clone, Copy)]
-enum Held {
-    /// A piece measured as a value interpolation measures it.
-    Piece(InterpolationPiece),
-    /// A value whose `Display` is std's primitive or `string` one: its
-    /// snapshot and type. Writing it has no effect but the text, so it is
-    /// written once the receiver takes the text.
-    Write(Ref, Ty),
-}
-
-/// A spec'd piece's write: a `value_*` call into the sized result, or a
-/// `push_*` call onto a builder (`expr.interp.builder.push`).
+/// A spec'd piece's write: a `room_*` call into the sized result or a
+/// builder's room (`expr.interp.builder.push`).
 #[derive(Clone, Copy)]
 pub(crate) enum SpecWrite {
     /// A spec'd integer (`expr.interp.spec.lowering`): the widened value,
@@ -116,12 +107,6 @@ pub(crate) enum SpecWrite {
     Float { text: Ref, flags: Ref, len: Ref },
     /// `count` copies of the fill character constant.
     Fill(Ref, Ref),
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum InterpolationBuilder {
-    Local(hd_base::LocalId),
-    Existing(Ref),
 }
 
 /// Whether `e` is a name or a field path of one, which reads a place and
@@ -554,9 +539,22 @@ impl Ck<'_, '_> {
         if let [(InterpolationPiece::Text(text), _)] = out.pieces.as_slice() {
             return Ok(*text);
         }
+        let (size, offsets) = self.piece_offsets(&out.pieces, n);
+        let result = self.interpolation_internal("value_new", &[size], Ty::STRING, n)?;
+        let at = self.interpolation_internal("value_at", &[result], Ty::prim(Prim::Usize), n)?;
+        self.write_pieces(at, out.pieces, &offsets, n)?;
+        Ok(result)
+    }
+
+    /// Each measured piece's offset in the text, and their total length.
+    fn piece_offsets(
+        &mut self,
+        pieces: &[(InterpolationPiece, Ref)],
+        n: NodeRef<'_>,
+    ) -> (Ref, Vec<Ref>) {
         let mut size = self.b.const_value(Ty::prim(Prim::Usize), 0);
-        let mut offsets = Vec::with_capacity(out.pieces.len());
-        for (_, width) in &out.pieces {
+        let mut offsets = Vec::with_capacity(pieces.len());
+        for (_, width) in pieces {
             offsets.push(size);
             size = self.b.prim(
                 PrimOp::Add as u32,
@@ -565,57 +563,47 @@ impl Ck<'_, '_> {
                 n.index(),
             );
         }
-        let result = self.interpolation_internal("value_new", &[size], Ty::STRING, n)?;
-        for ((piece, _), offset) in out.pieces.into_iter().zip(offsets) {
+        (size, offsets)
+    }
+
+    /// Writes measured pieces at their offsets from the address `at`, in
+    /// a sized result or a builder's room, through the `room_*` helpers.
+    fn write_pieces(
+        &mut self,
+        at: Ref,
+        pieces: Vec<(InterpolationPiece, Ref)>,
+        offsets: &[Ref],
+        n: NodeRef<'_>,
+    ) -> StageResult<()> {
+        for ((piece, _), &offset) in pieces.into_iter().zip(offsets) {
+            let void = Ty::VOID;
             match piece {
                 InterpolationPiece::Text(text) => {
-                    self.interpolation_internal(
-                        "value_text",
-                        &[result, offset, text],
-                        Ty::VOID,
-                        n,
-                    )?;
+                    self.interpolation_internal("room_text", &[at, offset, text], void, n)?;
                 }
                 InterpolationPiece::Signed(value, width) => {
-                    self.interpolation_internal(
-                        "value_signed",
-                        &[result, offset, value, width],
-                        Ty::VOID,
-                        n,
-                    )?;
+                    let args = [at, offset, value, width];
+                    self.interpolation_internal("room_signed", &args, void, n)?;
                 }
                 InterpolationPiece::Unsigned(value, width) => {
-                    self.interpolation_internal(
-                        "value_unsigned",
-                        &[result, offset, value, width],
-                        Ty::VOID,
-                        n,
-                    )?;
+                    let args = [at, offset, value, width];
+                    self.interpolation_internal("room_unsigned", &args, void, n)?;
                 }
                 InterpolationPiece::OpenInteger(value, ty, width) => {
-                    let write = self.interpolation_internal(
-                        "value_signed",
-                        &[result, offset, value, width],
-                        Ty::VOID,
-                        n,
-                    )?;
-                    let unsigned = self.unsigned_form("value_unsigned")?;
+                    let args = [at, offset, value, width];
+                    let write = self.interpolation_internal("room_signed", &args, void, n)?;
+                    let unsigned = self.unsigned_form("room_unsigned")?;
                     self.open_integer_writes.push((ty, write, Some(unsigned)));
                 }
                 InterpolationPiece::Char(value) => {
-                    self.interpolation_internal(
-                        "value_char",
-                        &[result, offset, value],
-                        Ty::VOID,
-                        n,
-                    )?;
+                    self.interpolation_internal("room_char", &[at, offset, value], void, n)?;
                 }
                 InterpolationPiece::Spec(write) => {
-                    self.write_spec_piece(&[result, offset], write, n)?;
+                    self.write_spec_piece(&[at, offset], write, n)?;
                 }
             }
         }
-        Ok(result)
+        Ok(())
     }
 
     /// `b.push("...")` of an interpolated literal, or `b.push(x.to_string())`
@@ -624,15 +612,18 @@ impl Ck<'_, '_> {
     ///
     /// The values are evaluated left to right, as for any argument, before
     /// `b` takes any text: a value may leave the call early or reach `b`.
-    /// So the values before the last one that may run code are gathered
-    /// first, as a value interpolation gathers them, and that one's
-    /// evaluation hands the gathered pieces to `b`. A name or a field path
-    /// runs no code, so the values after it are written to `b` directly.
-    /// This is Rust's `write!` into a `fmt::Write` sink, which evaluates
-    /// every argument before the first write; unlike Rust, a user `write`
-    /// still runs at its value's position (`expr.interp.write.order`), so
-    /// only std's primitive and `string` writes, which have no effect but
-    /// their text, wait for `b`. Cost: one pass over the values.
+    /// So the pieces up to the last value that may run code are measured
+    /// first, as a value interpolation measures them, and so are the
+    /// names and field paths after it, which run no code. At the end, or
+    /// at a user `write` after that value, `b` makes room for their total
+    /// length once and they are written there, strings copied, not moved
+    /// (`push_measured`). This is Go's `append` with a precomputed length
+    /// and the exact form of Rust's `Arguments::estimated_capacity`, as
+    /// Rust's `write!` into a `fmt::Write` sink evaluates every argument
+    /// before the first write. Unlike Rust, a user `write` still runs at
+    /// its value's position (`expr.interp.write.order`), into a builder of
+    /// its own before that value and into `b` after it. Cost: one width
+    /// call per value, and one room per literal and per such `write`.
     pub(crate) fn push_interpolation(
         &mut self,
         method: DefId,
@@ -664,21 +655,15 @@ impl Ck<'_, '_> {
         if !self.has_values(*arg) {
             return Ok(None);
         }
-        let last_code = last_code_value(*arg);
-        let builder = InterpolationBuilder::Existing(recv);
         let mut out = Interpolation {
-            builder: last_code.is_none().then_some(builder),
-            gather: last_code.map(|k| (k, builder)),
-            text: String::new(),
-            held: Vec::new(),
-            reserved: false,
-            pieces: Vec::new(),
+            push: Some(PushTarget {
+                receiver: recv,
+                last: last_code_value(*arg),
+            }),
+            ..Interpolation::default()
         };
         self.interpolate(*arg, &mut out)?;
-        if !out.text.is_empty() {
-            let text = self.b.const_str(&std::mem::take(&mut out.text));
-            return Ok(Some(self.builder_call("push", &[recv, text], n)?));
-        }
+        self.push_measured(&mut out, recv, n)?;
         Ok(Some((Ref(NONE), Ty::VOID)))
     }
 
@@ -694,10 +679,14 @@ impl Ck<'_, '_> {
         let ((r, t), written) = self.display_sink_expr(arg, Some(Ty::STRING))?;
         if written {
             let mut out = Interpolation {
-                builder: Some(InterpolationBuilder::Existing(recv)),
+                push: Some(PushTarget {
+                    receiver: recv,
+                    last: None,
+                }),
                 ..Interpolation::default()
             };
-            self.interpolate_value(&mut out, (r, t, false), arg, arg)?;
+            self.interpolate_value(&mut out, (r, t, false), arg)?;
+            self.push_measured(&mut out, recv, n)?;
             return Ok((Ref(NONE), Ty::VOID));
         }
         let r = self.coerce_argument(r, t, Ty::STRING, arg, "argument");
@@ -808,16 +797,16 @@ impl Ck<'_, '_> {
                     (r, ty, false)
                 };
                 // A pushed literal's last value that may run code is
-                // evaluated: the receiver takes what was gathered.
-                if let Some((last, builder)) = out.gather
-                    && last == i
+                // evaluated: no later value runs code before its write.
+                if let Some(push) = &mut out.push
+                    && push.last == Some(i)
                 {
-                    self.push_gathered(out, builder, e, n)?;
+                    push.last = None;
                 }
                 let before = self.diags.len();
                 match self.interpolation_spec(ip) {
                     Some(spec) => self.interpolate_spec(out, (r, ty, held), &spec, e, n)?,
-                    None => self.interpolate_value(out, (r, ty, held), e, n)?,
+                    None => self.interpolate_value(out, (r, ty, held), e)?,
                 }
                 self.optional_interpolation_fixes(ty, self.cx.src.span(e), false, before);
             }
@@ -866,7 +855,7 @@ impl Ck<'_, '_> {
                             continue;
                         };
                         let before = self.diags.len();
-                        self.interpolate_value(out, (r, ty, held), n, n)?;
+                        self.interpolate_value(out, (r, ty, held), n)?;
                         // Token spans already obey the source-file u32 byte limit.
                         if let (Ok(lo), Ok(hi)) = (
                             u32::try_from(token.lo as usize + prefix + range.start),
@@ -898,22 +887,14 @@ impl Ck<'_, '_> {
     ) -> StageResult<()> {
         let column = self.spec_column(value.1);
         if !self.check_spec(spec, column, value.1) {
-            return self.interpolate_value(out, value, e, n);
+            return self.interpolate_value(out, value, e);
         }
         let Some(counts) = self.spec_counts(spec, n) else {
-            return self.interpolate_value(out, value, e, n);
+            return self.interpolate_value(out, value, e);
         };
-        let Some(builder) = out.builder else {
-            self.prepare_pending_text(out);
-            let pieces = self.spec_pieces(value, spec, column, &counts, e)?;
-            out.pieces.extend(pieces);
-            return Ok(());
-        };
-        self.reserve_interpolation(out, builder, e, n)?;
-        self.push_pending_text(out, builder, e)?;
-        for (piece, _) in self.spec_pieces(value, spec, column, &counts, e)? {
-            self.push_spec_piece(builder, piece, e)?;
-        }
+        self.prepare_pending_text(out);
+        let pieces = self.spec_pieces(value, spec, column, &counts, e)?;
+        out.pieces.extend(pieces);
         Ok(())
     }
 
@@ -962,133 +943,51 @@ impl Ck<'_, '_> {
         (self.local_receiver(r), ty, true)
     }
 
-    /// Evaluates one value for later assembly, or streams it into the
-    /// existing builder after the text before it.
+    /// Measures one value for later assembly. A custom `write` after a
+    /// pushed literal's last value that may run code writes to the
+    /// receiver instead, which first takes the pieces measured so far.
     fn interpolate_value(
         &mut self,
         out: &mut Interpolation,
         (r, t, held): (Ref, Ty, bool),
         n: NodeRef<'_>,
-        source: NodeRef<'_>,
     ) -> StageResult<()> {
-        let Some(builder) = out.builder else {
-            // A pushed literal's gathered primitive or string: its
-            // snapshot waits for the receiver (`expr.interp.value-snapshot`).
-            if out.gather.is_some() && self.displays_purely(t) {
-                self.prepare_pending_text(out);
-                let (value, ty) = if held {
-                    self.emit_deref(r, self.b.ty_of(r), n.index())
-                } else {
-                    (r, t)
-                };
-                let pieces = std::mem::take(&mut out.pieces);
-                out.held
-                    .extend(pieces.into_iter().map(|(piece, _)| Held::Piece(piece)));
-                out.held.push(Held::Write(value, ty));
-                return Ok(());
-            }
-            return self.prepare_interpolation_value(out, (r, t, held), n);
-        };
-        self.reserve_interpolation(out, builder, n, source)?;
-        self.push_pending_text(out, builder, n)?;
-        let display = self.cx.names.known.display;
-        let value_receiver = self.eq_operand_ref((r, t, held), n);
-        let receiver = self.interpolation_ref(builder, n);
-        let bt = self.b.ty_of(receiver);
-        self.trait_call_args(display, "write", value_receiver, t, &[(receiver, bt, n)], n)?;
-        Ok(())
-    }
-
-    /// The first value of a streamed literal reserves its literal bytes.
-    fn reserve_interpolation(
-        &mut self,
-        out: &mut Interpolation,
-        builder: InterpolationBuilder,
-        n: NodeRef<'_>,
-        source: NodeRef<'_>,
-    ) -> StageResult<()> {
-        if !out.reserved {
-            let size = self.interpolation_capacity(source);
-            if size != 0 {
-                let hint = self.b.const_value(Ty::prim(Prim::Usize), u64::from(size));
-                let receiver = self.interpolation_ref(builder, n);
-                self.builder_call("reserve", &[receiver, hint], n)?;
-            }
-            out.reserved = true;
-        }
-        Ok(())
-    }
-
-    /// Pushes one spec'd piece into the existing builder: the sized
-    /// form's measure, then a push in place of the write
-    /// (`expr.interp.builder.push`).
-    fn push_spec_piece(
-        &mut self,
-        builder: InterpolationBuilder,
-        piece: InterpolationPiece,
-        n: NodeRef<'_>,
-    ) -> StageResult<()> {
-        let recv = self.interpolation_ref(builder, n);
-        match piece {
-            InterpolationPiece::Text(text) => {
-                self.builder_call("push", &[recv, text], n)?;
-            }
-            InterpolationPiece::Char(value) => {
-                self.builder_call("push_char", &[recv, value], n)?;
-            }
-            InterpolationPiece::Spec(write) => self.write_spec_piece(&[recv], write, n)?,
-            // A plain integer pushes as the decimal spec write it equals.
-            InterpolationPiece::Signed(value, len) => {
-                let write = self.decimal_write(value, true, len, None);
-                self.write_spec_piece(&[recv], write, n)?;
-            }
-            InterpolationPiece::Unsigned(value, len) => {
-                let write = self.decimal_write(value, false, len, None);
-                self.write_spec_piece(&[recv], write, n)?;
-            }
-            InterpolationPiece::OpenInteger(value, ty, len) => {
-                let write = self.decimal_write(value, true, len, Some(ty));
-                self.write_spec_piece(&[recv], write, n)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The pieces a pushed literal gathered, pushed in order onto its
-    /// receiver, which then takes the rest of the literal itself.
-    fn push_gathered(
-        &mut self,
-        out: &mut Interpolation,
-        builder: InterpolationBuilder,
-        n: NodeRef<'_>,
-        source: NodeRef<'_>,
-    ) -> StageResult<()> {
-        out.gather = None;
-        out.builder = Some(builder);
-        self.reserve_interpolation(out, builder, n, source)?;
-        let pieces = std::mem::take(&mut out.pieces);
-        let held = std::mem::take(&mut out.held);
-        let recv = self.interpolation_ref(builder, n);
-        for held in held
-            .into_iter()
-            .chain(pieces.into_iter().map(|(piece, _)| Held::Piece(piece)))
+        if let Some(PushTarget {
+            receiver,
+            last: None,
+        }) = out.push
+            && !self.displays_purely(t)
         {
-            match held {
-                Held::Piece(piece) => self.push_spec_piece(builder, piece, n)?,
-                // A string's `write` is its `push`.
-                Held::Write(value, ty)
-                    if self.resolved(self.infer.resolve(self.pool(), ty)) == Ty::STRING =>
-                {
-                    self.builder_call("push", &[recv, value], n)?;
-                }
-                Held::Write(value, ty) => {
-                    let display = self.cx.names.known.display;
-                    let value = self.eq_operand_ref((value, ty, false), n);
-                    let bt = self.b.ty_of(recv);
-                    self.trait_call_args(display, "write", value, ty, &[(recv, bt, n)], n)?;
-                }
-            }
+            self.push_measured(out, receiver, n)?;
+            let display = self.cx.names.known.display;
+            let value = self.eq_operand_ref((r, t, held), n);
+            let bt = self.b.ty_of(receiver);
+            self.trait_call_args(display, "write", value, t, &[(receiver, bt, n)], n)?;
+            return Ok(());
         }
+        self.prepare_interpolation_value(out, (r, t, held), n)
+    }
+
+    /// The pieces a pushed literal measured, with the text since the last
+    /// one: the receiver makes room for their total length once, they are
+    /// written there at their offsets, and it keeps them
+    /// (`expr.interp.builder.push`). A string is copied, not moved.
+    fn push_measured(
+        &mut self,
+        out: &mut Interpolation,
+        receiver: Ref,
+        n: NodeRef<'_>,
+    ) -> StageResult<()> {
+        self.prepare_pending_text(out);
+        let pieces = std::mem::take(&mut out.pieces);
+        if pieces.is_empty() {
+            return Ok(());
+        }
+        let (size, offsets) = self.piece_offsets(&pieces, n);
+        let usize_ty = Ty::prim(Prim::Usize);
+        let at = self.interpolation_internal("room", &[receiver, size], usize_ty, n)?;
+        self.write_pieces(at, pieces, &offsets, n)?;
+        self.interpolation_internal("room_end", &[receiver, size], Ty::VOID, n)?;
         Ok(())
     }
 
@@ -1112,7 +1011,7 @@ impl Ck<'_, '_> {
     pub(crate) fn new_interpolation_builder(
         &mut self,
         n: NodeRef<'_>,
-    ) -> StageResult<InterpolationBuilder> {
+    ) -> StageResult<hd_base::LocalId> {
         let pool = self.pool();
         let def = self.cx.names.known.string_builder;
         let buffer_ty = interpolation_buffer_field(self.cx.lookup.item(def))?;
@@ -1137,7 +1036,7 @@ impl Ck<'_, '_> {
         let local = self.b.local(ty, name, local_flags::ASSIGNED, n.index());
         self.set_local(local, value, n.index());
         self.mut_locals.push(local);
-        Ok(InterpolationBuilder::Local(local))
+        Ok(local)
     }
 
     pub(crate) fn prepare_pending_text(&mut self, out: &mut Interpolation) {
@@ -1311,74 +1210,16 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// Rust's `Arguments::estimated_capacity` policy, computed entirely
-    /// from decoded literal bytes. No interpolated expression or string
-    /// place is read for this hint.
-    /// <https://doc.rust-lang.org/src/core/fmt/mod.rs.html>
-    fn interpolation_capacity(&self, source: NodeRef<'_>) -> u32 {
-        let mut literal = 0usize;
-        let mut starts_with_value = false;
-        for token in source.direct_tokens() {
-            let Some(kind) = self.cx.src.tkind(token) else {
-                continue;
-            };
-            if !matches!(
-                kind,
-                TokenKind::String | TokenKind::StrHead | TokenKind::StrMid | TokenKind::StrTail
-            ) {
-                continue;
-            }
-            if matches!(kind, TokenKind::StrMid | TokenKind::StrTail) && literal == 0 {
-                starts_with_value = true;
-            }
-            let mut pieces = Vec::new();
-            decode_piece(strip_piece(self.cx.src.text(token), kind), &mut pieces);
-            for piece in pieces {
-                match piece {
-                    Piece::Text(text) => literal = literal.saturating_add(text.len()),
-                    Piece::Name(_) if literal == 0 => starts_with_value = true,
-                    Piece::Name(_) => {}
-                }
-            }
-        }
-        if starts_with_value && literal < 16 {
-            0
-        } else {
-            u32::try_from(literal).unwrap_or(0).wrapping_mul(2)
-        }
-    }
-
     /// Each local loan belongs to one call; it is not held across the
     /// evaluation or write of another segment.
-    fn interpolation_ref(&mut self, builder: InterpolationBuilder, n: NodeRef<'_>) -> Ref {
-        match builder {
-            InterpolationBuilder::Existing(receiver) => receiver,
-            InterpolationBuilder::Local(local) => {
-                let ty = self.b.local_ty(local);
-                let place = crate::refs::Place {
-                    root: crate::refs::Root::Local(local, self.scopes.depth()),
-                    path: Vec::new(),
-                    ty,
-                };
-                self.make_ref(&place, true, self.ref_ty(ty, true, false), n)
-            }
-        }
-    }
-
-    /// Pushes the text gathered since the last value, if any.
-    fn push_pending_text(
-        &mut self,
-        out: &mut Interpolation,
-        builder: InterpolationBuilder,
-        n: NodeRef<'_>,
-    ) -> StageResult<()> {
-        if out.text.is_empty() {
-            return Ok(());
-        }
-        let text = self.b.const_str(&std::mem::take(&mut out.text));
-        let receiver = self.interpolation_ref(builder, n);
-        self.builder_call("push", &[receiver, text], n)?;
-        Ok(())
+    fn interpolation_ref(&mut self, local: hd_base::LocalId, n: NodeRef<'_>) -> Ref {
+        let ty = self.b.local_ty(local);
+        let place = crate::refs::Place {
+            root: crate::refs::Root::Local(local, self.scopes.depth()),
+            path: Vec::new(),
+            ty,
+        };
+        self.make_ref(&place, true, self.ref_ty(ty, true, false), n)
     }
 
     /// A call of the `std.text.StringBuilder` method `name` that

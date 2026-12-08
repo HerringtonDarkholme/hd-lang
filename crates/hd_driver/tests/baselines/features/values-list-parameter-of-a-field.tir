@@ -70,7 +70,7 @@ pub fn main() -> void $ Console:
 >   %0 = NewList - [] : List[i64]
 >   %1 = NewStruct [%0 0:usize] : Trail
 >   %2 = Store [$0] %1 : ()
->   %56 = Block - : ()
+>   %57 = Block - : ()
     for i in 0..4:
 >   %3 = NewStruct [0:usize 4:usize 0:bool] : Range[usize]
 >   %4 = Read [%3 .start] : usize
@@ -124,9 +124,10 @@ pub fn main() -> void $ Console:
 >   %47 = Prim Add [%46 1:usize] : usize
 >   %48 = Prim Add [%47 %43] : usize
 >   %49 = Call std/text/impl StringBuilder.value_new[] (%48) : string
->   %50 = Call std/text/impl StringBuilder.value_unsigned[] (%49, 0:usize, %36, %37) : ()
->   %51 = Call std/text/impl StringBuilder.value_text[] (%49, %44, " ") : ()
->   %52 = Call std/text/impl StringBuilder.value_signed[] (%49, %45, %39, %40) : ()
->   %53 = Call std/text/impl StringBuilder.value_text[] (%49, %46, " ") : ()
->   %54 = Call std/text/impl StringBuilder.value_signed[] (%49, %47, %42, %43) : ()
->   %55 = Call std/console/println[string] (%49) : ()
+>   %50 = Call std/text/impl StringBuilder.value_at[] (%49) : usize
+>   %51 = Call std/text/impl StringBuilder.room_unsigned[] (%50, 0:usize, %36, %37) : ()
+>   %52 = Call std/text/impl StringBuilder.room_text[] (%50, %44, " ") : ()
+>   %53 = Call std/text/impl StringBuilder.room_signed[] (%50, %45, %39, %40) : ()
+>   %54 = Call std/text/impl StringBuilder.room_text[] (%50, %46, " ") : ()
+>   %55 = Call std/text/impl StringBuilder.room_signed[] (%50, %47, %42, %43) : ()
+>   %56 = Call std/console/println[string] (%49) : ()

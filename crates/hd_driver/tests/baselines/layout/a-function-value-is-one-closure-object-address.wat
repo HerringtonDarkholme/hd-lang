@@ -16,7 +16,7 @@
     i32.const 2
     i32.mul
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $c.run i32) (local $c.maybe i32) (local $t0 i64) (local $value'1 i64) (local $t1 i32) (local $t2 i32) (local $value'2 i64) (local $t3 i32) (local $value'3 i64) (local $t4 i32) (local $t6 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $c.run i32) (local $c.maybe i32) (local $t0 i64) (local $value'1 i64) (local $t1 i32) (local $t2 i32) (local $value'2 i64) (local $t3 i32) (local $value'3 i64) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32)
     ;; 35 |     h := named()
     call $named
     ;; 36 |     c := capturing(5)
@@ -118,26 +118,27 @@
     end
     local.get $t0
     local.get $t6
+    local.tee $t7
     local.get $t2
     call $write_signed_sized
-    local.get $t6
+    local.get $t7
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'1
-    local.get $t6
+    local.get $t7
     local.get $c.maybe
     i32.add
     local.get $t3
     call $write_signed_sized
-    local.get $t6
+    local.get $t7
     local.get $c.run
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $value'2
-    local.get $t6
+    local.get $t7
     local.get $t1
     i32.add
     local.get $t4

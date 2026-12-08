@@ -2,8 +2,9 @@
 (module
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.value_signed" (func $"impl StringBuilder.value_signed" (param i32 i32 i32 i64 i32)))
+  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
   (import "fixture" "release_value[std.ops.Template[string]]" (func $"release_value[std.ops.Template[string]]" (param i32 i32)))
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
@@ -17,7 +18,7 @@
     local.get $t.raw_parts
     local.get $t.values
   )
-  (func $suffixed (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $suffixed (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 29 |     12lbl
     i64.const 12
     call $"impl StringBuilder.signed_width"
@@ -29,16 +30,17 @@
     local.set $t1
     local.tee $t2
     local.get $t1
+    call $"impl StringBuilder.value_at"
+    local.tee $t3
     i32.const 0
     i32.const 326 ;; &"#"
     i32.const 1
-    call $"impl StringBuilder.value_text"
-    local.get $t2
-    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t3
     i32.const 1
     i64.const 12
     local.get $t0
-    call $"impl StringBuilder.value_signed"
+    call $"impl StringBuilder.room_signed"
     local.get $t2
     local.get $t1
   )

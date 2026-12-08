@@ -367,16 +367,15 @@ impl Ck<'_, '_> {
         })
     }
 
-    /// Writes a spec'd piece: `value_*` at `[result, offset]` of the sized
-    /// result, or `push_*` onto the builder `[receiver]`. An open class
-    /// that settles unsigned turns the call into its `uint` form.
+    /// Writes a spec'd piece: `room_*` at `[address, offset]` in a sized
+    /// result or a builder's room. An open class that settles unsigned
+    /// turns the call into its `uint` form.
     pub(crate) fn write_spec_piece(
         &mut self,
         dest: &[Ref],
         piece: SpecWrite,
         n: NodeRef<'_>,
     ) -> StageResult<()> {
-        let prefix = if dest.len() == 1 { "push" } else { "value" };
         let (form, args, open) = match piece {
             SpecWrite::Int {
                 value,
@@ -393,32 +392,12 @@ impl Ck<'_, '_> {
             SpecWrite::Fill(fill, count) => ("fill", vec![fill, count], None),
         };
         let args = [dest, &args].concat();
-        let call = self.interpolation_internal(&format!("{prefix}_{form}"), &args, Ty::VOID, n)?;
+        let call = self.interpolation_internal(&format!("room_{form}"), &args, Ty::VOID, n)?;
         if let Some(ty) = open {
-            let unsigned = self.unsigned_form(&format!("{prefix}_uint"))?;
+            let unsigned = self.unsigned_form("room_uint")?;
             self.open_integer_writes.push((ty, call, Some(unsigned)));
         }
         Ok(())
-    }
-
-    /// The decimal spec write of a plain integer of measured length `len`:
-    /// radix 10 and no flags, so its text is what `${n}` writes.
-    pub(crate) fn decimal_write(
-        &mut self,
-        value: Ref,
-        signed: bool,
-        len: Ref,
-        open: Option<Ty>,
-    ) -> SpecWrite {
-        let u32_ty = Ty::prim(Prim::U32);
-        SpecWrite::Int {
-            value,
-            signed,
-            radix: self.b.const_value(u32_ty, 10),
-            flags: self.b.const_value(u32_ty, 0),
-            len,
-            open,
-        }
     }
 
     /// The value behind any reference, for a primitive's helpers.

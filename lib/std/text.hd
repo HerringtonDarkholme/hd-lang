@@ -1025,17 +1025,30 @@ impl StringBuilder:
     fn value_new(size: usize) -> string:
         new_string(size)
 
-    fn value_text(result: string, offset: usize, text: string) -> void:
-        copy(string_bytes(result).address + offset, string_bytes(text).address, bytes_len(text))
+    # The address `room_*` writes a sized result's pieces from.
+    fn value_at(result: string) -> usize:
+        string_bytes(result).address
 
-    fn value_signed(result: string, offset: usize, value: i64, width: usize) -> void:
-        write_signed_sized(value, string_bytes(result).offset(offset), width)
+    # Each `room_*` writes one measured piece at its offset from `at`: in a
+    # sized result from `value_at`, or in the room a builder's `room`
+    # makes for a pushed literal's pieces at once, which `room_end` keeps
+    # (r-expr.interp.builder.push).
+    fn room(&mut self, size: usize) -> usize:
+        self.bytes.spare(size).address
+    fn room_end(&mut self, size: usize) -> void:
+        self.bytes.advance(size)
 
-    fn value_unsigned(result: string, offset: usize, value: u64, width: usize) -> void:
-        write_unsigned_sized(value, string_bytes(result).offset(offset), width)
+    fn room_text(at: usize, offset: usize, text: string) -> void:
+        copy(at + offset, string_bytes(text).address, bytes_len(text))
 
-    fn value_char(result: string, offset: usize, value: char) -> void:
-        write_char_sized(value, string_bytes(result).offset(offset))
+    fn room_signed(at: usize, offset: usize, value: i64, width: usize) -> void:
+        write_signed_sized(value, Ptr::[u8] { address: at + offset }, width)
+
+    fn room_unsigned(at: usize, offset: usize, value: u64, width: usize) -> void:
+        write_unsigned_sized(value, Ptr::[u8] { address: at + offset }, width)
+
+    fn room_char(at: usize, offset: usize, value: char) -> void:
+        write_char_sized(value, Ptr::[u8] { address: at + offset })
 
     ## Returns an empty builder, a new object that `push` changes.
     ## See [std-text.builder.new-ref](../../spec/std/text.md#r-std-text.builder.new-ref).
@@ -2571,8 +2584,8 @@ impl StringBuilder:
     fn uint_len(value: u64, radix: u32, flags: u32, zeros: usize) -> usize:
         spec_digits_len(value, radix, flags, zeros, usize(flags & 1))
 
-    fn value_int(
-        result: string,
+    fn room_int(
+        at: usize,
         offset: usize,
         value: i64,
         radix: u32,
@@ -2580,10 +2593,9 @@ impl StringBuilder:
         len: usize,
     ) -> void:
         let sign: u8 = if value < 0: 45 else if flags & 1 != 0: 43 else: 0
-        at := string_bytes(result).address + offset
-        write_spec_digits(at, spec_magnitude(value), radix, flags, len, sign)
-    fn value_uint(
-        result: string,
+        write_spec_digits(at + offset, spec_magnitude(value), radix, flags, len, sign)
+    fn room_uint(
+        at: usize,
         offset: usize,
         value: u64,
         radix: u32,
@@ -2591,7 +2603,7 @@ impl StringBuilder:
         len: usize,
     ) -> void:
         let sign: u8 = if flags & 1 != 0: 43 else: 0
-        write_spec_digits(string_bytes(result).address + offset, value, radix, flags, len, sign)
+        write_spec_digits(at + offset, value, radix, flags, len, sign)
 
     # A signed value in hex, octal or binary is its type's bit pattern.
     fn bit_pattern[N < Integer](value: N) -> u64:
@@ -2616,8 +2628,8 @@ impl StringBuilder:
         groups := if flags & 4 != 0: spec_groups(text) else: 0
         len := size + sign + groups
         if len < zeros: zeros else: len
-    fn value_float(result: string, offset: usize, text: string, flags: u32, len: usize) -> void:
-        write_spec_float(string_bytes(result).address + offset, text, flags, len)
+    fn room_float(at: usize, offset: usize, text: string, flags: u32, len: usize) -> void:
+        write_spec_float(at + offset, text, flags, len)
 
     # A width counts scalars; precision on a string keeps a prefix of them.
     fn text_chars(text: string) -> usize:
@@ -2632,32 +2644,8 @@ impl StringBuilder:
         if at == size: text else: bytes_slice(text, 0, at)
     fn pad_len(width: usize, chars: usize) -> usize:
         if width > chars: width - chars else: 0
-    fn value_fill(result: string, offset: usize, fill: char, count: usize) -> void:
-        write_fill(string_bytes(result).offset(offset), fill, count)
-
-    # The same pieces streamed into a builder (r-expr.interp.builder.push).
-    fn push_int(&mut self, value: i64, radix: u32, flags: u32, len: usize) -> void:
-        let sign: u8 = if value < 0: 45 else if flags & 1 != 0: 43 else: 0
-        write_spec_digits(
-            self.bytes.spare(len).address,
-            spec_magnitude(value),
-            radix,
-            flags,
-            len,
-            sign,
-        )
-        self.bytes.advance(len)
-    fn push_uint(&mut self, value: u64, radix: u32, flags: u32, len: usize) -> void:
-        let sign: u8 = if flags & 1 != 0: 43 else: 0
-        write_spec_digits(self.bytes.spare(len).address, value, radix, flags, len, sign)
-        self.bytes.advance(len)
-    fn push_float(&mut self, text: string, flags: u32, len: usize) -> void:
-        write_spec_float(self.bytes.spare(len).address, text, flags, len)
-        self.bytes.advance(len)
-    fn push_fill(&mut self, fill: char, count: usize) -> void:
-        size := char_width(fill) * count
-        write_fill(self.bytes.spare(size), fill, count)
-        self.bytes.advance(size)
+    fn room_fill(at: usize, offset: usize, fill: char, count: usize) -> void:
+        write_fill(Ptr::[u8] { address: at + offset }, fill, count)
 
 # The bytes of an integer's spec text: `sign`, the `0x` prefix, digits and
 # commas, at least `zeros`.

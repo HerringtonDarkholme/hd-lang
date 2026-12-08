@@ -29,24 +29,25 @@ fn must(s: string, n: i32) -> usize:
 >   %0 = Read [$0] : string
 >   %1 = Intrinsic StrConcat [%0 "!"] : string
 >   %2 = Store [$2] %1 : ()
->   %17 = Block %16 : usize
+>   %18 = Block %17 : usize
     if n < 0:
 >   %3 = Read [$1] : i32
 >   %4 = Prim Lt [%3 0:i32] : bool
->   %14 = If %4 [%13 -] : ()
+>   %15 = If %4 [%14 -] : ()
         panic("negative: $t")
 >   %5 = Read [$2] : string
 >   %6 = Call std/text/impl StringBuilder.text_width[] (%5) : usize
 >   %7 = Prim Add [0:usize 10:usize] : usize
 >   %8 = Prim Add [%7 %6] : usize
 >   %9 = Call std/text/impl StringBuilder.value_new[] (%8) : string
->   %10 = Call std/text/impl StringBuilder.value_text[] (%9, 0:usize, "negative: ") : ()
->   %11 = Call std/text/impl StringBuilder.value_text[] (%9, %7, %5) : ()
->   %12 = Call std/core/panic[] (%9) : never
->   %13 = Block - : never
+>   %10 = Call std/text/impl StringBuilder.value_at[] (%9) : usize
+>   %11 = Call std/text/impl StringBuilder.room_text[] (%10, 0:usize, "negative: ") : ()
+>   %12 = Call std/text/impl StringBuilder.room_text[] (%10, %7, %5) : ()
+>   %13 = Call std/core/panic[] (%9) : never
+>   %14 = Block - : never
     t.len()
->   %15 = Ref local [$2] : &string
->   %16 = Call std/text/impl string.len[] (%15) : usize
+>   %16 = Ref local [$2] : &string
+>   %17 = Call std/text/impl string.len[] (%16) : usize
 
 fn guarded(log: *mut List[string], s: string, n: i32) -> usize:
     using r = Res { name: s + "?", log: log }

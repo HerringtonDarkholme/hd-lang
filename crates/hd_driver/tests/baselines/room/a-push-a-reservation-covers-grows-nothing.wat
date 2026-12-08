@@ -182,7 +182,7 @@
     ;; 26 |     out
     local.get $out
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $xs i32) (local $value i32) (local $t3 i32) (local $text.0'1 i32) (local $t4 i32) (local $text.0'2 i32) (local $t5 i32) (local $text.0'3 i32) (local $text.0'4 i32) (local $t6 i32) (local $text.0'5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32) (local $t10 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $xs i32) (local $value i32) (local $t3 i32) (local $text.0'1 i32) (local $t4 i32) (local $text.0'2 i32) (local $t5 i32) (local $text.0'3 i32) (local $text.0'4 i32) (local $t6 i32) (local $text.0'5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t11 i32) (local $t10 i32) (local $t12 i32) (local $t2 i32)
     ;; 35 |     xs := listed([1, 2, 3])
     i32.const 3
     call $rt:list_buf
@@ -638,6 +638,7 @@
       local.set $text.0'4
     end
     local.get $text.0'4
+    local.tee $t6
     local.get $text.0'1
     local.get $t3
     call $rt:memory_copy/0/0
@@ -646,12 +647,12 @@
       local.get $text.0'1
       call $rt:release_ref'2
     end
-    local.get $text.0'4
+    local.get $t6
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $text.0'4
+    local.get $t6
     local.get $t0
     i32.add
     local.get $text.0'2
@@ -662,12 +663,12 @@
       local.get $text.0'2
       call $rt:release_ref'2
     end
-    local.get $text.0'4
+    local.get $t6
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $text.0'4
+    local.get $t6
     local.get $t2
     i32.add
     local.get $text.0'3
@@ -1345,6 +1346,7 @@
       local.set $t11
     end
     local.get $t11
+    local.tee $t12
     local.get $text.0'1
     local.get $t3
     call $rt:memory_copy/0/0
@@ -1353,12 +1355,12 @@
       local.get $text.0'1
       call $rt:release_ref'2
     end
-    local.get $t11
+    local.get $t12
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t12
     local.get $t0
     i32.add
     local.get $text.0'2
@@ -1369,12 +1371,12 @@
       local.get $text.0'2
       call $rt:release_ref'2
     end
-    local.get $t11
+    local.get $t12
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t12
     local.get $t2
     i32.add
     local.get $t5
@@ -1385,12 +1387,12 @@
       local.get $t5
       call $rt:release_ref'2
     end
-    local.get $t11
+    local.get $t12
     local.get $xs
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t12
     local.get $t7
     i32.add
     local.get $text.0'4
@@ -1401,12 +1403,12 @@
       local.get $text.0'4
       call $rt:release_ref'2
     end
-    local.get $t11
+    local.get $t12
     local.get $t8
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t12
     local.get $t9
     i32.add
     local.get $text.0'5

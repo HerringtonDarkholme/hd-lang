@@ -183,7 +183,7 @@
     local.get $mark
     i32.store $heap offset=8
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $p i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $p i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32)
     ;; 33 |     let mut p = Parser { index: [], pending: [], held: 0 }
     global.get $stack
     global.get $stack_limit
@@ -327,15 +327,16 @@
     end
     local.get $t5
     local.get $t4
+    local.tee $t7
     local.get $t1
     call $write_unsigned_sized
-    local.get $t4
+    local.get $t7
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t6
-    local.get $t4
+    local.get $t7
     local.get $t2
     i32.add
     local.get $p

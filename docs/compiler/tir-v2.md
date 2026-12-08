@@ -455,18 +455,22 @@ call through it reads the trait value through the reference,
 
 `"hi $name #$n"` is ordinary calls of `StringBuilder`'s private
 helpers (`lib/std/text.hd`): each piece's width is measured first, then
-one `value_new` allocates the result and `value_text`, `value_signed`,
-`value_unsigned` or `value_char` writes each piece at its offset, in
-source order (`expr.interp.builder.sized`, `expr.interp.write.measured`;
+one `value_new` allocates the result and `room_text`, `room_signed`,
+`room_unsigned` or `room_char` writes each piece at its offset from
+`value_at`, in source order (`expr.interp.builder.sized`, `expr.interp.write.measured`;
 `Ck::string_expr`). A constant interpolation is a string constant. There
 is no `Interp` instruction.
 
-`b.push("w${i * 7} $name")` makes no string: it evaluates the values up
-to the last one that is not a name or a field path, holding a primitive
-or string value and writing a custom `Display` into text of its own,
-then pushes those pieces onto `b` and writes the rest to `b` directly
-(`expr.interp.builder.push`; `Ck::push_interpolation`), as Rust's
-`write!` evaluates its arguments before writing to a `fmt::Write`. A
+`b.push("w${i * 7} $name")` makes no string: it measures the pieces up
+to the last value that is not a name or a field path, and the names and
+field paths after it, writing a custom `Display` before that value into
+text of its own. Then `b.room` makes room for their total once, the
+same `room_*` calls write them there, copying a string rather than
+moving it, and `b.room_end` keeps them; a custom `Display` after that
+value writes to `b` directly (`expr.interp.builder.push`;
+`Ck::push_interpolation`). This is Go's `append` with a precomputed
+length, and Rust's `write!`, which evaluates its arguments before
+writing to a `fmt::Write`. A
 `x.to_string()` value, or `b.push(x.to_string())`, of a primitive or
 string writes `x` (`expr.interp.to-string`; `Ck::display_sink_expr`).
 

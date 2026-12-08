@@ -396,7 +396,7 @@ pub(crate) struct Ck<'a, 'c> {
     /// The sign-dependent instructions of each interpolated integer whose
     /// literal class was still open there, with that class: the widening
     /// `Conv` to `i64` (no helper), and the `signed_width` and
-    /// `value_signed` calls with the unsigned helper each turns into.
+    /// `room_signed` calls with the unsigned helper each turns into.
     /// Where the body settles, an unsigned class turns each into its
     /// unsigned form (`settle_open_integer_writes`).
     pub open_integer_writes: Vec<(Ty, Ref, Option<DefId>)>,

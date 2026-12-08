@@ -52,6 +52,16 @@ tests:
         assert_equal(*log, ["write", "value"], reason="source order")
         assert_equal(out.build(), "logged:7", reason="the custom text")
 
+    it("text around a custom write after the computed values keeps its order"):
+        out := StringBuilder::new()
+        let empty: List[string] = []
+        log := box(empty)
+        p := Logged { log: log }
+        name := "ab"
+        out.push("${note(log, "value") + 1}=$name:$p/${name.len()}$name$p.")
+        assert_equal(*log, ["value", "write", "write"], reason="source order")
+        assert_equal(out.build(), "8=ab:logged/2ablogged.", reason="each piece in order")
+
     it("a value that leaves early leaves the receiver unchanged"):
         out := StringBuilder::new()
         out.push("<")

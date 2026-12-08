@@ -103,6 +103,7 @@
       local.set $q.b.0
     end
     local.get $q.b.0
+    local.tee $q.a.0
     local.get $l.a.0
     local.get $l.a.1
     call $rt:memory_copy/0/0
@@ -111,7 +112,7 @@
       local.get $l.a.0
       call $rt:release_ref
     end
-    local.get $q.b.0
+    local.get $q.a.0
     local.get $l.a.1
     i32.add
     local.get $r.b.0

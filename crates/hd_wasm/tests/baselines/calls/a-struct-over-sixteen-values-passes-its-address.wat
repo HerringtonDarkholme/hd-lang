@@ -44,7 +44,7 @@
     local.set $t0
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $offset i32) (local $result.0 i32) (local $size i32) (local $width i32) (local $t13 i32) (local $t14 i32) (local $value i64) (local $t15 i64) (local $t16 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $offset i32) (local $at i32) (local $result.0 i32) (local $size i32) (local $width i32) (local $t12 i32) (local $t13 i32) (local $value i64) (local $t14 i64) (local $t15 i64)
     ;; 35 |     let i = Inner { a: +1, b: +2, c: +3, d: +4, e: +5, f: +6, g: +7, h: +8, i: +9, j: +10, k: +11, l: +12, m: +13, n: +14, o: +15, p: +16, q: +17 }
     block
       i32.const 1
@@ -67,6 +67,7 @@
       local.set $width
       local.set $size
       local.set $result.0
+      local.set $at
       local.set $offset
       local.set $t0
       local.set $t1
@@ -80,9 +81,7 @@
       local.set $t9
       local.set $t10
       local.set $t11
-      local.set $t12
     ;; 36 |     println("${outer(Outer { inner: i, v: +100 })}")
-      local.get $t12
       local.get $t11
       local.get $t10
       local.get $t9
@@ -96,6 +95,7 @@
       local.get $t1
       local.get $t0
       local.get $offset
+      local.get $at
       local.get $result.0
       local.get $size
       local.get $width
@@ -103,6 +103,7 @@
       local.set $width
       local.set $size
       local.set $result.0
+      local.set $at
       local.set $offset
       local.set $t0
       local.set $t1
@@ -117,7 +118,6 @@
       local.set $t10
       local.set $t11
       local.set $t12
-      local.set $t13
       global.get $stack
       global.get $stack_limit
       i32.sub
@@ -130,65 +130,65 @@
       global.get $stack
       i32.const 72
       i32.sub
-      local.tee $t14
+      local.tee $t13
       global.set $stack
-      local.get $t14
       local.get $t13
-      i32.store $heap
-      local.get $t14
       local.get $t12
-      i32.store $heap offset=4
-      local.get $t14
+      i32.store $heap
+      local.get $t13
       local.get $t11
-      i32.store $heap offset=8
-      local.get $t14
+      i32.store $heap offset=4
+      local.get $t13
       local.get $t10
-      i32.store $heap offset=12
-      local.get $t14
+      i32.store $heap offset=8
+      local.get $t13
       local.get $t9
-      i32.store $heap offset=16
-      local.get $t14
+      i32.store $heap offset=12
+      local.get $t13
       local.get $t8
-      i32.store $heap offset=20
-      local.get $t14
+      i32.store $heap offset=16
+      local.get $t13
       local.get $t7
-      i32.store $heap offset=24
-      local.get $t14
+      i32.store $heap offset=20
+      local.get $t13
       local.get $t6
-      i32.store $heap offset=28
-      local.get $t14
+      i32.store $heap offset=24
+      local.get $t13
       local.get $t5
-      i32.store $heap offset=32
-      local.get $t14
+      i32.store $heap offset=28
+      local.get $t13
       local.get $t4
-      i32.store $heap offset=36
-      local.get $t14
+      i32.store $heap offset=32
+      local.get $t13
       local.get $t3
-      i32.store $heap offset=40
-      local.get $t14
+      i32.store $heap offset=36
+      local.get $t13
       local.get $t2
-      i32.store $heap offset=44
-      local.get $t14
+      i32.store $heap offset=40
+      local.get $t13
       local.get $t1
-      i32.store $heap offset=48
-      local.get $t14
+      i32.store $heap offset=44
+      local.get $t13
       local.get $t0
-      i32.store $heap offset=52
-      local.get $t14
+      i32.store $heap offset=48
+      local.get $t13
       local.get $offset
+      i32.store $heap offset=52
+      local.get $t13
+      local.get $at
       i32.store $heap offset=56
-      local.get $t14
+      local.get $t13
       local.get $result.0
       i32.store $heap offset=60
-      local.get $t14
+      local.get $t13
       local.get $size
       i32.store $heap offset=64
-      local.get $t14
+      local.get $t13
       local.get $width
       i32.store $heap offset=68
-      local.get $t14
+      local.get $t13
       call $outer
-      local.get $t14
+      local.get $t13
       i32.const 72
       i32.add
       global.set $stack
@@ -202,8 +202,8 @@
             block
               local.get $value
               call $signed_magnitude
-              local.set $t15
-              local.get $t15
+              local.set $t14
+              local.get $t14
               call $unsigned_width
               local.set $width
               local.get $value
@@ -220,22 +220,22 @@
               end
               local.get $width
               i64.extend_i32_u
-              local.set $t15
+              local.set $t14
               local.get $size
               i64.extend_i32_u
-              local.set $t16
-              local.get $t15
-              local.get $t16
-              i64.add
               local.set $t15
+              local.get $t14
               local.get $t15
+              i64.add
+              local.set $t14
+              local.get $t14
               i64.const 4294967295
               i64.gt_u
               if
                 call $rt:panic'1
                 unreachable
               end
-              local.get $t15
+              local.get $t14
               i32.wrap_i64
               local.set $width
               br 0
@@ -261,18 +261,39 @@
           br 0
         end
       end
+      block
+        block
+          local.get $result.0
+          local.set $at
+          br 0
+        end
+      end
       i32.const 0
       local.set $offset
       block
         block
-          local.get $result.0
+          local.get $at
+          i64.extend_i32_u
+          local.set $t14
           local.get $offset
-          i32.const 1
-          i32.mul
-          i32.add
-          local.set $offset
+          i64.extend_i32_u
+          local.set $t15
+          local.get $t14
+          local.get $t15
+          i64.add
+          local.set $t14
+          local.get $t14
+          i64.const 4294967295
+          i64.gt_u
+          if
+            call $rt:panic'1
+            unreachable
+          end
+          local.get $t14
+          i32.wrap_i64
+          local.set $at
           local.get $value
-          local.get $offset
+          local.get $at
           local.get $width
           call $write_signed_sized
           br 0
