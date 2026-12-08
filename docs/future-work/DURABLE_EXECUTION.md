@@ -82,6 +82,7 @@ trailing-block step is added now ("add it now, think about its naming").
     - In place, a step sees the globals its caller set, such as a logger configured in `main`. In a durable run, it starts from the program's initial globals, since a worker runs `hd.init` before it serves a frame ([`std-remote.workers.serve`](../../spec/std/remote.md#r-std-remote.workers.serve)).
     - In place, a worker the step started outlives it, so a returned remote reference works. In a durable run, calls through it return `CrossError`.
 11. **Decided (owner, 2026-12-08):** `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in question 10. It reuses the step instance and needs no journal.
+12. **Decided (owner, 2026-12-08: "let's forbid nested steps"):** a step started inside a running step panics. Nesting was the only way a retried step could rerun a finished step under its old identity with different work (it charged A, and the retry charges B under A's key). Temporal, DBOS, Vercel, Cloudflare, void and Inngest key a step by its position or name and compare no inputs; none nests steps.
 
 ## Problems It Solves
 
@@ -250,28 +251,17 @@ pub fn step_key() -> string?
   idempotent or carry keys built from `step_key()`. A file or socket the
   step opened is reopened, so the lost-resource rule (question 3) never
   applies inside a step.
-- **Identity and attempts.** The identity is the run id, the parent
-  step's identity, the name (an `@step` function's path), and the count of
-  earlier same-named siblings in the parent's current attempt. The attempt
-  number is not part of it. So a retried outer step reaches its inner
-  steps under the same identities, and `step_key()` returns the same keys.
-  Each attempt starts with no rows of its own: an inner step completed in
-  an abandoned attempt runs again, under its old key. A resume serves
-  only the rows of each ancestor's latest attempt. A completed outer step
-  never starts its instance, so none of its descendants run. A provider
-  key covers one request, so a step with several requests builds one key
-  per request, such as `"$key/create"`.
-- **Reused identities are checked.** A retried parent may find different
-  work: it fetched `[A, B]` and charged A, and now fetches `[B]`, so
-  `charge!(B)` gets the identity, and the key, that A had. So a new
-  attempt that reaches an identity an earlier attempt recorded compares
-  the captures' frame with the recorded `StepBegin`. A different frame
-  ends the run with `durable-mismatch`, naming the step and the line,
-  before the body runs or any request goes out. Work whose set or order
-  can change names each step from a durable id:
-  `step_do!("charge $order.id"):`, whose identity sits under A's own name,
-  wherever A is in the list. A changed argument is never hashed into a
-  new key, since that would turn changed input into a second payment.
+- **No nested steps.** A step started while a step is running panics
+  with "nested step", in place and in a durable run alike, so `hd test`
+  catches it. Restate refuses a nested `ctx.run` the same way. The panic
+  is the outer step's result, by the panic rule below. So only the main
+  instance starts steps, and replay keeps their order.
+- **Identity and attempts.** The identity is the run id, the name (an
+  `@step` function's path), and the count of earlier same-named steps in
+  the run. The attempt number is not part of it, so a retried step keeps
+  its identity, and `step_key()` returns the same keys. A provider key
+  covers one request, so a step with several requests builds one key per
+  request, such as `"$key/create"`.
 - **Rules.** The body is a `Wire` crossing closure (2b): its captures are
   copied or moved in, a write to one is `crossing-capture-written`, and a
   captured `box` is not `Wire`. The result is `Wire`, so the journal can
@@ -366,7 +356,7 @@ and provider coverage carry most of the uncertainty.
 | --- | --- |
 | Code removed | none |
 | Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
-| Step instance | ≈700–1,100 lines more, its own milestone: a second instance that suspends and has a row, unlike `Workers.run!`'s plain `fn()` ([`std-remote.workers.run`](../../spec/std/remote.md#r-std-remote.workers.run)); one reactor shared by the instances; the run's grants passed on; nested instances for nested steps; the panic result; a step frame that answers as a home, and the closed transport its returned references decode onto |
+| Step instance | ≈700–1,100 lines more, its own milestone: a second instance that suspends and has a row, unlike `Workers.run!`'s plain `fn()` ([`std-remote.workers.run`](../../spec/std/remote.md#r-std-remote.workers.run)); one reactor shared by the instances; the run's grants passed on; the panic result; a step frame that answers as a home, and the closed transport its returned references decode onto |
 | Steps | ≈450–700 lines more: `std.durable`, step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
 | A run without `--durable` | none: `journal` stays `None` |
@@ -452,8 +442,7 @@ place of `ApiError`.
 | A line printed, then a crash before its row synced | The output call is in flight | The line may print twice |
 | `step_do!("turn $i"):` in a loop, crash in turn 7 | Turns 0–6 have `StepEnd` rows | They return their recorded replies without running; turn 7 reruns from its start at the boundary, under the same step key |
 | Two steps named `"fetch"` run in a `join!`, and finish in another order after resume | Each identity was fixed by its `StepBegin` row | Keys do not move |
-| A step inside a step | The inner identity includes the outer one | A completed outer step never starts its instance, so the inner one never runs |
-| Inner step completes, outer unfinished, crash; then another crash during the outer retry | Rows from several attempts | Each attempt starts empty; the inner step reruns under its old key; a resume serves only the latest attempt's rows |
+| A step inside a step, such as an `@step` helper called from another step | Nesting would let a retried step rerun a finished one under its old identity with different work | Panics with "nested step", in place and durably alike; `hd test` catches it |
 | `join!(left: step S then call C, right: call B)`; S suspends, so B runs before C; S completes | Returning S at `StepBegin` would run C before B | S stays `Pending` until its `StepEnd` row, so B is served first, then C |
 | A step increments a `Counter` installed with `$.with` | A replayed step would lose the change | Refused before the step starts: `durable-unsupported` naming `Counter` |
 | A step changes a global `box` through a helper | The caller would see a change that replay loses | The change stays in the step's instance, live and on replay alike |
@@ -724,7 +713,6 @@ handle is live or failed in a defined way, not only the final output.
 | Two concurrent resumes | Only one runs live |
 | A step that panics on every attempt | `StepEnd` records the panic; the caller panics at the step's call; a resume replays the same panic and makes no new attempt |
 | `main` panics after three calls | An `End` row records it; `hd resume` refuses the run |
-| An outer step fetches `[A, B]`, its `charge!(A)` completes, crash; the retry fetches `[B]` | `charge!(B)` reaches A's identity with a different frame: `durable-mismatch`, and B is never sent with A's key. With `step_do!("charge $order.id"):` B gets its own identity and runs |
 | Connect completes, a recorded sleep, crash, then the first read after resume | The handle is registered lost during replay; the read returns `IoError.Closed`, not a host contract failure |
 | The first append to an absent `log.txt`, crash before its result row | The file holds exactly the request: done, and the call returns what it returned |
 | The first append creates the file but writes only part, crash | `FsError.Other` naming the path |
@@ -739,8 +727,8 @@ handle is live or failed in a defined way, not only the final output.
 3. the run directory and recording with sync;
 4. replay through the end and the boundary repair (reactor adoption, typed loss);
 5. durable `Clock` and `Fs`;
-6. the step instance, as its own milestone: a second instance with a row and suspension, the shared reactor, grants, nesting, and a panic as the step's result. Tests: the step stress rows that run live, including returned and captured remote references;
-7. steps: step rows with attempts, the boundary rerun, the frame check on a reused identity, the `@step` rewrite. Tests: the remaining stress rows for steps;
+6. the step instance, as its own milestone: a second instance with a row and suspension, the shared reactor, grants, and a panic as the step's result. Tests: the step stress rows that run live, including returned and captured remote references;
+7. steps: step rows with attempts, the boundary rerun, the nested-step panic, the `@step` rewrite. Tests: the remaining stress rows for steps;
 8. the CLI;
 9. docs: the guide's workflow section, the limitations row and live-execution §6.
 

@@ -17,15 +17,16 @@ pub fn step() -> Step:
 ## In a durable run, `body` runs in its own instance of the program, served
 ## by the run's host providers. A completed step's result is recorded once, and a resume
 ## returns it without running `body`. A crash inside the step reruns `body`
-## from its start at the resume boundary, under the same step key. A result
+## from its start at the resume boundary, under the same step key.
 ## Workers the step starts end with it, so a remote reference it returns
 ## fails with `CrossError` when called. Outside a durable run, `step_do!`
-## just runs `body`.
+## just runs `body`. A step started while a step is running panics with
+## "nested step", in place and in a durable run alike.
 pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
     panic("todo")
 
-## The identity of the innermost running step: the run id, the parent
-## step's identity, the name, and the count of earlier same-named siblings.
+## The identity of the running step: the run id, the name, and the count
+## of earlier same-named steps in the run.
 ## `.None` outside a durable run. A provider key covers one request, so
 ## build one key per request from it, such as `"$key/create"`.
 pub fn step_key() -> string?:
