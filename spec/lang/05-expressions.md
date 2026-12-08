@@ -289,7 +289,7 @@ trait Display < ?Copy:
 5. r[expr.interp.builder.sized] A value interpolation gathers its pieces before allocating the result buffer, whose capacity must cover their combined byte length.
 6. r[expr.interp.write.measured] Each segment uses its type's `Display.write` text; each override runs once and may have its output retained for assembly.
 7. r[expr.interp.write.order] A segment's `write` runs after its expression is evaluated and before the next segment's expression.
-8. r[expr.interp.builder.push] When the string is the one argument of `StringBuilder.push` and each value is a name or a field path, the receiver may serve as the string's builder. Its pieces and values are then pushed and written to the receiver itself.
+8. r[expr.interp.builder.push] When the string is the one argument of `StringBuilder.push`, the receiver may serve as the string's builder. Its pieces and values are then pushed and written to the receiver itself, but not before every value that is not a name or a field path has been evaluated.
 9. r[expr.interp.display.ref] `Display.write` takes the value by reference, so `"$x"` calls `Display::write(&x, out)`. An embedded expression that is a place passes its address, as a `&self` receiver does by [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address). Any other expression, and a list element or a map value, is held in a new local that the call refers to. So interpolation never moves its values.
 10. r[expr.interp.no-display] An embedded expression whose type does not implement `Display` is an error. Error: `unsatisfied-trait-bound`.
 11. r[expr.interp.no-fallback] There is no fallback conversion through `Any`, runtime reflection, or debug output.
@@ -309,6 +309,7 @@ trait Display < ?Copy:
 23. r[expr.interp.value-width] Sizing includes literal bytes, string lengths, and exact formatted numeric widths, rather than maximum numeric widths.
 24. r[expr.interp.value-snapshot] Each piece retains the text or primitive value it had at its segment position, despite later expressions changing its source.
 25. r[expr.interp.builder.push.destination] When the string is pushed onto a builder, a `write` call may receive that destination builder, which may already hold text.
+26. r[expr.interp.to-string] A value written as `x.to_string()` with no format spec, or the one argument `x.to_string()` of `StringBuilder.push`, may write `x` itself when that call is the standard `Display.to_string` of a printable primitive or `string`. No string is then made for it.
 
 > **Why.** Measuring before assembly avoids a second allocation and copy
 > for short literals containing numbers. Retaining a custom writer's output
@@ -319,9 +320,12 @@ trait Display < ?Copy:
 > `"${log()}"` writes `()` too.
 
 > **Note.** Under [`expr.interp.builder.push`](#r-expr.interp.builder.push),
-> a name or a field path can neither leave the call early nor reach the
-> receiver. Only `write` sees which builder it writes to, so an override
-> that only pushes to `out` behaves the same either way.
+> a value that leaves the call early or reaches the receiver finds it
+> as it was before the call. A name or a field path can do neither. The
+> standard `write` of a primitive or a `string` has no effect but its
+> text, so its value waits for the receiver. A custom `write` still runs
+> at its value's position, into text of its own when a later value runs
+> code. Only `write` sees which builder it writes to.
 
 ```text
 struct Secret:

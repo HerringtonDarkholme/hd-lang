@@ -6352,6 +6352,41 @@ impl Ck<'_, '_> {
         self.poison_value(n)
     }
 
+    /// The value `recv.to_string()` stands for where its text is written
+    /// to a builder (`expr.interp.to-string`): the receiver's value, read
+    /// through any references, when the call is std's `Display.to_string`
+    /// of a printable primitive or a `string`. Its `write` writes the same
+    /// text with no string of its own. The value is read here, so the text
+    /// is the one the call would make (`expr.interp.value-snapshot`).
+    fn displayed_receiver(
+        &mut self,
+        recv: Ref,
+        rt: Ty,
+        at: hd_base::NodeIdx,
+    ) -> StageResult<Option<(Ref, Ty)>> {
+        let mut vt = rt;
+        while let Some((inner, _)) = self.ref_of(vt) {
+            vt = self.deref_ty(inner);
+        }
+        let display = self.cx.names.known.display;
+        if recv.0 == NONE
+            || !self.displays_purely(vt)
+            || !matches!(self.resolve_method(vt, "to_string")?,
+                Some(Hit::Trait { trait_, .. } | Hit::Choice { trait_, .. }) if trait_ == display)
+        {
+            return Ok(None);
+        }
+        let (mut r, mut t) = if self.addressed(recv, rt) {
+            (recv, self.b.ty_of(recv))
+        } else {
+            (recv, rt)
+        };
+        while self.ref_of(t).is_some() {
+            (r, t) = self.emit_deref(r, t, at);
+        }
+        Ok(Some((r, t)))
+    }
+
     /// `recv.name(args)`.
     pub(crate) fn method_on(
         &mut self,
@@ -6365,6 +6400,21 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let dyn_recv = self.dyn_recv.take();
         let rt = self.norm_ty(rt);
+        if self.display_sink == Some(n.index())
+            && dyn_recv.is_none()
+            && name == "to_string"
+            && !bang
+            && self.method_targs.is_empty()
+            && args.positional.is_empty()
+            && args.spread.is_none()
+            && args.after_spread.is_empty()
+            && args.named.is_empty()
+            && args.trailing.is_none()
+            && let Some(v) = self.displayed_receiver(recv, rt, n.index())?
+        {
+            self.display_sink = None;
+            return Ok(v);
+        }
         // A receiver that diverges or that an earlier error poisoned adds
         // nothing: the call keeps its type.
         let failed = self.resolved(rt);

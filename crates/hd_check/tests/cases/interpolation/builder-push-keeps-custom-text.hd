@@ -1,0 +1,27 @@
+# @dump: tir
+# Forms that still make text when pushed onto a builder
+# (expr.interp.builder.push, expr.interp.write.order): a custom `write`
+# before a later value that runs code writes into text of its own at its
+# position; a custom `to_string`, and `to_string` under a format spec,
+# still make their string.
+use std.text.StringBuilder
+
+struct Tag:
+    id: i32
+
+impl Display for Tag:
+    fn to_string(&self) -> string:
+        "#${self.id}"
+
+fn next(counter: &mut i64) -> i64:
+    *counter += 1
+    *counter
+
+fn custom_first(b: &mut StringBuilder, t: Tag, counter: &mut i64) -> void:
+    b.push("$t then ${next(counter)}")
+
+fn custom_to_string(b: &mut StringBuilder, t: Tag) -> void:
+    b.push(t.to_string())
+
+fn padded(b: &mut StringBuilder, n: i32) -> void:
+    b.push("${n.to_string():>6}")

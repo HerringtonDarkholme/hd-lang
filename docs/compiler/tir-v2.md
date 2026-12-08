@@ -461,6 +461,15 @@ source order (`expr.interp.builder.sized`, `expr.interp.write.measured`;
 `Ck::string_expr`). A constant interpolation is a string constant. There
 is no `Interp` instruction.
 
+`b.push("w${i * 7} $name")` makes no string: it evaluates the values up
+to the last one that is not a name or a field path, holding a primitive
+or string value and writing a custom `Display` into text of its own,
+then pushes those pieces onto `b` and writes the rest to `b` directly
+(`expr.interp.builder.push`; `Ck::push_interpolation`), as Rust's
+`write!` evaluates its arguments before writing to a `fmt::Write`. A
+`x.to_string()` value, or `b.push(x.to_string())`, of a primitive or
+string writes `x` (`expr.interp.to-string`; `Ck::display_sink_expr`).
+
 ## The ownership passes
 
 `hd_tir::own` runs the passes over one body in the order

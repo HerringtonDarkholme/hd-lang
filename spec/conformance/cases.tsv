@@ -7225,6 +7225,8 @@ lang/functions/parameters/a-tuple-vararg-given-fewer-values-than-its-arity.hd	ty
 lang/control-flow/conditional-expressions/an-if-value-without-else-is-one-mismatch.hd	type	reject:type-mismatch	lang/06-control-flow.md#r-flow.if.value.else
 lang/expressions/unary-and-binary-operators/identity/is-compares-a-reference-with-a-trait-value-reference-to-it.hd	runtime	accept	lang/05-expressions.md#r-expr.is.compatible.trait-value
 lang/expressions/primary-expressions/interp-builder-push-writes-field-and-grouped-values.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.builder.push
+lang/expressions/primary-expressions/interp-builder-push-evaluates-values-before-the-receiver.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.builder.push
+lang/expressions/primary-expressions/interp-to-string-writes-the-receiver.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.to-string
 lang/expressions/unary-and-binary-operators/precedence/complement-of-a-float-is-a-mismatch.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.op.complement
 lang/expressions/unary-and-binary-operators/shifts/shift-count-negated-literal-is-a-mismatch.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.shift.count-invalid
 lang/types/type-forms/a-diverging-shift-count-or-power-base-checks.hd	type	accept	lang/04-type-system.md#r-types.never.fits

@@ -1,0 +1,15 @@
+# @dump: tir
+# `x.to_string()` written to a builder (expr.interp.to-string): std's
+# primitive and string `to_string` makes no string; its receiver is
+# written instead, as `$x` writes it.
+use std.text.StringBuilder
+
+fn direct(b: &mut StringBuilder, n: i32, c: char) -> void:
+    b.push(n.to_string())
+    b.push(c.to_string())
+
+fn interpolated(b: &mut StringBuilder, n: u8, x: f64, s: string) -> void:
+    b.push("[${n.to_string()}|${(x * 2.0).to_string()}|${s.to_string()}]")
+
+fn sized(n: i64) -> string:
+    "n=${n.to_string()}"

@@ -267,9 +267,11 @@ std/rt.cycle/collection_due#0
 std/format/impl DebugWriter.tuple_item#0
 std/process/ProcessError.structure handle 4 0#1
 std/rt.checked/freeable#0
+std/text/impl TextSink for StringBuilder.append_unsigned#0
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessOutput, i32?]
 std/process/Command.current_dir#0
 std/text/search_from#0
+std/format/impl Display for usize.write#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
 std/process/ProcessOutput.structure walk#0 [std.core.EqualWalker[std.process.ProcessOutput, &()]]
@@ -283,6 +285,7 @@ std/text/scalar_end#0
 std/text/impl Iterator[string] for Split.next#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [std.path.Path]
 std/rt.loan/loan_shared#0
+std/rt.bytes/impl TextSink for TextBuffer.append_unsigned#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 std/process/ProcessError.structure handle 1 0#0

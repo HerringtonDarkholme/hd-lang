@@ -1,0 +1,16 @@
+# @dump: tir
+# A literal pushed onto a builder whose values run code
+# (expr.interp.builder.push): the values up to the last that is not a
+# name or a field path are evaluated first, a primitive or string held as
+# its value, then the pieces are pushed onto `b` and the rest is written
+# to `b` itself; no result string is allocated.
+use std.text.StringBuilder
+
+struct Point:
+    x: i32
+
+fn word(b: &mut StringBuilder, i: u64) -> void:
+    b.push("w${i * 7919 % 50_021}")
+
+fn mixed(b: &mut StringBuilder, p: Point, name: string, i: i64) -> void:
+    b.push("$name=${p.x}:${i + 1}/${name.len()} at ${p.x}")

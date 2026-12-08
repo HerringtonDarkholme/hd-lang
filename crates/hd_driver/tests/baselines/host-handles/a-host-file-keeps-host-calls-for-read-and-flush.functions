@@ -101,9 +101,12 @@ std/encoding.json/impl Serializer for JsonWriter.text#0
 std/encoding.json/line_break#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/collection_due#0
+std/text/impl TextSink for StringBuilder.append_unsigned#0
+std/format/impl Display for usize.write#0
 std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
+std/rt.bytes/impl TextSink for TextBuffer.append_unsigned#0
 std/rt.cycle/mark#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]
 std/encoding.json/key_print#0

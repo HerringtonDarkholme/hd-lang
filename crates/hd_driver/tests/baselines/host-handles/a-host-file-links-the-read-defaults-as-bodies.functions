@@ -121,10 +121,13 @@ std/encoding.json/line_break#0
 std/collections.list/impl[T] List[T].is_empty#0 [u8]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/collection_due#0
+std/text/impl TextSink for StringBuilder.append_unsigned#0
+std/format/impl Display for usize.write#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
+std/rt.bytes/impl TextSink for TextBuffer.append_unsigned#0
 std/rt.cycle/mark#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]
 std/encoding.json/key_print#0
@@ -460,6 +463,8 @@ std/collections.list/impl[T] List[T].is_empty#0 [u8]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
+std/text/impl TextSink for StringBuilder.append_unsigned#0
+std/format/impl Display for usize.write#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
@@ -467,6 +472,7 @@ std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/rt.checked/hold#0
 std/rt.loan/loan_shared#0
+std/rt.bytes/impl TextSink for TextBuffer.append_unsigned#0
 std/rt.cycle/mark#0
 std/rt.checked/init.init#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]

@@ -56,6 +56,14 @@ pub(crate) use hd_resolve::literal::{
 #[derive(Default)]
 pub(crate) struct Interpolation {
     builder: Option<InterpolationBuilder>,
+    /// A pushed literal whose values may run code: the index of the last
+    /// such `${...}` value and the receiver. Its values before that one
+    /// are gathered, and the receiver takes them once it is evaluated
+    /// (`expr.interp.builder.push`).
+    gather: Option<(usize, InterpolationBuilder)>,
+    /// The gathered pieces and held values before the latest `pieces`,
+    /// in source order.
+    held: Vec<Held>,
     text: String,
     reserved: bool,
     pub(crate) pieces: Vec<(InterpolationPiece, Ref)>,
@@ -75,6 +83,18 @@ pub(crate) enum InterpolationPiece {
     Char(Ref),
     /// A spec'd write (`expr.interp.spec.lowering`).
     Spec(SpecWrite),
+}
+
+/// What a pushed literal gathers before its receiver takes any text
+/// (`expr.interp.builder.push`).
+#[derive(Clone, Copy)]
+enum Held {
+    /// A piece measured as a value interpolation measures it.
+    Piece(InterpolationPiece),
+    /// A value whose `Display` is std's primitive or `string` one: its
+    /// snapshot and type. Writing it has no effect but the text, so it is
+    /// written once the receiver takes the text.
+    Write(Ref, Ty),
 }
 
 /// A spec'd piece's write: a `value_*` call into the sized result, or a
@@ -113,6 +133,16 @@ fn is_place_path(e: NodeRef<'_>) -> bool {
         SyntaxKind::ParenExpr => e.children().next().is_some_and(is_place_path),
         _ => false,
     }
+}
+
+/// The index of the last `${...}` value of the string literal `n` that
+/// may run code: any but a name or a field path of one.
+fn last_code_value(n: NodeRef<'_>) -> Option<usize> {
+    n.children()
+        .enumerate()
+        .filter(|(_, ip)| !ip.children().next().is_some_and(is_place_path))
+        .map(|(i, _)| i)
+        .last()
 }
 
 /// Whether an explicit field of a copy-update may run code when it is
@@ -588,11 +618,21 @@ impl Ck<'_, '_> {
         Ok(result)
     }
 
-    /// `b.push("...")` of an interpolated literal whose every value is a
-    /// name or a field path (`expr.interp.builder.push`): the literal is
-    /// written to `b` itself, with no builder of its own. Such a value
-    /// can neither leave the call early nor reach `b`, so only `write`
-    /// sees which builder it is. Like `push`, the result is void.
+    /// `b.push("...")` of an interpolated literal, or `b.push(x.to_string())`
+    /// (`expr.interp.builder.push`): the text is written to `b` itself,
+    /// with no string of its own. Like `push`, the result is void.
+    ///
+    /// The values are evaluated left to right, as for any argument, before
+    /// `b` takes any text: a value may leave the call early or reach `b`.
+    /// So the values before the last one that may run code are gathered
+    /// first, as a value interpolation gathers them, and that one's
+    /// evaluation hands the gathered pieces to `b`. A name or a field path
+    /// runs no code, so the values after it are written to `b` directly.
+    /// This is Rust's `write!` into a `fmt::Write` sink, which evaluates
+    /// every argument before the first write; unlike Rust, a user `write`
+    /// still runs at its value's position (`expr.interp.write.order`), so
+    /// only std's primitive and `string` writes, which have no effect but
+    /// their text, wait for `b`. Cost: one pass over the values.
     pub(crate) fn push_interpolation(
         &mut self,
         method: DefId,
@@ -615,13 +655,22 @@ impl Ck<'_, '_> {
             .item(method)
             .is_none_or(|i| self.cx.names.text(i.name) != "push")
             || !self.is_builder(self.b.ty_of(recv))
-            || !self.writes_only_places(*arg)
         {
             return Ok(None);
         }
+        if self.is_to_string_call(*arg) {
+            return self.push_to_string(recv, *arg, n).map(Some);
+        }
+        if !self.has_values(*arg) {
+            return Ok(None);
+        }
+        let last_code = last_code_value(*arg);
+        let builder = InterpolationBuilder::Existing(recv);
         let mut out = Interpolation {
-            builder: Some(InterpolationBuilder::Existing(recv)),
+            builder: last_code.is_none().then_some(builder),
+            gather: last_code.map(|k| (k, builder)),
             text: String::new(),
+            held: Vec::new(),
             reserved: false,
             pieces: Vec::new(),
         };
@@ -633,6 +682,45 @@ impl Ck<'_, '_> {
         Ok(Some((Ref(NONE), Ty::VOID)))
     }
 
+    /// `b.push(x.to_string())`: when `x` displays as a std primitive or a
+    /// `string`, its text is written to `b` with no string of its own,
+    /// as `b.push("$x")` writes it; otherwise the string is pushed.
+    fn push_to_string(
+        &mut self,
+        recv: Ref,
+        arg: NodeRef<'_>,
+        n: NodeRef<'_>,
+    ) -> StageResult<(Ref, Ty)> {
+        let ((r, t), written) = self.display_sink_expr(arg, Some(Ty::STRING))?;
+        if written {
+            let mut out = Interpolation {
+                builder: Some(InterpolationBuilder::Existing(recv)),
+                ..Interpolation::default()
+            };
+            self.interpolate_value(&mut out, (r, t, false), arg, arg)?;
+            return Ok((Ref(NONE), Ty::VOID));
+        }
+        let r = self.coerce_argument(r, t, Ty::STRING, arg, "argument");
+        self.builder_call("push", &[recv, r], n)
+    }
+
+    /// Checks `e`, an interpolated value or a pushed `x.to_string()`, so
+    /// that a `to_string` call `e` makes on a std primitive or a `string`
+    /// gives its receiver's value instead: `true` when it did. Its text is
+    /// that call's result, and writing it makes no string
+    /// (`expr.interp.to-string`).
+    pub(crate) fn display_sink_expr(
+        &mut self,
+        e: NodeRef<'_>,
+        want: Option<Ty>,
+    ) -> StageResult<((Ref, Ty), bool)> {
+        let saved = self.display_sink.replace(e.index());
+        let v = self.expr(e, want);
+        let written = self.display_sink.is_none();
+        self.display_sink = saved;
+        Ok((v?, written))
+    }
+
     /// Whether `t` is `&mut std.text.StringBuilder`.
     fn is_builder(&self, t: Ty) -> bool {
         let pool = self.pool();
@@ -641,9 +729,18 @@ impl Ck<'_, '_> {
             if matches!(pool.get(inner), TyData::Adt(AdtId::Declared(def), _) if def == sb))
     }
 
+    /// Whether `e` is the call `x.to_string()`, with no arguments.
+    fn is_to_string_call(&self, e: NodeRef<'_>) -> bool {
+        e.kind() == SyntaxKind::CallExpr
+            && matches!(e.kids().as_slice(), &[callee, al]
+                if callee.kind() == SyntaxKind::FieldExpr
+                    && self.cx.src.text(self.cx.src.last(callee)) == "to_string"
+                    && al.children().next().is_none())
+    }
+
     /// Whether `n` is an unprefixed string literal with at least one
-    /// interpolated value, each a name or a field path of one.
-    fn writes_only_places(&self, n: NodeRef<'_>) -> bool {
+    /// interpolated value.
+    fn has_values(&self, n: NodeRef<'_>) -> bool {
         if n.kind() != SyntaxKind::StringExpr
             || !self.cx.src.text(self.cx.src.first(n)).starts_with('"')
         {
@@ -651,10 +748,7 @@ impl Ck<'_, '_> {
         }
         let mut values = 0usize;
         for ip in n.children() {
-            let Some(e) = ip.children().next() else {
-                return false;
-            };
-            if !is_place_path(e) {
+            if ip.children().next().is_none() {
                 return false;
             }
             values += 1;
@@ -681,7 +775,7 @@ impl Ck<'_, '_> {
     /// Lowers the pieces and values of the string literal `n` into `out`
     /// in source order: each value is evaluated, then written.
     fn interpolate(&mut self, n: NodeRef<'_>, out: &mut Interpolation) -> StageResult<()> {
-        let mut kids = n.children();
+        let mut kids = n.children().enumerate();
         for t in n.direct_tokens().collect::<Vec<_>>() {
             let Some(k) = self.cx.src.tkind(t) else {
                 continue;
@@ -694,17 +788,32 @@ impl Ck<'_, '_> {
             }
             // A piece after an interpolation: the interpolated expression first.
             if matches!(k, TokenKind::StrMid | TokenKind::StrTail)
-                && let Some(ip) = kids.next()
+                && let Some((i, ip)) = kids.next()
                 && let Some(e) = ip.children().next()
             {
                 // `expr.interp.display.ref`: a place passes its address.
                 let (r, ty, held) = if self.display_place(e) {
                     let (r, ty) = self.index_place_receiver(e)?;
                     (r, ty, true)
-                } else {
+                } else if ip
+                    .direct_tokens()
+                    .any(|t| self.cx.src.tkind(t) == Some(TokenKind::FormatSpec))
+                {
+                    // A spec formats by the value's type: `x.to_string()`
+                    // pads as text.
                     let (r, ty) = self.expr(e, None)?;
                     (r, ty, false)
+                } else {
+                    let ((r, ty), _) = self.display_sink_expr(e, None)?;
+                    (r, ty, false)
                 };
+                // A pushed literal's last value that may run code is
+                // evaluated: the receiver takes what was gathered.
+                if let Some((last, builder)) = out.gather
+                    && last == i
+                {
+                    self.push_gathered(out, builder, e, n)?;
+                }
                 let before = self.diags.len();
                 match self.interpolation_spec(ip) {
                     Some(spec) => self.interpolate_spec(out, (r, ty, held), &spec, e, n)?,
@@ -863,6 +972,21 @@ impl Ck<'_, '_> {
         source: NodeRef<'_>,
     ) -> StageResult<()> {
         let Some(builder) = out.builder else {
+            // A pushed literal's gathered primitive or string: its
+            // snapshot waits for the receiver (`expr.interp.value-snapshot`).
+            if out.gather.is_some() && self.displays_purely(t) {
+                self.prepare_pending_text(out);
+                let (value, ty) = if held {
+                    self.emit_deref(r, self.b.ty_of(r), n.index())
+                } else {
+                    (r, t)
+                };
+                let pieces = std::mem::take(&mut out.pieces);
+                out.held
+                    .extend(pieces.into_iter().map(|(piece, _)| Held::Piece(piece)));
+                out.held.push(Held::Write(value, ty));
+                return Ok(());
+            }
             return self.prepare_interpolation_value(out, (r, t, held), n);
         };
         self.reserve_interpolation(out, builder, n, source)?;
@@ -928,6 +1052,60 @@ impl Ck<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// The pieces a pushed literal gathered, pushed in order onto its
+    /// receiver, which then takes the rest of the literal itself.
+    fn push_gathered(
+        &mut self,
+        out: &mut Interpolation,
+        builder: InterpolationBuilder,
+        n: NodeRef<'_>,
+        source: NodeRef<'_>,
+    ) -> StageResult<()> {
+        out.gather = None;
+        out.builder = Some(builder);
+        self.reserve_interpolation(out, builder, n, source)?;
+        let pieces = std::mem::take(&mut out.pieces);
+        let held = std::mem::take(&mut out.held);
+        let recv = self.interpolation_ref(builder, n);
+        for held in held
+            .into_iter()
+            .chain(pieces.into_iter().map(|(piece, _)| Held::Piece(piece)))
+        {
+            match held {
+                Held::Piece(piece) => self.push_spec_piece(builder, piece, n)?,
+                // A string's `write` is its `push`.
+                Held::Write(value, ty)
+                    if self.resolved(self.infer.resolve(self.pool(), ty)) == Ty::STRING =>
+                {
+                    self.builder_call("push", &[recv, value], n)?;
+                }
+                Held::Write(value, ty) => {
+                    let display = self.cx.names.known.display;
+                    let value = self.eq_operand_ref((value, ty, false), n);
+                    let bt = self.b.ty_of(recv);
+                    self.trait_call_args(display, "write", value, ty, &[(recv, bt, n)], n)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `t`'s `Display` is std's for a printable primitive or for
+    /// `string`, whose `write` has no effect but its text
+    /// (`expr.interp.std`). A numeric literal class still open settles
+    /// to such a primitive.
+    pub(crate) fn displays_purely(&self, t: Ty) -> bool {
+        let pool = self.pool();
+        let t = self.resolved(self.infer.resolve(pool, t));
+        t == Ty::STRING
+            || matches!(pool.get(t), TyData::Prim(p)
+                if p.is_integer() || p.is_float() || matches!(p, Prim::Bool | Prim::Char))
+            || matches!(
+                self.infer.kind_of(pool, t),
+                Some(VarKind::IntLit | VarKind::SignedIntLit | VarKind::FloatLit)
+            )
     }
 
     /// Makes an empty local builder through its byte field's constructor.

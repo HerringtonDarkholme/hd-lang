@@ -1,0 +1,36 @@
+# test: x.to_string() written to a builder or interpolated gives the same text as x for every printable primitive and a string, and a format spec still pads it as text
+# Spec 05 String Interpolation: expr.interp.to-string, expr.interp.std.
+use std.text.StringBuilder
+use std.testing.assert_equal
+
+tests:
+    it("each primitive's to_string pushed onto a builder"):
+        out := StringBuilder::new()
+        out.push(i8(-128).to_string())
+        out.push(" ")
+        out.push(u64(18_446_744_073_709_551_615).to_string())
+        out.push(" ")
+        out.push((2.5 * 2.0).to_string())
+        out.push(" ")
+        out.push(true.to_string())
+        out.push(" ")
+        out.push('é'.to_string())
+        out.push(" ")
+        out.push("text".to_string())
+        assert_equal(
+            out.build(),
+            "-128 18446744073709551615 5.0 true é text",
+            reason="the to_string text",
+        )
+
+    it("an interpolated to_string, pushed and as a value"):
+        let n: i32 = -42
+        x := 0.1 + 0.2
+        out := StringBuilder::new()
+        out.push("[${n.to_string()}|${x.to_string()}|${(n * 2).to_string()}]")
+        assert_equal(out.build(), "[-42|${x}|-84]", reason="pushed")
+        assert_equal("<${u8(200).to_string()}>", "<200>", reason="a value interpolation")
+
+    it("a format spec pads the string"):
+        let n: i32 = 42
+        assert_equal("${n.to_string():>5}|${n:<5}|", "   42|42   |", reason="text pads")

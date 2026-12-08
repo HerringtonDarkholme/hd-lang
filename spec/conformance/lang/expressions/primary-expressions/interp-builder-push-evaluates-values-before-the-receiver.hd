@@ -1,0 +1,64 @@
+# test: a literal pushed onto a builder evaluates its computed values before the receiver takes any text, keeps each value as it was at its position, and runs a custom write at its position
+# Spec 05 String Interpolation: expr.interp.builder.push, expr.interp.order, expr.interp.write.order, expr.interp.value-snapshot.
+use std.text.StringBuilder
+use std.testing.assert_equal
+
+struct Logged:
+    log: *mut List[string]
+
+impl Display for Logged:
+    fn to_string(&self) -> string:
+        "logged"
+
+    fn write(&self, out: &mut StringBuilder) -> void:
+        self.log.push("write")
+        out.push("logged")
+
+fn note(log: *mut List[string], step: string) -> i64:
+    log.push(step)
+    7
+
+fn side(out: *mut StringBuilder, value: i64) -> i64:
+    out.push("<side>")
+    value * 2
+
+fn bump(n: &mut i64) -> i64:
+    *n += 10
+    *n
+
+fn parse_into(out: &mut StringBuilder, text: string) -> Result[void, string]:
+    out.push("value=${text.parse::[i64]().map_err(fn(e): "bad: ${e}")?}!")
+    .Ok(())
+
+tests:
+    it("a computed value that reaches the receiver sees it before the literal"):
+        out := StringBuilder::new()
+        out.push("[")
+        out.push("a${side(out, 2) + 1}b${3 * 4}")
+        assert_equal(out.build(), "[<side>a5b12", reason="evaluate, then append")
+
+    it("a held number keeps its value at its position"):
+        out := StringBuilder::new()
+        let mut n: i64 = 1
+        out.push("$n ${bump(&mut n)} $n")
+        assert_equal(out.build(), "1 11 11", reason="each value as it was")
+
+    it("a custom write runs before a later computed value"):
+        out := StringBuilder::new()
+        let empty: List[string] = []
+        log := box(empty)
+        p := Logged { log: log }
+        out.push("$p:${note(log, "value")}")
+        assert_equal(*log, ["write", "value"], reason="source order")
+        assert_equal(out.build(), "logged:7", reason="the custom text")
+
+    it("a value that leaves early leaves the receiver unchanged"):
+        out := StringBuilder::new()
+        out.push("<")
+        assert_equal(
+            parse_into(out, "x"),
+            .Err("bad: invalid digit at position 0"),
+            reason="the `?` leaves",
+        )
+        assert_equal(parse_into(out, "-12"), .Ok(()), reason="the value parses")
+        assert_equal(out.build(), "<value=-12!", reason="no partial text")
