@@ -4,11 +4,17 @@
 //! bytes become the access's offset (rules 7 and 8), as `local.get b;
 //! R; i32.add; i32.load offset=16`. On `AArch64` a memory operand takes a
 //! base register and either an index register or an immediate, never
-//! both, so Cranelift adds the heap base, the address and the offset in
-//! two instructions before each such access, where `[heap, w, uxtw]` with
-//! no offset needs one: one extra `add` per element in every loop that
-//! walks a list (#2863). C's arrays have no header, so clang's loops
-//! index the element pointer itself.
+//! both, so Cranelift puts a 64-bit `add x, heap, w, uxtw` after the
+//! address's `add` on the way from the index to each such load or store,
+//! where `[heap, w, uxtw]` with no offset takes the 32-bit sum directly:
+//! one more dependent instruction per element in every loop that walks a
+//! list (#2863). C's arrays have no header, so clang's loops index the
+//! element pointer itself.
+//!
+//! Cranelift rematerializes `e = b + c` inside the loop (an add of a
+//! constant is cheaper to recompute than to keep in a register), so the
+//! count of instructions stays; what goes is the extended add on the
+//! index's path, as `add w, b, #16` depends on the invariant `b` only.
 //!
 //! Here, in an innermost loop that writes no local `b`, where every read
 //! of `b` is an operand of an `i32.add` whose sum is the address of a

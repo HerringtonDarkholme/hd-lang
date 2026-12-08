@@ -88,7 +88,8 @@
 //!     only as an operand of the address of accesses at offsets `k >= c >
 //!     0` is `b + c`, computed once before the loop, and each offset is
 //!     `k - c`: an `AArch64` memory operand takes an index register or an
-//!     offset, not both ([`bases`]).
+//!     offset, not both, so the offset costs an extended add on the path
+//!     from the index to the access ([`bases`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
