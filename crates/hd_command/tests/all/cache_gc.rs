@@ -628,7 +628,10 @@ fn shape(cache: &Path) -> Vec<String> {
 /// the run files. Each entry is published once; the runs that met share
 /// one pack each, which the last to leave merges, and it removes the
 /// claim files, `waits` and `group`. A stall, which a loaded machine may
-/// cause, adds its log and nothing else.
+/// cause, adds its log and nothing else. Runs that meet append more index
+/// records than one run, so a shard's log may pass its fold size and fold
+/// into pages (`index/N/`), as any long-lived cache does; those files are
+/// the index's own and are not compared.
 #[test]
 fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     let pkg = package("contend");
@@ -653,11 +656,19 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
                 .collect(),
         );
     }
+    let folded = |name: &String| {
+        name.strip_prefix("obj/pack-v3/index/")
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(shard, _)| shard.bytes().all(|b| b.is_ascii_digit()))
+    };
     let mut files = shape(&cache);
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
-    assert_eq!(files, shape(&alone));
+    files.retain(|name| !folded(name));
+    let mut want = shape(&alone);
+    want.retain(|name| !folded(name));
+    assert_eq!(files, want);
 }
 
 /// A hundred edits keep the cache under its cap (#2842). Each edit
