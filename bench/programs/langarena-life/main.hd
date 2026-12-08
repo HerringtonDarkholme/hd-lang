@@ -1,0 +1,102 @@
+# Copyright (c) 2026 Konstantin Makarchev. MIT license; see LICENSE.
+# Authored hd translation of LangArena's published Game of Life JavaScript.
+# Pin d16f6f6902c7e3064a16eedd2acac7f4ca04a2fd; see SOURCE.md.
+WIDTH := 64
+HEIGHT := 64
+GENERATIONS := 3000
+
+struct Cell:
+    alive: bool = false
+    next_state: bool = false
+    neighbors: List[(usize, usize)] = []
+    neighbor_count: usize = 0
+
+impl Cell:
+    fn add_neighbor(&mut self, x: usize, y: usize) -> void:
+        self.neighbors.push((x, y))
+        self.neighbor_count += 1
+
+    fn compute_next_state(&self, cells: &List[List[*mut Cell]]) -> bool:
+        let alive_neighbors: usize = 0
+        for i in 0..self.neighbor_count:
+            neighbor := self.neighbors[i]
+            if cells[neighbor._1][neighbor._0].alive:
+                alive_neighbors += 1
+        if self.alive: alive_neighbors == 2 || alive_neighbors == 3 else: alive_neighbors == 3
+
+    fn update(&mut self) -> void:
+        self.alive = self.next_state
+
+struct Grid:
+    width: usize
+    height: usize
+    cells: List[List[*mut Cell]]
+
+impl Grid:
+    fn new(width: usize, height: usize) -> Grid:
+        let mut cells: List[List[*mut Cell]] = []
+        for _ in 0..height:
+            let mut row: List[*mut Cell] = []
+            for _ in 0..width:
+                row.push(box(Cell {}))
+            cells.push(row)
+        grid := Grid { width, height, cells }
+        grid.link_neighbors()
+        grid
+
+    fn link_neighbors(&self) -> void:
+        for y in 0..self.height:
+            for x in 0..self.width:
+                cell := self.cells[y][x]
+                for dy in -1..=1:
+                    for dx in -1..=1:
+                        if dx == 0 && dy == 0:
+                            continue
+                        ny := usize((i32(y) + dy + i32(self.height)) % i32(self.height))
+                        nx := usize((i32(x) + dx + i32(self.width)) % i32(self.width))
+                        cell.add_neighbor(nx, ny)
+
+    fn next_generation(&self) -> void:
+        for y in 0..self.height:
+            for x in 0..self.width:
+                cell := self.cells[y][x]
+                next_state := cell.compute_next_state(&self.cells)
+                cell.next_state = next_state
+        for y in 0..self.height:
+            for x in 0..self.width:
+                self.cells[y][x].update()
+
+    fn count_alive(&self) -> u32:
+        let count: u32 = 0
+        for y in 0..self.height:
+            for x in 0..self.width:
+                if self.cells[y][x].alive:
+                    count += 1
+        count
+
+    fn compute_hash(&self) -> u32:
+        let hash: u32 = 2166136261
+        for y in 0..self.height:
+            for x in 0..self.width:
+                alive := if self.cells[y][x].alive: 1u32 else: 0u32
+                hash = (hash ^ alive).wrapping_mul(16777619)
+        hash
+
+struct Random:
+    last: i32 = 42
+
+impl Random:
+    fn next_float(&mut self) -> f64:
+        self.last = (self.last * 3877 + 29573) % 139968
+        f64(self.last) / 139968.0
+
+pub fn main() -> void $ Console:
+    grid := Grid::new(WIDTH, HEIGHT)
+    let mut random = Random {}
+    for y in 0..HEIGHT:
+        for x in 0..WIDTH:
+            if random.next_float() < 0.1:
+                grid.cells[y][x].alive = true
+    for _ in 0..GENERATIONS:
+        grid.next_generation()
+    println(grid.compute_hash().wrapping_add(grid.count_alive()))

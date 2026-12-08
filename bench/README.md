@@ -10,7 +10,7 @@
 | External regex-engine comparison? | [rebar](external/rebar/README.md) | See its setup and runner |
 | Dynamic RC operations or conservative sites? | ownership cost gates below | `bash scripts/hd-tools.sh count-operations`; `bash scripts/hd-tools.sh conservative-sites` |
 
-The default timing set has nineteen representative workloads, including AWFY Havlak, AWFY CD and PLB2 Sudoku. `--quick` selects
+The default timing set has twenty representative workloads, including AWFY Havlak, AWFY CD, PLB2 Sudoku and LangArena Life. `--quick` selects
 eight smoke workloads. Focused microdiagnostics remain available with `--only`
 or `--tag micro`, and do not extend default runs. The hd target is three minutes end to end. Input sizes are common across
 every language; reference languages may take longer or shorter.
@@ -50,8 +50,8 @@ The tuple-ordering probes print checksums instead of elapsed guest time.
 
 ## Ownership-Cost Gate
 
-The shared catalogue marks 38 ownership inputs with `audit = true`: the 36
-canonical inputs from the migration, plus AWFY Havlak and PLB2 Sudoku.
+The shared catalogue marks 40 ownership inputs with `audit = true`: the 36
+canonical inputs from the migration, plus AWFY Havlak, AWFY CD, PLB2 Sudoku and LangArena Life.
 Focused microchecks are not silently added to that gate.
 
 Two measurements catch ownership-cost regressions: dynamic count operations per
