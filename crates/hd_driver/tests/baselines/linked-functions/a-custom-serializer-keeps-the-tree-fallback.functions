@@ -68,7 +68,6 @@ std/encoding.json/to_json#0 [app.main.Odd]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0

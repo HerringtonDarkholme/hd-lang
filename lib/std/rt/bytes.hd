@@ -212,7 +212,12 @@ impl TextBuffer:
                 capacity = minimum
                 break
             capacity *= 2
-        self.buffer.grow(capacity)
+        # spare calls this only when the required size exceeds the old capacity.
+        next := Buffer::[u8].new(capacity)
+        if self.len > 0:
+            # cost: copy only initialized bytes, independent of unused room.
+            copy_bytes(next.at(0).address, self.buffer.at(0).address, self.len)
+        self.buffer = next
 
 # A copyable serializer must keep independent output snapshots. Its room is
 # an initialized, counted string at the allocation's payload start, with a

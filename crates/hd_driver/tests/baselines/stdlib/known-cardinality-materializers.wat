@@ -1811,7 +1811,7 @@
     local.get $t0
     i32.const 24 ;; &empty-buffer
     i32.add
-    i32.const 1948 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+    i32.const 1752 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
     call $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
     local.get $t0
     i32.load $heap offset=24

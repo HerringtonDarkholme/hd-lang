@@ -196,7 +196,6 @@ app/main/derive Serialize for Pair.inline_fields#0 [std.encoding.json.TextWriter
 std/encoding.json/impl JsonObject.get#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].int#0 [std.encoding.json.TrustedText]
 app/main/Pair.structure member facts 0 0#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0

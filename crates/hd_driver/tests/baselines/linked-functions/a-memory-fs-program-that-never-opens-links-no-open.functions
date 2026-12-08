@@ -102,7 +102,6 @@ std/rt.alloc/free_block#0
 std/rt.scan/utf8_vector_start#0
 std/path_posix_internal/components#0
 std/rt.scan/utf8_valid_len#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/text/boundary#0
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
@@ -205,6 +204,7 @@ rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
 rt:retain_fields
+rt:release_spilled
 rt:drop#0
 rt:drop#1
 rt:list_buf#0

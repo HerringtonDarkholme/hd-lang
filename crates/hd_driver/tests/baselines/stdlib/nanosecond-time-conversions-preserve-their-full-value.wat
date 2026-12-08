@@ -2636,7 +2636,7 @@
       local.get $t1
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 3636 ;; &"0.0000000000025h"
+      i32.const 3436 ;; &"0.0000000000025h"
       i32.const 16 ;; &""
       call $parsed
       local.set $value
@@ -3916,7 +3916,7 @@
             end
             br 1
           end
-          i32.const 3652 ;; &"called `Option::unwrap()` on a `None` value"
+          i32.const 3452 ;; &"called `Option::unwrap()` on a `None` value"
           i32.const 43
           i32.const 29
           call_indirect $table0 (param i32 i32)
@@ -3948,7 +3948,7 @@
             end
             br 1
           end
-          i32.const 3652 ;; &"called `Option::unwrap()` on a `None` value"
+          i32.const 3452 ;; &"called `Option::unwrap()` on a `None` value"
           i32.const 43
           i32.const 29
           call_indirect $table0 (param i32 i32)

@@ -108,7 +108,6 @@ std/io/Read.read_exact#0.poll
 std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0
 std/rt.scan/utf8_valid_len#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].null#0 [std.encoding.json.TrustedText]
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.cycle/hold_room#0
@@ -217,6 +216,7 @@ rt:str
 rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
+rt:release_spilled
 rt:drop#0
 rt:drop#1
 rt:drop#2
@@ -356,13 +356,11 @@ std/rt.checked/retained#0
 std/rt.scan/utf8_vector_start#5
 std/encoding.json/push_quoted#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
-std/rt.loan/find#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
 std/io/read_exact#0 [std.fs.File]
 std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
-std/rt.loan/init.init#0
 std/rt.cycle/takes_part#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.json.TrustedText]
 std/rt.checked/retain#0
@@ -401,7 +399,6 @@ std/rt.checked/audit#0
 std/encoding.json/enum_tagging#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
-std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/text/impl StringBuilder.push#0
 std/text/impl string.repeat#0
@@ -411,7 +408,6 @@ std/rt.alloc/unlink#0
 std/rt.cycle/opaque#0
 std/encoding.json/impl Serializer for JsonWriter.null#0
 std/rt.cycle/sweep#0
-std/rt.loan/grow#0
 std/rt.scan/utf8_vector_start#2
 std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/path/impl Display for Path.to_string#0
@@ -423,7 +419,6 @@ std/rt.alloc/reclaim#0
 std/encoding.json/impl JsonWriter.container_path#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [std.fs.File]
-std/rt.loan/loan_unshare#0
 std/rt.checked/released#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/rt.memory/room#0
@@ -446,7 +441,6 @@ std/io/Read.read_exact#0.poll
 std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0
 std/rt.scan/utf8_valid_len#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].null#0 [std.encoding.json.TrustedText]
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.cycle/hold_room#0
@@ -492,7 +486,6 @@ std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
-std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.meta.KeyRecord[std.fs.FileId]]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
@@ -544,9 +537,6 @@ rt:panic#11
 rt:panic#12
 rt:panic#13
 rt:panic#14
-rt:panic#15
-rt:panic#16
-rt:panic#17
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -556,6 +546,7 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
+rt:release_spilled
 rt:drop#0
 rt:drop#1
 rt:drop#2
@@ -733,7 +724,6 @@ std/io/Read.read_exact#0.poll
 std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0
 std/rt.scan/utf8_valid_len#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.alloc/init.init#0

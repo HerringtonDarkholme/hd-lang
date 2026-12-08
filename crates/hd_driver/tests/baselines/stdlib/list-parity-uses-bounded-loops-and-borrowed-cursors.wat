@@ -1107,15 +1107,12 @@
 )
 == @build: checked
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[string]" (func $"impl[T < Debug] Debug for List[T].debug[string]" (param i32 i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl DebugWriter.text" (func $"impl DebugWriter.text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -1134,7 +1131,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $out'2 i32) (local $out'3 i32) (local $value'3 i32) (local $out'4 i32) (local $t14 i32) (local $out'1 i32) (local $items i32) (local $saved i32) (local $value'1 i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $value'2 i32) (local $chunk i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $out i32) (local $items i32) (local $saved i32) (local $value'1 i32) (local $t0 i32) (local $chunk i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $value'2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
     global.get $stack
     global.get $stack_limit
@@ -1142,7 +1139,7 @@
     i32.const 184
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -1151,11 +1148,11 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 1600 ;; &"aa"
+      i32.const 1400 ;; &"aa"
       i32.const 2
       local.set $items
-      local.set $out'1
-      local.get $out'1
+      local.set $out
+      local.get $out
       call $retain
       i32.const 4
       local.set $saved
@@ -1168,7 +1165,7 @@
       local.get $value'1
       local.set $saved
       local.get $saved
-      local.get $out'1
+      local.get $out
       i32.store $heap offset=16
       local.get $saved
       local.get $items
@@ -1178,7 +1175,7 @@
       i32.add
       local.set $saved
       local.get $saved
-      i32.const 1602 ;; &"ab"
+      i32.const 1402 ;; &"ab"
       i32.store $heap offset=16
       local.get $saved
       i32.const 2
@@ -1188,7 +1185,7 @@
       i32.add
       local.set $saved
       local.get $saved
-      i32.const 1604 ;; &"bbb"
+      i32.const 1404 ;; &"bbb"
       i32.store $heap offset=16
       local.get $saved
       i32.const 3
@@ -1198,7 +1195,7 @@
       i32.add
       local.set $saved
       local.get $saved
-      i32.const 1607 ;; &"cc"
+      i32.const 1407 ;; &"cc"
       i32.store $heap offset=16
       local.get $saved
       i32.const 2
@@ -1220,8 +1217,8 @@
     ;; 19 |     saved := items
       local.get $items
       i32.load $heap
-      local.set $out'1
-      local.get $out'1
+      local.set $out
+      local.get $out
       call $rt:retain_known
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
@@ -1233,19 +1230,19 @@
       local.set $saved
     ;; 19 |     saved := items
       local.get $saved
-      local.get $out'1
+      local.get $out
       i32.store $heap
     ;; 20 |     compact(&mut items)
       local.get $items
-      local.set $out'1
-      local.get $out'1
+      local.set $out
+      local.get $out
       call $compact
       i32.const 0
-      local.set $out'1
+      local.set $out
     ;; 21 |     println(debug(items))
       local.get $items
       i32.load $heap
-      local.set $out'1
+      local.set $out
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
       i64.const 0
@@ -1256,166 +1253,74 @@
       local.set $value'1
     ;; 21 |     println(debug(items))
       local.get $value'1
-      local.get $out'1
+      local.get $out
       i32.store $heap
       block
         block
           i32.const 24 ;; &empty-buffer
-          local.set $out'1
+          local.set $out
           i32.const 24 ;; &empty-buffer
+          local.set $chunk
+          i32.const 0
+          i32.const 0
+          i32.const 0
           local.set $t1
-          i32.const 0
-          i32.const 0
-          i32.const 0
           local.set $t2
           local.set $t3
-          local.set $t4
           i32.const 16
           i32.const -2147450874
           call $rt:new
-          local.set $t5
-          local.get $t5
-          local.get $out'1
-          i32.store $heap offset=4
-          local.get $t5
+          local.set $t4
           local.get $t4
-          i32.store8 $heap offset=12
-          local.get $t5
+          local.get $out
+          i32.store $heap offset=4
+          local.get $t4
           local.get $t3
-          i32.store8 $heap offset=13
-          local.get $t5
+          i32.store8 $heap offset=12
+          local.get $t4
           local.get $t2
-          i32.store $heap
-          local.get $t5
+          i32.store8 $heap offset=13
+          local.get $t4
           local.get $t1
+          i32.store $heap
+          local.get $t4
+          local.get $chunk
           i32.store $heap offset=8
-          local.get $t5
-          local.set $out'1
+          local.get $t4
+          local.set $out
           i32.const 0
-          local.set $t5
-          local.get $out'1
+          local.set $t4
+          local.get $out
           call $rt:retain_known
           local.get $value'1
-          local.get $out'1
+          local.get $out
           call $"impl[T < Debug] Debug for List[T].debug[string]"
           i32.const 0
           local.set $value'1
-          local.get $out'1
-          i32.const 4
-          i32.sub
+          local.get $out
           local.set $value'1
-          local.get $value'1
-          i32.load $heap
-          i32.const 2097152
-          i32.and
-          local.get $value'2
-          i32.const 2097152
-          i32.and
-          i32.ne
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $out'1
-          local.set $t1
           i32.const 0
-          local.set $out'1
-          local.get $out'2
-          if
-            local.get $out'2
-            i32.load $heap
-            local.set $out'1
-            local.get $out'1
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $out'2
-              call $loan_unshare
-            else
-              local.get $out'2
-              local.get $out'1
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $value'2
-            i32.const 65536
-            i32.sub
-            local.set $value'2
-          end
+          local.set $out
           local.get $value'1
-          local.set $out'2
-          local.get $out'2
-          i32.load $heap
-          local.set $out'1
-          local.get $out'1
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $out'2
-            call $loan_share
-          else
-            local.get $out'2
-            local.get $out'1
-            i32.const 65536
-            i32.add
-            i32.store $heap
-          end
-          local.get $value'2
-          i32.const 65536
-          i32.add
-          local.set $value'2
-          local.get $t1
           call $"impl DebugWriter.text"
-          local.set $out'1
-          local.set $value'1
-          local.get $out'2
-          if
-            local.get $out'2
-            i32.load $heap
-            local.set $t2
-            local.get $t2
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $out'2
-              call $loan_unshare
-            else
-              local.get $out'2
-              local.get $t2
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $value'2
-            i32.const 65536
-            i32.sub
-            local.set $value'2
-            i32.const 0
-            local.set $out'2
-          end
-          local.get $t1
+          local.set $out
+          local.set $chunk
+          local.get $value'1
           call $rt:release_ref'1
           i32.const 0
-          local.set $t1
+          local.set $value'1
           br 0
         end
       end
-      local.get $value'1
-      local.get $out'1
+      local.get $chunk
+      local.get $out
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 22 |     println(debug(saved))
       local.get $saved
       i32.load $heap
-      local.set $out'2
+      local.set $out
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
       i64.const 0
@@ -1423,197 +1328,105 @@
       local.get $t0
       i32.const 160
       i32.add
-      local.set $value'2
+      local.set $value'1
     ;; 22 |     println(debug(saved))
-      local.get $value'2
-      local.get $out'2
+      local.get $value'1
+      local.get $out
       i32.store $heap
       block
         block
           i32.const 24 ;; &empty-buffer
-          local.set $out'2
+          local.set $out
           i32.const 24 ;; &empty-buffer
-          local.set $out'1
+          local.set $chunk
           i32.const 0
           i32.const 0
           i32.const 0
-          local.set $value'1
           local.set $t1
           local.set $t2
+          local.set $t3
           i32.const 16
           i32.const -2147450874
           call $rt:new
-          local.set $t3
-          local.get $t3
-          local.get $out'2
+          local.set $t4
+          local.get $t4
+          local.get $out
           i32.store $heap offset=4
+          local.get $t4
           local.get $t3
-          local.get $t2
           i32.store8 $heap offset=12
-          local.get $t3
-          local.get $t1
+          local.get $t4
+          local.get $t2
           i32.store8 $heap offset=13
-          local.get $t3
-          local.get $value'1
+          local.get $t4
+          local.get $t1
           i32.store $heap
-          local.get $t3
-          local.get $out'1
+          local.get $t4
+          local.get $chunk
           i32.store $heap offset=8
-          local.get $t3
-          local.set $out'2
+          local.get $t4
+          local.set $out
           i32.const 0
-          local.set $t3
-          local.get $out'2
+          local.set $t4
+          local.get $out
           call $rt:retain_known
-          local.get $value'2
-          local.get $out'2
+          local.get $value'1
+          local.get $out
           call $"impl[T < Debug] Debug for List[T].debug[string]"
           i32.const 0
-          local.set $value'2
-          local.get $out'2
-          i32.const 4
-          i32.sub
-          local.set $value'2
-          local.get $value'2
-          i32.load $heap
-          i32.const 2097152
-          i32.and
-          local.get $chunk
-          i32.const 2097152
-          i32.and
-          i32.ne
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $out'2
-          local.set $out'1
+          local.set $value'1
+          local.get $out
+          local.set $value'1
           i32.const 0
-          local.set $out'2
-          local.get $out'3
-          if
-            local.get $out'3
-            i32.load $heap
-            local.set $out'2
-            local.get $out'2
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $out'3
-              call $loan_unshare
-            else
-              local.get $out'3
-              local.get $out'2
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $chunk
-            i32.const 65536
-            i32.sub
-            local.set $chunk
-          end
-          local.get $value'2
-          local.set $out'3
-          local.get $out'3
-          i32.load $heap
-          local.set $out'2
-          local.get $out'2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $out'3
-            call $loan_share
-          else
-            local.get $out'3
-            local.get $out'2
-            i32.const 65536
-            i32.add
-            i32.store $heap
-          end
-          local.get $chunk
-          i32.const 65536
-          i32.add
-          local.set $chunk
-          local.get $out'1
+          local.set $out
+          local.get $value'1
           call $"impl DebugWriter.text"
-          local.set $out'2
-          local.set $value'2
-          local.get $out'3
-          if
-            local.get $out'3
-            i32.load $heap
-            local.set $value'1
-            local.get $value'1
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $out'3
-              call $loan_unshare
-            else
-              local.get $out'3
-              local.get $value'1
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $chunk
-            i32.const 65536
-            i32.sub
-            local.set $chunk
-            i32.const 0
-            local.set $out'3
-          end
-          local.get $out'1
+          local.set $out
+          local.set $chunk
+          local.get $value'1
           call $rt:release_ref'1
           i32.const 0
-          local.set $out'1
+          local.set $value'1
           br 0
         end
       end
-      local.get $value'2
-      local.get $out'2
+      local.get $chunk
+      local.get $out
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 23 |     println(debug(search(&[1, 3, 5], 4)))
       i32.const 3
-      local.set $out'2
-      local.get $out'2
+      local.set $out
+      local.get $out
       call $rt:list_buf'2
-      local.set $out'3
-      local.get $out'3
-      local.get $out'2
+      local.set $value'1
+      local.get $value'1
+      local.get $out
       i32.store $heap offset=4
-      local.get $out'3
-      local.set $out'2
-      local.get $out'2
+      local.get $value'1
+      local.set $out
+      local.get $out
       i32.const 1
       i32.store $heap offset=16
-      local.get $out'2
+      local.get $out
       i32.const 4
       i32.add
-      local.set $out'2
-      local.get $out'2
+      local.set $out
+      local.get $out
       i32.const 3
       i32.store $heap offset=16
-      local.get $out'2
+      local.get $out
       i32.const 4
       i32.add
-      local.set $out'2
-      local.get $out'2
+      local.set $out
+      local.get $out
       i32.const 5
       i32.store $heap offset=16
-      local.get $out'2
+      local.get $out
       i32.const 4
       i32.add
-      local.set $out'2
+      local.set $out
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
       i64.const 0
@@ -1621,30 +1434,30 @@
       local.get $t0
       i32.const 40
       i32.add
-      local.set $out'2
+      local.set $out
     ;; 23 |     println(debug(search(&[1, 3, 5], 4)))
-      local.get $out'2
-      local.get $out'3
+      local.get $out
+      local.get $value'1
       i32.store $heap
-      local.get $out'2
-      local.set $out'3
-      local.get $out'3
+      local.get $out
+      local.set $value'1
+      local.get $value'1
       i32.const 4
       call $search
-      local.set $value'2
       local.set $chunk
+      local.set $t1
       i32.const 0
-      local.set $out'3
-      local.get $out'2
+      local.set $value'1
+      local.get $out
       if
-        local.get $out'2
+        local.get $out
         i32.load $heap
-        local.set $out'2
-        local.get $out'2
+        local.set $out
+        local.get $out
         call $rt:release_ref'1
       end
       i32.const 0
-      local.set $out'2
+      local.set $out
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
       i64.const 0
@@ -1652,190 +1465,98 @@
       local.get $t0
       i32.const 144
       i32.add
-      local.set $out'2
+      local.set $out
     ;; 23 |     println(debug(search(&[1, 3, 5], 4)))
-      local.get $out'2
-      local.get $chunk
+      local.get $out
+      local.get $t1
       i32.store $heap
-      local.get $out'2
-      local.get $value'2
+      local.get $out
+      local.get $chunk
       i32.store $heap offset=4
       block
         block
           i32.const 24 ;; &empty-buffer
-          local.set $out'3
-          i32.const 24 ;; &empty-buffer
-          local.set $value'2
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          local.set $chunk
-          local.set $out'1
           local.set $value'1
+          i32.const 24 ;; &empty-buffer
+          local.set $chunk
+          i32.const 0
+          i32.const 0
+          i32.const 0
+          local.set $t1
+          local.set $t2
+          local.set $t3
           i32.const 16
           i32.const -2147450874
           call $rt:new
-          local.set $t1
-          local.get $t1
-          local.get $out'3
-          i32.store $heap offset=4
-          local.get $t1
+          local.set $t4
+          local.get $t4
           local.get $value'1
+          i32.store $heap offset=4
+          local.get $t4
+          local.get $t3
           i32.store8 $heap offset=12
-          local.get $t1
-          local.get $out'1
+          local.get $t4
+          local.get $t2
           i32.store8 $heap offset=13
+          local.get $t4
           local.get $t1
-          local.get $chunk
           i32.store $heap
-          local.get $t1
-          local.get $value'2
+          local.get $t4
+          local.get $chunk
           i32.store $heap offset=8
-          local.get $t1
-          local.set $out'3
+          local.get $t4
+          local.set $value'1
           i32.const 0
-          local.set $t1
-          local.get $out'3
+          local.set $t4
+          local.get $value'1
           call $rt:retain_known
-          local.get $out'2
-          local.get $out'3
+          local.get $out
+          local.get $value'1
           call $"impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].debug[usize, usize]"
           i32.const 0
-          local.set $out'2
-          local.get $out'3
-          i32.const 4
-          i32.sub
-          local.set $out'2
-          local.get $out'2
-          i32.load $heap
-          i32.const 2097152
-          i32.and
-          local.get $t6
-          i32.const 2097152
-          i32.and
-          i32.ne
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $out'3
-          local.set $value'2
+          local.set $out
+          local.get $value'1
+          local.set $out
           i32.const 0
-          local.set $out'3
-          local.get $value'3
-          if
-            local.get $value'3
-            i32.load $heap
-            local.set $out'3
-            local.get $out'3
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $value'3
-              call $loan_unshare
-            else
-              local.get $value'3
-              local.get $out'3
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $t6
-            i32.const 65536
-            i32.sub
-            local.set $t6
-          end
-          local.get $out'2
-          local.set $value'3
-          local.get $value'3
-          i32.load $heap
-          local.set $out'2
-          local.get $out'2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $value'3
-            call $loan_share
-          else
-            local.get $value'3
-            local.get $out'2
-            i32.const 65536
-            i32.add
-            i32.store $heap
-          end
-          local.get $t6
-          i32.const 65536
-          i32.add
-          local.set $t6
-          local.get $value'2
+          local.set $value'1
+          local.get $out
           call $"impl DebugWriter.text"
-          local.set $out'3
+          local.set $value'1
           local.set $chunk
-          local.get $value'3
-          if
-            local.get $value'3
-            i32.load $heap
-            local.set $out'2
-            local.get $out'2
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $value'3
-              call $loan_unshare
-            else
-              local.get $value'3
-              local.get $out'2
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $t6
-            i32.const 65536
-            i32.sub
-            local.set $t6
-            i32.const 0
-            local.set $value'3
-          end
-          local.get $value'2
+          local.get $out
           call $rt:release_ref'1
           i32.const 0
-          local.set $value'2
+          local.set $out
           br 0
         end
       end
       i32.const 0
-      local.set $out'2
+      local.set $out
       local.get $chunk
-      local.get $out'3
+      local.get $value'1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 24 |     println(replace(&mut items))
       local.get $items
-      local.set $out'2
-      local.get $out'2
+      local.set $out
+      local.get $out
       call $replace
-      local.set $out'3
-      local.set $value'3
+      local.set $value'1
+      local.set $chunk
       i32.const 0
-      local.set $out'2
-      local.get $value'3
-      local.get $out'3
+      local.set $out
+      local.get $chunk
+      local.get $value'1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 25 |     println(debug(items))
       local.get $items
       i32.load $heap
-      local.set $out'2
+      local.set $out
       local.get $items
-      local.get $t7
+      local.get $value'2
       i32.store $heap
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
@@ -1844,190 +1565,98 @@
       local.get $t0
       i32.const 128
       i32.add
-      local.set $out'3
+      local.set $value'2
     ;; 25 |     println(debug(items))
-      local.get $out'3
-      local.get $out'2
+      local.get $value'2
+      local.get $out
       i32.store $heap
       block
         block
           i32.const 24 ;; &empty-buffer
-          local.set $out'2
+          local.set $items
           i32.const 24 ;; &empty-buffer
-          local.set $value'3
+          local.set $out
           i32.const 0
           i32.const 0
           i32.const 0
-          local.set $value'2
+          local.set $value'1
           local.set $chunk
-          local.set $t6
+          local.set $t1
           i32.const 16
           i32.const -2147450874
           call $rt:new
-          local.set $t7
-          local.get $t7
-          local.get $out'2
+          local.set $t2
+          local.get $t2
+          local.get $items
           i32.store $heap offset=4
-          local.get $t7
-          local.get $t6
+          local.get $t2
+          local.get $t1
           i32.store8 $heap offset=12
-          local.get $t7
+          local.get $t2
           local.get $chunk
           i32.store8 $heap offset=13
-          local.get $t7
-          local.get $value'2
+          local.get $t2
+          local.get $value'1
           i32.store $heap
-          local.get $t7
-          local.get $value'3
+          local.get $t2
+          local.get $out
           i32.store $heap offset=8
-          local.get $t7
-          local.set $out'2
+          local.get $t2
+          local.set $items
           i32.const 0
-          local.set $t7
-          local.get $out'3
-          local.set $value'3
-          local.get $out'2
+          local.set $t2
+          local.get $value'2
+          local.set $out
+          local.get $items
           call $rt:retain_known
-          local.get $value'3
-          local.get $out'2
+          local.get $out
+          local.get $items
           call $"impl[T < Debug] Debug for List[T].debug[string]"
           i32.const 0
-          local.set $value'3
-          local.get $out'2
-          i32.const 4
-          i32.sub
-          local.set $value'3
-          local.get $value'3
-          i32.load $heap
-          i32.const 2097152
-          i32.and
-          local.get $t8
-          i32.const 2097152
-          i32.and
-          i32.ne
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $out'2
-          local.set $value'2
+          local.set $out
+          local.get $items
+          local.set $out
           i32.const 0
-          local.set $out'2
-          local.get $out'4
-          if
-            local.get $out'4
-            i32.load $heap
-            local.set $out'2
-            local.get $out'2
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $out'4
-              call $loan_unshare
-            else
-              local.get $out'4
-              local.get $out'2
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $t8
-            i32.const 65536
-            i32.sub
-            local.set $t8
-          end
-          local.get $value'3
-          local.set $out'4
-          local.get $out'4
-          i32.load $heap
-          local.set $out'2
-          local.get $out'2
-          i32.const 2031616
-          i32.and
-          i32.const 2031616
-          i32.eq
-          if
-            local.get $out'4
-            call $loan_share
-          else
-            local.get $out'4
-            local.get $out'2
-            i32.const 65536
-            i32.add
-            i32.store $heap
-          end
-          local.get $t8
-          i32.const 65536
-          i32.add
-          local.set $t8
-          local.get $value'2
+          local.set $items
+          local.get $out
           call $"impl DebugWriter.text"
-          local.set $out'2
-          local.set $value'3
-          local.get $out'4
-          if
-            local.get $out'4
-            i32.load $heap
-            local.set $chunk
-            local.get $chunk
-            i32.const 2031616
-            i32.and
-            i32.const 2031616
-            i32.eq
-            if
-              local.get $out'4
-              call $loan_unshare
-            else
-              local.get $out'4
-              local.get $chunk
-              i32.const 65536
-              i32.sub
-              i32.store $heap
-            end
-            local.get $t8
-            i32.const 65536
-            i32.sub
-            local.set $t8
-            i32.const 0
-            local.set $out'4
-          end
-          local.get $value'2
+          local.set $items
+          local.set $value'1
+          local.get $out
           call $rt:release_ref'1
           i32.const 0
-          local.set $value'2
+          local.set $out
           br 0
         end
       end
-      local.get $out'3
+      local.get $value'2
       if
-        local.get $out'3
+        local.get $value'2
         i32.load $heap
-        local.set $out'3
-        local.get $out'3
+        local.set $value'2
+        local.get $value'2
         call $rt:release_ref'1
       end
       i32.const 0
-      local.set $out'3
-      local.get $value'3
-      local.get $out'2
+      local.set $value'2
+      local.get $value'1
+      local.get $items
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
     ;; 26 |     for chunk in saved.chunks_exact(2):
       local.get $saved
-      local.set $out'2
-      local.get $out'2
+      local.set $value'2
+      local.get $value'2
       i32.const 2
       call $"impl[T] List[T].chunks_exact[string]"
-      local.set $out'3
-      local.set $value'3
-      local.set $out'4
-      local.set $value'2
+      local.set $items
+      local.set $out
+      local.set $value'1
       local.set $chunk
+      local.set $t1
       i32.const 0
-      local.set $out'2
+      local.set $value'2
       local.get $saved
       if
         local.get $saved
@@ -2045,32 +1674,32 @@
       local.get $t0
       i32.const 56
       i32.add
-      local.set $out'2
+      local.set $value'2
     ;; 26 |     for chunk in saved.chunks_exact(2):
-      local.get $out'2
-      local.get $chunk
-      i32.store $heap
-      local.get $out'2
       local.get $value'2
+      local.get $t1
+      i32.store $heap
+      local.get $value'2
+      local.get $chunk
       i32.store $heap offset=4
-      local.get $out'2
-      local.get $out'4
+      local.get $value'2
+      local.get $value'1
       i32.store $heap offset=8
-      local.get $out'2
-      local.get $value'3
+      local.get $value'2
+      local.get $out
       i32.store $heap offset=12
-      local.get $out'2
-      local.get $out'3
+      local.get $value'2
+      local.get $items
       i32.store $heap offset=16
-      local.get $out'2
-      local.set $out'3
+      local.get $value'2
+      local.set $items
       block
         loop
-          local.get $out'3
+          local.get $items
           call $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]"
-          local.set $value'3
-          local.set $out'4
-          local.set $value'2
+          local.set $out
+          local.set $saved
+          local.set $value'1
           local.get $t0
           i64.const 0
           i64.store $heap offset=80
@@ -2079,27 +1708,27 @@
           i32.add
           local.set $chunk
           local.get $chunk
-          local.get $t9
+          local.get $t5
           i32.store $heap
           local.get $chunk
-          local.get $t10
+          local.get $t6
           i32.store $heap offset=4
           local.get $chunk
-          local.get $t11
+          local.get $t7
           i32.store $heap offset=8
           block
             block
               block
-                local.get $value'2
+                local.get $value'1
                 if
                   local.get $chunk
-                  local.get $value'2
+                  local.get $value'1
                   i32.store $heap
                   local.get $chunk
-                  local.get $out'4
+                  local.get $saved
                   i32.store $heap offset=4
                   local.get $chunk
-                  local.get $value'3
+                  local.get $out
                   i32.store $heap offset=8
                   br 1
                 else
@@ -2110,7 +1739,7 @@
     ;; 27 |         println(debug(chunk.to_list()))
               local.get $chunk
               call $"impl[T] ListView[T].to_list[string]"
-              local.set $out'4
+              local.set $saved
               i32.const 0
               local.set $chunk
     ;; 26 |     for chunk in saved.chunks_exact(2):
@@ -2120,176 +1749,84 @@
               local.get $t0
               i32.const 112
               i32.add
-              local.set $value'3
+              local.set $out
     ;; 27 |         println(debug(chunk.to_list()))
-              local.get $value'3
-              local.get $out'4
+              local.get $out
+              local.get $saved
               i32.store $heap
               block
                 block
                   i32.const 24 ;; &empty-buffer
-                  local.set $out'4
+                  local.set $saved
                   i32.const 24 ;; &empty-buffer
                   local.set $chunk
                   i32.const 0
                   i32.const 0
                   i32.const 0
-                  local.set $t6
-                  local.set $t7
-                  local.set $t8
-                  local.get $t12
+                  local.set $t1
+                  local.set $t2
+                  local.set $t3
+                  local.get $t8
                   call $rt:release_ref'1
                   i32.const 16
                   i32.const -2147450874
                   call $rt:new
-                  local.set $t12
-                  local.get $t12
-                  local.get $out'4
-                  i32.store $heap offset=4
-                  local.get $t12
+                  local.set $t8
                   local.get $t8
+                  local.get $saved
+                  i32.store $heap offset=4
+                  local.get $t8
+                  local.get $t3
                   i32.store8 $heap offset=12
-                  local.get $t12
-                  local.get $t7
+                  local.get $t8
+                  local.get $t2
                   i32.store8 $heap offset=13
-                  local.get $t12
-                  local.get $t6
+                  local.get $t8
+                  local.get $t1
                   i32.store $heap
-                  local.get $t12
+                  local.get $t8
                   local.get $chunk
                   i32.store $heap offset=8
-                  local.get $t12
-                  local.set $out'4
+                  local.get $t8
+                  local.set $saved
                   i32.const 0
-                  local.set $t12
-                  local.get $value'3
+                  local.set $t8
+                  local.get $out
                   local.set $chunk
-                  local.get $out'4
+                  local.get $saved
                   call $rt:retain_known
                   local.get $chunk
-                  local.get $out'4
+                  local.get $saved
                   call $"impl[T < Debug] Debug for List[T].debug[string]"
                   i32.const 0
                   local.set $chunk
-                  local.get $out'4
-                  i32.const 4
-                  i32.sub
+                  local.get $saved
                   local.set $chunk
-                  local.get $chunk
-                  i32.load $heap
-                  i32.const 2097152
-                  i32.and
-                  local.get $t13
-                  i32.const 2097152
-                  i32.and
-                  i32.ne
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $out'4
-                  local.set $t6
                   i32.const 0
-                  local.set $out'4
-                  local.get $t14
-                  if
-                    local.get $t14
-                    i32.load $heap
-                    local.set $out'4
-                    local.get $out'4
-                    i32.const 2031616
-                    i32.and
-                    i32.const 2031616
-                    i32.eq
-                    if
-                      local.get $t14
-                      call $loan_unshare
-                    else
-                      local.get $t14
-                      local.get $out'4
-                      i32.const 65536
-                      i32.sub
-                      i32.store $heap
-                    end
-                    local.get $t13
-                    i32.const 65536
-                    i32.sub
-                    local.set $t13
-                  end
+                  local.set $saved
                   local.get $chunk
-                  local.set $t14
-                  local.get $t14
-                  i32.load $heap
-                  local.set $out'4
-                  local.get $out'4
-                  i32.const 2031616
-                  i32.and
-                  i32.const 2031616
-                  i32.eq
-                  if
-                    local.get $t14
-                    call $loan_share
-                  else
-                    local.get $t14
-                    local.get $out'4
-                    i32.const 65536
-                    i32.add
-                    i32.store $heap
-                  end
-                  local.get $t13
-                  i32.const 65536
-                  i32.add
-                  local.set $t13
-                  local.get $t6
                   call $"impl DebugWriter.text"
-                  local.set $out'4
-                  local.set $chunk
-                  local.get $t14
-                  if
-                    local.get $t14
-                    i32.load $heap
-                    local.set $t7
-                    local.get $t7
-                    i32.const 2031616
-                    i32.and
-                    i32.const 2031616
-                    i32.eq
-                    if
-                      local.get $t14
-                      call $loan_unshare
-                    else
-                      local.get $t14
-                      local.get $t7
-                      i32.const 65536
-                      i32.sub
-                      i32.store $heap
-                    end
-                    local.get $t13
-                    i32.const 65536
-                    i32.sub
-                    local.set $t13
-                    i32.const 0
-                    local.set $t14
-                  end
-                  local.get $t6
+                  local.set $saved
+                  local.set $t1
+                  local.get $chunk
                   call $rt:release_ref'1
                   i32.const 0
-                  local.set $t6
+                  local.set $chunk
                   br 0
                 end
               end
-              local.get $value'3
+              local.get $out
               if
-                local.get $value'3
+                local.get $out
                 i32.load $heap
-                local.set $value'3
-                local.get $value'3
+                local.set $out
+                local.get $out
                 call $rt:release_ref'1
               end
               i32.const 0
-              local.set $value'3
-              local.get $chunk
-              local.get $out'4
+              local.set $out
+              local.get $t1
+              local.get $saved
               local.get $provider0
               local.get $provider0.vtable
               call $"println[string]"
@@ -2299,42 +1836,42 @@
             br 2
             br 0
           end
-          local.get $value'2
+          local.get $value'1
           call $rt:release_ref'1
           i32.const 0
-          local.set $value'2
+          local.set $value'1
           i32.const 0
-          local.set $out'4
+          local.set $saved
           i32.const 0
-          local.set $value'3
+          local.set $out
           br 0
         end
       end
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       i32.const 0
-      local.set $out'3
-      local.get $out'2
+      local.set $items
+      local.get $value'2
       if
-        local.get $out'2
+        local.get $value'2
         i32.load $heap
         local.set $provider0
-        local.get $out'2
+        local.get $value'2
         i32.load $heap offset=4
         local.set $provider0.vtable
-        local.get $out'2
+        local.get $value'2
         i32.load $heap offset=8
         local.set $provider0.vtable
-        local.get $out'2
+        local.get $value'2
         i32.load $heap offset=12
         local.set $provider0.vtable
-        local.get $out'2
+        local.get $value'2
         i32.load $heap offset=16
-        local.set $out'2
+        local.set $value'2
         local.get $provider0
         call $rt:release_ref'1
       end
       i32.const 0
-      local.set $out'2
+      local.set $value'2
     end
     local.get $t0
     i32.const 184
@@ -2349,7 +1886,7 @@
     i32.const 96
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -2364,7 +1901,7 @@
       local.set $range.inclusive
       local.set $range.end
       local.set $range.start
-      i32.const 1609 ;; &"new"
+      i32.const 1409 ;; &"new"
       i32.const 3
       local.set $replacement.end
       local.set $replacement.items
@@ -2580,7 +2117,7 @@
       end
       i32.const 0
       local.set $replacement.end
-      i32.const 1612 ;; &"empty"
+      i32.const 1412 ;; &"empty"
       i32.const 5
       local.set $replacement.at
       local.set $items'1
@@ -2610,7 +2147,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack

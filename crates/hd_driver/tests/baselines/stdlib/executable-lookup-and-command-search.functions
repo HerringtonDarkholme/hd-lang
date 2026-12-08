@@ -56,12 +56,10 @@ std/format/dbg_nested#0 [&std.process.ProcessError]
 std/process/impl Command.stderr#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
 std/process/ProcessError.structure handle 4 0#2
-std/rt.loan/find#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].uint#0 [std.encoding.json.TrustedText]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
 std/process/ProcessOutput.structure name#0
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessOutput, i32?]
-std/rt.loan/init.init#0
 std/rt.cycle/takes_part#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.json.TrustedText]
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
@@ -137,7 +135,6 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
 std/format/impl DebugTuple.field#0 [&i32?]
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].variant#0 [std.process.ProcessOutput]
-std/rt.loan/remove#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [i32]
 std/rt.checked/release_known#0
 std/text/impl StringBuilder.push#0
@@ -163,7 +160,6 @@ std/format/impl DebugWriter.struct_item#0
 std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, i32?]
 std/rt.cycle/sweep#0
 std/format/dbg_nested#0 [&i32?]
-std/rt.loan/grow#0
 std/process/ProcessError.structure handle 3 0#1
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessOutput, i32?]
 std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
@@ -194,7 +190,6 @@ std/text/searcher#0
 std/format/dbg_nested#adapter
 std/format/impl DebugStruct.finish#0
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
-std/rt.loan/loan_unshare#0
 std/format/impl DebugWriter.cut#0
 std/process/ProcessError.structure handle 1 0#1
 std/process/ProcessError.structure name#0
@@ -233,7 +228,6 @@ std/rt.alloc/free_block#0
 std/format/impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].debug#0 [std.path.Path?, std.process.ProcessError]
 std/format/dbg_nested#adapter
 std/rt.bytes/unsigned_width#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/process/ProcessError.structure handle 3#0
 std/text/boundary#0
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
@@ -325,7 +319,6 @@ std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/meta/Walker.data_variant#0 [std.core.EqualWalker[std.process.ProcessOutput, &()], std.process.ProcessOutput]
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
-std/rt.loan/loan_share#0
 std/process/ProcessOutput.structure handle 0#1
 std/format/impl DebugStruct.field#0 [&i32]
 std/text/plain_windows#0
@@ -390,11 +383,6 @@ rt:panic#11
 rt:panic#12
 rt:panic#13
 rt:panic#14
-rt:panic#15
-rt:panic#16
-rt:panic#17
-rt:panic#18
-rt:panic#19
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -406,6 +394,7 @@ rt:retain_known
 rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
+rt:release_spilled#2
 rt:drop#0
 rt:drop#1
 rt:drop#2
@@ -585,9 +574,7 @@ std/format/impl DebugStruct.part#0 [&std.process.ProcessOutput]
 std/format/dbg_nested#0 [&std.process.ProcessError]
 std/process/impl Command.stderr#0
 std/process/ProcessError.structure handle 4 0#2
-std/rt.loan/find#0
 std/process/ProcessOutput.structure name#0
-std/rt.loan/init.init#0
 std/format/impl[S < ?Copy] Walker[S] for DebugShape[S].member#0 [std.process.ProcessError, string]
 std/rt.cycle/takes_part#0
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
@@ -648,7 +635,6 @@ std/format/dbg_nested#adapter
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
 std/format/impl DebugTuple.field#0 [&i32?]
-std/rt.loan/remove#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [i32]
 std/rt.checked/release_known#0
 std/format/impl DebugTuple.part#0 [&string]
@@ -669,7 +655,6 @@ std/path/impl Debug for Path.debug#0
 std/format/impl DebugWriter.struct_item#0
 std/rt.cycle/sweep#0
 std/format/dbg_nested#0 [&i32?]
-std/rt.loan/grow#0
 std/process/ProcessError.structure handle 3 0#1
 std/process/which#0
 std/process/which#0.poll
@@ -697,7 +682,6 @@ std/text/searcher#0
 std/format/impl DebugTuple.part#0 [&std.path.Path?]
 std/format/dbg_nested#adapter
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
-std/rt.loan/loan_unshare#0
 std/format/impl DebugWriter.cut#0
 std/process/ProcessError.structure handle 1 0#1
 std/process/ProcessError.structure name#0
@@ -732,7 +716,6 @@ std/format/impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].deb
 std/format/dbg_nested#adapter
 std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.write#0
-std/rt.memory/impl[T < ?Copy] Buffer[T].grow#0 [u8]
 std/process/ProcessError.structure handle 3#0
 std/text/boundary#0
 std/rt.cycle/hold_room#0
@@ -808,7 +791,6 @@ std/iter/Iterator.last#0 [std.text.Lines, string]
 std/format/impl DebugTuple.part#0 [&std.path.Path]
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
-std/rt.loan/loan_share#0
 std/process/ProcessOutput.structure handle 0#1
 std/format/impl DebugStruct.field#0 [&i32]
 std/text/plain_windows#0
@@ -862,8 +844,6 @@ rt:panic#9
 rt:panic#10
 rt:panic#11
 rt:panic#12
-rt:panic#13
-rt:panic#14
 rt:panic_str
 rt:panic_with
 rt:to_buf
