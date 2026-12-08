@@ -152,7 +152,8 @@ impl<'v> MutabilityView<'v> {
     }
 }
 
-/// A checked change to a function's own `mut` parameter copy.
+/// A checked change to a function's own `mut` parameter copy, or to a
+/// pattern binding's copy below a reference (`ref.match.copy`).
 #[derive(Clone, Copy)]
 pub struct ParameterWriteView<'v> {
     write: &'v ParameterWrite,
@@ -160,13 +161,14 @@ pub struct ParameterWriteView<'v> {
 }
 
 impl<'v> ParameterWriteView<'v> {
-    /// The function body block.
+    /// The block whose statements see the copy: the function body for a
+    /// parameter; the arm or enclosing block for a binding.
     #[must_use]
     pub fn body(self) -> NodeRef<'v> {
         self.src.parse.tree.node(self.write.body)
     }
 
-    /// The changed parameter's `Parameter` node.
+    /// The changed copy's `Parameter` node, or its pattern binding node.
     #[must_use]
     pub fn parameter(self) -> NodeRef<'v> {
         self.src.parse.tree.node(self.write.parameter)

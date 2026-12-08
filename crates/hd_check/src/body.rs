@@ -473,6 +473,10 @@ pub(crate) struct Ck<'a, 'c> {
     /// The `mut` parameters (and `mut self`) whose value is the callee's own
     /// copy, each with its `Parameter` node.
     pub mut_params: Vec<(LocalId, hd_base::NodeIdx)>,
+    /// The pattern bindings below a reference that bind a copy of their
+    /// payload (`ref.match.copy`), each with its binding node and the block
+    /// whose statements see it. Recorded only when a tool requested facts.
+    pub copied_bindings: Vec<(LocalId, hd_base::NodeIdx, hd_base::NodeIdx)>,
     /// Source-only mutable-address and written binding facts requested by tooling.
     pub ref_taken: LocalSet,
     pub mut_bindings: Vec<(LocalId, hd_base::NodeIdx, Option<LetMutKind>)>,
@@ -973,6 +977,7 @@ pub(crate) fn new_ck<'a, 'c>(
         mut_locals: LocalSet::default(),
         changed_locals: Vec::new(),
         mut_params: Vec::new(),
+        copied_bindings: Vec::new(),
         ref_taken: LocalSet::default(),
         mut_bindings: Vec::new(),
         self_ty: None,
@@ -2520,12 +2525,21 @@ impl Ck<'_, '_> {
     }
 
     /// Records a checked change of a function's own mutable parameter copy,
+    /// or of a pattern binding's copy below a reference (`ref.match.copy`),
     /// when a tool requested facts.
     pub(crate) fn note_param_write(&mut self, l: LocalId, at: hd_base::NodeIdx) {
-        if self.cx.source_facts.is_some()
-            && let Some(body) = self.fn_body
-            && let Some(&(_, parameter)) = self.mut_params.iter().find(|(p, _)| *p == l)
-        {
+        if self.cx.source_facts.is_none() {
+            return;
+        }
+        let target = match self.mut_params.iter().find(|(p, _)| *p == l) {
+            Some(&(_, parameter)) => self.fn_body.map(|body| (body, parameter)),
+            None => self
+                .copied_bindings
+                .iter()
+                .find(|(b, ..)| *b == l)
+                .map(|&(_, binding, scope)| (scope, binding)),
+        };
+        if let Some((body, parameter)) = target {
             self.tool_facts
                 .parameter_writes
                 .push(crate::comparison::ParameterWrite {

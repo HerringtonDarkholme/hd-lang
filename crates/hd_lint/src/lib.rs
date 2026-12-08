@@ -231,23 +231,26 @@ fn dbg_in_dependency(event: &Event<'_>, _: &Cx<'_>, out: &mut DiagBuf) {
     );
 }
 
-/// The first change of a `mut` parameter in one direct statement of its
-/// function body.
+/// The first change of a copy in one direct statement of the block that
+/// sees it: a `mut` parameter in its function body, or a pattern binding
+/// below a reference (`ref.match.copy`) in its arm or block.
 #[derive(Clone, Copy)]
 pub struct ParameterWriteEvent<'v> {
-    /// The parameter's name; `self` for a `mut self` receiver.
+    /// The copy's name; `self` for a `mut self` receiver.
     pub name: &'v str,
-    /// The body's direct statement that contains the change.
+    /// Whether the copy is a pattern binding rather than a parameter.
+    pub binding: bool,
+    /// The block's direct statement that contains the change.
     pub statement: NodeRef<'v>,
     /// The syntax recorded as the change itself.
     pub write: NodeRef<'v>,
-    /// A closure anywhere in the body, or a later statement, names the
-    /// parameter.
+    /// A closure anywhere in the block, or a later statement, names the
+    /// copy.
     pub named_later: bool,
 }
 
-/// Groups the checked parameter changes by the direct body statement they
-/// sit in, keeping each parameter name's first change per statement.
+/// Groups the checked changes of copies by the direct statement of their
+/// block they sit in, keeping each copy's first change per statement.
 ///
 /// Cost: one sort of the changes; each body's statement list once per run
 /// of its changes; one pass over the body per changed parameter for the
@@ -256,6 +259,7 @@ fn parameter_writes<'v>(src: Src<'v>, checked: CheckedView<'v>) -> Vec<Parameter
     struct Parameter<'v> {
         node: hd_base::NodeIdx,
         name: &'v str,
+        binding: bool,
         captured: bool,
         last_named: Option<usize>,
     }
@@ -302,6 +306,7 @@ fn parameter_writes<'v>(src: Src<'v>, checked: CheckedView<'v>) -> Vec<Parameter
                 parameter.insert(Parameter {
                     node: node.index(),
                     name,
+                    binding: node.kind() != SyntaxKind::Parameter,
                     captured: statements
                         .iter()
                         .any(|statement| captures_name(src, *statement, name)),
@@ -316,6 +321,7 @@ fn parameter_writes<'v>(src: Src<'v>, checked: CheckedView<'v>) -> Vec<Parameter
         }
         out.push(ParameterWriteEvent {
             name: current.name,
+            binding: current.binding,
             statement: statements[index],
             write,
             named_later: current.captured || current.last_named.is_some_and(|last| last > index),
@@ -335,7 +341,11 @@ fn lost_write(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
     if write.named_later || loop_observes_name(src, write.statement, src.span(write.write), name) {
         return;
     }
-    let message = if name == "self" {
+    let message = if write.binding {
+        format!(
+            "this write to `{name}` is lost: it is a copy of the matched payload; assign the whole value through the reference to change it"
+        )
+    } else if name == "self" {
         "this write to `self` is lost: the copy is never read afterwards or returned; take `&mut self` to change the caller's value".to_owned()
     } else {
         format!(

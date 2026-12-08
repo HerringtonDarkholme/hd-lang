@@ -52,13 +52,16 @@ pub struct VariantPattern {
     pub subs: Vec<Option<NodeIdx>>,
 }
 
-/// A checked change to a `mut` parameter or `mut self` copy. The consumer
-/// groups the changes by the body statement they sit in.
+/// A checked change to a `mut` parameter or `mut self` copy, or to a
+/// pattern binding's copy below a reference (`ref.match.copy`). The
+/// consumer groups the changes by the statement of `body` they sit in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParameterWrite {
-    /// The function body block.
+    /// The block whose statements see the copy: the function body, or a
+    /// binding's arm or enclosing block.
     pub body: NodeIdx,
-    /// The `Parameter` node of the changed parameter.
+    /// The `Parameter` node of the changed parameter, or the binding's
+    /// pattern node.
     pub parameter: NodeIdx,
     /// The syntax recorded as the change itself.
     pub write: NodeIdx,

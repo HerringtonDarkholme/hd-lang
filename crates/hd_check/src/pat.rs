@@ -990,6 +990,13 @@ impl Ck<'_, '_> {
         let l = self.bind_local(name, t, p);
         if let Some(mutable) = borrow {
             self.ref_bound.insert(l, mutable);
+        } else if self.pattern_below_ref.is_some()
+            && self.cx.source_facts.is_some()
+            && let Some(scope) = self.binding_scope(p.index())
+        {
+            // `ref.match.copy`: a write to this binding changes only the
+            // copy, which `lost-write` judges over the binding's scope.
+            self.copied_bindings.push((l, p.index(), scope));
         }
         if self.let_view.is_some()
             && p.direct_tokens()
@@ -998,6 +1005,43 @@ impl Ck<'_, '_> {
             self.mut_locals.push(l);
         }
         binds.push((p.index(), l));
+    }
+
+    /// The block whose statements see the bindings of the pattern that
+    /// holds `p`: a match arm's body, or the block a `let` pattern's
+    /// statement sits in. A `for` item is never below a reference, so its
+    /// bindings have no scope here. Cost: one parent step per pattern
+    /// level above `p`.
+    fn binding_scope(&self, p: NodeIdx) -> Option<NodeIdx> {
+        let tree = &self.cx.src.parse.tree;
+        let mut at = p;
+        loop {
+            let up = tree.parent(at)?;
+            let node = tree.node(up);
+            match node.kind() {
+                SyntaxKind::MatchArm => {
+                    return node
+                        .children()
+                        .filter(|c| c.kind() == SyntaxKind::Block)
+                        .last()
+                        .map(NodeRef::index);
+                }
+                SyntaxKind::LetStmt => {
+                    return tree
+                        .parent(up)
+                        .filter(|&block| tree.node(block).kind() == SyntaxKind::Block);
+                }
+                SyntaxKind::BindingPattern
+                | SyntaxKind::VariantPattern
+                | SyntaxKind::PatternArgumentList
+                | SyntaxKind::NamedPattern
+                | SyntaxKind::DataPattern
+                | SyntaxKind::DataPatternField
+                | SyntaxKind::TuplePattern
+                | SyntaxKind::SpreadPattern => at = up,
+                _ => return None,
+            }
+        }
     }
 
     /// The field a data pattern field names: its first name token, past

@@ -1,0 +1,46 @@
+# A copied payload bound below a reference is a copy of it: a write that
+# nothing reads afterwards is lost. A read, a return or a loop observes it.
+enum Shape:
+    Circle(r: i64)
+    Rect(w: i64, h: i64)
+
+struct Pair:
+    a: i64
+    b: i64
+
+impl Shape:
+    fn grow(&mut self, by: i64) -> void:
+        match self:
+            .Circle(r) => r += by
+            .Rect(w, h) =>
+                w += by
+                h += by
+
+    fn grown(&mut self, by: i64) -> i64:
+        match self:
+            .Circle(r) =>
+                r += by
+                r
+            .Rect(w, _) =>
+                w += by
+                return w
+
+    fn counted(&self) -> i64:
+        match self:
+            .Circle(r) =>
+                while r < 10:
+                    r += 1
+                0
+            .Rect(_, _) => 0
+
+fn by_let(pair: &mut Pair) -> void:
+    let Pair { mut a, b: _ } = pair
+    a += 1
+
+fn by_value(shape: Shape) -> void:
+    match shape:
+        .Circle(r) => r += 1
+        .Rect(_, _) => pass
+
+pub fn main() -> void:
+    pass
