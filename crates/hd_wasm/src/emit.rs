@@ -59,6 +59,7 @@ mod iter;
 mod list;
 mod loan;
 mod map;
+mod ordering;
 mod promote;
 pub use promote::{Settle, Settled, settled};
 pub(crate) mod refs;
@@ -296,6 +297,7 @@ fn body_func<'i>(
         })
         .collect();
     let mut em = Em::new(input, m, b, item, targets, cells, (sub, boundary, facts));
+    em.ordering_queries = em.ordering_queries(&facts.calls[sub as usize]);
     em.inst = inst.unwrap_or(InstId::from_raw(u32::MAX));
     em.static_cells = kind(Storage::Static).collect();
     // Each promoted argument reads as its referent (`own::boundary`).
@@ -1479,6 +1481,8 @@ struct Em<'i, 'a, 'm> {
     exit_entries: Vec<(usize, usize)>,
     /// One immutable final-body census shared across emitted closures.
     uses: std::sync::Arc<body_facts::UseFacts>,
+    /// Primitive comparison results observed only by enum decisions.
+    ordering_queries: HashMap<u32, u8>,
     /// The body's value-operand use counts, shared by its emitters
     /// ([`body_facts::BodyFacts::slot_uses`]).
     slot_uses: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<HashMap<u32, u32>>>>,
@@ -1681,6 +1685,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             exit_entries: Vec::new(),
             boundary,
             uses: std::sync::Arc::clone(&facts.uses),
+            ordering_queries: HashMap::default(),
             slot_uses: std::sync::Arc::clone(&facts.slot_uses),
             guards: std::sync::Arc::clone(&facts.guards),
             has_guards: facts.has_guards,
@@ -2245,6 +2250,11 @@ impl Em<'_, '_, '_> {
         if targets == 2 {
             return self.switch_two_arms(a, &cases, other);
         }
+        if self.ordering_queries.contains_key(&a) {
+            // Relations have already been captured at the comparison. A
+            // decision tests those bits rather than indexing an enum tag.
+            return Ok(false);
+        }
         if targets < 2 {
             return Ok(false);
         }
@@ -2368,15 +2378,20 @@ impl Em<'_, '_, '_> {
         };
         let case = cases[0].0;
         let flat = self.enum_flat(self.ty_of(a))?;
-        let (yes, no) = match flat.test(case) {
-            // A cell of 0 for `case`: the cell itself says the other one.
-            Test::Read(d, Is::Eq(0)) => {
-                self.discr_cell(a, d)?;
-                (arms[1], arms[0])
-            }
-            Test::Const(_) | Test::Read(..) => {
-                self.is_variant(a, case)?;
-                (arms[0], arms[1])
+        let (yes, no) = if self.ordering_queries.contains_key(&a) {
+            self.is_variant(a, case)?;
+            (arms[0], arms[1])
+        } else {
+            match flat.test(case) {
+                // A cell of 0 for `case`: the cell itself says the other one.
+                Test::Read(d, Is::Eq(0)) => {
+                    self.discr_cell(a, d)?;
+                    (arms[1], arms[0])
+                }
+                Test::Const(_) | Test::Read(..) => {
+                    self.is_variant(a, case)?;
+                    (arms[0], arms[1])
+                }
             }
         };
         let dy = self.depth(Ctl::Arm(m, yes));
@@ -4881,6 +4896,9 @@ impl Em<'_, '_, '_> {
     /// `partial_cmp` wraps in `.Some`, or `.None` when a float operand is
     /// NaN (`expr.ord.unordered`).
     fn ordering(&mut self, i: u32, args: &[u32], partial: bool, float: bool) -> StageResult<()> {
+        if !partial && self.queried_ordering(i, args)? {
+            return Ok(());
+        }
         let ops = [args[0], args[1]];
         let tag = self.f.local(Val::I32);
         self.f.i32(1);

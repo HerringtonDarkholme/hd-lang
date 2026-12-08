@@ -1,0 +1,57 @@
+# @dump: wat
+# @build: release | wasmtime release
+# expected: primitive comparisons used only by decisions become relations,
+# including values forwarded through inline return blocks and branch joins.
+use std.meta.inline
+
+fn signed(a: i64, b: i64) -> bool:
+    match a.cmp(&b):
+        .Less => true
+        _ => false
+
+fn unsigned(a: u64, b: u64) -> bool:
+    match a.cmp(&b):
+        .Greater => true
+        _ => false
+
+fn characters(a: char, b: char) -> bool:
+    match a.cmp(&b):
+        .Equal => true
+        _ => false
+
+fn policy(a: i32, b: i32, equal: bool) -> bool:
+    match a.cmp(&b):
+        .Less => true
+        .Equal => equal
+        .Greater => false
+
+@inline(.Always)
+fn compare[T < Ord](a: &T, b: &T) -> Ordering:
+    a.cmp(b)
+
+fn forwarded(a: i32, b: i32) -> bool:
+    match compare(&a, &b):
+        .Less => true
+        _ => false
+
+fn joined(a: i32, b: i32, reverse: bool) -> bool:
+    match (if reverse: b.cmp(&a) else: a.cmp(&b)):
+        .Less => true
+        _ => false
+
+fn match_joined(a: i32, b: i32, reverse: bool) -> bool:
+    result := match reverse:
+        true => b.cmp(&a)
+        false => a.cmp(&b)
+    match result:
+        .Less => true
+        _ => false
+
+fn loop_joined(a: i32, b: i32, reverse: bool) -> bool:
+    result := while reverse:
+        break b.cmp(&a)
+    else:
+        a.cmp(&b)
+    match result:
+        .Less => true
+        _ => false

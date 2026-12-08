@@ -32,26 +32,29 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t4
+        local.tee $t4
         local.get $t5
         i32.load $heap
-        local.set $t6
-        i32.const 1
-        local.get $t4
-        local.get $t6
-        i32.gt_u
-        i32.add
-        local.get $t4
-        local.get $t6
+        local.tee $t6
         i32.lt_u
-        i32.sub
+        local.get $t4
+        local.get $t6
+        i32.eq
+        i32.const 1
+        i32.shl
+        i32.or
         local.set $t4
         block
           block
             block
               block
                 local.get $t4
-                br_table 0 2 1 2
+                i32.const 1
+                i32.and
+                br_if 0
+                local.get $t4
+                br_if 2
+                br 1
                 unreachable
               end
               local.get $t3

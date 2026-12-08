@@ -529,6 +529,9 @@ impl Em<'_, '_, '_> {
     /// variant `v` (`read_discr` against `v`): a compare of its cell, or a
     /// constant for an enum of one variant.
     pub(super) fn is_variant(&mut self, a: u32, v: u32) -> StageResult<()> {
+        if self.ordering_test(a, v)? {
+            return Ok(());
+        }
         // A `SwitchTag`'s scrutinee, an enum or an optional.
         let flat = self.enum_flat(self.ty_of(a))?;
         match flat.test(v) {

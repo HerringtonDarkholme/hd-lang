@@ -92,22 +92,16 @@
                 br 0
                 unreachable
               end
-              i32.const 1
-              local.get $t6
-              local.get $t7
-              i64.gt_s
-              i32.add
               local.get $t6
               local.get $t7
               i64.lt_s
-              i32.sub
               local.set $t8
               block
                 block
                   block
                     local.get $t8
-                    br_if 1
-                    br 0
+                    br_if 0
+                    br 1
                     unreachable
                   end
                   br 1
@@ -230,22 +224,16 @@
                 br 0
                 unreachable
               end
-              i32.const 1
-              local.get $t5
-              local.get $t6
-              i64.gt_s
-              i32.add
               local.get $t5
               local.get $t6
               i64.lt_s
-              i32.sub
               local.set $t7
               block
                 block
                   block
                     local.get $t7
-                    br_if 1
-                    br 0
+                    br_if 0
+                    br 1
                     unreachable
                   end
                   br 1
@@ -394,22 +382,16 @@
                 br 0
                 unreachable
               end
-              i32.const 1
-              local.get $t5
-              local.get $t6
-              i64.gt_s
-              i32.add
               local.get $t5
               local.get $t6
               i64.lt_s
-              i32.sub
               local.set $t7
               block
                 block
                   block
                     local.get $t7
-                    br_if 1
-                    br 0
+                    br_if 0
+                    br 1
                     unreachable
                   end
                   local.get $t5

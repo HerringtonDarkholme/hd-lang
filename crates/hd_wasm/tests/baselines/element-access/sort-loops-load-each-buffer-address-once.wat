@@ -35,26 +35,32 @@
         i32.add
         local.set $t7
         i32.load $heap
-        local.set $t8
+        local.tee $t8
         local.get $t7
         i32.load $heap
-        local.set $t7
-        i32.const 1
-        local.get $t8
-        local.get $t7
-        i32.gt_u
-        i32.add
-        local.get $t8
-        local.get $t7
+        local.tee $t7
         i32.lt_u
-        i32.sub
+        local.get $t8
+        local.get $t7
+        i32.eq
+        i32.const 1
+        i32.shl
+        i32.or
         local.set $t7
         block
           block
             block
               block
                 local.get $t7
-                br_table 0 1 2
+                i32.const 1
+                i32.and
+                br_if 0
+                local.get $t7
+                i32.const 2
+                i32.and
+                i32.eqz
+                br_if 2
+                br 1
                 unreachable
               end
               i32.const 1
@@ -173,7 +179,7 @@
     end
     local.get $t10
   )
-  (func $"drift_merge[u32, std.collections.uniq_list.DriftByOrd]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (param $t3 i32) (param $t6 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32)
+  (func $"drift_merge[u32, std.collections.uniq_list.DriftByOrd]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (param $t3 i32) (param $t6 i32) (local $t5 i32) (local $t7 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -223,26 +229,16 @@
         i32.add
         local.set $t7
         i32.load $heap
-        local.set $t8
         local.get $t7
         i32.load $heap
-        local.set $t7
-        i32.const 1
-        local.get $t8
-        local.get $t7
-        i32.gt_u
-        i32.add
-        local.get $t8
-        local.get $t7
         i32.lt_u
-        i32.sub
         local.set $t7
         block
           block
             block
               local.get $t7
-              br_if 1
-              br 0
+              br_if 0
+              br 1
               unreachable
             end
             i32.const 1
