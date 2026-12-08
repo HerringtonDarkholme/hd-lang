@@ -65,11 +65,12 @@ fn folded_multiply(x: u64, y: u64) -> u64:
     cross := hl ^ lh
     (hh ^ ll) ^ ((cross >> 32) | (cross << 32))
 
+# Branch-free, with both counts masked, and inline, so a hash pays no
+# call for it.
+@inline(.Always)
 fn rotate_right(value: u64, count: usize) -> u64:
     shift := count & 63
-    if shift == 0:
-        return value
-    (value >> shift) | (value << (64 - shift))
+    (value >> shift) | (value << ((64 - shift) & 63))
 
 # The only wrapping additions in the algorithm initialize parallel lanes.
 # Two 32-bit halves avoid checked u64 overflow without another intrinsic.

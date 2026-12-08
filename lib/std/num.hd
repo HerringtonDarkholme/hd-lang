@@ -305,30 +305,29 @@ impl[N < Integer] N:
         panic("intrinsic")
 
 # Rotation moves the bits of the fixed-width form around the ends
-# (r-std-num.rotate.left). The count is taken modulo the bit width, and the
-# bits that leave one end are the low or high bits of the logical shift of
-# the other, so a signed `>>` copying the sign bit is masked off.
+# (r-std-num.rotate.left). The count is taken modulo the bit width, a power
+# of two, by a mask, and both shift counts stay below the width, so the
+# form has no branch: `(x << s) | (x >> ((w - s) & (w - 1)))`, which is
+# `x` for a count of 0. A signed `>>` copies the sign bit, so its result
+# keeps only the low `s` bits that the rotation moves.
 impl[N < Integer] N:
     ## The bits rotated `count` places toward the most significant bit.
     ## See [std-num.rotate.left](../../spec/std/num.md#r-std-num.rotate.left).
     pub fn rotate_left(self, count: u32) -> N:
         zero := N::zero()
         width := zero.leading_zeros()
-        shift := count % width
-        if shift == 0:
-            return self
-        # The low `shift` bits, set; they receive the bits shifted out on the left.
-        low_mask := ~((~zero) << shift)
-        (self << shift) | ((self >> (width - shift)) & low_mask)
+        shift := count & (width - 1)
+        back := (width - shift) & (width - 1)
+        if N::min_value() == zero:
+            (self << shift) | (self >> back)
+        else:
+            (self << shift) | ((self >> back) & ~((~zero) << shift))
 
     ## The bits rotated `count` places toward the least significant bit.
     ## See [std-num.rotate.right](../../spec/std/num.md#r-std-num.rotate.right).
     pub fn rotate_right(self, count: u32) -> N:
         width := N::zero().leading_zeros()
-        shift := count % width
-        if shift == 0:
-            return self
-        self.rotate_left(width - shift)
+        self.rotate_left(width - (count & (width - 1)))
 
 # `pow` multiplies by squaring, so it uses `*` and overflows as `*` does:
 # a panic in a debug or test build, wrapping in a release build. The base
