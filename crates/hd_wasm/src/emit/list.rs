@@ -220,7 +220,6 @@ impl Em<'_, '_, '_> {
             counted,
             parts: Vec::new(),
             cyclic: self.cyclic_object(t),
-            leaf: crate::rt::leaf_object(self.input, et)?,
         };
         Ok((et, elem))
     }

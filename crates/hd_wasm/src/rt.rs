@@ -763,10 +763,6 @@ pub struct Elem {
     /// its type counts, hooks in its shims; none for a list's element.
     pub parts: Vec<(u32, Counted)>,
     pub cyclic: bool,
-    /// Its one counted value is the address of a block with nothing to
-    /// release in it ([`leaf_object`]): a release frees the block at its
-    /// last count, with no drain ([`release_leaf`]).
-    pub leaf: bool,
 }
 
 /// Count ownership of a host slot's argument record. Value indices refer
@@ -1178,38 +1174,6 @@ pub(crate) fn counted_of(input: &Input<'_>, m: &mut Module, t: Ty) -> StageResul
     counted_of_portion(input, m, t, hd_layout::shims::Portion::All)
 }
 
-/// Whether a `t` value counts one address whose block holds nothing to
-/// release ([`Elem::leaf`]): a string's bytes, a counted thin reference
-/// to a value that counts nothing and has no `Drop` hook, or an optional
-/// of one. O(the optional's fields), each count memoized.
-pub(crate) fn leaf_object(input: &Input<'_>, t: Ty) -> StageResult<bool> {
-    use hd_layout::shims::{Count, Portion, Shim};
-    let (pool, env) = (input.pool, input.env);
-    let count = |t| (input.shim)(t, Shim::Release, Portion::All, false).map(|c| c.0);
-    let Count::Address { known, .. } = count(t)? else {
-        return Ok(false);
-    };
-    if let Some(vs) = crate::layout::variants(pool, env, t) {
-        let mut counting = Vec::new();
-        for &p in vs.iter().flatten() {
-            if count(p)? != Count::None {
-                counting.push(p);
-            }
-        }
-        return match counting[..] {
-            [p] => leaf_object(input, p),
-            _ => Ok(false),
-        };
-    }
-    Ok(match pool.get(crate::layout::strip_newtype(pool, env, t)) {
-        hd_types::TyData::Prim(hd_types::Prim::String) => true,
-        hd_types::TyData::Ref { inner, .. } => {
-            known && count(inner)? == Count::None && !crate::layout::holds_drop(pool, env, inner)
-        }
-        _ => false,
-    })
-}
-
 /// [`counted_of`] of `portion` of the value's counted parts.
 pub(crate) fn counted_of_portion(
     input: &Input<'_>,
@@ -1410,7 +1374,6 @@ pub fn ctx_elem() -> Elem {
         },
         parts: Vec::new(),
         cyclic: true,
-        leaf: false,
     }
 }
 
@@ -4269,7 +4232,7 @@ fn release_masked(f: &mut Func, m: &Module, scratch: [u32; 3], load: &dyn Fn(&mu
     load(f);
     f.set(at);
     f.op(Instruction::Block(BlockType::Empty));
-    count_known(f, m, at, held, count, false, &|f, depth| {
+    count_known(f, m, at, held, count, &|f, depth| {
         f.op(Instruction::Br(depth));
     });
     link_pending(f, held);
@@ -4308,12 +4271,11 @@ fn trace_masked(f: &mut Func, block: u32, field: u32) {
 }
 
 /// One count less on the known payload start (or null) in local
-/// `address`, where no collector traces (inside a drain, or past a test
-/// of `Tracing`): as the glue's [`Helper::ReleaseKnown`] does, with its
-/// fast paths inline. Null and a static object's count of 0 release
-/// nothing; a count above 1 comes off here, or in a module with cycle
-/// collection goes to the helper, which makes a cycle-capable object a
-/// candidate; a `leaf`'s object ([`Elem::leaf`]) never is one.
+/// `address`, inside a drain (`Releasing` is set, so no collector traces):
+/// as the glue's [`Helper::ReleaseKnown`] does, with its fast paths
+/// inline. Null and a static object's count of 0 release nothing; a
+/// count above 1 comes off here, or in a module with cycle collection
+/// goes to the helper, which makes a cycle-capable object a candidate.
 /// At the last count the header's address is left in `block` and the
 /// code falls through; every other case runs `done`, given how many
 /// `if`s deep it stands, which leaves the enclosing block. A checked build calls the helper for every
@@ -4324,7 +4286,6 @@ fn count_known(
     address: u32,
     block: u32,
     count: u32,
-    leaf: bool,
     done: &dyn Fn(&mut Func, u32),
 ) {
     if m.runtime.checked.is_some() {
@@ -4350,7 +4311,7 @@ fn count_known(
     f.i32(1);
     f.op(Instruction::I32GtU);
     f.op(Instruction::If(BlockType::Empty));
-    if m.acyclic || leaf {
+    if m.acyclic {
         f.get(block);
         f.get(count);
         f.sub(1);
@@ -4709,18 +4670,6 @@ fn count_elem(f: &mut Func, m: &Module, elem: &Elem, at: u32, retain: bool) {
         f.get(at);
         f.op(elem.leaves[k as usize].load(0));
     };
-    if let (false, true, Counted::Address { index, known } | Counted::Optional { index, known }) =
-        (retain, elem.leaf, &elem.counted)
-    {
-        get(f, *index);
-        release_leaf(
-            f,
-            m,
-            *known,
-            matches!(elem.counted, Counted::Optional { .. }),
-        );
-        return;
-    }
     if matches!(&elem.counted, Counted::Shims(s) if s.small.is_some()) {
         elem.counted.emit_glue(f, m, &get, retain);
         return;
@@ -4734,58 +4683,6 @@ fn count_elem(f: &mut Func, m: &Module, elem: &Elem, at: u32, retain: bool) {
         }
     };
     elem.counted.emit_at(f, m, &addr, &get, retain);
-}
-
-/// One count less on the address on the stack, whose block holds nothing
-/// to release ([`Elem::leaf`]), inline: Perceus' drop specialization
-/// (Reinking et al., PLDI 2021) of a constructor with no children, `if
-/// unique then free else decref`. Where it differs: the fact comes from
-/// the element's type, once per list glue, not from a constructor match
-/// at each drop site; and a string's address may lie inside its block,
-/// so its count goes through std's `release`, which finds the block.
-/// The last count frees the block at once, with no drain, even inside
-/// one: its free reaches nothing. While the collector traces, the address
-/// goes to `visit` as any release's does. The std calls are the general
-/// path's, so a checked build's counters stay the same. Cost per element:
-/// one count call, or none for a known payload start, then the free.
-fn release_leaf(f: &mut Func, m: &Module, known: bool, optional: bool) {
-    let [address, block, count, desc] = f.locals([Val::I32; 4]);
-    f.set(address);
-    if optional {
-        f.get(address);
-        f.op(Instruction::If(BlockType::Empty));
-    }
-    if !m.acyclic {
-        f.global_get(Global::Tracing);
-        f.op(Instruction::If(BlockType::Empty));
-        f.get(address);
-        release_call(f, if known { Addr::Known } else { Addr::Ref });
-        f.op(Instruction::Else);
-    }
-    f.op(Instruction::Block(BlockType::Empty));
-    if known {
-        count_known(f, m, address, block, count, true, &|f, depth| {
-            f.op(Instruction::Br(depth));
-        });
-    } else {
-        f.get(address);
-        f.call(Sym::Inst(m.runtime.release));
-        f.op(Instruction::LocalTee(block));
-        f.op(Instruction::I32Eqz);
-        f.op(Instruction::BrIf(0));
-    }
-    if m.fixed_allocations && m.runtime.checked.is_none() {
-        f.get(block);
-        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-        f.set(desc);
-    }
-    free_loaded_object(f, m, block, desc);
-    f.op(Instruction::End);
-    for open in [!m.acyclic, optional] {
-        if open {
-            f.op(Instruction::End);
-        }
-    }
 }
 
 /// [`Helper::CopyElems`].

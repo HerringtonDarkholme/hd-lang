@@ -1291,7 +1291,6 @@ pub fn thread_watch() -> Helper {
             counted: crate::rt::Counted::None,
             parts: Vec::new(),
             cyclic: false,
-            leaf: false,
         },
         counts: Box::default(),
         res: HostRes::Void,
