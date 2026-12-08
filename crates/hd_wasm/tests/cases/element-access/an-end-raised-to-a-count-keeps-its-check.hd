@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: v8 release
+# `if e < n: e = n` raises `e` to at least `n`, which bounds nothing
+# from above: `counts[x]` below `e` keeps its check.
+fn widened(n: usize) -> usize:
+    let counts: List[u8] = [for _ in 0..n => 0]
+    let found: usize = 0
+    let e = 64
+    if e < n:
+        e = n
+    # subject
+    for x in 0..e:
+        found += usize(counts[x])
+    found

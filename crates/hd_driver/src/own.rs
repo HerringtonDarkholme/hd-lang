@@ -561,6 +561,9 @@ impl hd_opt::prove::Cx for Env<'_> {
     fn call_writes(&self, callee: &Callee) -> bool {
         OwnCx::call_writes(self, callee).any()
     }
+    fn keeps_length(&self, callee: &Callee, k: usize) -> bool {
+        matches!(callee, Callee::Item { def, .. } if k == 0 && self.run.known.list_keeps_length.contains(def))
+    }
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
         Some(
             hd_layout::vector_shape(&self.run.pool, self, t)?

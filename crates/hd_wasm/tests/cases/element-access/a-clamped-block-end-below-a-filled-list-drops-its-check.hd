@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: v8 release
+# A block scan as related_post_gen's (#2863): `counts` is built with `n`
+# elements, and `counts.fill(0)` keeps its length, so `n` still bounds
+# it; after `if e > n: e = n`, `e <= n`, so `counts[x]` for `x` in
+# `j..e` drops its check.
+fn scan(n: usize) -> usize:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    let found: usize = 0
+    for i in 0..n:
+        counts.fill(0)
+        counts[i] = 1
+        let j: usize = 0
+        while j < n:
+            let e = j + 64
+            if e > n:
+                e = n
+            # subject
+            for x in j..e:
+                found += usize(counts[x])
+            j += 64
+    found

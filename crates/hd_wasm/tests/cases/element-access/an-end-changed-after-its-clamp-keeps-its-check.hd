@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: v8 release
+# `e += 1` after the clamp reaches the loop past it, so `e <= n` no
+# longer holds there: `counts[x]` below `e` keeps its check.
+fn restored(n: usize) -> usize:
+    let counts: List[u8] = [for _ in 0..n => 0]
+    let found: usize = 0
+    let e = 64
+    if e > n:
+        e = n
+    e += 1
+    # subject
+    for x in 0..e:
+        found += usize(counts[x])
+    found

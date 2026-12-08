@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: v8 release
+# A closure that captures `counts` may change its length (`churn` pops
+# twice), so `counts[x]` below the clamped `e` keeps its check.
+fn captured(n: usize) -> usize:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    let found: usize = 0
+    let mut churn = fn() -> void:
+        counts.push(1)
+        let _ = counts.pop()
+        let _ = counts.pop()
+    churn()
+    let e = 64
+    if e > n:
+        e = n
+    # subject
+    for x in 0..e:
+        found += usize(counts[x])
+    found

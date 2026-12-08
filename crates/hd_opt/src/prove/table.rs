@@ -11,7 +11,8 @@
 //! arm:
 //! - each conjunct of the test, which holds where the test went on:
 //!   `i < n` or `i <= n`, `n` a constant or the length of a list the
-//!   loop keeps ([`Lists::upper_of`]); `len - at >= C`, `len` a string's
+//!   loop keeps, or a local clamped to one by `if n > m: n = m`
+//!   ([`Lists::upper_of`], [`super::clamp`]); `len - at >= C`, `len` a string's
 //!   byte length that `at` never passes ([`Lists::rises_within`]); and
 //!   a comparison that shows a local above zero
 //!   ([`Lists::positive_operand`]);
@@ -25,7 +26,8 @@
 //! In release, `y & (xs.len() - 1)` behind a test that the length is
 //! above zero is below `xs.len()` (#1713, [`Lists::masked_index`]); a
 //! test `i < n` or `i <= n` also gives a row against `n`'s value, a
-//! local nothing stores or one computed before the loop, which bounds
+//! local nothing stores or one computed before the loop, or the value a
+//! clamp holds `n` at or below, which bounds
 //! `i` below the length of a list built with at least `n` elements, and
 //! a constant row bounds an index below a list built with at least that
 //! many ([`Lists::min_len`]).
@@ -233,7 +235,7 @@ impl Lists<'_> {
             Some(x) => match self.sets.stores[x][..] {
                 [] => end,
                 [(set, value)] if self.dominates(set, l) => value,
-                _ => return None,
+                _ => return self.clamped_value(l, end),
             },
             None => end,
         };
@@ -241,6 +243,7 @@ impl Lists<'_> {
             return None;
         }
         self.loop_value(l, r)
+            .or_else(|| self.clamped_value(l, self.source(r)))
     }
 
     /// The bound `end` of comparison `lt` in loop `l`'s test stands for:
@@ -259,21 +262,25 @@ impl Lists<'_> {
             return None;
         }
         let len = match bound {
-            Some(bound) => {
-                let [(set, value)] = &self.sets.stores[bound] else {
-                    return None;
-                };
-                if !self.dominates(*set, l) {
-                    return None;
-                }
-                self.source(*value)
-            }
+            Some(bound) => match &self.sets.stores[bound][..] {
+                [(set, value)] if self.dominates(*set, l) => self.source(*value),
+                [] | [_] => return None,
+                _ => end,
+            },
             None => self.source(end),
+        };
+        // A clamped bound stays at or below its clamp's value, which
+        // holds on every round.
+        let (len, clamped) = match self.clamped(l, len) {
+            Some(n) => (n, true),
+            None => (len, false),
         };
         if let Some(n) = self.const_usize(len) {
             return Some(Upper::Const(n));
         }
-        let held = self.computed_before(len, l) || bound.is_none() && self.computed_before(len, lt);
+        let held = clamped
+            || self.computed_before(len, l)
+            || bound.is_none() && self.computed_before(len, lt);
         if !held || !self.is_op(len, Tag::Intrinsic, IntrinsicOp::ListLen as u32) {
             return None;
         }

@@ -1,0 +1,16 @@
+# @dump: wat
+# @build: v8 release
+# `truncate` may shorten the list it is lent, so the count `counts` was
+# built with no longer bounds its length: `counts[x]` below the clamped
+# `e` keeps its check.
+fn truncated(n: usize) -> usize:
+    let mut counts: List[u8] = [for _ in 0..n => 0]
+    counts.truncate(n / 2)
+    let found: usize = 0
+    let e = 64
+    if e > n:
+        e = n
+    # subject
+    for x in 0..e:
+        found += usize(counts[x])
+    found

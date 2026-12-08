@@ -10,8 +10,13 @@
 //!
 //! Only a store, a move or drop of the whole list, or a change through a
 //! reference shortens a local list; element stores and `IsUnique` keep
-//! its length, and a push lengthens it. So for list local `xs` that no
-//! reference reaches and no cell holds, with one store of all of it
+//! its length, and a push lengthens it. A reference that only calls of
+//! std methods that keep the length receive (`List.fill`, `sort`, ...:
+//! [`super::Cx::keeps_length`]) changes no length either, as Go's
+//! `prove` and LLVM's `ConstraintElimination` keep a fact across a call
+//! whose effect they know ([`Lists::length_local`]). So for list local
+//! `xs` that no other reference reaches and no shared cell holds, with
+//! one store of all of it
 //! (others store elements), at `s`, and loop `l` that `s` dominates and
 //! that keeps the length (its `Body::stable_lists` row): at any point of
 //! `l` the length is at least the stored value's, plus the pushes the
@@ -29,7 +34,9 @@
 //! (a parameter), or an instruction computed before the loop, compared
 //! by identity ([`Value`]).
 //!
-//! Cost: one pass over the body for its pushes, on first use; then once
+//! Cost: one pass over the body for its pushes, and one over its
+//! operands for the uses of its whole-list references, each on first
+//! use; then once
 //! per list local and statement holding a loop, its stores, empties and
 //! pushes, and per counted loop among them one walk of the loop for its
 //! exits.
@@ -37,7 +44,7 @@
 use std::cell::RefCell;
 
 use hd_base::HashMap;
-use hd_tir::ir::{IntrinsicOp, NONE, Proj, ReadMode, Ref, Tag};
+use hd_tir::ir::{IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Role, Tag};
 
 use super::{ListRoot, Lists, read_local, scans, stable_rows};
 
@@ -74,6 +81,9 @@ impl Lower {
 pub(super) struct Lengths {
     pushes: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
     uses: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
+    /// Per local, whether a reference to all of it may change its
+    /// length ([`Lists::length_local`]).
+    loans: std::sync::OnceLock<Vec<bool>>,
     known: RefCell<HashMap<(u32, u32), Option<Lower>>>,
 }
 
@@ -114,7 +124,7 @@ impl Lists<'_> {
     /// writes an element.
     fn list_store(&self, x: usize) -> Option<(u32, u32)> {
         let b = self.b;
-        if !self.plain_index_local(x) {
+        if !self.length_local(x) {
             return None;
         }
         let mut whole = None;
@@ -131,6 +141,63 @@ impl Lists<'_> {
             }
         }
         whole
+    }
+
+    /// Whether only its own stores, moves, drops and pushes change list
+    /// local `x`'s length: no closure captures it, no cell or static
+    /// data holds it (a frame slot is reached only through a reference to
+    /// it), and each reference to all of it is used only as an argument a
+    /// call keeps the length of ([`super::Cx::keeps_length`]) and by its
+    /// loan's end. A reference ends with its loan (`ref.excl`), so such a
+    /// call is the only code that reaches the list through it. One pass
+    /// over the body's operands, on first use.
+    fn length_local(&self, x: usize) -> bool {
+        let b = self.b;
+        if b.cap_local.iter().any(|c| c.idx() == x)
+            || b.storage
+                .iter()
+                .any(|&(_, l, kind)| l.idx() == x && kind != hd_tir::ir::Storage::Slot)
+        {
+            return false;
+        }
+        let changed = self.sets.lengths.loans.get_or_init(|| {
+            let mut changed = vec![false; b.local_ty.len()];
+            // Each whole-local reference, by its value: the local.
+            let mut refs: HashMap<u32, usize> = HashMap::default();
+            for i in 0..b.len() {
+                if b.tags[i] == Tag::Ref
+                    && let Some(p) = b.decode_place(b.data[i][0])
+                    && let PlaceRoot::Local(l) = p.root
+                    && p.proj.is_empty()
+                {
+                    refs.insert(hd_tir::ir::u32_of(i), l.idx());
+                }
+            }
+            scans(b.len());
+            if refs.is_empty() {
+                return changed;
+            }
+            let mut ops = Vec::new();
+            for i in 0..b.len() {
+                hd_tir::own::operands(b, i, &mut ops);
+                for op in &ops {
+                    let Some(&l) = refs.get(&op.value) else {
+                        continue;
+                    };
+                    let kept = match (b.tags[i], op.role) {
+                        (Tag::LoanEnd, _) => true,
+                        (Tag::Call, Role::Arg(k)) => b
+                            .callee(i)
+                            .is_some_and(|c| self.cx.keeps_length(&c, k as usize)),
+                        _ => false,
+                    };
+                    changed[l] |= !kept;
+                }
+            }
+            scans(b.len());
+            changed
+        });
+        !changed[x]
     }
 
     /// The bound of list local `x` once statement `until` of its store's

@@ -45,6 +45,7 @@ use hd_tir::ir::{
 use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
 
+mod clamp;
 mod dominated;
 mod lengths;
 mod load_reuse;
@@ -91,6 +92,13 @@ pub trait Cx {
     /// Whether a call of `callee` may write memory its caller reaches
     /// (`hd_tir::own::Summary::writes`).
     fn call_writes(&self, callee: &Callee) -> bool;
+    /// Whether a call of `callee` keeps the length of the list its
+    /// argument `k` lends: a std method that changes elements only
+    /// (`hd_resolve::KnownItems::list_keeps_length`). `false` proves
+    /// nothing.
+    fn keeps_length(&self, _callee: &Callee, _k: usize) -> bool {
+        false
+    }
     /// The lane count of `std.simd` vector or mask type `t`; `None`
     /// proves nothing of its accesses.
     fn vector_lanes(&self, _t: Ty) -> Option<u32> {

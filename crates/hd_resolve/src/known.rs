@@ -116,6 +116,12 @@ pub struct KnownItems {
     pub list: DefId,
     /// `List.is_empty`, whose result is known for a generated empty facts list.
     pub list_is_empty: DefId,
+    /// The `List` methods that change their receiver's elements in place
+    /// and never its length (`std-collections.list.fill`, `list.reverse`,
+    /// `helper.sort`, `helper.sort-by`, `helper.sort-by-key`, and `swap`,
+    /// which exchanges two elements): a list lent only to them keeps its
+    /// length (`hd_opt::prove`'s lengths).
+    pub list_keeps_length: [DefId; 6],
     pub map: DefId,
     // std.ops
     pub ops_module: PathId,
@@ -518,6 +524,14 @@ impl KnownItems {
             result: item(CORE_MODULE, "Result"),
             list: item(CORE_MODULE, "List"),
             list_is_empty: inherent_method(LIST_MODULE, "impl[T] List[T]", "is_empty"),
+            list_keeps_length: [
+                inherent_method(LIST_MODULE, "impl[T] List[T]", "fill"),
+                inherent_method(LIST_MODULE, "impl[T] List[T]", "reverse"),
+                inherent_method(LIST_MODULE, "impl[T] List[T]", "swap"),
+                inherent_method(LIST_MODULE, "impl[T] List[T]", "sort_by"),
+                inherent_method(LIST_MODULE, "impl[T] List[T]", "sort_by_key"),
+                inherent_method(LIST_MODULE, "impl[T < Ord] List[T]", "sort"),
+            ],
             map: item(CORE_MODULE, "Map"),
             buffer: item("std.rt.memory", "Buffer"),
             simd: item(SIMD_MODULE, "Simd"),
