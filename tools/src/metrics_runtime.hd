@@ -1,7 +1,6 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
-use pkg.metrics_capture.run as capture
 use pkg.metrics_artifact.{Builder, how_note}
 use pkg.metrics_bench.{run_program, percentile, failed, judge, format}
 use pkg.metrics_program_perf.{node, node_median}
@@ -110,27 +109,7 @@ fn case!(
     js := read_text!(root.join("bench/programs/$name/main.js"))
         .map_err(fn(error): ToolError.Host("$error"))?
     js_ms := node_median(node!(root, dirs, name, node_body(js, 7)?)?, "ms")?
-    python := capture!(
-        &HdCommand {
-            argv: [
-                "python3",
-                "-c",
-                "import runpy,sys,time,statistics; main=runpy.run_path(sys.argv[1])['main']; samples=[(time.perf_counter(),main(),time.perf_counter()) for _ in range(3)]; print(statistics.median((end-start)*1000 for start,_,end in samples))",
-                string(root.join("bench/programs/$name/main.py")),
-            ],
-            display: "python3 $name",
-        },
-        [],
-        dirs.create!("python")?,
-        seconds=60,
-    )
-    let python_note = ""
-    if (result := python.ok()).is_some():
-        ran := result.expect("python result")
-        value := f64::parse(ran.stdout.trim()).unwrap_or(0.0 / 0.0)
-        if ran.status == .Some(0) && value.is_finite():
-            python_note = ", Python ${format(value, "ms")}"
-    note := "hd ${format(p50, "ms")} (p10 ${milliseconds(p10)}, p90 ${milliseconds(p90)}), Node ${format(js_ms, "ms")}$python_note; ${how_note(&program)}"
+    note := "hd ${format(p50, "ms")} (p10 ${milliseconds(p10)}, p90 ${milliseconds(p90)}), Node ${format(js_ms, "ms")}; ${how_note(&program)}"
     if p50 <= 0.0:
         return .Ok(
             (

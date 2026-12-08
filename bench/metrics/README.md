@@ -279,8 +279,7 @@ Notes on the choices:
 - **Node comparisons** are self-timing JavaScript programs. Throughput
   takes one warmed, duration-normalized sample per paired HD run; the
   outer seven pairs supply the median. Runtime microbenchmarks warm up
-  three times and report seven self-timed batches in one process. Python,
-  when installed, is a note in `runtime`.
+  three times and report seven self-timed batches in one process.
 - **Heap.** No portable heap counter exists, so `size-startup-heap` and
   `long-run-memory` use RSS, from `/usr/bin/time` or `ps`. A Node growth
   under 1 MB counts as 1 MB.

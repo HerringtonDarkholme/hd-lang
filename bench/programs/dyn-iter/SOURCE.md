@@ -5,4 +5,3 @@ Licence: repository MIT licence.
 
 - `main.go`: authored or ported by us.
 - `main.hd`: authored or ported by us.
-- `main.py`: authored or ported by us.

@@ -12,7 +12,6 @@ hd = "bench/programs/binary-trees/main.hd"
 js = "bench/programs/binary-trees/main.js"
 go = "bench/programs/binary-trees/main.go"
 rust = "bench/programs/binary-trees/Cargo.toml"
-py = "bench/programs/binary-trees/main.py"
 mbt = "bench/programs/binary-trees/main.mbt"
 expected = "bench/programs/binary-trees/expected.out"
 
@@ -28,7 +27,6 @@ hd = "bench/programs/closures/main.hd"
 js = "bench/programs/closures/main.js"
 go = "bench/programs/closures/main.go"
 rust = "bench/programs/closures/Cargo.toml"
-py = "bench/programs/closures/main.py"
 mbt = "bench/programs/closures/main.mbt"
 expected = "bench/programs/closures/expected.out"
 
@@ -42,7 +40,6 @@ quick = []
 full = []
 hd = "bench/programs/dyn-iter/main.hd"
 go = "bench/programs/dyn-iter/main.go"
-py = "bench/programs/dyn-iter/main.py"
 expected = "bench/programs/dyn-iter/expected.out"
 
 [[cases]]
@@ -82,7 +79,6 @@ hd = "bench/programs/fannkuch-redux/main.hd"
 js = "bench/programs/fannkuch-redux/main.js"
 go = "bench/programs/fannkuch-redux/main.go"
 rust = "bench/programs/fannkuch-redux/Cargo.toml"
-py = "bench/programs/fannkuch-redux/main.py"
 mbt = "bench/programs/fannkuch-redux/main.mbt"
 expected = "bench/programs/fannkuch-redux/expected.out"
 
@@ -95,7 +91,6 @@ quick = []
 full = []
 hd = "bench/programs/fib/main.hd"
 js = "bench/programs/fib/main.js"
-py = "bench/programs/fib/main.py"
 expected = "bench/programs/fib/expected.out"
 
 [[cases]]
@@ -183,7 +178,6 @@ hd = "bench/programs/json/main.hd"
 js = "bench/programs/json/main.js"
 go = "bench/programs/json/main.go"
 rust = "bench/programs/json/Cargo.toml"
-py = "bench/programs/json/main.py"
 mbt = "bench/programs/json/main.mbt"
 expected = "bench/programs/json/expected.out"
 
@@ -514,7 +508,6 @@ hd = "bench/programs/mandelbrot/main.hd"
 js = "bench/programs/mandelbrot/main.js"
 go = "bench/programs/mandelbrot/main.go"
 rust = "bench/programs/mandelbrot/Cargo.toml"
-py = "bench/programs/mandelbrot/main.py"
 mbt = "bench/programs/mandelbrot/main.mbt"
 expected = "bench/programs/mandelbrot/expected.out"
 
@@ -527,7 +520,6 @@ quick = []
 full = []
 hd = "bench/programs/map/main.hd"
 js = "bench/programs/map/main.js"
-py = "bench/programs/map/main.py"
 expected = "bench/programs/map/expected.out"
 
 [[cases]]
@@ -590,7 +582,6 @@ hd = "bench/programs/map-count/main.hd"
 js = "bench/programs/map-count/main.js"
 go = "bench/programs/map-count/main.go"
 rust = "bench/programs/map-count/Cargo.toml"
-py = "bench/programs/map-count/main.py"
 mbt = "bench/programs/map-count/main.mbt"
 expected = "bench/programs/map-count/expected.out"
 
@@ -762,7 +753,6 @@ hd = "bench/programs/nbody/main.hd"
 js = "bench/programs/nbody/main.js"
 go = "bench/programs/nbody/main.go"
 rust = "bench/programs/nbody/Cargo.toml"
-py = "bench/programs/nbody/main.py"
 mbt = "bench/programs/nbody/main.mbt"
 expected = "bench/programs/nbody/expected.out"
 
@@ -802,7 +792,6 @@ full = []
 hd = "bench/programs/points/main.hd"
 js = "bench/programs/points/main.js"
 go = "bench/programs/points/main.go"
-py = "bench/programs/points/main.py"
 mbt = "bench/programs/points/main.mbt"
 expected = "bench/programs/points/expected.out"
 
@@ -891,7 +880,6 @@ hd = "bench/programs/sieve/main.hd"
 js = "bench/programs/sieve/main.js"
 go = "bench/programs/sieve/main.go"
 rust = "bench/programs/sieve/Cargo.toml"
-py = "bench/programs/sieve/main.py"
 mbt = "bench/programs/sieve/main.mbt"
 expected = "bench/programs/sieve/expected.out"
 
@@ -904,7 +892,6 @@ quick = []
 full = []
 hd = "bench/programs/sort/main.hd"
 js = "bench/programs/sort/main.js"
-py = "bench/programs/sort/main.py"
 expected = "bench/programs/sort/expected.out"
 
 [[cases]]
@@ -919,7 +906,6 @@ hd = "bench/programs/spectral-norm/main.hd"
 js = "bench/programs/spectral-norm/main.js"
 go = "bench/programs/spectral-norm/main.go"
 rust = "bench/programs/spectral-norm/Cargo.toml"
-py = "bench/programs/spectral-norm/main.py"
 mbt = "bench/programs/spectral-norm/main.mbt"
 expected = "bench/programs/spectral-norm/expected.out"
 
@@ -961,7 +947,6 @@ hd = "bench/programs/string-build/main.hd"
 js = "bench/programs/string-build/main.js"
 go = "bench/programs/string-build/main.go"
 rust = "bench/programs/string-build/Cargo.toml"
-py = "bench/programs/string-build/main.py"
 mbt = "bench/programs/string-build/main.mbt"
 expected = "bench/programs/string-build/expected.out"
 
@@ -1120,7 +1105,6 @@ quick = []
 full = []
 hd = "bench/programs/sum/main.hd"
 js = "bench/programs/sum/main.js"
-py = "bench/programs/sum/main.py"
 expected = "bench/programs/sum/expected.out"
 
 [[cases]]

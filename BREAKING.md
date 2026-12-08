@@ -37,6 +37,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   `&Buffer[T]`; the obsolete `std.collections.uniq_list.finish_sorted_list`
   helper is removed.
 
+- The benchmark harness no longer runs Python references or emits their timing
+  and RSS fields. `--lang py` and `--python-only` are rejected; select
+  `hd`, `rs`, `go`, `js`, or `mbt` with `--lang` instead.
+
 - Public examples and the playground menu now contain nine real tasks.
   The old counter, hello, Fibonacci and isolated feature/panic demos are
   removed. Use `hd examples/contracts.hd` for a standalone walkthrough

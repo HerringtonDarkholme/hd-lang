@@ -251,7 +251,7 @@ Every perf change reports the same table, so results compare across jobs.
 - **Compile time:** json release compile, cold cache, interleaved. The
   compiler must not get slower.
 - **Reference languages** (hand-written JS, MoonBit linear and wasm-gc,
-  Rust, Go, Python, any added later) are not part of a per-commit report.
+  Rust, Go, any added later) are not part of a per-commit report.
   The orchestrator runs them once after a round of merges (owner rule):
   `bash scripts/hd-tools.sh bench` with references,
   `bash scripts/hd-tools.sh bench --work DIR`, and

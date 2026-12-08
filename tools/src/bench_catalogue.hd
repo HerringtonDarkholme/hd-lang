@@ -16,7 +16,6 @@ pub struct Case:
     pub go: string? = .None
     pub rust: string? = .None
     pub referenceArgs: List[string] = []
-    pub py: string? = .None
     pub expected: string? = .None
     pub tags: List[string] = []
     pub quick: List[string] = []

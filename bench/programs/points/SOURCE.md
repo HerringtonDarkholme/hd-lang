@@ -7,4 +7,3 @@ Licence: repository MIT licence.
 - `main.hd`: authored or ported by us.
 - `main.js`: authored or ported by us.
 - `main.mbt`: authored or ported by us.
-- `main.py`: authored or ported by us.

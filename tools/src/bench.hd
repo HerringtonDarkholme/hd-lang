@@ -34,9 +34,8 @@ struct Options:
     refs: bool = true
     quick: bool = false
     tag: string? = .None
-    languages: List[string] = ["hd", "rs", "go", "js", "py", "mbt"]
+    languages: List[string] = ["hd", "rs", "go", "js", "mbt"]
     warm: bool = false
-    python_only: bool = false
     only: List[string]? = .None
     hd: string
     work: Path
@@ -93,7 +92,6 @@ fn options(root: Path, args: List[string]) -> Result[Options, ToolError] $ Env:
         match arg:
             "--no-refs" => result.refs = false
             "--warm-module" => result.warm = true
-            "--python-only" => result.python_only = true
             "--quick" =>
                 quick = true
                 result.runs = 3
@@ -140,14 +138,11 @@ fn options(root: Path, args: List[string]) -> Result[Options, ToolError] $ Env:
     if quick && explicit_runs.is_some():
         result.runs = explicit_runs.expect("explicit runs")
     for language in result.languages:
-        if !["hd", "rs", "go", "js", "py", "mbt"].contains(&language):
+        if !["hd", "rs", "go", "js", "mbt"].contains(&language):
             return .Err(.Host("unknown language $language"))
     if result.runs == 0:
         return .Err(.Host("--runs must be a positive integer"))
-    if (
-        result.warm
-        && (result.checked.is_some() || result.python_only || !result.engines.contains(&"node"))
-    ):
+    if result.warm && (result.checked.is_some() || !result.engines.contains(&"node")):
         return .Err(.Host("--warm-module requires the Node engine and ordinary timing mode"))
     .Ok(result)
 
@@ -498,7 +493,7 @@ pub fn run!(
         if !known.contains_key(name):
             return .Err(.Host("unknown program $name"))
         selected[name] = true
-    let cases = catalogue.cases.filter(fn(item):
+    cases := catalogue.cases.filter(fn(item):
         (
             (opts.only.is_none() || selected.contains_key(item.name))
             && (if opts.quick:
@@ -513,19 +508,6 @@ pub fn run!(
     create_dir_all!(opts.work.join("go")).map_err(fn(error): ToolError.Host("$error"))?
     if opts.checked.is_some():
         return .Ok((checked!(root, &opts, cases)?, 0))
-    if opts.python_only:
-        cases = cases.filter(fn(item): item.py.is_some())
-    let python = false
-    if (
-        ((opts.refs && opts.languages.contains(&"py")) || opts.python_only)
-        && cases.any(fn(item): item.py.is_some())
-    ):
-        python = command!(root, ["python3", "--version"])
-            .ok()
-            .map(fn(out): out.status == .Some(0))
-            .unwrap_or(false)
-        if !python:
-            return .Err(.Host("python3 is required for selected Python references"))
     let mut rows: List[Json] = []
     let failed = false
     for original in cases:
@@ -545,8 +527,8 @@ pub fn run!(
         if item.rust.is_some():
             create_dir_all!(opts.work.join("rust/${item.name}/release"))
                 .map_err(fn(error): ToolError.Host("$error"))?
-        if opts.refs && !opts.python_only:
-            if (js := item.js).is_some() && opts.languages.contains(&"js"):
+        if opts.refs:
+            if item.js.is_some() && opts.languages.contains(&"js"):
                 row.set(
                     "js",
                     to_json(measure!(root, js_command(root, &item), opts.runs, expected)?),
@@ -586,24 +568,7 @@ pub fn run!(
                             .size
                     )
                 )
-        if python && item.py.is_some():
-            row.set(
-                "py",
-                to_json(
-                    measure!(
-                        root,
-                        [
-                            "python3",
-                            string(root.join(item.py.expect("Python"))),
-                            item.referenceArgs...,
-                        ],
-                        if opts.python_only: 1 else: opts.runs,
-                        expected,
-                        preflight=!opts.python_only,
-                    )?
-                )
-            )
-        if opts.refs && !opts.python_only && opts.languages.contains(&"mbt") && item.mbt.is_some():
+        if opts.refs && opts.languages.contains(&"mbt") && item.mbt.is_some():
             directory := opts.work.join("moonbit/${item.name}")
             write_tree!(
                 directory,
@@ -656,52 +621,49 @@ pub fn run!(
                     )?,
                 ),
             )
-        for engine in (if opts.python_only || !opts.languages.contains(&"hd"):
-            []
-        else:
-            opts.engines):
-                build_start := monotonic()
-                wasm := build!(
-                    root,
-                    opts.hd,
-                    opts.work,
-                    item.name,
-                    source!(root, &item)?,
-                    engine,
-                    opts.backend,
-                    files=program_files!(root, &item)?,
-                )?
-                row.set("${engine}BuildMs", to_json(f64(elapsed(build_start).as_milliseconds())))
-                row.set("${engine}Format", to_json(if engine == "wasmtime": "cwasm" else: "wasm"))
-                bytes := stat!(wasm)
-                    .map_err(fn(error): ToolError.Host("$error"))?
-                    .ok_or(ToolError.Host("build wrote no artifact"))?
-                    .size
-                row.set("${engine}Bytes", to_json(bytes))
-                argv := if engine == "node":
-                    ["node", string(root.join("host/run.ts")), string(wasm)]
-                else:
-                    [opts.hd, string(wasm), "--engine", "wasmtime"]
-                measurement := measure!(
-                    root,
-                    argv,
-                    opts.runs,
-                    expected,
-                    [("NODE_COMPILE_CACHE", .Some(string(opts.work.join("node-cache"))))],
-                )?
-                row.set(engine, to_json(measurement))
-                if engine == "node" && opts.warm && measurement.error.is_none():
-                    row.set(
-                        "warmModule",
-                        to_json(
-                            warm!(
-                                root,
-                                wasm,
-                                opts.runs,
-                                expected.unwrap_or(measurement.out.unwrap_or("")),
-                            )?,
-                        ),
-                    )
+        for engine in (if !opts.languages.contains(&"hd"): [] else: opts.engines):
+            build_start := monotonic()
+            wasm := build!(
+                root,
+                opts.hd,
+                opts.work,
+                item.name,
+                source!(root, &item)?,
+                engine,
+                opts.backend,
+                files=program_files!(root, &item)?,
+            )?
+            row.set("${engine}BuildMs", to_json(f64(elapsed(build_start).as_milliseconds())))
+            row.set("${engine}Format", to_json(if engine == "wasmtime": "cwasm" else: "wasm"))
+            bytes := stat!(wasm)
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .ok_or(ToolError.Host("build wrote no artifact"))?
+                .size
+            row.set("${engine}Bytes", to_json(bytes))
+            argv := if engine == "node":
+                ["node", string(root.join("host/run.ts")), string(wasm)]
+            else:
+                [opts.hd, string(wasm), "--engine", "wasmtime"]
+            measurement := measure!(
+                root,
+                argv,
+                opts.runs,
+                expected,
+                [("NODE_COMPILE_CACHE", .Some(string(opts.work.join("node-cache"))))],
+            )?
+            row.set(engine, to_json(measurement))
+            if engine == "node" && opts.warm && measurement.error.is_none():
+                row.set(
+                    "warmModule",
+                    to_json(
+                        warm!(
+                            root,
+                            wasm,
+                            opts.runs,
+                            expected.unwrap_or(measurement.out.unwrap_or("")),
+                        )?,
+                    ),
+                )
         full := Json.Object(row)
         let mut short = JsonObject::new()
         for (key, value) in row:
@@ -714,7 +676,7 @@ pub fn run!(
                     short.set(key, Json.Object(filtered))
                 _ => short.set(key, value)
         eprintln(encode(Json.Object(short)))
-        for key in ["node", "wasmtime", "js", "go", "rust", "py", "mbt", "warmModule"]:
+        for key in ["node", "wasmtime", "js", "go", "rust", "mbt", "warmModule"]:
             if get(full, key).map(fn(m): m.error.is_some()).unwrap_or(false):
                 failed = true
         rows.push(full)
@@ -731,17 +693,17 @@ pub fn run!(
     v8 := metadata.get("v8").and_then(fn(value): value.as_text()).unwrap_or("")
     let mut lines = [
         "Node $node; V8 $v8. Fresh-process wall time includes startup. V8 compiles .wasm during execution; Wasmtime loads precompiled .cwasm. Native MoonBit, Go and Rust run their executables. Build times are separate in results.json; every discarded preflight and measured sample validates stdout.",
-        "| Program | hd, V8 Wasm | hd, Wasmtime AOT | JS/V8 | Go native | Rust native | Python | MoonBit native | hd/Node | hd/Go | hd/Rust | RSS MB: hd V8, Wasmtime, JS/V8, Go, Rust, Python, MoonBit |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| Program | hd, V8 Wasm | hd, Wasmtime AOT | JS/V8 | Go native | Rust native | MoonBit native | hd/Node | hd/Go | hd/Rust | RSS MB: hd V8, Wasmtime, JS/V8, Go, Rust, MoonBit |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for row in rows:
         name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
         lines.push(
-            "| $name | ${cell(get(row, "node"))} | ${cell(get(row, "wasmtime"))} | ${cell(get(row, "js"))} | ${cell(get(row, "go"))} | ${cell(get(row, "rust"))} | ${cell(get(row, "py"))} | ${cell(get(row, "mbt"))} | ${ratio(get(row, "node"), get(row, "js"))} | ${ratio(get(row, "node"), get(row, "go"))} | ${ratio(get(row, "node"), get(row, "rust"))} | ${["node", "wasmtime", "js", "go", "rust", "py", "mbt"].map(fn(key): rss(get(row, *key))).join(", ")} |"
+            "| $name | ${cell(get(row, "node"))} | ${cell(get(row, "wasmtime"))} | ${cell(get(row, "js"))} | ${cell(get(row, "go"))} | ${cell(get(row, "rust"))} | ${cell(get(row, "mbt"))} | ${ratio(get(row, "node"), get(row, "js"))} | ${ratio(get(row, "node"), get(row, "go"))} | ${ratio(get(row, "node"), get(row, "rust"))} | ${["node", "wasmtime", "js", "go", "rust", "mbt"].map(fn(key): rss(get(row, *key))).join(", ")} |"
         )
     for row in rows:
         name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
-        for key in ["node", "wasmtime", "js", "go", "rust", "py", "mbt"]:
+        for key in ["node", "wasmtime", "js", "go", "rust", "mbt"]:
             if (error := get(row, key).and_then(fn(m): m.error)).is_some():
                 lines.push("- $name $key: ${error.expect("error")}")
     if opts.warm:
@@ -765,7 +727,7 @@ pub fn run!(
     for row in rows:
         if row.get("name").and_then(fn(value): value.as_text()) != .Some("dyn-iter"):
             continue
-        for key in ["node", "wasmtime", "go", "py"]:
+        for key in ["node", "wasmtime", "go"]:
             if (m := get(row, key).filter(fn(value): value.error.is_none())).is_some():
                 parser := pattern("^\\S+ [0-9]+ms\$")?
                 text := m.expect("measurement").err.unwrap_or("")
