@@ -14,7 +14,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
@@ -1263,7 +1263,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $retain_known
+        call $rt:retain_known
       end
     end
     ;; 5 |     read := fn!(n: usize) -> string:
@@ -1578,7 +1578,7 @@
             i32.load $heap
             if
               local.get $env
-              call $retain_known
+              call $rt:retain_known
             end
           end
         end

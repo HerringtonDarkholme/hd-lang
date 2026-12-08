@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[string]" (func $"impl[T < Debug] Debug for List[T].debug[string]" (param i32 i32)))
   (import "fixture" "impl DebugWriter.text" (func $"impl DebugWriter.text" (param i32) (result i32 i32)))
@@ -113,7 +113,7 @@
       i32.load $heap
       local.set $out
       local.get $out
-      call $retain_known
+      call $rt:retain_known
     ;; 18 |     let mut items = ["aa", "ab", "bbb", "cc"]
       local.get $t0
       i64.const 0
@@ -185,7 +185,7 @@
           i32.const 0
           local.set $t4
           local.get $out
-          call $retain_known
+          call $rt:retain_known
           local.get $value'1
           local.get $out
           call $"impl[T < Debug] Debug for List[T].debug[string]"
@@ -263,7 +263,7 @@
           i32.const 0
           local.set $t4
           local.get $out
-          call $retain_known
+          call $rt:retain_known
           local.get $value'1
           local.get $out
           call $"impl[T < Debug] Debug for List[T].debug[string]"
@@ -403,7 +403,7 @@
           i32.const 0
           local.set $t4
           local.get $value'1
-          call $retain_known
+          call $rt:retain_known
           local.get $out
           local.get $value'1
           call $"impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].debug[usize, usize]"
@@ -502,7 +502,7 @@
           local.get $value'2
           local.set $out
           local.get $items
-          call $retain_known
+          call $rt:retain_known
           local.get $out
           local.get $items
           call $"impl[T < Debug] Debug for List[T].debug[string]"
@@ -688,7 +688,7 @@
                   local.get $out
                   local.set $chunk
                   local.get $saved
-                  call $retain_known
+                  call $rt:retain_known
                   local.get $chunk
                   local.get $saved
                   call $"impl[T < Debug] Debug for List[T].debug[string]"
@@ -2678,7 +2678,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[string]" (func $"impl[T < Debug] Debug for List[T].debug[string]" (param i32 i32)))
   (import "fixture" "impl DebugWriter.text" (func $"impl DebugWriter.text" (param i32) (result i32 i32)))
@@ -2767,7 +2767,7 @@
     local.get $items
     i32.load $heap
     local.tee $saved
-    call $retain_known
+    call $rt:retain_known
     ;; 20 |     compact(&mut items)
     local.get $items
     call $compact
@@ -2802,7 +2802,7 @@
       i32.load $heap
       if
         local.get $chunk
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $value
@@ -2862,7 +2862,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $saved
@@ -2987,7 +2987,7 @@
       i32.load $heap
       if
         local.get $chunk
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $t1
@@ -3067,7 +3067,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $items
@@ -3229,7 +3229,7 @@
               i32.load $heap
               if
                 local.get $chunk
-                call $retain_known
+                call $rt:retain_known
               end
             end
             local.get $items

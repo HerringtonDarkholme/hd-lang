@@ -3,7 +3,7 @@
   (import "fixture" "ready" (func $ready (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:waker_new" (func $rt:waker_new (param i32) (result i32)))
   (import "fixture" "rt:waker_parent" (func $rt:waker_parent (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -114,7 +114,7 @@
         else
           local.get $t1
           i32.load $heap offset=4
-          call $retain_known
+          call $rt:retain_known
         end
         block
           local.get $t4
@@ -601,7 +601,7 @@
     call $rt:frame
     local.set $t0
     local.get $t1
-    call $retain_known
+    call $rt:retain_known
     local.get $t0
     local.get $t2
     i32.store $heap offset=24

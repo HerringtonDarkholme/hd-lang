@@ -7,7 +7,7 @@
   (import "fixture" "assert_equal[std.rt_tests.stage_case.Choice]" (func $"assert_equal[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)))
   (import "fixture" "assert_equal[(i64, string)]" (func $"assert_equal[(i64, string)]" (param i64 i32 i32 i64 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "release_value[(i64, string)?]" (func $"release_value[(i64, string)?]" (param i32 i32 i64)))
   (import "fixture" "retain_value[std.rt_tests.stage_case.Choice]" (func $"retain_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
@@ -480,7 +480,7 @@
               local.get $value
               local.set $t0
               local.get $t0
-              call $retain_known
+              call $rt:retain_known
               br 1
             end
             i32.const 1247 ;; &"integer-overflow"
@@ -567,7 +567,7 @@
           local.get $value
           local.set $t0
           local.get $t0
-          call $retain_known
+          call $rt:retain_known
     ;; 18 |     match value:
           br 1
         end
@@ -1793,7 +1793,7 @@
   (import "fixture" "check_equal[std.rt_tests.stage_case.Choice]" (func $"check_equal[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)))
   (import "fixture" "check_equal[(i64, string)]" (func $"check_equal[(i64, string)]" (param i64 i32 i32 i64 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "retain_value[std.rt_tests.stage_case.Choice]" (func $"retain_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1961,7 +1961,7 @@
           i32.load $heap
           if
             local.get $value
-            call $retain_known
+            call $rt:retain_known
           end
         end
         local.get $value

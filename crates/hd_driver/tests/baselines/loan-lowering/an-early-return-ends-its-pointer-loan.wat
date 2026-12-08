@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -118,9 +118,9 @@
       local.set $t0
     ;; 31 |     println(read(p, p, true))
       local.get $p
-      call $retain_known
+      call $rt:retain_known
       local.get $p
-      call $retain_known
+      call $rt:retain_known
       local.get $p
       local.get $p
       i32.const 1
@@ -189,9 +189,9 @@
       i32.store $heap offset=4
     ;; 33 |     println(read(p, p, false))
       local.get $p
-      call $retain_known
+      call $rt:retain_known
       local.get $p
-      call $retain_known
+      call $rt:retain_known
       local.get $p
       local.get $p
       i32.const 0

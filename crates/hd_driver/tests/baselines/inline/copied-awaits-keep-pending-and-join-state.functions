@@ -140,6 +140,7 @@ rt:free_frame
 rt:str
 rt:release_ref#0
 rt:release_drain
+rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
@@ -192,6 +193,7 @@ rt:wake_link
 rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
+rt:retain_any
 rt:drop_child
 rt:pending_cancel
 rt:wait_cell
@@ -551,6 +553,7 @@ rt:free_frame
 rt:str
 rt:release_ref#0
 rt:release_drain
+rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
@@ -603,6 +606,7 @@ rt:wake_link
 rt:wake_notify
 rt:entry_cancel#0
 rt:entry_cancel#1
+rt:retain_any
 rt:drop_child
 rt:pending_cancel
 rt:wait_cell

@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "invoke" (func $invoke (param i32 i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -59,7 +59,7 @@
       block
     ;; 31 |         println(invoke(callback))
         local.get $callback
-        call $retain_known
+        call $rt:retain_known
         local.get $callback
         local.get $t3
         local.get $t1

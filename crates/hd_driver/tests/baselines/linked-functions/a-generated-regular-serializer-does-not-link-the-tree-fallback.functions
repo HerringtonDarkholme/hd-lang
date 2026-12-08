@@ -120,6 +120,7 @@ rt:new
 rt:str
 rt:release_ref#0
 rt:release_drain
+rt:retain_known
 rt:release_ref#1
 rt:list_buf#0
 rt:list_buf#1

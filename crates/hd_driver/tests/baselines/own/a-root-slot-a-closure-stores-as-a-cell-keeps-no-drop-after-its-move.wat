@@ -18,7 +18,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "impl[T] List[T].map[string, string, rounds#closure1]" (func $"impl[T] List[T].map[string, string, rounds#closure1]" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -822,7 +822,7 @@
       i32.load $heap
       local.set $add.0
       local.get $add.0
-      call $retain_known
+      call $rt:retain_coll
       local.get $xs
       if
         local.get $xs

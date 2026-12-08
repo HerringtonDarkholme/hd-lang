@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIter[T].next[i32]" (func $"impl[T] Iterator[T] for ListIter[T].next[i32]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "impl[T < Ord] List[T].sort[i32]" (func $"impl[T < Ord] List[T].sort[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -143,7 +143,7 @@
       local.get $t1
       i32.load $heap
       local.tee $t1
-      call $retain_known
+      call $rt:retain_coll
       local.get $t1
       i32.load $heap offset=4
       local.set $t2

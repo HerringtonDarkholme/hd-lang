@@ -2404,17 +2404,6 @@ references, and open values.
   212 bytes. It is wasmtime-only: there it speeds nbody up about 9% and
   closures about 27%, while on V8 nbody and closures run 4 to 6 per cent
   slower.
-- **Direct retain calls** (`Module::call_retains_directly`). The
-  retain helpers `rt:retain_known`, `rt:retain_coll` and `rt:retain_any`
-  only forward to std's `retain_known` and `retain`. They stay distinct
-  symbols through the link's count passes, which read them. After those
-  passes, a non-checked link calls std directly, so no retain pays a
-  forwarding call: Cranelift runs one call per retain fewer in the
-  runtime's own helpers, and V8 inlines one level fewer. A checked build
-  keeps the helpers for its audit, and a REPL session for its later
-  inputs. Measured on `.cwasm` (#2887):
-  brainfuck -4.0%, json -1.5%; every changed program shrinks, by 8 to
-  34 bytes.
 
 ### 23.31 Parameter And Projection Loans
 

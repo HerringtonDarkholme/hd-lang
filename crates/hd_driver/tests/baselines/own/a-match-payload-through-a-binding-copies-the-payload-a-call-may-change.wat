@@ -8,7 +8,7 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T < ?Copy] UniqList[T].with_capacity[i32]" (func $"impl[T < ?Copy] UniqList[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].capacity[i32]" (func $"impl[T < ?Copy] Buffer[T].capacity[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T < ?Copy] UniqList[T].reserve_for[i32]" (func $"impl[T < ?Copy] UniqList[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].at[i32]" (func $"impl[T < ?Copy] Buffer[T].at[i32]" (param i32 i32) (result i32)))
@@ -306,7 +306,7 @@
                         end
     ;; 20 |             .Class(bounds, negated) =>
                         local.get $inst.2
-                        call $retain_known
+                        call $rt:retain_coll
     ;; 19 |             .Char(value) => ranges.push(value)
                         br 2
                       end

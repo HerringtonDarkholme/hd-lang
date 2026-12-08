@@ -5,7 +5,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, with_defer#closure1]" (func $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, with_defer#closure1]" (param i32 i32)))
   (import "fixture" "release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (func $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -141,7 +141,7 @@
       i32.load $heap
       if
         local.get $log
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $s.0

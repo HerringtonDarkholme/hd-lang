@@ -3,7 +3,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "release_value[Res]" (func $"release_value[Res]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -88,7 +88,7 @@
       i32.load $heap
       if
         local.get $log
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $t0
@@ -274,7 +274,7 @@
           i32.load $heap
           if
             local.get $log
-            call $retain_known
+            call $rt:retain_known
           end
         end
         local.get $t0

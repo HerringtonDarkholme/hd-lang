@@ -5,7 +5,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
@@ -138,7 +138,7 @@
     i32.load $heap offset=4
     local.set $env
     local.get $env
-    call $retain_known
+    call $rt:retain_known
     block
     ;; 13 |         nested := fn() -> i32: callback() + callback()
       i32.const 7
@@ -355,7 +355,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
@@ -374,7 +374,7 @@
       i32.load $heap
       if
         local.get $env
-        call $retain_known
+        call $rt:retain_known
       end
     end
     ;; 14 |         invoke(nested)
@@ -532,7 +532,7 @@
       i32.load $heap
       if
         local.get $env
-        call $retain_known
+        call $rt:retain_known
       end
     end
     ;; 14 |         invoke(nested)

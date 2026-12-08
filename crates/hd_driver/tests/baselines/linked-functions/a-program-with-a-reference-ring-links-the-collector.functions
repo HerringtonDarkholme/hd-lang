@@ -66,6 +66,7 @@ rt:free_class_loaded
 rt:str
 rt:release_ref#0
 rt:release_drain
+rt:retain_known
 rt:release_ref#1
 rt:hd:Console/write_sync
 rt:leb_get

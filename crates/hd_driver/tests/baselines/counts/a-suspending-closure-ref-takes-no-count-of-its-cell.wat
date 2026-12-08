@@ -14,7 +14,7 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "rt:frame'6" (func $rt:frame'6 (result i32)))
@@ -1641,7 +1641,7 @@
             i32.load $heap
             if
               local.get $ctx
-              call $retain_known
+              call $rt:retain_known
             end
           end
         end
@@ -2162,7 +2162,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $retain_known
+        call $rt:retain_known
       end
     end
     local.get $t0
@@ -3953,7 +3953,7 @@
               i32.load $heap
               if
                 local.get $run.1
-                call $retain_known
+                call $rt:retain_known
               end
             end
             i32.const 17

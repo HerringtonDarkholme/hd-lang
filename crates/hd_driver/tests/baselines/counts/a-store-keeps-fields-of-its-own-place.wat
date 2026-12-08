@@ -12,7 +12,7 @@
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32 i64) (result i32)))
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
@@ -168,7 +168,7 @@
     local.get $items
     i32.load $heap
     local.tee $shared
-    call $retain_known
+    call $rt:retain_coll
     ;; 52 |     element(&mut items, 0)
     local.get $items
     i32.const 0
@@ -349,9 +349,9 @@
     i32.load $heap offset=20
     local.set $t0
     local.tee $t1
-    call $retain_known
+    call $rt:retain_coll
     local.get $t0
-    call $retain_known
+    call $rt:retain_coll
     local.get $items
     local.get $i
     call $grow

@@ -3,7 +3,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]" (func $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -197,7 +197,7 @@
     call $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]"
     local.tee $text.0
     ;; 37 |     chars := parser.chars
-    call $retain_known
+    call $rt:retain_coll
     ;; 36 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
     local.get $text.0
     ;; 38 |     parser.chars.push('x')

@@ -180,6 +180,7 @@ rt:free_class_loaded
 rt:str
 rt:release_ref#0
 rt:release_drain
+rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
@@ -408,6 +409,7 @@ rt:free_class_loaded
 rt:str
 rt:release_ref#0
 rt:release_drain
+rt:retain_known
 rt:release_ref#1
 rt:release_spilled
 rt:drop#0
