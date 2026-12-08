@@ -42,7 +42,7 @@
     ;; 10 |     read := fn() -> Choice: value
       local.get $value
       call $rt:retain_known
-      i32.const 6
+      i32.const 5
       local.set $seed
       local.get $value
       local.set $read.1
@@ -79,7 +79,7 @@
       i32.const 0
       local.set $read.1
       i32.const 8
-      i32.const -2147483646
+      i32.const -2147450878
       call $rt:new/class-1
       local.set $seed
       local.get $seed

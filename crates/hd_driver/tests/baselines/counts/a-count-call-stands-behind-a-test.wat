@@ -56,7 +56,7 @@
     end
     local.get $r
     i32.const 4
-    i32.const -2147483647
+    i32.const -2147450879
     call $rt:new/class-1
     local.tee $t0
     ;; 29 |     held = box(Ring { next: .Some(r) })

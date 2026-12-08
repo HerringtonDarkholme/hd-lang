@@ -38,7 +38,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 70 funcref))
+  (import "fixture" "table0" (table $table0 69 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i64)
     ;; 30 |     a := workers.run!(fn() -> u32: side * 2)
     local.get $env
@@ -753,10 +753,10 @@
                   call $"crossing_number[fn((string)) -> string]"
                   local.set $t3
                   i32.const 24
-                  i32.const -2147483646
+                  i32.const -2147450878
                   call $rt:new/class-2
                   local.tee $b.1
-                  i32.const 56
+                  i32.const 55
                   i32.store $heap
                   local.get $b.1
                   local.get $t1
@@ -973,10 +973,10 @@
                 call $"crossing_number[fn((string)) -> string]"
                 local.set $t3
                 i32.const 24
-                i32.const -2147483645
+                i32.const -2147483646
                 call $rt:new/class-2
                 local.tee $b.1
-                i32.const 57
+                i32.const 56
                 i32.store $heap
                 local.get $b.1
                 local.get $t1
@@ -1841,7 +1841,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 59
+            i32.const 58
             i32.store $heap
             local.get $t1
             local.get $t5

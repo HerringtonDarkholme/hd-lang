@@ -102,7 +102,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
@@ -245,7 +244,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
@@ -376,7 +374,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
@@ -514,7 +511,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2

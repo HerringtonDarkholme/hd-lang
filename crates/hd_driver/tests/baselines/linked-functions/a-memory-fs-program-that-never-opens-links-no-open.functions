@@ -209,7 +209,6 @@ rt:release_ref#1
 rt:retain_fields
 rt:drop#0
 rt:drop#1
-rt:drop#2
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2

@@ -19,7 +19,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $user_directory#2 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32) (local $t3 i32) (local $t2 i32)
     ;; (no span)
     local.get $env
@@ -298,7 +298,7 @@
                   else
                     br 4
                   end
-                  i32.const 7
+                  i32.const 6
                   local.get $t9
                   local.get $t4
                   i32.const 0
@@ -515,7 +515,7 @@
                 else
                   br 3
                 end
-                i32.const 8
+                i32.const 7
                 local.get $t10
                 local.get $t4
                 i32.const 0
@@ -682,7 +682,7 @@
         end
       end
       i32.const 4
-      i32.const 1
+      i32.const 32769
       call $rt:new
       local.set $values
       local.get $values
@@ -749,7 +749,7 @@
         end
       end
       i32.const 4
-      i32.const 1
+      i32.const 32769
       call $rt:new
       local.set $t1
       local.get $t1
@@ -909,7 +909,7 @@
               local.get $provider0
               local.get $message.0'3
               local.get $message.1'2
-              i32.const 9
+              i32.const 8
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
               br 0
@@ -988,7 +988,7 @@
               end
               local.get $value.0'1
               local.get $value.1'1
-              i32.const 10
+              i32.const 9
               call_indirect $table0 (param i32 i32)
               unreachable
               br 0
@@ -1138,7 +1138,7 @@
               local.get $provider0
               local.get $value.0'1
               local.get $value.1'1
-              i32.const 9
+              i32.const 8
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
               br 0
@@ -1217,7 +1217,7 @@
               end
               local.get $message.0'3
               local.get $message.1'2
-              i32.const 10
+              i32.const 9
               call_indirect $table0 (param i32 i32)
               unreachable
               br 0
@@ -1367,7 +1367,7 @@
               local.get $provider0
               local.get $t0
               local.get $value.1'2
-              i32.const 9
+              i32.const 8
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
               br 0
@@ -1446,7 +1446,7 @@
               end
               local.get $value.0'1
               local.get $value.1'1
-              i32.const 10
+              i32.const 9
               call_indirect $table0 (param i32 i32)
               unreachable
               br 0
@@ -1745,7 +1745,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $user_directory (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32) (local $t15 i32) (local $t14 i32)
     block
       block
@@ -2156,7 +2156,7 @@
     call $rt:map_put
     local.set $t1
     i32.const 4
-    i32.const 1
+    i32.const 32769
     call $rt:new
     local.tee $t2
     local.get $t1
@@ -2187,7 +2187,7 @@
     call $rt:map_put
     local.set $t1
     i32.const 4
-    i32.const 1
+    i32.const 32769
     call $rt:new
     local.tee $t3
     local.get $t1
@@ -2259,7 +2259,7 @@
       i32.const 4
       local.get $error
       i32.const 1296 ;; &vtable[rt:dyn_slot]
-      i32.const 7
+      i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2290,7 +2290,7 @@
       end
       i32.const 1324 ;; &"available home"
       i32.const 14
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2373,7 +2373,7 @@
       i32.const 6
       local.get $error
       i32.const 1296 ;; &vtable[rt:dyn_slot]
-      i32.const 7
+      i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2404,7 +2404,7 @@
       end
       i32.const 1344 ;; &"available config"
       i32.const 16
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2487,7 +2487,7 @@
       i32.const 5
       local.get $error
       i32.const 1296 ;; &vtable[rt:dyn_slot]
-      i32.const 7
+      i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2518,7 +2518,7 @@
       end
       i32.const 1365 ;; &"available cache"
       i32.const 15
-      i32.const 8
+      i32.const 7
       call_indirect $table0 (param i32 i32)
       unreachable
     end

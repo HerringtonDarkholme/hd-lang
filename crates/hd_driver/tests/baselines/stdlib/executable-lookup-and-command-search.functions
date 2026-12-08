@@ -414,7 +414,6 @@ rt:drop#4
 rt:drop#5
 rt:drop#6
 rt:drop#7
-rt:drop#8
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -883,7 +882,6 @@ rt:drop#4
 rt:drop#5
 rt:drop#6
 rt:drop#7
-rt:drop#8
 rt:list_buf#0
 rt:list_buf#1
 rt:drop_elems#0

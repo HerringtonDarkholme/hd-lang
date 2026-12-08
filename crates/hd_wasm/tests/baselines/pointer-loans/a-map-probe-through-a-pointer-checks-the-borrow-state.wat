@@ -48,7 +48,7 @@
       call $rt:map_put
       local.set $stock
       i32.const 4
-      i32.const 1
+      i32.const 32769
       call $rt:new/class-1
       local.set $t0
       local.get $t0

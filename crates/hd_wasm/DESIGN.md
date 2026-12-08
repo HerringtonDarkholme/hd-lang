@@ -321,7 +321,7 @@ the slot's start:
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 4 | the count: 32-bit, non-atomic, with no overflow check on wasm32 |
-| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
+| 4 | 4 | the descriptor word: bits 0 to 15 the release glue's function-table slot plus one (0 for none), or with bit 15 set an owned-address mask (§23.43), bits 16 to 21 the borrow state (bits 16 to 20 the shared loan count, bit 21 an exclusive loan; [docs/compiler/ownership.md](../../docs/compiler/ownership.md#the-mechanism-in-detail)), bits 22 and 23 the collector's color (§23.28) and bit 24 its frame flag, bits 25 to 29 the allocator class; bit 30 set while the object is a cycle candidate, bit 31 when its type is cycle-capable (§23.28) |
 | 8 | the payload's size | the payload: the fields, or a buffer's header and elements |
 
 - A reference to a whole object is the payload's address, slot + 8, so
@@ -333,7 +333,9 @@ the slot's start:
   field bounds only the count of distinct glues and their checked
   aliases: at most 65,535, which the link asserts. A session
   extension's glues follow the table it inherits, so there the inherited
-  length counts too. Six bits are the borrow state, three the
+  length counts too. A layout whose counted parts are all known
+  addresses keeps no glue: the field holds their mask (§23.43). Six bits
+  are the borrow state, three the
   collector's state, five carry an allocator class, and the top two are
   collector flags. Every update of one field is a read-modify-write that
   keeps the others. Every block is header plus payload, so a
@@ -3077,3 +3079,58 @@ frame, so a panic's backtrace stays whole.
   its `tail` convention for every Wasm function anyway (A/B: identical
   `.cwasm` sizes over every bench program and md-reader).
 
+### 23.43 Owned-Address Masks
+
+A drained object of a plain struct of pointers ran its release glue
+(`Helper::DropParts`) through the table, and the glue called
+`rt:release_ref` once per field, which called std's `release_known`.
+For `binary_trees`' `Node` that is one glue call, four count calls and
+one free call per node, and release Wasmtime inlines none of them
+(#2887).
+
+- **The mask** (`rt::drop_mask`). A glue whose every counted part is a
+  known payload start or null (`*T`, `(*T)?`, a collection's buffer, a
+  small struct of them) is one bit per payload word that holds such an
+  address. At link (`Module::mask_glues`) each allocation that names the
+  glue stores the mask in its descriptor's glue field, with bit 15
+  (`MASKED`) set, in place of the glue's table slot. The glue then
+  leaves the table and the module. These keep their glue: a string's
+  address, which may point into its block; a sum whose counted fields
+  depend on its tag; a `Drop` hook; a word past bit 14; a REPL session
+  or extension; a checked build that reports allocation kinds. Kept
+  glues still number up to 65,535: a link whose kept glues would reach
+  bit 15 gives no mask.
+- **The drain** (`rt:release_drain`) tests the field. For a mask it
+  counts each address inline (`count_known`). Null and a static
+  object's count of 0 release nothing. A count above 1 comes off, or in
+  a module with cycle collection goes through `rt:release_ref`, which
+  makes a cycle-capable object a candidate. A last count links the
+  block onto the pending list through its count word, and the same loop
+  pops it, so a structure of any depth drains in bounded native stack.
+  Any other field runs its glue as before.
+- **Recursive layouts.** A mask whose allocation is marked
+  `Ins::DrainGlue`, at most `DRAIN_GLUES` of them (`Masks::unrolled`),
+  is compared first and its addresses run unrolled at constant offsets;
+  its objects free through the fixed class's inline fast path, so the
+  loop makes no call per object. Other masks (`Masks::walked`) run a
+  `ctz` loop over the bits.
+- **Collection and checking.** The collector's trace (`rt:cycle_trace`)
+  hands a mask's addresses to `visit` through `rt:release_ref`, as the
+  glue did (`Masks::traced`). A checked build counts every address
+  through `rt:release_ref`, so its audit sees the counts the glue made.
+  The count audit reads the drain and the trace as release helpers, as
+  it reads the glue: their releases are the dropped object's, already
+  counted at its release site, not conservative sites of their own.
+- **Reference.** Pion's runtime (`pion_destroy` over `pion_rc_mask`,
+  `PION_FLAG_DROP_MASK` in the header's drop word): a mask of owned
+  fields walked by one shared destroy, with no per-type drop code.
+  Perceus' drop specialization (Reinking et al., PLDI 2021) and Lean 4's
+  `lean_dec_ref` with `lean_del_core` do the same work with one
+  specialized drop per type. A per-type drop measured the same `.cwasm`
+  time on `binary_trees` with more code, and regressed `awfy-cd`.
+- **Cost.** Per drained masked object: the descriptor load, one compare
+  per unrolled mask before it, and per owned address a load, the count
+  test and a store, with no call on the fast paths. The drain grows by
+  one inline count per bit of each unrolled mask, one `ctz` loop when
+  some mask is walked, and the inline free when some mask is unrolled.
+  The link adds two passes over the reached bodies.

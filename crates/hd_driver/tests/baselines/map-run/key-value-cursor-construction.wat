@@ -17,10 +17,10 @@
     local.tee $t0
     call $rt:retain_coll
     i32.const 12
-    i32.const 1
+    i32.const 32770
     call $rt:new/class-2
     local.tee $t1
-    i32.const 2
+    i32.const 1
     i32.store $heap
     local.get $t1
     local.get $t0
@@ -57,10 +57,10 @@
     local.tee $t0
     call $rt:retain_coll
     i32.const 12
-    i32.const 1
+    i32.const 32770
     call $rt:new/class-2
     local.tee $t1
-    i32.const 2
+    i32.const 1
     i32.store $heap
     local.get $t1
     local.get $t0

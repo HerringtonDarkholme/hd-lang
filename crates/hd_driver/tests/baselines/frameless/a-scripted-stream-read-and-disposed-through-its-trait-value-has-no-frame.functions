@@ -121,8 +121,7 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop#0
-rt:drop#1
+rt:drop
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -302,8 +301,7 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop#0
-rt:drop#1
+rt:drop
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -468,8 +466,7 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop#0
-rt:drop#1
+rt:drop
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -641,8 +638,7 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop#0
-rt:drop#1
+rt:drop
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2

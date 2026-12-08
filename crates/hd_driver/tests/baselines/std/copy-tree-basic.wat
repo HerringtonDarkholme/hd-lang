@@ -5,7 +5,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 84 funcref))
+  (import "fixture" "table0" (table $table0 82 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $dialect i32) (local $self.1'1 i32) (local $self.0'2 i32) (local $message.1 i32) (local $message.0 i32) (local $self.16 i32) (local $self.15 i32) (local $value.22 i32) (local $value.23 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $self.2'2 i32)
     block
       block
@@ -78,7 +78,7 @@
               local.tee $self.2'1
               local.set $self.1'1
               i32.const 16
-              i32.const 9
+              i32.const 8
               call $rt:new/class-2
               local.set $self.1'1
               local.get $self.1'1
@@ -161,7 +161,7 @@
                 i32.const 9
                 local.get $provider0
                 i32.const 2936 ;; &vtable[rt:dyn_slot]
-                i32.const 66
+                i32.const 64
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
                 i32.const 0
@@ -190,7 +190,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 84 funcref))
+  (import "fixture" "table0" (table $table0 82 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $dialect i32) (local $self.1'1 i32) (local $self.0'2 i32) (local $message.1 i32) (local $message.0 i32) (local $self.16 i32) (local $self.15 i32) (local $value.22 i32) (local $value.23 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $self.2'2 i32)
     block
       block
@@ -263,7 +263,7 @@
               local.tee $self.2'1
               local.set $self.1'1
               i32.const 16
-              i32.const 9
+              i32.const 8
               call $rt:new
               local.set $self.1'1
               local.get $self.1'1
@@ -346,7 +346,7 @@
                 i32.const 9
                 local.get $provider0
                 i32.const 3276 ;; &vtable[rt:dyn_slot]
-                i32.const 66
+                i32.const 64
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
                 i32.const 0
@@ -376,7 +376,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 76 funcref))
+  (import "fixture" "table0" (table $table0 74 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $value.0 i32) (local $value.20 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     block
       ;; ...
@@ -396,7 +396,7 @@
       local.set $value.0
       local.set $value.20
       i32.const 16
-      i32.const 9
+      i32.const 8
       call $rt:new/class-2
       local.tee $t2
       i32.const 0
@@ -437,7 +437,7 @@
         i32.const 9
         local.get $t2
         i32.const 2896 ;; &vtable[rt:dyn_slot]
-        i32.const 56
+        i32.const 54
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

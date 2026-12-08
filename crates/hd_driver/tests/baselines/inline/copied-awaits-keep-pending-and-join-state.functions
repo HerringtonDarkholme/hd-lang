@@ -144,8 +144,6 @@ rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
-rt:drop#2
-rt:drop#3
 rt:list_buf#0
 rt:list_buf#1
 rt:drop_elems
@@ -358,8 +356,6 @@ rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
-rt:drop#2
-rt:drop#3
 rt:list_buf#0
 rt:list_buf#1
 rt:drop_elems
@@ -561,8 +557,6 @@ rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
-rt:drop#2
-rt:drop#3
 rt:list_buf#0
 rt:list_buf#1
 rt:drop_elems
@@ -770,8 +764,6 @@ rt:retain_known
 rt:release_ref#1
 rt:drop#0
 rt:drop#1
-rt:drop#2
-rt:drop#3
 rt:list_buf#0
 rt:list_buf#1
 rt:drop_elems

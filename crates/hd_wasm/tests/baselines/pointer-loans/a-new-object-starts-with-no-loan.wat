@@ -32,7 +32,7 @@
       i32.const 0
       local.set $t0
       i32.const 4
-      i32.const -2147483646
+      i32.const -2147450879
       call $rt:new/class-1
       local.set $t1
       local.get $t1

@@ -27,7 +27,7 @@
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 37 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -877,7 +877,7 @@
       if
         i32.const 1940 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
-        i32.const 30
+        i32.const 29
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -1051,7 +1051,7 @@
         local.set $t2
         local.get $t9
         local.get $t7
-        i32.const 30
+        i32.const 29
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -1065,7 +1065,7 @@
         i32.const 16
         i32.const 2019 ;; &"Duration::from_secs_f64 with an infinite value"
         i32.const 46
-        i32.const 29
+        i32.const 28
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1421,7 +1421,7 @@
           i32.const 16
           local.get $t9
           local.get $t7
-          i32.const 29
+          i32.const 28
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1774,7 +1774,7 @@
         i32.const 16
         local.get $t9
         local.get $t7
-        i32.const 29
+        i32.const 28
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1905,7 +1905,7 @@
           end
           i32.const 3112 ;; &"called `Option::unwrap()` on a `None` value"
           i32.const 43
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
           br 0
@@ -1937,7 +1937,7 @@
           end
           i32.const 3112 ;; &"called `Option::unwrap()` on a `None` value"
           i32.const 43
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
           br 0
@@ -2286,7 +2286,7 @@
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 37 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -3136,7 +3136,7 @@
       if
         i32.const 2281 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
-        i32.const 30
+        i32.const 29
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3310,7 +3310,7 @@
         local.set $t2
         local.get $t9
         local.get $t7
-        i32.const 30
+        i32.const 29
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3324,7 +3324,7 @@
         i32.const 16
         i32.const 2360 ;; &"Duration::from_secs_f64 with an infinite value"
         i32.const 46
-        i32.const 29
+        i32.const 28
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3680,7 +3680,7 @@
           i32.const 16
           local.get $t9
           local.get $t7
-          i32.const 29
+          i32.const 28
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -4033,7 +4033,7 @@
         i32.const 16
         local.get $t9
         local.get $t7
-        i32.const 29
+        i32.const 28
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -4164,7 +4164,7 @@
           end
           i32.const 3652 ;; &"called `Option::unwrap()` on a `None` value"
           i32.const 43
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
           br 0
@@ -4196,7 +4196,7 @@
           end
           i32.const 3652 ;; &"called `Option::unwrap()` on a `None` value"
           i32.const 43
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32 i32)
           unreachable
           br 0
@@ -4544,7 +4544,7 @@
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 36 funcref))
+  (import "fixture" "table0" (table $table0 35 funcref))
   (func $checked_point_add (param $t3 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32) (local $t2 i64)
     ;; (no span)
     local.get $t0
@@ -4811,7 +4811,7 @@
       end
       i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 29
+      i32.const 28
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -4835,7 +4835,7 @@
       end
       i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 29
+      i32.const 28
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -5016,7 +5016,7 @@
       if
         i32.const 1940 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
-        i32.const 29
+        i32.const 28
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -5063,7 +5063,7 @@
         end
         local.get $t7
         local.get $t6
-        i32.const 29
+        i32.const 28
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -5076,7 +5076,7 @@
       i32.const 16
       i32.const 2019 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
-      i32.const 28
+      i32.const 27
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -5194,7 +5194,7 @@
         i32.const 16
         local.get $t7
         local.get $t6
-        i32.const 28
+        i32.const 27
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -5332,7 +5332,7 @@
       i32.const 16
       local.get $t7
       local.get $t6
-      i32.const 28
+      i32.const 27
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -5387,7 +5387,7 @@
       end
       i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 29
+      i32.const 28
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -5413,7 +5413,7 @@
       end
       i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 29
+      i32.const 28
       call_indirect $table0 (param i32 i32)
       unreachable
     end

@@ -6,10 +6,10 @@
   (func $cursor (param $values i32) (result i32 i32) (local $t0 i32)
     ;; 8 |     values.iter()
     i32.const 12
-    i32.const 1
+    i32.const 32770
     call $rt:new/class-2
     local.tee $t0
-    i32.const 2
+    i32.const 1
     i32.store $heap
     local.get $t0
     local.get $values

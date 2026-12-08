@@ -14,8 +14,8 @@ use crate::map::{self, KeyOps};
 #[cfg(feature = "checked-report")]
 use crate::module::DescriptorKey;
 use crate::module::{
-    BUF, CYCLIC, DataAddr, EMPTY, Func, GLUE, Global, HEADER, HEAP, Import, Ins, Module, Sym, Val,
-    WasmVal as _, mem,
+    BUF, CYCLIC, DataAddr, EMPTY, Func, GLUE, Global, HEADER, HEAP, Import, Ins, MASKED, Module,
+    Sym, Val, WasmVal as _, mem,
 };
 use crate::{Entry, Input};
 
@@ -2813,12 +2813,24 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f.op(Instruction::If(BlockType::Empty));
             f.i32(1);
             f.global_set(Global::Tracing);
+            if m.masks.traced {
+                // A mask's addresses go to `visit` as its glue's would.
+                f.get(desc);
+                f.u32(MASKED);
+                f.op(Instruction::I32And);
+                f.op(Instruction::If(BlockType::Empty));
+                trace_masked(&mut f, 1, desc);
+                f.op(Instruction::Else);
+            }
             f.get(1);
             f.u32(HEADER);
             f.op(Instruction::I32Add);
             f.get(desc);
             f.sub(1);
             f.call_indirect(vec![Val::I32], vec![]);
+            if m.masks.traced {
+                f.op(Instruction::End);
+            }
             f.i32(0);
             f.global_set(Global::Tracing);
             f.op(Instruction::End);
@@ -3794,6 +3806,22 @@ fn free_class_loaded(m: &Module) -> Func {
 /// dispatch, so its generic path can reuse both values instead of loading and
 /// decoding the word again in [`Helper::FreeClass`].
 fn free_class_body(f: &mut Func, m: &Module, block: u32, desc: u32, class: u32) {
+    free_class_fast(f, m, block, desc, class, &|f| {
+        f.get(block);
+        f.call(Sym::Inst(m.runtime.free));
+    });
+}
+
+/// [`free_class_body`]'s fast path, a fixed class's free list, with
+/// `slow` for every other block. Cost: O(1).
+fn free_class_fast(
+    f: &mut Func,
+    m: &Module,
+    block: u32,
+    desc: u32,
+    class: u32,
+    slow: &dyn Fn(&mut Func),
+) {
     let r = m.runtime;
     let list = f.local(Val::I32);
     f.op(Instruction::Block(BlockType::Empty));
@@ -3828,8 +3856,7 @@ fn free_class_body(f: &mut Func, m: &Module, block: u32, desc: u32, class: u32) 
     f.op(Instruction::I32Store(mem(HEAP, u64::from(FREED), 2)));
     f.op(Instruction::Br(1));
     f.op(Instruction::End);
-    f.get(block);
-    f.call(Sym::Inst(r.free));
+    slow(f);
     f.op(Instruction::End);
 }
 
@@ -4008,7 +4035,7 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
     f.op(Instruction::Return);
     f.op(Instruction::End);
     f.get(block);
-    if m.acyclic && known && !m.drain_glues.is_empty() {
+    if m.acyclic && known && (!m.drain_glues.is_empty() || !m.masks.unrolled.is_empty()) {
         // Keep the recursive drain across a call boundary in optimizing
         // engines. This indirect call runs once for the outer structure;
         // the drain still dispatches its per-object recursive glue directly.
@@ -4020,10 +4047,13 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
     f
 }
 
-/// [`Helper::ReleaseDrain`]. A recursive type's glue
-/// ([`Module::drain_glues`]) is called directly when the descriptor names
-/// it, so that V8 can inline it here; any other glue goes through the
-/// table.
+/// [`Helper::ReleaseDrain`]. An object whose descriptor holds an
+/// owned-address mask ([`drop_mask`], §23.43) has its addresses counted
+/// here with no glue, unrolled for a recursive layout's mask
+/// ([`crate::module::Masks::unrolled`]); when such masks exist, the free's
+/// fast path is inline. A recursive type's glue ([`Module::drain_glues`])
+/// is called directly when the descriptor names it, so that V8 can inline
+/// it here; any other glue goes through the table.
 fn release_drain(m: &Module) -> Func {
     let mut f = m.func("rt:release_drain", vec![Val::I32], vec![]);
     let (block, slot, desc) = (0, f.local(Val::I32), f.local(Val::I32));
@@ -4034,8 +4064,41 @@ fn release_drain(m: &Module) -> Func {
     f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
     f.op(Instruction::LocalTee(desc));
     glue_of(&mut f);
-    f.op(Instruction::LocalTee(slot));
+    f.set(slot);
+    f.op(Instruction::Block(BlockType::Empty));
+    // A recursive layout's mask, whose objects this loop drains one after
+    // another, is tested first and runs its addresses unrolled.
+    let scratch = f.locals([Val::I32; 3]);
+    for &mask in &m.masks.unrolled {
+        f.get(slot);
+        f.u32(mask);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        let mut rest = mask & (MASKED - 1);
+        while rest != 0 {
+            release_masked(&mut f, m, scratch, &|f| {
+                f.get(block);
+                f.op(Instruction::I32Load(mem(
+                    HEAP,
+                    u64::from(HEADER + 4 * rest.trailing_zeros()),
+                    2,
+                )));
+            });
+            rest &= rest - 1;
+        }
+        f.op(Instruction::Br(1));
+        f.op(Instruction::End);
+    }
+    f.get(slot);
     f.op(Instruction::If(BlockType::Empty));
+    if m.masks.walked {
+        f.get(slot);
+        f.u32(MASKED);
+        f.op(Instruction::I32And);
+        f.op(Instruction::If(BlockType::Empty));
+        drain_masked(&mut f, m, block, slot, scratch);
+        f.op(Instruction::Else);
+    }
     if m.drain_glues.is_empty() {
         f.get(block);
         f.u32(HEADER);
@@ -4046,8 +4109,31 @@ fn release_drain(m: &Module) -> Func {
     } else {
         dispatch_glue(&mut f, &m.drain_glues, block, slot);
     }
+    if m.masks.walked {
+        f.op(Instruction::End);
+    }
     f.op(Instruction::End);
-    free_loaded_object(&mut f, m, block, desc);
+    f.op(Instruction::End);
+    if !m.masks.unrolled.is_empty() && m.fixed_allocations && m.runtime.checked.is_none() {
+        // The free's fast path inline: a recursive layout's object, which
+        // this loop frees one after another, costs no call.
+        // The slow path takes the shared helper, so no `free` site is new.
+        let class = f.local(Val::I32);
+        f.get(desc);
+        f.u32(crate::module::CLASS_MASK);
+        f.op(Instruction::I32And);
+        f.u32(crate::module::CLASS_SHIFT);
+        f.op(Instruction::I32ShrU);
+        f.set(class);
+        free_class_fast(&mut f, m, block, desc, class, &|f| {
+            f.get(block);
+            f.get(desc);
+            f.get(class);
+            f.helper(Helper::FreeClassLoaded);
+        });
+    } else {
+        free_loaded_object(&mut f, m, block, desc);
+    }
     f.global_get(Global::ReleaseHead);
     f.op(Instruction::LocalTee(block));
     f.op(Instruction::If(BlockType::Empty));
@@ -4060,6 +4146,198 @@ fn release_drain(m: &Module) -> Func {
     f.i32(0);
     f.global_set(Global::Releasing);
     f
+}
+
+/// The owned-address mask of a release glue [`Helper::DropParts`]
+/// `{ leaves, parts }`, when one describes it: bit `k` for each payload
+/// word `k` that holds a known payload start or null, and nothing else
+/// counted. Every part must be such an address ([`Counted::Address`] or
+/// [`Counted::Optional`] of a known start, a collection's buffer
+/// [`Counted::Coll`]) or a small struct of them, an `i32` at a word
+/// offset below [`MASKED`]'s bit. A string's address (it may point into
+/// its block), a sum whose counted fields depend on its tag, a `Drop`
+/// hook or a payload past the mask's words keeps its glue. This is Pion's
+/// `PION_FLAG_DROP_MASK` (`pion_rc_mask`), in hd's 16-bit glue field.
+/// Cost: O(the parts).
+pub(crate) fn drop_mask(leaves: &[Leaf], parts: &[(u32, Counted)]) -> Option<u32> {
+    fn add(c: &Counted, first: u32, leaves: &[Leaf], mask: &mut u32) -> bool {
+        match c {
+            Counted::Address { index, known: true }
+            | Counted::Optional { index, known: true }
+            | Counted::Coll { index } => {
+                let Some(leaf) = leaves.get((first + index) as usize) else {
+                    return false;
+                };
+                let word = leaf.offset / 4;
+                if leaf.val != Val::I32 || leaf.offset % 4 != 0 || word >= MASKED.trailing_zeros() {
+                    return false;
+                }
+                *mask |= 1 << word;
+                true
+            }
+            Counted::Shims(s) if !s.hooked && s.skip.is_none() => s
+                .small
+                .as_ref()
+                .is_some_and(|each| each.iter().all(|c| add(c, first, leaves, mask))),
+            _ => false,
+        }
+    }
+    let mut mask = 0;
+    (!parts.is_empty()
+        && parts
+            .iter()
+            .all(|(first, c)| add(c, *first, leaves, &mut mask)))
+    .then_some(MASKED | mask)
+}
+
+/// The drain's body for an object whose glue field in local `field` is
+/// an owned-address mask ([`drop_mask`]): for each set bit, low to high
+/// (`ctz`), one count less on the address in that payload word, inline
+/// ([`count_known`]), and at its last count the block joins the pending
+/// list this drain pops, so a recursive structure needs no native stack.
+/// No glue is called, directly or through the table. This is Pion's
+/// `pion_destroy` over `pion_rc_mask`, with Perceus' drop specialization
+/// (Reinking et al., PLDI 2021) done once per layout instead of once per
+/// type. Cost per object: one step per owned address.
+fn drain_masked(f: &mut Func, m: &Module, block: u32, field: u32, scratch: [u32; 3]) {
+    let bits = f.local(Val::I32);
+    f.get(field);
+    f.u32(MASKED - 1);
+    f.op(Instruction::I32And);
+    f.set(bits);
+    // A mask is never empty: each part sets a bit.
+    f.op(Instruction::Loop(BlockType::Empty));
+    release_masked(f, m, scratch, &|f| {
+        f.get(block);
+        f.get(bits);
+        f.op(Instruction::I32Ctz);
+        f.shl(2);
+        f.op(Instruction::I32Add);
+        f.op(Instruction::I32Load(mem(HEAP, u64::from(HEADER), 2)));
+    });
+    f.get(bits);
+    f.get(bits);
+    f.sub(1);
+    f.op(Instruction::I32And);
+    f.op(Instruction::LocalTee(bits));
+    f.op(Instruction::BrIf(0));
+    f.op(Instruction::End);
+}
+
+/// One count less on the owned address `load` pushes, inside the drain
+/// ([`count_known`]); at its last count its block joins the pending list.
+/// `scratch` holds the address, its header and its count.
+fn release_masked(f: &mut Func, m: &Module, scratch: [u32; 3], load: &dyn Fn(&mut Func)) {
+    let [at, held, count] = scratch;
+    load(f);
+    f.set(at);
+    f.op(Instruction::Block(BlockType::Empty));
+    count_known(f, m, at, held, count, &|f, depth| {
+        f.op(Instruction::Br(depth));
+    });
+    link_pending(f, held);
+    f.op(Instruction::End);
+}
+
+/// The collector's trace of an object whose glue field in local `field`
+/// is an owned-address mask ([`drop_mask`]): each non-null address goes
+/// through [`Helper::ReleaseKnown`], which hands it to `visit` while
+/// `Tracing` is set, as the glue's own release would.
+fn trace_masked(f: &mut Func, block: u32, field: u32) {
+    let [bits, at] = f.locals([Val::I32; 2]);
+    f.get(field);
+    f.u32(MASKED - 1);
+    f.op(Instruction::I32And);
+    f.set(bits);
+    f.op(Instruction::Loop(BlockType::Empty));
+    f.get(block);
+    f.get(bits);
+    f.op(Instruction::I32Ctz);
+    f.shl(2);
+    f.op(Instruction::I32Add);
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(HEADER), 2)));
+    f.op(Instruction::LocalTee(at));
+    f.op(Instruction::If(BlockType::Empty));
+    f.get(at);
+    f.helper(Helper::ReleaseKnown);
+    f.op(Instruction::End);
+    f.get(bits);
+    f.get(bits);
+    f.sub(1);
+    f.op(Instruction::I32And);
+    f.op(Instruction::LocalTee(bits));
+    f.op(Instruction::BrIf(0));
+    f.op(Instruction::End);
+}
+
+/// One count less on the known payload start (or null) in local
+/// `address`, inside a drain (`Releasing` is set, so no collector traces):
+/// as the glue's [`Helper::ReleaseKnown`] does, with its fast paths
+/// inline. Null and a static object's count of 0 release nothing; a
+/// count above 1 comes off here, or in a module with cycle collection
+/// goes to the helper, which makes a cycle-capable object a candidate.
+/// At the last count the header's address is left in `block` and the
+/// code falls through; every other case runs `done`, given how many
+/// `if`s deep it stands, which leaves the enclosing block. A checked build calls the helper for every
+/// address, so its audit sees each count as the glue's would.
+fn count_known(
+    f: &mut Func,
+    m: &Module,
+    address: u32,
+    block: u32,
+    count: u32,
+    done: &dyn Fn(&mut Func, u32),
+) {
+    if m.runtime.checked.is_some() {
+        f.get(address);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(address);
+        f.helper(Helper::ReleaseKnown);
+        f.op(Instruction::End);
+        done(f, 0);
+        return;
+    }
+    f.get(address);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    done(f, 1);
+    f.op(Instruction::End);
+    f.get(address);
+    f.u32(HEADER);
+    f.op(Instruction::I32Sub);
+    f.op(Instruction::LocalTee(block));
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.op(Instruction::LocalTee(count));
+    f.i32(1);
+    f.op(Instruction::I32GtU);
+    f.op(Instruction::If(BlockType::Empty));
+    if m.acyclic {
+        f.get(block);
+        f.get(count);
+        f.sub(1);
+        f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
+    } else {
+        // A shared object may be a cycle candidate: the helper decides.
+        f.get(address);
+        f.helper(Helper::ReleaseKnown);
+    }
+    done(f, 1);
+    f.op(Instruction::End);
+    f.get(count);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    done(f, 1);
+    f.op(Instruction::End);
+}
+
+/// Puts the block in local `block`, whose last count was taken, at the
+/// head of the pending list, linked through its count word.
+fn link_pending(f: &mut Func, block: u32) {
+    f.get(block);
+    f.global_get(Global::ReleaseHead);
+    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
+    f.get(block);
+    f.global_set(Global::ReleaseHead);
 }
 
 /// Frees a block whose descriptor is already in `desc`. The generic drain

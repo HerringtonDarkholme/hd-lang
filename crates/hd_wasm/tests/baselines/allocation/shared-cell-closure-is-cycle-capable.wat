@@ -20,7 +20,7 @@
     ;; 8 |     read := fn() -> i32: count
       local.get $count
       call $rt:retain_known
-      i32.const 5
+      i32.const 4
       local.set $seed
       local.get $count
       local.set $read.1

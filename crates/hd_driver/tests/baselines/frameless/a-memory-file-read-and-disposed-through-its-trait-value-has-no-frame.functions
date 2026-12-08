@@ -217,7 +217,6 @@ rt:drop#0
 rt:drop#1
 rt:drop#2
 rt:drop#3
-rt:drop#4
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -488,7 +487,6 @@ rt:drop#0
 rt:drop#1
 rt:drop#2
 rt:drop#3
-rt:drop#4
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2

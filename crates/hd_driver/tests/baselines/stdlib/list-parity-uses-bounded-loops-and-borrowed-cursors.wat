@@ -162,7 +162,7 @@
           local.set $t2
           local.set $t3
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new/class-2
           local.set $t4
           local.get $t4
@@ -240,7 +240,7 @@
           local.set $t2
           local.set $t3
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new/class-2
           local.set $t4
           local.get $t4
@@ -380,7 +380,7 @@
           local.set $t2
           local.set $t3
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new/class-2
           local.set $t4
           local.get $t4
@@ -477,7 +477,7 @@
           local.set $chunk
           local.set $t1
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new/class-2
           local.set $t2
           local.get $t2
@@ -663,7 +663,7 @@
                   local.get $t8
                   call $rt:release_ref'1
                   i32.const 16
-                  i32.const -2147483646
+                  i32.const -2147450874
                   call $rt:new/class-2
                   local.set $t8
                   local.get $t8
@@ -1026,7 +1026,7 @@
   (func $compact (param $items i32) (local $t0 i32)
     ;; 7 |     items.dedup_by_key(fn(item): item.len())
     block
-      i32.const 11
+      i32.const 9
       local.set $t0
       local.get $items
       local.get $t0
@@ -1060,7 +1060,7 @@
     local.get $t1
     i32.store $heap
     block
-      i32.const 12
+      i32.const 10
       local.set $t1
       local.get $items
       local.get $value
@@ -1271,7 +1271,7 @@
           local.set $t3
           local.set $t4
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new
           local.set $t5
           local.get $t5
@@ -1441,7 +1441,7 @@
           local.set $t1
           local.set $t2
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new
           local.set $t3
           local.get $t3
@@ -1673,7 +1673,7 @@
           local.set $out'1
           local.set $value'1
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new
           local.set $t1
           local.get $t1
@@ -1862,7 +1862,7 @@
           local.set $chunk
           local.set $t6
           i32.const 16
-          i32.const -2147483646
+          i32.const -2147450874
           call $rt:new
           local.set $t7
           local.get $t7
@@ -2140,7 +2140,7 @@
                   local.get $t12
                   call $rt:release_ref'1
                   i32.const 16
-                  i32.const -2147483646
+                  i32.const -2147450874
                   call $rt:new
                   local.set $t12
                   local.get $t12
@@ -2595,7 +2595,7 @@
   (func $compact (param $items i32) (local $t0 i32)
     ;; 7 |     items.dedup_by_key(fn(item): item.len())
     block
-      i32.const 11
+      i32.const 9
       local.set $t0
       local.get $items
       local.get $t0
@@ -2629,7 +2629,7 @@
     local.get $t1
     i32.store $heap
     block
-      i32.const 12
+      i32.const 10
       local.set $t1
       local.get $items
       local.get $value
@@ -2776,7 +2776,7 @@
     i32.load $heap
     local.set $value
     i32.const 16
-    i32.const -2147483646
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t1
     i32.const 24 ;; &empty-buffer
@@ -2836,7 +2836,7 @@
     end
     ;; 22 |     println(debug(saved))
     i32.const 16
-    i32.const -2147483646
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $value
     i32.const 24 ;; &empty-buffer
@@ -2961,7 +2961,7 @@
     local.get $value
     i32.store $heap offset=4
     i32.const 16
-    i32.const -2147483646
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $value
     i32.const 24 ;; &empty-buffer
@@ -3041,7 +3041,7 @@
     i32.store $heap
     local.set $items
     i32.const 16
-    i32.const -2147483646
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $value
     i32.const 24 ;; &empty-buffer
@@ -3203,7 +3203,7 @@
             call $"impl[T] ListView[T].to_list[string]"
             local.set $items
             i32.const 16
-            i32.const -2147483646
+            i32.const -2147450874
             call $rt:new/class-2
             local.tee $value
             i32.const 24 ;; &empty-buffer
@@ -3493,7 +3493,7 @@
   (func $compact (param $items i32)
     ;; 7 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
-    i32.const 11
+    i32.const 9
     call $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -3523,7 +3523,7 @@
     i32.store $heap
     local.get $items
     local.get $value
-    i32.const 12
+    i32.const 10
     call $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]"
     local.get $t0
     i32.const 16

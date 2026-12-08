@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $main (local $value.0'1 i32) (local $value.1 i64) (local $value.0'2 i32) (local $t1 i32) (local $value.0'3 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t5 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -380,7 +380,7 @@
         i32.const 16
         i32.const 1263 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -412,7 +412,7 @@
             i32.const 16
             i32.const 1263 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -453,7 +453,7 @@
       i32.const 16
       i32.const 1263 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     ;; 18 |     match value:
@@ -487,7 +487,7 @@
             i32.const 16
             i32.const 1263 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -530,7 +530,7 @@
             i32.const 16
             i32.const 1263 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -576,7 +576,7 @@
         i32.const 16
         i32.const 1263 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -632,7 +632,7 @@
         i32.const 16
         i32.const 1263 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -677,7 +677,7 @@
         i32.const 16
         i32.const 1263 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -707,7 +707,7 @@
           i32.const 16
           i32.const 1263 ;; &"typed range failure"
           i32.const 19
-          i32.const 19
+          i32.const 18
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
           br 0
@@ -765,7 +765,7 @@
             i32.const 16
             i32.const 1263 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -810,7 +810,7 @@
         i32.const 16
         i32.const 1263 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -867,7 +867,7 @@
             i32.const 16
             i32.const 1263 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -908,7 +908,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $main (local $value.0'1 i32) (local $value.1 i64) (local $value.0'2 i32) (local $t1 i32) (local $value.0'3 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t6 i32) (local $t5 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -1273,7 +1273,7 @@
         i32.const 16
         i32.const 1664 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -1305,7 +1305,7 @@
             i32.const 16
             i32.const 1664 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -1346,7 +1346,7 @@
       i32.const 16
       i32.const 1664 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     ;; 18 |     match value:
@@ -1380,7 +1380,7 @@
             i32.const 16
             i32.const 1664 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -1423,7 +1423,7 @@
             i32.const 16
             i32.const 1664 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -1469,7 +1469,7 @@
         i32.const 16
         i32.const 1664 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -1525,7 +1525,7 @@
         i32.const 16
         i32.const 1664 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -1570,7 +1570,7 @@
         i32.const 16
         i32.const 1664 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -1600,7 +1600,7 @@
           i32.const 16
           i32.const 1664 ;; &"typed range failure"
           i32.const 19
-          i32.const 19
+          i32.const 18
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
           br 0
@@ -1658,7 +1658,7 @@
             i32.const 16
             i32.const 1664 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -1703,7 +1703,7 @@
         i32.const 16
         i32.const 1664 ;; &"typed range failure"
         i32.const 19
-        i32.const 19
+        i32.const 18
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
     ;; 18 |     match value:
@@ -1760,7 +1760,7 @@
             i32.const 16
             i32.const 1664 ;; &"typed range failure"
             i32.const 19
-            i32.const 19
+            i32.const 18
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -1800,7 +1800,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $main (local $value i32) (local $t1 i64) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -1932,7 +1932,7 @@
       i32.const 16
       i32.const 1267 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1971,7 +1971,7 @@
       i32.const 16
       i32.const 1267 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2002,7 +2002,7 @@
       i32.const 16
       i32.const 1267 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2028,7 +2028,7 @@
       i32.const 16
       i32.const 1267 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2053,7 +2053,7 @@
       i32.const 16
       i32.const 1267 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2093,7 +2093,7 @@
       i32.const 16
       i32.const 1267 ;; &"typed range failure"
       i32.const 19
-      i32.const 19
+      i32.const 18
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

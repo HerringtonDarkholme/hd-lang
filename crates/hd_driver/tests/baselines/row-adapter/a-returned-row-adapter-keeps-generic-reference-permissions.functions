@@ -79,7 +79,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop
 rt:list_buf
 rt:drop_elems
 rt:ctx_find
@@ -185,7 +184,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:drop
 rt:list_buf
 rt:drop_elems
 rt:ctx_find
@@ -273,7 +271,6 @@ rt:str
 rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
-rt:drop
 rt:list_buf
 rt:drop_elems
 rt:ctx_find
@@ -373,7 +370,6 @@ rt:str
 rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
-rt:drop
 rt:list_buf
 rt:drop_elems
 rt:ctx_find

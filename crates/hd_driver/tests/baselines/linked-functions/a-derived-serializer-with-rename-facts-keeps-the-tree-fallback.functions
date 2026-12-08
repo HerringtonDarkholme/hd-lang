@@ -334,9 +334,7 @@ rt:retain_known
 rt:release_ref#1
 rt:release_fresh
 rt:release_spilled
-rt:drop#0
-rt:drop#1
-rt:drop#2
+rt:drop
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2

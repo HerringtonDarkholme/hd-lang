@@ -11,7 +11,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $alias_push (local $t4 i32) (local $t0 i32) (local $a i32) (local $t1 i32) (local $t2 i32) (local $c i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; 5 |     a := box([+1, 2])
     block
@@ -44,7 +44,7 @@
       i32.add
       local.set $t1
       i32.const 4
-      i32.const 1
+      i32.const 32769
       call $rt:new/class-1
       local.set $t0
       local.get $t0
@@ -194,7 +194,7 @@
               i32.eq
               if
                 local.get $t3
-                i32.const 1
+                i32.const 0
                 call_indirect $table0 (param i32) (result i32)
                 local.set $t3
                 local.get $a

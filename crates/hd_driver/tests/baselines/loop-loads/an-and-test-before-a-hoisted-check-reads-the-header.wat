@@ -132,7 +132,7 @@
     i32.store $heap
     local.set $value'1
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $top
     i32.const 672 ;; &empty-buffer

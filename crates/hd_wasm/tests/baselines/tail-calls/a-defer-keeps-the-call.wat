@@ -56,10 +56,10 @@
           i64.store $heap
     ;; 15 |         k = 1
           i32.const 8
-          i32.const -2147483647
+          i32.const -2147450878
           call $rt:new/class-1
           local.tee $t2
-          i32.const 5
+          i32.const 4
           i32.store $heap
           local.get $t2
           local.get $k

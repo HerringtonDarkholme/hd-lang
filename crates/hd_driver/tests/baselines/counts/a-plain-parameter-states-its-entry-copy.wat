@@ -21,7 +21,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 25 funcref))
   (func $"same[i32]" (param $t0 i32) (result i32)
     ;; 20 |     value
     local.get $t0
@@ -91,13 +91,13 @@
     local.tee $t0
     global.set $stack
     i32.const 7
-    i32.const 10
+    i32.const 9
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $original.1
     local.tee $original.0
     ;; 40 |     println(same(original))
     local.get $original.1
-    i32.const 11
+    i32.const 10
     call_indirect $table0 (param i32 i32) (result i32 i32)
     local.set $t1
     local.tee $items.buffer.capacity
@@ -117,7 +117,7 @@
     end
     ;; 41 |     println(same(+7))
     i32.const 7
-    i32.const 12
+    i32.const 11
     call_indirect $table0 (param i32) (result i32)
     local.get $provider0
     local.get $provider0.vtable
@@ -130,7 +130,7 @@
     end
     local.get $original.0
     local.get $original.1
-    i32.const 13
+    i32.const 12
     call_indirect $table0 (param i32 i32) (result i32)
     local.tee $t1
     i32.const 0
@@ -162,7 +162,7 @@
       call $rt:release_ref'1
     end
     ;; 43 |     call := make()
-    i32.const 14
+    i32.const 13
     call_indirect $table0 (result i32)
     ;; 44 |     println(call(original))
     local.tee $t1
@@ -199,7 +199,7 @@
     ;; 45 |     println(read(&original))
     local.get $original.0
     local.get $original.1
-    i32.const 15
+    i32.const 14
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $provider0
     local.get $provider0.vtable
@@ -224,7 +224,7 @@
     local.get $t1
     ;; 47 |     println(same(shared).text)
     local.tee $items.buffer.capacity
-    i32.const 16
+    i32.const 15
     call_indirect $table0 (param i32) (result i32)
     drop
     local.get $items.buffer.capacity
@@ -260,7 +260,7 @@
       end
     end
     local.get $t1
-    i32.const 17
+    i32.const 16
     call_indirect $table0 (param i32) (result i32)
     local.tee $items.buffer.capacity
     i32.const 0
@@ -316,7 +316,7 @@
     end
     ;; 49 |     println(keep(+7)())
     i32.const 7
-    i32.const 18
+    i32.const 17
     call_indirect $table0 (param i32) (result i32)
     local.tee $items.buffer.capacity
     i32.const 0
@@ -394,7 +394,7 @@
         i32.const 14
         i32.const 596 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 9
+        i32.const 8
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -469,7 +469,7 @@
     local.get $items.buffer.ptr
     local.get $items.buffer.capacity
     local.get $t1
-    i32.const 19
+    i32.const 18
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     local.tee $t1
     call $rt:release_spilled
@@ -503,10 +503,10 @@
   (func $"keep[*Named]" (param $t1 i32) (result i32) (local $t0 i32)
     ;; 24 |     fn() -> T: value
     i32.const 8
-    i32.const -2147483646
+    i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 20
+    i32.const 19
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -546,10 +546,10 @@
   (func $"keep[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 24 |     fn() -> T: value
     i32.const 12
-    i32.const 3
+    i32.const 2
     call $rt:new/class-2
     local.tee $t0
-    i32.const 21
+    i32.const 20
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -565,7 +565,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 22
+    i32.const 21
     i32.store $heap
     local.get $t0
     local.get $t1

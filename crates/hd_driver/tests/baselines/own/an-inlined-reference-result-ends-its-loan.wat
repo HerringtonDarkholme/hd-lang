@@ -6,7 +6,7 @@
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $self i32) (local $message.0 i32) (local $message.1 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
@@ -34,7 +34,7 @@
             end
             local.get $message.0
             local.get $message.1
-            i32.const 2
+            i32.const 1
             call_indirect $table0 (param i32 i32)
             unreachable
             br 0
@@ -87,7 +87,7 @@
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $self i32) (local $message.0 i32) (local $message.1 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
@@ -115,7 +115,7 @@
             end
             local.get $message.0
             local.get $message.1
-            i32.const 2
+            i32.const 1
             call_indirect $table0 (param i32 i32)
             unreachable
             br 0
@@ -172,7 +172,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
@@ -255,7 +255,7 @@
       end
       i32.const 628 ;; &"slot"
       i32.const 4
-      i32.const 2
+      i32.const 1
       call_indirect $table0 (param i32 i32)
       unreachable
     end

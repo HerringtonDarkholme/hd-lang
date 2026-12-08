@@ -1,0 +1,48 @@
+# @dump: stdout
+# @build: release | release checked
+# `Node`'s owned addresses, `tag` and `next`, are a mask in its
+# descriptor (crates/hd_wasm/DESIGN.md §23.43), so the drain counts them
+# inline with no glue call. A last count joins the pending list, so a
+# chain of 200000 nodes drains with a bounded native stack. A `Tag` holds
+# a string, which no mask describes: its glue still runs from the same
+# drain. A node that another chain still holds loses one count and
+# survives: the second chain still reads it after the first drops. The
+# checked build's audit finds every block freed.
+struct Tag:
+    name: string
+
+struct Node:
+    value: i64
+    tag: (*Tag)?
+    next: (*Node)?
+
+fn chain(count: i64, tail: (*Node)?) -> (*Node)?:
+    let mut head = tail
+    for i in 0..count:
+        let tag: (*Tag)? = if i % 1000 == 0: .Some(box(Tag { name: "t$i" })) else: .None
+        head = .Some(box(Node { value: i, tag, next: head }))
+    head
+
+fn total(list: (*Node)?) -> i64:
+    let mut sum: i64 = 0
+    let mut at = list
+    while true:
+        match at:
+            .Some(node) =>
+                sum += node.value
+                match node.tag:
+                    .Some(t) => sum += i64(t.name.len())
+                    .None => pass
+                at = node.next
+            .None => break
+    sum
+
+pub fn main() -> void $ Console:
+    long := chain(200000, .None)
+    println(total(long))
+    shared := chain(3, .None)
+    let mut first = chain(2, shared)
+    second := chain(2, shared)
+    first = .None
+    println(total(second))
+    println(total(first))

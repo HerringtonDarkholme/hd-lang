@@ -4,7 +4,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 30 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 31 |     needs_base(value)
     block
@@ -50,7 +50,7 @@
       local.get $value
       local.get $t1
       local.get $t0
-      i32.const 25
+      i32.const 24
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $value
       local.get $t1
@@ -69,7 +69,7 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 28 funcref))
+  (import "fixture" "table0" (table $table0 27 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 31 |     needs_base(value)
     local.get $provider0
@@ -116,7 +116,7 @@
     local.get $value
     local.get $provider0.vtable
     local.get $provider0
-    i32.const 13
+    i32.const 12
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $provider0.vtable
     if

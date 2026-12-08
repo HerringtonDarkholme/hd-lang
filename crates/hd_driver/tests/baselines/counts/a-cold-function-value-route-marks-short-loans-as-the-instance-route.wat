@@ -26,7 +26,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $main'1 (param $frame i32) (result i32) (local $t4 i32) (local $t11 i32) (local $f i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 29 |     values := box({ "key": "payload" })
     global.get $stack
@@ -162,7 +162,7 @@
               i32.const 0
               local.set $t6
               i32.const 4
-              i32.const 1
+              i32.const 32769
               call $rt:new/class-1
               local.set $t5
               local.get $t5
@@ -196,7 +196,7 @@
               local.get $t5
               i32.const 664 ;; &"key"
               i32.const 3
-              i32.const 13
+              i32.const 12
               call_indirect $table0 (param i32 i32 i32) (result i32)
               local.set $f
               local.get $t1
@@ -342,7 +342,7 @@
             local.get $f
             i32.store $heap offset=4
     ;; 31 |     f := viewed()
-            i32.const 14
+            i32.const 13
             call_indirect $table0 (result i32)
             local.set $t5
             local.get $t5
@@ -1027,7 +1027,7 @@
           i32.store $heap
     ;; 11 |     pause!()
           i32.const 8
-          i32.const 2
+          i32.const 1
           call $rt:new/class-1
           local.set $key.1
           local.get $key.1
@@ -1583,7 +1583,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 15
+            i32.const 14
             local.set $step
     ;; 37 |     step!()
             global.get $stack
@@ -1973,7 +1973,7 @@
       local.get $t0
       local.get $t1
       local.get $values
-      i32.const 16
+      i32.const 15
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $values
     end
@@ -2237,7 +2237,7 @@
           i32.store $heap
     ;; 18 |     pause!()
           i32.const 8
-          i32.const 2
+          i32.const 1
           call $rt:new/class-1
           local.set $key.1
           local.get $key.1

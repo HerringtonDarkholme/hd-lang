@@ -86,7 +86,7 @@
       i32.const 0
       local.set $replace.2
       i32.const 12
-      i32.const -2147483646
+      i32.const -2147450874
       call $rt:new/class-2
       local.set $replace.0
       local.get $replace.0

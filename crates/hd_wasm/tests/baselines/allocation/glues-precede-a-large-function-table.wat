@@ -17,7 +17,7 @@
     ;; ...
     block
       ;; ...
-    ;; 261 |     if sum > 0:
+    ;; 263 |     if sum > 0:
       local.get $sum
       i32.load $heap
       local.set $t0
@@ -27,13 +27,13 @@
       local.set $t0
       local.get $t0
       if
-    ;; 262 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
+    ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
         i32.const 8
-        i32.const -2147483647
+        i32.const -2147450878
         call $rt:new/class-1
         local.set $t0
         local.get $t0
-        i32.const 32776
+        i32.const 32775
         i32.store $heap
         local.get $t0
         local.get $sum
@@ -55,7 +55,7 @@
         local.set $t0
         i32.const 0
         local.set $out
-    ;; 263 |         println("$sum ${target.value}")
+    ;; 265 |         println("$sum ${target.value}")
         local.get $sum
         local.set $out
         local.get $out
@@ -300,14 +300,14 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[string]"
-    ;; 261 |     if sum > 0:
+    ;; 263 |     if sum > 0:
       end
       ;; ...
     end
     ;; ...
   )
   (func $main#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
-    ;; 262 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
+    ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
     local.get $env
     i32.load $heap offset=4
     local.set $env

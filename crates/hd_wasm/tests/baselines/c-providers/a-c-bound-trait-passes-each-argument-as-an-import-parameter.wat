@@ -34,7 +34,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $value.0 i32) (local $t4 i32) (local $data i32) (local $t3 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $offset'1 i32) (local $width'1 i32) (local $width'2 i32) (local $offset'2 i32) (local $value'4 i64) (local $t5 i64) (local $t6 i64) (local $offset'3 i32) (local $offset'4 i32) (local $offset'5 i32) (local $offset'6 i32) (local $offset'7 i32) (local $offset'8 i32) (local $size i32) (local $result.0 i32) (local $t7 i32) (local $offset'9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $stack
@@ -167,7 +167,7 @@
             local.set $provider1
     ;; 18 |     disk := $.use(Disk)
             i32.const 4
-            i32.const 1
+            i32.const 32769
             call $rt:new/class-1
             local.set $data
     ;; 20 |     let data: List[u8] = [1, 2]
@@ -196,7 +196,7 @@
             local.set $provider1
     ;; 18 |     disk := $.use(Disk)
             i32.const 4
-            i32.const 1
+            i32.const 32769
             call $rt:new/class-1
             local.set $provider1
             local.get $t1

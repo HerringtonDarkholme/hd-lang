@@ -164,7 +164,76 @@ mod tests {
         }
     }
 
+    /// A cycle-capable masked object's drain counts each owned address
+    /// for its glue, so its helper calls are the glue's delegated releases,
+    /// not conservative sites of their own (`crates/hd_wasm/DESIGN.md` §23.43).
+    #[test]
+    fn a_masked_drain_reports_no_conservative_release() {
+        use hd_wasm::testing::layout::Leaf;
+        use hd_wasm::testing::rt::Counted;
+        let leaf = |offset| Leaf {
+            offset,
+            val: Val::I32,
+            bytes: 4,
+            signed: false,
+        };
+        let glue = Sym::Helper(Helper::DropParts {
+            leaves: vec![leaf(0), leaf(4)],
+            parts: vec![
+                (
+                    0,
+                    Counted::Address {
+                        index: 0,
+                        known: true,
+                    },
+                ),
+                (
+                    1,
+                    Counted::Optional {
+                        index: 0,
+                        known: true,
+                    },
+                ),
+            ],
+        });
+        let mapped = count_wrapper_with(Helper::ReleaseKnown, true, |caller| {
+            caller.glue(glue.clone());
+            caller.u32(hd_wasm::testing::module::CYCLIC + 1);
+            caller.op(hd_wasm::testing::op::Op::I32Add);
+            caller.drain_glue(glue.clone());
+            caller.op(hd_wasm::testing::op::Op::Drop);
+        });
+        let drain = mapped
+            .functions
+            .iter()
+            .find(|f| f.name == "rt:release_drain")
+            .expect("drain");
+        assert!(
+            mapped
+                .functions
+                .iter()
+                .all(|f| !f.name.starts_with("rt:drop")),
+            "the mask replaces the glue"
+        );
+        let conservative: Vec<_> = drain
+            .counts
+            .iter()
+            .filter(|c| {
+                c.action == CountAction::Release && matches!(c.reason, Reason::Conservative(_))
+            })
+            .collect();
+        assert!(conservative.is_empty(), "{conservative:?}");
+    }
+
     fn count_wrapper(h: Helper, tracked: bool) -> hd_wasm::MappedModule {
+        count_wrapper_with(h, tracked, |_| {})
+    }
+
+    fn count_wrapper_with(
+        h: Helper,
+        tracked: bool,
+        before: impl Fn(&mut hd_wasm::testing::module::Func),
+    ) -> hd_wasm::MappedModule {
         let mut module = Module::default();
         module.facts_mut().track_origins = tracked;
         let runtime = module.runtime;
@@ -204,6 +273,7 @@ mod tests {
         caller.origin_at = Some(0);
         caller.origin_root = Some(0);
         caller.origin_item = Some("app/release".into());
+        before(&mut caller);
         for i in 0..params {
             caller.get(u32::try_from(i).unwrap());
         }

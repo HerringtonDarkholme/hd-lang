@@ -259,7 +259,7 @@
       call $rt:new/class-2
       local.set $t0
       local.get $t0
-      i32.const 7
+      i32.const 6
       i32.store $heap
       local.get $t0
       local.get $captured.0
@@ -274,7 +274,7 @@
       call $rt:new/class-2
       local.set $t1
       local.get $t1
-      i32.const 8
+      i32.const 7
       i32.store $heap
       local.get $t1
       local.get $captured.0
@@ -342,11 +342,11 @@
       i32.store $heap
     ;; 15 |     fn!() -> usize:
       i32.const 8
-      i32.const -2147483646
+      i32.const -2147450878
       call $rt:new/class-1
       local.set $t0
       local.get $t0
-      i32.const 9
+      i32.const 8
       i32.store $heap
       local.get $t0
       local.get $count
@@ -423,7 +423,7 @@
       i32.const 0
       i32.store $heap
     ;; 21 |     let mut next = fn() -> usize:
-      i32.const 10
+      i32.const 9
       local.set $next.0
     ;; 24 |     next()
       local.get $count

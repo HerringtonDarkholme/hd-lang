@@ -9,7 +9,7 @@
     if (result i32)
     ;; 13 |         box(Node { left: .None, right: .None })
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147450877
       call $rt:new/class-1
       local.tee $depth
       i32.const 0
@@ -33,7 +33,7 @@
       local.set $depth
     ;; 14 |     else:
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147450877
       call $rt:new/class-1
       local.tee $t1
     ;; 15 |         box(Node { left: .Some(make(depth - 1)), right: .Some(make(depth - 1)) })

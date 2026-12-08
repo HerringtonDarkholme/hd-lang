@@ -13,11 +13,11 @@
       i32.const 408 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147450878
       call $rt:new/class-1
       local.set $callback
       local.get $callback
-      i32.const 8
+      i32.const 7
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -152,11 +152,11 @@
       i32.const 824 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147450878
       call $rt:new
       local.set $callback
       local.get $callback
-      i32.const 8
+      i32.const 7
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -287,14 +287,14 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new/class-1
     local.tee $callback
-    i32.const 8
+    i32.const 7
     i32.store $heap
     local.get $callback
     i32.const 408 ;; &vtable[original#adapter]
@@ -420,14 +420,14 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new
     local.tee $callback
-    i32.const 8
+    i32.const 7
     i32.store $heap
     local.get $callback
     i32.const 748 ;; &vtable[original#adapter]

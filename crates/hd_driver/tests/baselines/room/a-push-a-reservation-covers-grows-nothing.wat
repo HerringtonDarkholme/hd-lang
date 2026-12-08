@@ -245,7 +245,7 @@
     call $ranged
     local.set $value
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t3
     i32.const 624 ;; &empty-buffer
@@ -370,7 +370,7 @@
     call $signed
     local.set $value
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t4
     i32.const 624 ;; &empty-buffer
@@ -496,7 +496,7 @@
     call $offset
     local.set $value
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t5
     i32.const 624 ;; &empty-buffer
@@ -694,7 +694,7 @@
     call $offset
     local.set $value
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t3
     i32.const 624 ;; &empty-buffer
@@ -819,7 +819,7 @@
     call $signed
     local.set $value
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t4
     i32.const 624 ;; &empty-buffer
@@ -941,7 +941,7 @@
       end
     end
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $value
     i32.const 624 ;; &empty-buffer
@@ -1066,7 +1066,7 @@
     end
     local.set $xs
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $text.0'3
     i32.const 624 ;; &empty-buffer
@@ -1191,7 +1191,7 @@
     call $sized
     local.set $xs
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450874
     call $rt:new/class-2
     local.tee $t6
     i32.const 624 ;; &empty-buffer

@@ -1,9 +1,11 @@
 # @dump: wat
 # A program with 32,768 method slots, each called through a trait value
-# so its table keeps it. Release glues take the function
-# table's first slots, so `box(Leaf ...)` writes a small descriptor (glue
-# slot plus one, plus the cycle bit when set), while the closure's code
-# takes a slot past 32,767.
+# so its table keeps it. Release glues take the function table's first
+# slots, so a descriptor's glue field stays small however long the table
+# is. The closure's environment holds one known address, `sum`'s cell,
+# so its descriptor holds that owned-address mask (bit 15 and bit 1,
+# plus the cycle bit) and no glue slot, while the closure's code takes a
+# slot past 32,767.
 use std.meta.inline
 
 struct Leaf:

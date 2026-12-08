@@ -18,7 +18,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $"impl Slots.push" (param $self i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 14 |         for round in 0..64:
     block
@@ -117,7 +117,7 @@
             i32.eq
             if
               local.get $t0
-              i32.const 3
+              i32.const 2
               call_indirect $table0 (param i32) (result i32)
               local.set $t0
               local.get $self
@@ -222,7 +222,7 @@
       i32.add
       local.set $t0
       i32.const 4
-      i32.const 1
+      i32.const 32769
       call $rt:new/class-1
       local.set $t0
       local.get $t0
@@ -391,7 +391,7 @@
             end
             local.get $message.0
             local.get $message.1
-            i32.const 2
+            i32.const 1
             call_indirect $table0 (param i32 i32)
             unreachable
             br 0
@@ -574,7 +574,7 @@
             end
             local.get $message.0
             local.get $message.1
-            i32.const 2
+            i32.const 1
             call_indirect $table0 (param i32 i32)
             unreachable
             br 0

@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $tick (param $s.0 i32) (param $s.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 23 |     rec := $.use(Recorder)
     local.get $provider0
@@ -31,7 +31,7 @@
   (func $demo (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 28 |     tally := box(Log { lines: [] })
     i32.const 4
-    i32.const 1
+    i32.const 32769
     call $rt:new/class-1
     local.tee $t0
     i32.const 344 ;; &empty-buffer
@@ -54,20 +54,20 @@
     ;; 30 |         _ := tick(a)
     local.get $a.0
     local.get $a.1
-    i32.const 2
+    i32.const 1
     call_indirect $table0 (param i32 i32 i32)
     local.get $t2
-    i32.const 3
+    i32.const 2
     call_indirect $table0 (param i32) (result i32)
     drop
     ;; 31 |         _ := tick(b)
     local.get $t2
     local.get $b.0
     local.get $b.1
-    i32.const 2
+    i32.const 1
     call_indirect $table0 (param i32 i32 i32)
     local.get $t2
-    i32.const 3
+    i32.const 2
     call_indirect $table0 (param i32) (result i32)
     drop
     ;; 29 |     $.with(Recorder=tally):
@@ -110,7 +110,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 5
+      i32.const 4
       call_indirect $table0 (param i32) (result i32)
       local.set $t0
       local.get $self

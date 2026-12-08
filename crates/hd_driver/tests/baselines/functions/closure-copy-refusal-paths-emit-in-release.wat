@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 23 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $written (param $seed i32) (result i32) (local $counter i32) (local $t0 i32)
     ;; 62 |     let mut counter = Counter { value: seed }
     global.get $stack
@@ -36,7 +36,7 @@
     i32.add
     local.get $counter
     i32.const 0
-    i32.const 5
+    i32.const 4
     call_indirect $table0 (param i32 i32 i32)
     ;; 65 |     counter.value
     local.get $counter

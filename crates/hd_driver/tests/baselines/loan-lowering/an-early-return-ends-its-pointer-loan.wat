@@ -15,7 +15,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     if change:
     block
@@ -52,7 +52,7 @@
         i32.eq
         if
           local.get $change
-          i32.const 4
+          i32.const 3
           call_indirect $table0 (param i32) (result i32)
           local.set $change
           local.get $alias
@@ -106,7 +106,7 @@
       i32.add
       local.set $t0
       i32.const 4
-      i32.const 1
+      i32.const 32769
       call $rt:new/class-1
       local.set $t0
       local.get $t0
@@ -163,7 +163,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 4
+        i32.const 3
         call_indirect $table0 (param i32) (result i32)
         local.set $t0
         local.get $p
@@ -234,7 +234,7 @@
       i32.eq
       if
         local.get $t0
-        i32.const 4
+        i32.const 3
         call_indirect $table0 (param i32) (result i32)
         local.set $t0
         local.get $p
@@ -492,7 +492,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
     ;; 18 |     if change:
     local.get $change
@@ -523,7 +523,7 @@
       i32.eq
       if
         local.get $change
-        i32.const 4
+        i32.const 3
         call_indirect $table0 (param i32) (result i32)
         local.set $change
         local.get $alias
@@ -563,7 +563,7 @@
     i32.const 4
     i32.store $heap offset=20
     i32.const 4
-    i32.const 1
+    i32.const 32769
     call $rt:new/class-1
     local.tee $t1
     local.get $t0
@@ -612,7 +612,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32) (result i32)
       local.set $t0
       local.get $t1
@@ -677,7 +677,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32) (result i32)
       local.set $t0
       local.get $t1

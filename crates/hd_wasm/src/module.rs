@@ -138,6 +138,11 @@ pub const LOAN_STATE: u32 = (1 << COLLECTOR_SHIFT) - LOAN_SHARED;
 /// The descriptor's release glue: its table slot plus one, zero for none,
 /// below the borrow state.
 pub const GLUE: u32 = LOAN_SHARED - 1;
+/// The glue field's top bit: the field is no table slot but an
+/// owned-address mask, one bit per payload word below this bit that holds
+/// a known payload start or null (`rt::drop_mask`, §23.43). Only a link
+/// whose glues all take slots below it gives masks (`Module::mask_glues`).
+pub const MASKED: u32 = (GLUE >> 1) + 1;
 
 // The descriptor word's fields (§23.4) are disjoint and fill it: the glue
 // slot, the borrow state, the collector's three bits, the class and the
@@ -2021,6 +2026,9 @@ pub struct Module {
     /// at most [`DRAIN_GLUES`]: `rt:release_drain` calls these directly
     /// when a block's descriptor names one (§23.28).
     pub drain_glues: Vec<Sym>,
+    /// The owned-address masks ([`MASKED`]) that descriptors hold, as the
+    /// runtime's helpers test for them (`Module::mask_glues`).
+    pub masks: Masks,
     /// Reachable join! nodes use generation-checked weak waker targets.
     pub wakers: bool,
     /// A reachable idle hook: the drivers run it before they wait.
@@ -2112,6 +2120,7 @@ impl Module {
             shim_queue: Vec::new(),
             fixed_allocations: Default::default(),
             drain_glues: Vec::default(),
+            masks: Masks::default(),
             wakers: Default::default(),
             idle: Default::default(),
             cancellable: Default::default(),
@@ -2153,6 +2162,42 @@ fn recursive_glues(f: &Func, out: &mut Vec<Sym>) {
                 out.push(s);
             }
         }
+    }
+}
+
+/// What the owned-address masks of a link's descriptors ask of the
+/// runtime's helpers (`Module::mask_glues`, §23.43).
+#[derive(Clone, Debug, Default)]
+pub struct Masks {
+    /// The masks of recursive layouts, at most [`DRAIN_GLUES`], which
+    /// `rt:release_drain` tests first and runs unrolled.
+    pub unrolled: Vec<u32>,
+    /// Some other mask, which the drain walks bit by bit.
+    pub walked: bool,
+    /// Some cycle-capable object holds a mask, which the collector's
+    /// trace walks.
+    pub traced: bool,
+}
+
+impl Masks {
+    /// Whether any descriptor holds a mask.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.walked || !self.unrolled.is_empty()
+    }
+}
+
+/// The constant a descriptor's `Glue` at `k` in `body` adds (`rt::push_desc`):
+/// one, plus the cycle bit when set.
+fn descriptor_flags(body: &[Ins], k: usize) -> Option<u32> {
+    match body.get(k + 1..k + 3) {
+        Some(
+            &[
+                Ins::Op(Instruction::I32Const(c)),
+                Ins::Op(Instruction::I32Add),
+            ],
+        ) => Some(c.cast_unsigned()),
+        _ => None,
     }
 }
 
@@ -3018,6 +3063,102 @@ impl Module {
         Ok(())
     }
 
+    /// Gives each object whose release glue an owned-address mask
+    /// describes ([`crate::rt::drop_mask`]) that mask in its descriptor's
+    /// glue field, in place of the glue's table slot: the allocation's
+    /// `Glue(g); i32.const c; i32.add` becomes one constant, and its
+    /// recursive-glue mark goes. The glue is then linked only where some
+    /// other object still names it. Records in [`Module::masks`] what the
+    /// runtime's helpers must test for. It gives no mask when the glues
+    /// that keep their slots could reach [`MASKED`], so the glue field's
+    /// limit stays [`GLUE`]. Cost: two passes over the reached bodies.
+    fn mask_glues(&mut self, seen: &Reached) {
+        let mut masks: hd_base::HashMap<SymId, u32> = hd_base::HashMap::default();
+        let mut kept = hd_base::HashSet::default();
+        let mut cyclic = hd_base::HashSet::default();
+        let mut recursive = Vec::new();
+        for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
+            let Some(f) = f else { continue };
+            if !seen.contains(id) {
+                continue;
+            }
+            for (k, ins) in f.body.iter().enumerate() {
+                if let Ins::DrainGlue(g) = ins {
+                    recursive.push(*g);
+                    continue;
+                }
+                let (Ins::Glue(g) | Ins::Descriptor(g, _)) = ins else {
+                    continue;
+                };
+                let flags = descriptor_flags(&f.body, k);
+                let mask = match (&*self.symbols.get(*g), ins, flags) {
+                    (Sym::Helper(Helper::DropParts { leaves, parts }), Ins::Glue(_), Some(_)) => {
+                        crate::rt::drop_mask(leaves, parts)
+                    }
+                    _ => None,
+                };
+                match mask {
+                    Some(mask) => {
+                        masks.insert(*g, mask);
+                        if flags.is_some_and(|c| c & CYCLIC != 0) {
+                            cyclic.insert(*g);
+                        }
+                    }
+                    None => {
+                        kept.insert(*g);
+                    }
+                }
+            }
+        }
+        // A glue that some descriptor still names keeps its slot.
+        masks.retain(|g, _| !kept.contains(g));
+        if masks.is_empty() || u32::try_from(kept.len()).map_or(true, |n| n >= MASKED - 1) {
+            return;
+        }
+        let mut unrolled = Vec::new();
+        for g in recursive {
+            if let Some(&mask) = masks.get(&g)
+                && unrolled.len() < DRAIN_GLUES
+                && !unrolled.contains(&mask)
+            {
+                unrolled.push(mask);
+            }
+        }
+        self.masks = Masks {
+            walked: masks.values().any(|m| !unrolled.contains(m)),
+            traced: masks.keys().any(|g| cyclic.contains(g)),
+            unrolled,
+        };
+        for f in self.funcs.iter_mut().flatten() {
+            let mut changed = false;
+            for k in (0..f.body.len()).rev() {
+                let mask = match &f.body[k] {
+                    Ins::Glue(g) | Ins::DrainGlue(g) => masks.get(g).copied(),
+                    _ => None,
+                };
+                let Some(mask) = mask else { continue };
+                if matches!(f.body[k], Ins::DrainGlue(_)) {
+                    f.remove(k);
+                    changed = true;
+                    continue;
+                }
+                let Some(c) = descriptor_flags(&f.body, k) else {
+                    continue;
+                };
+                // The constant is the glue field's one plus the flags.
+                f.body[k] = Ins::Op(Instruction::I32Const(
+                    (mask + c.wrapping_sub(1)).cast_signed(),
+                ));
+                f.remove(k + 2);
+                f.remove(k + 1);
+                changed = true;
+            }
+            if changed {
+                f.rebuild_callees();
+            }
+        }
+    }
+
     /// Drops each release of a constant that holds no reference, such as
     /// an init's release of a binding's old `.None` once
     /// [`crate::opt::constants`] read the binding as that constant, and
@@ -3410,6 +3551,14 @@ impl Module {
                     Sym::Helper(crate::rt::Helper::IdleHook)
                 )
             });
+        #[cfg(feature = "checked-report")]
+        let aliases = self.runtime.report().is_some() && self.allocation_kind_reporting;
+        #[cfg(not(feature = "checked-report"))]
+        let aliases = false;
+        self.masks = Masks::default();
+        if !session && !self.open_world && !aliases {
+            self.mask_glues(&seen);
+        }
         let mut glues = Vec::new();
         for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
             if let Some(f) = f
@@ -3428,7 +3577,12 @@ impl Module {
             }
             f.rebuild_callees();
         });
-        if self.fixed_allocations || self.wakers || self.idle || !self.drain_glues.is_empty() {
+        if self.fixed_allocations
+            || self.wakers
+            || self.idle
+            || self.masks.any()
+            || !self.drain_glues.is_empty()
+        {
             self.keep(|_, s| !matches!(s, Sym::Helper(_)));
         }
         if !cyclic {
@@ -4046,11 +4200,19 @@ impl Module {
         let mut own: Vec<(u32, String)> = Vec::new();
         for (s, f) in &defined {
             // A release helper delegates its caller's already-counted operation.
-            // Explicit internal ownership sites and other actions stay visible.
+            // So do the drain and the collector's trace, which run a release
+            // glue's work: its glue, or a mask's addresses in its place
+            // (§23.43). Explicit internal ownership sites and other actions
+            // stay visible.
             let release_wrapper = self.track_origins
-                && matches!(&*self.symbols.get(*s), Sym::Helper(_))
-                && crate::views::helper_count_action(&self.symbols.get(*s))
-                    == Some(crate::views::CountAction::Release);
+                && match &*self.symbols.get(*s) {
+                    Sym::Helper(Helper::ReleaseDrain | Helper::CycleTrace) => true,
+                    h @ Sym::Helper(_) => {
+                        crate::views::helper_count_action(h)
+                            == Some(crate::views::CountAction::Release)
+                    }
+                    _ => false,
+                };
             let name = if f.name.starts_with("rt:") && seen[f.name.as_str()] > 1 {
                 let k = taken.entry(f.name.as_str()).or_default();
                 *k += 1;

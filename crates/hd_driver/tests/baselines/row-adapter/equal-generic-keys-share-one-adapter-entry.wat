@@ -11,11 +11,11 @@
       i32.const 0
       local.set $callback
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147450878
       call $rt:new/class-1
       local.set $callback
       local.get $callback
-      i32.const 8
+      i32.const 7
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -36,11 +36,11 @@
       i32.const 0
       local.set $callback
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147450878
       call $rt:new
       local.set $callback
       local.get $callback
-      i32.const 8
+      i32.const 7
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -56,10 +56,10 @@
   (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 32 |     callback
     i32.const 8
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 8
+    i32.const 7
     i32.store $heap
     local.get $t0
     local.get $callback
@@ -74,10 +74,10 @@
   (func $"adapt[i32, i32]" (param $callback i32) (result i32) (local $t0 i32)
     ;; 32 |     callback
     i32.const 8
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new
     local.tee $t0
-    i32.const 8
+    i32.const 7
     i32.store $heap
     local.get $t0
     local.get $callback

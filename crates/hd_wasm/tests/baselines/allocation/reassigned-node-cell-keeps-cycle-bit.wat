@@ -8,13 +8,13 @@
   (func $make_cycle (result i32) (local $t0 i32) (local $t1 i32)
     ;; 9 |     let node = box(Node { next: .None })
     i32.const 4
-    i32.const -2147483647
+    i32.const -2147450879
     call $rt:new/class-1
     local.tee $t0
     i32.const 0
     i32.store $heap
     i32.const 4
-    i32.const -2147483647
+    i32.const -2147450879
     call $rt:new/class-1
     local.tee $t1
     local.get $t0
@@ -34,7 +34,7 @@
     end
     ;; 9 |     let node = box(Node { next: .None })
     i32.const 4
-    i32.const -2147483647
+    i32.const -2147450879
     call $rt:new/class-1
     local.tee $t0
     ;; 10 |     parent := box(Node { next: .Some(node) })

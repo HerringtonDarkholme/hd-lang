@@ -25,7 +25,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $main#2'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t0 i32)
     ;; 11 |         let failed: Result[i32, string] = .Err("offline")
     local.get $frame
@@ -189,10 +189,10 @@
   (func $"impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[fn ! () -> Result[T, E] $ R,] for Fallback[F].wrap[i32, string, {open row}, {open row}, main#closure1]" (param $t1 i32) (param $t2 i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; (no span)
     i32.const 16
-    i32.const -2147483647
+    i32.const -2147450878
     call $rt:new/class-2
     local.tee $ctx
-    i32.const 12
+    i32.const 11
     i32.store $heap
     local.get $ctx
     local.get $t0
@@ -1129,7 +1129,7 @@
           i32.eqz
           if
     ;; 10 |     result := apply!(fallback(other, ())):
-            i32.const 13
+            i32.const 12
             local.get $t1
             i32.const 40
             i32.store $heap offset=12
