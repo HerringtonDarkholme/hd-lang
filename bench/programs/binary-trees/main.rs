@@ -1,65 +1,55 @@
 // binary-trees, max depth 17 (benchmarks game). Prints one line per depth.
 //
-// Adapted from the Computer Language Benchmarks Game binarytrees Rust
-// program (contributed by the Rust Project Developers and TeXitoi; 3-Clause
-// BSD), https://benchmarksgame-team.pages.debian.net/benchmarksgame/program/binarytrees-rust-1.html
-// Single-threaded: each tree is allocated in its own `typed_arena`, as
-// upstream, and freed when the arena drops. See SOURCE.md.
+// The same trees as main.hd: each node is its own counted, shared box
+// (`Rc<RefCell<Node>>`), the way hd's `box` is a counted object, and is
+// freed when its last count drops. See SOURCE.md.
 
-use typed_arena::Arena;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 const MAX_DEPTH: i32 = 17;
 const MIN_DEPTH: i32 = 4;
 
-struct Tree<'a> {
-    l: Option<&'a Tree<'a>>,
-    r: Option<&'a Tree<'a>>,
+struct Node {
+    left: Option<Rc<RefCell<Node>>>,
+    right: Option<Rc<RefCell<Node>>>,
 }
 
-fn item_check(t: &Option<&Tree>) -> i64 {
-    match *t {
-        None => 0,
-        Some(Tree { l, r }) => 1 + item_check(l) + item_check(r),
-    }
-}
-
-fn bottom_up_tree<'r>(arena: &'r Arena<Tree<'r>>, depth: i32) -> Option<&'r Tree<'r>> {
-    if depth >= 0 {
-        let t: &Tree<'r> = arena.alloc(Tree {
-            l: bottom_up_tree(arena, depth - 1),
-            r: bottom_up_tree(arena, depth - 1),
-        });
-        Some(t)
+fn make(depth: i32) -> Rc<RefCell<Node>> {
+    if depth == 0 {
+        Rc::new(RefCell::new(Node {
+            left: None,
+            right: None,
+        }))
     } else {
-        None
+        Rc::new(RefCell::new(Node {
+            left: Some(make(depth - 1)),
+            right: Some(make(depth - 1)),
+        }))
     }
 }
 
-fn inner(depth: i32, iterations: i32) -> String {
-    let mut chk = 0;
-    for _ in 0..iterations {
-        let arena = Arena::new();
-        let a = bottom_up_tree(&arena, depth);
-        chk += item_check(&a);
+fn check(node: &Rc<RefCell<Node>>) -> i64 {
+    let node = node.borrow();
+    match (&node.left, &node.right) {
+        (None, _) => 1,
+        (Some(left), None) => 1 + check(left),
+        (Some(left), Some(right)) => 1 + check(left) + check(right),
     }
-    format!("{iterations} {depth} {chk}")
 }
 
 fn main() {
-    {
-        let arena = Arena::new();
-        let depth = MAX_DEPTH + 1;
-        let tree = bottom_up_tree(&arena, depth);
-        println!("stretch {depth} {}", item_check(&tree));
+    println!("stretch {} {}", MAX_DEPTH + 1, check(&make(MAX_DEPTH + 1)));
+    let long = make(MAX_DEPTH);
+    let mut depth = MIN_DEPTH;
+    while depth <= MAX_DEPTH {
+        let iterations = 1i64 << (MAX_DEPTH - depth + MIN_DEPTH);
+        let mut sum = 0;
+        for _ in 0..iterations {
+            sum += check(&make(depth));
+        }
+        println!("{iterations} {depth} {sum}");
+        depth += 2;
     }
-
-    let long_lived_arena = Arena::new();
-    let long_lived_tree = bottom_up_tree(&long_lived_arena, MAX_DEPTH);
-
-    for depth in (MIN_DEPTH..=MAX_DEPTH).step_by(2) {
-        let iterations = 1 << (MAX_DEPTH - depth + MIN_DEPTH);
-        println!("{}", inner(depth, iterations));
-    }
-
-    println!("long {MAX_DEPTH} {}", item_check(&long_lived_tree));
+    println!("long {MAX_DEPTH} {}", check(&long));
 }
