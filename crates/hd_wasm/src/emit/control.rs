@@ -142,7 +142,7 @@ impl Em<'_, '_, '_> {
                 Task::If(i) => {
                     let [a, bw] = self.b.data[i as usize];
                     let r = self.rec(bw);
-                    self.slot(i)?;
+                    self.branch_value(i)?;
                     // Known at link time: only the arm that runs.
                     // As in V8 CommonOperatorReducer::ReduceBranch, a known
                     // condition selects its control edge. Operand effects

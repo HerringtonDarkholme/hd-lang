@@ -1154,6 +1154,69 @@
               local.set $value.query_error.3
               i32.const 0
               local.set $value.query_error.4
+              local.get $t0
+              local.get $t13
+              i32.store $heap offset=52
+              local.get $t0
+              local.get $t12
+              i32.store $heap offset=56
+              local.get $t0
+              local.get $t11
+              i32.store $heap offset=60
+              local.get $t0
+              local.get $t10
+              i32.store $heap offset=64
+              local.get $t0
+              local.get $t9
+              i32.store16 $heap offset=28
+              local.get $t0
+              local.get $t8
+              i32.store16 $heap offset=30
+              local.get $t0
+              local.get $t7
+              i32.store $heap offset=32
+              local.get $t0
+              local.get $t6
+              i32.store $heap offset=36
+              local.get $t0
+              local.get $t5
+              i32.store $heap offset=40
+              local.get $t0
+              local.get $t4
+              i32.store $heap offset=68
+              local.get $t0
+              local.get $error'1
+              i32.store $heap offset=72
+              local.get $t0
+              local.get $message.0'1
+              i32.store $heap offset=44
+              local.get $t0
+              local.get $message.1'1
+              i32.store $heap offset=48
+              local.get $t0
+              local.get $text.0
+              i32.store $heap offset=76
+              local.get $t0
+              local.get $t1
+              i32.store $heap offset=80
+              local.get $t0
+              local.get $text
+              i32.store8 $heap offset=84
+              local.get $t0
+              local.get $component
+              i32.store $heap offset=8
+              local.get $t0
+              local.get $t3
+              i32.store $heap offset=12
+              local.get $t0
+              local.get $t2
+              i32.store $heap offset=16
+              local.get $t0
+              local.get $value.0
+              i32.store $heap offset=20
+              local.get $t0
+              local.get $value.1
+              i32.store $heap offset=24
               br 1
             end
             local.get $message.0'2
@@ -1166,14 +1229,14 @@
             local.set $message.1'2
             local.get $error'2
             i32.const 1572 ;; &vtable[rt:dyn_slot]
-            local.set $t2
-            local.set $t3
+            local.set $t0
+            local.set $message.0'2
             i32.const 0
             local.set $error'2
             local.get $provider0.vtable
             local.get $provider0
-            local.get $t3
-            local.get $t2
+            local.get $message.0'2
+            local.get $t0
             i32.const 23
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
@@ -1186,84 +1249,21 @@
             local.set $message.1'2
             local.get $error'2
             i32.load $heap offset=4
-            local.set $value.query_error.4
+            local.set $value.1
             local.get $error'2
             i32.load $heap offset=8
-            local.set $value.query_error.3
+            local.set $value.0
             local.get $error'2
             i32.load $heap offset=12
             local.set $error'2
             local.get $message.1'2
-            local.get $value.query_error.4
-            local.get $value.query_error.3
+            local.get $value.1
+            local.get $value.0
             local.get $error'2
             call $"release_value[std.url.UrlError]"
           end
           i32.const 0
           local.set $error'2
-          local.get $t0
-          local.get $t13
-          i32.store $heap offset=52
-          local.get $t0
-          local.get $t12
-          i32.store $heap offset=56
-          local.get $t0
-          local.get $t11
-          i32.store $heap offset=60
-          local.get $t0
-          local.get $t10
-          i32.store $heap offset=64
-          local.get $t0
-          local.get $t9
-          i32.store16 $heap offset=28
-          local.get $t0
-          local.get $t8
-          i32.store16 $heap offset=30
-          local.get $t0
-          local.get $t7
-          i32.store $heap offset=32
-          local.get $t0
-          local.get $t6
-          i32.store $heap offset=36
-          local.get $t0
-          local.get $t5
-          i32.store $heap offset=40
-          local.get $t0
-          local.get $t4
-          i32.store $heap offset=68
-          local.get $t0
-          local.get $error'1
-          i32.store $heap offset=72
-          local.get $t0
-          local.get $message.0'1
-          i32.store $heap offset=44
-          local.get $t0
-          local.get $message.1'1
-          i32.store $heap offset=48
-          local.get $t0
-          local.get $text.0
-          i32.store $heap offset=76
-          local.get $t0
-          local.get $t1
-          i32.store $heap offset=80
-          local.get $t0
-          local.get $text
-          i32.store8 $heap offset=84
-          local.get $t0
-          local.get $component
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t3
-          i32.store $heap offset=12
-          local.get $t0
-          local.get $t2
-          i32.store $heap offset=16
-          local.get $t0
-          local.get $value.0
-          i32.store $heap offset=20
-          local.get $t0
-          local.get $value.1
-          i32.store $heap offset=24
           br 0
         end
       end
@@ -3106,6 +3106,69 @@
           end
           unreachable
         end
+        local.get $t0
+        local.get $value.scheme.0
+        i32.store $heap offset=52
+        local.get $t0
+        local.get $value.scheme.1
+        i32.store $heap offset=56
+        local.get $t0
+        local.get $value.host.0
+        i32.store $heap offset=60
+        local.get $t0
+        local.get $value.host.1
+        i32.store $heap offset=64
+        local.get $t0
+        local.get $value.port.0
+        i32.store16 $heap offset=28
+        local.get $t0
+        local.get $value.port.1
+        i32.store16 $heap offset=30
+        local.get $t0
+        local.get $value.path.0
+        i32.store $heap offset=32
+        local.get $t0
+        local.get $value.path.1
+        i32.store $heap offset=36
+        local.get $t0
+        local.get $value.query
+        i32.store $heap offset=40
+        local.get $t0
+        local.get $value.fragment.0
+        i32.store $heap offset=68
+        local.get $t0
+        local.get $value.fragment.1
+        i32.store $heap offset=72
+        local.get $t0
+        local.get $value.raw_path.0
+        i32.store $heap offset=44
+        local.get $t0
+        local.get $value.raw_path.1
+        i32.store $heap offset=48
+        local.get $t0
+        local.get $value.0
+        i32.store $heap offset=76
+        local.get $t0
+        local.get $text.0
+        i32.store $heap offset=80
+        local.get $t0
+        local.get $text.1
+        i32.store8 $heap offset=84
+        local.get $t0
+        local.get $value.query_error.0
+        i32.store $heap offset=8
+        local.get $t0
+        local.get $value.query_error.1
+        i32.store $heap offset=12
+        local.get $t0
+        local.get $value.query_error.2
+        i32.store $heap offset=16
+        local.get $t0
+        local.get $value.query_error.3
+        i32.store $heap offset=20
+        local.get $t0
+        local.get $value.query_error.4
+        i32.store $heap offset=24
         br 1
       end
       i32.const 1577 ;; &"URL"
@@ -3127,69 +3190,6 @@
     local.get $t0
     i32.load $heap offset=108
     call $"release_value[std.url.UrlError]"
-    local.get $t0
-    local.get $value.scheme.0
-    i32.store $heap offset=52
-    local.get $t0
-    local.get $value.scheme.1
-    i32.store $heap offset=56
-    local.get $t0
-    local.get $value.host.0
-    i32.store $heap offset=60
-    local.get $t0
-    local.get $value.host.1
-    i32.store $heap offset=64
-    local.get $t0
-    local.get $value.port.0
-    i32.store16 $heap offset=28
-    local.get $t0
-    local.get $value.port.1
-    i32.store16 $heap offset=30
-    local.get $t0
-    local.get $value.path.0
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $value.path.1
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $value.query
-    i32.store $heap offset=40
-    local.get $t0
-    local.get $value.fragment.0
-    i32.store $heap offset=68
-    local.get $t0
-    local.get $value.fragment.1
-    i32.store $heap offset=72
-    local.get $t0
-    local.get $value.raw_path.0
-    i32.store $heap offset=44
-    local.get $t0
-    local.get $value.raw_path.1
-    i32.store $heap offset=48
-    local.get $t0
-    local.get $value.0
-    i32.store $heap offset=76
-    local.get $t0
-    local.get $text.0
-    i32.store $heap offset=80
-    local.get $t0
-    local.get $text.1
-    i32.store8 $heap offset=84
-    local.get $t0
-    local.get $value.query_error.0
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $value.query_error.1
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $value.query_error.2
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $value.query_error.3
-    i32.store $heap offset=20
-    local.get $t0
-    local.get $value.query_error.4
-    i32.store $heap offset=24
     ;; 10 |     text := encode_component("a/b +", .PathSegment)
     local.get $t0
     i64.const 0

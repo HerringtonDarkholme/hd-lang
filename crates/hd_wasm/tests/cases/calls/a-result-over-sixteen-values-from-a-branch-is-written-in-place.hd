@@ -1,0 +1,88 @@
+# @dump: wat
+# A worker whose result is a struct of more than 16 values writes each
+# `if` arm, `match` arm and `return` value straight into its caller's
+# block (#2920): `pick`, `classify` and `early` pass that block to
+# `make` and load nothing back, and `classify`'s literal arm stores its
+# fields there. `kept` stores its `if` in a local it reads again, so
+# each arm reserves a block for `make` and loads its leaves.
+struct Wide:
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+    f: i64
+    g: i64
+    h: i64
+    i: i64
+    j: i64
+    k: i64
+    l: i64
+    m: i64
+    n: i64
+    o: i64
+    p: i64
+    q: i64
+
+enum Shape:
+    Dot
+    Line(i64)
+    Box(i64, i64)
+
+fn make(x: i64) -> Wide:
+    Wide {
+        a: x,
+        b: x + 1,
+        c: x * 3,
+        d: x,
+        e: x,
+        f: x,
+        g: x,
+        h: x,
+        i: x,
+        j: x,
+        k: x,
+        l: x,
+        m: x,
+        n: x,
+        o: x,
+        p: x,
+        q: x ^ 5,
+    }
+
+fn pick(c: bool, x: i64) -> Wide:
+    if c: make(x) else: make(x + 7)
+
+fn classify(s: Shape) -> Wide:
+    match s:
+        .Dot => make(0)
+        .Line(n) => make(n)
+        .Box(w, h) =>
+            Wide {
+                a: w,
+                b: h,
+                c: w * h,
+                d: 0,
+                e: 0,
+                f: 0,
+                g: 0,
+                h: 0,
+                i: 0,
+                j: 0,
+                k: 0,
+                l: 0,
+                m: 0,
+                n: 0,
+                o: 0,
+                p: 0,
+                q: 0,
+            }
+
+fn early(c: bool, x: i64) -> Wide:
+    if c:
+        return make(x)
+    make(x + 9)
+
+fn kept(c: bool, x: i64) -> Wide:
+    let w = if c: make(x) else: make(x + 1)
+    if w.a > 0: w else: make(0)

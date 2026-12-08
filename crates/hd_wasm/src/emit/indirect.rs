@@ -653,24 +653,34 @@ impl Em<'_, '_, '_> {
             .filter(|abi| abi.params.len() == n && params.is_some_and(|p| p.len() == n))
     }
 
-    /// Plans which parts of `tail`, this worker's result, are written in
-    /// place into its caller's block: the tail itself when it is a struct
-    /// or tuple literal or a call to a worker that writes its result, and
-    /// so on through each literal's fields that have that one use. One
-    /// visit of the body for use counts, then one per planned value; a
-    /// work list, not native recursion, walks nested literals.
+    /// Plans which parts of this worker's result are written in place
+    /// into its caller's block: `tail` and each owned `return`'s value
+    /// (#2920), when it is a struct or tuple literal, a call to a worker
+    /// that writes its result, or an `if` or `match` whose arms yield
+    /// one, and so on through each literal's fields and each arm's value
+    /// that have that one use. One visit of the body for use counts and
+    /// one of this sub-body for its `return`s, then one per planned
+    /// value; a work list, not native recursion, walks nested values.
     pub(super) fn place_result(&mut self, tail: u32) -> hd_base::StageResult<()> {
         let Some(base) = self.sret.as_ref().map(|s| s.0) else {
             return Ok(());
         };
-        if tail == NONE || Ref(tail).as_inst().is_none() {
-            return Ok(());
-        }
         let uses = self.slot_uses();
-        if uses.get(&tail).copied().unwrap_or(0) > 1 {
-            return Ok(());
+        let b = self.b;
+        let returned = self.rows.iter().filter_map(|&i| {
+            let [a, w] = b.data[i as usize];
+            (b.tags[i as usize] == Tag::Return && w == NONE).then_some(a)
+        });
+        let roots: Vec<u32> = std::iter::once(tail)
+            .chain(returned)
+            .filter(|&r| {
+                r != NONE && Ref(r).as_inst().is_some() && uses.get(&r).copied().unwrap_or(0) <= 1
+            })
+            .collect();
+        for r in roots {
+            self.plan_in_place(r, base, 0, &uses)?;
         }
-        self.plan_in_place(tail, base, 0, &uses)
+        Ok(())
     }
 
     /// Plans `root`, headed for the block at `base` plus `off`, written in
@@ -717,6 +727,29 @@ impl Em<'_, '_, '_> {
                     }
                     continue;
                 }
+                // Each arm's value is the branch's: every arm block is
+                // headed here, so its tail and its `Break`s' values write
+                // here ([`Em::placed_tail`]), and a tail with one use is
+                // planned in turn.
+                Tag::If | Tag::Match => {
+                    let arms = self.rec(b.data[r as usize][1]);
+                    let arms = &arms[usize::from(tag == Tag::Match)..];
+                    if arms
+                        .iter()
+                        .any(|&a| a == NONE || b.tags[a as usize] != Tag::Block)
+                    {
+                        continue;
+                    }
+                    self.placed.insert(r, (base, off));
+                    for &arm in arms {
+                        self.placed.insert(arm, (base, off));
+                        let value = self.live_tail(arm);
+                        if value != NONE && uses.get(&value) == Some(&1) {
+                            work.extend(Ref(value).as_inst().map(|i| (i.0, off)));
+                        }
+                    }
+                    continue;
+                }
                 // A read of memory headed here is one `memory.copy`
                 // ([`Em::forwarded`]).
                 Tag::Read => {
@@ -748,7 +781,7 @@ impl Em<'_, '_, '_> {
                 }
                 if !matches!(
                     b.tags[f as usize],
-                    Tag::Call | Tag::NewStruct | Tag::NewTuple | Tag::Scope
+                    Tag::Call | Tag::NewStruct | Tag::NewTuple | Tag::Scope | Tag::If | Tag::Match
                 ) {
                     continue;
                 }

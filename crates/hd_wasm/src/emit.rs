@@ -2074,6 +2074,18 @@ impl Em<'_, '_, '_> {
     }
 
     /// Instruction `i`'s locals, made on first use.
+    /// Where branch `i`'s value goes: its arms write it in place when it
+    /// is planned there ([`Em::place_result`]), so it is written once they
+    /// run; else into its own locals.
+    fn branch_value(&mut self, i: u32) -> StageResult<()> {
+        if self.placed.contains_key(&i) {
+            self.written.insert(i);
+        } else {
+            self.slot(i)?;
+        }
+        Ok(())
+    }
+
     fn slot(&mut self, i: u32) -> StageResult<Vec<u32>> {
         if let Some(ls) = self.vals.get(&i) {
             return Ok(ls.clone());
@@ -2879,7 +2891,7 @@ impl Em<'_, '_, '_> {
             Tag::Match => {
                 let blocks = self.rec(bw);
                 let n = u32::try_from(blocks.len() - 1).expect("arms");
-                self.slot(i)?;
+                self.branch_value(i)?;
                 self.open(Ctl::Brk(i));
                 for k in (0..n).rev() {
                     self.open(Ctl::Arm(i, k));
