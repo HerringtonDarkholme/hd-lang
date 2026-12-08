@@ -319,9 +319,10 @@ pub fn step_key() -> string?
   | `time-limit` | no `StepEnd` | no `End` | starts a new attempt or continues live |
   | The process is killed, or a host failure at the step frame | no `StepEnd` | no `End` | starts a new attempt or continues live |
 
-  Heap and stack exhaustion are final because they repeat: the program
-  bytes, the host's limits and every recorded host result are fixed, so
-  a resume would stop at the same allocation. Under `--durable`,
+  Heap and stack exhaustion are final by policy. In `main` they would
+  repeat, since the program, its limits and every recorded result are
+  fixed. A step's new attempt makes live calls and might fit, but it is
+  final there too. Under `--durable`,
   `--time-limit` counts the time each process spends running live past
   its boundary. Replay and downtime are not counted, unlike durable time
   (question 4), which counts downtime. So a resume gets the same limit
