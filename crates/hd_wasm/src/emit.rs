@@ -6122,7 +6122,11 @@ mod tests {
             let top = (1u64 << 31) - 1;
             let q = u64::from(c);
             let mut xs = vec![0, 1, top, top - 1, q - 1, q, q + 1];
-            xs.extend((1..=8).flat_map(|k| [(top / q) * q - k, (top / q) * q]));
+            // The largest multiple of `q` within 31 bits, and the eight
+            // dividends below it; a divisor above `top` has none but 0.
+            let last = (top / q) * q;
+            xs.push(last);
+            xs.extend((1..=8).filter_map(|k| last.checked_sub(k)));
             xs.extend((0..64).map(|k| top / 64 * k + u64::from(c) % 97));
             for x in xs.into_iter().filter(|&x| x <= top) {
                 let product = x.checked_mul(m).expect("no wrap");
