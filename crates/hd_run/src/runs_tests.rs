@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::{
     Identity, Listed, Os, RunConfig, RunError, RunFile, Status, Storage, cancel, id_text,
-    latest_stopped, list, open, parse_id, publish, run_dir,
+    latest_stopped, list, open, open_with, parse_id, publish, run_dir,
 };
 use crate::durable::{self, End, Event, Scope, Sink};
 use crate::{Consent, GrantValue, Grants, Limit};
@@ -33,6 +33,7 @@ fn config() -> RunConfig {
         time_limit_ms: Some(30_000),
         args: vec!["--size".into(), "64".into()],
         cwd: PathBuf::from("/srv"),
+        package: Some(PathBuf::from("/srv/resize")),
         origin_ns: 1_765_000_000_000_000_000,
     }
 }
@@ -572,6 +573,45 @@ fn a_run_another_hd_needs_or_a_damaged_one_is_refused_unchanged() {
 /// A crash at every call of a cancel: the run is cancelled or still
 /// stopped, never damaged, and a cancel that returned survives power
 /// loss. A cancelled run is refused by a resume and by another cancel.
+#[test]
+fn a_resume_selects_the_providers_of_the_pinned_package_and_checks_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    drop(publish(&mut Os, root, ID, PROGRAM, &config()).unwrap());
+    let journal = std::fs::read(run_dir(root, ID).join("journal")).unwrap();
+    // The selection sees the pinned package and program, and serves the
+    // pinned provider: the run opens.
+    let mut asked = None;
+    let resumed = open_with(&mut Os, root, ID, |config, program| {
+        asked = Some((config.package.clone(), program.to_vec()));
+        Ok(serves())
+    })
+    .unwrap();
+    assert_eq!(
+        asked,
+        Some((Some(PathBuf::from("/srv/resize")), PROGRAM.to_vec()))
+    );
+    drop(resumed);
+    // A provider of another version, or none: refused, and unchanged.
+    let other = |_: &RunConfig, _: &[u8]| Ok(Identity::current(vec!["pkg.Thumbs@2".into()]));
+    let refused = open_with(&mut Os, root, ID, other).unwrap_err();
+    assert!(refused.to_string().contains("pkg.Thumbs@1"), "{refused}");
+    let failed = |_: &RunConfig, _: &[u8]| Err("no library provides pkg.Thumbs".to_owned());
+    let refused = open_with(&mut Os, root, ID, failed).unwrap_err();
+    assert!(matches!(&refused, RunError::Mismatch(m) if m.contains("no library")));
+    // The list checks no provider: the run is stopped, not incompatible.
+    let listed = list(&mut Os, root, &Identity::current(Vec::new())).unwrap();
+    assert!(
+        matches!(listed[0].status, Status::Stopped),
+        "{:?}",
+        listed[0].status
+    );
+    assert_eq!(
+        std::fs::read(run_dir(root, ID).join("journal")).unwrap(),
+        journal
+    );
+}
+
 #[test]
 fn a_cancel_is_whole_or_absent_after_any_crash() {
     let root = Path::new("/srv");

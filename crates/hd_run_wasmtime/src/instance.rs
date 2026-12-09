@@ -355,7 +355,8 @@ impl WasmtimeInstance {
 
     /// Writes the end of the run, `outcome`, to the engine that wraps the
     /// host: a panic the host reported, or the exit status. A run that
-    /// ended in an internal error has no end: it stays resumable.
+    /// ended in an internal error, or passed its time limit, has no end:
+    /// it stays resumable, and a resume may give it more time.
     ///
     /// # Errors
     /// The engine could not write it.
@@ -363,6 +364,12 @@ impl WasmtimeInstance {
         let host = self.store.data();
         let end = match (outcome, host.panic_report()) {
             (Outcome::Internal(_), _) => return Ok(()),
+            (Outcome::Panic(p), _) if p.category == "time-limit" => return Ok(()),
+            (Outcome::Exit(_), Some(report))
+                if crate::testing::PanicInfo::from_report(report).category == "time-limit" =>
+            {
+                return Ok(());
+            }
             (Outcome::Panic(p), _) => hd_run::durable::End::Panic(hd_run::durable::Panic {
                 category: p.category.clone(),
                 message: p.message.clone(),

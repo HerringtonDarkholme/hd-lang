@@ -109,6 +109,11 @@ impl Refusal {
         Self(self.0, format!("{}; trait `{name}`", self.1))
     }
 
+    /// The refusal's message.
+    pub(crate) fn message(&self) -> &str {
+        &self.1
+    }
+
     /// The refusal as the diagnostic `hd` reports.
     pub(crate) fn diag(&self) -> crate::report::Diag {
         crate::report::Diag::error(self.0, &self.1)
@@ -1988,6 +1993,7 @@ mod tests {
                         wall_ms: Some(2000),
                     },
                     None,
+                    false,
                 ),
                 &mut reporter,
             );

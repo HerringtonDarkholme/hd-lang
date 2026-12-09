@@ -1,0 +1,5 @@
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    sleep!(ms(1))
+    panic("the order is gone")

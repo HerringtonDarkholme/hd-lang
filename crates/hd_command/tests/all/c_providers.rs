@@ -410,3 +410,63 @@ fn a_race_cancels_a_c_read_and_runs_its_abort_slot_once() {
     );
     assert_eq!(text(&run.stderr), "read aborted\nreader destroyed\n");
 }
+
+/// A durable run binds a package's C provider and journals its calls, as
+/// std's (decision 6 of the durable design). The run pins the trait's
+/// identity (`module.host.package.identity`) and its package; a resume
+/// selects the provider there again, serves the finished call from the
+/// journal, and refuses a run whose pinned provider is not the one the
+/// package now selects.
+#[cfg(unix)]
+#[test]
+fn a_durable_run_journals_a_c_provider_and_pins_its_identity() {
+    let main = include_str!("c_providers/main.hd");
+    let root = package("c-provider-durable", main);
+    let dir = root.path();
+    build_library(dir, &hash(dir), 1, "hd_probe_Probe");
+    let (probe, _) = main.split_once("pub fn main").expect("the trait");
+    let durable = include_str!("c_providers/durable.hd").replacen(
+        "\n\npub fn main!",
+        &format!("\n\n{probe}pub fn main!"),
+        1,
+    );
+    std::fs::write(dir.join("src/main.hd"), durable).expect("main");
+    let manifest = std::fs::read_to_string(dir.join("hd.toml")).expect("manifest");
+    std::fs::write(
+        dir.join("hd.toml"),
+        manifest.replace("Console = true\n", "Console = true\nClock = true\n"),
+    )
+    .expect("manifest");
+    let args = ["run", "--engine", "wasmtime", "--durable"];
+    // The provider's call and its result, the line's two rows, then the
+    // wait's call.
+    let (child, id) = crate::durable_runs::start_in(&root, dir, &args, ("text 303", 5));
+    crate::durable_runs::interrupt(child);
+    let config = dir.join(".hd/runs").join(&id).join("run.json");
+    let pinned: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&config).expect("run.json")).expect("JSON");
+    let providers = pinned["providers"].as_array().expect("providers");
+    assert_eq!(providers.len(), 1, "{pinned}");
+    assert!(
+        providers[0].as_str().expect("identity").ends_with("Probe"),
+        "{pinned}"
+    );
+    // Another pinned provider than the package selects: refused.
+    let mut foreign = pinned.clone();
+    foreign["providers"][0] = format!("{}2", providers[0].as_str().expect("identity")).into();
+    std::fs::write(&config, format!("{foreign:#}\n")).expect("run.json");
+    let refused = hd(dir, &["resume", &id]);
+    crate::durable_runs::refused(&refused, "which this hd does not serve");
+    std::fs::write(&config, format!("{pinned:#}\n")).expect("run.json");
+    // The text call is served from the journal; the provider is created
+    // afresh, so its count starts again.
+    let resumed = hd(dir, &["resume", &id]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "count 1 2\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(text(&resumed.stderr), "probe destroyed\n");
+    assert!(resumed.status.success());
+}

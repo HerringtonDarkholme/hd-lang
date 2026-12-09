@@ -1,0 +1,7 @@
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock + Probe:
+    probe := $.use(Probe)
+    println("text ${probe.text("abc")}")
+    sleep!(ms(1500))
+    println("count ${probe.count()} ${probe.count()}")

@@ -1,0 +1,8 @@
+use std.process.ExitCode
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> ExitCode $ Console + Clock:
+    println("charge")
+    sleep!(ms(1500))
+    println("remind")
+    ExitCode(7)

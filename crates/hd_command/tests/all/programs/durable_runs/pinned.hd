@@ -1,0 +1,12 @@
+use std.cli.{Args, args}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock + Args + FsRead:
+    println("ready")
+    sleep!(ms(1500))
+    println(args().join(" "))
+    match read_text!(Path("note.txt")):
+        .Ok(text) => println(text)
+        .Err(_) => println("cannot read note.txt")

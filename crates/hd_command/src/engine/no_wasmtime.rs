@@ -67,6 +67,7 @@ pub(crate) fn run_program(
     _host: &HostSetup,
     _c: &[crate::node::CLibrary],
     _sampling: Option<&std::path::Path>,
+    _durable: Option<&super::DurableEngine>,
 ) -> Result<(Outcome, Vec<(u32, u32)>), String> {
     missing()
 }

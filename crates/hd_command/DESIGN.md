@@ -317,6 +317,19 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
+Under `--durable` (`durable_cmd.rs`), step 3 first publishes the run
+under the package's `.hd/runs`, or the working directory's outside a
+package (`hd_run::runs`): the module's bytes, the resolved grant, the
+arguments, the working directory, the time limit, and the identities of
+the selected package providers with the package that selected them.
+`hd` prints the run's id and holds its lock while tier 1
+(`hd_run::durable`) journals each call, a package provider's included.
+A durable run needs wasmtime and the portable module. `hd resume` opens
+a stopped run, selects its providers again from the pinned package and
+checks their identities, enters its pinned directory, and runs its
+pinned module with its pinned configuration; only `--time-limit`
+replaces the pinned limit.
+
 ### 20.3 `hd build`
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to

@@ -276,6 +276,7 @@ pub(crate) fn run_program(
     host: &HostSetup,
     c: &[crate::node::CLibrary],
     sampling: Option<&std::path::Path>,
+    durable: Option<&super::DurableEngine>,
 ) -> Result<(Outcome, Vec<(u32, u32)>), String> {
     let _code = match image {
         hd_run::artifact::Image::Wasm(_) => code_cache(),
@@ -292,6 +293,7 @@ pub(crate) fn run_program(
     let options = hd_run_wasmtime::RunOptions {
         sample: sampling,
         c: &libraries,
+        engine: durable,
         ..Default::default()
     };
     match image {

@@ -28,6 +28,10 @@ mod wasmtime;
 #[cfg(feature = "wasmtime")]
 pub(crate) use wasmtime::code_cache;
 
+/// A durable run's engine, as the host holds it
+/// (`hd_run_wasmtime::Wrapped`).
+pub(crate) type DurableEngine = std::sync::Arc<std::sync::Mutex<dyn hd_run::durable::Engine>>;
+
 /// Named test children stay typed on the native engine; only Node needs
 /// its private scratch-file configuration.
 pub(crate) enum TestPrograms {
@@ -383,9 +387,13 @@ pub(crate) fn run(
     host: &HostSetup,
     (providers, c): (&[crate::node::HostProvider], &[crate::node::CLibrary]),
     sampling: Option<&Path>,
+    durable: Option<&DurableEngine>,
 ) -> Result<(Outcome, Vec<(u32, u32)>), String> {
     match kind {
         EngineKind::Node => {
+            if durable.is_some() {
+                return Err("a durable run runs on wasmtime; add `--engine wasmtime`".into());
+            }
             if sampling.is_some() {
                 return Err("guest profiling requires `--engine wasmtime`".into());
             }
@@ -404,7 +412,7 @@ pub(crate) fn run(
         EngineKind::Wasmtime => {
             // The native engine binds the C providers `c` and refuses any
             // other reachable package trait before guest start.
-            wasmtime::run_program(level, image, host, c, sampling)
+            wasmtime::run_program(level, image, host, c, sampling, durable)
         }
     }
 }

@@ -101,6 +101,10 @@ pub struct RunConfig {
     pub time_limit_ms: Option<u64>,
     pub args: Vec<String>,
     pub cwd: PathBuf,
+    /// The package whose manifest selects the program's package host
+    /// providers: a resume selects them there again, and checks their
+    /// identities against `identity.providers`.
+    pub package: Option<PathBuf>,
     /// The run's start, in nanoseconds since the Unix epoch: durable
     /// time's origin.
     pub origin_ns: u64,
@@ -186,7 +190,15 @@ pub struct Run<S: Storage> {
     pub config: RunConfig,
     pub journal: Writer<S::File>,
     /// Held while the run is: dropping it releases the lock.
-    _lock: S::Lock,
+    lock: S::Lock,
+}
+
+impl<S: Storage> Run<S> {
+    /// The run's journal, for its engine, and its lock, which the caller
+    /// holds while the run does.
+    pub fn into_parts(self) -> (Writer<S::File>, S::Lock) {
+        (self.journal, self.lock)
+    }
 }
 
 impl<S: Storage> std::fmt::Debug for Run<S> {
@@ -290,7 +302,7 @@ pub fn publish<S: Storage>(
         dir,
         config: config.clone(),
         journal,
-        _lock: lock,
+        lock,
     })
 }
 
@@ -304,6 +316,18 @@ pub fn open<S: Storage>(
     root: &Path,
     id: u128,
     serves: &Identity,
+) -> Result<Resumed<S>, RunError> {
+    open_with(storage, root, id, |_, _| Ok(serves.clone()))
+}
+
+/// [`open`], where what this hd serves depends on the run: `serves`
+/// gets the pinned configuration and program, once both are checked,
+/// and selects the run's providers, or says why it cannot.
+pub fn open_with<S: Storage>(
+    storage: &mut S,
+    root: &Path,
+    id: u128,
+    serves: impl FnOnce(&RunConfig, &[u8]) -> Result<Identity, String>,
 ) -> Result<Resumed<S>, RunError> {
     let dir = run_dir(root, id);
     if !storage.exists(&dir) {
@@ -323,13 +347,15 @@ pub fn open<S: Storage>(
             id_text(id)
         )));
     }
-    check_identity(&config.identity, serves)?;
+    check_format(&config.identity, &Identity::current(Vec::new()))?;
     let program = storage.read(&dir.join("program.wasm"))?;
     if hd_base::hash128(&program).0 != program_hash {
         return Err(RunError::Mismatch(
             "`program.wasm` is not the program `run.json` pins".into(),
         ));
     }
+    let serves = serves(&config, &program).map_err(RunError::Mismatch)?;
+    check_identity(&config.identity, &serves)?;
     let path = dir.join("journal");
     let journal =
         durable::read(&storage.read(&path)?, id).map_err(|e| RunError::Corrupt(e.to_string()))?;
@@ -348,7 +374,7 @@ pub fn open<S: Storage>(
             dir,
             config,
             journal: writer,
-            _lock: lock,
+            lock,
         },
         program,
         journal,
@@ -498,7 +524,7 @@ pub fn list<S: Storage>(
         }) {
             Status::Finished(end)
         } else if let Some((_, _, config)) = &config {
-            match (check_identity(&config.identity, serves), &journal) {
+            match (check_format(&config.identity, serves), &journal) {
                 (Err(RunError::Mismatch(m)), _) => Status::Incompatible(m),
                 (_, None) => Status::Corrupt("the journal does not read".into()),
                 _ => Status::Stopped,
@@ -530,6 +556,23 @@ pub fn latest_stopped(listed: &[Listed]) -> Option<u128> {
 }
 
 fn check_identity(pinned: &Identity, serves: &Identity) -> Result<(), RunError> {
+    check_format(pinned, serves)?;
+    if let Some(missing) = pinned
+        .providers
+        .iter()
+        .find(|p| !serves.providers.contains(p))
+    {
+        return Err(RunError::Mismatch(format!(
+            "the run needs the provider `{missing}`, which this hd does not serve"
+        )));
+    }
+    Ok(())
+}
+
+/// The part of [`check_identity`] that needs no provider: the journal
+/// format and the host ABI. `list` checks only this, since a provider is
+/// selected only when a resume opens the run.
+fn check_format(pinned: &Identity, serves: &Identity) -> Result<(), RunError> {
     if pinned.journal != serves.journal {
         return Err(RunError::Mismatch(format!(
             "the run needs journal format {}; this hd reads format {}",
@@ -540,15 +583,6 @@ fn check_identity(pinned: &Identity, serves: &Identity) -> Result<(), RunError> 
         return Err(RunError::Mismatch(format!(
             "the run needs host ABI {}; this hd serves ABI {}",
             pinned.abi, serves.abi
-        )));
-    }
-    if let Some(missing) = pinned
-        .providers
-        .iter()
-        .find(|p| !serves.providers.contains(p))
-    {
-        return Err(RunError::Mismatch(format!(
-            "the run needs the provider `{missing}`, which this hd does not serve"
         )));
     }
     Ok(())
@@ -587,6 +621,7 @@ fn config_json(id: u128, program: &[u8], config: &RunConfig) -> String {
         "time_limit_ms": config.time_limit_ms,
         "args": config.args,
         "cwd": config.cwd.to_string_lossy(),
+        "package": config.package.as_ref().map(|p| p.to_string_lossy()),
         "origin_ns": config.origin_ns,
     });
     format!("{value:#}\n")
@@ -651,6 +686,10 @@ fn parse_config(text: &[u8]) -> Option<(u128, u128, RunConfig)> {
         },
         args: strings(field("args")?)?,
         cwd: PathBuf::from(text_of("cwd")?),
+        package: match field("package")? {
+            Value::Null => None,
+            v => Some(PathBuf::from(v.as_str()?)),
+        },
         origin_ns: field("origin_ns")?.as_u64()?,
     };
     Some((id, hash, config))

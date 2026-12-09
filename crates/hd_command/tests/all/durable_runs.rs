@@ -1,0 +1,374 @@
+//! Durable runs on the command line (`hd --durable FILE`, `hd run
+//! --durable`, `hd resume`): a run stopped by Ctrl-C or its time limit
+//! stays resumable, a resume replays silently and ends with the program's
+//! status, the pinned configuration holds, and each refusal exits 1 with
+//! one diagnostic. An ordinary run writes nothing under `.hd/runs`.
+
+use std::io::{BufRead as _, BufReader};
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use hd_base::SliceSort as _;
+use hd_testkit::Scratch;
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+
+/// Prints `charge`, waits 1.5 s, prints `remind` and exits with 7.
+const CHARGE: &str = include_str!("programs/durable_runs/charge.hd");
+
+/// Prints `ready`, then waits ten minutes.
+const WAITING: &str = include_str!("programs/durable_runs/waiting.hd");
+
+/// Prints `done`.
+const QUICK: &str = include_str!("programs/durable_runs/quick.hd");
+
+/// Prints `ready`, waits 1.5 s, then prints its arguments and the text of
+/// `note.txt`, or that it cannot read it.
+const PINNED: &str = include_str!("programs/durable_runs/pinned.hd");
+
+/// Panics after one call.
+const FAILING: &str = include_str!("programs/durable_runs/failing.hd");
+
+/// A package `shop` whose `src/main.hd` is `program`.
+fn package(name: &str, program: &str) -> Scratch {
+    let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\nClock = true\nArgs = true\nFsRead = true\n",
+    )
+    .expect("hd.toml");
+    std::fs::write(dir.join("src/main.hd"), program).expect("main.hd");
+    dir
+}
+
+fn work(name: &str, program: &str) -> Scratch {
+    let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
+    std::fs::write(dir.join("main.hd"), program).expect("write the program");
+    dir
+}
+
+fn hd(dir: &Scratch) -> Command {
+    crate::hd_cmd(dir.path(), &dir.cache())
+}
+
+fn run(dir: &Scratch, args: &[&str]) -> Output {
+    hd(dir).args(args).output().expect("run hd")
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The ids under `root`'s `.hd/runs`.
+fn ids(root: &Path) -> Vec<String> {
+    let mut ids: Vec<String> = std::fs::read_dir(root.join(".hd/runs")).map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+                .collect()
+        },
+    );
+    ids.sort_stable();
+    ids
+}
+
+/// The one id `out`'s standard error announced.
+pub(crate) fn announced(out: &str) -> String {
+    out.lines()
+        .find_map(|l| l.strip_prefix("durable run "))
+        .and_then(|rest| rest.split(';').next())
+        .unwrap_or_else(|| panic!("no id announced: {out}"))
+        .to_owned()
+}
+
+/// Asserts `out` is a refusal: status 1 and one `error:` line.
+pub(crate) fn refused(out: &Output, says: &str) {
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert_eq!(stderr.lines().count(), 1, "one diagnostic: {stderr}");
+    assert!(
+        stderr.starts_with("error: ") && stderr.contains(says),
+        "{says}: {stderr}"
+    );
+}
+
+/// A durable run of `main.hd` in `dir`, once it has printed `first` and
+/// journaled the wait after it: the line's call and its result, then the
+/// wait's call.
+fn start(dir: &Scratch, first: &str) -> (std::process::Child, String) {
+    start_in(
+        dir,
+        dir,
+        &["--engine", "wasmtime", "--durable", "main.hd"],
+        (first, 3),
+    )
+}
+
+/// `hd ARGS` in `cwd`, started in its own process group, once the
+/// program has printed `first` and its run has journaled `rows` rows:
+/// the child and its run's id.
+pub(crate) fn start_in(
+    dir: &Scratch,
+    cwd: &Path,
+    args: &[&str],
+    (first, rows): (&str, u64),
+) -> (std::process::Child, String) {
+    let mut child = hd(dir)
+        .current_dir(cwd)
+        .args(args)
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run hd");
+    let lines = |pipe: Box<dyn std::io::Read + Send>| {
+        let (said, heard) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if said.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        heard
+    };
+    let stderr = lines(Box::new(child.stderr.take().expect("standard error")));
+    let stdout = lines(Box::new(child.stdout.take().expect("standard output")));
+    let id = announced(&stderr.recv_timeout(Duration::from_mins(2)).expect("the id"));
+    let line = stdout.recv_timeout(Duration::from_mins(1));
+    assert_eq!(line.as_deref(), Ok(first), "the program runs");
+    waits(dir, &id, rows);
+    (child, id)
+}
+
+/// Returns once run `id` has journaled `rows` rows. A stop then repeats
+/// no call before them; a line's call, ended by its result row, is not
+/// printed again.
+fn waits(dir: &Scratch, id: &str, rows: u64) {
+    let deadline = std::time::Instant::now() + Duration::from_mins(1);
+    loop {
+        let list = run(dir, &["resume", "--list", "--format", "json"]);
+        let listed: serde_json::Value = serde_json::from_slice(&list.stdout).expect("JSON");
+        let journaled = listed
+            .as_array()
+            .and_then(|runs| runs.iter().find(|r| r["id"] == id))
+            .and_then(|r| r["rows"].as_u64());
+        if journaled.is_some_and(|journaled| journaled >= rows) {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "{journaled:?} rows");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Stops `child` as Ctrl-C does. SIGTERM ends `hd` as SIGINT does
+/// (`cli.cancel.kill`), and a runner started in the background ignores
+/// SIGINT, which its children inherit.
+pub(crate) fn interrupt(mut child: std::process::Child) {
+    let pid = Pid::from_raw(i32::try_from(child.id()).expect("hd pid"));
+    kill(pid, Signal::SIGTERM).expect("send SIGTERM");
+    let status = child.wait().expect("wait for hd");
+    assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
+}
+
+#[test]
+fn ctrl_c_leaves_a_run_that_resumes_silently_with_its_own_status() {
+    let dir = work("ctrl-c", CHARGE);
+    let (child, id) = start(&dir, "charge");
+    interrupt(child);
+    let list = run(&dir, &["resume", "--list"]);
+    let shown = text(&list.stdout);
+    assert!(
+        shown.starts_with(&id) && shown.contains("stopped"),
+        "{shown}"
+    );
+    // The latest stopped run; `charge` is not printed again.
+    let resumed = run(&dir, &["resume"]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "remind\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(7));
+    refused(&run(&dir, &["resume", &id]), "the run has finished");
+    refused(&run(&dir, &["resume"]), "no stopped durable run");
+}
+
+#[test]
+fn a_run_past_its_time_limit_resumes_with_a_new_one() {
+    let dir = work("time-limit", CHARGE);
+    let first = run(
+        &dir,
+        &[
+            "--engine",
+            "wasmtime",
+            "--durable",
+            "--time-limit",
+            "300ms",
+            "main.hd",
+        ],
+    );
+    assert_eq!(first.status.code(), Some(3), "{}", text(&first.stderr));
+    let id = announced(&text(&first.stderr));
+    assert_eq!(text(&first.stdout), "charge\n");
+    // The pinned limit stops it again; `--time-limit` gives it more.
+    let again = run(&dir, &["resume", &id]);
+    assert_eq!(again.status.code(), Some(3), "{}", text(&again.stderr));
+    let resumed = run(&dir, &["resume", &id, "--time-limit", "60s"]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "remind\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(7));
+}
+
+#[test]
+fn a_resume_keeps_the_program_arguments_directory_and_grants() {
+    let dir = package("pinned", PINNED);
+    std::fs::write(dir.join("src/note.txt"), "a note").expect("note.txt");
+    std::fs::create_dir_all(dir.join("other")).expect("other");
+    let src = dir.join("src");
+    let open = ["run", "--engine", "wasmtime", "--durable", "--", "x", "y"];
+    let (child, free) = start_in(&dir, &src, &open, ("ready", 3));
+    interrupt(child);
+    let only_other = format!("FsRead={}", dir.join("other").display());
+    let narrow = [
+        "run",
+        "--engine",
+        "wasmtime",
+        "--durable",
+        "--cap",
+        &only_other,
+        "--",
+        "x",
+        "y",
+    ];
+    let (child, kept) = start_in(&dir, &src, &narrow, ("ready", 3));
+    interrupt(child);
+    // An edit applies to new runs only.
+    std::fs::write(dir.join("src/main.hd"), QUICK).expect("edit main.hd");
+    // From the package root, where no `note.txt` is.
+    let resumed = run(&dir, &["resume", &free]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "x y\na note\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    let resumed = run(&dir, &["resume", &kept]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "x y\ncannot read note.txt\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+}
+
+#[test]
+fn a_failed_run_is_refused() {
+    let dir = work("failed", FAILING);
+    let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+    assert_eq!(out.status.code(), Some(3), "{}", text(&out.stderr));
+    let id = announced(&text(&out.stderr));
+    let list = text(&run(&dir, &["resume", "--list"]).stdout);
+    assert!(list.contains("finished (panic: explicit-panic)"), "{list}");
+    refused(&run(&dir, &["resume", &id]), "the run has finished");
+}
+
+#[test]
+fn a_running_run_is_locked_and_a_cancelled_one_is_refused() {
+    let dir = work("locked", WAITING);
+    let (child, id) = start(&dir, "ready");
+    let locked = run(&dir, &["resume", &id]);
+    refused(&locked, &format!("process {}", child.id()));
+    let list = text(&run(&dir, &["resume", "--list"]).stdout);
+    assert!(
+        list.contains(&format!("running (process {})", child.id())),
+        "{list}"
+    );
+    refused(
+        &run(&dir, &["resume", "--cancel", &id]),
+        "running in process",
+    );
+    interrupt(child);
+    let cancelled = run(&dir, &["resume", "--cancel", &id]);
+    assert!(cancelled.status.success(), "{}", text(&cancelled.stderr));
+    refused(&run(&dir, &["resume", &id]), "cancelled");
+    refused(&run(&dir, &["resume", "--cancel", &id]), "cancelled");
+    let list = run(&dir, &["resume", "--list", "--format", "json"]);
+    let rows: serde_json::Value = serde_json::from_slice(&list.stdout).expect("JSON");
+    assert_eq!(rows[0]["id"], id.as_str());
+    assert_eq!(rows[0]["program"], "main.hd");
+    assert_eq!(rows[0]["status"], "cancelled");
+}
+
+#[test]
+fn a_damaged_or_foreign_run_is_refused() {
+    let dir = work("damaged", CHARGE);
+    let (child, id) = start(&dir, "charge");
+    interrupt(child);
+    let config = dir.join(".hd/runs").join(&id).join("run.json");
+    let pinned = std::fs::read_to_string(&config).expect("run.json");
+    // A journal format no hd serves.
+    let foreign = pinned.replacen("\"journal\": 1", "\"journal\": 99", 1);
+    assert_ne!(foreign, pinned, "{pinned}");
+    std::fs::write(&config, &foreign).expect("write run.json");
+    refused(&run(&dir, &["resume", &id]), &id);
+    std::fs::write(&config, "{").expect("write run.json");
+    refused(&run(&dir, &["resume", &id]), &id);
+    refused(&run(&dir, &["resume", "0123"]), "no run id");
+    refused(
+        &run(&dir, &["resume", "0123456789abcdef0123456789abcdef"]),
+        "no durable run has the id",
+    );
+    refused(&run(&dir, &["resume", &id, "--cap", "Console"]), "--cap");
+    refused(&run(&dir, &["resume", "--list", &id]), "--list");
+}
+
+#[test]
+fn a_package_run_keeps_its_runs_through_clean() {
+    let dir = package("clean", QUICK);
+    let first = hd(&dir)
+        .current_dir(dir.join("src"))
+        .args(["run", "--engine", "wasmtime", "--durable"])
+        .output()
+        .expect("run hd");
+    assert!(first.status.success(), "{}", text(&first.stderr));
+    assert_eq!(text(&first.stdout), "done\n");
+    let id = announced(&text(&first.stderr));
+    // The runs are the package's, wherever in it the run started.
+    assert_eq!(ids(&dir), [id]);
+    let clean = run(&dir, &["clean"]);
+    assert!(clean.status.success(), "{}", text(&clean.stderr));
+    assert_eq!(ids(&dir).len(), 1);
+}
+
+#[test]
+fn an_ordinary_run_writes_no_run() {
+    let dir = work("ordinary", QUICK);
+    let out = run(&dir, &["--engine", "wasmtime", "main.hd"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(std::fs::symlink_metadata(dir.join(".hd")).is_err());
+}
+
+#[test]
+fn a_durable_run_needs_wasmtime() {
+    let dir = work("node", QUICK);
+    let out = run(&dir, &["--engine", "node", "--durable", "main.hd"]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("wasmtime"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert!(ids(&dir).is_empty());
+}

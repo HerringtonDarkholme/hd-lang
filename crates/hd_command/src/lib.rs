@@ -15,6 +15,7 @@ mod clean_cmd;
 mod dep_cmd;
 mod disk;
 mod doc_cmd;
+mod durable_cmd;
 mod engine;
 mod fix;
 mod fmt_cmd;
@@ -220,6 +221,7 @@ fn dispatch_command() -> ExitCode {
         ("--installed", rest) => install_cmd::run(rest),
         ("fmt", rest) => fmt_cmd::command(rest),
         ("run", rest) => run_command(rest),
+        ("resume", rest) => durable_cmd::command(rest),
         ("build", rest) => build_command(rest),
         ("check", rest) => check_cmd::command(rest),
         ("lint", rest) => lint_cmd::command(rest),
@@ -1102,6 +1104,7 @@ fn execute(
         OptLevel,
         engine::ProgramLimits,
         Option<&Path>,
+        bool,
     ),
     rep: &mut Reporter,
 ) -> ExitCode {
@@ -1135,11 +1138,12 @@ fn execute_with(
     ),
     providers: node::ProviderSource<'_>,
     args: &[OsString],
-    (choice, level, limits, sampling): (
+    (choice, level, limits, sampling, durable): (
         engine::Choice,
         OptLevel,
         engine::ProgramLimits,
         Option<&Path>,
+        bool,
     ),
     rep: &mut Reporter,
 ) -> ExitCode {
@@ -1192,6 +1196,20 @@ fn execute_with(
                 return rep.finish(HD_FAILURE);
             }
         };
+    // A durable run is published, and holds its lock, before the program
+    // makes its first host call.
+    let held = if durable {
+        if let Some(message) = durable_cmd::refusal(engine, built.native.is_some()) {
+            return rep.fail(&message);
+        }
+        let providers = durable_cmd::provider_identities(contract, &c_libraries);
+        match durable_cmd::start(wasm, &host, (providers, table_dir), rep.json) {
+            Ok(held) => Some(held),
+            Err(e) => return rep.fail(&e),
+        }
+    } else {
+        None
+    };
     match engine::run(
         engine,
         level,
@@ -1199,6 +1217,7 @@ fn execute_with(
         &host,
         (&providers, &c_libraries),
         sampling,
+        held.as_ref().map(|h| &h.engine),
     ) {
         Ok((Outcome::Exit(code), trap)) => {
             // A panic's location follows the host's `panic:` line, as a
@@ -1240,6 +1259,8 @@ struct FileWords {
     release: bool,
     limits: engine::ProgramLimits,
     sampling: Option<PathBuf>,
+    /// `--durable`: a durable run (`hd_run::runs`).
+    durable: bool,
 }
 
 fn file_words(args: &[OsString]) -> Result<FileWords, String> {
@@ -1252,6 +1273,7 @@ fn file_words(args: &[OsString]) -> Result<FileWords, String> {
         release: false,
         limits: engine::ProgramLimits::default(),
         sampling: None,
+        durable: false,
     };
     let mut flags = Flags::default();
     let mut i = 0;
@@ -1276,6 +1298,11 @@ fn file_words(args: &[OsString]) -> Result<FileWords, String> {
         // optimized pipeline (`cli.profile.pipeline.release`).
         if args[i] == "--release" {
             w.release = true;
+            i += 1;
+            continue;
+        }
+        if args[i] == "--durable" {
+            w.durable = true;
             i += 1;
             continue;
         }
@@ -1316,7 +1343,13 @@ fn run_file_command(args: &[OsString]) -> ExitCode {
             &w.caps,
             node::ProviderSource::Package(Some(&program)),
             &w.program_args,
-            (w.engine, pipeline.level, w.limits, w.sampling.as_deref()),
+            (
+                w.engine,
+                pipeline.level,
+                w.limits,
+                w.sampling.as_deref(),
+                w.durable,
+            ),
             &mut rep,
         ),
         Err(code) => code,
@@ -1356,6 +1389,7 @@ fn run_stdin_command() -> ExitCode {
                 pipeline.level,
                 engine::ProgramLimits::default(),
                 None,
+                false,
             ),
             &mut rep,
         ),
@@ -1374,6 +1408,11 @@ fn run_wasm_command(args: &[OsString]) -> ExitCode {
         Err(e) => return fail(&e),
     };
     let mut rep = Reporter::stderr(w.json);
+    if w.durable {
+        return rep.fail(
+            "`--durable` runs a source FILE or a package target; run `hd --durable FILE.hd` or `hd run --durable`",
+        );
+    }
     if w.release {
         let extension = if w
             .file
@@ -1487,7 +1526,7 @@ fn run_wasm_command(args: &[OsString]) -> ExitCode {
         ),
         node::ProviderSource::Package(provider_program.as_ref()),
         &w.program_args,
-        (w.engine, level, w.limits, w.sampling.as_deref()),
+        (w.engine, level, w.limits, w.sampling.as_deref(), false),
         &mut rep,
     )
 }
@@ -1517,6 +1556,8 @@ struct Words {
     engine: engine::Choice,
     limits: engine::ProgramLimits,
     sampling: Option<PathBuf>,
+    /// `--durable`; only `hd run` takes it.
+    durable: bool,
 }
 
 fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
@@ -1531,6 +1572,7 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
         engine: engine::Choice::default(),
         limits: engine::ProgramLimits::default(),
         sampling: None,
+        durable: false,
     };
     let mut flags = Flags::default();
     // `hd run` alone runs the program, so it alone takes the run flags.
@@ -1566,6 +1608,8 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
         let text = args[i].to_string_lossy();
         if text == "--release" {
             w.release = true;
+        } else if command == "run" && text == "--durable" {
+            w.durable = true;
         } else if text.starts_with('-') {
             return Err(format!("`hd {command}` has no option `{text}`"));
         } else {
@@ -1691,7 +1735,8 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
     };
     program.only_program(&chosen.file);
     let pipeline = Pipeline::of(w.engine.kind, w.release);
-    let built = if w.release && w.engine.kind == engine::EngineKind::Wasmtime {
+    // A durable run pins the module's bytes, so it builds no native artifact.
+    let built = if w.release && w.engine.kind == engine::EngineKind::Wasmtime && !w.durable {
         build_artifact(
             &program,
             &root,
@@ -1726,7 +1771,13 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
         &w.caps,
         node::ProviderSource::Package(Some(&program)),
         &w.program_args,
-        (w.engine, pipeline.level, w.limits, w.sampling.as_deref()),
+        (
+            w.engine,
+            pipeline.level,
+            w.limits,
+            w.sampling.as_deref(),
+            w.durable,
+        ),
         &mut rep,
     )
 }
@@ -2312,6 +2363,7 @@ mod stored_artifact_tests {
             hd_run::artifact::Image::Wasm(wasm),
             &host,
             (&[], &[]),
+            None,
             None,
         )
         .expect("the engine runs");
