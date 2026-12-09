@@ -1,6 +1,6 @@
 # Durable Execution
 
-Accepted, 2026-12-08; domain: runtime, host and CLI.
+Domain: runtime, host and CLI.
 Issue [#2901](https://github.com/HerringtonDarkholme/hd-lang/issues/2901).
 
 ## The Proposal
@@ -58,31 +58,29 @@ $ hd resume 7f3a2c                   # replays the charge from the journal,
 order 42 done                        # waits the hours left, then reminds
 ```
 
-## Questions, Answered
+## Decisions
 
-Answered by the owner on 2026-12-07 and 2026-12-08, except question 9
-(parked). Every host call
-is recorded by default ("keep every host call recorded by default"), and a
-trailing-block step is added now ("add it now, think about its naming").
+Every host call is recorded by default, and a block can be a step as
+well as a whole function.
 
-1. **Decided (owner, 2026-12-07: "@step and step_do!"):** `@step` marks a whole function as a step; `step_do!("name"):` makes a block one. Two names, because a decorator is a function call (`@step` calls `step()`), so one name cannot serve both.
-2. **Decided (owner, 2026-12-07):** outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (sent again). Resume never rewinds.
-2a. **Decided (owner, 2026-12-07):** a crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
-2b. **Decided (owner, 2026-12-07: "use Wire"):** the step body is a `Wire` crossing closure (`body: fn!() -> T + Wire`). No new rule: the checker already rejects a capture written inside it ([`fn.crossing.no-write`](../../spec/lang/07-functions.md#r-fn.crossing.no-write), `crossing-capture-written`) and a captured `box` (`*mut T` is not `Wire`), and the closure shares no cell with its scope ([`fn.crossing.mode`](../../spec/lang/07-functions.md#r-fn.crossing.mode)).
-3. **Decided (owner, 2026-12-07: "use existing error"):** a resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error, `IoError.Closed`. Not `Interrupted`: std's readers retry that one (`read_to_end`, `read_exact`, `Bytes::next`, `BufReader::read_until`), so a lost socket would loop forever. Inside a step, the step reruns and reopens it.
-4. **Decided (owner, 2026-12-07: "same as everyone"):** durable time counts the time spent crashed, as Vercel, Cloudflare, Temporal, DBOS and Restate do. Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume.
-5. **Decided (owner, 2026-12-07):** under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
-6. **Decided (owner, 2026-12-07):** threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a step and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
-7. **Decided (owner, 2026-12-07):** each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
-8. **Decided (owner, 2026-12-07):** `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
-9. **Parked (owner, 2026-12-07):** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
-10. **Decided (owner, 2026-12-07: "No, run in place"):** outside a durable run, a step runs in place, so tests keep their `$.with` fakes. In a durable run it runs in its own instance (owner: "approve"). `hd test` catches none of the four differences between the two:
+1. `@step` marks a whole function as a step; `step_do!("name"):` makes a block one. Two names, because a decorator is a function call (`@step` calls `step()`), so one name cannot serve both.
+2. Outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (sent again). Resume never rewinds.
+2a. A crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
+2b. The step body is a `Wire` crossing closure (`body: fn!() -> T + Wire`). No new rule: the checker already rejects a capture written inside it ([`fn.crossing.no-write`](../../spec/lang/07-functions.md#r-fn.crossing.no-write), `crossing-capture-written`) and a captured `box` (`*mut T` is not `Wire`), and the closure shares no cell with its scope ([`fn.crossing.mode`](../../spec/lang/07-functions.md#r-fn.crossing.mode)).
+3. A resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error, `IoError.Closed`. Not `Interrupted`: std's readers retry that one (`read_to_end`, `read_exact`, `Bytes::next`, `BufReader::read_until`), so a lost socket would loop forever. Inside a step, the step reruns and reopens it.
+4. Durable time counts the time spent crashed, as Vercel, Cloudflare, Temporal, DBOS and Restate do. Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume.
+5. Under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
+6. Threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a step and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
+7. Each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
+8. `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
+9. **Parked:** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
+10. Outside a durable run, a step runs in place, so tests keep their `$.with` fakes. In a durable run it runs in its own instance (owner: "approve"). `hd test` catches none of the four differences between the two:
     - In place, a step may use a `$.with` provider. In a durable run, the run ends with `durable-unsupported`.
     - In place, the caller sees the step's changes to a provider or a global `box`. In a durable run, they stay in the step's instance.
     - In place, a step sees the globals its caller set, such as a logger configured in `main`. In a durable run, it starts from the program's initial globals, since a worker runs `hd.init` before it serves a frame ([`std-remote.workers.serve`](../../spec/std/remote.md#r-std-remote.workers.serve)).
     - In place, a worker the step started outlives it, so a returned remote reference works. In a durable run, calls through it return `CrossError`.
-11. **Decided (owner, 2026-12-08):** `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in question 10. It reuses the step instance and needs no journal.
-12. **Decided (owner, 2026-12-08: "let's forbid nested steps"; "Durable runs only"):** in a durable run, a step started inside a running step panics; in place it runs as plain code, and `hd test --durable` catches it. Nesting was the only way a retried step could rerun a finished step under its old identity with different work (it charged A, and the retry charges B under A's key). Temporal, DBOS, Vercel, Cloudflare, void and Inngest key a step by its position or name and compare no inputs; none nests steps.
+11. `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in decision 10. It reuses the step instance and needs no journal.
+12. In a durable run, a step started inside a running step panics; in place it runs as plain code, and `hd test --durable` catches it. Nesting was the only way a retried step could rerun a finished step under its old identity with different work (it charged A, and the retry charges B under A's key). Temporal, DBOS, Vercel, Cloudflare, void and Inngest key a step by its position or name and compare no inputs; none nests steps.
 
 ## Problems It Solves
 
@@ -121,7 +119,7 @@ no class.
 | Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
 | On a resource | stream reads and writes, a socket, a child's I/O, `FsRead`'s `open` and every open file's method, and `FsWrite`'s `open_options!` and `create!`, which return handles | the resource is lost: the next call returns the domain's error |
 | Step | `step_do!`, and so every `@step` function | an unfinished step starts a new attempt (below) |
-| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run ends before the call with `durable-unsupported`, naming the import and the line. The run is pinned to its program (question 7), so it cannot resume; a fixed program starts a new run. `hd run --durable` warns at start when the program links a step-only import |
+| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run ends before the call with `durable-unsupported`, naming the import and the line. The run is pinned to its program (decision 7), so it cannot resume; a fixed program starts a new run. `hd run --durable` warns at start when the program links a step-only import |
 
 The table lists host imports, such as `FsWrite`'s methods. A std function
 such as `write_atomic!` takes the class of each host call it makes.
@@ -243,7 +241,7 @@ pub fn step_key() -> string?
   trait. The body builds such a provider itself, from its captures.
   Unlike `Workers.run!`, the body suspends and has a row, so this is a
   new host operation, approved by the owner. Outside a durable run, the body runs in place, as
-  Vercel's steps do outside a workflow (question 10).
+  Vercel's steps do outside a workflow (decision 10).
 - **Recording.** To its caller, a step is one operation. `StepBegin` is
   its intent (identity, attempt, the captures' frame). `StepEnd` is its
   result, delivered as a wake like any other operation's. The step
@@ -258,7 +256,7 @@ pub fn step_key() -> string?
   reruns the body from its start (2a). The old attempt's rows are kept but never
   served; no row is ever discarded. Calls inside a step must therefore be
   idempotent or carry keys built from `step_key()`. A file or socket the
-  step opened is reopened, so the lost-resource rule (question 3) never
+  step opened is reopened, so the lost-resource rule (decision 3) never
   applies inside a step.
 - **No nested steps.** In a durable run, `step_do!` in a step's
   instance panics with "nested step": that instance's host serves a step,
@@ -266,7 +264,7 @@ pub fn step_key() -> string?
   nested `ctx.run` the same way. The panic is the outer step's result, by
   the panic rule below. So only the main instance starts steps, and
   replay keeps their order. In place, a nested step runs as plain code,
-  and `hd test --durable` (question 11) catches it. `hd lint` also flags
+  and `hd test --durable` (decision 11) catches it. `hd lint` also flags
   the direct case before a run: an `@step` function or `step_do!` body
   that calls an `@step` function or `step_do!` by name. A call through a
   function value is left to the run-time check. The lint is a second,
@@ -325,7 +323,7 @@ pub fn step_key() -> string?
   final there too. Under `--durable`,
   `--time-limit` counts the time each process spends running live past
   its boundary. Replay and downtime are not counted, unlike durable time
-  (question 4), which counts downtime. So a resume gets the same limit
+  (decision 4), which counts downtime. So a resume gets the same limit
   afresh, and a step that ran out of time waiting on a slow service gets
   another attempt. `hd resume --time-limit DURATION` replaces the pinned
   limit, so a step that needs longer than the limit can finish. Raising
@@ -342,7 +340,7 @@ with arguments, then a trailing block
 A bang call always has an argument list, so the block form takes the
 step's name, which is also its identity. `@step` needs no name: the
 function's path is its identity, which is stable because runs are pinned
-(question 7). Rejected: `activity` (Temporal: a separately scheduled task),
+(decision 7). Rejected: `activity` (Temporal: a separately scheduled task),
 `run` (clashes with `hd run`), `once` (promises exactly-once).
 
 **Durable time.** Under `--durable`, a resume computes a base once:
@@ -350,12 +348,12 @@ function's path is its identity, which is stable because runs are pinned
 saved in `run.json`. Each later `monotonic()` is that base plus the host's
 monotonic clock since the resume. It counts downtime and never goes
 backwards, and a wall-clock step by NTP after the resume does not affect
-it (question 4).
+it (decision 4).
 
 **Guarantees.** Durable control flow covers acknowledged provider results.
 - Each external call that completed and was recorded runs once.
 - A call in flight at the crash may run twice. In tier 1 nothing deduplicates it, except a key the program sends itself inside a step; tier 2 injects keys.
-- File writes survive power loss (question 5).
+- File writes survive power loss (decision 5).
 - Other external effects keep their provider's own persistence.
 - Console output may repeat its last line.
 - A Checked call in flight at the crash returns what the original call returned. When another writer changed its paths, it returns `FsError.Other`; it never infers success.
@@ -458,8 +456,8 @@ place of `ApiError`.
 | A and B concurrent; after resume, B finishes before A | Keys come from the start rows, which are never moved | A charge started after B keeps its key |
 | `publish`: crash 3 h into a 10 h wait | The timer row holds the deadline | The wait is 7 h, even with other operations in flight |
 | `elapsed(start)` read before and after the crash | The durable `monotonic()` | Continues from the run's origin and never goes backwards |
-| A file written, its row synced, then power loss | Under `--durable`, `Fs` synced the file and its directory before acknowledging | The file is on disk when its row is (question 5) |
-| A package or C provider called inside `step_do!("resize"):`, then outside any step | The host sees whether a step is running at each call | Inside: runs, and the step reruns on a crash. Outside: `durable-unsupported` before the call (question 6) |
+| A file written, its row synced, then power loss | Under `--durable`, `Fs` synced the file and its directory before acknowledging | The file is on disk when its row is (decision 5) |
+| A package or C provider called inside `step_do!("resize"):`, then outside any step | The host sees whether a step is running at each call | Inside: runs, and the step reruns on a crash. Outside: `durable-unsupported` before the call (decision 6) |
 | Polls every second for a week | 604,800 clock and timer pairs | Tier 1 replays them all. Tier 2 checkpoints at each top-level wait. |
 | A wait inside a nested `block_on` | A Wasm stack is active, so there is no checkpoint | Recovers by replay; checkpoints only at top-level waits |
 | A corrupt row in the middle of the journal | Valid rows follow it | Refused before any call; the journal is untouched |
@@ -667,7 +665,7 @@ df.app.orchestration("transfer", function* (context) {
 - **Postgres from day one** (DBOS). It adds a dependency on a single machine.
 - **Patching running workflows** (Temporal's `patched`). It needs a versioning API; pinning needs none.
 
-**Tier 2 route** (question 9, parked):
+**Tier 2 route** (decision 9, parked):
 
 | Concern | hd's own host | Temporal adapter (hd run inside one activity, or local activities) | Restate adapter (`ctx.run` per operation) |
 | --- | --- | --- | --- |
@@ -757,20 +755,20 @@ handle is live or failed in a defined way, not only the final output.
 | The process is killed by an out-of-memory limit | No `End` row; the run stays resumable |
 
 **Tier 1 phases** (re-estimated, each with its tests above):
-1. import classes and the refusal check;
-2. intent and result rows, timer deadlines and the strict reader;
-3. the run directory and recording with sync;
-4. replay through the end and the boundary repair (reactor adoption, typed loss);
-5. durable `Clock` and `Fs`;
-6. the step instance, as its own milestone: a second instance with a row and suspension, the shared reactor, grants, and a panic as the step's result. Tests: the step stress rows that run live, including returned and captured remote references;
-7. steps: step rows with attempts, the boundary rerun, the nested-step panic, the `@step` rewrite. Tests: the remaining stress rows for steps;
-8. the CLI;
-9. docs: the guide's workflow section, the limitations row and live-execution §6.
+1. Import classes and the refusal check;
+2. Intent and result rows, timer deadlines and the strict reader;
+3. The run directory and recording with sync;
+4. Replay through the end and the boundary repair (reactor adoption, typed loss);
+5. Durable `Clock` and `Fs`;
+6. The step instance, as its own milestone: a second instance with a row and suspension, the shared reactor, grants, and a panic as the step's result. Tests: the step stress rows that run live, including returned and captured remote references;
+7. Steps: step rows with attempts, the boundary rerun, the nested-step panic, the `@step` rewrite. Tests: the remaining stress rows for steps;
+8. The CLI;
+9. Docs: the guide's workflow section, the limitations row and live-execution §6.
 
 **Tier 2 phases** (each designed in detail after tier 1):
-1. store and group commit;
-2. the checkpoint ABI and suspension;
+1. Store and group commit;
+2. The checkpoint ABI and suspension;
 3. `Http` keys and `Signals`;
-4. package provider contracts;
+4. Package provider contracts;
 5. Postgres with leases and fencing;
-6. a Temporal embedded-run prototype.
+6. A Temporal embedded-run prototype.
