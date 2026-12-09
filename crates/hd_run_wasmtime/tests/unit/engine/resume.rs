@@ -435,6 +435,21 @@ fn settled(journal: &Journal) -> Vec<String> {
     ends
 }
 
+/// Where each row of the journal `bytes` ends: a cut at `ends[k - 1]`
+/// keeps rows `..k`, as a crash at that append would. Cutting one run's
+/// journal, rather than crashing a run of its own at each append, keeps
+/// the cuts on that journal's rows however a rerun orders or batches
+/// concurrent completions, and every cut before the `End` row.
+fn row_ends(bytes: &[u8]) -> Vec<usize> {
+    (1..=bytes.len())
+        .filter_map(|n| durable::read(&bytes[..n], RUN).ok())
+        .filter(|j| !j.events().is_empty())
+        .map(|j| j.valid_len())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 #[test]
 fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
     let wasm = build(include_str!("resume/overlap.hd"));
@@ -450,10 +465,22 @@ fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
             .count(),
         1
     );
-    for k in 1..uninterrupted.events().len() {
+    // Whether `a` and `b` complete in two wakes or one, in this run or
+    // in a resume, every check below holds: the cuts are this journal's
+    // own rows, and the checks compare no order of completions.
+    let ends = row_ends(&bytes);
+    assert_eq!(ends.len(), uninterrupted.events().len());
+    for k in 1..ends.len() {
         for torn in [false, true] {
-            let (_, cut) = run(&wasm, fresh(k, torn));
-            let (journal, second, after) = resume(&wasm, &cut);
+            // The crash cuts the journal after row `k - 1`, tearing row
+            // `k` with `torn`; the last row, `End`, is never kept.
+            let end = if torn {
+                usize::midpoint(ends[k - 1], ends[k])
+            } else {
+                ends[k - 1]
+            };
+            let (journal, second, after) = resume(&wasm, &bytes[..end]);
+            assert_eq!(journal.events().len(), k, "append {k}");
             assert_eq!(
                 second.end,
                 Ok(Outcome::Exit(0)),
@@ -517,14 +544,7 @@ fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
         "{:?}",
         uninterrupted.events()
     );
-    // Where each row ends in the journal's bytes.
-    let ends: Vec<usize> = (1..=bytes.len())
-        .filter_map(|n| durable::read(&bytes[..n], RUN).ok())
-        .filter(|j| !j.events().is_empty())
-        .map(|j| j.valid_len())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let ends = row_ends(&bytes);
     assert_eq!(ends.len(), uninterrupted.events().len());
     let cancel_row = uninterrupted
         .events()
