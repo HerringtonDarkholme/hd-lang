@@ -2450,9 +2450,13 @@ backend's is below.
   closure captures, or of what one of the caller's relied-on parameters
   refers to, with no other dereference, element or top-level binding,
   in a body with no suspension point (`hd_tir::own::exclusive_call`):
-  stage 7 then lets nothing else write it during the call. Every other
-  call, a trait value's and a function value's included, runs the plain
-  body, and no borrow flag is needed.
+  stage 7 then lets nothing else write it during the call. A trait
+  table's slot of a `&mut self` method runs the copy when the copy relies
+  on its receiver alone and every dynamic call of the method passes a
+  trait value behind a `*mut` that its caller loans exclusively for the
+  call: the object's loan check then stops any other write
+  (`Cx::exclusive_slots`, #2948). Every other call, a function value's
+  included, runs the plain body, and no borrow flag is needed.
   Hoisting relies on it the same way: a loop's check of a place behind
   such a parameter moves before the loop over a call that may write
   (`own/hoist.rs`, rule 3), and a caller that hands its own parameter on

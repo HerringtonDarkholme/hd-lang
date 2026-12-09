@@ -472,6 +472,86 @@ pub enum SlotRecv {
     ReadThrough,
 }
 
+/// Whether value `v` of `body` reads a place whose last step dereferences
+/// a `*mut` (a counted mutable reference), at the instance's types
+/// through `s`: the object an exclusive loan of `v` holds. Cost: one step
+/// per projection of the place.
+fn behind_mut_pointer(
+    pool: &InternPool,
+    env: &dyn ProgramEnv,
+    body: &Body,
+    v: u32,
+    s: &dyn Fn(Ty) -> Ty,
+) -> bool {
+    use hd_tir::ir::{PlaceRoot, Proj};
+    let Some(i) = hd_tir::ir::Ref(v).as_inst().map(|r| r.0 as usize) else {
+        return false;
+    };
+    let place = (body.tags[i] == Tag::Read)
+        .then(|| body.decode_place(body.data[i][0]))
+        .flatten();
+    let Some(place) = place else {
+        return false;
+    };
+    let Some((Proj::Deref, prefix)) = place.proj.split_last() else {
+        return false;
+    };
+    let mut t = match place.root {
+        PlaceRoot::Local(l) => s(body.local_ty[l.idx()]),
+        PlaceRoot::Global(_, ty) => s(ty),
+        PlaceRoot::Value(r) => match r.as_inst() {
+            Some(r) => s(body.ty[r.0 as usize]),
+            None => return false,
+        },
+        PlaceRoot::Ptr(_) => return false,
+    };
+    for step in prefix {
+        let next = match (step, pool.get(t)) {
+            (Proj::Deref, TyData::Ref { inner, .. }) => Some(inner),
+            (Proj::Field(f), TyData::Adt(AdtId::Declared(def), args)) => env
+                .data_fields(def)
+                .and_then(|fs| fs.get(*f as usize).copied())
+                .map(|ft| subst(pool, env, def, args, ft)),
+            (Proj::Field(f), TyData::Adt(AdtId::Product { .. }, args)) => {
+                pool.list_items(args).get(*f as usize).copied()
+            }
+            (Proj::Elem(_), TyData::Adt(AdtId::Declared(def), args))
+                if env.std_kind(def) == layout::StdKind::List =>
+            {
+                pool.list_items(args).first().copied()
+            }
+            _ => None,
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        t = next;
+    }
+    matches!(
+        pool.get(t),
+        TyData::Ref {
+            mutable: true,
+            counted: true,
+            ..
+        }
+    )
+}
+
+/// The values of `body` that a `LoanBegin` loans exclusively, sorted: a
+/// `&mut` place's (`loan_word::EXCL`) or a two-phase `&mut self`
+/// receiver's at its call (`loan_word::ACTIVATE`). The loan is on the last
+/// object the place crosses, and holds until the call returns
+/// (`ref.excl.alias.call-loan`). Cost: one pass over `body`.
+fn exclusively_loaned(body: &Body) -> Vec<u32> {
+    use hd_tir::ir::loan_word::{ACTIVATE, EXCL};
+    let mut out: Vec<u32> = (0..body.len())
+        .filter(|&i| body.tags[i] == Tag::LoanBegin && body.data[i][1] & (EXCL | ACTIVATE) != 0)
+        .map(|i| body.data[i][0])
+        .collect();
+    out.sort_stable();
+    out
+}
+
 /// Whether a fresh reference coercion reads an erased referent's data and
 /// vtable. Materialized supertrait coercions are handled by the caller.
 /// Identity erasure describes the immediate referent, including a reference
@@ -1467,6 +1547,17 @@ struct Cx<'a> {
     /// The default methods of host handle trees, by method, each with its
     /// body's instance arguments, until a call names it ([`Cx::note_dyn`]).
     host_pending: HashMap<DefId, Vec<TyList>>,
+    /// The tables [`Cx::exclusive_slots`] has looked at, a prefix of
+    /// [`Collected::vtables`], and the slots resolved later, each with its
+    /// table and method, that it has not ([`Cx::note_dyn`]).
+    slots_seen: usize,
+    late_slots: Vec<(VTableId, usize, DefId)>,
+    /// The trait methods some dynamic call reaches with a receiver that
+    /// its caller loans no object exclusively for (a reference, or a member
+    /// reference's adapter), and the slots [`Cx::exclusive_slots`] gave an
+    /// exclusive copy, each with its plain target.
+    dyn_shared: HashSet<DefId>,
+    exclusive_slotted: Vec<(VTableId, usize, DefId, CallTarget)>,
     /// Per scanned instance, each trait whose table layout its code may
     /// read: a trait value type among its values, its row keys, or the
     /// row keys of a function value it holds ([`Cx::fold_slot_facts`]).
@@ -2810,6 +2901,7 @@ impl Cx<'_> {
             work::dyn_slot(1);
             let t = self.slot_target(m, &at)?;
             self.out.vtables[at.vtable.0].slots[at.slot] = Some(t);
+            self.late_slots.push((at.vtable, at.slot, m));
         }
         for args in self.host_pending.remove(&m).unwrap_or_default() {
             let t = self.target(m, args, InstId::NONE)?;
@@ -3191,6 +3283,7 @@ impl Cx<'_> {
                 } else if is_trait_value(pool, value_ty) {
                     reps.hash(env.path_hash(item));
                     self.note_dyn(item)?;
+                    self.dyn_shared.insert(item);
                     Target::Dyn
                 } else {
                     Target::Call(self.method_target(trait_, item, self_ty, targs, None, id)?)
@@ -3351,6 +3444,8 @@ impl Cx<'_> {
         let mut seen = hd_base::HashSet::default();
         // Argument promotion's facts of `body`, made once for its calls.
         let promotion = std::cell::OnceCell::new();
+        // The values `body` loans exclusively, once a dynamic call asks.
+        let exclusive_loans = std::cell::OnceCell::new();
         let s = |t: Ty| subst(pool, env, item, args, t);
         let mut signature = env.params(item).unwrap_or_default();
         signature.extend(env.ret(item));
@@ -3553,6 +3648,15 @@ impl Cx<'_> {
                                 }
                                 reps.hash(env.path_hash(method));
                                 self.note_dyn(method)?;
+                                let loaned =
+                                    exclusive_loans.get_or_init(|| exclusively_loaned(body));
+                                let held = body.call_args(i).first().is_some_and(|&v| {
+                                    loaned.binary_search(&v).is_ok()
+                                        && behind_mut_pointer(pool, env, body, v, &s)
+                                });
+                                if !held {
+                                    self.dyn_shared.insert(method);
+                                }
                                 calls.insert(ix, Target::Dyn);
                                 continue;
                             }
@@ -4155,6 +4259,10 @@ fn collect_roots(
         vtables: HashMap::default(),
         pending: HashMap::default(),
         host_pending: HashMap::default(),
+        slots_seen: 0,
+        late_slots: Vec::new(),
+        dyn_shared: HashSet::default(),
+        exclusive_slotted: Vec::new(),
         slot_users: Vec::new(),
         table_users: Vec::new(),
         crossings: Vec::new(),
@@ -4271,6 +4379,11 @@ impl Cx<'_> {
                 return err("a crossing dispatcher's arm numbered another literal");
             }
         }
+        // Every dynamic call is scanned now; the copies the tables' slots
+        // take add bodies but no call of another receiver.
+        while self.exclusive_slots()? {
+            self.drain(&mut next)?;
+        }
         Ok(())
     }
 
@@ -4282,6 +4395,74 @@ impl Cx<'_> {
             self.scan(id)?;
         }
         Ok(())
+    }
+
+    /// Stage 8 for trait tables (#2948): a slot of a `&mut self` method
+    /// runs its target's exclusive copy when that copy relies on its
+    /// receiver alone ([`ProgramEnv::exclusive_body`]) and every dynamic
+    /// call of the method passes a receiver its caller loans exclusively
+    /// for the call ([`exclusively_loaned`]): a trait value behind a `*mut`
+    /// ([`behind_mut_pointer`]).
+    /// Any other path that writes the object then fails its loan check,
+    /// or the program has no such path and the loan is elided. Nothing
+    /// else writes behind the receiver while the copy borrows there, as for a direct call that passes `&mut` of
+    /// a local (`hd_tir::own::exclusive_call`).
+    ///
+    /// A target has its exclusive copy only once its instance is scanned,
+    /// and the dynamic calls are all known only then, so this runs once
+    /// the work list is empty, over the tables and late slots it has not
+    /// seen. A slot it gave a copy goes back to its plain target if a call
+    /// found later passes another receiver. Says whether it pushed a copy.
+    /// Cost: each slot is looked at once and changed at most twice.
+    fn exclusive_slots(&mut self) -> StageResult<bool> {
+        let before = self.work.len();
+        let mut slots = std::mem::take(&mut self.late_slots);
+        while self.slots_seen < self.out.vtables.len() {
+            let v = self.slots_seen;
+            self.slots_seen += 1;
+            let node = &self.out.vtables[v];
+            let methods = slot_methods(self.env, node.trait_);
+            for (slot, m) in methods.into_iter().enumerate() {
+                work::dyn_exclusive_slot(1);
+                if node.slots.get(slot).is_some_and(Option::is_some) {
+                    slots.push((VTableId(v), slot, m));
+                }
+            }
+        }
+        let shared = &self.dyn_shared;
+        let (back, kept) = std::mem::take(&mut self.exclusive_slotted)
+            .into_iter()
+            .partition(|e| shared.contains(&e.2));
+        self.exclusive_slotted = kept;
+        for (v, slot, _, plain) in back {
+            self.out.vtables[v.0].slots[slot] = Some(plain);
+        }
+        let pool = self.pool;
+        for (v, slot, m) in slots {
+            work::dyn_exclusive_slot(1);
+            let Some(t) = self.out.vtables[v.0].slots[slot].clone() else {
+                continue;
+            };
+            let exclusive_receiver = (self.env.params(m))
+                .and_then(|ps| ps.first().copied())
+                .is_some_and(|p| matches!(pool.get(p), TyData::Ref { mutable: true, .. }));
+            if !exclusive_receiver || self.dyn_shared.contains(&m) || !self.plain_instance(&t) {
+                continue;
+            }
+            let Some((_, copy)) =
+                (self.env.exclusive_body(t.item, t.args)).filter(|&(relies, _)| relies & !1 == 0)
+            else {
+                continue;
+            };
+            let parent = (self.out.table)
+                .get(t.item, Sub::Body(0), t.args)
+                .unwrap_or(InstId::NONE);
+            let mark = [defaults::EXCLUSIVE];
+            let key = self.push_copy(t.item, t.args, &mark, || copy, parent)?;
+            self.out.vtables[v.0].slots[slot] = Some(CallTarget { key, ..t.clone() });
+            self.exclusive_slotted.push((v, slot, m, t));
+        }
+        Ok(self.work.len() > before)
     }
 
     /// A call of `crossing_number[F](literal, code)` (`fn.crossing.lift`):

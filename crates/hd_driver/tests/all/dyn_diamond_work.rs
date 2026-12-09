@@ -184,6 +184,12 @@ fn late_slots_resolve_once_each_at_width_1000_and_depth_20() {
     // `never_called` slot resolves, however many tables wait on it.
     assert_eq!(small.late_slots, 100 + 20);
     assert_eq!(large.late_slots, 1000 + 20);
+    // The exclusive-copy scan looks at each table's slots once, and at
+    // each late slot once: tenfold tables, at most tenfold looks.
+    assert!(
+        small.exclusive_slots > 0 && large.exclusive_slots <= 10 * small.exclusive_slots + 100,
+        "{small:?} -> {large:?}"
+    );
     assert!(
         large.collected <= 10 * small.collected + 100,
         "{small:?} -> {large:?}"

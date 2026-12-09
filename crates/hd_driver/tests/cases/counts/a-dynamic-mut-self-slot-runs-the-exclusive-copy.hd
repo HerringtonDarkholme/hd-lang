@@ -1,0 +1,38 @@
+# @dump: wat
+# @build: wasmtime release program
+# Release (#2948): every dynamic call of `Node.walk` passes a `*mut dyn
+# Node`, which its call loans exclusively, so the tables' `walk` slots run
+# `Branch.walk`'s exclusive copy: it borrows `self.left` and `self.right`
+# across their calls, with no `retain` or `rt:release_ref`.
+trait Node:
+    fn walk(&mut self) -> void
+
+struct Leaf:
+    n: i64
+
+impl Node for Leaf:
+    fn walk(&mut self) -> void:
+        self.n += 1
+
+struct Branch:
+    left: *mut dyn Node
+    right: *mut dyn Node
+
+# subject
+impl Node for Branch:
+    fn walk(&mut self) -> void:
+        self.left.walk()
+        self.right.walk()
+
+fn tree(depth: i32) -> *mut dyn Node:
+    if depth > 0:
+        box(Branch { left: tree(depth - 1), right: tree(depth - 1) })
+    else:
+        box(Leaf { n: 0 })
+
+fn run(depth: i32) -> void:
+    t := tree(depth)
+    t.walk()
+
+pub fn main() -> void:
+    run(3)

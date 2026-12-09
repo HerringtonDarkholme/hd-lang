@@ -17,6 +17,9 @@ pub struct DynWork {
     /// Table slots left pending and resolved when a later call through a
     /// trait value first names their method (`Cx::note_dyn`).
     pub late_slots: u64,
+    /// Table slots the exclusive-copy scan looks at once all calls are
+    /// known (`Cx::exclusive_slots`).
+    pub exclusive_slots: u64,
     /// Tables, traits and records the slot facts fold visits
     /// (`Cx::fold_slot_facts`).
     pub folded: u64,
@@ -66,6 +69,9 @@ pub fn dyn_conversion(n: usize) {
 }
 pub fn dyn_slot(n: usize) {
     dyn_add(n, |w| &mut w.late_slots);
+}
+pub fn dyn_exclusive_slot(n: usize) {
+    dyn_add(n, |w| &mut w.exclusive_slots);
 }
 pub fn dyn_fold(n: usize) {
     dyn_add(n, |w| &mut w.folded);

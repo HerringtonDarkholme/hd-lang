@@ -1,0 +1,38 @@
+# @dump: wat
+# @build: wasmtime release program
+# Release (#2948): `Shape.grow` is called through a `*mut dyn Shape`, and
+# also through a `&mut dyn Shape` parameter, which its caller loans no
+# object for. So its tables' slots keep `Pair.grow`'s plain body, which
+# retains each child around its call. With the `*mut` calls alone, the
+# slot would run the exclusive copy.
+trait Shape:
+    fn grow(&mut self) -> void
+
+struct Dot:
+    r: i64
+
+impl Shape for Dot:
+    fn grow(&mut self) -> void:
+        self.r += 1
+
+struct Pair:
+    a: *mut dyn Shape
+    b: *mut dyn Shape
+
+# subject
+impl Shape for Pair:
+    fn grow(&mut self) -> void:
+        self.a.grow()
+        self.b.grow()
+
+fn grow_all(s: &mut dyn Shape) -> void:
+    s.grow()
+
+fn shapes() -> void:
+    let p: *mut dyn Shape = box(Pair { a: box(Dot { r: 1 }), b: box(Dot { r: 2 }) })
+    p.grow()
+    let mut d = Dot { r: 3 }
+    grow_all(&mut d)
+
+pub fn main() -> void:
+    shapes()
