@@ -59,12 +59,9 @@
         i64.store $heap
     ;; 15 |         s = s + ys[i]
         local.get $s
-        local.get $t3
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
+    ;; 14 |         ys[i] = xs[i]
+        local.get $t4
+    ;; 15 |         s = s + ys[i]
         i64.add
         local.set $s
     ;; 13 |     for i in 0..xs.len():

@@ -1,0 +1,50 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# expected: a saved index and a copied counted pointer keep their old values.
+use std.meta.cold
+use std.testing.assert
+
+@cold
+fn old_index(values: &mut List[i32], first: usize, later: usize, value: i32) -> i32:
+    let index = first
+    saved := index
+    index = later
+    before := values[index]
+    values[saved] = value
+    values[index] + before
+
+@cold
+fn old_alias(left: *mut List[i32], right: *mut List[i32], value: i32) -> i32:
+    let current = left
+    saved := current
+    current = right
+    before := current[0]
+    saved[0] = value
+    current[0] + before
+
+@cold
+fn maybe_same_index(values: &mut List[i32], i: usize, j: usize) -> i32:
+    values[i] = 7
+    values[j] = 9
+    values[i]
+
+@cold
+fn replace_alias(values: *mut List[i32], alias: *mut List[i32]) -> i32:
+    values[0] = 7
+    *alias = [31]
+    values[0]
+
+pub fn main() -> void $ Console:
+    let mut values: List[i32] = [10, 20]
+    assert(old_index(&mut values, 0, 1, 77) == 40)
+    assert(values[0] == 77)
+    assert(old_index(&mut values, 1, 1, 42) == 62)
+    let left: *mut List[i32] = box([10])
+    let right: *mut List[i32] = box([20])
+    assert(old_alias(left, right, 77) == 40)
+    assert(left[0] == 77)
+    assert(right[0] == 20)
+    assert(maybe_same_index(&mut values, 0, 0) == 9)
+    assert(maybe_same_index(&mut values, 0, 1) == 7)
+    assert(replace_alias(left, left) == 31)
+    println("ok")

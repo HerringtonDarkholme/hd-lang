@@ -1,0 +1,27 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# expected: forwarding preserves narrow signed values and CoW snapshots.
+use std.meta.cold
+use std.testing.assert
+
+@cold
+fn signed(values: &mut List[i8], i: usize, value: i8) -> i8:
+    values[i] = value
+    values[i]
+
+@cold
+fn unsigned(values: &mut List[u16], i: usize, value: u16) -> u16:
+    values[i] = value
+    values[i]
+
+pub fn main() -> void $ Console:
+    let mut narrow: List[i8] = [1i8, 2i8]
+    snapshot := narrow
+    assert(signed(&mut narrow, 1, -128i8) == -128i8)
+    assert(snapshot[1] == 2i8)
+    assert(narrow[0] == 1i8)
+    let mut wide: List[u16] = [1u16]
+    old := wide
+    assert(unsigned(&mut wide, 0, 65535u16) == 65535u16)
+    assert(old[0] == 1u16)
+    println("ok")

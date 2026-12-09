@@ -382,12 +382,6 @@
     i64.const 5
     i64.store $heap offset=16
     ;; 19 |     ys[j] * 2
-    local.get $xs
-    local.get $j
-    i32.const 8
-    i32.mul
-    i32.add
-    i64.load $heap offset=16
     block
       local.get $xs
       i32.eqz
@@ -414,8 +408,8 @@
         end
       end
     end
-    i64.const 2
-    i64.mul
+    ;; 17 |     let mut ys = xs
+    i64.const 10
   )
   (func $each (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $j i32) (local $t4 i32) (local $c i64) (local $t2 i32)
     ;; 34 |     let mut ys = xs
