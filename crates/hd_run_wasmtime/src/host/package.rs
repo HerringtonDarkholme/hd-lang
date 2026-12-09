@@ -26,7 +26,8 @@ use hd_host_abi::schema::{Contract, Imports, Interface, Part, Value};
 use hd_run::{Consent, StartError};
 use wasmtime::Linker;
 
-use super::reply::{bytes, handle, int_arg, int_val, put_bytes};
+use super::boundary::{self, Data, Delivery, Form, Len, Region};
+use super::reply::{bytes, handle, int_arg, int_val};
 use super::{Host, Stop};
 use crate::native::c::{CTable, Library, Provider};
 use crate::native::c_trampoline::{CType, Sig, Trampoline};
@@ -529,6 +530,7 @@ fn heap(caller: &mut wasmtime::Caller<'_, Host>) -> Result<(usize, usize), Stop>
 #[allow(unsafe_code)]
 fn define_c(
     linker: &mut Linker<Host>,
+    defined: &mut HashSet<(String, String)>,
     (m, n): (&str, &str),
     ty: wasmtime::FuncType,
     (interface, index, on_handle, slot, label): (usize, usize, bool, usize, String),
@@ -569,10 +571,21 @@ fn define_c(
     let result = row.result.clone();
     // The registry's interface number of this handle trait.
     let interface_index = u32::try_from(interface).unwrap_or(u32::MAX);
-    linker
-        .func_new(m, n, ty, move |mut caller, params, out| {
+    let form = if row.suspends {
+        Form::Start
+    } else {
+        Form::Call
+    };
+    let regions = c_regions(&params_of, on_handle);
+    boundary::define(
+        linker,
+        defined,
+        (m, n),
+        ty,
+        (form, Data::Heap(regions)),
+        move |caller, params, out| {
             let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
-            let (base, size) = heap(&mut caller)?;
+            let (base, size) = heap(caller)?;
             let int = |k: usize| params.get(k).and_then(wasmtime::Val::i32).unwrap_or(0);
             let host = caller.data_mut();
             // The slot and its `self`: the root's provider, or the handle
@@ -687,7 +700,7 @@ fn define_c(
                     *status = wasmtime::Val::I32(1);
                     *handle = wasmtime::Val::I32(h);
                 }
-                return Ok(());
+                return Ok(Delivery::default());
             }
             // SAFETY: the table's contract hash matched the module's C
             // table (`c_preflight`), so the slot takes these parameters and
@@ -718,15 +731,54 @@ fn define_c(
                 if let Some(slot) = out.first_mut() {
                     *slot = wasmtime::Val::I32(number.cast_signed());
                 }
-                return Ok(());
+                return Ok(Delivery::default());
             }
             if let Some(slot) = out.first_mut() {
                 *slot = c_result(&result, raw);
             }
-            Ok(())
-        })
-        .map_err(|error| StartError::Engine(error.to_string()))?;
+            Ok(Delivery::default())
+        },
+    )
+    .map_err(|error| StartError::Engine(error.to_string()))?;
     Ok(())
+}
+
+/// The guest heap regions a C call with `params` reads, and writes when
+/// mutable, as `define_c` passes them: each reference, list and string
+/// argument by its Wasm parameters, after a handle method's handle.
+fn c_regions(params: &[Param], on_handle: bool) -> Vec<Region> {
+    let mut regions = Vec::new();
+    let mut k = usize::from(on_handle);
+    for p in params {
+        let (len, mutable) = match *p {
+            Param::Bool | Param::Num(_) => {
+                k += 1;
+                continue;
+            }
+            Param::Ref { num, mutable } => (Len::Fixed(u32::from(num.bytes())), mutable),
+            Param::List { num, mutable } => (
+                Len::Count {
+                    count: k + 1,
+                    width: u32::from(num.bytes()),
+                },
+                mutable,
+            ),
+            Param::Str => (
+                Len::Count {
+                    count: k + 1,
+                    width: 1,
+                },
+                false,
+            ),
+        };
+        regions.push(Region {
+            at: k,
+            len,
+            mutable,
+        });
+        k += if matches!(len, Len::Fixed(_)) { 1 } else { 2 };
+    }
+    regions
 }
 
 /// How many C arguments `params` take after `self`.
@@ -832,12 +884,12 @@ pub(crate) fn define(
             };
             define_c(
                 &mut *linker,
+                defined,
                 (m, n),
                 ty,
                 (interface, index, declared.handle, slot, label),
                 (row, returned),
             )?;
-            defined.insert((m.to_owned(), n.to_owned()));
             continue;
         }
         // `.start` and a plain call take one argument length when the
@@ -869,8 +921,21 @@ pub(crate) fn define(
         // The handle trait's index in the registry; contracts hold far
         // fewer interfaces than `u32::MAX`.
         let trait_index = u32::try_from(interface).unwrap_or(u32::MAX);
-        linker
-            .func_new(m, n, ty, move |mut caller, params, out| {
+        let form = match part {
+            Part::Call => Form::Call,
+            Part::Start => Form::Start,
+            Part::Finish => Form::Finish,
+            Part::Release => Form::Release,
+        };
+        let input = (matches!(part, Part::Call | Part::Start) && !method.params.is_empty())
+            .then_some(usize::from(on_handle));
+        boundary::define(
+            linker,
+            defined,
+            (m, n),
+            ty,
+            (form, Data::Exchange(input)),
+            move |caller, params, out| {
                 let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
                 // The JS host names no method for a bad handle.
                 let invalid = |error: HostError| Stop::Contract(error.0);
@@ -895,7 +960,7 @@ pub(crate) fn define(
                             .handles
                             .release(number, trait_index)
                             .map_err(invalid)?;
-                        return Ok(());
+                        return Ok(Delivery::default());
                     }
                     Part::Finish => {
                         let h = handle(int_arg(params, 0)?);
@@ -909,7 +974,7 @@ pub(crate) fn define(
                         let args = if params.len() == usize::from(on_handle) {
                             Vec::new()
                         } else {
-                            bytes(&mut caller, int_arg(params, usize::from(on_handle))?)?
+                            bytes(caller, int_arg(params, usize::from(on_handle))?)?
                         };
                         let host = caller.data_mut();
                         let answer = if on_handle {
@@ -953,7 +1018,7 @@ pub(crate) fn define(
                                         fail("the provider aborted the pending call it returned")
                                     })?;
                                 reply(out, 1, i64::from(h));
-                                return Ok(());
+                                return Ok(Delivery::default());
                             }
                             (_, Answer::Pending(_)) => {
                                 return Err(fail(
@@ -967,21 +1032,24 @@ pub(crate) fn define(
                 // The result: its length, after the value is written to
                 // the exchange buffer; `()` writes nothing, and its
                 // `.start` or `.finish` length is 0.
-                let length = match result {
-                    Value::Void => 0,
+                let (length, payload) = match result {
+                    Value::Void => (0, None),
                     Value::Never => {
                         return Err(fail(
                             "package host: the method never returns, but its provider returned",
                         )
                         .into());
                     }
-                    _ => put_bytes(&mut caller, &value)?,
+                    _ => (i64::try_from(value.len()).unwrap_or(i64::MAX), Some(value)),
                 };
                 reply(out, 0, length);
-                Ok(())
-            })
-            .map_err(|error| StartError::Engine(error.to_string()))?;
-        defined.insert((m.to_owned(), n.to_owned()));
+                Ok(Delivery {
+                    payload,
+                    ..Delivery::default()
+                })
+            },
+        )
+        .map_err(|error| StartError::Engine(error.to_string()))?;
     }
     Ok(())
 }

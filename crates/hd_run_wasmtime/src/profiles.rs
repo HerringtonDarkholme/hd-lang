@@ -46,35 +46,57 @@ impl RuntimeProfile {
     }
 
     pub(crate) fn method(self, module: &str, name: &str) -> Option<Method> {
-        match (self, module, name) {
-            (Self::MisbehavingHost, "hd:Gauge", "level") => Some(Method::GaugeLevel),
-            (Self::RawCharacterHost, "hd:CharSource", "character") => Some(Method::Character),
-            (Self::SpecialFloatHost, "hd:Sensor", "reading") => Some(Method::SensorReading),
-            (Self::SerdeVault, "hd:Vault", "keep") => Some(Method::VaultKeep),
-            (Self::DisposedFile, "hd:FileHandle", "close") => Some(Method::FileHandleClose),
-            _ => None,
-        }
+        self.find(module, name)
+            .and_then(|(method, finish)| finish.is_none().then_some(method))
     }
 
     /// A suspending fixture call: the logical method and whether it is the
     /// `.finish` half of its `.start`/`.finish` pair.
     pub(crate) fn waiting(self, module: &str, name: &str) -> Option<(Method, bool)> {
-        let (method, finish) = match (self, module, name) {
-            (Self::DisposedFile, "hd:Files", "open.start") => (Method::FilesOpen, false),
-            (Self::DisposedFile, "hd:Files", "open.finish") => (Method::FilesOpen, true),
-            (Self::DisposedFile, "hd:FileHandle", "read.start") => (Method::FileHandleRead, false),
-            (Self::DisposedFile, "hd:FileHandle", "read.finish") => (Method::FileHandleRead, true),
-            (Self::Tick, "hd:Tick", "tick.start") => (Method::TickNow, false),
-            (Self::Tick, "hd:Tick", "tick.finish") => (Method::TickNow, true),
-            (Self::PendingTick, "hd:Tick", "tick.start") => (Method::TickPending, false),
-            (Self::PendingTick, "hd:Tick", "tick.finish") => (Method::TickPending, true),
-            (Self::PendingGate, "hd:Gate", "wait.start") => (Method::GateWait, false),
-            (Self::PendingGate, "hd:Gate", "wait.finish") => (Method::GateWait, true),
-            _ => return None,
-        };
-        Some((method, finish))
+        self.find(module, name)
+            .and_then(|(method, finish)| Some((method, finish?)))
+    }
+
+    fn find(self, module: &str, name: &str) -> Option<(Method, Option<bool>)> {
+        FIXTURES
+            .iter()
+            .find(|f| f.0 == self && f.1 == module && f.2 == name)
+            .map(|f| (f.3, f.4))
+    }
+
+    /// The module and name of each fixture import of this profile.
+    #[cfg(feature = "testing")]
+    pub(crate) fn imports(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        FIXTURES
+            .iter()
+            .filter(move |f| f.0 == self)
+            .map(|f| (f.1, f.2))
     }
 }
+
+/// Each fixture import: its profile, module and name, its method, and,
+/// for half of a `.start`/`.finish` pair, whether it is the `.finish`.
+#[rustfmt::skip]
+const FIXTURES: [(RuntimeProfile, &str, &str, Method, Option<bool>); 15] = {
+    use RuntimeProfile as P;
+    [
+        (P::MisbehavingHost, "hd:Gauge", "level", Method::GaugeLevel, None),
+        (P::RawCharacterHost, "hd:CharSource", "character", Method::Character, None),
+        (P::SpecialFloatHost, "hd:Sensor", "reading", Method::SensorReading, None),
+        (P::SerdeVault, "hd:Vault", "keep", Method::VaultKeep, None),
+        (P::DisposedFile, "hd:FileHandle", "close", Method::FileHandleClose, None),
+        (P::DisposedFile, "hd:Files", "open.start", Method::FilesOpen, Some(false)),
+        (P::DisposedFile, "hd:Files", "open.finish", Method::FilesOpen, Some(true)),
+        (P::DisposedFile, "hd:FileHandle", "read.start", Method::FileHandleRead, Some(false)),
+        (P::DisposedFile, "hd:FileHandle", "read.finish", Method::FileHandleRead, Some(true)),
+        (P::Tick, "hd:Tick", "tick.start", Method::TickNow, Some(false)),
+        (P::Tick, "hd:Tick", "tick.finish", Method::TickNow, Some(true)),
+        (P::PendingTick, "hd:Tick", "tick.start", Method::TickPending, Some(false)),
+        (P::PendingTick, "hd:Tick", "tick.finish", Method::TickPending, Some(true)),
+        (P::PendingGate, "hd:Gate", "wait.start", Method::GateWait, Some(false)),
+        (P::PendingGate, "hd:Gate", "wait.finish", Method::GateWait, Some(true)),
+    ]
+};
 
 /// A fixture method's one call, or its `.start`, or its `.finish` when
 /// `finish`. A waiting method's `.start` completes during the call

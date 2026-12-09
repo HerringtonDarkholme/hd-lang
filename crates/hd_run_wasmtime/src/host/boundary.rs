@@ -1,0 +1,407 @@
+//! The import boundary's one interception point. Every host import goes
+//! through [`define`]: std's and the runtime's (`link.rs`), each
+//! package's and each C provider's (`package.rs`). A run that a durable
+//! engine wraps (`hd_run::durable::Engine`) gives it each call's request
+//! before dispatch and its reply before the guest sees it, in the
+//! boundary's encoding (`hd_run::durable` engine docs). The engine can
+//! also serve a reply without a dispatch, or refuse the call. A run with
+//! no engine pays one check per call.
+//!
+//! A request's bytes are the exchange buffer argument a call reads or,
+//! for a C call, each reference argument's bytes in the guest heap. A
+//! reply's are the exchange buffer result the call writes or, for a C
+//! call, each mutable reference argument's bytes after it, which a served
+//! reply writes back.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use hd_base::HashSet;
+use hd_run::durable::{Before, Call, Engine, Part, Ticket};
+use hd_run::journal::{put_float_arg, put_int_arg};
+use wasmtime::{Caller, FuncType, Linker, Val, ValType};
+
+use super::Stop;
+use super::reply::{bytes, int_arg, put_bytes};
+use super::state::Host;
+
+/// A durable engine as a host holds it, shared with its embedder.
+pub type Wrapped = Arc<Mutex<dyn Engine>>;
+
+/// How a site's import is used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    Call,
+    Start,
+    /// A `.finish`; its handle is the first parameter.
+    Finish,
+    /// `hd:rt` `abort`; its handle is the first parameter.
+    Abort,
+    /// A package handle's `$release`.
+    Release,
+    /// `hd:rt` `block`.
+    Wait,
+}
+
+/// Where a call's request and reply bytes are.
+#[derive(Clone, Debug)]
+pub(crate) enum Data {
+    /// The exchange buffer: the argument bytes whose length is this
+    /// parameter, when the call reads any, and the result it writes.
+    Exchange(Option<usize>),
+    /// The guest heap: a C call's reference arguments, in order.
+    Heap(Vec<Region>),
+}
+
+/// A C reference argument: its offset is parameter `at`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Region {
+    pub(crate) at: usize,
+    pub(crate) len: Len,
+    pub(crate) mutable: bool,
+}
+
+/// A region's length in bytes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Len {
+    Fixed(u32),
+    /// Parameter `count` elements of `width` bytes.
+    Count {
+        count: usize,
+        width: u32,
+    },
+}
+
+/// One defined import.
+pub(crate) struct Site {
+    import: usize,
+    module: Box<str>,
+    name: Box<str>,
+    form: Form,
+    data: Data,
+    results: Box<[ValType]>,
+}
+
+/// What a dispatch delivers after its scalar results: the exchange
+/// buffer bytes, and what it publishes once they reach the guest.
+#[derive(Default)]
+pub(crate) struct Delivery {
+    pub(crate) payload: Option<Vec<u8>>,
+    pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    pub(crate) server: Option<Box<crate::server::provider::Publication>>,
+}
+
+/// Defines the import `module` `name` of type `ty` in `linker` as
+/// `dispatch` behind the interception point, numbered by and recorded in
+/// `defined`. `dispatch` writes the scalar results.
+pub(crate) fn define<D>(
+    linker: &mut Linker<Host>,
+    defined: &mut HashSet<(String, String)>,
+    (module, name): (&str, &str),
+    ty: FuncType,
+    (form, data): (Form, Data),
+    dispatch: D,
+) -> wasmtime::Result<usize>
+where
+    D: Fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> wasmtime::Result<Delivery>
+        + Send
+        + Sync
+        + 'static,
+{
+    let import = defined.len();
+    let site = Site {
+        import,
+        module: module.into(),
+        name: name.into(),
+        form,
+        data,
+        results: ty.results().collect(),
+    };
+    linker.func_new(module, name, ty, move |mut caller, params, out| {
+        site.intercept(&mut caller, params, out, &dispatch)
+    })?;
+    defined.insert((module.to_owned(), name.to_owned()));
+    Ok(import)
+}
+
+fn lock<'a>(engine: &'a Mutex<dyn Engine + 'static>) -> MutexGuard<'a, dyn Engine + 'static> {
+    engine
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// An engine that could not write its journal stops the run.
+pub(crate) fn journal_error(error: &std::io::Error) -> wasmtime::Error {
+    Stop::Internal(format!("the durable journal: {error}")).into()
+}
+
+/// Runs `f` on the engine that wraps `host`, if one does.
+pub(crate) fn with_engine<T>(
+    host: &Host,
+    f: impl FnOnce(&mut dyn Engine) -> std::io::Result<T>,
+) -> wasmtime::Result<Option<T>> {
+    match &host.durable {
+        Some(engine) => f(&mut *lock(engine))
+            .map(Some)
+            .map_err(|e| journal_error(&e)),
+        None => Ok(None),
+    }
+}
+
+/// Writes `delivery` to the guest and publishes what it holds.
+fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> wasmtime::Result<()> {
+    if let Some(bytes) = delivery.payload {
+        put_bytes(caller, &bytes)?;
+    }
+    if let Some(server) = delivery.server {
+        server.publish();
+    }
+    if let Some(directory) = delivery.directory {
+        directory.publish();
+    }
+    Ok(())
+}
+
+/// A parameter as a heap offset or a count; a negative one reads as
+/// past the heap.
+fn unsigned(params: &[Val], i: usize) -> wasmtime::Result<u32> {
+    Ok(u32::try_from(int_arg(params, i)?).unwrap_or(u32::MAX))
+}
+
+fn past_heap() -> wasmtime::Error {
+    Stop::Contract("a pointer argument leaves the guest heap".into()).into()
+}
+
+/// Appends each scalar of `vals` in the boundary's encoding.
+fn put_scalars(out: &mut Vec<u8>, vals: &[Val]) {
+    for val in vals {
+        match val {
+            Val::I32(v) => put_int_arg(out, i64::from(*v)),
+            Val::I64(v) => put_int_arg(out, *v),
+            Val::F32(bits) => put_float_arg(out, u64::from(*bits)),
+            Val::F64(bits) => put_float_arg(out, *bits),
+            _ => {}
+        }
+    }
+}
+
+impl Site {
+    fn intercept<D>(
+        &self,
+        caller: &mut Caller<'_, Host>,
+        params: &[Val],
+        out: &mut [Val],
+        dispatch: &D,
+    ) -> wasmtime::Result<()>
+    where
+        D: Fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> wasmtime::Result<Delivery>,
+    {
+        let Some(engine) = caller.data().durable.clone() else {
+            let delivery = dispatch(caller, params, out)?;
+            return deliver(caller, delivery);
+        };
+        // A request that cannot be read fails at the same read in dispatch.
+        let Ok(request) = self.request(caller, params) else {
+            let delivery = dispatch(caller, params, out)?;
+            return deliver(caller, delivery);
+        };
+        let call = Call {
+            import: self.import,
+            module: &self.module,
+            name: &self.name,
+            part: self.part(params),
+            request: &request,
+        };
+        let before = lock(&engine).before(&call);
+        match before.map_err(|e| journal_error(&e))? {
+            Before::Pass => {
+                let delivery = dispatch(caller, params, out)?;
+                deliver(caller, delivery)
+            }
+            Before::Refuse(message) => Err(Stop::Unsupported(message).into()),
+            Before::Serve(reply) => self.serve(caller, params, out, &reply),
+            Before::Dispatch(ticket) => {
+                self.dispatch(caller, params, out, dispatch, (&engine, &call, ticket))
+            }
+        }
+    }
+
+    fn dispatch<D>(
+        &self,
+        caller: &mut Caller<'_, Host>,
+        params: &[Val],
+        out: &mut [Val],
+        dispatch: &D,
+        (engine, call, ticket): (&Wrapped, &Call<'_>, Ticket),
+    ) -> wasmtime::Result<()>
+    where
+        D: Fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> wasmtime::Result<Delivery>,
+    {
+        let delivery = dispatch(caller, params, out)?;
+        let mut reply = Vec::new();
+        put_scalars(&mut reply, out);
+        match &self.data {
+            Data::Exchange(_) => {
+                reply.extend_from_slice(delivery.payload.as_deref().unwrap_or_default());
+            }
+            Data::Heap(regions) => {
+                for region in regions.iter().filter(|r| r.mutable) {
+                    reply.extend(Self::region(caller, params, *region)?);
+                }
+            }
+        }
+        lock(engine)
+            .after(call, ticket, &reply)
+            .map_err(|e| journal_error(&e))?;
+        deliver(caller, delivery)
+    }
+
+    /// The engine's part of a call with `params`.
+    fn part(&self, params: &[Val]) -> Part {
+        let handle = || {
+            params
+                .first()
+                .and_then(|p| match p {
+                    Val::I32(v) => u32::try_from(*v).ok(),
+                    Val::I64(v) => u32::try_from(*v).ok(),
+                    _ => None,
+                })
+                .unwrap_or(u32::MAX)
+        };
+        match self.form {
+            Form::Call => Part::Call,
+            Form::Start => Part::Start,
+            Form::Finish => Part::Finish { handle: handle() },
+            Form::Abort => Part::Abort { handle: handle() },
+            Form::Release => Part::Release,
+            Form::Wait => Part::Wait,
+        }
+    }
+
+    /// The bytes of `region` in the guest heap.
+    fn region(
+        caller: &mut Caller<'_, Host>,
+        params: &[Val],
+        region: Region,
+    ) -> wasmtime::Result<Vec<u8>> {
+        let (at, len) = Self::extent(params, region)?;
+        super::reply::heap_bytes(&*caller, caller.data().c_heap.as_ref(), at, len)
+            .ok_or_else(past_heap)
+    }
+
+    fn extent(params: &[Val], region: Region) -> wasmtime::Result<(u32, u32)> {
+        let len = match region.len {
+            Len::Fixed(n) => n,
+            Len::Count { count, width } => unsigned(params, count)?
+                .checked_mul(width)
+                .ok_or_else(past_heap)?,
+        };
+        Ok((unsigned(params, region.at)?, len))
+    }
+
+    /// The request of a call with `params`.
+    fn request(&self, caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Vec<u8>> {
+        let mut request = Vec::new();
+        put_scalars(&mut request, params);
+        match &self.data {
+            Data::Exchange(None) => {}
+            Data::Exchange(Some(i)) => request.extend(bytes(caller, int_arg(params, *i)?)?),
+            Data::Heap(regions) => {
+                for region in regions {
+                    request.extend(Self::region(caller, params, *region)?);
+                }
+            }
+        }
+        Ok(request)
+    }
+
+    /// Delivers the engine's `reply` as if a dispatch had made it.
+    fn serve(
+        &self,
+        caller: &mut Caller<'_, Host>,
+        params: &[Val],
+        out: &mut [Val],
+        reply: &[u8],
+    ) -> wasmtime::Result<()> {
+        let bad = || -> wasmtime::Error {
+            Stop::Internal(format!(
+                "the durable engine served `{}` `{}` a reply of another shape",
+                self.module, self.name
+            ))
+            .into()
+        };
+        let mut at = 0;
+        for (slot, ty) in out.iter_mut().zip(&self.results) {
+            *slot = match ty {
+                ValType::I32 => {
+                    let v = hd_base::leb::get(reply, &mut at, 64).ok_or_else(bad)?;
+                    Val::I32(i32::try_from(v.cast_signed()).map_err(|_| bad())?)
+                }
+                ValType::I64 => Val::I64(
+                    hd_base::leb::get(reply, &mut at, 64)
+                        .ok_or_else(bad)?
+                        .cast_signed(),
+                ),
+                ValType::F32 | ValType::F64 => {
+                    let bits = reply
+                        .get(at..at + 8)
+                        .and_then(|b| b.try_into().ok())
+                        .map(u64::from_le_bytes)
+                        .ok_or_else(bad)?;
+                    at += 8;
+                    if matches!(ty, ValType::F32) {
+                        Val::F32(u32::try_from(bits).map_err(|_| bad())?)
+                    } else {
+                        Val::F64(bits)
+                    }
+                }
+                _ => return Err(bad()),
+            };
+        }
+        let rest = &reply[at..];
+        match &self.data {
+            Data::Exchange(_) if rest.is_empty() => Ok(()),
+            Data::Exchange(_) => put_bytes(caller, rest).map(drop),
+            Data::Heap(regions) => {
+                let mut rest = rest;
+                for region in regions.iter().filter(|r| r.mutable) {
+                    let (offset, len) = Self::extent(params, *region)?;
+                    let (bytes, tail) = rest
+                        .split_at_checked(usize::try_from(len).map_err(|_| bad())?)
+                        .ok_or_else(bad)?;
+                    put_heap(caller, offset, bytes)?;
+                    rest = tail;
+                }
+                if rest.is_empty() { Ok(()) } else { Err(bad()) }
+            }
+        }
+    }
+}
+
+/// Writes `bytes` at `offset` of the guest heap.
+#[allow(unsafe_code)]
+fn put_heap(caller: &mut Caller<'_, Host>, offset: u32, bytes: &[u8]) -> wasmtime::Result<()> {
+    let start = usize::try_from(offset).map_err(|_| past_heap())?;
+    let end = start.checked_add(bytes.len()).ok_or_else(past_heap)?;
+    match caller.data().c_heap.clone() {
+        Some(wasmtime::Extern::Memory(memory)) => {
+            memory
+                .data_mut(caller)
+                .get_mut(start..end)
+                .ok_or_else(past_heap)?
+                .copy_from_slice(bytes);
+        }
+        Some(wasmtime::Extern::SharedMemory(memory)) => {
+            let cells = memory.data().get(start..end).ok_or_else(past_heap)?;
+            for (cell, byte) in cells.iter().zip(bytes) {
+                // SAFETY: as `reply::shared_heap_bytes`' load: `cell` is a
+                // byte of the mapped heap, and `AtomicU8` has `u8`'s size
+                // and alignment; a relaxed store is Wasmtime's documented
+                // access beside guest threads.
+                unsafe { std::sync::atomic::AtomicU8::from_ptr(cell.get()) }
+                    .store(*byte, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        _ => return Err(past_heap()),
+    }
+    Ok(())
+}

@@ -123,6 +123,9 @@ pub struct Host {
     /// calls and wakes are served from, instead of being made again
     /// (`cli.repl.host.once`).
     pub(crate) replay: Option<hd_run::replay::Replay>,
+    /// The durable engine that wraps this host, which sees every import
+    /// call (`boundary.rs`); `None` for an ordinary run.
+    pub(crate) durable: Option<super::Wrapped>,
     /// Whether standard output and error are dropped: a replayed input's
     /// output was shown when it first ran.
     pub(crate) muted: bool,
@@ -177,6 +180,7 @@ impl Host {
             timeout_millis: None,
             journal: None,
             replay: None,
+            durable: None,
             muted: false,
             calls: 0,
             workers: crate::workers::State::default(),
@@ -271,6 +275,11 @@ impl Host {
         if let Some(report) = &mut self.panic {
             report.push_str(text);
         }
+    }
+
+    /// The panic report written, if one was: `CATEGORY: MESSAGE`.
+    pub(crate) fn panic_report(&self) -> Option<&str> {
+        self.panic.as_deref()
     }
 
     /// The category and message of the panic reported, if one was, and

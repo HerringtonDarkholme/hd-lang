@@ -4,9 +4,10 @@ use hd_run::journal::{self, Recorder};
 use wasmtime::{Caller, FuncType, Linker, Val, ValType};
 
 use super::Stop;
+use super::boundary::{self, Data, Delivery};
 use super::call::call;
 use super::kind::{Kind, Record};
-use super::reply::{Ret, Value, bytes, int_arg, int_val, put_bytes};
+use super::reply::{Ret, Value, bytes, int_arg, int_val};
 use super::state::Host;
 use crate::profiles::RuntimeProfile;
 
@@ -97,72 +98,66 @@ fn define_with<'m>(
             module: key.0.clone(),
             name: key.1.clone(),
         };
-        linker
-            .func_new(
-                m,
-                n,
-                FuncType::clone(&ty),
-                move |mut caller, params, out| {
-                    // Malformed result shapes are refused before any
-                    // provider effect.
-                    if !kind.takes_results(&results) {
-                        return Err(site.unexpected_signature());
+        boundary::define(
+            linker,
+            defined,
+            (m, n),
+            FuncType::clone(&ty),
+            (kind.form(), Data::Exchange(kind.input())),
+            move |caller, params, out| {
+                // Malformed result shapes are refused before any
+                // provider effect.
+                if !kind.takes_results(&results) {
+                    return Err(site.unexpected_signature());
+                }
+                let host = caller.data();
+                let replaying = host.replay.is_some() && site.record != Record::Skip;
+                let args = if site.record == Record::Call && (replaying || host.journal.is_some()) {
+                    // A recording whose arguments cannot be read records
+                    // nothing: the call fails at the same read.
+                    match site.args(caller, params) {
+                        Ok(args) => Some(args),
+                        Err(error) if replaying => return Err(error),
+                        Err(_) => None,
                     }
-                    let host = caller.data();
-                    let replaying = host.replay.is_some() && site.record != Record::Skip;
-                    let args =
-                        if site.record == Record::Call && (replaying || host.journal.is_some()) {
-                            // A recording whose arguments cannot be read records
-                            // nothing: the call fails at the same read.
-                            match site.args(&mut caller, params) {
-                                Ok(args) => Some(args),
-                                Err(error) if replaying => return Err(error),
-                                Err(_) => None,
-                            }
-                        } else {
-                            None
-                        };
-                    let Ret {
-                        value,
-                        payload,
-                        directory,
-                        server,
-                    } = if replaying {
-                        site.serve(&mut caller, params, args.as_deref())?
-                    } else {
-                        if site.record != Record::Skip {
-                            caller.data_mut().calls += 1;
-                        }
-                        call(kind, &mut caller, params)?
-                    };
-                    if let Some(journal) = caller.data_mut().journal.as_mut() {
-                        let args = args.as_deref().unwrap_or_default();
-                        site.record(journal, params, args, &value, payload.as_deref());
+                } else {
+                    None
+                };
+                let Ret {
+                    value,
+                    payload,
+                    directory,
+                    server,
+                } = if replaying {
+                    site.serve(caller, params, args.as_deref())?
+                } else {
+                    if site.record != Record::Skip {
+                        caller.data_mut().calls += 1;
                     }
-                    match (value, out) {
-                        (Value::Void, []) => {}
-                        (Value::Int(v), [one]) => *one = int_val(&results[0], v),
-                        (Value::F64(v), [one]) => *one = Val::F64(v.to_bits()),
-                        (Value::Pair(s, v), [a, b]) => {
-                            *a = int_val(&results[0], i64::from(s));
-                            *b = int_val(&results[1], i64::from(v));
-                        }
-                        _ => return Err(site.unexpected_signature()),
+                    call(kind, caller, params)?
+                };
+                if let Some(journal) = caller.data_mut().journal.as_mut() {
+                    let args = args.as_deref().unwrap_or_default();
+                    site.record(journal, params, args, &value, payload.as_deref());
+                }
+                match (value, out) {
+                    (Value::Void, []) => {}
+                    (Value::Int(v), [one]) => *one = int_val(&results[0], v),
+                    (Value::F64(v), [one]) => *one = Val::F64(v.to_bits()),
+                    (Value::Pair(s, v), [a, b]) => {
+                        *a = int_val(&results[0], i64::from(s));
+                        *b = int_val(&results[1], i64::from(v));
                     }
-                    if let Some(bytes) = payload {
-                        put_bytes(&mut caller, &bytes)?;
-                    }
-                    if let Some(server) = server {
-                        server.publish();
-                    }
-                    if let Some(directory) = directory {
-                        directory.publish();
-                    }
-                    Ok(())
-                },
-            )
-            .map_err(|e| e.to_string())?;
-        defined.insert(key);
+                    _ => return Err(site.unexpected_signature()),
+                }
+                Ok(Delivery {
+                    payload,
+                    directory,
+                    server,
+                })
+            },
+        )
+        .map_err(|e| e.to_string())?;
     }
     Ok(())
 }

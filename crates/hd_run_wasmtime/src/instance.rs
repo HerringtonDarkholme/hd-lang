@@ -9,6 +9,7 @@ const CANCELLED_END: i32 = -2;
 use wasmtime::{Store, Trap, TypedFunc, WasmBacktrace};
 
 use crate::cancel::{CancelStep, HostCancel};
+use crate::host::boundary::with_engine;
 use crate::host::{Control, Host, Stop, complete, deadlock, deliver_batch};
 use crate::limits;
 
@@ -256,6 +257,41 @@ impl WasmtimeInstance {
     /// trap that ended the drive.
     /// The value of the module's exported `i32` global `name`, if it
     /// exports one.
+    /// Wraps this instance's host in the durable engine `engine`, before
+    /// the guest starts: from now on it sees every import call, wake and
+    /// cancel (`host/boundary.rs`).
+    pub fn wrap(&mut self, engine: crate::host::Wrapped) {
+        self.store.data_mut().durable = Some(engine);
+    }
+
+    /// Writes the end of the run, `outcome`, to the engine that wraps the
+    /// host: a panic the host reported, or the exit status. A run that
+    /// ended in an internal error has no end: it stays resumable.
+    ///
+    /// # Errors
+    /// The engine could not write it.
+    pub fn end_durable(&mut self, outcome: &Outcome) -> Result<(), String> {
+        let host = self.store.data();
+        let end = match (outcome, host.panic_report()) {
+            (Outcome::Internal(_), _) => return Ok(()),
+            (Outcome::Panic(p), _) => hd_run::durable::End::Panic(hd_run::durable::Panic {
+                category: p.category.clone(),
+                message: p.message.clone(),
+            }),
+            (Outcome::Exit(_), Some(report)) => {
+                let info = crate::testing::PanicInfo::from_report(report);
+                hd_run::durable::End::Panic(hd_run::durable::Panic {
+                    category: info.category,
+                    message: info.message,
+                })
+            }
+            (Outcome::Exit(status), None) => hd_run::durable::End::Exit(*status),
+        };
+        with_engine(host, |engine| engine.end(&end))
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
     pub(crate) fn global_i32(&mut self, name: &str) -> Option<i32> {
         let g = self.instance?.get_global(&mut self.store, name)?;
         g.get(&mut self.store).i32()
@@ -376,6 +412,9 @@ impl WasmtimeInstance {
         if let Some(journal) = self.store.data_mut().journal.as_mut() {
             journal.cancel();
         }
+        if let Err(error) = with_engine(self.store.data(), |engine| engine.cancel()) {
+            return self.trapped(&error);
+        }
         self.halt = Some(End::Cancelled);
         if let Err(error) = cancel.call(&mut self.store, ()) {
             return self.trapped(&error);
@@ -474,6 +513,12 @@ impl WasmtimeInstance {
         if let Some(replay) = host.replay.as_mut() {
             replay.poll();
         }
+        if let Some(engine) = &host.durable {
+            engine
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .poll();
+        }
         match self
             .poll
             .as_ref()
@@ -556,6 +601,10 @@ impl Instance for WasmtimeInstance {
         if let Some(journal) = self.store.data_mut().journal.as_mut() {
             journal.wake(handles);
         }
+        if let Err(error) = with_engine(self.store.data(), |engine| engine.wake(handles)) {
+            self.trapped(&error);
+            return;
+        }
         let n = match deliver_batch(&mut self.store, handles) {
             Ok(count) => count,
             Err(error) => {
@@ -616,6 +665,7 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
     } else if let Some(stop) = e.downcast_ref::<Stop>() {
         match stop {
             Stop::Contract(m) => host.report_panic("host-contract", m),
+            Stop::Unsupported(m) => host.report_panic("durable-unsupported", m),
             Stop::HeapExhausted => {
                 host.report_panic("heap-exhausted", "the exchange buffer cannot grow");
             }

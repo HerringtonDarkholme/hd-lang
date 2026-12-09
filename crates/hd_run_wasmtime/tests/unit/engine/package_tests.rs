@@ -337,6 +337,71 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
 }
 
 #[test]
+fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
+    use hd_run::durable::{self, Event, Op, Scope, Tier1, Writer};
+    let contract = server(sdk());
+    let wasm = module(
+        &contract,
+        &[
+            ("hd:pkg:server", "read", 0, 1),
+            ("hd:pkg:server", "echo", 1, 0),
+        ],
+        &[I::Call(0), I::Call(1)],
+        false,
+    );
+    let engine = WasmtimeEngine::new(EngineConfig::default()).unwrap();
+    let module = engine.load(&wasm, &MemoryStore::default()).unwrap();
+    let calls = Rc::default();
+    let recorder = Recorder {
+        calls: Rc::clone(&calls),
+        reply: vec![0x2a, 7, 9],
+        failure: None,
+    };
+    let mut instance = engine
+        .instantiate_with_bindings(
+            &module,
+            &setup(),
+            HostIo::process(),
+            bindings(&contract, &[SERVER], recorder),
+        )
+        .unwrap();
+    let run = 9;
+    let tier1 = Arc::new(std::sync::Mutex::new(Tier1::new(
+        Writer::create(Vec::new(), run).unwrap(),
+    )));
+    instance.wrap(tier1.clone());
+    assert_eq!(instance.init(), Outcome::Exit(0));
+    // The provider ran as before.
+    assert_eq!(*calls.borrow(), [(0, vec![]), (1, vec![0x2a, 7, 9])]);
+    let journal = durable::read(tier1.lock().unwrap().journal().sink(), run).unwrap();
+    let intent = |import, request: &[u8]| Event::Intent {
+        scope: Scope::Main,
+        import,
+        request: request.to_vec(),
+        probes: None,
+    };
+    // `read`'s reply is its length and bytes; `echo`'s request is that
+    // length and the exchange buffer's bytes, and it replies nothing.
+    assert_eq!(
+        journal.events()[1..],
+        [
+            intent(0, &[]),
+            Event::Result {
+                op: Op(1),
+                reply: vec![3, 0x2a, 7, 9],
+            },
+            intent(1, &[3, 0x2a, 7, 9]),
+            Event::Result {
+                op: Op(3),
+                reply: vec![],
+            },
+        ]
+    );
+    assert_eq!(journal.import(0), Some(("hd:pkg:server", "read")));
+    assert_eq!(journal.import(1), Some(("hd:pkg:server", "echo")));
+}
+
+#[test]
 fn a_registered_provider_without_manifest_consent_is_refused_and_never_called() {
     // The module's start traps and its `hd.init` calls `read`: a refusal
     // must come before both, so the recorder sees no call.

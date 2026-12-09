@@ -1,8 +1,11 @@
 //! A C provider's pointer arguments are aligned for their number type
 //! (`module.host.package.c-aligned`): a `&mut i64` or a `&List[f64]` at an
 //! offset that is not a multiple of 8 fails the call with `host-contract`,
-//! with the JavaScript glue's message, and no slot runs. The library is
-//! `c_pointers/lib.rs`, built inside the test.
+//! with the JavaScript glue's message, and no slot runs. A durable engine
+//! sees a call's reference arguments as its request and its `&mut`
+//! argument after the call as its reply, which a served reply writes back
+//! (`host/boundary.rs`). The library is `c_pointers/lib.rs`, built inside
+//! the test.
 
 use hd_host_abi::c::{Method as CMethod, Num, Param, Ret, Table};
 use hd_host_abi::schema::{Contract, Interface, Method, Value};
@@ -134,11 +137,12 @@ fn module(init: &[I<'_>]) -> Vec<u8> {
     wasm.finish()
 }
 
-/// The library, built into its own folder, and the test's own handle on
-/// it, held across the runs so its counter survives them on Windows.
+/// The library, built into the test's own folder `folder`, so each test
+/// counts its own calls, and the test's own handle on it, held across the
+/// runs so its counter survives them on Windows.
 #[allow(unsafe_code)]
-fn library() -> (libloading::Library, Library) {
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("c-pointers");
+fn library(folder: &str) -> (libloading::Library, Library) {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("library folder");
     let hash: Vec<String> = table().hash().iter().map(|b| format!("{b:#04x}")).collect();
@@ -208,7 +212,7 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
 
 #[test]
 fn a_misaligned_pointer_argument_fails_the_call_and_runs_no_slot() {
-    let (held, library) = library();
+    let (held, library) = library("c-pointers");
     let message = "panic: host-contract: package host: misaligned C pointer argument";
     // `&mut i64` at 4, and `&List[f64]` of one element at 12.
     let cases: [(&str, &[I<'_>]); 2] = [
@@ -239,4 +243,143 @@ fn a_misaligned_pointer_argument_fails_the_call_and_runs_no_slot() {
     );
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(calls(&held), 2);
+}
+
+/// A stand-in for replay: each call's request and reply as the first run
+/// made them, then served to a second run while its requests match.
+#[derive(Default)]
+struct Replay {
+    record: Vec<(Vec<u8>, Vec<u8>)>,
+    serving: Option<usize>,
+    diverged: bool,
+}
+
+impl hd_run::durable::Engine for Replay {
+    fn before(
+        &mut self,
+        call: &hd_run::durable::Call<'_>,
+    ) -> std::io::Result<hd_run::durable::Before> {
+        use hd_run::durable::{Before, Ticket};
+        let Some(next) = self.serving.as_mut() else {
+            self.record.push((call.request.to_vec(), Vec::new()));
+            return Ok(Before::Dispatch(Ticket(0)));
+        };
+        let (request, reply) = &self.record[*next];
+        *next += 1;
+        if request.as_slice() != call.request {
+            self.diverged = true;
+            return Ok(Before::Refuse(format!("diverged at `{}`", call.name)));
+        }
+        Ok(Before::Serve(reply.clone()))
+    }
+    fn after(
+        &mut self,
+        _: &hd_run::durable::Call<'_>,
+        _: hd_run::durable::Ticket,
+        reply: &[u8],
+    ) -> std::io::Result<()> {
+        self.record.last_mut().expect("a recorded call").1 = reply.to_vec();
+        Ok(())
+    }
+    fn wake(&mut self, _: &[u32]) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn cancel(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn poll(&mut self) {}
+    fn end(&mut self, _: &hd_run::durable::End) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Runs `init` with the library bound, wrapped in `engine`.
+fn run_wrapped(
+    library: &Library,
+    init: &[I<'_>],
+    engine: &hd_run_wasmtime::Wrapped,
+) -> (Outcome, String) {
+    let err = Shared::default();
+    let io = HostIo {
+        out: Box::new(Shared::default()),
+        err: Box::new(err.clone()),
+        input: None,
+    };
+    let setup = HostSetup {
+        grants: Grants::with_consent(Consent::new(
+            &[("dep.sdk.cell.Cell".to_owned(), GrantValue::All)],
+            &[],
+        )),
+        limits: Limits::default(),
+        args: vec![],
+        program: "c-pointers".into(),
+    };
+    let options = hd_run_wasmtime::RunOptions {
+        c: std::slice::from_ref(library),
+        engine: Some(engine),
+        ..Default::default()
+    };
+    let (outcome, _) =
+        hd_run_wasmtime::run_wasm(EngineConfig::default(), &module(init), &setup, io, &options)
+            .expect("the run");
+    (outcome, String::from_utf8(err.take()).unwrap())
+}
+
+/// Stores `value` at 8, then `bump(8)` and `sum(8, 1)`: `sum` reads what
+/// `bump` left.
+fn bump_then_sum(value: i64) -> Vec<I<'static>> {
+    let at = wasm_encoder::MemArg {
+        offset: 0,
+        align: 3,
+        memory_index: 0,
+    };
+    vec![
+        I::I32Const(8),
+        I::I64Const(value),
+        I::I64Store(at),
+        I::I32Const(8),
+        I::Call(0),
+        I::Drop,
+        I::I32Const(8),
+        I::I32Const(1),
+        I::Call(1),
+        I::Drop,
+    ]
+}
+
+#[test]
+fn a_c_calls_references_are_its_request_and_its_out_buffer_its_reply() {
+    let (held, library) = library("c-pointers-durable");
+    let replay = std::sync::Arc::new(std::sync::Mutex::new(Replay::default()));
+    let engine: hd_run_wasmtime::Wrapped = replay.clone();
+    let (outcome, error) = run_wrapped(&library, &bump_then_sum(41), &engine);
+    assert_eq!(outcome, Outcome::Exit(0), "{error}");
+    assert_eq!(calls(&held), 2);
+    let bytes = |v: i64| v.to_le_bytes().to_vec();
+    {
+        let replay = replay.lock().unwrap();
+        // `bump`: the offset, then the `&mut i64`'s bytes before the call;
+        // its reply is the result 0, then the bytes after it.
+        assert_eq!(replay.record[0].0, [vec![8], bytes(41)].concat());
+        assert_eq!(replay.record[0].1, [vec![0], bytes(42)].concat());
+        // `sum`: the offset and count, then the list's bytes.
+        assert_eq!(replay.record[1].0, [vec![8, 1], bytes(42)].concat());
+    }
+    // Served, `bump` writes 42 back without its slot running: `sum`'s
+    // request reads it.
+    replay.lock().unwrap().serving = Some(0);
+    let (outcome, error) = run_wrapped(&library, &bump_then_sum(41), &engine);
+    assert_eq!(outcome, Outcome::Exit(0), "{error}");
+    assert_eq!(calls(&held), 2, "no slot ran");
+    assert!(!replay.lock().unwrap().diverged);
+    // A changed in-buffer is another request.
+    replay.lock().unwrap().serving = Some(0);
+    let (outcome, error) = run_wrapped(&library, &bump_then_sum(40), &engine);
+    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(
+        error.starts_with("panic: durable-unsupported: diverged at `bump`"),
+        "{error}"
+    );
+    assert!(replay.lock().unwrap().diverged);
+    assert_eq!(calls(&held), 2, "no slot ran");
 }

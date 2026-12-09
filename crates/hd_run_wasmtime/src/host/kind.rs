@@ -1,6 +1,7 @@
 use hd_host_abi::{Codec, Scalar, Wait};
 use wasmtime::ValType;
 
+use super::boundary::Form;
 use crate::abi::{HostMethod, METHODS};
 use crate::profiles::{self, RuntimeProfile};
 
@@ -74,6 +75,22 @@ impl Kind {
             Self::Rt(Rt::Abort) => Record::Abort,
             Self::Fixture { finish: true, .. } | Self::Host { finish: true, .. } => Record::Finish,
             _ => Record::Call,
+        }
+    }
+
+    /// How a call uses this import, for a durable engine
+    /// (`boundary.rs`): a `.finish` and `abort` name their handle first.
+    pub(crate) fn form(self) -> Form {
+        match self {
+            Self::Rt(Rt::Block) => Form::Wait,
+            Self::Rt(Rt::Abort) => Form::Abort,
+            Self::Host { finish: true, .. }
+            | Self::Fixture { finish: true, .. }
+            | Self::Rt(Rt::ThreadWatch { finish: true }) => Form::Finish,
+            Self::Host { method, .. } if method.wait == Wait::May => Form::Start,
+            Self::Fixture { method, .. } if method.is_waiting() => Form::Start,
+            Self::Rt(Rt::ThreadWatch { finish: false }) => Form::Start,
+            _ => Form::Call,
         }
     }
 
@@ -193,26 +210,58 @@ impl Kind {
         if let Some(kind) = Self::host(module, name) {
             return Some(kind);
         }
-        Some(match (module, name) {
-            ("hd:rt", "block") => Kind::Rt(Rt::Block),
-            ("hd:rt", "abort") => Kind::Rt(Rt::Abort),
-            ("hd:rt", "stderr") => Kind::Rt(Rt::Stderr),
-            ("hd:rt", "stdout") => Kind::Rt(Rt::Stdout),
-            ("hd:rt", "panic") => Kind::Rt(Rt::Panic),
-            ("hd:rt", "fact") => Kind::Rt(Rt::Fact),
-            ("hd:rt", "hash_seed") => Kind::Rt(Rt::HashSeed),
-            ("hd:rt", "path_is_windows") => Kind::Rt(Rt::PathIsWindows),
-            ("hd:rt", "heap") => Kind::Rt(Rt::Heap),
-            ("hd:rt", "thread_spawn") => Kind::Rt(Rt::ThreadSpawn),
-            ("hd:rt", "thread_watch.start") => Kind::Rt(Rt::ThreadWatch { finish: false }),
-            ("hd:rt", "thread_watch.finish") => Kind::Rt(Rt::ThreadWatch { finish: true }),
-            ("hd:prim", "string_lower") => Kind::Prim(Prim::Lower),
-            ("hd:prim", "string_upper") => Kind::Prim(Prim::Upper),
-            ("hd:prim", "snapshot_update") => Kind::Prim(Prim::SnapshotUpdate),
-            _ => return None,
-        })
+        RUNTIME
+            .iter()
+            .find(|(m, n, _)| *m == module && *n == name)
+            .map(|(_, _, kind)| *kind)
+    }
+
+    /// The module and name of every import a run with `profile` defines:
+    /// each host method's (`.start` and `.finish` for one that may wait),
+    /// the runtime's, and the profile's fixtures. `hd:rt` `heap` is a
+    /// memory.
+    #[cfg(feature = "testing")]
+    pub(crate) fn imports(profile: RuntimeProfile) -> Vec<(&'static str, String)> {
+        let mut all = Vec::new();
+        for method in METHODS.iter().filter(|m| !Self::runner(m.module)) {
+            match method.wait {
+                Wait::Never => all.push((method.module, method.name.to_owned())),
+                Wait::May => {
+                    all.push((method.module, format!("{}.start", method.name)));
+                    all.push((method.module, format!("{}.finish", method.name)));
+                }
+            }
+        }
+        all.extend(
+            RUNTIME
+                .iter()
+                .filter(|(_, _, kind)| !matches!(kind, Kind::Rt(Rt::Heap)))
+                .map(|(m, n, _)| (*m, (*n).to_owned())),
+        );
+        all.extend(profile.imports().map(|(m, n)| (m, n.to_owned())));
+        all
     }
 }
+
+/// The imports no host trait owns (`rt.rs`).
+#[rustfmt::skip]
+const RUNTIME: [(&str, &str, Kind); 15] = [
+    ("hd:rt", "block", Kind::Rt(Rt::Block)),
+    ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
+    ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
+    ("hd:rt", "stdout", Kind::Rt(Rt::Stdout)),
+    ("hd:rt", "panic", Kind::Rt(Rt::Panic)),
+    ("hd:rt", "fact", Kind::Rt(Rt::Fact)),
+    ("hd:rt", "hash_seed", Kind::Rt(Rt::HashSeed)),
+    ("hd:rt", "path_is_windows", Kind::Rt(Rt::PathIsWindows)),
+    ("hd:rt", "heap", Kind::Rt(Rt::Heap)),
+    ("hd:rt", "thread_spawn", Kind::Rt(Rt::ThreadSpawn)),
+    ("hd:rt", "thread_watch.start", Kind::Rt(Rt::ThreadWatch { finish: false })),
+    ("hd:rt", "thread_watch.finish", Kind::Rt(Rt::ThreadWatch { finish: true })),
+    ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
+    ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
+    ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),
+];
 
 /// Whether an import runs on wasmtime.
 #[must_use]

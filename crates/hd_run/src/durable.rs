@@ -7,8 +7,9 @@
 //! checks each request against its row. Recovery happens only at the
 //! resume boundary, for the operations [`Journal::unfinished`] lists: the
 //! durable engine's `decide` reads each one's request and its own probes.
-//! The engine sits on the import boundary, so the journal knows no host:
-//! a row names an import and holds bytes, and no recovery class.
+//! The engine sits on the import boundary (`engine.rs`: [`Engine`] and
+//! tier 1's [`Tier1`]), so the journal knows no host: a row names an
+//! import and holds bytes, and no recovery class.
 //!
 //! The REPL's journal (`crate::journal`) keeps its own format. This one
 //! is separate, so neither reinterprets the other's bytes.
@@ -104,6 +105,9 @@ use std::io;
 use hd_base::{HashMap, leb};
 
 use crate::journal::crc32_update;
+
+mod engine;
+pub use engine::{Before, Call, Engine, Part, Ticket, Tier1};
 
 /// The format number of a `Header` row.
 pub const FORMAT: u64 = 1;
@@ -803,6 +807,18 @@ pub trait Sink {
     fn append(&mut self, bytes: &[u8]) -> io::Result<()>;
     /// Returns once every appended byte is durable.
     fn sync(&mut self) -> io::Result<()>;
+}
+
+/// Memory, whose sync does nothing: a journal no crash outlives.
+impl Sink for Vec<u8> {
+    fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Sink for std::fs::File {

@@ -69,7 +69,7 @@ pub use cancel::HostInterrupt;
 pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
 pub use engine::{EngineConfig, Module, OptLevel, WasmtimeEngine, thread_stack};
 pub(crate) use engine::{new_store, wasmtime_config};
-pub use host::HostIo;
+pub use host::{HostIo, Wrapped};
 pub use instance::WasmtimeInstance;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;

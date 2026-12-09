@@ -134,6 +134,9 @@ pub struct RunOptions<'a> {
     /// entry symbol checked and its provider created, and the instance's
     /// close destroys it (`crate::native::c`).
     pub c: &'a [crate::native::c::Library],
+    /// The durable engine that wraps the host (`engine.wrap(host)`): it
+    /// sees every import call before the guest starts, and the run's end.
+    pub engine: Option<&'a crate::host::Wrapped>,
 }
 
 /// How a run ended, the trap's frames, and the global it was asked to read.
@@ -243,10 +246,16 @@ fn run_image(
                 let mut inst = started.map_err(|e| match e {
                     StartError::Refused(m) | StartError::Engine(m) => m,
                 })?;
+                if let Some(engine) = options.engine {
+                    inst.wrap(std::sync::Arc::clone(engine));
+                }
                 let outcome = match inst.init() {
                     Outcome::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
                     other => other,
                 };
+                if options.engine.is_some() {
+                    inst.end_durable(&outcome)?;
+                }
                 if let Some(sampling) = sampling {
                     sampling.finish()?;
                 }

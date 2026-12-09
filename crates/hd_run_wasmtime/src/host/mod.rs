@@ -4,6 +4,8 @@
 //!
 //! - `kind.rs` resolves each import to what runs it, and `link.rs`
 //!   defines it in a linker, with a REPL journal's record and replay.
+//! - `boundary.rs` is the one interception point every import, std's or
+//!   a package's, is defined behind: a durable engine sees each call.
 //! - `call.rs` routes each call to its provider's one entry point:
 //!   `console`, `sys` (`Clock`, `Sys`, `Random`, `Args`, `Env`), `fs`,
 //!   `process`, `http`, `net`, `testing::provider`, and the conformance
@@ -34,6 +36,7 @@
 use crate::abi::HostMethod;
 use crate::runtime::reactor::now_ns;
 
+pub(crate) mod boundary;
 mod call;
 mod kind;
 mod link;
@@ -45,6 +48,15 @@ mod rt;
 mod state;
 
 pub use kind::supported;
+
+/// The module and name of every import a run with `profile` defines, each
+/// behind the interception point (`boundary.rs`).
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
+    kind::Kind::imports(profile)
+}
+pub use boundary::Wrapped;
 pub use link::{deadlock, define, unsupported_message};
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
@@ -73,12 +85,15 @@ pub enum Stop {
     /// A replayed input asked the host for what its record does not hold;
     /// the replay keeps the message.
     Diverged,
+    /// A durable run's engine refused the call: the `durable-unsupported`
+    /// panic.
+    Unsupported(String),
 }
 
 impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Stop::Contract(m) | Stop::Internal(m) => f.write_str(m),
+            Stop::Contract(m) | Stop::Internal(m) | Stop::Unsupported(m) => f.write_str(m),
             Stop::Deadlock => f.write_str("deadlock"),
             Stop::HeapExhausted => f.write_str("the exchange buffer cannot grow"),
             Stop::TimeLimit => f.write_str("the program exceeded its time limit"),
