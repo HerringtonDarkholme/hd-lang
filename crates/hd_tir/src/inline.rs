@@ -180,9 +180,13 @@ pub fn copyable(c: &Body) -> bool {
 /// lowering estimate can additionally admit structurally larger bodies.
 #[must_use]
 pub fn inlinable(c: &Body, limit: usize) -> bool {
-    if c.len() <= limit {
-        return copyable(c);
-    }
+    (c.len() <= limit || lowered_size(c, limit).is_some()) && copyable(c)
+}
+
+/// The lowering estimate [`inlinable`] charges `c`, if it is at most
+/// `limit`: one pass, stopped once it passes `limit`.
+#[must_use]
+pub fn lowered_size(c: &Body, limit: usize) -> Option<usize> {
     let mut size = 0;
     for (i, &tag) in c.tags.iter().enumerate() {
         if tag != Tag::Block || i + 1 == c.len() || c.label_inst.contains(&u32_of(i)) {
@@ -208,10 +212,10 @@ pub fn inlinable(c: &Body, limit: usize) -> bool {
             size += usize::from(!matches!(c.ty[i], Ty::VOID | Ty::NEVER));
         }
         if size > limit {
-            return false;
+            return None;
         }
     }
-    copyable(c)
+    Some(size)
 }
 
 /// Whether `c` calls nothing, not even a function value, so that its copy

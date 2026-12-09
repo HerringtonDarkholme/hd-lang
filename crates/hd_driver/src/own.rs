@@ -3126,6 +3126,22 @@ impl StructureEnv for Env<'_> {
     fn variant_holds(&self) -> DefId {
         self.run.known.variant_holds
     }
+
+    fn variant_index_fields(&self) -> Option<[u32; 2]> {
+        let names = self.run.names();
+        let field = |record: &str, name: &str| {
+            let def = names.item(hd_resolve::known::META_MODULE, record);
+            let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(def)?.data else {
+                return None;
+            };
+            let at = fields.iter().position(|f| names.text(f.name) == name)?;
+            u32::try_from(at).ok()
+        };
+        Some([
+            field("VariantRecord", "info")?,
+            field("VariantInfo", "index")?,
+        ])
+    }
 }
 
 impl FactEnv for Env<'_> {

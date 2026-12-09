@@ -58,6 +58,10 @@ pub trait StructureEnv: InlineEnv {
 
     /// The known `std.meta.VariantRecord.holds` method.
     fn variant_holds(&self) -> DefId;
+
+    /// The declaration indices of `VariantRecord.info` and of
+    /// `VariantInfo.index`: the place `v.info.index` of a variant's handle.
+    fn variant_index_fields(&self) -> Option<[u32; 2]>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,9 +232,12 @@ fn inline_source_methods(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128
 /// true as well. An enum's `hd_holds` becomes its own tag test, copied in
 /// ([`tag_test`]). An enum's field accessor keeps its check until this pass
 /// proves the active switch arm; projecting an enum field without that
-/// proof would skip `structure-variant-mismatch`.
+/// proof would skip `structure-variant-mismatch`. A read of a variant
+/// handle's `info.index` becomes the index the factory is named for
+/// ([`fold_variant_index`]).
 fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
     let stores = LocalStores::new(body);
+    fold_variant_index(env, body, &stores);
     let mut tests = Vec::new();
     let field_get = env.field_get();
     let variant_holds = env.variant_holds();
@@ -321,6 +328,49 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
         })
         .collect();
     let _ = hd_tir::inline::inline_calls(body, sites);
+}
+
+/// Replaces each read of `v.info.index` through a generated variant
+/// handle `v` (`structure handle V`) by the constant `V`: the factory for
+/// variant `V` builds its record with `index: V` (`hd_structure`'s
+/// `variant_info`), and the record is immutable static data
+/// (`annot.handle.constants`). A walker that only reads the index (std
+/// cmp's `VariantIndex`) then leaves the handle unread, and
+/// `drop_unused_records` deletes its call. As LLVM's constant folding
+/// of a load from a constant global's initializer. One pass over the
+/// instructions; each place decodes in its own length.
+fn fold_variant_index(env: &dyn StructureEnv, body: &mut Body, stores: &LocalStores) {
+    let Some([info, index]) = env.variant_index_fields() else {
+        return;
+    };
+    for i in 0..body.len() {
+        if body.tags[i] != Tag::Read {
+            continue;
+        }
+        let Some(place) = body.decode_place(body.data[i][0]) else {
+            continue;
+        };
+        if place.proj != [Proj::Deref, Proj::Field(info), Proj::Field(index)] {
+            continue;
+        }
+        let handle = match place.root {
+            PlaceRoot::Local(l) => stores.unique(l.idx()),
+            PlaceRoot::Value(Ref(v)) => Some(v),
+            PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => None,
+        };
+        let Some(GeneratedHandle::Variant { variant }) =
+            handle.and_then(|v| source_handle(env, body, stores, v, 0))
+        else {
+            continue;
+        };
+        let Ok(constant) = u32::try_from(body.consts.len()) else {
+            return;
+        };
+        body.consts.push((body.ty[i], u64::from(variant)));
+        let identity = body.push_record(&[Coercion::Identity as u32, NONE]);
+        body.tags[i] = Tag::Coerce;
+        body.data[i] = [Ref::konst(constant).0, identity];
+    }
 }
 
 /// The body of a generated `hd_holds` for `variant` (`hd_structure`'s

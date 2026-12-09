@@ -983,7 +983,9 @@ Structure` template's or derivation's, at one type) with no written hint
 takes `.Auto` under its own budget, `DERIVED_INLINE_LIMIT` (256), judged
 on its copy once its structure walk is copied and cleaned up;
 one whose walk stays a call keeps its call, and generated factories
-always do. Once the caller's folds decide the copy's `holds`, the
+always do. One body's derived copies share that budget over all its
+rounds, the last sites first, as GCC's `large-function-growth` bounds
+one caller's growth. Once the caller's folds decide the copy's `holds`, the
 handle record nothing reads goes with its call
 (`structure_specialize::drop_unread_records`, in every release build).
 Derived comparisons and validators measured 97 to 205 and

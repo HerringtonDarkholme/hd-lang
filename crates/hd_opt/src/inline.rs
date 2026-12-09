@@ -36,6 +36,7 @@ pub const AUTO_INLINE_LIMIT: usize = 64;
 /// the bench programs, every derived comparison and validator cleans up
 /// to 97–205 and every serializer to 265–667: 256 admits the former and
 /// keeps the latter, whose time is the I/O each field writes, a call.
+/// It is also what one body's derived copies may add together.
 /// Hand-written bodies keep [`AUTO_INLINE_LIMIT`].
 pub const DERIVED_INLINE_LIMIT: usize = 256;
 
@@ -590,6 +591,8 @@ impl dyn InlineEnv + '_ {
             self.direct_item_calls(body);
         }
         let mut loops_only = false;
+        // What the body's derived copies may add, together, over all rounds.
+        let derived_left = Cell::new(DERIVED_INLINE_LIMIT);
         for _ in 0..MAX_ROUNDS {
             let literals = release
                 && hd_tir::inline::inline_local_closures(
@@ -628,7 +631,9 @@ impl dyn InlineEnv + '_ {
                 )
                 .unwrap_or(false);
             let defaults = body.tags.contains(&Tag::DefaultCall);
-            let (h, copied, writer) = self.inline_round(body, hash, stack, loops_only).await;
+            let (h, copied, writer) = self
+                .inline_round(body, hash, stack, loops_only, &derived_left)
+                .await;
             let copied = copied || literals;
             if copied {
                 let pool = self.pool();
@@ -714,6 +719,7 @@ impl dyn InlineEnv + '_ {
         hash: Hash128,
         stack: &Stack,
         loops_only: bool,
+        derived_left: &Cell<usize>,
     ) -> (Hash128, bool, bool) {
         let mut k = StableHasher::new("inline");
         k.hash(hash);
@@ -933,6 +939,15 @@ impl dyn InlineEnv + '_ {
             } else {
                 0
             };
+            // A body's derived copies share one budget, as GCC's
+            // `large-function-growth` bounds what inlining adds to one
+            // caller: the last sites first, the rest stay calls.
+            if !key.local() && self.derived_walk(def) {
+                let Some(size) = hd_tir::inline::lowered_size(&copy, derived_left.get()) else {
+                    continue;
+                };
+                derived_left.set(derived_left.get() - size);
+            }
             if by_value != 0 {
                 let referent = |t: Ty| {
                     self.lent_referent(t)

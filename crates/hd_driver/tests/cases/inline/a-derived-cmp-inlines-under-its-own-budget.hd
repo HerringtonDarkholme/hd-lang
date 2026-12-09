@@ -6,10 +6,10 @@
 # while `Entry.cmp`, three strings and an integer, is over the budget
 # and stays a call. V8 ran a copied validator slower, so its build keeps
 # both calls.
-# The walk's handle record, which no folded `holds` reads, is deleted.
-# expected: the copy still calls `Point.structure handle 0` once per
-# element, for the probe's variant index, though a struct's one variant
-# is known.
+# The probe's `v.info.index` folds to the handle's own index, so no
+# handle record is built. `extremes` compares twice per element: both
+# copies would pass the budget one body's derived copies share, so the
+# last is copied and the first stays a call.
 @derive(Eq, PartialOrd, Ord)
 struct Point:
     x: i32
@@ -33,5 +33,14 @@ fn ascending_entries(entries: List[Entry]) -> usize:
     let mut n = 0
     for i in 1..entries.len():
         if entries[i - 1].cmp(&entries[i]) == .Less:
+            n += 1
+    n
+
+fn extremes(points: List[Point]) -> usize:
+    let mut n = 0
+    for i in 1..points.len():
+        if points[i - 1].cmp(&points[i]) == .Less:
+            n += 1
+        if points[i].cmp(&points[0]) == .Greater:
             n += 1
     n
