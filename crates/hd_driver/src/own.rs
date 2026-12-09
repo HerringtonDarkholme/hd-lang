@@ -3572,7 +3572,8 @@ impl Env<'_> {
         Ok(Some(owned))
     }
 
-    /// The reference parameters `body` hands whole to a call at a position
+    /// The reference parameters `body` hands to a call, whole or as a part
+    /// of their referent (`hd_tir::own::forwarded_local`), at a position
     /// the callee's exclusive copy relies on: the caller needs a copy of its
     /// own to pass that exclusivity on (`hd_tir::own::exclusive_call`).
     fn forwarded_relies(&self, body: &Body) -> u64 {
@@ -3612,13 +3613,10 @@ impl Env<'_> {
                 let Some(r) = hd_tir::ir::Ref(arg).as_inst().map(|r| r.0 as usize) else {
                     continue;
                 };
-                if mask & (1 << k) == 0 || body.tags[r] != Tag::Read {
+                if mask & (1 << k) == 0 {
                     continue;
                 }
-                let p = body.view(body.data[r][0]);
-                let at = p
-                    .local()
-                    .filter(|_| p.whole())
+                let at = hd_tir::own::forwarded_local(body, r)
                     .and_then(|l| params.iter().position(|&x| x == l));
                 if let Some(q) = at.filter(|&q| q < 64)
                     && self.local_ref_param(body.item, q, params.len())

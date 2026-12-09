@@ -1369,11 +1369,11 @@ pub fn params(b: &Body) -> Vec<u32> {
 /// exclusive copy, which borrows through its parameters in `relies`
 /// across calls that may write. Each such argument must be one that stage
 /// 7 keeps exclusive for the call: `&` or `&mut` of a part of a local no
-/// closure captures, or of the referent of a parameter of `b` in `own`
-/// (those its own exclusive copy relies on; none in a plain body), or that
-/// parameter's reference itself. Only fields and variant payloads may
-/// follow: no other dereference, no element, no top-level binding. A body
-/// with a suspension point keeps the plain callee.
+/// closure captures, or a parameter of `b` in `own` (those its own
+/// exclusive copy relies on; none in a plain body) handed on
+/// ([`forwarded_local`]). Only fields and variant payloads may follow: no
+/// other dereference, no element, no top-level binding. A body with a
+/// suspension point keeps the plain callee.
 #[must_use]
 pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
     if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| t.is_await()) {
@@ -1382,11 +1382,6 @@ pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
     let params = params(b);
     let exclusive_param = |l: u32| {
         (params.iter().position(|&p| p == l)).is_some_and(|k| k < 64 && own & (1 << k) != 0)
-    };
-    // The local a value reads whole.
-    let whole = |i: usize| {
-        let p = (b.tags[i] == Tag::Read).then(|| b.view(b.data[i][0]))?;
-        if p.whole() { p.local() } else { None }
     };
     let args = b.call_args(call);
     (0..64).filter(|k| relies & (1 << k) != 0).all(|k| {
@@ -1397,24 +1392,53 @@ pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
         else {
             return false;
         };
-        if b.tags[i] == Tag::Read {
-            return whole(i).is_some_and(exclusive_param);
+        if let Some(l) = forwarded_local(b, i) {
+            return exclusive_param(l);
         }
         if b.tags[i] != Tag::Ref {
             return false;
         }
+        // A closure's capture is the only way to a local besides the call.
         let p = b.view(b.data[i][0]);
-        let mut steps = p.steps(b).peekable();
-        let deref = steps.next_if_eq(&crate::ir::Proj::Deref).is_some();
-        let root = match p.root {
-            Root::Local(l) if deref => exclusive_param(l),
-            // A closure's capture is the only way to it besides the call.
-            Root::Local(l) => !b.cap_local.iter().any(|c| c.raw() == l),
-            Root::Value(u) => deref && whole(u as usize).is_some_and(exclusive_param),
-            _ => false,
-        };
-        root && steps.all(|s| matches!(s, crate::ir::Proj::Field(_) | crate::ir::Proj::Variant(_)))
+        matches!(p.root, Root::Local(l) if !b.cap_local.iter().any(|c| c.raw() == l))
+            && p.steps(b)
+                .all(|s| matches!(s, crate::ir::Proj::Field(_) | crate::ir::Proj::Variant(_)))
     })
+}
+
+/// The local whose referent argument `i` of a call lends on, as
+/// [`exclusive_call`] accepts it from a parameter: a whole read of the
+/// local, or a `Ref` of a part of its referent, reached by a dereference
+/// of the local or of a whole read of it, then fields and variant
+/// payloads only. A parameter's exclusive copy hands its exclusivity on
+/// through such an argument, so a caller that passes one needs an
+/// exclusive copy of its own (`forwarded_relies` in `hd_driver`).
+#[must_use]
+pub fn forwarded_local(b: &Body, i: usize) -> Option<u32> {
+    // The local a value reads whole.
+    let whole = |i: usize| {
+        let p = (b.tags[i] == Tag::Read).then(|| b.view(b.data[i][0]))?;
+        if p.whole() { p.local() } else { None }
+    };
+    match b.tags[i] {
+        Tag::Read => whole(i),
+        Tag::Ref => {
+            let p = b.view(b.data[i][0]);
+            let mut steps = p.steps(b);
+            if steps.next() != Some(crate::ir::Proj::Deref)
+                || !steps
+                    .all(|s| matches!(s, crate::ir::Proj::Field(_) | crate::ir::Proj::Variant(_)))
+            {
+                return None;
+            }
+            match p.root {
+                Root::Local(l) => Some(l),
+                Root::Value(u) => whole(u as usize),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The parameter every result of `b` is ([`Summary::returns`]), read

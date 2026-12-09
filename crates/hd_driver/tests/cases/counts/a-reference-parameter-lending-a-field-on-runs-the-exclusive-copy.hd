@@ -1,0 +1,35 @@
+# @dump: wat
+# @build: v8 release
+# `total` loops over `items` while it writes through `count`; its
+# exclusive copy borrows the list with no count. `sum_bag` lends
+# `&bag.names`, a field of its reference parameter's referent, which
+# stage 7 keeps exclusive when `bag` is. So `sum_bag` has an exclusive
+# copy that calls `total`'s, and `run`, which lends a local, calls it.
+# `run_element` lends an element, so it calls the plain `sum_bag`, which
+# calls the plain `total`, which still counts the list.
+use std.meta.inline
+
+struct Bag:
+    names: List[string]
+
+@inline(.Never)
+fn bump(count: &mut i32) -> void:
+    *count += 1
+
+@inline(.Never)
+fn total(items: &List[string], count: &mut i32) -> usize:
+    let mut sum: usize = 0
+    for item in items:
+        sum += item.len()
+        bump(count)
+    sum
+
+@inline(.Never)
+fn sum_bag(bag: &Bag, count: &mut i32) -> usize:
+    total(&bag.names, count)
+
+fn run(bag: Bag, count: &mut i32) -> usize:
+    sum_bag(&bag, count)
+
+fn run_element(bags: List[Bag], count: &mut i32) -> usize:
+    sum_bag(&bags[0], count)
