@@ -5,6 +5,46 @@
 
 use std::cell::Cell;
 
+/// Actual work in declaration-fact context admission. Counts include rejected
+/// candidates, so a no-find or cyclic proof cannot hide speculative expansion.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FactWork {
+    pub candidates: u64,
+    pub clones: u64,
+    pub forwarding_clones: u64,
+    pub proof_rows: u64,
+    pub candidate_rows: u64,
+    pub candidate_edges: u64,
+    pub productivity_edges: u64,
+}
+
+thread_local! {
+    static FACT_WORK: Cell<Option<FactWork>> = const { Cell::new(None) };
+}
+
+pub fn count_fact_work<R>(run: impl FnOnce() -> R) -> (R, FactWork) {
+    struct Restore(Option<FactWork>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FACT_WORK.set(self.0);
+        }
+    }
+    let restore = Restore(FACT_WORK.replace(Some(FactWork::default())));
+    let result = run();
+    let counted = FACT_WORK.get().unwrap_or_default();
+    drop(restore);
+    (result, counted)
+}
+
+pub(crate) fn fact_work(update: impl FnOnce(&mut FactWork)) {
+    FACT_WORK.with(|cell| {
+        if let Some(mut work) = cell.get() {
+            update(&mut work);
+            cell.set(Some(work));
+        }
+    });
+}
+
 /// Work in collection, emission, conversion enumeration and path queries of
 /// instantiated dyn supertrait DAGs. Count real requests/edges, not only
 /// successfully interned final tables: duplicate traversal must be visible.

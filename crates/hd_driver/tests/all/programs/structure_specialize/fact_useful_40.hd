@@ -1,0 +1,97 @@
+use std.meta.{Facts, inline}
+use std.cli.{Args, args}
+
+struct Missing: pass
+struct T0: pass
+struct T1: pass
+struct T2: pass
+struct T3: pass
+struct T4: pass
+struct T5: pass
+struct T6: pass
+struct T7: pass
+struct T8: pass
+struct T9: pass
+struct T10: pass
+struct T11: pass
+struct T12: pass
+struct T13: pass
+struct T14: pass
+struct T15: pass
+struct T16: pass
+struct T17: pass
+struct T18: pass
+struct T19: pass
+struct T20: pass
+struct T21: pass
+struct T22: pass
+struct T23: pass
+struct T24: pass
+struct T25: pass
+struct T26: pass
+struct T27: pass
+struct T28: pass
+struct T29: pass
+struct T30: pass
+struct T31: pass
+struct T32: pass
+struct T33: pass
+struct T34: pass
+struct T35: pass
+struct T36: pass
+struct T37: pass
+struct T38: pass
+struct T39: pass
+
+@inline(.Never)
+fn step(x: usize) -> usize:
+    x + 1
+
+@inline(.Never)
+fn waste(f: Facts, x: usize) -> usize:
+    if f.find::[Missing]().is_some(): x + 1 else: x
+
+pub fn main() -> void $ Console + Args:
+    x := args().len()
+    let total: usize = 0
+    total += waste(Facts { items: [box(T0 {})] }, x)
+    total += waste(Facts { items: [box(T1 {})] }, x)
+    total += waste(Facts { items: [box(T2 {})] }, x)
+    total += waste(Facts { items: [box(T3 {})] }, x)
+    total += waste(Facts { items: [box(T4 {})] }, x)
+    total += waste(Facts { items: [box(T5 {})] }, x)
+    total += waste(Facts { items: [box(T6 {})] }, x)
+    total += waste(Facts { items: [box(T7 {})] }, x)
+    total += waste(Facts { items: [box(T8 {})] }, x)
+    total += waste(Facts { items: [box(T9 {})] }, x)
+    total += waste(Facts { items: [box(T10 {})] }, x)
+    total += waste(Facts { items: [box(T11 {})] }, x)
+    total += waste(Facts { items: [box(T12 {})] }, x)
+    total += waste(Facts { items: [box(T13 {})] }, x)
+    total += waste(Facts { items: [box(T14 {})] }, x)
+    total += waste(Facts { items: [box(T15 {})] }, x)
+    total += waste(Facts { items: [box(T16 {})] }, x)
+    total += waste(Facts { items: [box(T17 {})] }, x)
+    total += waste(Facts { items: [box(T18 {})] }, x)
+    total += waste(Facts { items: [box(T19 {})] }, x)
+    total += waste(Facts { items: [box(T20 {})] }, x)
+    total += waste(Facts { items: [box(T21 {})] }, x)
+    total += waste(Facts { items: [box(T22 {})] }, x)
+    total += waste(Facts { items: [box(T23 {})] }, x)
+    total += waste(Facts { items: [box(T24 {})] }, x)
+    total += waste(Facts { items: [box(T25 {})] }, x)
+    total += waste(Facts { items: [box(T26 {})] }, x)
+    total += waste(Facts { items: [box(T27 {})] }, x)
+    total += waste(Facts { items: [box(T28 {})] }, x)
+    total += waste(Facts { items: [box(T29 {})] }, x)
+    total += waste(Facts { items: [box(T30 {})] }, x)
+    total += waste(Facts { items: [box(T31 {})] }, x)
+    total += waste(Facts { items: [box(T32 {})] }, x)
+    total += waste(Facts { items: [box(T33 {})] }, x)
+    total += waste(Facts { items: [box(T34 {})] }, x)
+    total += waste(Facts { items: [box(T35 {})] }, x)
+    total += waste(Facts { items: [box(T36 {})] }, x)
+    total += waste(Facts { items: [box(T37 {})] }, x)
+    total += waste(Facts { items: [box(T38 {})] }, x)
+    total += waste(Facts { items: [box(T39 {})] }, x)
+    println(total)

@@ -3104,152 +3104,266 @@ impl FactEnv for Env<'_> {
     fn list_is_empty(&self, def: DefId) -> bool {
         def == self.run.known.list_is_empty
     }
+}
 
-    fn is_facts(&self, ty: Ty) -> bool {
-        matches!(self.run.pool.get(ty), TyData::Adt(AdtId::Declared(def), _) if def == self.run.known.facts)
+impl hd_mono::facts::SourceEnv for Env<'_> {
+    fn fact_pool(&self) -> &InternPool {
+        &self.run.pool
     }
-
-    fn known_facts(
-        &self,
-        def: DefId,
-        args: TyList,
-        projected: &[hd_tir::ir::Proj],
-    ) -> Option<hd_opt::fact_specialize::KnownFacts> {
-        if !matches!(projected, [] | [hd_tir::ir::Proj::Field(0)]) {
-            return None;
-        }
-        self.literal_facts(def, args, 0)
+    fn fact_source(&self, def: DefId, args: TyList) -> Option<Body> {
+        self.fact_origin_source(def, args)
     }
-
-    fn fact_handle_body(&self, def: DefId, args: TyList) -> Option<(Body, Hash128)> {
-        if !matches!(
-            hd_structure::generated_body(&self.run.names(), def),
-            Some(hd_structure::GeneratedBody::Handle(_))
-        ) {
-            return None;
-        }
-        let (raw, hash) = self.checked_body(def)?;
-        // The one builder of an instance's body (`hd_mono::instantiate`),
-        // with the choices collection makes.
-        let raw = Cow::Borrowed(raw);
-        let body = hd_mono::instantiate(&self.run.pool, self, def, args, raw, &|t, s, a| {
-            InlineEnv::select_choice(self, t, s, a)
-        });
-        Some((body, *hash))
+    fn fact_items_type(&self) -> Option<Ty> {
+        self.data_fields(self.run.known.facts)?.first().copied()
     }
-
+    fn fact_value_type(&self) -> Option<Ty> {
+        Some(self.run.pool.intern_ty(&TyData::Adt(
+            AdtId::Declared(self.run.known.facts),
+            TyList::EMPTY,
+        )))
+    }
     fn fact_type_hash(&self, ty: Ty) -> Hash128 {
         let names = self.run.names();
         hd_mono::layout::canon(
             &self.run.pool,
             &|def| names.path_hash(def),
-            &mut hd_mono::layout::CanonMemo::default(),
+            &mut lock(&self.run.own_canons),
             ty,
         )
-    }
-
-    fn fact_ref_inner(&self, ty: Ty) -> Option<Ty> {
-        match self.run.pool.get(ty) {
-            TyData::Ref { inner, .. } => Some(inner),
-            _ => None,
-        }
     }
 }
 
 impl Env<'_> {
-    fn literal_facts(
+    pub(super) fn fact_origin_source(&self, def: DefId, args: TyList) -> Option<Body> {
+        if self.run.level != hd_base::OptLevel::Optimized {
+            return None;
+        }
+        let (raw, _) = self.checked_body(def)?;
+        let generated = matches!(
+            hd_structure::generated_body(&self.run.names(), def),
+            Some(hd_structure::GeneratedBody::Facts | hd_structure::GeneratedBody::Handle(_))
+        );
+        if !generated && raw.kind != hd_tir::BodyKind::Fact {
+            return None;
+        }
+        Some(hd_mono::instantiate(
+            &self.run.pool,
+            self,
+            def,
+            args,
+            Cow::Borrowed(raw),
+            &|t, s, a| InlineEnv::select_choice(self, t, s, a),
+        ))
+    }
+
+    pub(super) fn folded_fact_find(
         &self,
         def: DefId,
         args: TyList,
-        depth: u8,
-    ) -> Option<hd_opt::fact_specialize::KnownFacts> {
-        if depth >= 8 {
-            return None;
+        slot: Option<usize>,
+    ) -> StageResult<Option<std::sync::Arc<Body>>> {
+        let Some(mut body) = self.fact_find_tir(def, args, slot)? else {
+            return Ok(None);
+        };
+        self.mark_instance(&mut body, args);
+        let (body, _, _) = self.own_passes(body, false)?;
+        lock(&self.run.counters).uncached_owned += 1;
+        Ok(Some(std::sync::Arc::new(body)))
+    }
+
+    fn fact_find_tir(
+        &self,
+        def: DefId,
+        args: TyList,
+        slot: Option<usize>,
+    ) -> StageResult<Option<Body>> {
+        use hd_tir::ir::{
+            Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, TirBuilder, local_flags,
+        };
+        if def != self.run.known.fact_find {
+            return Ok(None);
         }
-        let generated = hd_structure::generated_body(&self.run.names(), def)
-            == Some(hd_structure::GeneratedBody::Facts);
-        let (body, body_hash) = self.checked_body(def)?;
-        if !generated && body.kind != hd_tir::BodyKind::Fact {
-            return None;
-        }
-        let root = *body.sub_root.first()? as usize;
-        if body.tags.get(root) != Some(&hd_tir::Tag::Block) {
-            return None;
-        }
-        let value = body.data[root][1] as usize;
-        if body.tags.get(value) == Some(&hd_tir::Tag::DefaultCall) {
-            let record = body.record(body.data[value][0]);
-            let (&target, &target_args) = (record.first()?, record.get(1)?);
-            let target = DefId::from_raw(target);
-            let pool = &self.run.pool;
-            let concrete: Vec<Ty> = pool
-                .list_items(TyList(target_args))
-                .iter()
-                .map(|&ty| hd_mono::subst(pool, self, def, args, ty))
-                .collect();
-            let mut known = self.literal_facts(target, pool.list(&concrete), depth + 1)?;
-            let mut digest = StableHasher::new("literal-generated-facts-v1");
-            digest.hash(*body_hash);
-            digest.hash(known.digest);
-            known.digest = digest.finish();
-            return Some(known);
-        }
-        if body.tags.get(value) != Some(&hd_tir::Tag::NewStruct) {
-            return None;
-        }
-        let items = *body.record(body.data[value][1]).first()? as usize;
-        if body.tags.get(items) != Some(&hd_tir::Tag::NewList)
-            || body.data[items][0] != hd_tir::ir::NONE
-        {
-            return None;
-        }
+        let Some((raw, _)) = self.checked_body(def) else {
+            return Ok(None);
+        };
         let pool = &self.run.pool;
-        let mut types = Vec::new();
-        for &item in body.record(body.data[items][1]) {
-            let item = item as usize;
-            if body.tags.get(item) != Some(&hd_tir::Tag::RefDyn) {
-                return None;
-            }
-            let address = body.data[item][0] as usize;
-            if body.tags.get(address) != Some(&hd_tir::Tag::Block) {
-                return None;
-            }
-            let coercion = body.data[address][1] as usize;
-            if body.tags.get(coercion) != Some(&hd_tir::Tag::Coerce)
-                || body.record(body.data[coercion][1]).first()
-                    != Some(&(hd_tir::ir::Coercion::RefToTraitValue as u32))
-            {
-                return None;
-            }
-            let source = body.data[coercion][0] as usize;
-            let inner =
-                hd_opt::fact_specialize::FactEnv::fact_ref_inner(self, *body.ty.get(source)?)?;
-            let concrete = hd_mono::subst(pool, self, def, args, inner);
-            if concrete == Ty::POISON
-                || pool.has_param(concrete)
-                || pool.has_assoc(concrete)
-                || pool.has_opaque(concrete)
-            {
-                return None;
-            }
-            types.push(concrete);
+        let raw = hd_mono::instantiate(pool, self, def, args, Cow::Borrowed(raw), &|t, s, a| {
+            InlineEnv::select_choice(self, t, s, a)
+        });
+        let Some(receiver_ty) = hd_tir::own::params(&raw)
+            .first()
+            .and_then(|&p| raw.local_ty.get(p as usize))
+            .copied()
+        else {
+            return Ok(None);
+        };
+        let Some(ret) = raw
+            .sub_root
+            .first()
+            .and_then(|&r| raw.ty.get(r as usize))
+            .copied()
+        else {
+            return Ok(None);
+        };
+        let syn = hd_base::NodeIdx::NONE;
+        let mut b = TirBuilder::new(def, raw.kind);
+        let this = b.local(
+            receiver_ty,
+            hd_base::Symbol::from_raw(0),
+            local_flags::PARAM,
+            syn,
+        );
+        let block = b.open_block();
+        let result = if let Some(slot) = slot {
+            let shape = || {
+                let (site, callee) = (0..raw.len()).filter(|&i| raw.tags[i] == Tag::Call).find_map(|i| {
+                    let callee = raw.callee(i)?;
+                    matches!(callee, Callee::Item { def, .. } if ProgramEnv::intrinsic(self, def).as_deref() == Some("downcast_ref")).then_some((i, callee))
+                })?;
+                let downcast_ty = raw.ty[site];
+                let recv_ty = raw.value_ty(*raw.call_args(site).first()?)?;
+                let field_ty = self.own_place_part(PlacePart {
+                    ty: receiver_ty,
+                    variant: None,
+                    field: Some(0),
+                })?;
+                let elem_ty = pool.sole_arg(field_ty, self.run.known.list)?;
+                let ref_ty = pool.sole_arg(downcast_ty, self.run.known.option)?;
+                let ty = pool.sole_arg(ret, self.run.known.option)?;
+                Some((callee, downcast_ty, recv_ty, field_ty, elem_ty, ref_ty, ty))
+            };
+            let Some((callee, downcast_ty, recv_ty, field_ty, elem_ty, ref_ty, ty)) = shape()
+            else {
+                return Ok(None);
+            };
+            let this = b.get(this, receiver_ty, syn);
+            let items = b.field(this, 0, field_ty, syn);
+            let index = b.const_value(Ty::prim(hd_types::Prim::Usize), slot as u64);
+            let item = b.element(items, index, elem_ty, syn);
+            // The context proves the complete literal list and this slot.
+            b.body_mut().uncheck_elem(item.0 as usize, 0);
+            let receiver = b.coerce(Coercion::Weaken, NONE, item, recv_ty, syn);
+            let found = b.call(&callee, &[receiver], Providers::None, downcast_ty, syn);
+            let reference = b.payload(found, 1, 0, ref_ty, syn);
+            let place = b.place(&Place {
+                root: PlaceRoot::Value(reference),
+                proj: vec![Proj::Deref],
+            });
+            let value = b.emit(Tag::Read, place, ReadMode::Use as u32, ty, syn);
+            let values = b.refs_record(&[value]);
+            b.emit(Tag::NewVariant, 1, values, ret, syn)
+        } else {
+            let values = b.refs_record(&[]);
+            b.emit(Tag::NewVariant, 0, values, ret, syn)
+        };
+        let root = b.close_block(block, Some(result), ret, syn);
+        let body = b
+            .finish(root, &[])
+            .map_err(|e| NotImplemented::bug(Stage::Collect, format!("fact slot body: {e:?}")))?;
+        Ok(Some(body))
+    }
+
+    pub(super) fn folded_fact_context(
+        &self,
+        def: DefId,
+        args: TyList,
+        context: &mut hd_mono::facts::Context<'_>,
+    ) -> StageResult<Option<std::sync::Arc<Body>>> {
+        use hd_mono::facts::SourceEnv;
+        let Some((mut body, _)) = self.inlined_instance((def, args))? else {
+            return Ok(None);
+        };
+        let parameter_count = hd_tir::ir::u32_of(hd_tir::own::params(&body).len());
+        let defaults: Vec<_> = context
+            .defaults
+            .iter()
+            .copied()
+            .filter(|(p, _)| *p < parameter_count)
+            .collect();
+        if let Some(folded) = hd_mono::defaults::specialize(&body, &defaults) {
+            body = folded;
         }
-        let mut digest = StableHasher::new("literal-facts-v1");
-        digest.hash(*body_hash);
-        let names = self.run.names();
-        let mut canons = hd_mono::layout::CanonMemo::default();
-        for &ty in &types {
-            digest.hash(hd_mono::layout::canon(
-                pool,
-                &|def| names.path_hash(def),
-                &mut canons,
-                ty,
-            ));
+        let promoted = hd_mono::defaults::promoted_mask(context.defaults);
+        let mut params = context.params.to_vec();
+        for (p, origin) in params.iter_mut().enumerate() {
+            if p < 64 && promoted & (1 << p) != 0 {
+                *origin = context.origins.reference(*origin);
+            }
         }
-        Some(hd_opt::fact_specialize::KnownFacts {
-            types,
-            digest: digest.finish(),
-        })
+        hd_mono::facts::prepare_sources(context.origins, context.sources, self, &body);
+        let values = context.origins.analyze(
+            &self.run.pool,
+            (self.fact_items_type(), self.fact_value_type(), false),
+            &|ty| self.fact_type_hash(ty),
+            &body,
+            &params,
+            context.sources,
+        );
+        let mut sites = Vec::new();
+        for call in 0..body.len() {
+            let Some(Callee::Item { def, targs }) = hd_tir::inline::plain_call(&body, call) else {
+                continue;
+            };
+            if def != self.run.known.fact_find {
+                continue;
+            }
+            let Some(&want) = self.run.pool.list_items(targs).last() else {
+                continue;
+            };
+            let want = context
+                .origins
+                .type_identity(&|ty| self.fact_type_hash(ty), want);
+            let Some(slot) = body
+                .call_args(call)
+                .first()
+                .and_then(|&v| values.get(v as usize))
+                .and_then(|&o| context.origins.find(o, want))
+            else {
+                continue;
+            };
+            let Some(copy) = self.fact_find_tir(def, targs, slot)? else {
+                continue;
+            };
+            sites.push(hd_tir::inline::Site {
+                call,
+                copy,
+                by_value: 0,
+                by_ref: 0,
+                callee: false,
+            });
+        }
+        if sites.is_empty() {
+            return Ok(None);
+        }
+        sites.reverse();
+        hd_tir::inline::inline_calls(&mut body, sites)
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
+        hd_opt::known_ctor::run(&mut body, &copies)
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        if let Some(folded) = hd_mono::defaults::fold(&body, &|_| None) {
+            body = folded;
+        }
+        if context.defaults.contains(&hd_mono::defaults::EXCLUSIVE) {
+            body.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
+        }
+        self.mark_instance(&mut body, args);
+        if self.return_loan_layout(def, args).is_some() {
+            hd_tir::own::return_loan::prepare(&mut body);
+        }
+        // Keep the base summary/lend mask; re-own before replaying its existing
+        // argument promotion, so counted promoted inputs still arrive lent.
+        let (body, _, _) = self.own_passes(body, false)?;
+        lock(&self.run.counters).uncached_owned += 1;
+        let body = if promoted != 0 {
+            hd_tir::own::promote::promote(&body, promoted, |ty| match self.run.pool.get(ty) {
+                TyData::Ref { inner, .. } => inner,
+                _ => ty,
+            })
+        } else {
+            body
+        };
+        Ok(Some(std::sync::Arc::new(body)))
     }
 
     /// The folds and inlining a body takes before the ownership passes,

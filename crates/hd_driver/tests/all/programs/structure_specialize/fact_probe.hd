@@ -1,0 +1,13 @@
+use pkg.facts.{Text, marker}
+use std.meta.{facts_of, inline}
+
+@inline(.Never)
+fn probe() -> string:
+    facts := facts_of(marker)
+    item := facts.items[0]
+    match item.downcast_ref::[Text]():
+        .Some(value) => value.value
+        .None => "missing"
+
+pub fn main() -> void $ Console:
+    println(probe())

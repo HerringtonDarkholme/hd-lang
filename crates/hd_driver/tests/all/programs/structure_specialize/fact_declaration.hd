@@ -1,0 +1,19 @@
+use std.meta.annotate
+
+@annotate(.Fn)
+pub struct Text:
+    pub value: string
+
+@annotate(.Fn)
+pub struct Other:
+    pub value: string
+
+fn text(value: string) -> Text:
+    Text { value: value }
+
+fn other(value: string) -> Other:
+    Other { value: value }
+
+@text("first")
+pub fn marker() -> void:
+    pass

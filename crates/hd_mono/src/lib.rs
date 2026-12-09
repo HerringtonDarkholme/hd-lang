@@ -10,6 +10,7 @@
 use hd_types::AdtId;
 pub mod defaults;
 pub mod dyn_graph;
+pub mod facts;
 pub mod instance;
 pub mod lanes;
 pub mod layout;
@@ -74,6 +75,31 @@ pub trait ProgramEnv: LayoutEnv {
     /// and in release its summary decides how the instance takes its
     /// parameters ([`ProgramEnv::lends`]). `None` keeps the ordinary body.
     fn instance_body(&self, _def: DefId, _args: TyList) -> StageResult<Option<Arc<Body>>>;
+    /// A direct known-slot Facts.find body, owned using the ordinary
+    /// instance's parameter convention. `None` is a proven missing type.
+    fn fact_find_body(
+        &self,
+        _def: DefId,
+        _args: TyList,
+        _slot: Option<usize>,
+    ) -> StageResult<Option<Arc<Body>>> {
+        Ok(None)
+    }
+    fn is_fact_find(&self, _def: DefId) -> bool {
+        false
+    }
+    fn fact_proof_env(&self) -> Option<&dyn facts::SourceEnv> {
+        None
+    }
+    fn fact_context_body(
+        &self,
+        _def: DefId,
+        _args: TyList,
+        _selected: &Body,
+        _context: &mut facts::Context<'_>,
+    ) -> StageResult<Option<Arc<Body>>> {
+        Ok(None)
+    }
     /// Per sub-body of `def`'s checked body, the type-parameter ranges of
     /// the generic local functions it stands in
     /// (`hd_tir::ir::local_function_scopes`); empty with no body.
@@ -1530,6 +1556,12 @@ struct Cx<'a> {
     /// (`ProgramEnv::instance_body`): an item's sub-body instances, a
     /// closure each, share it rather than each holding a copy.
     item_bodies: HashMap<(DefId, TyList), Option<Arc<Body>>>,
+    fact_origins: facts::Origins,
+    fact_sources: HashMap<(DefId, TyList), facts::Origin>,
+    fact_contexts: HashMap<InstId, facts::Origin>,
+    target_ids: HashMap<Hash128, InstId>,
+    fact_proofs: HashMap<(usize, facts::Origin), Arc<Vec<facts::Origin>>>,
+    fact_body_storage: Vec<Arc<Body>>,
     /// Each item's generic local functions' parameter ranges, once per
     /// build (`ProgramEnv::local_scopes`).
     local_scopes: HashMap<DefId, LocalScopes>,
@@ -1783,6 +1815,7 @@ impl Cx<'_> {
             .out
             .table
             .push_with_defaults(item, sub, args, known, defaults, depth, parent, key);
+        self.target_ids.insert(key, id);
         self.work.push(id);
         Ok(key)
     }
@@ -3398,6 +3431,78 @@ impl Cx<'_> {
             .clone()
     }
 
+    /// cost: one proof per distinct body/context, linear in its rows and
+    /// referenced operand/projection words, shared by closure instances.
+    /// Body storage is retained throughout collection.
+    fn fact_values(
+        &mut self,
+        body: &Body,
+        id: InstId,
+        retained: Option<Arc<Body>>,
+    ) -> Arc<Vec<facts::Origin>> {
+        let context = self
+            .fact_contexts
+            .get(&id)
+            .copied()
+            .unwrap_or(facts::UNKNOWN);
+        self.fact_proof(body, context, retained)
+    }
+
+    fn fact_proof(
+        &mut self,
+        body: &Body,
+        context: facts::Origin,
+        retained: Option<Arc<Body>>,
+    ) -> Arc<Vec<facts::Origin>> {
+        let Some(source_env) = self.env.fact_proof_env() else {
+            return Arc::default();
+        };
+        let key = (std::ptr::from_ref(body) as usize, context);
+        if let Some(values) = self.fact_proofs.get(&key) {
+            return values.clone();
+        }
+        if let Some(body) = retained {
+            self.fact_body_storage.push(body);
+        }
+        let params = self.fact_origins.fields(context).to_vec();
+        let values = {
+            facts::prepare_sources(
+                &mut self.fact_origins,
+                &mut self.fact_sources,
+                source_env,
+                body,
+            );
+            if params.iter().any(|&p| p != facts::UNKNOWN)
+                || facts::factory_calls(body).iter().any(|k| {
+                    self.fact_sources
+                        .get(k)
+                        .is_some_and(|&p| p != facts::UNKNOWN)
+                })
+                || body.tags.iter().enumerate().any(|(i, &tag)| {
+                    tag == Tag::NewList && Some(body.ty[i]) == source_env.fact_items_type()
+                })
+            {
+                self.fact_origins.analyze(
+                    self.pool,
+                    (
+                        source_env.fact_items_type(),
+                        source_env.fact_value_type(),
+                        false,
+                    ),
+                    &|ty| source_env.fact_type_hash(ty),
+                    body,
+                    &params,
+                    &self.fact_sources,
+                )
+            } else {
+                Vec::new()
+            }
+        };
+        let values = Arc::new(values);
+        self.fact_proofs.insert(key, values.clone());
+        values
+    }
+
     fn scan(&mut self, id: InstId) -> StageResult<()> {
         let (item, sub, args) = (
             self.out.table.item[id.idx()],
@@ -3440,6 +3545,10 @@ impl Cx<'_> {
             return err("an instance whose item has no TIR");
         };
         let mut calls = HashMap::default();
+        let retained = instance_body
+            .clone()
+            .or_else(|| supplied.as_ref().map(|s| s.1.clone()));
+        let fact_values = self.fact_values(body, id, retained);
         let mut reps = StableHasher::new("callee-reps");
         let mut seen = hd_base::HashSet::default();
         // Argument promotion's facts of `body`, made once for its calls.
@@ -3735,6 +3844,28 @@ impl Cx<'_> {
                         Some(p) => p,
                         None => self.exclusive_target(body, i, t, id)?,
                     };
+                    let mut t = t;
+                    if matches!(&t.kind, TargetKind::Intrinsic(key) if key == "downcast_ref")
+                        && let Some(concrete) = body
+                            .call_args(i)
+                            .first()
+                            .and_then(|&r| fact_values.get(r as usize))
+                            .and_then(|&o| self.fact_origins.concrete(o))
+                        && let Some(proof_env) = env.fact_proof_env()
+                        && self.pool.list_items(t.args).first().is_some_and(|&want| {
+                            concrete
+                                == self
+                                    .fact_origins
+                                    .type_identity(&|ty| proof_env.fact_type_hash(ty), want)
+                        })
+                    {
+                        // Internal call-target proof, not a source intrinsic:
+                        // ownership and the ordinary downcast signature stay.
+                        t.kind = TargetKind::Intrinsic("downcast_ref_proven".into());
+                        // A source factory can change the proof without changing
+                        // this caller's body or the intrinsic's public signature.
+                        reps.str("proven-dynamic-downcast-v1");
+                    }
                     self.hash_target(&t, &mut reps);
                     calls.insert(ix, Target::Call(t));
                 }
@@ -3840,6 +3971,11 @@ impl Cx<'_> {
                         )
                     {
                         self.out.instance_bodies.entry(child).or_insert(body);
+                        if at == args
+                            && let Some(context) = self.fact_contexts.get(&id).copied()
+                        {
+                            self.fact_contexts.entry(child).or_insert(context);
+                        }
                     }
                     calls.insert(ix, Target::Closure(key));
                 }
@@ -4253,6 +4389,12 @@ fn collect_roots(
         plans: HashMap::default(),
         spec_params: HashMap::default(),
         item_bodies: HashMap::default(),
+        fact_origins: facts::Origins::default(),
+        fact_sources: HashMap::default(),
+        fact_contexts: HashMap::default(),
+        target_ids: HashMap::default(),
+        fact_proofs: HashMap::default(),
+        fact_body_storage: Vec::new(),
         local_scopes: HashMap::default(),
         body_subs: HashMap::default(),
         drop_checked: HashSet::default(),
@@ -4384,7 +4526,7 @@ impl Cx<'_> {
         while self.exclusive_slots()? {
             self.drain(&mut next)?;
         }
-        Ok(())
+        self.specialize_facts(&mut next)
     }
 
     /// Scans the work list from `next` to its end, which scans may extend.

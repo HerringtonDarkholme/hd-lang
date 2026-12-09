@@ -150,6 +150,7 @@ pub struct KnownItems {
     /// `Facts`, whose `items` list may be inspected only after the value is
     /// proved to be declaration facts.
     pub facts: DefId,
+    pub fact_find: DefId,
     /// `FieldRecord`, which a `Field` handle refers to.
     pub field: DefId,
     /// `FieldRecord.get`, whose generated handle call a closed Structure walk
@@ -563,6 +564,7 @@ impl KnownItems {
             static_bound,
             alias_params: item(CORE_MODULE, "'alias"),
             facts: item(META_MODULE, "Facts"),
+            fact_find: inherent_method(META_MODULE, "impl Facts", "find"),
             field: item(META_MODULE, "FieldRecord"),
             field_get: inherent_method(
                 META_MODULE,

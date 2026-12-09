@@ -150,28 +150,38 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
         out.local_ty[l as usize] = referent(b.local_ty[l as usize]);
     }
     // The whole reads of a promoted local, which now read its referent.
-    let mut whole = Vec::new();
+    // cost: indexed whole-read membership keeps ABI replay linear, rather
+    // than rescanning every earlier parameter read for each projection.
+    let mut whole = vec![false; b.len()];
     for i in 0..b.len() {
-        if b.tags[i] == Tag::Read
-            && let Some(p) = b.decode_place(b.data[i][0])
-            && let crate::ir::PlaceRoot::Local(l) = p.root
+        super::flow::charge(1);
+        if b.tags[i] != Tag::Read {
+            continue;
+        }
+        let Some(p) = b.decode_place(b.data[i][0]) else {
+            continue;
+        };
+        super::flow::charge(p.proj.len());
+        if let crate::ir::PlaceRoot::Local(l) = p.root
             && p.proj.is_empty()
             && promoted.contains(&l.raw())
         {
             out.ty[i] = referent(b.ty[i]);
-            whole.push(u32::try_from(i).expect("insts"));
+            whole[i] = true;
         }
     }
     for i in 0..b.len() {
+        super::flow::charge(1);
         if b.tags[i] != Tag::Read {
             continue;
         }
         let Some(mut p) = b.decode_place(b.data[i][0]) else {
             continue;
         };
+        super::flow::charge(p.proj.len());
         let through = match p.root {
             crate::ir::PlaceRoot::Local(l) => promoted.contains(&l.raw()),
-            crate::ir::PlaceRoot::Value(v) => whole.contains(&v.0),
+            crate::ir::PlaceRoot::Value(v) => whole.get(v.0 as usize).copied().unwrap_or(false),
             _ => false,
         };
         if !through || p.proj.first() != Some(&Proj::Deref) {
@@ -527,6 +537,45 @@ mod projection_work_tests {
     use super::*;
     use crate::ir::{BodyKind, Place, PlaceRoot, TirBuilder, local_flags, ref_word};
     use hd_base::{DefId, NodeIdx, Symbol};
+
+    #[test]
+    fn replaying_promotion_indexes_each_whole_read_in_linear_work() -> Result<(), String> {
+        for (width, depth) in [(100, 20), (1_000, 20)] {
+            let n = NodeIdx::NONE;
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let block = b.open_block();
+            let p = b.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
+            let mut projected = Vec::new();
+            for _ in 0..width {
+                let value = b.get(p, Ty::STRING, n);
+                let mut proj = vec![Proj::Deref];
+                proj.extend(std::iter::repeat_n(Proj::Field(0), depth));
+                let place = b.place(&Place {
+                    root: PlaceRoot::Value(value),
+                    proj,
+                });
+                projected.push(b.emit(
+                    Tag::Read,
+                    place,
+                    crate::ir::ReadMode::Use as u32,
+                    Ty::STRING,
+                    n,
+                ));
+            }
+            let root = b.close_block(block, None, Ty::VOID, n);
+            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            let (copy, work) =
+                super::super::flow::work::measure(|| promote(&body, 1, |_| Ty::STRING));
+            assert_eq!(work, 2 * body.len() + 2 * width * (depth + 1));
+            for value in projected {
+                let place = copy
+                    .decode_place(copy.data[value.0 as usize][0])
+                    .ok_or("missing projection")?;
+                assert_eq!(place.proj, vec![Proj::Field(0); depth]);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn shared_projection_width_and_depth_are_indexed_once() -> Result<(), String> {

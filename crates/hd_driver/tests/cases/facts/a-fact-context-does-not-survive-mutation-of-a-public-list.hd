@@ -1,0 +1,29 @@
+# @dump: stdout
+# @build: dev | v8 release checked | v8 release
+# expected: replacement and collection mutation both use runtime lookup.
+use std.meta.{Facts, Inspectable, inline}
+
+struct Text:
+    value: string
+
+struct Other: pass
+
+@inline(.Never)
+fn read(facts: Facts) -> string:
+    match facts.find::[Text]():
+        .Some(text) => text.value
+        .None => "missing"
+
+@inline(.Never)
+fn replace(facts: &mut Facts) -> void:
+    facts.items = [box(Text { value: "replacement" })]
+
+pub fn main() -> void $ Console:
+    let mut facts = Facts { items: [box(Text { value: "initial" })] }
+    saved := facts
+    replace(&mut facts)
+    println(read(facts))
+    println(read(saved))
+    let mut items: List[*dyn Inspectable] = [box(Other {})]
+    items.push(box(Text { value: "appended" }))
+    println(read(Facts { items: items }))

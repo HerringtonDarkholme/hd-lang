@@ -1,0 +1,37 @@
+use std.meta.{Facts, inline}
+use std.cli.{Args, args}
+
+struct Missing: pass
+struct T0: pass
+struct T1: pass
+struct T2: pass
+struct T3: pass
+struct T4: pass
+struct T5: pass
+struct T6: pass
+struct T7: pass
+struct T8: pass
+struct T9: pass
+
+@inline(.Never)
+fn step(x: usize) -> usize:
+    x + 1
+
+@inline(.Never)
+fn waste(f: Facts, x: usize) -> usize:
+    if f.find::[Missing]().is_some(): x + 1 else: x
+
+pub fn main() -> void $ Console + Args:
+    x := args().len()
+    let total: usize = 0
+    total += waste(Facts { items: [box(T0 {})] }, x)
+    total += waste(Facts { items: [box(T1 {})] }, x)
+    total += waste(Facts { items: [box(T2 {})] }, x)
+    total += waste(Facts { items: [box(T3 {})] }, x)
+    total += waste(Facts { items: [box(T4 {})] }, x)
+    total += waste(Facts { items: [box(T5 {})] }, x)
+    total += waste(Facts { items: [box(T6 {})] }, x)
+    total += waste(Facts { items: [box(T7 {})] }, x)
+    total += waste(Facts { items: [box(T8 {})] }, x)
+    total += waste(Facts { items: [box(T9 {})] }, x)
+    println(total)
