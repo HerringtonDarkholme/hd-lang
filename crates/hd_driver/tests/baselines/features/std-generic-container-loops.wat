@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $"impl[T < Ord] Queue[T].add[string]" (param $self i32) (param $value.0 i32) (param $value.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 16 |         self.items.push(value)
     local.get $self
@@ -33,7 +33,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 8
+      i32.const 4
       call_indirect $table0 (param i32) (result i32)
       local.set $t0
       local.get $self
@@ -323,7 +323,7 @@
     i32.const 8
     i32.add
     i32.const 0
-    i32.const 764 ;; &"z"
+    i32.const 616 ;; &"z"
     i32.const 1
     call $"impl[T < Ord] Queue[T].settle[string]"
     ;; 50 |     q.items[0].len() + saved.items[0].len()
@@ -691,7 +691,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 9
+      i32.const 5
       call_indirect $table0 (param i32) (result i32)
       local.set $t0
       local.get $self
@@ -839,7 +839,7 @@
     i32.eq
     if
       local.get $t0
-      i32.const 10
+      i32.const 6
       call_indirect $table0 (param i32) (result i32)
       local.set $t0
       local.get $self

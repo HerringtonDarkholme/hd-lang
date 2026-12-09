@@ -19,7 +19,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 46 funcref))
+  (import "fixture" "table0" (table $table0 45 funcref))
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.entries[string, i32]" (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     i32.const 24 ;; &empty-buffer
@@ -90,7 +90,7 @@
         i32.eq
         if
           local.get $t7
-          i32.const 23
+          i32.const 22
           call_indirect $table0 (param i32) (result i32)
           local.tee $t7
           local.set $t1
@@ -124,9 +124,9 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 566 ;; &"windows: size must be positive"
+      i32.const 502 ;; &"windows: size must be positive"
       i32.const 30
-      i32.const 21
+      i32.const 20
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -178,7 +178,7 @@
         i32.eq
         if
           local.get $t8
-          i32.const 25
+          i32.const 24 ;; &empty-buffer
           call_indirect $table0 (param i32) (result i32)
           local.tee $t8
           local.set $t3
@@ -275,7 +275,7 @@
         i32.eq
         if
           local.get $t6
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t6
           local.set $t2
@@ -336,7 +336,7 @@
         i32.eq
         if
           local.get $t5
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t5
           local.set $t2
@@ -577,7 +577,7 @@
     local.get $t0
     i32.const 24 ;; &empty-buffer
     i32.add
-    i32.const 1408 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+    i32.const 1344 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
     call $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
     local.get $t0
     i32.load $heap offset=24
@@ -647,7 +647,7 @@
         i32.eq
         if
           local.get $t3
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t3
           local.set $t11
@@ -906,7 +906,7 @@
         i32.eq
         if
           local.get $t4
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t4
           local.set $t1
@@ -977,7 +977,7 @@
         i32.eq
         if
           local.get $t5
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t5
           local.set $t3
@@ -1014,9 +1014,9 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 833 ;; &"chunks: size must be positive"
+      i32.const 769 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 21
+      i32.const 20
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1093,7 +1093,7 @@
         i32.eq
         if
           local.get $t9
-          i32.const 25
+          i32.const 24 ;; &empty-buffer
           call_indirect $table0 (param i32) (result i32)
           local.tee $t9
           local.set $t2
@@ -1206,7 +1206,7 @@
         i32.eq
         if
           local.get $t7
-          i32.const 34
+          i32.const 33
           call_indirect $table0 (param i32) (result i32)
           local.tee $t7
           local.set $t2
@@ -1258,7 +1258,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 46 funcref))
+  (import "fixture" "table0" (table $table0 45 funcref))
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.entries[string, i32]" (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     i32.const 24 ;; &empty-buffer
@@ -1331,7 +1331,7 @@
         i32.eq
         if
           local.get $t7
-          i32.const 23
+          i32.const 22
           call_indirect $table0 (param i32) (result i32)
           local.tee $t7
           local.set $t1
@@ -1365,9 +1365,9 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 572 ;; &"windows: size must be positive"
+      i32.const 508 ;; &"windows: size must be positive"
       i32.const 30
-      i32.const 21
+      i32.const 20
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -1419,7 +1419,7 @@
         i32.eq
         if
           local.get $t8
-          i32.const 25
+          i32.const 24 ;; &empty-buffer
           call_indirect $table0 (param i32) (result i32)
           local.tee $t8
           local.set $t3
@@ -1516,7 +1516,7 @@
         i32.eq
         if
           local.get $t6
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t6
           local.set $t2
@@ -1577,7 +1577,7 @@
         i32.eq
         if
           local.get $t5
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t5
           local.set $t2
@@ -1822,7 +1822,7 @@
     local.get $t0
     i32.const 24 ;; &empty-buffer
     i32.add
-    i32.const 1752 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+    i32.const 1688 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
     call $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
     local.get $t0
     i32.load $heap offset=24
@@ -1892,7 +1892,7 @@
         i32.eq
         if
           local.get $t3
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t3
           local.set $t11
@@ -2155,7 +2155,7 @@
         i32.eq
         if
           local.get $t4
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t4
           local.set $t1
@@ -2226,7 +2226,7 @@
         i32.eq
         if
           local.get $t5
-          i32.const 22
+          i32.const 21
           call_indirect $table0 (param i32) (result i32)
           local.tee $t5
           local.set $t3
@@ -2263,9 +2263,9 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 1174 ;; &"chunks: size must be positive"
+      i32.const 1110 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 21
+      i32.const 20
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2342,7 +2342,7 @@
         i32.eq
         if
           local.get $t9
-          i32.const 25
+          i32.const 24 ;; &empty-buffer
           call_indirect $table0 (param i32) (result i32)
           local.tee $t9
           local.set $t2
@@ -2455,7 +2455,7 @@
         i32.eq
         if
           local.get $t7
-          i32.const 34
+          i32.const 33
           call_indirect $table0 (param i32) (result i32)
           local.tee $t7
           local.set $t2

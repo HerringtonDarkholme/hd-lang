@@ -3063,6 +3063,34 @@ impl StructureEnv for Env<'_> {
         }
     }
 
+    fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)> {
+        self.generated_structure_handle(def)?;
+        // A tuple's factory is a member of its supplied family; another
+        // target's is its own generated body.
+        let supplied = self.supplied_member((def, args));
+        let (b, hash) = match &supplied {
+            Some((family, at)) => (family.bodies.get(*at)?, family.hash),
+            None => self.checked_body(def).map(|(b, h)| (b, *h))?,
+        };
+        // The root builds the record; its closures (`get`, `default`) run
+        // only when called.
+        let topo = hd_tir::ir::Topology::new(b);
+        let runs = (0..b.len()).any(|i| {
+            topo.sub[i] == 0
+                && matches!(
+                    b.tags[i],
+                    Tag::Call
+                        | Tag::CallValue
+                        | Tag::DefaultCall
+                        | Tag::Intrinsic
+                        | Tag::Await
+                        | Tag::AwaitValue
+                        | Tag::AwaitAll
+                )
+        });
+        Some((!runs, hash))
+    }
+
     fn field_get(&self) -> DefId {
         self.run.known.field_get
     }
@@ -3257,15 +3285,18 @@ impl Env<'_> {
         // Generated structure accessors and declaration facts can both
         // expose constant decisions before the general folding pipeline.
         let decided = facts != hash;
+        // A copied structure traversal is an inlined body like any other.
+        let walk_copied = structure != hash;
         let hash = hd_opt::inline::inline_calls(self, body, args, facts);
+        let inlined = walk_copied || hash != facts;
         // Scalar replacement needs copies to work on (`hd_opt::sroa`).
-        if self.run.sroa && hash != facts {
+        if self.run.sroa && inlined {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
-        if self.run.known_ctor && hash != facts {
+        if self.run.known_ctor && inlined {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             hd_opt::known_ctor::run(body, &copies)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;

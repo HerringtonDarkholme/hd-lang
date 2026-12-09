@@ -1,0 +1,50 @@
+# @dump: stdout wat
+# @build: release
+# @helper: app/main/derive Eq for Dir.eq
+# @helper: app/main/derive Eq for Shape.eq
+# @helper: app/main/derive Eq for Marked.eq
+# #2913: derived `Eq` walks the variants through their handles. Each
+# variant's `holds` becomes a test of the value's tag, and the handles,
+# then unread, go: `Dir.eq` compares tags with no call. A payload's field
+# `get` still checks the variant it reads, so `Shape.eq` keeps its
+# accessor calls. A member with a fact keeps its handle, unread too:
+# building it runs `stamp` once, so `Marked.eq` counts one evaluation.
+@derive(Eq)
+enum Dir:
+    North
+    South
+    East
+
+@derive(Eq)
+enum Shape:
+    Dot
+    Circle(i64)
+    Rect(i64, i64)
+
+let evaluations = +0
+
+struct Marker:
+    number: i32
+
+fn stamp() -> Marker:
+    evaluations += 1
+    Marker { number: evaluations }
+
+@derive(Eq)
+struct Marked:
+    @stamp()
+    value: i64
+
+fn same_dir(a: Dir, b: Dir) -> bool:
+    a == b
+
+fn same_shape(a: Shape, b: Shape) -> bool:
+    a == b
+
+pub fn main() -> void $ Console:
+    println(same_dir(.North, .East))
+    println(same_dir(.South, .South))
+    println(same_shape(.Rect(1, 2), .Rect(1, 2)))
+    println(same_shape(.Circle(3), .Dot))
+    println(Marked { value: 1 } == Marked { value: 1 })
+    println(evaluations)

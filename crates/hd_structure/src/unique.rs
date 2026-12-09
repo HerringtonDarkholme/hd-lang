@@ -115,8 +115,9 @@ pub fn unique_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty) -> StageResult<Body> {
                         root: PlaceRoot::Value(s),
                         proj: proj.chain([Proj::Field(m.field)]).collect(),
                     });
-                    let r =
-                        g.b.emit(Tag::Ref, place, ref_word::MUT, mut_ref(cx, m.ty), SYN);
+                    // A local reference, as the checker marks one.
+                    let local = ref_word::MUT | ref_word::LOCAL;
+                    let r = g.b.emit(Tag::Ref, place, local, mut_ref(cx, m.ty), SYN);
                     call(g, (RUNTIME, "unique"), &[m.ty], r);
                 }
             };

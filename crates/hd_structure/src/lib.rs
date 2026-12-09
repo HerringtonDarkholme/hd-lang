@@ -64,7 +64,7 @@ use hd_resolve::{CallAttrs, FnSig, Generic, Item, ItemData, Lookup, Names};
 use hd_tir::Body;
 use hd_tir::ir::{
     BodyKind, Callee, ChoiceKind, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, Ref,
-    Tag, TirBuilder, VerifyError, local_flags,
+    Tag, TirBuilder, VerifyError, local_flags, ref_word,
 };
 use hd_types::ANON_SUM;
 use hd_types::{InternPool, ParamRef, Prim, Ty, TyData, TyList};
@@ -1227,7 +1227,9 @@ impl<'a, 'n> Gen<'a, 'n> {
             root: PlaceRoot::Value(s),
             proj,
         });
-        self.b.emit(Tag::Ref, place, 0, self.shared(t), SYN)
+        // A local reference, which the checker marks (`lower_body_refs`).
+        self.b
+            .emit(Tag::Ref, place, ref_word::LOCAL, self.shared(t), SYN)
     }
 
     /// `SwitchTag s [#index then else]` of type `t`.

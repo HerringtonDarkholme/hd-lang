@@ -10,7 +10,7 @@
   (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0#once.1" (global $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1" (mut i32)))
   (import "fixture" "impl HasFacts for Record by Structure.structure member facts 0 0#once" (global $"impl HasFacts for Record by Structure.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl HasFacts for Record by Structure.structure member facts 0 0" (result i32) (local $t0 i32) (local $t1 i32)
     ;; 31 | struct Record:
     global.get $"impl HasFacts for Record by Structure.structure member facts 0 0#once.1"
@@ -23,7 +23,7 @@
       local.get $t0
       return
     end
-    i32.const 712 ;; &"Record.name"
+    i32.const 528 ;; &"Record.name"
     i32.const 11
     call $rt:to_buf
     call $hd:rt/fact
@@ -43,7 +43,7 @@
     call $rt:new/class-1
     local.tee $t0
     ;; 35 |     name = [Mark { label: "mark" }]
-    i32.const 723 ;; &"mark"
+    i32.const 539 ;; &"mark"
     i32.store $heap
     local.get $t0
     i32.const 4
@@ -60,7 +60,7 @@
     ;; 31 | struct Record:
     i32.store $heap offset=16
     local.get $t1
-    i32.const 492 ;; &vtable[rt:type_id]
+    i32.const 416 ;; &vtable[rt:type_id]
     i32.store $heap offset=20
     local.get $t1
     call $retain_known
@@ -78,8 +78,8 @@
   )
   (func $inspect_field (result i32)
     ;; 38 |     Record { name: "name" }.has_facts()
-    i32.const 733 ;; &"name"
+    i32.const 543 ;; &"name"
     i32.const 4
-    return_call $"impl HasFacts for Record by Structure.has_facts"
+    call $"impl HasFacts for Record by Structure.has_facts"
   )
 )

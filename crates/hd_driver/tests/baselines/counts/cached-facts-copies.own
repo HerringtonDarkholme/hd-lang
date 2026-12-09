@@ -59,32 +59,30 @@ trait HasFacts:
 
 impl[T] HasFacts for T by Structure:
     fn has_facts(self) -> bool:
-> app/main/impl HasFacts for Record by Structure.has_facts
->   local $0 self: Record [param read captured]
->   local $1 reader: Reader[Record] [read assigned captured captured-assigned]
->   local $2 self: &Record
->   %0 = Retain %63 Entry local $0 #0 : ()
 > app/main/impl[T] HasFacts for T by Structure.has_facts
 >   local $0 self: T [param read captured]
 >   local $1 reader: Reader[T] [read assigned captured captured-assigned]
 >   %0 = Retain %13 Entry local $0 #0 : ()
         let mut reader = Reader::[T] { found: false }
->   %1 = Box #0 #0 : ()
->   %2 = NewStruct [0:bool] : Reader[Record]
->   %3 = Store [$1] %2 : ()
->   %63 = Block %62 : bool
+> app/main/impl HasFacts for Record by Structure.has_facts
+>   local $0 self: Record [param read captured]
+>   local $1 reader: Reader[Record] [read assigned captured captured-assigned]
+>   %0 = NewStruct [0:bool] : Reader[Record]
+>   %1 = Store [$1] %0 : ()
+>   %50 = Intrinsic ParamOwned [0:i32] : bool
+>   %51 = Drop [$0] : ()
+>   %52 = Block - : ()
+>   %53 = If %50 [%52 -] : ()
+>   %54 = Release %55 Exit local $0 #2 : ()
+>   %55 = Block %49 : bool
 >   %1 = Box #0 #0 : ()
 >   %2 = NewStruct [0:bool] : Reader[T]
 >   %3 = Box #1 #0 : ()
 >   %4 = Store [$1] %2 : ()
 >   %13 = Block %11 : bool
         _ := Structure::walk(&self, &mut reader)
->   %4 = Ref local frame [$0] : &Record
->   %5 = Store [$2] %4 : ()
->   %57 = Break L4 %56 : never
->   %59 = Scope %58 [] : Result[(), never]
->   %60 = LoanEnd [$2] : ()
->   %61 = Drop [$0] : ()
+>   %46 = Break L4 %45 : never
+>   %48 = Scope %47 [] : Result[(), never]
 >   %5 = Ref local frame [$0] : &T
 >   %6 = Ref mut local frame [$1] : &mut Reader[T]
 >   %7 = Call std/meta/Structure.walk for T [Reader[T]] via Bound (%5, %6) : Result[(), never]
@@ -92,10 +90,8 @@ impl[T] HasFacts for T by Structure:
 >   %9 = Drop [%5] : ()
 >   %10 = Drop [$0] : ()
         reader.found
->   %62 = Read copy [$1 .found] : bool
->   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
->   summary kept [$0] writes
+>   %49 = Read copy [$1 .found] : bool
+>   summary kept [] borrows [$0] writes
 >   %11 = Read copy [$1 .found] : bool
 >   %12 = Drop [$1] : ()
 >   exit sub 0 drops [$0]
@@ -132,6 +128,8 @@ fn inspect_field() -> bool:
     Record { name: "name" }.has_facts()
 > app/main/inspect_field
 >   %0 = NewStruct ["name"] : Record
->   %1 = Call app/main/HasFacts.has_facts for Record [] via Impl (%0) tail : bool
->   %2 = Block %1 : bool
+>   %1 = Call app/main/HasFacts.has_facts for Record [] via Impl (%0) : bool
+>   %2 = Retain %1 Operation operand 0 #0 : ()
+>   %3 = Drop [%0] : ()
+>   %4 = Block %1 : bool
 >   summary kept [] writes

@@ -376,19 +376,19 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 79 funcref))
+  (import "fixture" "table0" (table $table0 69 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $value.0 i32) (local $value.20 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     block
       ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-      i32.const 3103 ;; &"source"
+      i32.const 1931 ;; &"source"
       i32.const 6
-      i32.const 3109 ;; &"destination"
+      i32.const 1937 ;; &"destination"
       i32.const 11
       ;; ...
-      i32.const 2840 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+      i32.const 1740 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
       ;; ...
-      i32.const 2872 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+      i32.const 1772 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
       call $copy_dir_all
       local.set $t0
       local.set $t1
@@ -433,11 +433,11 @@
           end
           br 1
         end
-        i32.const 3120 ;; &"copy tree"
+        i32.const 1948 ;; &"copy tree"
         i32.const 9
         local.get $t2
-        i32.const 2896 ;; &vtable[rt:dyn_slot]
-        i32.const 55
+        i32.const 1796 ;; &vtable[rt:dyn_slot]
+        i32.const 45
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

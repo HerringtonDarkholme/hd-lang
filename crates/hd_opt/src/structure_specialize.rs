@@ -12,6 +12,8 @@ use hd_types::{AdtId, Ty, TyData, TyList};
 
 use crate::inline::{InlineEnv, InlineHint};
 
+mod unused;
+
 /// The generator facts needed by this pass, supplied by the driver so
 /// `hd_opt` remains independent of `hd_structure`.
 pub trait StructureEnv: InlineEnv {
@@ -45,6 +47,12 @@ pub trait StructureEnv: InlineEnv {
     /// A generated immutable handle factory, if `def` is one.
     fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle>;
 
+    /// For a generated handle factory `def` at `args`: whether building its record
+    /// runs no call, so a caller sees no effect of it, with the hash of
+    /// the body that says so. A member's or variant's facts body runs
+    /// user code (`annot.fact.read`), so a handle with one is not inert.
+    fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)>;
+
     /// The known `std.meta.FieldRecord.get` method.
     fn field_get(&self) -> DefId;
 
@@ -75,6 +83,7 @@ pub fn specialize_shared_walk(env: &dyn StructureEnv, body: &mut Body, hash: Has
     hashes.extend(inline_walker_methods(env, body, true));
     hashes.extend(inline_always_methods(env, body, true));
     fold_handle_accessors(env, body);
+    hashes.extend(drop_unused_records(env, body));
     let mut key = StableHasher::new("shared-structure-walk-hooks-v1");
     key.hash(hash);
     for hash in hashes {
@@ -133,6 +142,7 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
             hashes.extend(inline_walker_methods(env, &mut copy, false));
             hashes.extend(inline_always_methods(env, &mut copy, false));
             fold_handle_accessors(env, &mut copy);
+            hashes.extend(drop_unused_records(env, &mut copy));
             hashes
         } else if describe {
             // A describer's hooks see each member's type, never a value.
@@ -194,11 +204,13 @@ fn inline_source_methods(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128
 
 /// Replaces a data type's selected field handle `hd_get` with a direct
 /// projection. Its sole variant is known to hold, so its `hd_holds` becomes
-/// true as well. Enum accessors keep their checks until this pass proves the
-/// active switch arm; projecting an enum field without that proof would skip
-/// `structure-variant-mismatch`.
+/// true as well. An enum's `hd_holds` becomes its own tag test, copied in
+/// ([`tag_test`]). An enum's field accessor keeps its check until this pass
+/// proves the active switch arm; projecting an enum field without that
+/// proof would skip `structure-variant-mismatch`.
 fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
     let stores = LocalStores::new(body);
+    let mut tests = Vec::new();
     let field_get = env.field_get();
     let variant_holds = env.variant_holds();
     for call in 0..body.len() {
@@ -244,11 +256,16 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
                 body.tags[call] = Tag::Ref;
                 body.data[call] = [place, 0];
             }
-            (StructureAccessor::Holds, GeneratedHandle::Variant { .. }, [_, target]) => {
+            (StructureAccessor::Holds, GeneratedHandle::Variant { variant }, [_, target]) => {
                 let Some(target_ty) = target_of_ref(body, *target, env) else {
                     continue;
                 };
                 if !single_variant(env, target_ty) {
+                    if let Some(test) =
+                        tag_test(body, call, [handle_arg, *target], target_ty, variant)
+                    {
+                        tests.push(test);
+                    }
                     continue;
                 }
                 let constant = u32::try_from(body.consts.len()).expect("constants");
@@ -267,6 +284,105 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
             | (_, _, [] | [_] | [_, _, _, ..]) => {}
         }
     }
+    // Each test reads only through its target reference, so it takes the
+    // argument itself (`Site::by_ref`, its second parameter). The splice
+    // takes its sites last call first, all in one pass over the body;
+    // each test is a fixed number of rows.
+    let sites = tests
+        .into_iter()
+        .rev()
+        .map(|(call, copy)| Site {
+            call,
+            copy,
+            by_value: 0,
+            by_ref: 0b10,
+            callee: false,
+        })
+        .collect();
+    let _ = hd_tir::inline::inline_calls(body, sites);
+}
+
+/// The body of a generated `hd_holds` for `variant` (`hd_structure`'s
+/// `new_variant_handle`), at the types of the handle and target arguments
+/// of `holds` call `call`: a match of the borrowed target's tag against
+/// `variant`, which the known-constructor rewrite and the decision folder
+/// see through. It never reads its handle parameter, whose binding
+/// `drop_unused_records` deletes with the handle. `None` if the builder's
+/// check refuses it.
+fn tag_test(
+    body: &Body,
+    call: usize,
+    [handle, target]: [u32; 2],
+    target_ty: Ty,
+    variant: u32,
+) -> Option<(usize, Body)> {
+    use hd_tir::ir::{ReadMode, TirBuilder, local_flags};
+    let (handle_ty, target_ref) = (body.value_ty(handle)?, body.value_ty(target)?);
+    let syn = body.syn[call];
+    let mut b = TirBuilder::new(body.item, BodyKind::Fn);
+    let whole = b.open_block();
+    // The handle's binding goes and the target is substituted by its
+    // argument, so neither name is shown; each borrows the first local's,
+    // as a name the caller's rendering resolves.
+    let name = *body.local_name.first()?;
+    b.local(handle_ty, name, local_flags::PARAM, syn);
+    let s = b.local(target_ref, name, local_flags::PARAM, syn);
+    let source = b.get(s, target_ref, syn);
+    let decision = b.open_block();
+    let place = b.place(&Place {
+        root: PlaceRoot::Value(source),
+        proj: vec![Proj::Deref],
+    });
+    let value = b.emit(Tag::Read, place, ReadMode::Use as u32, target_ty, syn);
+    let arm = |b: &mut TirBuilder, k: u32| {
+        let m = b.open_block();
+        b.emit(Tag::ToArm, k, NONE, Ty::NEVER, syn);
+        b.close_block(m, None, Ty::NEVER, syn)
+    };
+    let (yes, no) = (arm(&mut b, 0), arm(&mut b, 1));
+    let cases = b.refs_record(&[Ref(variant), yes, no]);
+    b.emit(Tag::SwitchTag, value.0, cases, Ty::VOID, syn);
+    let decision = b.close_block(decision, None, Ty::NEVER, syn);
+    let answer = |b: &mut TirBuilder, bit: u64| {
+        let m = b.open_block();
+        let v = b.const_value(Ty::BOOL, bit);
+        b.close_block(m, Some(v), Ty::BOOL, syn)
+    };
+    let (then, other) = (answer(&mut b, 1), answer(&mut b, 0));
+    let arms = b.refs_record(&[decision, then, other]);
+    let tested = b.emit(Tag::Match, source.0, arms, Ty::BOOL, syn);
+    let root = b.close_block(whole, Some(tested), Ty::BOOL, syn);
+    Some((call, b.finish(root, &[]).ok()?))
+}
+
+/// Deletes the generated handle records whose accessors all folded
+/// ([`unused::drop_unused`]), when building them runs no call
+/// ([`StructureEnv::inert_handle`]); returns the hashes of the handle
+/// bodies that decided it. Each factory is asked once: linear in the
+/// body and in the distinct factories it calls.
+fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> {
+    let mut asked = hd_base::HashMap::<(DefId, TyList), bool>::default();
+    let mut hashes = Vec::new();
+    let mut inert = vec![false; body.len()];
+    for (i, inert) in inert.iter_mut().enumerate() {
+        if body.tags[i] != Tag::Call {
+            continue;
+        }
+        let Some(Callee::Item { def, targs }) = body.callee(i) else {
+            continue;
+        };
+        if env.generated_structure_handle(def).is_none() {
+            continue;
+        }
+        *inert = *asked.entry((def, targs)).or_insert_with(|| {
+            env.inert_handle(def, targs).is_some_and(|(inert, hash)| {
+                hashes.push(hash);
+                inert
+            })
+        });
+    }
+    unused::drop_unused(body, &|_, i| inert.get(i) == Some(&true));
+    hashes
 }
 
 fn source_handle(

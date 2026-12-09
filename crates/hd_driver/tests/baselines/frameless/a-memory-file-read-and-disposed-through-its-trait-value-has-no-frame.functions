@@ -287,12 +287,10 @@ std/fs/impl MemoryFs.path#0
 std/rt.cycle/push#0
 std/collections.list/impl[T] List[T].take#0 [string]
 std/path_posix_internal/parent#0
-std/path/Dialect.structure handle 0#1
 std/fs/memory_key#0
 std/rt.cycle/scan#0
 std/path_posix_internal/file_name#0
 std/rt.alloc/init_classes#0
-std/path/Dialect.structure handle 1#0
 std/fs/StoredFile.accessed#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
@@ -367,7 +365,6 @@ std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/path/impl Path.file_name#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/fs/impl MemoryFs.edit_record#0
-std/path/Dialect.structure handle 0#0
 std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
@@ -383,7 +380,6 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
-std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.path.Dialect]
 std/format/Display.write#0 [std.path.Path]
 std/rt.bytes/concat_all#0
 std/text/ascii_case#0
@@ -409,7 +405,6 @@ std/path_windows_internal/component_end#0
 std/path_windows_internal/file_name#0
 std/rt.cycle/visit#0
 std/fs/same_record#0
-std/path/Dialect.structure handle 1#1
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0

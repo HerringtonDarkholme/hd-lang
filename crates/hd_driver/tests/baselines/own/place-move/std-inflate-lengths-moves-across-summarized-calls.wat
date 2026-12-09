@@ -25,7 +25,7 @@
   (import "fixture" "std/compress.inflate/LITERALS" (global $std/compress.inflate/LITERALS (mut i32)))
   (import "fixture" "std/compress.inflate/DISTANCES" (global $std/compress.inflate/DISTANCES (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $main (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64)
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     i32.const 3
@@ -396,7 +396,7 @@
               i32.eq
               if
                 local.get $t10
-                i32.const 3
+                i32.const 0
                 call_indirect $table0 (param i32) (result i32)
                 local.set $t10
                 local.get $t0
@@ -581,7 +581,7 @@
                 i32.eq
                 if
                   local.get $t14
-                  i32.const 3
+                  i32.const 0
                   call_indirect $table0 (param i32) (result i32)
                   local.set $t14
                   local.get $t0
