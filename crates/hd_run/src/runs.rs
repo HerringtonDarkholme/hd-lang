@@ -18,6 +18,14 @@
 //! strictly. It cuts a torn tail, syncs the cut, and continues the
 //! journal.
 //!
+//! [`cancel`] takes the lock and marks `run.json` cancelled: it writes
+//! the new text beside it, syncs it, renames it over the old one and
+//! syncs the directory, so a crash leaves the old file or the new one.
+//! It reads `run.json` as plain JSON and does no replay, so it works on
+//! a run another hd made. The program's cleanup does not run, as after
+//! `kill -9`. [`list`] reads each run's `run.json` and journal, and
+//! [`latest_stopped`] picks the run a bare `hd resume` continues.
+//!
 //! Every file and directory call goes through [`Storage`], so tests can
 //! fail or crash at each one. [`Os`] (`sys`) is the operating system's.
 //!
@@ -32,7 +40,9 @@
 //! Cost: publication writes the program once plus a few hundred bytes,
 //! with four file syncs and two to four directory syncs. An append writes
 //! its row and nothing else ([`crate::durable::Writer`]). [`open`] reads
-//! each file once.
+//! each file once. [`cancel`] writes `run.json` once, with one file sync
+//! and one directory sync. [`list`] reads each run's `run.json` and
+//! journal once: O(the runs' journals).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -112,6 +122,8 @@ pub enum RunError {
     Corrupt(String),
     /// The run ended: its journal holds its `End` row.
     Finished,
+    /// `hd resume --cancel` cancelled the run.
+    Cancelled,
 }
 
 impl std::fmt::Display for RunError {
@@ -123,6 +135,7 @@ impl std::fmt::Display for RunError {
             RunError::Locked(None) => f.write_str("the run is running in another process"),
             RunError::Mismatch(m) | RunError::Corrupt(m) => f.write_str(m),
             RunError::Finished => f.write_str("the run has finished"),
+            RunError::Cancelled => f.write_str("the run was cancelled"),
         }
     }
 }
@@ -161,6 +174,8 @@ pub trait Storage {
     /// Takes the exclusive lock of the existing file `path` and writes
     /// `pid` in it, or answers `None` when another process holds it.
     fn try_lock(&mut self, path: &Path, pid: u32) -> io::Result<Option<Self::Lock>>;
+    /// The names of the entries of the directory `path`.
+    fn list_dir(&mut self, path: &Path) -> io::Result<Vec<String>>;
 }
 
 /// A run this process holds: its id, directory and pinned configuration,
@@ -294,16 +309,13 @@ pub fn open<S: Storage>(
     if !storage.exists(&dir) {
         return Err(RunError::Missing);
     }
-    let lock_path = dir.join("lock");
-    let Some(lock) = storage.try_lock(&lock_path, std::process::id())? else {
-        let holder = storage.read(&lock_path)?;
-        let pid = std::str::from_utf8(&holder)
-            .ok()
-            .and_then(|t| t.trim().parse().ok());
-        return Err(RunError::Locked(pid));
-    };
-    let (pinned, program_hash, config) = parse_config(&storage.read(&dir.join("run.json"))?)
-        .ok_or_else(|| RunError::Corrupt("`run.json` does not parse".into()))?;
+    let lock = lock(storage, &dir)?;
+    let text = storage.read(&dir.join("run.json"))?;
+    if cancelled(&text) {
+        return Err(RunError::Cancelled);
+    }
+    let (pinned, program_hash, config) =
+        parse_config(&text).ok_or_else(|| RunError::Corrupt("`run.json` does not parse".into()))?;
     if pinned != id {
         return Err(RunError::Corrupt(format!(
             "`run.json` names run {}, not {}",
@@ -341,6 +353,180 @@ pub fn open<S: Storage>(
         program,
         journal,
     })
+}
+
+/// Whether `run.json`'s text marks the run cancelled.
+fn cancelled(text: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("cancelled")?.as_bool())
+        .unwrap_or(false)
+}
+
+/// Cancels run `id` under `root` (`hd resume --cancel`): it takes the
+/// run's lock and replaces `run.json` with one marked `"cancelled":
+/// true`, durably. Every other field is kept as it is, whatever format
+/// wrote it. A run that is running, finished or cancelled is refused,
+/// and nothing changes. A journal this hd cannot read does not stop
+/// the cancel.
+pub fn cancel<S: Storage>(storage: &mut S, root: &Path, id: u128) -> Result<(), RunError> {
+    let dir = run_dir(root, id);
+    if !storage.exists(&dir) {
+        return Err(RunError::Missing);
+    }
+    let _lock = lock(storage, &dir)?;
+    let path = dir.join("run.json");
+    let text = storage.read(&path)?;
+    let mut value: Value = serde_json::from_slice(&text)
+        .map_err(|_| RunError::Corrupt("`run.json` does not parse".into()))?;
+    let Some(fields) = value.as_object_mut() else {
+        return Err(RunError::Corrupt("`run.json` is not an object".into()));
+    };
+    if fields.get("cancelled").and_then(Value::as_bool) == Some(true) {
+        return Err(RunError::Cancelled);
+    }
+    if durable::read(&storage.read(&dir.join("journal"))?, id).is_ok_and(|j| j.ended()) {
+        return Err(RunError::Finished);
+    }
+    fields.insert("cancelled".into(), Value::Bool(true));
+    // A crash may have left the new file of an earlier cancel: it is
+    // written over.
+    let new = dir.join("run.json.new");
+    let mut file = if storage.exists(&new) {
+        let mut file = storage.open_file(&new)?;
+        file.truncate(0)?;
+        file
+    } else {
+        storage.create_file(&new)?
+    };
+    file.append(format!("{value:#}\n").as_bytes())?;
+    file.sync()?;
+    drop(file);
+    storage.rename(&new, &path)?;
+    storage.sync_dir(&dir)?;
+    Ok(())
+}
+
+/// The lock of the run directory `dir`, or [`RunError::Locked`] with its
+/// holder's pid.
+fn lock<S: Storage>(storage: &mut S, dir: &Path) -> Result<S::Lock, RunError> {
+    let path = dir.join("lock");
+    if let Some(lock) = storage.try_lock(&path, std::process::id())? {
+        return Ok(lock);
+    }
+    let holder = storage.read(&path)?;
+    let pid = std::str::from_utf8(&holder)
+        .ok()
+        .and_then(|t| t.trim().parse().ok());
+    Err(RunError::Locked(pid))
+}
+
+/// Where a run stands, as `hd resume --list` shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Another process holds it: its pid, when it wrote one.
+    Running(Option<u32>),
+    /// It stopped before its end: `hd resume` continues it.
+    Stopped,
+    /// `hd resume --cancel` cancelled it.
+    Cancelled,
+    /// Its journal holds its `End` row.
+    Finished(durable::End),
+    /// It needs another hd, as the message says.
+    Incompatible(String),
+    /// `run.json` or the journal is damaged, as the message says.
+    Corrupt(String),
+}
+
+/// A run under `.hd/runs`, as `hd resume --list` shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub id: u128,
+    /// The program's name; empty when `run.json` does not parse.
+    pub program: String,
+    /// The run's start, in nanoseconds since the Unix epoch; 0 when
+    /// `run.json` does not parse.
+    pub started_ns: u64,
+    pub status: Status,
+    /// The journal's rows, its header included.
+    pub rows: usize,
+}
+
+/// The runs under `root`, oldest first, as an hd that serves `serves`
+/// sees them. A run's lock is taken a moment to tell whether it runs,
+/// and released; a directory that names no run is skipped.
+pub fn list<S: Storage>(
+    storage: &mut S,
+    root: &Path,
+    serves: &Identity,
+) -> Result<Vec<Listed>, RunError> {
+    let runs = root.join(RUNS);
+    if !storage.exists(&runs) {
+        return Ok(Vec::new());
+    }
+    let mut listed = Vec::new();
+    for name in storage.list_dir(&runs)? {
+        let Some(id) = parse_id(&name) else {
+            continue;
+        };
+        let dir = runs.join(&name);
+        let text = storage.read(&dir.join("run.json"))?;
+        let config = parse_config(&text).filter(|(pinned, _, _)| *pinned == id);
+        let (program, started_ns) = config.as_ref().map_or((String::new(), 0), |(_, _, c)| {
+            (c.program.clone(), c.origin_ns)
+        });
+        let journal = storage
+            .read(&dir.join("journal"))
+            .ok()
+            .and_then(|bytes| durable::read(&bytes, id).ok());
+        let rows = journal.as_ref().map_or(0, |j| j.events().len());
+        let running = match lock(storage, &dir) {
+            Ok(held) => {
+                drop(held);
+                None
+            }
+            Err(RunError::Locked(pid)) => Some(pid),
+            Err(e) => return Err(e),
+        };
+        let status = if let Some(pid) = running {
+            Status::Running(pid)
+        } else if cancelled(&text) {
+            Status::Cancelled
+        } else if let Some(end) = journal.as_ref().and_then(|j| match j.events().last() {
+            Some(durable::Event::End(end)) => Some(end.clone()),
+            _ => None,
+        }) {
+            Status::Finished(end)
+        } else if let Some((_, _, config)) = &config {
+            match (check_identity(&config.identity, serves), &journal) {
+                (Err(RunError::Mismatch(m)), _) => Status::Incompatible(m),
+                (_, None) => Status::Corrupt("the journal does not read".into()),
+                _ => Status::Stopped,
+            }
+        } else {
+            Status::Corrupt("`run.json` does not parse".into())
+        };
+        listed.push(Listed {
+            id,
+            program,
+            started_ns,
+            status,
+            rows,
+        });
+    }
+    hd_base::SliceSort::sort_stable_by_key(&mut listed[..], |l| (l.started_ns, l.id));
+    Ok(listed)
+}
+
+/// The stopped run a bare `hd resume` continues: the one that started
+/// last.
+#[must_use]
+pub fn latest_stopped(listed: &[Listed]) -> Option<u128> {
+    listed
+        .iter()
+        .rev()
+        .find(|l| l.status == Status::Stopped)
+        .map(|l| l.id)
 }
 
 fn check_identity(pinned: &Identity, serves: &Identity) -> Result<(), RunError> {

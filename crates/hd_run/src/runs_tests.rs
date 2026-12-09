@@ -5,7 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use super::{
-    Identity, Os, RunConfig, RunError, RunFile, Storage, id_text, open, parse_id, publish, run_dir,
+    Identity, Listed, Os, RunConfig, RunError, RunFile, Status, Storage, cancel, id_text,
+    latest_stopped, list, open, parse_id, publish, run_dir,
 };
 use crate::durable::{self, End, Event, Scope, Sink};
 use crate::{Consent, GrantValue, Grants, Limit};
@@ -287,6 +288,17 @@ impl Storage for Model {
         Ok(())
     }
 
+    fn list_dir(&mut self, path: &Path) -> io::Result<Vec<String>> {
+        let world = self.0.borrow();
+        let node = world
+            .find(path)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        match &world.nodes[node] {
+            Node::Dir { live, .. } => Ok(live.keys().cloned().collect()),
+            Node::File { .. } => Err(io::Error::other("not a directory")),
+        }
+    }
+
     fn try_lock(&mut self, path: &Path, pid: u32) -> io::Result<Option<ModelLock>> {
         let mut world = self.0.borrow_mut();
         world.step()?;
@@ -555,4 +567,143 @@ fn a_run_another_hd_needs_or_a_damaged_one_is_refused_unchanged() {
     resumed.run.journal.end(&End::Exit(0)).unwrap();
     drop(resumed);
     assert!(matches!(refuse(&serves()), RunError::Finished));
+}
+
+/// A crash at every call of a cancel: the run is cancelled or still
+/// stopped, never damaged, and a cancel that returned survives power
+/// loss. A cancelled run is refused by a resume and by another cancel.
+#[test]
+fn a_cancel_is_whole_or_absent_after_any_crash() {
+    let root = Path::new("/srv");
+    let published = || {
+        let mut fs = Model::new();
+        drop(publish(&mut fs, root, ID, PROGRAM, &config()).unwrap());
+        fs.crash(false)
+    };
+    let total = {
+        let mut fs = published();
+        let before = fs.calls();
+        cancel(&mut fs, root, ID).unwrap();
+        fs.calls() - before
+    };
+    for fail in 1..=total + 1 {
+        let mut fs = published();
+        fs.fail_at(Some(fs.calls() + fail));
+        let cancelled = cancel(&mut fs, root, ID);
+        assert_eq!(cancelled.is_ok(), fail > total, "call {fail}");
+        for all in [false, true] {
+            let mut after = fs.crash(all);
+            match open(&mut after, root, ID, &serves()) {
+                Err(RunError::Cancelled) => {}
+                Ok(resumed) => {
+                    assert!(fail <= total, "call {fail}: a returned cancel was lost");
+                    assert_eq!(resumed.run.config, config(), "call {fail}");
+                }
+                Err(e) => panic!("call {fail}, all {all}: {e}"),
+            }
+            // A cancel after the crash finishes the job.
+            let again = cancel(&mut after, root, ID);
+            assert!(
+                matches!(again, Ok(()) | Err(RunError::Cancelled)),
+                "call {fail}: {again:?}"
+            );
+            assert!(matches!(
+                open(&mut after, root, ID, &serves()),
+                Err(RunError::Cancelled)
+            ));
+        }
+    }
+}
+
+#[test]
+fn a_cancel_needs_the_lock_and_a_run_that_has_not_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = publish(&mut Os, root, ID, PROGRAM, &config()).unwrap();
+    let pid = std::process::id();
+    assert!(matches!(cancel(&mut Os, root, ID), Err(RunError::Locked(Some(p))) if p == pid));
+    drop(run);
+    let mut resumed = open(&mut Os, root, ID, &serves()).unwrap();
+    resumed.run.journal.end(&End::Exit(0)).unwrap();
+    drop(resumed);
+    let json = run_dir(root, ID).join("run.json");
+    let text = std::fs::read(&json).unwrap();
+    assert!(matches!(cancel(&mut Os, root, ID), Err(RunError::Finished)));
+    assert_eq!(std::fs::read(&json).unwrap(), text, "unchanged");
+    assert!(matches!(
+        cancel(&mut Os, root, ID + 1),
+        Err(RunError::Missing)
+    ));
+}
+
+#[test]
+fn a_run_another_hd_made_is_cancelled_with_its_fields_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    drop(publish(&mut Os, root, ID, PROGRAM, &config()).unwrap());
+    let json = run_dir(root, ID).join("run.json");
+    // A later format, with a field this hd does not know.
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&json).unwrap()).unwrap();
+    value["format"] = 99.into();
+    value["future"] = "kept".into();
+    std::fs::write(&json, value.to_string()).unwrap();
+    cancel(&mut Os, root, ID).unwrap();
+    let after: serde_json::Value = serde_json::from_slice(&std::fs::read(&json).unwrap()).unwrap();
+    assert_eq!(after["cancelled"], true);
+    assert_eq!(after["future"], "kept");
+    assert_eq!(after["format"], 99);
+}
+
+#[test]
+fn the_list_shows_each_runs_status_and_the_latest_stopped_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert_eq!(list(&mut Os, root, &serves()).unwrap(), []);
+    let started = |n: u64| {
+        let mut c = config();
+        c.origin_ns += n;
+        c
+    };
+    // Five runs, started in id order: stopped, running, finished,
+    // cancelled, and one that needs another hd.
+    drop(publish(&mut Os, root, 1, PROGRAM, &started(1)).unwrap());
+    let running = publish(&mut Os, root, 2, PROGRAM, &started(2)).unwrap();
+    let mut finished = publish(&mut Os, root, 3, PROGRAM, &started(3)).unwrap();
+    finished.journal.end(&End::Exit(4)).unwrap();
+    drop(finished);
+    drop(publish(&mut Os, root, 4, PROGRAM, &started(4)).unwrap());
+    cancel(&mut Os, root, 4).unwrap();
+    let mut other = started(5);
+    other.identity.abi += 1;
+    drop(publish(&mut Os, root, 5, PROGRAM, &other).unwrap());
+    // Not a run: skipped.
+    std::fs::create_dir(root.join(super::RUNS).join(".tmp-x")).unwrap();
+    let listed = list(&mut Os, root, &serves()).unwrap();
+    let statuses: Vec<(u128, Status, usize)> = listed
+        .iter()
+        .map(|l| (l.id, l.status.clone(), l.rows))
+        .collect();
+    let pid = std::process::id();
+    assert_eq!(statuses[0], (1, Status::Stopped, 1));
+    assert_eq!(statuses[1], (2, Status::Running(Some(pid)), 1));
+    assert_eq!(statuses[2], (3, Status::Finished(End::Exit(4)), 2));
+    assert_eq!(statuses[3], (4, Status::Cancelled, 1));
+    assert!(matches!(&statuses[4], (5, Status::Incompatible(m), 1) if m.contains("host ABI")));
+    assert_eq!(
+        listed[0],
+        Listed {
+            id: 1,
+            program: "resize.hd".into(),
+            started_ns: config().origin_ns + 1,
+            status: Status::Stopped,
+            rows: 1
+        }
+    );
+    assert_eq!(latest_stopped(&listed), Some(1));
+    // The list released each lock it took: the stopped run opens.
+    drop(open(&mut Os, root, 1, &serves()).unwrap());
+    drop(running);
+    let listed = list(&mut Os, root, &serves()).unwrap();
+    assert_eq!(latest_stopped(&listed), Some(2));
 }

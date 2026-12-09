@@ -75,6 +75,14 @@ impl Storage for Os {
         std::fs::rename(from, to)
     }
 
+    fn list_dir(&mut self, path: &Path) -> io::Result<Vec<String>> {
+        // cost: one read of `.hd/runs`, only for `hd resume --list` or a
+        // bare `hd resume`; O(the runs), never per call.
+        std::fs::read_dir(path)?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+
     fn try_lock(&mut self, path: &Path, pid: u32) -> io::Result<Option<Lock>> {
         let file = OpenOptions::new().write(true).open(path)?;
         #[cfg(unix)]
