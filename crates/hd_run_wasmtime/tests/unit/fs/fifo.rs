@@ -33,7 +33,7 @@ fn begin(method: &str, path: &str, payload: Option<&[u8]>) -> Start {
         args.done(),
         &Grants::default(),
         &hd_run_wasmtime::internals::fs::Sandbox::default(),
-        None,
+        hd_run_wasmtime::internals::fs::api::How::default(),
         &std::env::current_dir().unwrap(),
     )
     .expect("start")

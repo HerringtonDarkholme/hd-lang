@@ -132,6 +132,10 @@ pub struct Host {
     /// Whether a durable resume replays its journal: the output is muted
     /// until the boundary, since it was shown when it first ran.
     pub(crate) durable_replay: bool,
+    /// The names a durable engine drew for the next `create_temp_dir`
+    /// calls, in order (`hd_run::durable::TEMP_NAME`): each such call
+    /// makes the first, so its intent could record it.
+    pub(crate) temp_names: std::collections::VecDeque<std::path::PathBuf>,
     /// The host calls made, not served from a replay's record, but for the
     /// `hd:prim` functions: what a session's tests count.
     pub(crate) calls: u64,
@@ -186,6 +190,7 @@ impl Host {
             durable: None,
             muted: false,
             durable_replay: false,
+            temp_names: std::collections::VecDeque::new(),
             calls: 0,
             workers: crate::workers::State::default(),
             sampling: None,

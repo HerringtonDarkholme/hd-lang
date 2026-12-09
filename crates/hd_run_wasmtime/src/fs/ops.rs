@@ -6,6 +6,7 @@ use crate::abi::{self, Entry, FsError};
 use crate::codec::Enc;
 
 use super::api::{Failure, check_deadline, entry, error, named_entry, ok};
+use super::durable;
 use super::io::{open, read, write};
 use super::sandbox::{Place, Sandbox, below_a_file};
 
@@ -29,6 +30,9 @@ pub struct Env<'a> {
     /// drops the handles of granted directories it takes away, which
     /// Windows would not let it remove while they are open.
     pub sandbox: Option<&'a Sandbox>,
+    /// A durable run's call: it syncs what it changed before it answers
+    /// (`durable`).
+    pub durable: bool,
 }
 
 /// Runs `method` at `place`, the sandbox's place for the guest's `path`
@@ -45,7 +49,17 @@ pub fn run(
         cwd,
         deadline,
         sandbox,
+        durable,
     } = env;
+    // The directory of each entry a durable call changed: synced once
+    // the call succeeded.
+    let changed = |places: &[&Place]| {
+        if durable {
+            durable::holders(places)
+        } else {
+            Ok(())
+        }
+    };
     let path_of = || abi::Path(path.to_owned());
     check_deadline(deadline)?;
     Ok(match method {
@@ -134,20 +148,24 @@ pub fn run(
             }
             ok(found)
         }
-        "write_bytes" | "write_text" => {
-            let mut file = open(place, true, false, deadline)?;
+        "write_bytes" | "write_text" | "append_text" | "append_bytes" => {
+            let append = method.starts_with("append");
+            let created = durable && durable::absent(place);
+            let mut file = open(place, true, append, deadline)?;
             write(&mut file, payload.unwrap_or_default(), deadline)?;
-            ok(())
-        }
-        "append_text" | "append_bytes" => {
-            let mut file = open(place, true, true, deadline)?;
-            write(&mut file, payload.unwrap_or_default(), deadline)?;
+            if durable {
+                durable::file(&file, place.resolved())?;
+                if created {
+                    changed(&[place])?;
+                }
+            }
             ok(())
         }
         "create_dir" => {
             place
                 .create_dir()
                 .map_err(|err| Failure::new("mkdir", below_a_file(place, err)))?;
+            changed(&[place])?;
             ok(())
         }
         "remove_file" | "remove_dir" => {
@@ -163,6 +181,7 @@ pub fn run(
                     .remove_dir()
                     .map_err(|err| Failure::new("rmdir", below_a_file(place, err)))?;
             }
+            changed(&[place])?;
             ok(())
         }
         "create_dir_all" => {
@@ -172,8 +191,22 @@ pub fn run(
                 // std accepts the empty path; Node mkdir does not.
                 error(FsError::NotFound { path: path_of() })
             } else {
-                mkdir(place, &at(cwd, path), deadline)
+                let made = mkdir(place, &at(cwd, path), deadline)
                     .map_err(|err| shown_mkdir_failure(err, cwd, path))?;
+                if durable && let Some(highest) = made {
+                    // Each level up to the highest one made: its entry
+                    // is new in the directory above it.
+                    let mut above: Option<Place> = None;
+                    for _ in 0..=highest {
+                        let level = above.as_ref().unwrap_or(place);
+                        let next = level.parent();
+                        durable::holder(level)?;
+                        above = next;
+                        if above.is_none() {
+                            break;
+                        }
+                    }
+                }
                 ok(())
             }
         }
@@ -195,6 +228,7 @@ pub fn run(
                     .remove_file()
                     .map_err(|err| Failure::new("unlink", err))?;
             }
+            changed(&[place])?;
             ok(())
         }
         "hard_link" => {
@@ -202,6 +236,7 @@ pub fn run(
             place
                 .hard_link(to)
                 .map_err(|err| Failure::new("link", err))?;
+            changed(&[to])?;
             ok(())
         }
         "rename" => {
@@ -213,6 +248,7 @@ pub fn run(
             place
                 .rename(to)
                 .map_err(|err| Failure::new("rename", err))?;
+            changed(&[place, to])?;
             ok(())
         }
         _ => unreachable!("registered filesystem method"),
@@ -220,29 +256,34 @@ pub fn run(
 }
 
 /// Makes the directory at `place` and its missing parents. `shown` is the
-/// guest's path at the same depth, which an error names.
-fn mkdir(place: &Place, shown: &Path, deadline: Option<Instant>) -> Result<(), Failure> {
+/// guest's path at the same depth, which an error names. Gives how many
+/// levels above `place` the highest directory it made is (0 for `place`
+/// itself), or `None` when it made none.
+fn mkdir(place: &Place, shown: &Path, deadline: Option<Instant>) -> Result<Option<usize>, Failure> {
     check_deadline(deadline)?;
     match place.create_dir() {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(Some(0)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             if let Some(parent) = place.parent() {
-                mkdir(&parent, shown.parent().unwrap_or(shown), deadline)?;
+                let above = mkdir(&parent, shown.parent().unwrap_or(shown), deadline)?;
                 check_deadline(deadline)?;
                 // Retry after the parent exists, including a race with another creator.
-                return mkdir_finish(place, shown, place.create_dir());
+                let here = mkdir_finish(place, shown, place.create_dir())?;
+                return Ok(above.map(|d| d + 1).or(here.then_some(0)));
             }
             Err(mkdir_failure(shown, err))
         }
-        result => mkdir_finish(place, shown, result),
+        result => Ok(mkdir_finish(place, shown, result)?.then_some(0)),
     }
 }
 
-fn mkdir_finish(place: &Place, shown: &Path, result: io::Result<()>) -> Result<(), Failure> {
+/// Whether `result`, `place`'s `create_dir`, made it; an existing
+/// directory there is no error.
+fn mkdir_finish(place: &Place, shown: &Path, result: io::Result<()>) -> Result<bool, Failure> {
     match result {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(true),
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => match place.metadata() {
-            Ok(st) if st.dir => Ok(()),
+            Ok(st) if st.dir => Ok(false),
             Ok(_) => Err(mkdir_failure(shown, err)),
             // Node's recursive mkdir follows an existing symlink: a dangling
             // target yields ENOENT, and a loop yields ELOOP, rather than EEXIST.

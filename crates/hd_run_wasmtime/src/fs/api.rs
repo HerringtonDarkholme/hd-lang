@@ -53,6 +53,19 @@ pub struct Job {
     pub payload: Option<Vec<u8>>,
     pub options: Option<abi::OpenOptions>,
     pub cwd: PathBuf,
+    /// A durable run's call, which syncs what it changes
+    /// (`super::durable`).
+    pub durable: bool,
+}
+
+/// How a call runs: its deadline, whether a durable run makes it, and
+/// for a durable `create_temp_dir`, the name its engine drew
+/// (`super::temp::draw`).
+#[derive(Clone, Default)]
+pub struct How {
+    pub deadline: Option<Instant>,
+    pub durable: bool,
+    pub temp_name: Option<PathBuf>,
 }
 
 impl Job {
@@ -117,6 +130,7 @@ impl Job {
             Err(err) => return failed(&self.path, Failure::new("fstat", err)),
         };
         check_deadline(deadline).ok()?;
+        let created = self.durable && super::durable::absent(to);
         let target = match to.open_copy_target() {
             Ok(file) => cap_std::fs::File::from_std(file),
             Err(err) => {
@@ -151,6 +165,18 @@ impl Job {
             {
                 return failed(path, Failure::new("copy", err));
             }
+            if self.durable {
+                let synced = super::durable::file(&target, to.resolved()).and_then(|()| {
+                    if created {
+                        super::durable::holder(to)
+                    } else {
+                        Ok(())
+                    }
+                });
+                if let Err(err) = synced {
+                    return failed(path, err);
+                }
+            }
         }
         check_deadline(deadline).ok()?;
         Some(ok(()))
@@ -175,6 +201,12 @@ impl Job {
     /// opened for writing, or the error as `write_bytes` reports it;
     /// `None` once the deadline passed.
     fn opened(&self, deadline: Option<Instant>) -> Option<Result<std::fs::File, Enc>> {
+        let creates = self.method == "create"
+            || self
+                .options
+                .as_ref()
+                .is_some_and(|o| o.create_file || o.create_new_file);
+        let created = self.durable && creates && super::durable::absent(&self.place);
         let opened = if let Some(options) = &self.options {
             check_deadline(deadline).and_then(|()| {
                 let file = self.place.open_configured(options).map_err(|error| {
@@ -196,6 +228,14 @@ impl Job {
         } else {
             open_read(&self.place, deadline).map(|(file, _)| file)
         };
+        // A durable `open` that made the file syncs its directory, so the
+        // name survives power loss with the bytes later written to it.
+        let opened = opened.and_then(|file| {
+            if created {
+                super::durable::holder(&self.place)?;
+            }
+            Ok(file)
+        });
         match opened {
             Ok(file) => Some(Ok(file)),
             Err(Failure::Deadline) => None,
@@ -219,6 +259,7 @@ impl Job {
                 cwd: &self.cwd,
                 deadline,
                 sandbox,
+                durable: self.durable,
             },
         );
         if check_deadline(deadline).is_err() {
@@ -337,9 +378,10 @@ pub fn start(
     bytes: &[u8],
     grants: &Grants,
     sandbox: &Sandbox,
-    deadline: Option<Instant>,
+    how: How,
     cwd: &Path,
 ) -> wasmtime::Result<Start> {
+    let (deadline, durable) = (how.deadline, how.durable);
     check_deadline(deadline).map_err(|_| crate::host::Stop::TimeLimit)?;
     let mut d = Dec::new(bytes);
     if method == "create_temp_dir" {
@@ -347,13 +389,18 @@ pub fn start(
         let prefix = std::str::from_utf8(bytes).map_err(|_| {
             crate::host::Stop::Contract("temporary-directory prefix is not UTF-8".into())
         })?;
-        return super::temp::create(prefix, grants, sandbox, deadline, cwd);
+        return super::temp::create(prefix, grants, sandbox, how, cwd);
     }
     let abi::Path(path) = Wire::dec(&mut d)?;
     if method == "symlink" {
         let abi::Path(link) = Wire::dec(&mut d)?;
         return Ok(Start::Ready(symlink(
-            &path, &link, key, grants, sandbox, cwd,
+            (&path, &link),
+            key,
+            grants,
+            sandbox,
+            cwd,
+            durable,
         )));
     }
     if method == "canonicalize" {
@@ -510,9 +557,18 @@ pub fn start(
         } else {
             place.remove_dir_all()
         };
+        let result = result
+            .map_err(|error| Failure::new("rmdir", error))
+            .and_then(|()| {
+                if durable {
+                    super::durable::holder(&place)
+                } else {
+                    Ok(())
+                }
+            });
         let encoded = match result {
             Ok(()) => ok(()),
-            Err(error) => failure(&path, method, &path, &Failure::new("rmdir", error)),
+            Err(error) => failure(&path, method, &path, &error),
         };
         return Ok(Start::Ready(encoded));
     }
@@ -527,6 +583,7 @@ pub fn start(
         payload,
         options,
         cwd: cwd.to_owned(),
+        durable,
     };
     if special {
         return Ok(Start::Run(Box::new(job)));
@@ -548,12 +605,12 @@ pub fn start(
 /// own place, its parent resolved and its name not followed, so a link
 /// already there is `AlreadyExists`.
 fn symlink(
-    target: &str,
-    link: &str,
+    (target, link): (&str, &str),
     key: &str,
     grants: &Grants,
     sandbox: &Sandbox,
     cwd: &Path,
+    durable: bool,
 ) -> Enc {
     if !grants.covers_path(key, Path::new(link), cwd) {
         return not_granted_at(link, cwd, false);
@@ -564,9 +621,19 @@ fn symlink(
     let Some(place) = sandbox.place(grants, key, &at(cwd, link), false, false) else {
         return not_granted_at(link, cwd, false);
     };
-    match place.symlink(Path::new(target)) {
+    let made = place
+        .symlink(Path::new(target))
+        .map_err(|err| Failure::new("symlink", err))
+        .and_then(|()| {
+            if durable {
+                super::durable::holder(&place)
+            } else {
+                Ok(())
+            }
+        });
+    match made {
         Ok(()) => ok(()),
-        Err(err) => failure(link, "symlink", link, &Failure::new("symlink", err)),
+        Err(err) => failure(link, "symlink", link, &err),
     }
 }
 
@@ -623,7 +690,18 @@ pub fn call_until_at(
 ) -> wasmtime::Result<Enc> {
     let sandbox = Sandbox::default();
     Ok(
-        match start(key, method, bytes, grants, &sandbox, deadline, cwd)? {
+        match start(
+            key,
+            method,
+            bytes,
+            grants,
+            &sandbox,
+            How {
+                deadline,
+                ..How::default()
+            },
+            cwd,
+        )? {
             Start::Ready(encoded) | Start::Opened(Err(encoded), ..) => encoded,
             // The direct API test wrapper retains no resource, as for File.
             Start::Temporary(directory) => ok(crate::abi::Path(

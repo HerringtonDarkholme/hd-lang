@@ -25,7 +25,7 @@ mod tests {
                 args.done(),
                 grants,
                 &Sandbox::default(),
-                None,
+                hd_run_wasmtime::internals::fs::api::How::default(),
                 dir.path(),
             )
             .unwrap()
@@ -88,7 +88,7 @@ mod tests {
                             b"hd-owned-",
                             &Grants::default(),
                             sandbox,
-                            None,
+                            hd_run_wasmtime::internals::fs::api::How::default(),
                             cwd,
                         )
                         .unwrap()
@@ -321,6 +321,7 @@ mod tests {
                 payload: None,
                 options: None,
                 cwd: dir.to_path_buf(),
+                durable: false,
             })
         };
         let pending = job();

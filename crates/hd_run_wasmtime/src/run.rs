@@ -197,11 +197,14 @@ fn run_image(
     io: HostIo,
     options: &RunOptions<'_>,
 ) -> Result<Ran, String> {
+    // A storage test's trace follows the run to its thread.
+    let traced = crate::fs::durable::inherit();
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("hd-wasmtime".into())
             .stack_size(thread_stack(&config))
             .spawn_scoped(scope, move || {
+                traced();
                 let (engine, module) = match image {
                     hd_run::artifact::Image::Wasm(wasm) => {
                         let engine = WasmtimeEngine::new_with_profile(config, options.profile)?;

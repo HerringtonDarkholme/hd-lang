@@ -1,0 +1,21 @@
+use std.fs.{FsRead, FsWrite, append_text, copy, create, create_dir, create_dir_all, hard_link, remove_dir_all, remove_file, rename, symlink, write_text}
+use std.path.Path
+
+# One durable call of each kind that changes a file's bytes or a
+# directory's entries, under DIR.
+pub fn main!() -> void $ Console + FsRead + FsWrite:
+    create_dir!(Path("DIR/out")).unwrap()
+    write_text!(Path("DIR/out/a"), "one").unwrap()
+    write_text!(Path("DIR/out/a"), "two").unwrap()
+    append_text!(Path("DIR/out/a"), "+").unwrap()
+    append_text!(Path("DIR/out/b"), "new").unwrap()
+    rename!(Path("DIR/out/b"), Path("DIR/c")).unwrap()
+    hard_link!(Path("DIR/c"), Path("DIR/out/e")).unwrap()
+    symlink!(Path("c"), Path("DIR/out/l")).unwrap()
+    remove_file!(Path("DIR/out/e")).unwrap()
+    copy!(Path("DIR/c"), Path("DIR/out/k")).unwrap()
+    create_dir_all!(Path("DIR/x/y/z")).unwrap()
+    remove_dir_all!(Path("DIR/x")).unwrap()
+    w := create!(Path("DIR/out/h")).unwrap()
+    w.write!([104, 105]).unwrap()
+    println("done")

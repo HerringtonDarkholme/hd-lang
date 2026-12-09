@@ -465,6 +465,14 @@ pub(crate) struct HostProbe<'a>(pub(crate) &'a mut Host);
 impl Probe for HostProbe<'_> {
     fn probe(&mut self, module: &str, name: &str, args: &[u8]) -> std::io::Result<Vec<u8>> {
         match module.strip_prefix("hd:") {
+            Some("FsWrite") if name == hd_run::durable::TEMP_NAME => {
+                let drawn = crate::fs::temp::draw(args)
+                    .map_err(|e| std::io::Error::other(e.to_string()))?;
+                let reply =
+                    crate::codec::encode(&crate::abi::Path(drawn.to_string_lossy().into_owned()));
+                self.0.temp_names.push_back(drawn);
+                Ok(reply.into_bytes())
+            }
             Some(key @ ("FsRead" | "FsWrite")) => {
                 let host = &mut *self.0;
                 let cwd =

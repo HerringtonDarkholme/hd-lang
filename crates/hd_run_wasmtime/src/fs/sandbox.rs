@@ -31,6 +31,12 @@ use hd_run::{Grants, Limit};
 
 use crate::abi::EntryKind;
 
+/// Syncs an open directory: its entries, as `fsync(2)` on a directory
+/// does.
+fn sync_directory(dir: std::fs::File) -> io::Result<()> {
+    dir.sync_all()
+}
+
 /// What `cap-std` reports for a path that would leave its directory, and
 /// what this module reports for a symbolic link the sandbox will not follow.
 const ESCAPE: &str = "a path led outside of the filesystem";
@@ -631,6 +637,55 @@ impl Place {
                 target: target.join(name),
             },
             Place::Unreachable(error) => Place::Unreachable(again(error)),
+        }
+    }
+
+    /// The path this place acts on, as the grant check resolved it; `None`
+    /// for an unreachable grant.
+    pub(crate) fn resolved(&self) -> Option<&Path> {
+        match self {
+            Place::Ambient(path) => Some(path),
+            Place::Under { target, .. } => Some(target),
+            Place::Unreachable(_) => None,
+        }
+    }
+
+    /// Syncs the directory that holds this place's entry, so that adding,
+    /// removing or renaming the entry survives power loss; gives that
+    /// directory's path. A place that names a granted entry itself is
+    /// held by the handle's own directory. Windows opens no directory as
+    /// a file without backup semantics, and NTFS journals its directory
+    /// changes, so there it syncs nothing, as SQLite's `winSync` does not.
+    pub(crate) fn sync_holder(&self) -> io::Result<PathBuf> {
+        let holder = |path: &Path| {
+            path.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+                .to_owned()
+        };
+        if cfg!(windows) {
+            return self.resolved().map(holder).ok_or_else(|| match self {
+                Place::Unreachable(error) => again(error),
+                _ => io::ErrorKind::NotFound.into(),
+            });
+        }
+        match self {
+            Place::Ambient(path) => {
+                let dir = holder(path);
+                sync_directory(std::fs::File::open(&dir)?)?;
+                Ok(dir)
+            }
+            Place::Under {
+                dir, rel, target, ..
+            } => {
+                let opened = match rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    Some(parent) => dir.open_dir(parent)?,
+                    None => dir.try_clone()?,
+                };
+                sync_directory(opened.into_std_file())?;
+                Ok(holder(target))
+            }
+            Place::Unreachable(error) => Err(again(error)),
         }
     }
 

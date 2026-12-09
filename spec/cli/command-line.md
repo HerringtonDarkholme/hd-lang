@@ -1649,14 +1649,16 @@ hd resume --cancel 7f3a2c...              # ends a stopped run
 5. r[cli.durable.pin] The run keeps the module it runs, the grant, the program's arguments, the working directory and the time limit.
 6. r[cli.durable.pin.providers] It also keeps the identity, by [`module.host.package.identity`](../lang/10-modules.md#r-module.host.package.identity), of each package host provider the program binds.
 7. r[cli.durable.record] Each host call is recorded before it is made, and its result before the program receives it.
-8. r[cli.durable.engine] A durable run runs on the Wasmtime engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
-9. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
-10. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
+8. r[cli.durable.fs.sync] An `FsWrite` call that writes a file's bytes, or adds, removes or renames a directory entry, syncs those to storage before its result is recorded. A write or `set_len!` through an open file syncs the file the same way. So a recorded write survives power loss.
+9. r[cli.durable.fs.temp] A `temp_dir!` call's directory name is drawn and recorded before the directory is made.
+10. r[cli.durable.engine] A durable run runs on the Wasmtime engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
+11. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
+12. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
 
 A durable run whose program starts a thread or a worker, or listens as a
 server, cannot be recorded call by call.
 
-11. r[cli.durable.unsupported] Such a call ends the run with a panic, and the run is finished. Panic: `durable-unsupported`.
+13. r[cli.durable.unsupported] Such a call ends the run with a panic, and the run is finished. Panic: `durable-unsupported`.
 
 ### Stopping And Resuming
 
@@ -1666,12 +1668,13 @@ server, cannot be recorded call by call.
 4. r[cli.resume.pinned] A resume runs the kept module with the kept grant, arguments and time limit, in the kept working directory, whatever its own working directory.
 5. r[cli.resume.replay] A host call with a recorded result returns that result and does not reach the host, so its effects, such as printed lines, do not repeat.
 6. r[cli.resume.live] Past the recorded calls, the program runs as a new run does.
-7. r[cli.resume.in-flight] A call recorded without its result is made again.
-8. r[cli.resume.lost] A resource that a recorded call opened, and the program still holds, is closed after a resume: its next use fails as closed.
-9. r[cli.resume.providers] A resume selects the package host providers again, as the start selected them. A resume whose selected identities are not the kept ones is refused.
-10. r[cli.resume.time-limit] `hd resume --time-limit DURATION` replaces the kept limit for this resume. A limit counts from the resume's start.
-11. r[cli.resume.cap] `hd resume` with `--cap` is refused, since a run keeps the grant it started with.
-12. r[cli.resume.exit] A resume exits with the program's status, by [`cli.exit.program`](#r-cli.exit.program).
+7. r[cli.resume.resend] A call recorded without its result is made again, unless the file check below settles it.
+8. r[cli.resume.fs.check] For `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `create_dir!`, `temp_dir!`, `hard_link!` and `symlink!`, the record holds the state of the paths the call names from before it was made. A resume returns the call's original success when the paths show its effect, makes it again when they are as recorded, and otherwise fails it with `FsError.Other` naming the path.
+9. r[cli.resume.lost] A resource that a recorded call opened, and the program still holds, is closed after a resume: its next use fails as closed.
+10. r[cli.resume.providers] A resume selects the package host providers again, as the start selected them. A resume whose selected identities are not the kept ones is refused.
+11. r[cli.resume.time-limit] `hd resume --time-limit DURATION` replaces the kept limit for this resume. A limit counts from the resume's start.
+12. r[cli.resume.cap] `hd resume` with `--cap` is refused, since a run keeps the grant it started with.
+13. r[cli.resume.exit] A resume exits with the program's status, by [`cli.exit.program`](#r-cli.exit.program).
 
 ### Refused Runs
 

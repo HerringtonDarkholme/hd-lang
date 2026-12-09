@@ -24,6 +24,7 @@ use crate::host::{Host, Ret, Stop, bytes, int_arg};
 use crate::runtime::reactor::Done;
 
 pub(crate) mod api;
+pub(crate) mod durable;
 pub(crate) mod file;
 pub(crate) mod io;
 pub(crate) mod ops;
@@ -82,15 +83,17 @@ pub(crate) fn call(
     let deadline = host.deadline();
     let cwd = crate::host::working_directory(host.environment.as_ref(), &mut host.process_cwd)
         .map_err(|e| Stop::Internal(e.to_string()))?;
-    match api::start(
-        key,
-        method.name,
-        &b,
-        &host.grants,
-        &host.sandbox,
+    let durable = host.durable.is_some();
+    let how = api::How {
         deadline,
-        cwd,
-    )? {
+        durable,
+        temp_name: if durable && method.name.starts_with("create_temp_dir") {
+            host.temp_names.pop_front()
+        } else {
+            None
+        },
+    };
+    match api::start(key, method.name, &b, &host.grants, &host.sandbox, how, cwd)? {
         api::Start::Ready(e) => Ret::ready(e),
         api::Start::Temporary(directory) => Ret::temporary(directory),
         api::Start::Opened(opened, access, path) => {
@@ -114,7 +117,8 @@ pub fn probe(
     args: &[u8],
 ) -> wasmtime::Result<Vec<u8>> {
     let grants = hd_run::Grants::default();
-    match api::start(key, method, args, &grants, &Sandbox::default(), None, cwd)? {
+    let how = api::How::default();
+    match api::start(key, method, args, &grants, &Sandbox::default(), how, cwd)? {
         api::Start::Ready(e) => Ok(e.into_bytes()),
         api::Start::Run(job) => Ok(job.run_blocking().into_bytes()),
         api::Start::Temporary(_) | api::Start::Opened(..) => Err(Stop::Internal(format!(

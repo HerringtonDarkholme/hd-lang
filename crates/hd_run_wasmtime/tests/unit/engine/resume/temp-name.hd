@@ -1,0 +1,8 @@
+use std.fs.{FsWrite, temp_dir}
+
+# A temporary directory, its name printed, then closed: the run leaves
+# none behind.
+pub fn main!() -> void $ Console + FsWrite:
+    t := temp_dir!("PREFIX").unwrap()
+    println(t.path.to_string())
+    t.close!().unwrap()

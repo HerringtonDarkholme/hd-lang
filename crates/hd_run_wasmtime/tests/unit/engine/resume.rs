@@ -13,6 +13,8 @@ use hd_run_wasmtime::{EngineConfig, HostIo, RunOptions, Wrapped};
 
 const RUN: u128 = 11;
 
+mod power_loss;
+
 /// A journal file that a crash cuts off: appends past `left` fail, and
 /// with `torn` the failing one leaves half its frame behind.
 #[derive(Debug)]
@@ -36,6 +38,8 @@ impl Sink for Disk {
     }
 
     fn sync(&mut self) -> std::io::Result<()> {
+        // What a power-loss test sees of the storage order.
+        hd_run_wasmtime::internals::fs::mark(self.bytes.len());
         Ok(())
     }
 }
@@ -69,6 +73,31 @@ struct Ran {
     end: Result<Outcome, String>,
     out: String,
     err: String,
+}
+
+/// Runs `wasm` as an ordinary run, with no engine: what it printed.
+fn run_plain(wasm: &[u8]) -> String {
+    let (out, err) = (Shared::default(), Shared::default());
+    let io = HostIo {
+        out: Box::new(out.clone()),
+        err: Box::new(err.clone()),
+        input: None,
+    };
+    let setup = HostSetup {
+        grants: Grants::default(),
+        limits: Limits::default(),
+        args: vec![],
+        program: "ordinary".into(),
+    };
+    let end = hd_run_wasmtime::run_wasm(
+        EngineConfig::default(),
+        wasm,
+        &setup,
+        io,
+        &RunOptions::default(),
+    );
+    assert!(end.is_ok(), "{}", String::from_utf8_lossy(&err.take()));
+    String::from_utf8(out.take()).unwrap()
 }
 
 fn run(wasm: &[u8], engine: Tier1<Disk>) -> (Ran, Vec<u8>) {

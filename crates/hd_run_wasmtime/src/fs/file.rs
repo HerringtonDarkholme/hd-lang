@@ -176,6 +176,9 @@ pub(crate) fn call(
         None
     };
     let host = caller.data_mut();
+    // A durable run syncs a regular file after each change through its
+    // handle (`super::durable`).
+    let durable = host.durable.is_some();
     // A number that is not live was disposed: only unchecked code makes
     // one this instance never issued. Disposing it again does nothing.
     let open = host.handles.host::<Open>(number, access.interface());
@@ -252,7 +255,16 @@ pub(crate) fn call(
         }
         let result = match id {
             // Scalar i64 carries the complete u64 wire bit pattern.
-            Id::FsReadFileSetLen => open.file.set_len(int_arg(params, 1)?.cast_unsigned()),
+            Id::FsReadFileSetLen => open
+                .file
+                .set_len(int_arg(params, 1)?.cast_unsigned())
+                .and_then(|()| {
+                    if durable && !open.special {
+                        super::durable::handle(&open.file, &open.path)
+                    } else {
+                        Ok(())
+                    }
+                }),
             Id::FsReadFileSyncAll => open.file.sync_all(),
             Id::FsReadFileSyncData => open.file.sync_data(),
             _ => unreachable!("ruled out: the enclosing matches admits only these methods"),
@@ -271,7 +283,8 @@ pub(crate) fn call(
             })));
         }
         let (file, special) = (Arc::clone(&open.file), open.special);
-        return write(host, number, file, special, written, access);
+        let synced = (durable && !special).then(|| open.path.clone());
+        return write(host, number, (file, special, synced), written, access);
     }
     if matches!(id, Id::FsReadFileRead | Id::FsReadFileReadAt) && !open.readable {
         return Ret::ready(encode(&Err::<Vec<u8>, _>(IoError::Other {
@@ -314,16 +327,21 @@ pub(crate) fn call(
 /// `FileWriter.write` of `chunk` to the open file `number`: inline for a
 /// regular file; on the blocking pool for a special one, which a reader
 /// may leave full.
+/// `synced` is the path of a regular file a durable run syncs after the
+/// write.
 fn write(
     host: &mut Host,
     number: u32,
-    file: Arc<std::fs::File>,
-    special: bool,
+    (file, special, synced): (Arc<std::fs::File>, bool, Option<String>),
     chunk: Vec<u8>,
     access: Access,
 ) -> wasmtime::Result<Ret> {
     if !special {
-        return Ret::ready(wrote((&*file).write_all(&chunk)));
+        let result = (&*file).write_all(&chunk).and_then(|()| match &synced {
+            Some(path) => super::durable::handle(&file, path),
+            None => Ok(()),
+        });
+        return Ret::ready(wrote(result));
     }
     let work = async move {
         let result = tokio::task::spawn_blocking(move || (&*file).write_all(&chunk)).await;

@@ -209,8 +209,11 @@ enum Check {
     CreateDir {
         path: String,
     },
-    /// The name the host draws is not in the request.
-    CreateTempDir,
+    /// The name is not in the request: the host draws it for the engine
+    /// before the call ([`TEMP_NAME`]), and the intent records it.
+    CreateTempDir {
+        prefix: String,
+    },
     HardLink {
         from: String,
         to: String,
@@ -231,6 +234,14 @@ impl Check {
         }
         let args = method(module, base).and_then(|m| args(m, request));
         Some(args.map_or(Err(DecodeError), |args| {
+            if base == "create_temp_dir" {
+                // A sole string argument is its raw UTF-8 bytes.
+                return std::str::from_utf8(args)
+                    .map(|prefix| Check::CreateTempDir {
+                        prefix: prefix.to_owned(),
+                    })
+                    .map_err(|_| DecodeError);
+            }
             Check::decode(base, &mut Dec::new(args))
         }))
     }
@@ -257,7 +268,7 @@ impl Check {
                 target: path(d)?,
                 link: path(d)?,
             },
-            _ => Check::CreateTempDir,
+            _ => unreachable!("ruled out: `of` decodes a `create_temp_dir`"),
         })
     }
 
@@ -270,7 +281,7 @@ impl Check {
             | Check::CreateDir { path } => vec![path],
             Check::Rename { from, to } | Check::HardLink { from, to } => vec![from, to],
             Check::Symlink { link, .. } => vec![link],
-            Check::CreateTempDir => Vec::new(),
+            Check::CreateTempDir { .. } => Vec::new(),
         }
     }
 }
@@ -393,6 +404,11 @@ pub fn probes(
     let Some(Ok(check)) = Check::of(module, name, request) else {
         return Ok(None);
     };
+    if let Check::CreateTempDir { prefix } = &check {
+        let drawn = temp_name(probe, prefix, None)?;
+        let state = lstat(probe, &drawn)?;
+        return Ok(Some(encode(&(Path(drawn), state)).into_bytes()));
+    }
     if check.paths().is_empty() {
         return Ok(None);
     }
@@ -498,6 +514,9 @@ pub fn decide(call: &Unsettled<'_>, probe: &mut dyn Probe) -> io::Result<Decisio
 /// The file check of "The file check": done, untouched, or changed.
 fn file_check(call: &Unsettled<'_>, check: &Check, probe: &mut dyn Probe) -> io::Result<Decision> {
     let name = call.name;
+    if let Check::CreateTempDir { prefix } = check {
+        return temp_check(call, prefix, probe);
+    }
     let paths = check.paths();
     let Some(was) = call
         .probes
@@ -565,8 +584,7 @@ fn file_check(call: &Unsettled<'_>, check: &Check, probe: &mut dyn Probe) -> io:
                 changed(name, first)
             }
         }
-        // The name the host draws is not recorded.
-        Check::CreateTempDir => unknown(name),
+        Check::CreateTempDir { .. } => unreachable!("ruled out: checked above"),
         Check::HardLink { .. } => {
             let linked = matches!(
                 (was[0].identified(), now[1].identified()),
@@ -590,6 +608,48 @@ fn file_check(call: &Unsettled<'_>, check: &Check, probe: &mut dyn Probe) -> io:
                 changed(name, link)
             }
         }
+    })
+}
+
+/// The probe that draws the name of the host's next `create_temp_dir`
+/// with a prefix, under its temporary root, or reserves a recorded one
+/// for it: args `(prefix, Path?)`, reply the `Path`. The host makes that
+/// directory, and no other, at its next such call, so the intent can
+/// record the name before the call runs, and a resend makes the same
+/// one.
+pub const TEMP_NAME: &str = "create_temp_dir.name";
+
+/// The name `probe`'s host makes at its next `create_temp_dir` with
+/// `prefix`: `name` itself, or a fresh one it draws.
+fn temp_name(probe: &mut dyn Probe, prefix: &str, name: Option<&str>) -> io::Result<String> {
+    let args = encode(&(prefix.to_owned(), name.map(|n| Path(n.to_owned()))));
+    let reply = probe.probe("hd:FsWrite", TEMP_NAME, args.done())?;
+    let Path(drawn) = Path::dec(&mut Dec::new(&reply)).map_err(io::Error::other)?;
+    Ok(drawn)
+}
+
+/// A `create_temp_dir` whose name the intent recorded: done when that
+/// absent path is a directory now, which the program then owns;
+/// untouched when it is still absent, and sent again with that name;
+/// changed otherwise.
+fn temp_check(call: &Unsettled<'_>, prefix: &str, probe: &mut dyn Probe) -> io::Result<Decision> {
+    let name = call.name;
+    let Some((Path(path), was)) = call
+        .probes
+        .and_then(|p| <(Path, Lstat)>::dec(&mut Dec::new(p)).ok())
+    else {
+        return Ok(unknown(name));
+    };
+    let (was, now) = (State::of(was), State::of(lstat(probe, &path)?));
+    Ok(if !was.absent() {
+        changed(name, &path)
+    } else if matches!(&now, State::Present(e) if e.kind == EntryKind::Directory) {
+        Decision::Deliver(reply(name, encode(&Ok::<Path, FsError>(Path(path))).done()))
+    } else if now.absent() {
+        temp_name(probe, prefix, Some(&path))?;
+        Decision::Resend
+    } else {
+        changed(name, &path)
     })
 }
 
@@ -646,8 +706,10 @@ fn read_link(probe: &mut dyn Probe, path: &str) -> io::Result<Option<String>> {
         "read_link",
         encode(&Path(path.to_owned())).done(),
     )?;
-    let read = Result::<Path, FsError>::dec(&mut Dec::new(&reply)).map_err(io::Error::other)?;
-    Ok(read.ok().map(|Path(p)| p))
+    // `read_link` answers `Path?`: `.None` for a path that is not a link.
+    let read =
+        Result::<Option<Path>, FsError>::dec(&mut Dec::new(&reply)).map_err(io::Error::other)?;
+    Ok(read.ok().flatten().map(|Path(p)| p))
 }
 
 #[cfg(test)]

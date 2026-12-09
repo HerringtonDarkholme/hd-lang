@@ -40,7 +40,17 @@ fn call(
     if let Some(bytes) = payload {
         args.bytes(bytes);
     }
-    match start(key(method), method, args.done(), grants, sandbox, None, cwd).expect("host call") {
+    match start(
+        key(method),
+        method,
+        args.done(),
+        grants,
+        sandbox,
+        hd_run_wasmtime::internals::fs::api::How::default(),
+        cwd,
+    )
+    .expect("host call")
+    {
         Start::Ready(encoded) => encoded,
         Start::Run(_) => panic!("{method} of {path} was offloaded"),
         Start::Opened(..) => panic!("{method} of {path} opened a file"),
@@ -73,6 +83,7 @@ fn after_swap(
         cwd,
         deadline: None,
         sandbox: Some(&sandbox),
+        durable: false,
     };
     match run(method, path, &place, None, payload, env) {
         Ok(e) => e,
@@ -320,7 +331,7 @@ fn a_link_outside_the_grant_is_not_removed_or_renamed() {
         args.done(),
         &g,
         &sandbox,
-        None,
+        hd_run_wasmtime::internals::fs::api::How::default(),
         dir.path(),
     )
     .unwrap() else {

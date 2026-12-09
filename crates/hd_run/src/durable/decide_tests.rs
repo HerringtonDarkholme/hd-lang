@@ -13,6 +13,8 @@ struct Disk {
     next_id: u64,
     /// Entries report no identity, as a provider that cannot.
     anonymous: bool,
+    /// The names drawn or reserved for the next `create_temp_dir`s.
+    temp_names: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +90,15 @@ impl Disk {
 
 impl Probe for Disk {
     fn probe(&mut self, module: &str, name: &str, args: &[u8]) -> io::Result<Vec<u8>> {
+        if (module, name) == ("hd:FsWrite", TEMP_NAME) {
+            let (prefix, recorded) = <(String, Option<Path>)>::dec(&mut Dec::new(args)).unwrap();
+            let drawn = recorded.map_or_else(
+                || format!("tmp/{prefix}{}", self.temp_names.len()),
+                |Path(p)| p,
+            );
+            self.temp_names.push(drawn.clone());
+            return Ok(encode(&Path(drawn)).into_bytes());
+        }
         assert_eq!(module, "hd:FsRead");
         let Path(path) = Path::dec(&mut Dec::new(args)).unwrap();
         let node = self.entries.get(&path);
@@ -97,7 +108,9 @@ impl Probe for Disk {
         Ok(match name {
             "lstat" => encode(&Ok::<_, FsError>(node.map(|n| self.entry(&path, n)))),
             "read_bytes" => encode(&node.map(|n| n.bytes.clone()).ok_or_else(missing)),
-            "read_link" => encode(&node.map(|n| Path(n.target.clone())).ok_or_else(missing)),
+            // As a host answers (`std-fs.read.read-link`): `.None` where
+            // nothing is.
+            "read_link" => encode(&Ok::<_, FsError>(node.map(|n| Path(n.target.clone())))),
             _ => panic!("no probe {name}"),
         }
         .into_bytes())
@@ -345,12 +358,48 @@ fn a_create_dir_is_done_when_the_absent_path_is_a_directory() {
 }
 
 #[test]
-fn a_temporary_directory_whose_name_is_not_recorded_cannot_be_proved() {
-    let mut disk = Disk::default();
-    let req = b"prefix".to_vec();
-    let decision = decided(&mut disk, "create_temp_dir", &req, |_| {});
+fn a_temporary_directory_is_checked_by_the_name_its_intent_recorded() {
+    let req = b"job-".to_vec();
+    let run = |change: &dyn Fn(&mut Disk)| {
+        let mut disk = Disk::default();
+        let decision = decided(&mut disk, "create_temp_dir", &req, change);
+        (decision, disk.temp_names)
+    };
+    // The intent drew `tmp/job-0` before the call.
+    let (made, names) = run(&|d| {
+        d.dir("tmp/job-0");
+    });
+    let Decision::Deliver(reply) = made else {
+        panic!("{made:?}")
+    };
+    let mut d = Dec::new(&reply);
+    let (_, _) = (d.leb().unwrap(), d.leb().unwrap());
     assert_eq!(
-        outcome(&decision),
+        Result::<Path, FsError>::dec(&mut d).unwrap(),
+        Ok(Path("tmp/job-0".into()))
+    );
+    assert_eq!(names, ["tmp/job-0"]);
+    // Not made: sent again, with the same name reserved for it.
+    let (untouched, names) = run(&|_| {});
+    assert_eq!(untouched, Decision::Resend);
+    assert_eq!(names, ["tmp/job-0", "tmp/job-0"]);
+    let (taken, _) = run(&|d| {
+        d.file("tmp/job-0", b"");
+    });
+    assert_eq!(outcome(&taken), changed("tmp/job-0"));
+}
+
+#[test]
+fn a_temporary_directory_with_no_recorded_name_cannot_be_proved() {
+    let mut disk = Disk::default();
+    let call = Unsettled {
+        module: "hd:FsWrite",
+        name: "create_temp_dir.start",
+        request: b"job-",
+        probes: None,
+    };
+    assert_eq!(
+        outcome(&decide(&call, &mut disk).unwrap()),
         Err("the durable run cannot tell whether `create_temp_dir` ran before it stopped".into())
     );
 }
