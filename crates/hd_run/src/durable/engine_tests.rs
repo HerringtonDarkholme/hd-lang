@@ -86,9 +86,23 @@ fn a_pending_call_ends_with_its_finish_or_its_abort() {
     let mut e = engine();
     let start = call(0, "hd:Http", "send.start", Part::Start, b"GET");
     let t = ticket(e.before(&start, &mut NoProbe).unwrap());
-    // Pending on handle 9: no result yet.
+    // Pending on handle 9: no result yet, but the handle is durable
+    // before the guest holds it.
     e.after(&start, t, &reply(&[1, 9], b"")).unwrap();
-    assert_eq!(events(&e).len(), 1);
+    assert_eq!(
+        events(&e)[1],
+        Event::Pending {
+            op: Op(1),
+            handle: 9
+        }
+    );
+    let journal = read(e.journal().sink(), RUN).unwrap();
+    assert_eq!(journal.pending_handle(Op(1)), Some(9));
+    assert_eq!(journal.handle_end(), 10);
+    assert_eq!(
+        journal.unfinished().collect::<Vec<_>>(),
+        [Unfinished::Intent(Op(1))]
+    );
     e.poll();
     e.wake(&[9]).unwrap();
     let finish = call(
@@ -109,7 +123,7 @@ fn a_pending_call_ends_with_its_finish_or_its_abort() {
     // A finish of a handle no op is pending on passes.
     assert_eq!(e.before(&finish, &mut NoProbe).unwrap(), Before::Pass);
     assert_eq!(
-        events(&e)[1..],
+        events(&e)[2..],
         [
             Event::Wake {
                 scope: Scope::Main,
@@ -126,7 +140,11 @@ fn a_pending_call_ends_with_its_finish_or_its_abort() {
                 request: b"GET".to_vec(),
                 probes: None,
             },
-            Event::Abort { op: Op(4) },
+            Event::Pending {
+                op: Op(5),
+                handle: 9
+            },
+            Event::Abort { op: Op(5) },
         ]
     );
     let journal = read(e.journal().sink(), RUN).unwrap();
@@ -194,7 +212,6 @@ fn output_pure_calls_and_pinned_arguments_are_not_operations() {
         ("hd:rt", "panic"),
         ("hd:rt", "fact"),
         ("hd:Console", "write_sync"),
-        ("hd:Console", "Write.write.start"),
     ] {
         let c = call(0, module, name, Part::Call, b"x");
         assert_eq!(
@@ -210,6 +227,8 @@ fn output_pure_calls_and_pinned_arguments_are_not_operations() {
     // Facts of the run are recorded.
     for (module, name) in [
         ("hd:Console", "is_terminal"),
+        // A `Write` handle's write can wait on a handle a wake names.
+        ("hd:Console", "Write.write.start"),
         ("hd:rt", "hash_seed"),
         ("hd:Random", "bytes"),
         ("hd:Env", "get"),

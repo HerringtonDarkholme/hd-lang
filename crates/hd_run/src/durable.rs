@@ -46,12 +46,20 @@
 //! | `Header` | format: uleb, run id: 16 bytes |
 //! | `Intent` | scope, import: uleb, [module and name: text, when the import is new], request: bytes, probes: 0, or 1 then bytes |
 //! | `Result` | op: uleb, reply: bytes |
+//! | `Pending` | op: uleb, handle: uleb |
 //! | `Abort` | op: uleb |
 //! | `Wake` | scope, poll count: uleb, handle count: uleb, handles: uleb each |
 //! | `Cancel` | scope, poll count: uleb |
 //! | `StepBegin` | attempt: uleb, then the name (text) for attempt 0, else the step's op (uleb); captures: bytes |
 //! | `StepEnd` | step: uleb, attempt: uleb, 0 then the value: bytes, or 1 then a panic |
 //! | `End` | 0 then the exit status: 1 byte, or 1 then a panic |
+//!
+//! A `.start` that does not finish at once is pending on a handle, which
+//! its `Pending` row records before the guest sees the handle. A later
+//! `Wake` names that handle, and its op's `Result` or `Abort` ends it.
+//! While its op is live, a handle names it alone: so the reader maps each
+//! handle to its op, and a resume knows which call every handle it holds
+//! names.
 //!
 //! A scope is uleb 0 for the main instance, or the step's op plus 1, then
 //! its attempt (uleb). A panic is its category, then its message (texts).
@@ -135,10 +143,11 @@ pub enum Kind {
     StepBegin,
     StepEnd,
     End,
+    Pending,
 }
 
 impl Kind {
-    const ALL: [Kind; 9] = [
+    const ALL: [Kind; 10] = [
         Kind::Header,
         Kind::Intent,
         Kind::Result,
@@ -148,6 +157,7 @@ impl Kind {
         Kind::StepBegin,
         Kind::StepEnd,
         Kind::End,
+        Kind::Pending,
     ];
 }
 
@@ -208,6 +218,12 @@ pub enum Event {
     Result {
         op: Op,
         reply: Vec<u8>,
+    },
+    /// The `.start` of `op` is pending on `handle`, before the guest sees
+    /// the handle. Its `.finish`'s reply is the op's `Result`.
+    Pending {
+        op: Op,
+        handle: u32,
     },
     /// The program aborted `op`, before its provider was told to stop.
     /// The operation gets no later row.
@@ -282,6 +298,11 @@ enum Status {
     Started {
         step: bool,
     },
+    /// A `.start` pending on `handle`, with no result yet.
+    Pending {
+        step: bool,
+        handle: u32,
+    },
     Done,
     Aborted,
     /// A step whose attempt `0` runs or ran with no end.
@@ -298,6 +319,7 @@ enum Shape<'a> {
         names: Option<(&'a str, &'a str)>,
     },
     Result(Op),
+    Pending(Op, u32),
     Abort(Op),
     Wake(Scope),
     Cancel(Scope),
@@ -317,6 +339,8 @@ struct Plan {
     row: Status,
     target: Option<(usize, Status)>,
     import: Option<(String, String)>,
+    /// A handle now names an op, or, `None`, no longer does.
+    handle: Option<(u32, Option<Op>)>,
     end: bool,
 }
 
@@ -327,6 +351,10 @@ struct State {
     /// By row index.
     status: Vec<Status>,
     imports: Vec<(String, String)>,
+    /// The op each live pending handle names.
+    handles: HashMap<u32, Op>,
+    /// One past the largest handle any `Pending` row named.
+    handle_end: u32,
     ended: bool,
 }
 
@@ -363,11 +391,15 @@ impl State {
             row: Status::Row,
             target: None,
             import: None,
+            handle: None,
             end: false,
         };
         match *shape {
-            Shape::Header | Shape::Wake(Scope::Main) | Shape::Cancel(Scope::Main) => {}
-            Shape::Wake(scope) | Shape::Cancel(scope) => {
+            Shape::Header | Shape::Cancel(Scope::Main) => {}
+            Shape::Cancel(scope) => {
+                self.scope(scope)?;
+            }
+            Shape::Wake(scope) => {
                 self.scope(scope)?;
             }
             Shape::Intent {
@@ -388,11 +420,29 @@ impl State {
             }
             Shape::Result(op) => match self.slot(op) {
                 Some((i, Status::Started { .. })) => plan.target = Some((i, Status::Done)),
+                Some((i, Status::Pending { handle, .. })) => {
+                    plan.target = Some((i, Status::Done));
+                    plan.handle = Some((handle, None));
+                }
                 _ => return Err("it answers no call that waits for its result"),
+            },
+            Shape::Pending(op, handle) => match self.slot(op) {
+                Some((i, Status::Started { step })) if !self.handles.contains_key(&handle) => {
+                    plan.target = Some((i, Status::Pending { step, handle }));
+                    plan.handle = Some((handle, Some(op)));
+                }
+                Some((_, Status::Started { .. })) => {
+                    return Err("its handle is another live call's");
+                }
+                _ => return Err("it is the pending reply of no started call"),
             },
             Shape::Abort(op) => match self.slot(op) {
                 Some((i, Status::Started { .. } | Status::Done | Status::Step(_))) => {
                     plan.target = Some((i, Status::Aborted));
+                }
+                Some((i, Status::Pending { handle, .. })) => {
+                    plan.target = Some((i, Status::Aborted));
+                    plan.handle = Some((handle, None));
                 }
                 _ => return Err("it aborts no live operation"),
             },
@@ -424,6 +474,16 @@ impl State {
             self.status[i] = status;
         }
         self.imports.extend(plan.import);
+        match plan.handle {
+            Some((handle, Some(op))) => {
+                self.handles.insert(handle, op);
+                self.handle_end = self.handle_end.max(handle.saturating_add(1));
+            }
+            Some((handle, None)) => {
+                self.handles.remove(&handle);
+            }
+            None => {}
+        }
         self.status.push(plan.row);
         self.ended |= plan.end;
     }
@@ -539,6 +599,22 @@ impl Journal {
         self.torn
     }
 
+    /// The handle `op`'s `.start` is pending on, while it is unfinished.
+    #[must_use]
+    pub fn pending_handle(&self, op: Op) -> Option<u32> {
+        match self.state.slot(op)?.1 {
+            Status::Pending { handle, .. } => Some(handle),
+            _ => None,
+        }
+    }
+
+    /// One past the largest handle the journal names: a resumed host
+    /// starts its new handles here, so no new handle is an old one.
+    #[must_use]
+    pub fn handle_end(&self) -> u32 {
+        self.state.handle_end
+    }
+
     /// Whether the run's `End` row is written: a resume refuses the run.
     #[must_use]
     pub fn ended(&self) -> bool {
@@ -555,7 +631,9 @@ impl Journal {
             .filter_map(|(i, status)| {
                 let op = Op(i as u64);
                 match *status {
-                    Status::Started { step: false } => Some(Unfinished::Intent(op)),
+                    Status::Started { step: false } | Status::Pending { step: false, .. } => {
+                        Some(Unfinished::Intent(op))
+                    }
                     Status::Step(attempt) => Some(Unfinished::Step { step: op, attempt }),
                     _ => None,
                 }
@@ -648,6 +726,7 @@ impl Event {
                 names: names.map(|(m, n)| (m.as_str(), n.as_str())),
             },
             Event::Result { op, .. } => Shape::Result(op),
+            Event::Pending { op, handle } => Shape::Pending(op, handle),
             Event::Abort { op } => Shape::Abort(op),
             Event::Wake { scope, .. } => Shape::Wake(scope),
             Event::Cancel { scope, .. } => Shape::Cancel(scope),
@@ -701,6 +780,10 @@ fn decode(kind: Kind, b: &[u8], state: &State, index: u64, run: u128) -> Option<
         },
         Kind::Abort => Event::Abort {
             op: Op(leb::get(b, at, 64)?),
+        },
+        Kind::Pending => Event::Pending {
+            op: Op(leb::get(b, at, 64)?),
+            handle: u32::try_from(leb::get(b, at, 32)?).ok()?,
         },
         Kind::Wake => {
             let scope = get_scope(b, at)?;
@@ -996,6 +1079,16 @@ impl<S: Sink> Writer<S> {
         self.append(Kind::Result, &Shape::Result(op), |out| {
             leb::put(out, op.0);
             put_bytes(out, reply);
+        })
+        .map(drop)
+    }
+
+    /// The `.start` of `op` is pending on `handle`. Give the guest the
+    /// handle only once this returns.
+    pub fn pending(&mut self, op: Op, handle: u32) -> io::Result<()> {
+        self.append(Kind::Pending, &Shape::Pending(op, handle), |out| {
+            leb::put(out, op.0);
+            leb::put(out, u64::from(handle));
         })
         .map(drop)
     }

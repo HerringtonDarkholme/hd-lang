@@ -124,6 +124,12 @@ fn every_row(disk: Disk) -> Writer<Disk> {
         &StepOutcome::Panic(panic("explicit-panic", "no")),
     )
     .unwrap();
+    // A start pending on handle 11, then aborted.
+    let held = w
+        .intent(2, ("hd:Clock", "sleep.start"), Scope::Main, &[5], None)
+        .unwrap();
+    w.pending(held, 11).unwrap();
+    w.abort(held).unwrap();
     w.end(&End::Panic(panic("heap-exhausted", "full"))).unwrap();
     w
 }
@@ -212,6 +218,12 @@ fn every_row_events() -> Vec<Event> {
             attempt: 0,
             outcome: StepOutcome::Panic(panic("explicit-panic", "no")),
         },
+        intent(Scope::Main, 2, &[5], None),
+        Event::Pending {
+            op: Op(23),
+            handle: 11,
+        },
+        Event::Abort { op: Op(23) },
         Event::End(End::Panic(panic("heap-exhausted", "full"))),
     ]
 }
@@ -251,6 +263,8 @@ fn every_row_and_payload_round_trips() {
         Some(&every_row_events()[13]),
         "an op names the row that started it"
     );
+    assert_eq!(journal.handle_end(), 12);
+    assert_eq!(journal.pending_handle(Op(23)), None, "aborted");
     // Every operation is settled: answered, aborted or an ended step.
     // The first attempt's call is the step's, which reruns as a whole.
     assert_eq!(journal.unfinished().count(), 0);
@@ -567,4 +581,56 @@ fn a_journal_starts_with_its_header() {
     assert_eq!(read(&[], RUN).map(|j| j.events().len()), Ok(0));
     let journal: Journal = read(&[], RUN).unwrap();
     assert!(Writer::resume(Disk::default(), RUN, &journal).is_err());
+}
+
+#[test]
+fn a_pending_start_names_its_handle_until_its_result_or_abort() {
+    let mut w = Writer::create(Disk::default(), RUN).unwrap();
+    let start = |w: &mut Writer<Disk>| {
+        w.intent(0, ("hd:Http", "send.start"), Scope::Main, b"GET", None)
+            .unwrap()
+    };
+    let (a, b) = (start(&mut w), start(&mut w));
+    w.pending(a, 3).unwrap();
+    let len = w.sink().bytes.len();
+    let refused = |r: io::Result<()>| {
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    };
+    // A live handle names one call, and a call is pending once.
+    refused(w.pending(b, 3));
+    refused(w.pending(a, 4));
+    refused(w.pending(Op(0), 5));
+    assert_eq!(w.sink().bytes.len(), len, "nothing written");
+    w.pending(b, 7).unwrap();
+    let journal = read(&w.sink().bytes, RUN).unwrap();
+    assert_eq!(
+        journal.unfinished().collect::<Vec<_>>(),
+        [Unfinished::Intent(a), Unfinished::Intent(b)]
+    );
+    assert_eq!(journal.pending_handle(a), Some(3));
+    assert_eq!(journal.pending_handle(b), Some(7));
+    assert_eq!(journal.handle_end(), 8);
+    // Its finish's reply ends the call and frees the handle; an abort
+    // does too.
+    w.result(a, b"200").unwrap();
+    w.abort(b).unwrap();
+    refused(w.result(b, b"late"));
+    let c = start(&mut w);
+    w.pending(c, 3).unwrap();
+    let journal = read(&w.sink().bytes, RUN).unwrap();
+    assert_eq!(
+        journal.unfinished().collect::<Vec<_>>(),
+        [Unfinished::Intent(c)]
+    );
+    assert_eq!(journal.pending_handle(a), None);
+    assert_eq!(journal.pending_handle(c), Some(3));
+    assert_eq!(journal.handle_end(), 8);
+    // A resumed writer keeps the handles: 3 is still live.
+    let mut resumed = Writer::resume(Disk::default(), RUN, &journal).unwrap();
+    let d = Op(journal.events().len() as u64);
+    resumed
+        .intent(0, ("hd:Http", "send.start"), Scope::Main, b"GET", None)
+        .unwrap();
+    refused(resumed.pending(d, 3));
+    resumed.pending(d, 8).unwrap();
 }

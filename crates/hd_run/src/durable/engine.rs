@@ -124,10 +124,10 @@ pub trait Engine: Send {
 
 /// Tier 1's engine while a run goes forward. Each call that is an
 /// operation gets an `Intent`, with the probes its file check needs,
-/// before it is dispatched and a `Result`
-/// before the guest sees its reply; a pending call's result is its
-/// `.finish`'s reply, and an abort is recorded before the provider hears
-/// it. What a step must hold is refused, since no step exists yet.
+/// before it is dispatched and a `Result` before the guest sees its
+/// reply. A pending `.start` gets a `Pending` row with its handle before
+/// the guest sees it, and its result is its `.finish`'s reply; an abort
+/// is recorded before the provider hears it. What a step must hold is refused, since no step exists yet.
 ///
 /// Cost: per call, one table lookup by name, the row's encode and write,
 /// and one sync; per pending call, one map entry until it ends.
@@ -164,8 +164,11 @@ fn class(module: &str, name: &str) -> Class {
             _ => Class::Record,
         },
         // Console output; whether it is a terminal is a fact of the run.
+        // A `Write` handle's write can wait, so it is an operation, whose
+        // handle a wake names.
         "hd:Console" => match name {
             "is_terminal" | "terminal_size" => Class::Record,
+            _ if name.starts_with("Write.") => Class::Record,
             _ => Class::Skip,
         },
         "hd:Workers" | "hd:WorkerPort" => Class::Refuse("use a worker"),
@@ -266,6 +269,9 @@ impl<S: Sink + Send> Engine for Tier1<S> {
         if call.part == Part::Start
             && let Some(handle) = pending_handle(reply)
         {
+            // Durable before the guest holds the handle, so a resume
+            // knows which call every handle it holds names.
+            self.journal.pending(op, handle)?;
             self.pending.insert(handle, op);
             return Ok(());
         }
