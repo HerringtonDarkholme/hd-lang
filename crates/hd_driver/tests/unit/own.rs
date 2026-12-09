@@ -321,11 +321,46 @@ fn a_function_beside_a_counted_reference_may_hold_a_local_reference() {
     let pair = |right| pool.product(pool.list(&[boxed, right]), None);
     let mut memo = TypeTable::default();
     let mut only = |t| {
-        let f = ref_facts(&pool, ptr, t, &mut memo);
+        let f = ref_facts(&pool, (ptr, DefId::from_raw(2)), t, &mut memo);
         f.only_counted && f.counted
     };
     assert!(only(pair(Ty::STRING)));
     assert!(!only(pair(callback)));
+}
+
+/// A suspension holds what its call's arguments held, which its type does
+/// not show (`ref.dep.suspension`): `Suspend[*i32]`, and a tuple holding
+/// one, may hold a suspension, and not only counted references. Their
+/// `holds` stays the type's, which other passes read.
+#[test]
+fn a_suspension_may_hold_what_its_type_does_not_show() {
+    let pool = hd_types::InternPool::new();
+    let (ptr, suspend) = (DefId::from_raw(1), DefId::from_raw(2));
+    let boxed = pool.intern_ty(&TyData::Ref {
+        inner: Ty::I32,
+        counted: true,
+        mutable: false,
+    });
+    let declared = |def, args: &[Ty]| {
+        pool.intern_ty(&TyData::Adt(
+            hd_types::AdtId::Declared(def),
+            pool.list(args),
+        ))
+    };
+    let suspension = declared(suspend, &[boxed]);
+    let mut memo = TypeTable::default();
+    let mut facts = |t| ref_facts(&pool, (ptr, suspend), t, &mut memo);
+    for t in [
+        suspension,
+        pool.product(pool.list(&[Ty::I32, suspension]), None),
+    ] {
+        let f = facts(t);
+        assert!(f.suspension && f.holds && !f.only_counted, "{f:?}");
+    }
+    let plain = facts(declared(suspend, &[Ty::I32]));
+    assert!(plain.suspension && !plain.holds, "{plain:?}");
+    let other = facts(declared(DefId::from_raw(3), &[boxed]));
+    assert!(!other.suspension && other.only_counted, "{other:?}");
 }
 
 #[test]

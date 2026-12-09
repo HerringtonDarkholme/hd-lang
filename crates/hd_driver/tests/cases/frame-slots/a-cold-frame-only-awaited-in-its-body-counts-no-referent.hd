@@ -5,7 +5,8 @@
 # refer to outlive them (#1355): the `Ref`s are `lent`, each local drops
 # after the await, and the call builds the frame through `size.lent`,
 # which takes no count of the referent. The frames `race!` takes go into
-# a list and keep the counting constructor.
+# a list and keep the counting constructor; the list holds the locals'
+# references (`ref.dep.suspension`), so they too drop after the await.
 use std.task.{join, race}
 use std.time.{Clock, ms, sleep}
 

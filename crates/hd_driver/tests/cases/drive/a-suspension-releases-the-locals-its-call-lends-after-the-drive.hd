@@ -1,0 +1,33 @@
+# @dump: counts
+# @build: checked | release checked
+# The locals two `&mut` arguments lend are released after `block_on`
+# drives the suspension that holds them (`ref.dep.suspension`), once
+# each: none before the drive, and none again by the callee's writes.
+use std.meta.inline
+use std.task.block_on
+use std.time.{Clock, ms, sleep}
+
+struct Holder:
+    items: List[usize]
+
+@inline(.Never)
+fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
+    sleep!(ms(0))
+    holder.items = [10, 20]
+    pair._0 = [30, 40]
+    holder.items[1] + pair._0[1]
+
+fn direct() -> usize $ Clock:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    match block_on(two(&mut holder, &mut pair)):
+        .Completed(total) => total
+        _ => 0
+
+fn stored() -> usize $ Clock:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    let waiting = two(&mut holder, &mut pair)
+    match block_on(waiting):
+        .Completed(total) => total
+        _ => 0

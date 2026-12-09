@@ -1,0 +1,110 @@
+# fixture-runtime-profile: pending-tick
+# test: writes through `&mut` arguments that a suspension holds across its waits are seen through each argument, whatever the locals they lend do after the call
+# Spec 13 Writing Through A Reference: ref.write.seen. Dependent Results: ref.dep.suspension, ref.dep.suspension.local.
+# expect-stdout: two 102
+# expect-stdout: one 31
+# expect-stdout: nested 262
+# expect-stdout: local 222
+# expect-stdout: stored 102
+# expect-stdout: after 102 62 262 148
+use std.task.block_on
+
+pub trait Tick:
+    fn tick!(&mut self) -> void
+
+struct Holder:
+    items: List[usize]
+
+struct Outer:
+    inner: Holder
+    tag: usize
+
+fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Tick:
+    let total = 0
+    for i in 0..2:
+        $.use(Tick).tick!()
+        holder.items = [i + 10, i + 20]
+        pair._0 = [i + 30, i + 40]
+        total += holder.items[i] + pair._0[i]
+    total
+
+fn one!(holder: &mut Holder) -> usize $ Tick:
+    let total = 0
+    for i in 0..2:
+        $.use(Tick).tick!()
+        holder.items = [i + 10, i + 20]
+        total += holder.items[i]
+    total
+
+fn nested!(rows: &mut List[List[usize]], outer: &mut Outer) -> usize $ Tick:
+    let total = 0
+    for i in 0..2:
+        $.use(Tick).tick!()
+        rows[1] = [i + 50, i + 60]
+        outer.inner.items = [i + 70, i + 80]
+        total += rows[1][i] + outer.inner.items[i]
+    total
+
+fn with_local!(holder: &mut Holder) -> usize $ Tick:
+    let mut local: List[usize] = [0, 0]
+    let total = 0
+    for i in 0..2:
+        $.use(Tick).tick!()
+        local = [i + 90, i + 100]
+        holder.items = [i + 10, i + 20]
+        total += local[i] + holder.items[i]
+    total
+
+# Each local's last use is the call that lends it.
+fn drop_two() -> usize $ Tick:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    match block_on(two(&mut holder, &mut pair)):
+        .Completed(total) => total
+        _ => 0
+
+fn drop_one() -> usize $ Tick:
+    let mut holder = Holder { items: [1, 2] }
+    match block_on(one(&mut holder)):
+        .Completed(total) => total
+        _ => 0
+
+fn drop_nested() -> usize $ Tick:
+    let mut rows: List[List[usize]] = [[1], [2, 3]]
+    let mut outer = Outer { inner: Holder { items: [4, 5] }, tag: 6 }
+    match block_on(nested(&mut rows, &mut outer)):
+        .Completed(total) => total
+        _ => 0
+
+fn drop_local() -> usize $ Tick:
+    let mut holder = Holder { items: [7, 8] }
+    match block_on(with_local(&mut holder)):
+        .Completed(total) => total
+        _ => 0
+
+fn drop_stored() -> usize $ Tick:
+    let mut holder = Holder { items: [1, 2] }
+    let mut pair: (List[usize], usize) = ([3, 4], 0)
+    let waiting = two(&mut holder, &mut pair)
+    match block_on(waiting):
+        .Completed(total) => total
+        _ => 0
+
+pub fn main() -> void $ Console + Tick:
+    println("two ${drop_two()}")
+    println("one ${drop_one()}")
+    println("nested ${drop_nested()}")
+    println("local ${drop_local()}")
+    println("stored ${drop_stored()}")
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    let first = match block_on(two(&mut holder, &mut pair)):
+        .Completed(total) => total
+        _ => 0
+    let mut rows: List[List[usize]] = [[1], [2, 3]]
+    let mut outer = Outer { inner: Holder { items: [4, 5] }, tag: 6 }
+    let second = match block_on(nested(&mut rows, &mut outer)):
+        .Completed(total) => total
+        _ => 0
+    let seen = rows[1][1] + outer.inner.items[1] + outer.tag
+    println("after ${first} ${holder.items[1] + pair._0[1]} ${second} ${seen}")

@@ -1,0 +1,207 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A suspension holds the `&mut` arguments its call lends (`ref.dep.suspension`),
+# so the locals they point into live until `block_on` drives it, though their
+# last use is the call: each form's writes across its waits are its own.
+use std.meta.inline
+use std.task.{BlockOn, block_on, join, race}
+use std.time.{Clock, ms, sleep}
+
+struct Holder:
+    items: List[usize]
+
+struct Outer:
+    inner: Holder
+    tag: usize
+
+impl Holder:
+    @inline(.Never)
+    fn refill!(&mut self, other: &mut Holder, round: usize) -> usize $ Clock:
+        sleep!(ms(0))
+        self.items = [round + 1, round + 2]
+        other.items = [round + 3, round + 4]
+        self.items[1] + other.items[1]
+
+# Two `&mut` arguments, a struct field and a tuple field.
+@inline(.Never)
+fn two!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
+    let total = 0
+    for i in 0..2:
+        sleep!(ms(0))
+        holder.items = [i + 10, i + 20]
+        pair._0 = [i + 30, i + 40]
+        total += holder.items[i] + pair._0[i]
+    total
+
+# One `&mut` argument.
+@inline(.Never)
+fn one!(holder: &mut Holder) -> usize $ Clock:
+    let total = 0
+    for i in 0..2:
+        sleep!(ms(0))
+        holder.items = [i + 10, i + 20]
+        total += holder.items[i]
+    total
+
+# A list element and a nested field.
+@inline(.Never)
+fn element!(rows: &mut List[List[usize]], outer: &mut Outer) -> usize $ Clock:
+    let total = 0
+    for i in 0..2:
+        sleep!(ms(0))
+        rows[1] = [i + 50, i + 60]
+        outer.inner.items = [i + 70, i + 80]
+        total += rows[1][i] + outer.inner.items[i]
+    total
+
+# A `&mut` argument and a local list, both written across each wait.
+@inline(.Never)
+fn with_local!(holder: &mut Holder) -> usize $ Clock:
+    let mut local: List[usize] = [0, 0]
+    let total = 0
+    for i in 0..2:
+        sleep!(ms(0))
+        local = [i + 90, i + 100]
+        holder.items = [i + 10, i + 20]
+        total += local[i] + holder.items[i]
+    total
+
+# Two element references.
+@inline(.Never)
+fn slots!(a: &mut List[usize], b: &mut List[usize]) -> usize $ Clock:
+    let total = 0
+    for i in 0..2:
+        sleep!(ms(0))
+        *a = [i + 10, i + 20]
+        *b = [i + 30, i + 40]
+        total += a[i] + b[i]
+    total
+
+# A generic callee.
+@inline(.Never)
+fn generic![T < Copy](a: &mut List[T], b: &mut List[T], x: T, y: T) -> usize $ Clock:
+    for _ in 0..2:
+        sleep!(ms(0))
+        a.clear()
+        a.push(x)
+        b.clear()
+        b.push(y)
+        b.push(y)
+    a.len() * 10 + b.len()
+
+# Two suspensions joined, each holding its own `&mut`.
+fn both!(left: &mut Holder, right: &mut Holder) -> usize $ Clock:
+    let (a, b) = join!(one(left), one(right))
+    a + b
+
+# A suspension cancelled between its waits: `race!` takes the quicker.
+fn quick!() -> usize $ Clock:
+    sleep!(ms(0))
+    7
+
+fn raced!(holder: &mut Holder, pair: &mut (List[usize], usize)) -> usize $ Clock:
+    race!(two(holder, pair), quick())
+
+fn show(name: string, total: usize) -> void $ Console:
+    println("$name $total")
+
+fn total(result: BlockOn[usize]) -> usize:
+    match result:
+        .Completed(total) => total
+        _ => 0
+
+# Each `drop_*` ends its locals' last use at the call that lends them:
+# the suspension alone keeps them until `block_on` drives it.
+fn drop_two() -> usize $ Clock:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    total(block_on(two(&mut holder, &mut pair)))
+
+fn drop_one() -> usize $ Clock:
+    let mut holder = Holder { items: [1, 2] }
+    total(block_on(one(&mut holder)))
+
+fn drop_element() -> usize $ Clock:
+    let mut rows: List[List[usize]] = [[1], [2, 3]]
+    let mut outer = Outer { inner: Holder { items: [4, 5] }, tag: 6 }
+    total(block_on(element(&mut rows, &mut outer)))
+
+fn drop_local() -> usize $ Clock:
+    let mut holder = Holder { items: [7, 8] }
+    total(block_on(with_local(&mut holder)))
+
+fn drop_method() -> usize $ Clock:
+    let mut first = Holder { items: [0] }
+    let mut second = Holder { items: [0] }
+    total(block_on(first.refill(&mut second, 5)))
+
+fn drop_generic() -> usize $ Clock:
+    let mut xs: List[string] = ["a"]
+    let mut ys: List[string] = ["b"]
+    total(block_on(generic(&mut xs, &mut ys, "x", "y")))
+
+fn drop_stored() -> usize $ Clock:
+    let mut holder = Holder { items: [1, 2] }
+    let mut pair: (List[usize], usize) = ([3, 4], 0)
+    let waiting = two(&mut holder, &mut pair)
+    total(block_on(waiting))
+
+fn drop_joined() -> usize $ Clock:
+    let mut left = Holder { items: [1] }
+    let mut right = Holder { items: [2] }
+    total(block_on(both(&mut left, &mut right)))
+
+fn drop_value() -> usize $ Clock:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    let call: fn(&mut Holder, &mut (List[usize], usize)) -> Suspend[usize] $ Clock = two
+    total(block_on(call(&mut holder, &mut pair)))
+
+fn drop_elements() -> usize $ Clock:
+    let mut rows: List[List[usize]] = [[1, 2], [3, 4]]
+    let mut holder = Holder { items: [5, 6] }
+    total(block_on(slots(&mut rows[1], &mut holder.items)))
+
+# A local a closure captures too.
+fn drop_captured() -> usize $ Clock:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    let size = fn(): holder.items.len()
+    _ := size()
+    total(block_on(two(&mut holder, &mut pair)))
+
+# Boxes, which the suspension counts (`ref.dep.suspension.counted`).
+fn drop_boxed() -> usize $ Clock:
+    let holder: *mut Holder = box(Holder { items: [11, 21] })
+    let pair: *mut (List[usize], usize) = box(([31, 41], 0))
+    total(block_on(two(holder, pair)))
+
+fn drop_raced() -> usize $ Clock:
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    total(block_on(raced(&mut holder, &mut pair)))
+
+pub fn main() -> void $ Console + Clock:
+    show("two", drop_two())
+    show("one", drop_one())
+    show("element", drop_element())
+    show("local", drop_local())
+    show("method", drop_method())
+    show("generic", drop_generic())
+    show("stored", drop_stored())
+    show("joined", drop_joined())
+    show("value", drop_value())
+    show("elements", drop_elements())
+    show("captured", drop_captured())
+    show("boxed", drop_boxed())
+    show("raced", drop_raced())
+
+    # Read after the drive, the arguments hold the last writes.
+    let mut holder = Holder { items: [11, 21] }
+    let mut pair: (List[usize], usize) = ([31, 41], 0)
+    show("two", total(block_on(two(&mut holder, &mut pair))))
+    show("two after", holder.items[1] + pair._0[1])
+    let mut rows: List[List[usize]] = [[1], [2, 3]]
+    let mut outer = Outer { inner: Holder { items: [4, 5] }, tag: 6 }
+    show("element", total(block_on(element(&mut rows, &mut outer))))
+    show("element after", rows[1][1] + outer.inner.items[1] + outer.tag)

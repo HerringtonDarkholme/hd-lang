@@ -6,7 +6,8 @@
 # refer to outlive them (#1355): the `Ref`s are `lent`, each local drops
 # after the await, and the call builds the frame through `size.lent`,
 # which takes no count of the referent. The frames `race!` takes go into
-# a list and keep the counting constructor.
+# a list and keep the counting constructor; the list holds the locals'
+# references (`ref.dep.suspension`), so they too drop after the await.
 use std.task.{join, race}
 use std.time.{Clock, ms, sleep}
 
@@ -154,7 +155,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %6 = Box #1 #1 : ()
 >   %7 = Store [$1] %5 : ()
 >   %10 = Box #2 #1 : ()
->   %23 = Block %21 : usize
+>   %23 = Block %19 : usize
     let b = "b".repeat(n)
 >   %8 = Read copy [$0] : usize
 >   %9 = Call std/text/impl string.repeat[] ("b", %8) : string
@@ -163,15 +164,18 @@ fn first!(n: usize) -> usize $ Clock:
 >   %12 = Ref local [$1] : &string
 >   %13 = Call app/main/size[] (%12) : Suspend[usize]
 >   %14 = LoanEnd [%12] : ()
->   %15 = Drop [$1] : ()
->   %16 = Ref local [$2] : &string
->   %17 = Call app/main/size[] (%16) : Suspend[usize]
->   %18 = LoanEnd [%16] : ()
->   %19 = Drop [$2] : ()
->   %20 = NewList - [%13 %17] : List[Suspend[usize]]
->   %21 = Await std/task/race[usize] (%20) : usize
->   %22 = Release %21 Operation child #2 : ()
->   %24 = Return - #2 : never
+>   %15 = Ref local [$2] : &string
+>   %16 = Call app/main/size[] (%15) : Suspend[usize]
+>   %17 = LoanEnd [%15] : ()
+>   %18 = NewList - [%13 %16] : List[Suspend[usize]]
+>   %19 = Await std/task/race[usize] (%18) : usize
+>   %20 = Release %19 Operation child #2 : ()
+>   %21 = Drop [$2] : ()
+>   %22 = Drop [$1] : ()
+>   %24 = Drop [$1] : ()
+>   %25 = Drop [$2] : ()
+>   %26 = Return - #2 : never
+>   exit sub 0 drops [$1 $2]
 >   storage sub 0: $1 cell, $2 cell
 >   summary none
->   cancel %21 releases [%4294967295]
+>   cancel %19 releases [%2147483649 %2147483650 %4294967295]

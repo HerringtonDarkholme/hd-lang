@@ -549,6 +549,14 @@ pub trait OwnCx {
     fn holds_ref(&self, _ty: Ty) -> bool {
         true
     }
+    /// Whether a value of `ty` may hold a suspension, `Suspend[R]`, or is
+    /// one: it holds every reference its call's arguments held
+    /// (`ref.dep.suspension`), though its type shows none. Frame locals'
+    /// origins follow such values as they follow [`OwnCx::holds_ref`]'s
+    /// (`frame`). The default answers no: a context with no `Suspend` type.
+    fn holds_suspension(&self, _ty: Ty) -> bool {
+        false
+    }
     /// Whether a value of `ty` may hold a local reference, which can carry
     /// a loan: [`OwnCx::holds_ref`] but for a counted reference and a
     /// function value, which never captures a local reference

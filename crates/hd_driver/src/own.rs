@@ -1467,6 +1467,10 @@ impl OwnCx for Env<'_> {
         self.ref_facts(ty).local
     }
 
+    fn holds_suspension(&self, ty: Ty) -> bool {
+        self.ref_facts(ty).suspension
+    }
+
     fn counted_refs_only(&self, ty: Ty) -> bool {
         // A type of counted references: what `holds_ref` finds with each
         // counted `Ref` taken out holds none.
@@ -1637,6 +1641,7 @@ impl TypeTable {
                 only_counted: false,
                 counted: false,
                 local: true,
+                suspension: true,
             },
             |f| f.refs,
         )
@@ -1710,6 +1715,11 @@ pub struct RefFacts {
     /// (`ref.local.escape.fn-capture`) or returns one without a source
     /// (`ref.local.escape.fn-value-result`), and for a counted `Ref`.
     pub local: bool,
+    /// It may hold a suspension, a `Suspend[R]`
+    /// ([`OwnCx::holds_suspension`]): a value that holds every reference
+    /// its call's arguments held (`ref.dep.suspension`), which its type
+    /// does not show. Its references are not all counted.
+    pub suspension: bool,
 }
 
 impl RefFacts {
@@ -1719,6 +1729,7 @@ impl RefFacts {
         only_counted: true,
         counted: false,
         local: false,
+        suspension: false,
     };
 
     /// The facts of a value holding values of `self` and of `other`.
@@ -1728,6 +1739,7 @@ impl RefFacts {
             only_counted: self.only_counted && other.only_counted,
             counted: self.counted || other.counted,
             local: self.local || other.local,
+            suspension: self.suspension || other.suspension,
         }
     }
 }
@@ -1745,7 +1757,7 @@ fn ref_parts(pool: &hd_types::InternPool, t: Ty, out: &mut Vec<Ty>) {
 /// reads.
 fn ref_facts_of(
     pool: &hd_types::InternPool,
-    ptr: DefId,
+    (ptr, suspend): (DefId, DefId),
     t: Ty,
     part: &dyn Fn(Ty) -> RefFacts,
 ) -> RefFacts {
@@ -1755,19 +1767,23 @@ fn ref_facts_of(
             holds: true,
             only_counted: true,
             counted: true,
-            local: false,
+            ..RefFacts::NONE
         },
         TyData::Fn { .. } => RefFacts {
             holds: true,
             only_counted: false,
-            counted: false,
-            local: false,
+            ..RefFacts::NONE
         },
         TyData::Ref { .. } | TyData::TraitValue { .. } | TyData::Closure { .. } => RefFacts {
             holds: true,
             only_counted: false,
-            counted: false,
             local: true,
+            ..RefFacts::NONE
+        },
+        TyData::Adt(AdtId::Declared(def), args) if def == suspend => RefFacts {
+            only_counted: false,
+            suspension: true,
+            ..all(pool.list_items(args))
         },
         TyData::Adt(AdtId::Declared(def), args) if def == ptr => RefFacts {
             holds: true,
@@ -1793,7 +1809,14 @@ fn ref_facts_of(
 /// its direct parts, with no native recursion. A type that doubles at each
 /// level, `(D, D)` over `n` aliases, costs `n` entries, not its `2^n`
 /// leaves.
-pub fn ref_facts(pool: &hd_types::InternPool, ptr: DefId, t: Ty, memo: &mut TypeTable) -> RefFacts {
+/// `holders` are `Ptr` and `Suspend`, which hold more than their
+/// arguments show.
+pub fn ref_facts(
+    pool: &hd_types::InternPool,
+    holders: (DefId, DefId),
+    t: Ty,
+    memo: &mut TypeTable,
+) -> RefFacts {
     crate::work::layout_probe();
     if let Some(f) = memo.get(t) {
         return f.refs;
@@ -1821,7 +1844,7 @@ pub fn ref_facts(pool: &hd_types::InternPool, ptr: DefId, t: Ty, memo: &mut Type
         }
         crate::work::layout_probe();
         // Each part's entry is made before `u` is ready.
-        refs = ref_facts_of(pool, ptr, u, &|p| memo.part_refs(p));
+        refs = ref_facts_of(pool, holders, u, &|p| memo.part_refs(p));
         memo.insert(
             u,
             TypeFacts {
@@ -2200,7 +2223,7 @@ impl Env<'_> {
             )
         });
         let mut memo = lock(&self.run.own_types);
-        ref_facts(pool, self.run.known.ptr, t, &mut memo);
+        ref_facts(pool, self.holders(), t, &mut memo);
         if let Some(entry) = memo.get_mut(t) {
             entry.layout = Some(facts);
             keep_facts(self.run.layout_key, t, *entry);
@@ -2269,6 +2292,12 @@ impl Env<'_> {
         own(t).saturating_add(extra.get(&t).copied().unwrap_or(0)) >= past
     }
 
+    /// The types [`ref_facts`] reads by their definition: `Ptr` and
+    /// `Suspend`.
+    fn holders(&self) -> (DefId, DefId) {
+        (self.run.known.ptr, self.run.known.suspend)
+    }
+
     /// `t`'s reference facts from the run's layout memo ([`ref_facts`]).
     pub fn ref_facts(&self, t: Ty) -> RefFacts {
         if let Some(f) = known_facts(self.run.layout_key, t) {
@@ -2276,7 +2305,7 @@ impl Env<'_> {
             return f.refs;
         }
         let mut memo = lock(&self.run.own_types);
-        let refs = ref_facts(&self.run.pool, self.run.known.ptr, t, &mut memo);
+        let refs = ref_facts(&self.run.pool, self.holders(), t, &mut memo);
         if let Some(&entry) = memo.get(t) {
             keep_facts(self.run.layout_key, t, entry);
         }

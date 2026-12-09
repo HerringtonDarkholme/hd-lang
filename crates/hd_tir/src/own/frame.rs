@@ -17,7 +17,9 @@
 //!    element's is whatever holds its list, as for a `ListPush` or
 //!    `MapSet`), a
 //!    `Break` to its target, and any other value that may hold a reference
-//!    ([`OwnCx::holds_ref`]) takes its operands' and its blocks'. A read
+//!    ([`OwnCx::holds_ref`]) or a suspension, which holds what its call's
+//!    arguments held (`ref.dep.suspension`, [`OwnCx::holds_suspension`]),
+//!    takes its operands' and its blocks'. A read
 //!    through a reference may become a borrow, which lives on what it
 //!    reads, so its uses keep those locals alive too (`dep`).
 //! 3. **Escapes.** A candidate keeps its cell when a value with its origin
@@ -1165,7 +1167,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                         ops.push(v);
                     }
                 }
-                Tag::NewStruct if cx.holds_ref(b.ty[i]) => value_operands(i, &mut ops),
+                Tag::NewStruct if holds(cx, b.ty[i]) => value_operands(i, &mut ops),
                 // A compiler-supplied call whose result derives its address
                 // from one argument (`Ptr.offset`'s pointer, never its
                 // count) or is a fresh allocation names only that one.
@@ -1280,7 +1282,7 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
         && (cx.counted_refs_only(b.ty[i])
             || matches!(b.tags[i], Tag::Call | Tag::CallValue)
                 && cx.counted(b.ty[i])
-                && !cx.holds_ref(b.ty[i]))
+                && !holds(cx, b.ty[i]))
     {
         return false;
     }
@@ -1319,7 +1321,7 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
         // arithmetic on an address (`Ptr { address: self.block + VALUE }`).
         Tag::Store | Tag::Break => Origins::default(),
         _ if owns_referents(b, cx, t, i) => Origins::default(),
-        _ if cx.holds_ref(b.ty[i]) || t.addr[i] => {
+        _ if holds(cx, b.ty[i]) || t.addr[i] => {
             operands(b, i, ops);
             let mut m = ops
                 .iter()
@@ -1360,6 +1362,12 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
     changed | step_val(b, cx, t, ops, i)
 }
 
+/// Whether a value of `ty` may carry origins: a reference, or a
+/// suspension, whose type does not show the references it holds.
+fn holds(cx: &dyn OwnCx, ty: hd_types::Ty) -> bool {
+    cx.holds_ref(ty) || cx.holds_suspension(ty)
+}
+
 /// Whether call `i`'s result keeps its own count of everything it points
 /// to: all its references are counted (`*T`), and a counted reference is
 /// made only from a counted one, never from the local references the call
@@ -1393,7 +1401,7 @@ fn step_val(
             let m = lent_from(b, cx, t, i) | t.of(a);
             return t.grow_fact(Column::Value, i, m);
         }
-        Tag::Read if cx.holds_ref(b.ty[i]) => {
+        Tag::Read if holds(cx, b.ty[i]) => {
             let (lies, held) = t.place(b, a).unwrap_or_default();
             let m = if super::lending_read(b, cx, i) {
                 lies | held
@@ -1526,18 +1534,18 @@ fn step_val(
             }
             for k in t.of(op.value).bits() {
                 let l = t.cands[k] as usize;
-                if cx.holds_ref(b.local_ty[l]) {
+                if holds(cx, b.local_ty[l]) {
                     changed |= t.grow_fact(Column::Held, l, others.clone());
                 }
             }
             if let Some(l) = b.local_in_place(b.data[v][0]).map(hd_base::LocalId::idx)
-                && cx.holds_ref(b.local_ty[l])
+                && holds(cx, b.local_ty[l])
             {
                 changed |= t.grow_fact(Column::Held, l, others.clone());
             }
         }
     }
-    if !cx.holds_ref(b.ty[i]) || owns_referents(b, cx, t, i) {
+    if !holds(cx, b.ty[i]) || owns_referents(b, cx, t, i) {
         let call = matches!(tag, Tag::Call | Tag::CallValue | Tag::Drop);
         return (!call && grow(&mut t.out, consumed)) | changed;
     }
