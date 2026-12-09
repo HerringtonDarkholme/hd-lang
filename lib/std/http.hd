@@ -2909,7 +2909,9 @@ fn request![$ R](
         .Some(scoped) =>
             $.with(Http=scoped.http, Clock=scoped.clock, Console=scoped.console, RequestInfo=state):
                 handler(request)
-        .None => $.with(RequestInfo=state): handler(request)
+        .None =>
+            $.with(RequestInfo=state):
+                handler(request)
     let job: Suspend[Result[Response, TimedOut]] = $.with(Clock=clock):
         apply(timeout(incoming.budget, cleanup=limits.cleanup), work=fn!() -> Result[
             Response,

@@ -87,6 +87,12 @@ run: hd fmt inputs/closures.input
 same-text: inputs/closures.input want/closures.hd
 run: hd fmt --check inputs/closures.input
 stdout-json: []
+run: hd fmt --check inputs/loop-arguments.input
+exit: 1
+run: hd fmt inputs/loop-arguments.input
+same-text: inputs/loop-arguments.input want/loop-arguments.hd
+run: hd fmt --check inputs/loop-arguments.input
+stdout-json: []
 run: hd fmt --check inputs/already-broken.input
 stdout-json: []
 run: hd fmt --check inputs/canonical.input

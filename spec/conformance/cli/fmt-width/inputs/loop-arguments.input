@@ -1,0 +1,32 @@
+# a loop or provider body as the final argument takes no trailing comma
+fn first() -> i32:
+    identity(
+        for _ in 0..1:
+            break 1
+        else:
+            2
+    )
+fn spin(limit: i32) -> i32:
+    identity(
+        while limit > 0:
+            break limit
+        else:
+            0
+    )
+fn nested(a: i32) -> i32:
+    outer(a, inner(a, for _ in 0..1:
+        break a
+    else:
+        0
+    ))
+fn provided(clock: *mut dyn Clock) -> i64:
+    identity(
+        $.with(Clock=clock):
+            now()
+    )
+fn neighbor() -> i32:
+    pair(for _ in 0..1:
+        break 1
+    else:
+        2
+    , 3)

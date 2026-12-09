@@ -81,10 +81,7 @@ tests:
         assert_equal("".replacen("", "-", 0), "")
         assert_equal("é🦀".replace("", "-"), "-é-🦀-")
 
-    it_prop(
-        "unbounded and high-count replacement agree",
-        cases=100,
-        prop=fn!(text: string):
-            for needle in ["", "a", "é", "ab"]:
-                assert_equal(text.replacen(needle, "_", 4294967295), text.replace(needle, "_"))
+    it_prop("unbounded and high-count replacement agree", cases=100, prop=fn!(text: string):
+        for needle in ["", "a", "é", "ab"]:
+            assert_equal(text.replacen(needle, "_", 4294967295), text.replace(needle, "_"))
     )

@@ -365,36 +365,33 @@ tests:
             )
     )
 
-    it_each(
-        "integer grammar adversaries",
-        [
-            ("", ParseNumberError.Empty),
-            ("+", ParseNumberError.InvalidDigit(1)),
-            (" 1", ParseNumberError.InvalidDigit(0)),
-            ("1 ", ParseNumberError.InvalidDigit(1)),
-            ("1_0", ParseNumberError.InvalidDigit(1)),
-            ("0x1", ParseNumberError.InvalidDigit(1)),
-            ("1u8", ParseNumberError.InvalidDigit(1)),
-            ("é1", ParseNumberError.InvalidDigit(0)),
-            ("1é", ParseNumberError.InvalidDigit(1)),
-        ],
-        body=fn!(row: (string, ParseNumberError)):
-            for width in [
-                Width.I8,
-                Width.I16,
-                Width.I32,
-                Width.I64,
-                Width.U8,
-                Width.U16,
-                Width.U32,
-                Width.U64,
-                Width.Usize,
-            ]:
-                assert_equal(
-                    parse_width(width, row._0),
-                    .Err(row._1),
-                    reason="every width rejects this grammar",
-                )
+    it_each("integer grammar adversaries", [
+        ("", ParseNumberError.Empty),
+        ("+", ParseNumberError.InvalidDigit(1)),
+        (" 1", ParseNumberError.InvalidDigit(0)),
+        ("1 ", ParseNumberError.InvalidDigit(1)),
+        ("1_0", ParseNumberError.InvalidDigit(1)),
+        ("0x1", ParseNumberError.InvalidDigit(1)),
+        ("1u8", ParseNumberError.InvalidDigit(1)),
+        ("é1", ParseNumberError.InvalidDigit(0)),
+        ("1é", ParseNumberError.InvalidDigit(1)),
+    ], body=fn!(row: (string, ParseNumberError)):
+        for width in [
+            Width.I8,
+            Width.I16,
+            Width.I32,
+            Width.I64,
+            Width.U8,
+            Width.U16,
+            Width.U32,
+            Width.U64,
+            Width.Usize,
+        ]:
+            assert_equal(
+                parse_width(width, row._0),
+                .Err(row._1),
+                reason="every width rejects this grammar",
+            )
     )
 
     it_each(

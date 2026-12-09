@@ -117,10 +117,20 @@ impl<'s, 'p> Analysis<'s, 'p> {
             let index = node.index().idx();
             // A trailing callback block is a suite too: no one-line form
             // around it parses (`fn.trailing.one`, `trailing-block-position`).
+            // So are loops and a `$.with(...):` body (`cli.fmt.meaning`).
             if matches!(
                 node.kind(),
-                S::ClosureExpr | S::IfExpr | S::MatchExpr | S::TrailingCallExpr
-            ) {
+                S::ClosureExpr
+                    | S::IfExpr
+                    | S::ForExpr
+                    | S::WhileExpr
+                    | S::MatchExpr
+                    | S::TrailingCallExpr
+            ) || node.kind() == S::ContextExpr
+                && node
+                    .direct_tokens()
+                    .any(|token| parsed.tokens.kind(token) == T::Colon)
+            {
                 node_flags[index] |= CONTAINS_SUITE | UNDELIMITED_SUITE;
             }
             if node_flags[index] & CONTAINS_SUITE != 0
