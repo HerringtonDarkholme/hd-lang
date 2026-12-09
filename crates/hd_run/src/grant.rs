@@ -92,6 +92,16 @@ impl Consent {
         Consent(keys)
     }
 
+    /// Each key the index decides and whether it consents, in key order.
+    /// [`Consent::new`] with these as table values (`true` as
+    /// [`GrantValue::All`], `false` as [`GrantValue::Deny`]) rebuilds it,
+    /// which is how a durable run pins it.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.0
+            .iter()
+            .map(|(key, consents)| (key.as_str(), *consents))
+    }
+
     /// Whether the table or a flag totally denies `key`.
     #[must_use]
     pub fn denies(&self, key: &str) -> bool {

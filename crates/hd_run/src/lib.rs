@@ -1,9 +1,9 @@
 //! `hd_run`: the embedding API (`crates/hd_run_wasmtime/DESIGN.md` §17.9), the poll/wake
 //! driver (`crates/hd_wasm/DESIGN.md` §14.4), the test runner core
-//! (`docs/compiler/engines-and-test-runner.md` §19) and the live-execution journal
-//! (`docs/compiler/live-execution.md` §4), and a durable run's journal
-//! (`durable`, `docs/future-work/DURABLE_EXECUTION.md`). No engine lives here: wasmtime is in
-//! `hd_run_wasmtime`, the browser's in `hd_web`.
+//! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
+//! (`docs/compiler/live-execution.md` §4), and a durable run's journal and
+//! directory (`durable`, `runs`; `docs/future-work/DURABLE_EXECUTION.md`). No
+//! engine lives here: wasmtime is in `hd_run_wasmtime`, the browser's in `hd_web`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
 // the leaked slots they read (`groups`).
@@ -22,6 +22,7 @@ pub mod journal;
 #[cfg(any(unix, windows))]
 pub mod process_path;
 pub mod replay;
+pub mod runs;
 #[cfg(any(unix, windows))]
 pub mod signals;
 pub mod stdio;

@@ -720,6 +720,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 
 - **The journal** (`crates/hd_run/src/journal.rs`): rows with CRCs. `read` stops at the first bad row, without telling a torn tail from interior corruption. Arguments over 8 bytes are stored as a digest. Its header says "resume (§6) is not built". It stays the REPL's.
 - **The durable journal** (`crates/hd_run/src/durable.rs`): the rows above (intent with its request and the engine's probes, result, abort, wake, cancel, step begin and end, end), each synced before its writer returns, and the strict reader that cuts a torn tail and refuses interior corruption. No engine writes it yet.
+- **The run directory** (`crates/hd_run/src/runs.rs`): `publish` and `open` of `.hd/runs/<id>` in the order above, with `run.json`, the pinned program's hash, the lock and the identity check. No command creates a run yet.
 - **Replay** (`crates/hd_run/src/replay.rs`, served from `crates/hd_run_wasmtime/src/host/link.rs`): a replayed call returns no live object.
 - **The reactor** (`runtime/reactor.rs`): a fresh one starts with an empty operation map and handle 1, and `now_ns` measures from a per-process origin.
 - **Package providers** (`crates/hd_run_wasmtime/src/host/package.rs`): linked before the ordinary imports, and dispatched without the journal. C providers may take pointers into guest memory.

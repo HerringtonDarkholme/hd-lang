@@ -238,8 +238,8 @@ pub enum Event {
 /// An operation a resume must settle at its boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unfinished {
-    /// A main-instance intent with no result and no abort. Its provider's
-    /// resume entry answers it.
+    /// A main-instance intent with no result and no abort. The durable
+    /// engine's `decide` settles it, from its request and probes.
     Intent(Op),
     /// A step whose latest attempt has no `StepEnd` and no abort. It
     /// starts attempt `attempt + 1`.

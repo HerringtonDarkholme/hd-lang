@@ -972,7 +972,9 @@ dependencies = [
  "hd_host_abi",
  "nix",
  "rustix",
+ "serde_json",
  "signal-hook",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 
