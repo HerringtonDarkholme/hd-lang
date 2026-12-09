@@ -916,7 +916,7 @@ pub(crate) fn run(args: &[OsString]) -> ExitCode {
             hd_driver::OptLevel::Optimized,
             engine::ProgramLimits::default(),
             None,
-            false,
+            None,
         ),
         &mut rep,
     )

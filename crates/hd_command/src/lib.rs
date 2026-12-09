@@ -1104,7 +1104,7 @@ fn execute(
         OptLevel,
         engine::ProgramLimits,
         Option<&Path>,
-        bool,
+        Option<durable_cmd::Entry>,
     ),
     rep: &mut Reporter,
 ) -> ExitCode {
@@ -1143,7 +1143,7 @@ fn execute_with(
         OptLevel,
         engine::ProgramLimits,
         Option<&Path>,
-        bool,
+        Option<durable_cmd::Entry>,
     ),
     rep: &mut Reporter,
 ) -> ExitCode {
@@ -1198,12 +1198,12 @@ fn execute_with(
         };
     // A durable run is published, and holds its lock, before the program
     // makes its first host call.
-    let held = if durable {
+    let held = if let Some(entry) = durable {
         if let Some(message) = durable_cmd::refusal(engine, built.native.is_some()) {
             return rep.fail(&message);
         }
         let providers = durable_cmd::provider_identities(contract, &c_libraries);
-        match durable_cmd::start(wasm, &host, (providers, table_dir), rep.json) {
+        match durable_cmd::start(wasm, &host, (providers, entry), rep.json) {
             Ok(held) => Some(held),
             Err(e) => return rep.fail(&e),
         }
@@ -1348,7 +1348,9 @@ fn run_file_command(args: &[OsString]) -> ExitCode {
                 pipeline.level,
                 w.limits,
                 w.sampling.as_deref(),
-                w.durable,
+                w.durable.then(|| {
+                    durable_cmd::Entry::File(std::path::absolute(file).unwrap_or(file.clone()))
+                }),
             ),
             &mut rep,
         ),
@@ -1389,7 +1391,7 @@ fn run_stdin_command() -> ExitCode {
                 pipeline.level,
                 engine::ProgramLimits::default(),
                 None,
-                false,
+                None,
             ),
             &mut rep,
         ),
@@ -1526,7 +1528,7 @@ fn run_wasm_command(args: &[OsString]) -> ExitCode {
         ),
         node::ProviderSource::Package(provider_program.as_ref()),
         &w.program_args,
-        (w.engine, level, w.limits, w.sampling.as_deref(), false),
+        (w.engine, level, w.limits, w.sampling.as_deref(), None),
         &mut rep,
     )
 }
@@ -1776,7 +1778,8 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
             pipeline.level,
             w.limits,
             w.sampling.as_deref(),
-            w.durable,
+            w.durable
+                .then(|| durable_cmd::Entry::Package(root.clone(), chosen.file.clone())),
         ),
         &mut rep,
     )

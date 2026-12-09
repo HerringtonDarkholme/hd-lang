@@ -34,6 +34,7 @@ fn config() -> RunConfig {
         args: vec!["--size".into(), "64".into()],
         cwd: PathBuf::from("/srv"),
         package: Some(PathBuf::from("/srv/resize")),
+        entry: Some("src/bin/resize.hd".into()),
         origin_ns: 1_765_000_000_000_000_000,
     }
 }
@@ -583,13 +584,21 @@ fn a_resume_selects_the_providers_of_the_pinned_package_and_checks_them() {
     // pinned provider: the run opens.
     let mut asked = None;
     let resumed = open_with(&mut Os, root, ID, |config, program| {
-        asked = Some((config.package.clone(), program.to_vec()));
+        asked = Some((
+            config.package.clone(),
+            config.entry.clone(),
+            program.to_vec(),
+        ));
         Ok(serves())
     })
     .unwrap();
     assert_eq!(
         asked,
-        Some((Some(PathBuf::from("/srv/resize")), PROGRAM.to_vec()))
+        Some((
+            Some(PathBuf::from("/srv/resize")),
+            Some("src/bin/resize.hd".into()),
+            PROGRAM.to_vec()
+        ))
     );
     drop(resumed);
     // A provider of another version, or none: refused, and unchanged.

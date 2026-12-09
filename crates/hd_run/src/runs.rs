@@ -101,10 +101,14 @@ pub struct RunConfig {
     pub time_limit_ms: Option<u64>,
     pub args: Vec<String>,
     pub cwd: PathBuf,
-    /// The package whose manifest selects the program's package host
-    /// providers: a resume selects them there again, and checks their
-    /// identities against `identity.providers`.
+    /// The package of a package run's entry, whose manifest selected the
+    /// program's package host providers: a resume selects them there
+    /// again, for `entry`, and checks their identities against
+    /// `identity.providers`.
     pub package: Option<PathBuf>,
+    /// The entry file the providers were selected for: below `package`,
+    /// or, with none, a single file's absolute path.
+    pub entry: Option<String>,
     /// The run's start, in nanoseconds since the Unix epoch: durable
     /// time's origin.
     pub origin_ns: u64,
@@ -622,6 +626,7 @@ fn config_json(id: u128, program: &[u8], config: &RunConfig) -> String {
         "args": config.args,
         "cwd": config.cwd.to_string_lossy(),
         "package": config.package.as_ref().map(|p| p.to_string_lossy()),
+        "entry": config.entry,
         "origin_ns": config.origin_ns,
     });
     format!("{value:#}\n")
@@ -689,6 +694,10 @@ fn parse_config(text: &[u8]) -> Option<(u128, u128, RunConfig)> {
         package: match field("package")? {
             Value::Null => None,
             v => Some(PathBuf::from(v.as_str()?)),
+        },
+        entry: match field("entry")? {
+            Value::Null => None,
+            v => Some(v.as_str()?.to_owned()),
         },
         origin_ns: field("origin_ns")?.as_u64()?,
     };

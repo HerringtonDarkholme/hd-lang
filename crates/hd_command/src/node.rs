@@ -1993,7 +1993,7 @@ mod tests {
                         wall_ms: Some(2000),
                     },
                     None,
-                    false,
+                    None,
                 ),
                 &mut reporter,
             );

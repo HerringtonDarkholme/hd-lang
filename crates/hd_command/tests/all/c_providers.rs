@@ -412,32 +412,39 @@ fn a_race_cancels_a_c_read_and_runs_its_abort_slot_once() {
 }
 
 /// A durable run binds a package's C provider and journals its calls, as
-/// std's (decision 6 of the durable design). The run pins the trait's
-/// identity (`module.host.package.identity`) and its package; a resume
-/// selects the provider there again, serves the finished call from the
-/// journal, and refuses a run whose pinned provider is not the one the
-/// package now selects.
+/// std's (decision 6 of the durable design). The run is a named
+/// executable at `src/tools/charge.hd`, in a package with no
+/// `src/main.hd`. It pins the trait's identity
+/// (`module.host.package.identity`), its package and that entry; a
+/// resume selects the provider again for the same entry, serves the
+/// finished call from the journal, and refuses a run whose pinned
+/// provider is not the one the package now selects.
 #[cfg(unix)]
 #[test]
 fn a_durable_run_journals_a_c_provider_and_pins_its_identity() {
-    let main = include_str!("c_providers/main.hd");
-    let root = package("c-provider-durable", main);
+    let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "c-provider-durable");
     let dir = root.path();
-    build_library(dir, &hash(dir), 1, "hd_probe_Probe");
-    let (probe, _) = main.split_once("pub fn main").expect("the trait");
-    let durable = include_str!("c_providers/durable.hd").replacen(
-        "\n\npub fn main!",
-        &format!("\n\n{probe}pub fn main!"),
-        1,
-    );
-    std::fs::write(dir.join("src/main.hd"), durable).expect("main");
-    let manifest = std::fs::read_to_string(dir.join("hd.toml")).expect("manifest");
+    std::fs::create_dir_all(dir.join("src/tools")).expect("src");
     std::fs::write(
         dir.join("hd.toml"),
-        manifest.replace("Console = true\n", "Console = true\nClock = true\n"),
+        "[package]\nname = \"probe_app\"\n\n[host]\n\"probe.Probe\" = { c = \"hd_probe\" }\n\n\
+         [capabilities]\nConsole = true\nClock = true\n\"pkg.probe.Probe\" = true\n\n\
+         [[executable]]\nname = \"charge\"\nmodule = \"tools.charge\"\n",
     )
     .expect("manifest");
-    let args = ["run", "--engine", "wasmtime", "--durable"];
+    let (probe, _) = include_str!("c_providers/main.hd")
+        .split_once("pub fn main")
+        .expect("the trait");
+    std::fs::write(dir.join("src/probe.hd"), probe).expect("probe");
+    std::fs::write(
+        dir.join("src/tools/charge.hd"),
+        include_str!("c_providers/durable.hd"),
+    )
+    .expect("charge");
+    let built = hd(dir, &["build"]);
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    build_library(dir, &hash(dir), 1, "hd_probe_Probe");
+    let args = ["run", "--engine", "wasmtime", "--durable", "charge"];
     // The provider's call and its result, the line's two rows, then the
     // wait's call.
     let (child, id) = crate::durable_runs::start_in(&root, dir, &args, ("text 303", 5));
@@ -445,6 +452,7 @@ fn a_durable_run_journals_a_c_provider_and_pins_its_identity() {
     let config = dir.join(".hd/runs").join(&id).join("run.json");
     let pinned: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&config).expect("run.json")).expect("JSON");
+    assert_eq!(pinned["entry"], "src/tools/charge.hd", "{pinned}");
     let providers = pinned["providers"].as_array().expect("providers");
     assert_eq!(providers.len(), 1, "{pinned}");
     assert!(

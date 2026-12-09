@@ -6,9 +6,9 @@
 //! A start publishes the run under `.hd/runs` (`hd_run::runs::publish`),
 //! pinning the module's bytes, the resolved grants, the arguments, the
 //! working directory, the time limit, and the identities of the package
-//! host providers it selected with the package that selected them; it
-//! prints its id on standard
-//! error before the program's first host call. The run holds its lock
+//! host providers it selected with the entry whose loading selected
+//! them. It prints its id on standard error before the program's first
+//! host call. The run holds its lock
 //! while it runs, and tier 1 (`hd_run::durable::Tier1`) journals each
 //! call. A run that stops before its end (Ctrl-C, its time limit, a host
 //! failure) writes no `End` row and stays resumable.
@@ -42,6 +42,16 @@ use hd_run::{HostSetup, Outcome};
 use crate::engine::{self, DurableEngine, EngineKind};
 use crate::report::Reporter;
 use crate::{Flag, Flags, HD_FAILURE, disk};
+
+/// The program a durable run starts from, whose loading selects its
+/// package host providers; a resume loads it again.
+pub(crate) enum Entry {
+    /// The package at this directory, with this package-relative entry
+    /// file, as `hd run` loads it.
+    Package(PathBuf, String),
+    /// A single file, by its absolute path, as `hd FILE` loads it.
+    File(PathBuf),
+}
 
 /// The exit status of a refusal (Appendix E).
 const REFUSED: u8 = 1;
@@ -93,14 +103,18 @@ pub(crate) fn provider_identities(
 }
 
 /// Publishes a durable run of `wasm` with `host`'s configuration and the
-/// package providers it selected, from `package`'s manifest; prints its
-/// id, and returns its engine and lock.
+/// identities of the package providers loading `entry` selected; prints
+/// its id, and returns its engine and lock.
 pub(crate) fn start(
     wasm: &[u8],
     host: &HostSetup,
-    (providers, package): (Vec<String>, Option<&Path>),
+    (providers, entry): (Vec<String>, Entry),
     json: bool,
 ) -> Result<Held, String> {
+    let (package, entry) = match entry {
+        Entry::Package(dir, file) => (Some(dir), file),
+        Entry::File(path) => (None, path.to_string_lossy().into_owned()),
+    };
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let origin = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -120,7 +134,8 @@ pub(crate) fn start(
         time_limit_ms: host.limits.wall_ms,
         args: host.args.clone(),
         cwd: cwd.clone(),
-        package: package.map(Path::to_path_buf),
+        package,
+        entry: Some(entry),
         origin_ns,
     };
     let run = runs::publish(&mut Os, &root(&cwd), id, wasm, &config)
@@ -324,8 +339,8 @@ fn resume(root: &Path, id: u128, time_limit: Option<u64>, rep: &mut Reporter) ->
 }
 
 /// The C libraries that provide the package host traits of the pinned
-/// `program`, selected again from the run's pinned package with its
-/// pinned grant, as a prebuilt module's are (`cli.host.c.file`).
+/// `program`, selected again by loading the run's pinned entry, as the
+/// start loaded it, with its pinned grant (`cli.host.c.file`).
 fn providers(
     config: &runs::RunConfig,
     contract: Option<&hd_host_abi::schema::Contract>,
@@ -335,11 +350,15 @@ fn providers(
         return Ok(Vec::new());
     };
     let (tables, _) = crate::host_c_tables(program)?;
-    let package = config
-        .package
-        .as_deref()
-        .ok_or("the run binds package host traits, and pins no package that provides them")?;
-    let loaded = disk::load_package(package, "src/main.hd")?;
+    let loaded = match (&config.package, &config.entry) {
+        (Some(package), Some(entry)) => disk::load_package(package, entry)?,
+        (None, Some(file)) => disk::load_file(Path::new(file))?,
+        _ => {
+            return Err(
+                "the run binds package host traits, and pins no entry to select them".into(),
+            );
+        }
+    };
     crate::node::select(
         EngineKind::Wasmtime,
         Some(contract),
