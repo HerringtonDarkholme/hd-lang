@@ -64,13 +64,13 @@ Every host call is recorded by default, and a block can be a step as
 well as a whole function.
 
 1. `@step` marks a whole function as a step; `step_do!("name"):` makes a block one. Two names, because a decorator is a function call (`@step` calls `step()`), so one name cannot serve both.
-2. Outside a step, a completed, recorded call is never sent again; only the call in flight at the crash is repaired (sent again). Resume never rewinds.
+2. Outside a step, a completed, recorded call is never sent again. A call in flight at the crash is recovered per call, not per method: the replay engine's `decide` reads its recorded request and chooses (below). Tier 1's engine sends it again (at least once). Resume never rewinds.
 2a. A crash inside a step reruns the whole step from its start, under the same step key: "inner calls will not be resumed, when user uses step, it always retry from that step". This is what Vercel and Cloudflare do.
 2b. The step body is a `Wire` crossing closure (`body: fn!() -> T + Wire`). No new rule: the checker already rejects a capture written inside it ([`fn.crossing.no-write`](../../spec/lang/07-functions.md#r-fn.crossing.no-write), `crossing-capture-written`) and a captured `box` (`*mut T` is not `Wire`), and the closure shares no cell with its scope ([`fn.crossing.mode`](../../spec/lang/07-functions.md#r-fn.crossing.mode)).
 3. A resource open across a crash outside any step (socket, stream, child) fails on its next use with its domain's existing error, `IoError.Closed`. Not `Interrupted`: std's readers retry that one (`read_to_end`, `read_exact`, `Bytes::next`, `BufReader::read_until`), so a lost socket would loop forever. Inside a step, the step reruns and reopens it.
 4. Durable time counts the time spent crashed, as Vercel, Cloudflare, Temporal, DBOS and Restate do. Timers keep their wall-clock deadline, and `monotonic()` never goes backwards across a resume.
 5. Under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
-6. Threads, workers, server `listen` and package providers (`@host`, JS or C) are allowed inside a step and refused outside one. A step reruns as a whole and records only its `Wire` result, so its inner calls never need replaying. Package providers get a durability contract in tier 2.
+6. Package providers (`@host`, JS or C) are journaled like std's host calls, inside or outside a step, with no annotation. Threads, workers and server `listen` start runtime structures rather than make one call, so they are allowed inside a step and refused outside one: a step reruns as a whole and records only its `Wire` result.
 7. Each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
 8. `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
 9. **Parked:** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
@@ -103,26 +103,43 @@ pending work. The spec puts durable storage and runners in the runtime
 ([`req.runtime.library`](../../spec/lang/11-requirements-and-suspension.md#r-req.runtime.library)).
 No language rule is added.
 
-**Coverage contract.** Each host import that tier 1 links gets one
-recovery class in the import table. An import with no class is treated
-as "step only", so coverage cannot silently miss a path. The table
-summarizes that list. A test walks the host's import list
-(`crates/hd_run_wasmtime/src/host/call.rs`) and fails on an import with
-no class.
+**Replay and recovery are separate.** Replay is the same for every call:
+serve the recorded results in order, and compare each request with its
+row; a mismatch stops the resume with "diverged at row N". It needs no
+knowledge of the call. Recovery runs once, at the resume boundary, only
+for intents with no result. Neither host traits nor user code declare
+anything for it.
 
-| Class | Imports | At the resume boundary |
-| --- | --- | --- |
-| Pure | `hd:prim`, the console's output | not an operation |
-| Pinned | `Args`' program and list | served from the run's pinned arguments in `run.json` |
-| Restartable | an HTTP request; `FsRead`'s `read_bytes`, `read_text`, `list_dir`, `stat`, `lstat`, `read_link`, `canonicalize`; `FsWrite`'s `write_bytes!`, `write_text!`, `copy!`, `create_dir_all!`, `set_permissions!`, `set_readonly!`; `Command.output`, `Env`, `Random`, clock reads | an unfinished one is dispatched again from its recorded request |
-| Checked | `FsWrite`'s `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `remove_temp_dir!`, `create_dir!`, `create_temp_dir!`, `hard_link!`, `symlink!` | the host compares the file system with the state the call's intent recorded (below). Done: the call returns what it returned. Untouched: it is sent again. Anything else: `FsError.Other` naming the path |
-| Timer | `Clock.sleep` | an unfinished one is set again for its saved deadline |
-| On a resource | stream reads and writes, a socket, a child's I/O, `FsRead`'s `open` and every open file's method, and `FsWrite`'s `open_options!` and `create!`, which return handles | the resource is lost: the next call returns the domain's error |
-| Step | `step_do!`, and so every `@step` function | an unfinished step starts a new attempt (below) |
-| Step only | thread spawn, workers, server `listen`, every package provider | Allowed while a step is running: the step reruns as a whole. Called outside a step, the run ends before the call with `durable-unsupported`, naming the import and the line. The run is pinned to its program (decision 7), so it cannot resume; a fixed program starts a new run. `hd run --durable` warns at start when the program links a step-only import |
+The replay engine (tier 1's file runner, a tier 2 host, an adapter)
+supplies one function, called per in-flight call:
 
-The table lists host imports, such as `FsWrite`'s methods. A std function
-such as `write_atomic!` takes the class of each host call it makes.
+```text
+decide(call) -> Resend | Deliver(result) | Fail(error) | Lost
+call: import, op id, full request bytes, the provider's note, enclosing step and its key
+```
+
+A provider may write an opaque note into the intent before dispatch, and
+may offer helpers that read it, such as std `Fs`'s
+`check(call) -> Done(result) | Untouched | Changed` and std HTTP's
+`idempotent(call)` (RFC 9110's idempotent methods, or an
+`Idempotency-Key` header). The journal never reads a note. An engine may
+choose differently for two calls to the same method, such as a GET and a
+payment POST.
+
+Tier 1's `decide`:
+
+| Call | At the resume boundary |
+| --- | --- |
+| `hd:prim`, console output | not recorded: not an operation |
+| `Args`' program and list | served from the run's pinned arguments in `run.json` |
+| `FsWrite`'s `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `remove_temp_dir!`, `create_dir!`, `create_temp_dir!`, `hard_link!`, `symlink!` | `Fs`'s check against the note (below). Done: deliver what the call returned. Untouched: resend. Changed: `FsError.Other` naming the path |
+| `Clock.sleep` | set again for the deadline in its note |
+| a call that returns a handle (an open file, a socket, a child, a stream) | lost: the next call on it returns the domain's error |
+| `step_do!`, and so every `@step` function | a new attempt (below) |
+| every other call, std's or a package's | resend its recorded request under the same op id |
+
+A std function such as `write_atomic!` is recovered call by call, through
+the host calls it makes.
 
 **The run directory.** `.hd/runs/<id>/` is published before any effect.
 hd writes it as a temporary directory beside its final name, syncs its
@@ -137,14 +154,14 @@ directory is synced. It holds:
 
 **Recording.** Every call that is not Pure writes an `Intent` row, synced,
 before it is dispatched: the operation's identity, its full request bytes
-(not a digest), and for a Checked call the state its check needs. Its
+(not a digest), and the provider's note, such as the state `Fs`'s check needs. Its
 result is a second row, synced before the result returns to the guest.
 This holds for a call that finishes inline, with no handle, as for one
-that returns a handle. A `Timer` intent also stores the absolute
+that returns a handle. A sleep's note stores the absolute
 deadline. The host writes the deadline itself; replay serves the row and
 ignores the deadline, and the guest makes no extra call.
 
-**Checked calls.** A durable run owns the paths it changes: no other
+**`Fs`'s check.** A durable run owns the paths it changes: no other
 writer may change them while it runs. A check reports success only when
 the state proves this call's effect, and never guesses. An identity is
 the device and inode on Unix, and the volume serial and file index on
@@ -167,7 +184,7 @@ new file shorter than the request, is neither, so it fails with
 Sending an untouched call again keeps its original errors: `create_dir!`
 on a directory that was already there still returns `AlreadyExists`.
 Another writer's bytes in an append fail the byte comparison, so they are
-an error, not a success. `create_temp_dir!` is Checked because the host
+an error, not a success. `create_temp_dir!` is checked because the host
 draws the random name before the intent row is synced. So a resent call
 creates the same directory, never a second one.
 
@@ -189,11 +206,8 @@ resume(id):
             leaves the operation aborted; a crash before it leaves the
             operation active, and the replayed program aborts it again
     at the boundary, for every intent still active (no result, no abort):
-        Restartable   → dispatch its recorded request again, same identity
-        Checked       → run its check: done, untouched, or FsError (above)
-        Timer         → set it for its recorded deadline
-        Step          → start a new attempt
-        open resource → mark lost; its pending or next operation fails
+        the engine's decide(call): Resend, Deliver, Fail or Lost (above)
+        an unfinished step starts a new attempt
     a lost handle's next operation returns its domain's closed error
         (`IoError.Closed`), never a host contract failure
     an intent with no handle finished inline: the guest's next call is
@@ -356,7 +370,7 @@ it (decision 4).
 - File writes survive power loss (decision 5).
 - Other external effects keep their provider's own persistence.
 - Console output may repeat its last line.
-- A Checked call in flight at the crash returns what the original call returned. When another writer changed its paths, it returns `FsError.Other`; it never infers success.
+- A checked `Fs` call in flight at the crash returns what the original call returned. When another writer changed its paths, it returns `FsError.Other`; it never infers success.
 
 **Tier 2, the hd workflow host:**
 
@@ -381,7 +395,7 @@ and provider coverage carry most of the uncertainty.
 | Component | Change |
 | --- | --- |
 | Code removed | none |
-| Code added | ≈1,200–1,800 lines: the import classes and the refusal check; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
+| Code added | ≈1,200–1,800 lines: the engine's `decide` and std's `Fs` check and HTTP helper; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
 | Step instance | ≈700–1,100 lines more, its own milestone: a second instance that suspends and has a row, unlike `Workers.run!`'s plain `fn()` ([`std-remote.workers.run`](../../spec/std/remote.md#r-std-remote.workers.run)); one reactor shared by the instances; the run's grants passed on; the panic result; a step frame that answers as a home, and the closed transport its returned references decode onto |
 | Steps | ≈450–700 lines more: `std.durable`, step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
@@ -457,7 +471,7 @@ place of `ApiError`.
 | `publish`: crash 3 h into a 10 h wait | The timer row holds the deadline | The wait is 7 h, even with other operations in flight |
 | `elapsed(start)` read before and after the crash | The durable `monotonic()` | Continues from the run's origin and never goes backwards |
 | A file written, its row synced, then power loss | Under `--durable`, `Fs` synced the file and its directory before acknowledging | The file is on disk when its row is (decision 5) |
-| A package or C provider called inside `step_do!("resize"):`, then outside any step | The host sees whether a step is running at each call | Inside: runs, and the step reruns on a crash. Outside: `durable-unsupported` before the call (decision 6) |
+| A package or C provider called inside `step_do!("resize"):`, then outside any step | Neither declares anything for durability | Inside: the step reruns on a crash. Outside: journaled like a std call; in flight at a crash, tier 1 resends it (decision 6) |
 | Polls every second for a week | 604,800 clock and timer pairs | Tier 1 replays them all. Tier 2 checkpoints at each top-level wait. |
 | A wait inside a nested `block_on` | A Wasm stack is active, so there is no checkpoint | Recovers by replay; checkpoints only at top-level waits |
 | A corrupt row in the middle of the journal | Valid rows follow it | Refused before any call; the journal is untouched |
@@ -488,7 +502,7 @@ place of `ApiError`.
 | Power loss between the run directory's rename and the parent sync | The directory entry may be lost | No host call runs before `.hd/runs` is synced |
 | A socket lost at the crash, read with `read_to_end` | `Interrupted` would be retried forever | `IoError.Closed` ends the read |
 | hd upgraded during a 24 h sleep | The program bytes are pinned, not the hd version | The new hd serves the same journal format and ABI and resumes it; if not, it names the journal format and ABI the run needs, and `--cancel` still works |
-| A step-only import called outside a step at hour 23 | The pinned program cannot change | The run ends with `durable-unsupported`; `hd run --durable` warned at start |
+| A thread spawned outside a step at hour 23 | The pinned program cannot change | The run ends with `durable-unsupported`; `hd run --durable` warned at start |
 | A wall-clock jump during a durable sleep | The deadline is wall time | The wait follows the jump, as Temporal's and Cloudflare's timers do |
 
 ## Appendix B. Prior Art, With Code
@@ -727,7 +741,8 @@ handle is live or failed in a defined way, not only the final output.
 | A starts, B starts, A finishes, crash with B pending | No handle without a backing operation |
 | A file opens before an async op and closes after it | The replayed close is consistent; the async op is redone |
 | A connection open at the crash | Its next read returns `IoError.Closed`, and `read_to_end` stops on it; earlier calls are not redone |
-| A package or C provider, inside and outside a step | Runs inside; `durable-unsupported` before the call outside |
+| A package or C provider, inside and outside a step | Journaled both ways; a crash with it in flight resends it |
+| A GET and a POST in flight, under an engine whose `decide` resends only `idempotent(call)` | The GET is resent, the POST fails; the protocol is unchanged |
 | A different completion order after resume | Keys are unchanged |
 | A 10 h sleep, crash at 3 h, with another operation in flight | 7 h left on the test host clock |
 | A recorded `monotonic()`, then a process restart | Later readings do not go backwards |
