@@ -24,7 +24,6 @@ std/rt.scan/utf8_vector_start#5
 std/url_internal/url_encode_component#0
 std/url_internal/url_hex#0
 std/url/impl Url.parse#0
-std/iter/impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[(usize, T)] for Enumerate[I, T].next#0 [std.iter.ListIter[u8], u8]
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
@@ -97,7 +96,6 @@ std/url_internal/url_host_valid#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.alloc/init.init#0
-std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [u8]
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [string]
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [List[(string, string)], std.url_internal.FormError, std.url.UrlError]
 std/rt.checked/freeable#0
@@ -228,7 +226,6 @@ std/rt.checked/retained#0
 std/url_internal/url_encode_component#0
 std/url/impl Url.parse#0
 std/url_internal/url_ipv4#0
-std/iter/impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[(usize, T)] for Enumerate[I, T].next#0 [std.iter.ListIter[u8], u8]
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
@@ -298,7 +295,6 @@ std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
 std/rt.alloc/init.init#0
-std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [u8]
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [string]
 std/rt.checked/freeable#0
 std/url/impl Display for Url.to_string#0

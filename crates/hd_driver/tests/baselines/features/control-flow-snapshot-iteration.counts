@@ -20,13 +20,12 @@ fn doubled(values: List[string]) -> List[string]:
 fn cursor_then_push(values: List[string], s: string) -> usize:
     let mut items = values
 > app/main/cursor_then_push
->   release string? (last use)
+>   release std.iter.ListIter[string] [items] (last use)
 >   release List[string] (last use)
     let mut cursor = items.iter()
 >   retain List[string] (stored)
     items.push(s)
 >   unique List[string] (may be shared)
     match cursor.next():
->   release std.iter.ListIter[string] [items] (last use)
         .Some(first) => first.len() + items.len()
         .None => items.len()

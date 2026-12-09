@@ -13,7 +13,7 @@ fn lens(xs: List[string]) -> List[usize]:
 >   local $2 self: MapIter[ListIter[string], string, usize, closure fn(string) -> usize] [read]
 >   local $3 self: ListIter[string] [read]
 >   local $4 transform: closure fn(string) -> usize [read]
->   %0 = Retain %35 Entry local $0 #0 : ()
+>   %0 = Retain %36 Entry local $0 #0 : ()
     xs.iter().map(fn(s: string) -> usize: s.len()).collect()
 >   %1 = Read borrow [$0] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -43,13 +43,14 @@ fn lens(xs: List[string]) -> List[usize]:
 >   %26 = Block - : MapIter[ListIter[string], string, usize, closure fn(string) -> usize]
 >   %27 = Scope %26 [] : MapIter[ListIter[string], string, usize, closure fn(string) -> usize]
 >   %28 = Store [$2] %27 : ()
->   %29 = Read move [$2] : MapIter[ListIter[string], string, usize, closure fn(string) -> usize]
->   %30 = Intrinsic Empty [] : ()
->   %31 = Call std/iter/FromIterator.from_iter for List[usize] [usize, MapIter[ListIter[string], string, usize, closure fn(string) -> usize]] via Impl (%29) tail : List[usize]
->   %32 = Break L0 %31 : never
+>   %29 = Read borrow [$2] : MapIter[ListIter[string], string, usize, closure fn(string) -> usize]
+>   %30 = Call std/iter/FromIterator.from_iter for List[usize] [usize, MapIter[ListIter[string], string, usize, closure fn(string) -> usize]] via Impl (%29) : List[usize]
+>   %31 = Retain %30 Operation operand 0 #0 : ()
+>   %32 = Break L0 %30 : never
 >   %33 = Block - : List[usize]
 >   %34 = Scope %33 [] : List[usize]
->   %35 = Block %34 : List[usize]
+>   %35 = Drop [$2] : ()
+>   %36 = Block %34 : List[usize]
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
 >   summary kept [$0]
@@ -64,7 +65,7 @@ fn loud(xs: List[string]) -> List[string]:
 >   local $5 transform: closure fn(string) -> string [read]
 >   local $6 self: ListIter[string] [read]
 >   local $7 keep: closure fn(&string) -> bool [read]
->   %0 = Retain %54 Entry local $0 #0 : ()
+>   %0 = Retain %55 Entry local $0 #0 : ()
     xs.iter()
 >   %1 = Read borrow [$0] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
@@ -95,13 +96,14 @@ fn loud(xs: List[string]) -> List[string]:
 >   %45 = Block - : MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]
 >   %46 = Scope %45 [] : MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]
 >   %47 = Store [$3] %46 : ()
->   %48 = Read move [$3] : MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]
->   %49 = Intrinsic Empty [] : ()
->   %50 = Call std/iter/FromIterator.from_iter for List[string] [string, MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]] via Impl (%48) tail : List[string]
->   %51 = Break L0 %50 : never
+>   %48 = Read borrow [$3] : MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]
+>   %49 = Call std/iter/FromIterator.from_iter for List[string] [string, MapIter[Filter[ListIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]] via Impl (%48) : List[string]
+>   %50 = Retain %49 Operation operand 0 #0 : ()
+>   %51 = Break L0 %49 : never
 >   %52 = Block - : List[string]
 >   %53 = Scope %52 [] : List[string]
->   %54 = Block %53 : List[string]
+>   %54 = Drop [$3] : ()
+>   %55 = Block %53 : List[string]
         .filter(fn(s: &string) -> bool: s.len() > 2)
 >   %9 = Retain %18 Entry local $1 #0 : ()
 >   %10 = Read borrow [$1] : &string

@@ -4,8 +4,8 @@
   (import "fixture" "Iterator.last[std.iter.ListIter[i32], i32]" (func $"Iterator.last[std.iter.ListIter[i32], i32]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (func $"Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (param i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (func $"Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (func $"Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -73,6 +73,17 @@
     ;; 10 |     values.iter()
     i32.const 0
     call $"Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]"
+    local.get $values
+    if
+      local.get $values
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $values
+        call $rt:release_ref
+      end
+    end
     ;; 15 |     total
     local.get $t0
     i32.load $heap offset=8
@@ -166,9 +177,9 @@
   (import "fixture" "Iterator.last[std.iter.ListIter[i32], i32]" (func $"Iterator.last[std.iter.ListIter[i32], i32]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (func $"Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]" (param i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (func $"Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
+  (import "fixture" "Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (func $"Iterator.position[std.iter.ListIter[i32], i32, matching#closure1, {open row}]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -236,6 +247,21 @@
     ;; 10 |     values.iter()
     i32.const 0
     call $"Iterator.for_each[std.iter.FilterMap[std.iter.ListIter[i32], i32, i32, sum_positive#closure1], i32, sum_positive#closure2, {open row}]"
+    local.get $values
+    if
+      local.get $values
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $values
+        call $rt:release_ref
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
     ;; 15 |     total
     local.get $t0
     i32.load $heap offset=8

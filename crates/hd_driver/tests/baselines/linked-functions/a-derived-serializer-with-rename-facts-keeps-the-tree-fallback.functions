@@ -128,7 +128,6 @@ std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].name_next#0 [std.encoding.json.TrustedText]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.JsonWriteError]
-std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [std.encoding.json.ObjectEntry]
 std/encoding.serde/variant_case_name#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.Json]
 std/encoding.json/impl Serializer for JsonWriter.inline_keys#0

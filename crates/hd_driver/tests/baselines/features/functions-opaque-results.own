@@ -25,57 +25,72 @@ fn names(xs: &List[string]) -> impl Iterator[string]:
 >   summary kept []
 
 fn count_long(xs: List[string]) -> usize:
+    let n: usize = 0
 > app/main/count_long
 >   local $0 xs: List[string] [param read captured]
 >   local $1 n: usize [read assigned mutated]
 >   local $2 $ref: ListIter[string] [read assigned captured captured-assigned]
->   local $3 $iter: &mut ListIter[string] [assigned]
 >   local $4 x: string [read assigned]
->   %0 = Retain %45 Entry local $0 #0 : ()
-    let n: usize = 0
->   %1 = Store [$1] 0:usize : ()
->   %13 = Box #2 #0 : ()
->   %45 = Block %44 : usize
+>   local $9 item: string [:= read assigned]
+>   %0 = Store [$1] 0:usize : ()
+>   %52 = Intrinsic ParamOwned [0:i32] : bool
+>   %53 = Drop [$0] : ()
+>   %54 = Block - : ()
+>   %55 = If %52 [%54 -] : ()
+>   %56 = Release %57 Exit local $0 #2 : ()
+>   %57 = Block %51 : usize
     for x in names(&xs):
->   %2 = Read borrow [$0] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Read move [$0] : List[string]
->   %5 = Intrinsic Empty [] : ()
->   %6 = NewStruct [%4 0:usize %3] : ListIter[string]
->   %7 = Break L2 %6 : never
->   %8 = Block - : ListIter[string]
->   %9 = Scope %8 [] : ListIter[string]
->   %10 = Break L3 %9 : never
->   %11 = Block - : ListIter[string]
->   %12 = Scope %11 [] : ListIter[string]
->   %14 = Store [$2] %12 : ()
->   %15 = Ref mut local frame [$2] : &mut ListIter[string]
->   %16 = Store [$3] %15 : ()
->   %17 = Read borrow [$3] : &mut ListIter[string]
->   %18 = Call std/iter/Iterator.next for ListIter[string] [string] via Impl (%17) : string?
->   %27 = Block - : ()
->   %28 = Break L0 - : never
+>   %1 = Read borrow [$0] : List[string]
+>   %2 = Intrinsic ListLen [%1] : usize
+>   %3 = Read borrow [$0] : List[string]
+>   %4 = NewStruct [%3 0:usize %2] : ListIter[string]
+>   %5 = Break L2 %4 : never
+>   %6 = Block - : ListIter[string]
+>   %7 = Scope %6 [] : ListIter[string]
+>   %8 = Break L3 %7 : never
+>   %9 = Block - : ListIter[string]
+>   %10 = Scope %9 [] : ListIter[string]
+>   %11 = Store [$2] %10 : ()
+>   %12 = Read copy [$2 .at] : usize
+>   %13 = Read copy [$2 .end] : usize
+>   %14 = Prim Ge [%12 %13] : bool
+>   %15 = Break L6 - : never
+>   %16 = Block - : never
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Read copy [$2 .at] : usize
+>   %19 = Read borrow [$2 .items [%18]] : string
+>   %20 = Store [$9] %19 : ()
+>   %21 = Read copy [$2 .at] : usize
+>   %22 = Prim Add [%21 1:usize] : usize
+>   %23 = Store [$2 .at] %22 : ()
+>   %24 = Read borrow [$9] : string
+>   %25 = Store [$4] %24 : ()
+>   %26 = Break L5 - : never
+>   %27 = Block - : never
+>   %28 = Scope %27 [] : never
 >   %29 = Block - : ()
->   %30 = Read borrow [%18 as #1 .0] : string
->   %31 = Store [$4] %30 : ()
->   %37 = Block - : never
->   %38 = Match %18 [%37 %27 %29] : ()
->   %39 = Drop [%18] : ()
->   %40 = Block - : ()
->   %41 = Loop %40 - : ()
->   %42 = LoanEnd [$3] : ()
->   %43 = Drop [$2] : ()
+>   %30 = Scope %29 [] : ()
+>   %39 = Block - : ()
+>   %40 = Scope %39 [] : ()
+>   %41 = Break L7 - : never
+>   %42 = Block - : ()
+>   %43 = Scope %42 [] : ()
+>   %44 = Break L0 - : never
+>   %45 = Block - : ()
+>   %46 = Scope %45 [] : ()
+>   %47 = Block - : ()
+>   %48 = Scope %47 [] : ()
+>   %49 = Block - : ()
+>   %50 = Loop %49 - : ()
         n += x.len()
->   %19 = Read copy [$1] : usize
->   %20 = Read borrow [$4] : string
->   %21 = Call std/core/bytes_len[] (%20) : usize
->   %22 = Break L1 %21 : never
->   %23 = Block - : usize
->   %24 = Scope %23 [] : usize
->   %25 = Prim Add [%19 %24] : usize
->   %26 = Store [$1] %25 : ()
+>   %31 = Read copy [$1] : usize
+>   %32 = Read borrow [$4] : string
+>   %33 = Call std/core/bytes_len[] (%32) : usize
+>   %34 = Break L1 %33 : never
+>   %35 = Block - : usize
+>   %36 = Scope %35 [] : usize
+>   %37 = Prim Add [%31 %36] : usize
+>   %38 = Store [$1] %37 : ()
     n
->   %44 = Read copy [$1] : usize
->   exit sub 0 drops [$0]
->   storage sub 0: $2 slot
->   summary kept [$0]
+>   %51 = Read copy [$1] : usize
+>   summary kept [] borrows [$0]

@@ -1,0 +1,30 @@
+# @dump: wat stdout
+# @build: wasmtime release
+# @helpers: std/iter/Iterator.fold
+# expected: `fold`'s loop over the std `map`/`filter` chain calls neither
+# adapter's `next` nor either closure: std marks its adapters' `next`
+# `@inline`. The chain through `Evens`, a cursor of the program's own
+# without the mark, keeps its `Evens.next` call in `fold`'s loop.
+fn kept(items: &List[i32], r: i32) -> i32:
+    items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+
+struct Evens:
+    at: i32
+    end: i32
+
+impl Iterator[i32] for Evens:
+    fn next(&mut self) -> i32?:
+        while self.at < self.end:
+            value := self.at
+            self.at = value + 1
+            if value % 2 == 0:
+                return .Some(value)
+        .None
+
+fn kept_through_evens(end: i32, r: i32) -> i32:
+    Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
+
+pub fn main() -> void $ Console:
+    items := [1, 2, 3, 4, 5, 6]
+    println(kept(&items, 1))
+    println(kept_through_evens(6, 1))

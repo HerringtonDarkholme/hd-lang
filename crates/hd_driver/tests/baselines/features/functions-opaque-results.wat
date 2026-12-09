@@ -2,12 +2,7 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] Iterator[T] for ListIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $names (param $xs i32) (result i32 i32 i32) (local $t0 i32)
     ;; 9 |     xs.iter()
     local.get $xs
@@ -21,96 +16,67 @@
     i32.const 0
     local.get $t0
   )
-  (func $count_long (param $xs i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32)
-    ;; 12 |     let n: usize = 0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
+  (func $count_long (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32)
     ;; 13 |     for x in names(&xs):
     local.get $xs
     i32.load $heap offset=4
-    local.set $t1
-    ;; 12 |     let n: usize = 0
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    ;; 13 |     for x in names(&xs):
+    local.set $t0
     local.get $xs
-    ;; 12 |     let n: usize = 0
-    i32.store $heap offset=8
-    ;; 13 |     for x in names(&xs):
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=16
+    local.set $xs
+    local.set $t1
     block
       loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIter[T].next[string]"
-        local.set $xs
-        local.set $t1
         block
           block
             block
-              local.get $t1
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
+              block
+                local.get $xs
+                local.get $t0
+                i32.ge_u
+                br_if 2
+                local.get $xs
+                local.get $t1
+                i32.load $heap offset=4
+                i32.ge_u
+                if
+                  call $rt:panic
+                  unreachable
+                end
+                local.get $t1
+                local.get $xs
+                i32.const 8
+                i32.mul
+                i32.add
+                local.tee $x.1
+                i32.load $heap offset=16
+                local.get $x.1
+                i32.load $heap offset=20
+                local.get $xs
+                i32.const 1
+                i32.add
+                local.set $xs
+                local.set $x.1
+                drop
+                br 1
+              end
             end
     ;; 14 |         n += x.len()
             local.get $n
-            local.get $xs
+            local.get $x.1
             i32.add
             local.set $n
     ;; 13 |     for x in names(&xs):
             br 1
           end
-          br 2
-        end
-        local.get $t1
-        if
-          local.get $t1
-          call $rt:release_ref'1
+          block
+            br 3
+          end
         end
         br 0
       end
     end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $xs
-    if
-      local.get $xs
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $xs
-        call $rt:release_ref'2
-      end
-    end
     ;; 15 |     n
     local.get $n
-    ;; 12 |     let n: usize = 0
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
 )

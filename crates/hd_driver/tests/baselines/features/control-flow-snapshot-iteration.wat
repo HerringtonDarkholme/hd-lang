@@ -3,13 +3,9 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] Iterator[T] for ListIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $doubled (param $values i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $v.1 i32) (local $v.0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 9 |     let mut out = values
@@ -96,114 +92,88 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     ;; 12 |     out
     local.get $values
   )
-  (func $cursor_then_push (param $values i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $cursor_then_push (param $values i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $cursor.end i32) (local $cursor.items i32) (local $cursor.at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     let mut items = values
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $values
     ;; 16 |     let mut cursor = items.iter()
     call $retain_known
     local.get $values
     i32.load $heap offset=4
-    local.set $t1
-    ;; 15 |     let mut items = values
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    ;; 16 |     let mut cursor = items.iter()
+    local.set $cursor.end
     local.get $values
-    ;; 15 |     let mut items = values
-    i32.store $heap offset=8
-    ;; 16 |     let mut cursor = items.iter()
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=16
+    local.set $cursor.at
+    local.set $cursor.items
     ;; 15 |     let mut items = values
     local.get $values
     ;; 17 |     items.push(s)
     call $rt:list_unique
     local.tee $values
-    local.tee $t1
+    local.tee $t0
     i32.load $heap offset=4
-    local.tee $t2
-    local.get $t1
+    local.tee $t1
+    local.get $t0
     i32.load $heap
     i32.eq
     if
-      local.get $t1
+      local.get $t0
       i32.const 1
       call_indirect $table0 (param i32) (result i32)
-      local.tee $t1
+      local.tee $t0
       local.set $values
     end
+    local.get $t0
     local.get $t1
-    local.get $t2
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t3
+    local.tee $t2
     local.get $s.0
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t2
     local.get $s.1
     i32.store $heap offset=20
+    local.get $t0
     local.get $t1
-    local.get $t2
     i32.const 1
     i32.add
     i32.store $heap offset=4
     ;; 18 |     match cursor.next():
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T] Iterator[T] for ListIter[T].next[string]"
-    local.set $s.0
-    local.set $s.1
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t1
-    if
-      local.get $t1
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-    end
     block
       block
         block
-    ;; 19 |         .Some(first) => first.len() + items.len()
-          local.get $s.1
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 18 |     match cursor.next():
-          unreachable
+          block
+            local.get $cursor.at
+            local.get $cursor.end
+            i32.ge_u
+            br_if 2
+            local.get $cursor.at
+            local.get $cursor.items
+            i32.load $heap offset=4
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $cursor.items
+            local.get $cursor.at
+            i32.const 8
+            i32.mul
+            i32.add
+            local.tee $s.0
+            i32.load $heap offset=16
+            local.get $s.0
+            i32.load $heap offset=20
+            local.set $s.0
+            drop
+            br 1
+          end
         end
     ;; 19 |         .Some(first) => first.len() + items.len()
         local.get $s.0
@@ -221,10 +191,16 @@
       local.set $s.0
     end
     ;; 15 |     let mut items = values
-    local.get $s.1
+    local.get $cursor.items
     if
-      local.get $s.1
-      call $rt:release_ref'2
+      local.get $cursor.items
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $cursor.items
+        call $rt:release_ref
+      end
     end
     local.get $values
     if
@@ -234,13 +210,9 @@
       i32.load $heap
       if
         local.get $values
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $s.0
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
 )

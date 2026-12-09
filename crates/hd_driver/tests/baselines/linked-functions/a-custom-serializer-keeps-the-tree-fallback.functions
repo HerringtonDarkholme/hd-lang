@@ -47,7 +47,6 @@ std/rt.alloc/retain#0
 std/float_text_internal/display#0
 std/float_text_internal/pow5_divides#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
-std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/JsonWriter.inline_cache#0
 std/rt.alloc/reclaim#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].finish#0 [std.encoding.json.ObservedText]
@@ -94,9 +93,9 @@ std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
 std/rt.alloc/release_value#0 [(string, std.encoding.json.Json)?]
+std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry?]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/retain_value#0 [std.encoding.json.ObjectEntry]
-std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry?]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]

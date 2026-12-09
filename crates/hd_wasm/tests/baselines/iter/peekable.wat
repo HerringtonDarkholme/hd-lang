@@ -5,7 +5,7 @@
   (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (param i32) (result i32)))
-  (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]" (param i32) (result i32)))
+  (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -221,9 +221,51 @@
     ;; 7 |     cursor.next()
       local.get $self.end
       local.set $text.0
-      local.get $text.0
-      call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]"
-      local.set $text.1
+      block
+        block
+          local.get $text.0
+          local.set $text.1
+          local.get $text.1
+          local.set $self.text.1
+          i32.const 0
+          local.set $text.1
+          local.get $self.text.1
+          i32.load $heap
+          local.set $text.1
+          i32.const 1114113
+          local.set $self.text.0
+          local.get $self.text.1
+          local.get $self.text.0
+          i32.store $heap
+          block
+            block
+              block
+                local.get $text.1
+                i32.const 1114113
+                i32.ne
+                if
+                  br 1
+                else
+                  br 2
+                end
+                unreachable
+              end
+              br 1
+            end
+            local.get $text.0
+            i32.const 4
+            i32.add
+            local.set $text.0
+            local.get $text.0
+            call $"impl Iterator[char] for Chars.next"
+            local.set $text.1
+            i32.const 0
+            local.set $text.0
+            br 0
+          end
+          br 0
+        end
+      end
     ;; 5 |     let mut cursor = text.chars().peekable()
       i32.const 0
       local.set $text.0
@@ -276,7 +318,7 @@
   (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (param i32) (result i32)))
-  (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]" (param i32) (result i32)))
+  (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -377,10 +419,30 @@
     drop
     ;; 7 |     cursor.next()
     local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T].next[std.text.Chars, char]"
+    i32.load $heap offset=8
+    local.get $t0
+    i32.const 1114113
+    i32.store $heap offset=8
     local.set $text.0
+    block
+      block
+        block
+          local.get $text.0
+          i32.const 1114113
+          i32.ne
+          i32.eqz
+          br_if 1
+          br 0
+          unreachable
+        end
+        br 1
+      end
+      local.get $t0
+      i32.const 12
+      i32.add
+      call $"impl Iterator[char] for Chars.next"
+      local.set $text.0
+    end
     ;; 5 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.load $heap offset=12

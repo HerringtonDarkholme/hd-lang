@@ -31,13 +31,7 @@ fn user_cursor(words: Words) -> usize:
 fn twice(xs: List[string]) -> usize:
     let n: usize = 0
     for x in xs.iter():
-> app/main/twice
->   retain List[string] (stored)
->   release string? (last use)
         n += x.len()
     for x in xs.iter():
->   release std.iter.ListIter[string] [items] (last use)
->   release string? (last use)
->   release std.iter.ListIter[string] [items] (last use)
         n += x.len()
     n
