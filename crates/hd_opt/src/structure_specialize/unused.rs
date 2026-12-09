@@ -18,8 +18,9 @@
 //! so its begin and close go with the read it lent.
 //!
 //! cost: one pass over the instructions to find the locals each value
-//! reaches, one worklist over values and locals in which each enters
-//! once, and one deleting pass: O(instructions + locals + operands).
+//! reaches, one forward pass caching coercion origins, one worklist over
+//! values and locals in which each enters once, and one deleting pass:
+//! O(instructions + locals + operands), with linear scratch storage.
 
 use hd_tir::ir::{Body, NONE, Op, Root, Tag, Word, local_flags, place, slots};
 
@@ -29,6 +30,11 @@ use hd_tir::ir::{Body, NONE, Op, Root, Tag, Word, local_flags, place, slots};
 enum Source {
     Quiet,
     Local(u32),
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static SOURCE_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Deletes every quiet call (`quiet`) no remaining instruction uses, the
@@ -60,21 +66,30 @@ pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
             }
         }
     }
-    let source = |body: &Body, carrier: &[bool], mut v: u32| -> Option<Source> {
-        loop {
-            if v & hd_tir::ir::Ref::CONST_BIT != 0 || v as usize >= n {
-                return None;
-            }
-            let i = v as usize;
-            if body.same_value_coercion(i) {
-                v = body.data[i][0];
-                continue;
-            }
-            if body.tags[i] == Tag::Call {
-                return quiet(body, i).then_some(Source::Quiet);
-            }
-            let l = body.local_read(i)?.raw();
-            return carrier[l as usize].then_some(Source::Local(l));
+    // Checked value operands precede their users (TIR invariant 1), so a
+    // coercion copies its operand's already cached origin. This follows
+    // rustc's ssa::compute_copy_classes representative table, without its
+    // local unification: mutable carrier eligibility is checked below.
+    let mut sources = vec![None; n];
+    let mut coerced = vec![None; n];
+    for i in 0..n {
+        #[cfg(test)]
+        SOURCE_WORK.with(|work| work.set(work.get() + 1));
+        sources[i] = if body.same_value_coercion(i) {
+            let operand = body.data[i][0];
+            coerced[i] = Some(operand);
+            sources.get(operand as usize).copied().flatten()
+        } else if body.tags[i] == Tag::Call {
+            quiet(body, i).then_some(Source::Quiet)
+        } else {
+            body.local_read(i).map(|l| Source::Local(l.raw()))
+        };
+    }
+    let source = |carrier: &[bool], v: u32| -> Option<Source> {
+        let source = sources.get(v as usize).copied().flatten()?;
+        match source {
+            Source::Local(l) if !carrier[l as usize] => None,
+            source => Some(source),
         }
     };
     // A store of anything else makes its local an ordinary one, and so
@@ -90,7 +105,7 @@ pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
         let Some(l) = stored(i).filter(|&l| carrier[l as usize]) else {
             continue;
         };
-        match source(body, &carrier, body.data[i][1]) {
+        match source(&carrier, body.data[i][1]) {
             Some(Source::Quiet) => {}
             Some(Source::Local(from)) => fed[from as usize].push(l),
             None => lost.push(l),
@@ -110,7 +125,7 @@ pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
     let mut work: Vec<u32> = Vec::new();
     for i in 0..n {
         let into_carrier = stored(i).filter(|&l| carrier[l as usize]);
-        let forwards = body.same_value_coercion(i);
+        let forwards = coerced[i].is_some();
         slots(body, i, |_, v, w| {
             if !matches!(w, Word::Value(_)) || v & hd_tir::ir::Ref::CONST_BIT != 0 {
                 return;
@@ -121,12 +136,6 @@ pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
                 None => work.push(v),
             }
         });
-    }
-    let mut coerced: Vec<Option<u32>> = vec![None; n];
-    for i in 0..n {
-        if body.same_value_coercion(i) {
-            coerced[i] = Some(body.data[i][0]);
-        }
     }
     while let Some(v) = work.pop() {
         let i = v as usize;
@@ -156,7 +165,7 @@ pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
                     && (body.tags[i] == Tag::Call
                         || body.tags[i] == Tag::Read
                         || coerced[i].is_some())
-                    && source(body, &carrier, hd_tir::ir::u32_of(i)).is_some()
+                    && source(&carrier, hd_tir::ir::u32_of(i)).is_some()
             }
         };
     }
@@ -182,10 +191,13 @@ pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
 #[cfg(test)]
 mod tests {
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{Body, BodyKind, Callee, Providers, Tag, TirBuilder, local_flags};
+    use hd_tir::ir::{
+        Body, BodyKind, Callee, Coercion, NONE, Providers, Tag, TirBuilder, VerifyError,
+        local_flags,
+    };
     use hd_types::{Ty, TyList};
 
-    use super::drop_unused;
+    use super::{SOURCE_WORK, drop_unused};
 
     const N: NodeIdx = NodeIdx::from_raw(1);
     /// The quiet factory; any other callee has effects.
@@ -201,6 +213,8 @@ mod tests {
         Returned,
         /// The same, and `$0` also holds a value an ordinary call makes.
         SharedLocal,
+        /// The shared local's read passes through a same-value coercion.
+        SharedCoercion,
     }
 
     /// `$0 = quiet(); [$0 = loud();] $1 = $0; r = $1; loan(r); 7`, or `r`
@@ -220,11 +234,16 @@ mod tests {
         };
         let made = call(&mut b, QUIET);
         b.set(first, made, N);
-        if how == Use::SharedLocal {
+        if matches!(how, Use::SharedLocal | Use::SharedCoercion) {
             let other = call(&mut b, LOUD);
             b.set(first, other, N);
         }
         let copied = b.get(first, Ty::I32, N);
+        let copied = if how == Use::SharedCoercion {
+            b.coerce(Coercion::Identity, NONE, copied, Ty::I32, N)
+        } else {
+            copied
+        };
         b.set(second, copied, N);
         let read = b.get(second, Ty::I32, N);
         let begin = b.emit(Tag::LoanBegin, read.0, 0, Ty::VOID, N);
@@ -274,5 +293,87 @@ mod tests {
         let before = b.tags.clone();
         assert!(!drop_unused(&mut b, &quiet));
         assert_eq!(b.tags, before);
+    }
+
+    #[test]
+    fn cached_origins_still_follow_carrier_loss_through_coercions() {
+        let mut b = body(Use::SharedCoercion);
+        let before = b.tags.clone();
+        assert!(!drop_unused(&mut b, &quiet));
+        assert_eq!(b.tags, before);
+        assert_eq!(hd_tir::ir::verify_checked(&b), []);
+    }
+
+    fn chain(n: usize, stores: bool, def: DefId, returned: bool) -> Result<Body, Vec<VerifyError>> {
+        let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+        let root = b.open_block();
+        let local = stores.then(|| {
+            b.local(
+                Ty::I32,
+                Symbol::from_raw(0),
+                local_flags::READ | local_flags::ASSIGNED,
+                N,
+            )
+        });
+        let callee = Callee::Item {
+            def,
+            targs: TyList::EMPTY,
+        };
+        let mut value = b.call(&callee, &[], Providers::None, Ty::I32, N);
+        for _ in 0..n {
+            value = b.coerce(Coercion::Identity, NONE, value, Ty::I32, N);
+            if let Some(local) = local {
+                b.set(local, value, N);
+            }
+        }
+        let result = if returned {
+            value
+        } else {
+            b.const_value(Ty::I32, 7)
+        };
+        let root = b.close_block(root, Some(result), Ty::I32, N);
+        b.finish(root, &[])
+    }
+
+    #[test]
+    fn coercion_chains_and_store_fanout_are_classified_once() -> Result<(), Vec<VerifyError>> {
+        for stores in [false, true] {
+            for def in [QUIET, LOUD] {
+                let mut measured = Vec::new();
+                for n in [100, 1000] {
+                    let mut b = chain(n, stores, def, false)?;
+                    let before = b.tags.clone();
+                    let calls = std::cell::Cell::new(0);
+                    SOURCE_WORK.with(|work| work.set(0));
+                    let changed = drop_unused(&mut b, &|body, i| {
+                        calls.set(calls.get() + 1);
+                        quiet(body, i)
+                    });
+                    let work = SOURCE_WORK.with(std::cell::Cell::get);
+                    assert_eq!(work, b.len());
+                    assert_eq!(calls.get(), 1);
+                    assert_eq!(changed, def == QUIET);
+                    if def == QUIET {
+                        assert_eq!(left(&b), [Tag::Block]);
+                    } else {
+                        assert_eq!(b.tags, before);
+                    }
+                    assert_eq!(hd_tir::ir::verify_checked(&b), []);
+                    measured.push(work);
+                }
+                assert!(measured[1] <= 10 * measured[0]);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_demanded_coercion_chain_keeps_its_record() -> Result<(), Vec<VerifyError>> {
+        let mut b = chain(1000, false, QUIET, true)?;
+        let before = b.tags.clone();
+        assert!(!drop_unused(&mut b, &quiet));
+        assert_eq!(b.tags, before);
+        assert_eq!(hd_tir::ir::verify_checked(&b), []);
+        Ok(())
     }
 }
