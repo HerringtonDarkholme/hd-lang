@@ -823,13 +823,20 @@ fn compile_standalone_in(
     let reported = (rep.errors, rep.warnings);
     let (built, text) = build_traced(program, (profile, pipeline), rep, store)?;
     let mut wasm = built.wasm;
+    let native_profile = hd_run::NativeProfiler::from_env().is_some();
     if let Some((frames, sources)) = &built.frames {
         let span = hd_base::trace::span("phase", || "positions section".to_owned());
         let section = frames.positions_section(&wasm, sources);
         drop(span);
         hd_run::frames::cut_inlined(&mut wasm);
-        hd_run::frames::cut_names(&mut wasm);
+        if !native_profile {
+            hd_run::frames::cut_names(&mut wasm);
+        }
         wasm.extend(section);
+    }
+    if native_profile {
+        wasm = wat::for_native_profiler(&wasm).map_err(|e| rep.fail(&e))?;
+        hd_run::frames::cut_names(&mut wasm);
     }
     // Only a build that reported nothing: a hit reports nothing either.
     if let Some((key, client)) = stored
@@ -877,6 +884,11 @@ fn stored_artifact(
     match manifest_text(program) {
         Some(text) => client.hash(hd_base::hash128(&text)),
         None => client.u8(0),
+    }
+    // Default clients remain byte-for-byte unchanged. Profile artifacts retain
+    // native symbol names and must not share a client with stripped builds.
+    if hd_run::NativeProfiler::from_env().is_some() {
+        client.u8(1);
     }
     Some((key, client.finish()))
 }

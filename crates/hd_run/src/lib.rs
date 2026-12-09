@@ -37,6 +37,25 @@ use std::task::Poll;
 use hd_base::{NotImplemented, StageResult};
 use hd_cache::CacheStore;
 
+/// Native symbol registration, opt-in through `HD_PROFILE` at build and run time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NativeProfiler {
+    PerfMap,
+    JitDump,
+}
+
+impl NativeProfiler {
+    /// Selects exact opt-in values; unset or unrelated values keep defaults.
+    #[must_use]
+    pub fn from_env() -> Option<Self> {
+        match std::env::var("HD_PROFILE").as_deref() {
+            Ok("perfmap") => Some(Self::PerfMap),
+            Ok("jitdump") => Some(Self::JitDump),
+            _ => None,
+        }
+    }
+}
+
 /// A panic as the runner reports it (§16.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PanicReport {

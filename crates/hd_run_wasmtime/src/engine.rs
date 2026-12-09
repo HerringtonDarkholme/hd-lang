@@ -286,6 +286,7 @@ fn host_of(setup: &HostSetup, io: HostIo) -> Host {
     )
 }
 
+/// Wasmtime settings, plus native symbol registration when `HD_PROFILE` selects it.
 #[must_use]
 pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
     let mut c = wasmtime::Config::new();
@@ -327,6 +328,12 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
             OptLevel::None => wasmtime::OptLevel::None,
             OptLevel::Speed => wasmtime::OptLevel::Speed,
         });
+    if let Some(profiler) = hd_run::NativeProfiler::from_env() {
+        c.profiler(match profiler {
+            hd_run::NativeProfiler::PerfMap => wasmtime::ProfilingStrategy::PerfMap,
+            hd_run::NativeProfiler::JitDump => wasmtime::ProfilingStrategy::JitDump,
+        });
+    }
     c
 }
 
