@@ -63,6 +63,14 @@ pub mod flags {
     /// no fixup. V8 ran the 64-bit form 18% slower than its own
     /// `i32.rem_u` on int-loop, so only the wasmtime pipeline asks.
     pub const MUL_DIVIDE: u32 = 256;
+    /// The inliner admits a release reader of local references whose
+    /// result holds a count where each argument lends a local place, and
+    /// copies such a reader up to the `@inline` budget in a loop (#2971,
+    /// `crate::inline`). Cranelift then runs awfy-havlak 2.7% and
+    /// list-nested 12.7% faster; V8, which inlines small Wasm calls
+    /// itself, ran the larger loops 2 to 5% slower, so only the wasmtime
+    /// pipeline asks.
+    pub const LOCAL_READERS: u32 = 512;
 }
 
 /// A pipeline's tuning values.
@@ -194,7 +202,7 @@ pub static DEV_WASMTIME: Pipeline = Pipeline {
 /// loop from 352 to 120 ms.
 pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
     name: "optimized",
-    flags: OPTIMIZED.flags | flags::INLINE_COUNTS | flags::MUL_DIVIDE,
+    flags: OPTIMIZED.flags | flags::INLINE_COUNTS | flags::MUL_DIVIDE | flags::LOCAL_READERS,
     knobs: Knobs {
         cold_spill: false,
         ..OPTIMIZED.knobs
@@ -457,6 +465,13 @@ mod tests {
             );
             assert!(!pipeline(EngineTarget::V8, level).has(flags::INLINE_COUNTS));
             assert!(pipeline(EngineTarget::Wasmtime, level).has(flags::INLINE_COUNTS));
+            assert!(!pipeline(EngineTarget::V8, level).has(flags::LOCAL_READERS));
+            assert!(!pipeline(EngineTarget::Browser, level).has(flags::LOCAL_READERS));
+            assert_eq!(
+                pipeline(EngineTarget::Wasmtime, level).has(flags::LOCAL_READERS),
+                level == OptLevel::Optimized,
+                "{level:?}"
+            );
         }
     }
 

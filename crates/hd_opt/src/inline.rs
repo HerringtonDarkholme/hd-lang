@@ -150,6 +150,14 @@ pub trait InlineEnv: ProgramEnv {
     /// effect is one known result is copied as that result
     /// (`hd_mono::defaults::collapse`), whatever its size.
     fn const_fold(&self) -> bool;
+    /// Whether the pipeline holds `local_readers` (#2971), a cost policy
+    /// of the target engine as LLVM's inliner asks `TargetTransformInfo`:
+    /// a reader whose result holds a count may read through an element
+    /// at a call whose argument lends a local place
+    /// (`uncounted_lends`), and a reader of local references
+    /// may copy up to [`AUTO_INLINE_LIMIT`] in a loop. The TIR it makes is
+    /// the same for every engine.
+    fn local_readers(&self) -> bool;
     /// The release folds an instance's own body takes before the inliner
     /// (generated structure traversals, declaration facts), applied to a
     /// copy; returns its hash, the same one when nothing changed.
@@ -590,7 +598,11 @@ impl dyn InlineEnv + '_ {
                             })
                             .collect();
                         if !references.is_empty()
-                            && !self.read_only_reference_inputs(&references, copy)
+                            && !self.read_only_reference_inputs(
+                                &references,
+                                copy,
+                                self.site_lends(caller, call),
+                            )
                         {
                             return false;
                         }
@@ -847,8 +859,12 @@ impl dyn InlineEnv + '_ {
                 } else {
                     0
                 };
-                let (references, bindings) = if self.memo().is_some() && self.read_only_refs(&copy)
-                {
+                // `fits` took each argument for one that lends a place no
+                // counted pointer leads to; this site's own arguments
+                // decide whether the copy reads through its elements.
+                let reads =
+                    self.memo().is_some() && self.read_only_refs(&copy, self.site_lends(body, c));
+                let (references, bindings) = if reads {
                     args |= captured_read_args(body, c);
                     let effects =
                         caller_effects.get_or_insert_with(|| hd_tir::own::WriteEffects::new(body));
@@ -864,13 +880,16 @@ impl dyn InlineEnv + '_ {
                     if self.memo().is_none() {
                         continue;
                     }
-                    if self.read_only_refs(&copy) {
+                    if reads {
                         by_ref = self
                             .reference_params(&copy, true)
                             .unwrap_or_default()
                             .iter()
                             .fold(0, |mask, (k, _)| mask | 1 << k);
                         0
+                    } else if self.read_only_refs(&copy, self.assumed_lends()) {
+                        // It fit only as such a reader.
+                        continue;
                     } else if let Some(mask) = writer_refs {
                         let values =
                             self.writer_values(&copy, body, c, mask, writer_origins()) & args;
@@ -886,10 +905,7 @@ impl dyn InlineEnv + '_ {
                 } else if args & mask != mask || kept != 0 {
                     // A Drop owner keeps its address; other promotable
                     // referents retain the existing call-site checks.
-                    if mask & !(args | references | bindings) != 0
-                        || self.memo().is_none()
-                        || !self.read_only_refs(&copy)
-                    {
+                    if mask & !(args | references | bindings) != 0 || !reads {
                         continue;
                     }
                     by_ref = kept | (mask & !args & !bindings);
@@ -1400,7 +1416,12 @@ impl dyn InlineEnv + '_ {
     /// The rule selected by `def`'s [`InlineHint`]: ordinary calls use
     /// [`INLINE_LIMIT`] and accept a getter's reference parameters
     /// ([`Self::takes_reference`]), promoted ones ([`Self::by_value`]),
-    /// and small release readers that keep them ([`Self::read_only_refs`]); `.Auto` uses
+    /// and small release readers that keep them ([`Self::read_only_refs`]),
+    /// which in release may reach [`AUTO_INLINE_LIMIT`] when they take
+    /// local references and the engine asks ([`InlineEnv::local_readers`]),
+    /// as may a plain-memory callee that returns
+    /// nothing (a byte cursor's `next`, whose result V8's baseline tier
+    /// pays for); `.Auto` uses
     /// [`AUTO_INLINE_LIMIT`] and accepts them, and `.Always` has neither
     /// limit. The checker has already rejected uncopyable `.Always`
     /// bodies.
@@ -1412,7 +1433,7 @@ impl dyn InlineEnv + '_ {
                 (self.fits_size(copy, INLINE_LIMIT)
                     && (!self.takes_reference(result, copy)
                         || self.by_value(copy).is_some()
-                        || (release && self.read_only_refs(copy))))
+                        || (release && self.read_only_refs(copy, self.assumed_lends()))))
                     || (release
                         && !self.takes_reference(result, copy)
                         && self.plain_memory(copy)
@@ -1420,11 +1441,12 @@ impl dyn InlineEnv + '_ {
                     || (release
                         && self.takes_reference(result, copy)
                         && self.only_local_references(copy)
-                        && self.plain_memory(copy)
-                        && copy
-                            .sub_root
-                            .first()
-                            .is_some_and(|&r| copy.ty[r as usize] == Ty::VOID)
+                        && ((self.plain_memory(copy)
+                            && copy
+                                .sub_root
+                                .first()
+                                .is_some_and(|&r| copy.ty[r as usize] == Ty::VOID))
+                            || (self.local_readers() && self.read_only_refs(copy, u64::MAX)))
                         && self.fits_size(copy, AUTO_INLINE_LIMIT))
             }
             // A by-value parameter of a type still open waits for the instance:
@@ -1723,26 +1745,29 @@ impl dyn InlineEnv + '_ {
     }
 
     /// Whether `copy`'s result may hold a count. Inlined, a reader that
-    /// returns one read from an element can make its caller count the
-    /// receiver too (awfy-cd's `Vector[T].at`: +216,912 count
+    /// returns one read from an element of a place a counted pointer
+    /// leads to makes its caller count that pointer too (awfy-cd's
+    /// `Vector[T].at` on a closure's counted vector: +216,912 count
     /// operations), where the call counts only the result.
     fn counted_result(&self, copy: &Body) -> bool {
         root_type(copy).is_none_or(|t| self.counted_value(t))
     }
 
     /// A small release copy may keep its reference parameters when it
-    /// only reads through them, or, when its result holds no count,
-    /// through their elements too (`self.cells[self.at]`). Unlike
+    /// only reads through them, or through their elements too
+    /// (`self.cells[self.at]`) where its result holds no count or the
+    /// argument is in `lends` ([`Self::uncounted_lends`]; a callee's own
+    /// rule takes every argument for one). Unlike
     /// promotion, this preserves each address and its lifetime,
     /// including an open or uncopyable referent.
-    fn read_only_refs(&self, copy: &Body) -> bool {
+    fn read_only_refs(&self, copy: &Body, lends: u64) -> bool {
         let Some(refs) = self.reference_params(copy, true) else {
             return false;
         };
-        self.read_only_reference_inputs(&refs, copy)
+        self.read_only_reference_inputs(&refs, copy, lends)
     }
 
-    fn read_only_reference_inputs(&self, refs: &[(usize, Ty)], copy: &Body) -> bool {
+    fn read_only_reference_inputs(&self, refs: &[(usize, Ty)], copy: &Body, lends: u64) -> bool {
         let may_write = |callee: &Callee| self.call_may_write(callee);
         if hd_tir::own::writes_in(copy, 0..copy.len(), &may_write) {
             return false;
@@ -1756,8 +1781,11 @@ impl dyn InlineEnv + '_ {
         let mask = refs.iter().fold(0, |mask, (k, _)| mask | 1 << k);
         let params = hd_tir::own::params(copy);
         let parameter = |local| params.iter().position(|&p| p == local).filter(|&k| k < 64);
+        // A constant (a match on a literal) reads no parameter.
         let value_parameter = |value| {
-            copy.local_read(value as usize)
+            Ref(value)
+                .as_inst()
+                .and_then(|v| copy.local_read(v.0 as usize))
                 .and_then(|local| parameter(local.raw()))
         };
         let mut read = 0;
@@ -1785,13 +1813,69 @@ impl dyn InlineEnv + '_ {
         // An unused receiver still has its argument's loan/view cleanup
         // contract. This fallback requires an actual read through each
         // reference, rather than treating a constant body as a reader.
+        let through = hd_tir::own::promote::read_through_params(copy, mask);
         mask != 0
             && read & mask == mask
             && if self.counted_result(copy) {
-                hd_tir::own::promote::read_only_params(copy, mask)
+                hd_tir::own::promote::read_only_params(copy, mask) | (through & lends)
             } else {
-                hd_tir::own::promote::read_through_params(copy, mask)
+                through
             } == mask
+    }
+
+    /// The arguments of call `call` in `body` whose element a counted
+    /// result may be read from ([`InlineEnv::local_readers`]): those that
+    /// lend a local place, or none.
+    fn site_lends(&self, body: &Body, call: usize) -> u64 {
+        if self.local_readers() {
+            self.uncounted_lends(body, call)
+        } else {
+            0
+        }
+    }
+
+    /// The lends a callee's own rule assumes of its calls: every
+    /// argument's where the site decides ([`Self::site_lends`]), none
+    /// where it does not.
+    fn assumed_lends(&self) -> u64 {
+        if self.local_readers() { u64::MAX } else { 0 }
+    }
+
+    /// The arguments of call `call` in `body` that lend a place no
+    /// counted pointer leads to (bit k: argument k): a local reference
+    /// read from a local, or a local's own place, reached through at most
+    /// that local's reference, each perhaps weakened to a shared one.
+    /// Read through such an argument, an element keeps its owner alive
+    /// without a count. Cost: one step per argument.
+    fn uncounted_lends(&self, body: &Body, call: usize) -> u64 {
+        let local_reference = |l: u32| self.local_reference_type(body.local_ty[l as usize]);
+        hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
+            let Some(mut i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
+                return false;
+            };
+            if body.tags[i] == Tag::Coerce
+                && body.record(body.data[i][1]).first()
+                    == Some(&(hd_tir::ir::Coercion::Weaken as u32))
+            {
+                let Some(source) = Ref(body.data[i][0]).as_inst() else {
+                    return false;
+                };
+                i = source.0 as usize;
+            }
+            match body.tags[i] {
+                Tag::Read => body.local_read(i).is_some_and(|l| local_reference(l.raw())),
+                Tag::Ref => {
+                    let p = body.view(body.data[i][0]);
+                    let hd_tir::ir::Root::Local(l) = p.root else {
+                        return false;
+                    };
+                    let mut steps = p.steps(body);
+                    (steps.next() != Some(Proj::Deref) || local_reference(l))
+                        && steps.all(|step| step != Proj::Deref)
+                }
+                _ => false,
+            }
+        })
     }
 
     /// Promote an independent scalar reader even when another parameter

@@ -2775,6 +2775,10 @@ impl InlineEnv for Env<'_> {
         self.run.const_fold
     }
 
+    fn local_readers(&self) -> bool {
+        self.run.local_readers
+    }
+
     fn module_text(&self, def: DefId) -> std::borrow::Cow<'_, str> {
         self.run.item_module_text(def)
     }

@@ -2,10 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Tape.get" (param $self i32) (result i32) (local $t0 i32)
-    ;; 16 |         self.cells[self.at]
+    ;; 17 |         self.cells[self.at]
     local.get $self
     i32.load $heap offset=8
     local.get $self
@@ -27,7 +26,7 @@
     i32.load $heap offset=16
   )
   (func $sum (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $t1 i32)
-    ;; 27 |     for i in 0..n:
+    ;; 28 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -41,11 +40,11 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 28 |         tape.at = i
+    ;; 29 |         tape.at = i
         local.get $tape
         local.get $i
         i32.store $heap offset=8
-    ;; 29 |         total += tape.get()
+    ;; 30 |         total += tape.get()
         local.get $tape
         i32.load $heap offset=8
         local.get $tape
@@ -68,22 +67,22 @@
         i32.load $heap offset=16
         i32.add
         local.set $total
-    ;; 27 |     for i in 0..n:
+    ;; 28 |     for i in 0..n:
         br 0
       end
     end
-    ;; 30 |     total
+    ;; 31 |     total
     local.get $total
   )
   (func $"impl Tape.bump" (param $self i32) (result i32) (local $t0 i32)
-    ;; 22 |         self.reads += 1
+    ;; 23 |         self.reads += 1
     local.get $self
     local.get $self
     i32.load $heap offset=12
     i32.const 1
     i32.add
     i32.store $heap offset=12
-    ;; 23 |         self.cells[self.at]
+    ;; 24 |         self.cells[self.at]
     local.get $self
     i32.load $heap offset=8
     local.get $self
@@ -105,7 +104,7 @@
     i32.load $heap offset=16
   )
   (func $counted (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32)
-    ;; 34 |     for i in 0..n:
+    ;; 35 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -119,25 +118,25 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 35 |         tape.at = i
+    ;; 36 |         tape.at = i
         local.get $tape
         local.get $i
         i32.store $heap offset=8
-    ;; 36 |         total += tape.bump()
+    ;; 37 |         total += tape.bump()
         local.get $total
         local.get $tape
         call $"impl Tape.bump"
         i32.add
         local.set $total
-    ;; 34 |     for i in 0..n:
+    ;; 35 |     for i in 0..n:
         br 0
       end
     end
-    ;; 37 |     total
+    ;; 38 |     total
     local.get $total
   )
   (func $"impl Tape.name" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 19 |         self.names[self.at]
+    ;; 20 |         self.names[self.at]
     local.get $self
     i32.load $heap offset=8
     local.get $self
@@ -170,7 +169,7 @@
     local.get $self
   )
   (func $width (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $t1 i32)
-    ;; 41 |     for i in 0..n:
+    ;; 42 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -184,28 +183,44 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 42 |         tape.at = i
+    ;; 43 |         tape.at = i
         local.get $tape
         local.get $i
         i32.store $heap offset=8
-    ;; 43 |         total += tape.name().len()
+    ;; 44 |         total += tape.name().len()
         local.get $tape
-        call $"impl Tape.name"
+        i32.load $heap offset=8
+        local.get $tape
+        i32.load $heap offset=4
         local.set $i
         local.tee $t1
+        local.get $i
+        i32.load $heap offset=4
+        i32.ge_u
         if
-          local.get $t1
-          call $rt:release_ref
+          call $rt:panic
+          unreachable
         end
+        local.get $i
+        local.get $t1
+        i32.const 8
+        i32.mul
+        i32.add
+        local.tee $i
+        i32.load $heap offset=16
+        local.get $i
+        i32.load $heap offset=20
+        local.set $i
+        drop
         local.get $total
         local.get $i
         i32.add
         local.set $total
-    ;; 41 |     for i in 0..n:
+    ;; 42 |     for i in 0..n:
         br 0
       end
     end
-    ;; 44 |     total
+    ;; 45 |     total
     local.get $total
   )
 )

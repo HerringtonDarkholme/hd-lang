@@ -1816,6 +1816,9 @@ struct Run<'a> {
     /// Whether the pipeline folds the decisions an instance's own values
     /// decide after inlining (`const_fold`, `hd_mono::defaults::specialize`).
     const_fold: bool,
+    /// Whether the inliner admits counted readers of lent local places
+    /// (`local_readers`, the wasmtime target's, `hd_opt::inline`).
+    local_readers: bool,
     /// Whether the pipeline replaces inlined references to local storage
     /// by the storage (`sroa`, `hd_opt::sroa`).
     sroa: bool,
@@ -3407,6 +3410,7 @@ fn build_packages_inner(
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
         promote_args: planner.has(hd_opt::passes::flags::ARG_PROMOTE),
         const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
+        local_readers: planner.has(hd_opt::passes::flags::LOCAL_READERS),
         sroa: planner.has(hd_opt::passes::flags::SROA),
         known_ctor: planner.has(hd_opt::passes::flags::KNOWN_CTOR),
         select: planner.has(hd_opt::passes::flags::SELECT),

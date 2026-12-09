@@ -1,0 +1,38 @@
+# @dump: wat
+# @build: wasmtime release | v8 release
+# Release: `name` returns a counted `string` read from an element. On
+# wasmtime (`local_readers`) it inlines in a loop where its receiver
+# lends a place no counted pointer leads to: `near`'s local `&mut Tape`
+# and `local`'s own `tape`. Through `far`'s counted `*mut Tape` the copy
+# would count the tape as well as the string, so that call stays. V8
+# inlines small calls itself and ran such loops slower, so its build
+# keeps every `name` call.
+struct Tape:
+    at: usize = 0
+    names: List[string] = []
+
+impl Tape:
+    fn name(&self) -> string:
+        self.names[self.at]
+
+fn near(tape: &mut Tape, n: usize) -> usize:
+    let mut total = 0
+    for i in 0..n:
+        tape.at = i
+        total += tape.name().len()
+    total
+
+fn local(n: usize) -> usize:
+    let mut tape = Tape { names: ["a", "bc"] }
+    let mut total = 0
+    for i in 0..n:
+        tape.at = i % 2
+        total += tape.name().len()
+    total
+
+fn far(tape: *mut Tape, n: usize) -> usize:
+    let mut total = 0
+    for i in 0..n:
+        tape.at = i
+        total += tape.name().len()
+    total

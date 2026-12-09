@@ -156,12 +156,15 @@ target or level does not compile without a row. V8 and the browser use
 the two rows below; wasmtime uses `DEV_WASMTIME` and
 `OPTIMIZED_WASMTIME`, the same rows with the `INLINE_COUNTS` flag, which
 emits the count fast paths inline (`crates/hd_wasm/DESIGN.md` §23.30),
-and with no `sroa` spill around a cold call.
+and with no `sroa` spill around a cold call. The optimized wasmtime row
+also divides by a constant with `MUL_DIVIDE` and inlines counted readers
+of lent local places with `LOCAL_READERS` (#2971, `docs/compiler/tir-v2.md`,
+"The inliner"), which V8 ran slower.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
 | `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10) (wasmtime: and `INLINE_COUNTS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` (wasmtime: off) | Cranelift `Speed` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10) (wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` (wasmtime: off) | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 does and ran
@@ -215,8 +218,8 @@ refactor can prove its output byte-identical.
    the targets can select different pass content. Every artifact still
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
-   (crates/hd_mono/DESIGN.md §12.8); only wasmtime's `INLINE_COUNTS` and
-   `cold_spill` differ.
+   (crates/hd_mono/DESIGN.md §12.8); only wasmtime's `INLINE_COUNTS`,
+   `MUL_DIVIDE`, `LOCAL_READERS` and `cold_spill` differ.
 
 ## 8. Inline Budget
 
