@@ -178,6 +178,7 @@ pub mod codec {
     pub use crate::codec::*;
 }
 pub mod fs {
+    pub use crate::fs::probe;
     pub use crate::fs::sandbox::Sandbox;
     pub mod api {
         pub use crate::fs::api::*;

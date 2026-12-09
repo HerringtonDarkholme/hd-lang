@@ -25,7 +25,7 @@ tempfile = "=3.27.0"
 hd_base = { workspace = true }
 # The compiled cache's private `clpack` entries (`code_cache.rs`).
 hd_cache = { workspace = true, features = ["disk"] }
-hd_host_abi = { workspace = true }
+hd_host_abi = { workspace = true, features = ["wire"] }
 hd_run = { workspace = true }
 # Session inputs (docs/compiler/live-execution.md): the session module name and keys.
 # The path sandbox (`fs/sandbox.rs`): a granted directory is opened once
@@ -98,7 +98,7 @@ harness = false
 hd_run_wasmtime = { path = ".", features = ["testing"] }
 # The Rust companion generator, whose output `tests/all/native_companion.rs`
 # snapshots and compiles against this crate's `native` surface.
-hd_host_abi = { path = "../hd_host_abi", features = ["native-rust"] }
+hd_host_abi = { path = "../hd_host_abi", features = ["native-rust", "wire"] }
 # Reads a stream's keep-alive idle time back in tests (`tcp_keepalive_time`).
 socket2 = { version = "0.6", features = ["all"] }
 # Errno constants in tests.

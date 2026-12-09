@@ -61,7 +61,9 @@ fn refusals_complete_at_once_and_unknown_handles_precede_destination_checks() {
             .start("UdpSocket.send_to", &[123, 9, 0], bytes.done(), &grants)
             .err()
             .unwrap();
-        assert_eq!(error.downcast_ref::<Stop>().unwrap().to_string(), message);
+        // A `Stop`, or the codec's `DecodeError`: both stop the run as
+        // `host-contract`.
+        assert_eq!(error.to_string(), message);
     }
     let error = net
         .start("TcpStream.close", &[123], &[], &Grants::default())

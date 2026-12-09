@@ -1,6 +1,15 @@
 use super::*;
 use crate::durable::{Event, Unfinished, read};
 
+/// A host with nothing to probe: these calls need no probe.
+struct NoProbe;
+
+impl Probe for NoProbe {
+    fn probe(&mut self, module: &str, name: &str, _: &[u8]) -> io::Result<Vec<u8>> {
+        panic!("no probe expected: {module} {name}")
+    }
+}
+
 const RUN: u128 = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef;
 
 fn engine() -> Tier1<Vec<u8>> {
@@ -48,7 +57,7 @@ fn reply(ints: &[u64], bytes: &[u8]) -> Vec<u8> {
 fn a_call_is_an_intent_before_dispatch_and_a_result_before_delivery() {
     let mut e = engine();
     let c = call(3, "hd:pkg:cell", "get", Part::Call, b"\x07req");
-    let t = ticket(e.before(&c).unwrap());
+    let t = ticket(e.before(&c, &mut NoProbe).unwrap());
     // The intent is durable before the call is dispatched.
     assert_eq!(
         events(&e),
@@ -76,7 +85,7 @@ fn a_call_is_an_intent_before_dispatch_and_a_result_before_delivery() {
 fn a_pending_call_ends_with_its_finish_or_its_abort() {
     let mut e = engine();
     let start = call(0, "hd:Http", "send.start", Part::Start, b"GET");
-    let t = ticket(e.before(&start).unwrap());
+    let t = ticket(e.before(&start, &mut NoProbe).unwrap());
     // Pending on handle 9: no result yet.
     e.after(&start, t, &reply(&[1, 9], b"")).unwrap();
     assert_eq!(events(&e).len(), 1);
@@ -89,16 +98,16 @@ fn a_pending_call_ends_with_its_finish_or_its_abort() {
         Part::Finish { handle: 9 },
         b"\x09",
     );
-    let t = ticket(e.before(&finish).unwrap());
+    let t = ticket(e.before(&finish, &mut NoProbe).unwrap());
     assert_eq!(t, Ticket(1), "the finish settles the start's op");
     e.after(&finish, t, &reply(&[2], b"ok")).unwrap();
     // A second start on the reused handle 9, then aborted.
-    let t = ticket(e.before(&start).unwrap());
+    let t = ticket(e.before(&start, &mut NoProbe).unwrap());
     e.after(&start, t, &reply(&[1, 9], b"")).unwrap();
     let abort = call(2, "hd:rt", "abort", Part::Abort { handle: 9 }, b"\x09");
-    assert_eq!(e.before(&abort).unwrap(), Before::Pass);
+    assert_eq!(e.before(&abort, &mut NoProbe).unwrap(), Before::Pass);
     // A finish of a handle no op is pending on passes.
-    assert_eq!(e.before(&finish).unwrap(), Before::Pass);
+    assert_eq!(e.before(&finish, &mut NoProbe).unwrap(), Before::Pass);
     assert_eq!(
         events(&e)[1..],
         [
@@ -128,7 +137,7 @@ fn a_pending_call_ends_with_its_finish_or_its_abort() {
 fn a_ready_start_has_its_result_at_once() {
     let mut e = engine();
     let start = call(0, "hd:FsRead", "read_text.start", Part::Start, b"a.txt");
-    let t = ticket(e.before(&start).unwrap());
+    let t = ticket(e.before(&start, &mut NoProbe).unwrap());
     e.after(&start, t, &reply(&[0, 2], b"hi")).unwrap();
     assert_eq!(
         events(&e)[1],
@@ -143,7 +152,7 @@ fn a_ready_start_has_its_result_at_once() {
 fn a_wait_is_a_wake_of_its_ready_handles() {
     let mut e = engine();
     let wait = call(0, "hd:rt", "block", Part::Wait, b"");
-    let t = ticket(e.before(&wait).unwrap());
+    let t = ticket(e.before(&wait, &mut NoProbe).unwrap());
     e.poll();
     e.poll();
     let mut handles = Vec::new();
@@ -170,7 +179,7 @@ fn a_wait_is_a_wake_of_its_ready_handles() {
     );
     // A batch that is not whole handles stops the run.
     let mut e = engine();
-    let t = ticket(e.before(&wait).unwrap());
+    let t = ticket(e.before(&wait, &mut NoProbe).unwrap());
     assert!(e.after(&wait, t, &reply(&[1], b"\x01\x02")).is_err());
 }
 
@@ -188,11 +197,15 @@ fn output_pure_calls_and_pinned_arguments_are_not_operations() {
         ("hd:Console", "Write.write.start"),
     ] {
         let c = call(0, module, name, Part::Call, b"x");
-        assert_eq!(e.before(&c).unwrap(), Before::Pass, "{module} {name}");
+        assert_eq!(
+            e.before(&c, &mut NoProbe).unwrap(),
+            Before::Pass,
+            "{module} {name}"
+        );
     }
     // A package handle's release runs no provider.
     let release = call(0, "hd:pkg:cell", "$release", Part::Release, b"\x01");
-    assert_eq!(e.before(&release).unwrap(), Before::Pass);
+    assert_eq!(e.before(&release, &mut NoProbe).unwrap(), Before::Pass);
     assert!(events(&e).is_empty());
     // Facts of the run are recorded.
     for (module, name) in [
@@ -203,7 +216,7 @@ fn output_pure_calls_and_pinned_arguments_are_not_operations() {
     ] {
         let c = call(0, module, name, Part::Call, b"");
         assert!(
-            matches!(e.before(&c).unwrap(), Before::Dispatch(_)),
+            matches!(e.before(&c, &mut NoProbe).unwrap(), Before::Dispatch(_)),
             "{module} {name}"
         );
     }
@@ -220,7 +233,7 @@ fn threads_workers_and_listen_are_refused_outside_a_step_and_write_nothing() {
     ] {
         let c = call(0, module, name, Part::Start, b"");
         assert_eq!(
-            e.before(&c).unwrap(),
+            e.before(&c, &mut NoProbe).unwrap(),
             Before::Refuse(format!(
                 "a durable run cannot {what} outside a step (`{module}` `{name}`)"
             ))
@@ -232,7 +245,10 @@ fn threads_workers_and_listen_are_refused_outside_a_step_and_write_nothing() {
         ("hd:Net", "listen.start"),
     ] {
         let c = call(0, module, name, Part::Start, b"");
-        assert!(matches!(e.before(&c).unwrap(), Before::Dispatch(_)));
+        assert!(matches!(
+            e.before(&c, &mut NoProbe).unwrap(),
+            Before::Dispatch(_)
+        ));
     }
     assert_eq!(events(&e).len(), 2);
 }
@@ -241,7 +257,7 @@ fn threads_workers_and_listen_are_refused_outside_a_step_and_write_nothing() {
 fn an_interrupted_call_is_unfinished() {
     let mut e = engine();
     let c = call(0, "hd:FsWrite", "append_text.start", Part::Start, b"log");
-    ticket(e.before(&c).unwrap());
+    ticket(e.before(&c, &mut NoProbe).unwrap());
     let journal = read(e.journal().sink(), RUN).unwrap();
     assert_eq!(
         journal.unfinished().collect::<Vec<_>>(),

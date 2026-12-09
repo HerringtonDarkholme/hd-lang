@@ -3,8 +3,9 @@
 //! std data type, enum and newtype those types reach, read from `lib/std`
 //! itself. The model is checked in as `host/gen/abi.json`, and both
 //! hosts' codecs and method descriptors generated from it: the JS host's
-//! as `host/gen/abi.ts`, the wasmtime host's as
-//! `crates/hd_run_wasmtime/src/abi.rs`. These tests fail when the tables
+//! as `host/gen/abi.ts`, the Rust codecs as
+//! `crates/hd_host_abi/src/wire/types.rs` and the wasmtime host's methods
+//! as `crates/hd_run_wasmtime/src/abi.rs`. These tests fail when the tables
 //! or std change and the files do not. `HD_BLESS=1` rewrites them.
 //!
 //! A type is its source text. `Result[T, E]` (variant 0 `Ok`, 1 `Err`),
@@ -724,7 +725,7 @@ fn the_checked_in_js_glue_matches_the_model() {
     check("host/gen/abi.ts", &glue());
 }
 
-/// The Rust type (`crates/hd_run_wasmtime/src/codec.rs`, or a generated std
+/// The Rust type (`crates/hd_host_abi/src/wire.rs`, or a generated std
 /// type) of `ty`; `scope` holds the generic parameters in scope.
 fn rs_type(ty: &Ty, scope: &[String], types: &BTreeMap<String, Reached<'_>>) -> String {
     match ty {
@@ -754,7 +755,7 @@ fn rs_type(ty: &Ty, scope: &[String], types: &BTreeMap<String, Reached<'_>>) -> 
                 let args: Vec<String> = args.iter().map(|t| rs_type(t, scope, types)).collect();
                 format!("{n}<{}>", args.join(", "))
             }
-            (n, _) => panic!("no Rust codec for `{n}`: add one to hd_run_wasmtime's codec.rs"),
+            (n, _) => panic!("no Rust codec for `{n}`: add one to hd_host_abi's wire.rs"),
         },
     }
 }
@@ -848,10 +849,9 @@ fn rs_decl(n: &str, r: &Reached<'_>, types: &BTreeMap<String, Reached<'_>>) -> S
     s
 }
 
-/// The text of `crates/hd_run_wasmtime/src/abi.rs`: every std type the
-/// model reaches as a Rust type with its `Wire` codec, and every host
-/// method's descriptor.
-fn wasmtime_glue() -> String {
+/// The text of `crates/hd_host_abi/src/wire/types.rs`: every std type the
+/// model reaches as a Rust type with its `Wire` codec.
+fn wire_types() -> String {
     let decls = std_decls();
     let types = reached(&decls);
     for own in [
@@ -872,17 +872,15 @@ fn wasmtime_glue() -> String {
         );
     }
     let mut out = String::from(
-        "//! The host ABI's wasmtime codecs and method descriptors, generated from\n\
-         //! the ABI model (`host/gen/abi.json`) by\n\
-         //! `crates/hd_host_abi/tests/abi_model.rs`. Do not edit: `HD_BLESS=1\n\
-         //! cargo test -p hd_host_abi --test abi_model` rewrites it. `codec.rs`\n\
-         //! says how each value crosses.\n\
+        "//! The host ABI's Rust codecs, generated from the ABI model\n\
+         //! (`host/gen/abi.json`) by `crates/hd_host_abi/tests/abi_model.rs`.\n\
+         //! Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi --test abi_model`\n\
+         //! rewrites it. `wire.rs` says how each value crosses.\n\
          //!\n\
          //! Each std type a host method crosses is a Rust type of the same name\n\
          //! and shape: a data type a struct, an enum an enum, a newtype a tuple\n\
          //! struct, a host handle a `Handle`; `T?` is `Option`, `List[T]` a\n\
-         //! `Vec` and `string` a `String`.\n\n\
-         use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};\n\n",
+         //! `Vec` and `string` a `String`.\n\n",
     );
     // The `codec.rs` items the declarations name, in rustfmt's order.
     let mut codec = BTreeSet::new();
@@ -894,11 +892,72 @@ fn wasmtime_glue() -> String {
         });
     }
     let codec: Vec<&str> = codec.into_iter().collect();
-    let _ = writeln!(out, "use crate::codec::{{{}}};", codec.join(", "));
+    let _ = writeln!(out, "use crate::wire::{{{}}};", codec.join(", "));
     for (n, r) in &types {
         out.push('\n');
         out.push_str(&rs_decl(n, r, &types));
     }
+    let held: Vec<String> = holding(&types)
+        .into_iter()
+        .map(|n| format!("    {},\n", js(&n)))
+        .collect();
+    let _ = write!(
+        out,
+        "\n/// The std types whose value holds a host handle, itself or in a field:\n\
+         /// a call that returns one returns a live resource.\n\
+         pub const HOLDS_HANDLE: &[&str] = &[\n{}];\n",
+        held.concat()
+    );
+    out
+}
+
+/// The reached types whose value holds a host handle: each handle, and,
+/// to a fixed point, each declaration whose field types name one. O(T·F)
+/// per round over T types of F fields, and at most T rounds.
+fn holding(types: &BTreeMap<String, Reached<'_>>) -> BTreeSet<String> {
+    let mut held: BTreeSet<String> = types
+        .iter()
+        .filter(|(_, r)| matches!(r, Reached::Handle))
+        .map(|(n, _)| n.clone())
+        .collect();
+    loop {
+        let before = held.len();
+        for (n, r) in types {
+            let Reached::Std(_, decl) = r else { continue };
+            let fields: Vec<&str> = match decl {
+                Decl::Struct { fields, .. } => fields.iter().map(|f| f.1.as_str()).collect(),
+                Decl::Enum { variants, .. } => variants
+                    .iter()
+                    .flat_map(|v| v.1.iter().map(|f| f.1.as_str()))
+                    .collect(),
+                Decl::Newtype(t) => vec![t.as_str()],
+            };
+            let names = |t: &str| {
+                t.split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|word| held.contains(word))
+            };
+            if fields.iter().any(|t| names(t)) {
+                held.insert(n.clone());
+            }
+        }
+        if held.len() == before {
+            return held;
+        }
+    }
+}
+
+/// The text of `crates/hd_run_wasmtime/src/abi.rs`: every host method's
+/// descriptor, beside the std types of `hd_host_abi::wire::types`.
+fn wasmtime_glue() -> String {
+    let mut out = String::from(
+        "//! The host ABI's wasmtime method descriptors, generated from the ABI\n\
+         //! model (`host/gen/abi.json`) by `crates/hd_host_abi/tests/abi_model.rs`.\n\
+         //! Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi --test abi_model`\n\
+         //! rewrites it. The std types the methods cross, with their codecs,\n\
+         //! are `hd_host_abi::wire::types`.\n\n\
+         pub use hd_host_abi::wire::types::*;\n\
+         use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};\n",
+    );
     out.push_str(
         "\n/// A host method of the ABI model, by its trait key and name.\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
@@ -982,5 +1041,6 @@ fn wasmtime_glue() -> String {
 
 #[test]
 fn the_checked_in_wasmtime_codecs_match_the_model() {
+    check("crates/hd_host_abi/src/wire/types.rs", &wire_types());
     check("crates/hd_run_wasmtime/src/abi.rs", &wasmtime_glue());
 }

@@ -258,6 +258,7 @@ impl hd_run::durable::Engine for Replay {
     fn before(
         &mut self,
         call: &hd_run::durable::Call<'_>,
+        _: &mut dyn hd_run::durable::Probe,
     ) -> std::io::Result<hd_run::durable::Before> {
         use hd_run::durable::{Before, Ticket};
         let Some(next) = self.serving.as_mut() else {

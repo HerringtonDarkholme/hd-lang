@@ -16,7 +16,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use hd_base::HashSet;
-use hd_run::durable::{Before, Call, Engine, Part, Ticket};
+use hd_run::durable::{Before, Call, Engine, Part, Probe, Ticket};
 use hd_run::journal::{put_float_arg, put_int_arg};
 use wasmtime::{Caller, FuncType, Linker, Val, ValType};
 
@@ -211,7 +211,7 @@ impl Site {
             part: self.part(params),
             request: &request,
         };
-        let before = lock(&engine).before(&call);
+        let before = lock(&engine).before(&call, &mut HostProbe(caller));
         match before.map_err(|e| journal_error(&e))? {
             Before::Pass => {
                 let delivery = dispatch(caller, params, out)?;
@@ -301,11 +301,17 @@ impl Site {
     /// The request of a call with `params`.
     fn request(&self, caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Vec<u8>> {
         let mut request = Vec::new();
-        put_scalars(&mut request, params);
         match &self.data {
-            Data::Exchange(None) => {}
-            Data::Exchange(Some(i)) => request.extend(bytes(caller, int_arg(params, *i)?)?),
+            Data::Exchange(None) => put_scalars(&mut request, params),
+            // The argument bytes' length is theirs, not a parameter.
+            Data::Exchange(Some(i)) => {
+                let (before, after) = params.split_at(*i);
+                put_scalars(&mut request, before);
+                put_scalars(&mut request, after.get(1..).unwrap_or_default());
+                request.extend(bytes(caller, int_arg(params, *i)?)?);
+            }
             Data::Heap(regions) => {
+                put_scalars(&mut request, params);
                 for region in regions {
                     request.extend(Self::region(caller, params, *region)?);
                 }
@@ -373,6 +379,29 @@ impl Site {
                 }
                 if rest.is_empty() { Ok(()) } else { Err(bad()) }
             }
+        }
+    }
+}
+
+/// The host's ordinary imports, as a durable engine probes them with the
+/// runtime's authority: `FsRead` and `FsWrite` (`crate::fs::probe`), the
+/// methods tier 1's file check reads. The guest's memory and exchange
+/// buffer are untouched.
+struct HostProbe<'a, 'b>(&'a mut Caller<'b, Host>);
+
+impl Probe for HostProbe<'_, '_> {
+    fn probe(&mut self, module: &str, name: &str, args: &[u8]) -> std::io::Result<Vec<u8>> {
+        match module.strip_prefix("hd:") {
+            Some(key @ ("FsRead" | "FsWrite")) => {
+                let host = self.0.data_mut();
+                let cwd =
+                    super::working_directory(host.environment.as_ref(), &mut host.process_cwd)?;
+                crate::fs::probe(cwd, key, name, args)
+                    .map_err(|e| std::io::Error::other(e.to_string()))
+            }
+            _ => Err(std::io::Error::other(format!(
+                "this host has no probe of `{module}` `{name}`"
+            ))),
         }
     }
 }

@@ -662,6 +662,8 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
             "heap-exhausted",
             "the program heap cannot allocate more memory",
         );
+    } else if let Some(error) = e.downcast_ref::<crate::codec::DecodeError>() {
+        host.report_panic("host-contract", &error.to_string());
     } else if let Some(stop) = e.downcast_ref::<Stop>() {
         match stop {
             Stop::Contract(m) => host.report_panic("host-contract", m),

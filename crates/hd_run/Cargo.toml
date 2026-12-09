@@ -12,7 +12,7 @@ description = "Engine-neutral program loading and run outcomes (hd compiler inte
 hd_base = { workspace = true }
 # `LockFile`, the workspace's one file lock: a durable run's `lock` (`runs`).
 hd_cache = { workspace = true, features = ["disk"] }
-hd_host_abi = { workspace = true }
+hd_host_abi = { workspace = true, features = ["wire"] }
 # A durable run's `run.json` (`runs`). hd_run is native only: the web
 # compiler does not link it.
 serde_json = "1"

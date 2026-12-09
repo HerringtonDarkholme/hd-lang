@@ -22,6 +22,9 @@ workspace = true
 # The Rust companion generator (`native_rust`): native CLI builds enable
 # it; `hd_web` leaves it off so it never enters the web compiler.
 native-rust = []
+# The exchange-buffer codec and the std types it crosses (`wire`): the
+# Wasmtime host and the durable engine enable it; `hd_web` leaves it off.
+wire = []
 
 [dependencies]
 # Contract integer encoding and the generator's fixed-seed hash maps.

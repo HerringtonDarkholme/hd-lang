@@ -99,3 +99,27 @@ pub(crate) fn call(
         api::Start::Run(job) => pending(host.reactor.offload(job.run()), api::not_run),
     }
 }
+
+/// A durable engine's probe of the `FsRead` or `FsWrite` method `method`
+/// with the argument bytes `args`, relative paths under `cwd`
+/// (`host/boundary.rs`): the same provider entry as the import, with the
+/// runtime's authority (no grant limit, no sandbox) and no deadline, run
+/// to its end on this thread. Only a call that ends in its encoded result
+/// may be probed: not `open`, `create` or `create_temp_dir`, whose result
+/// is a resource.
+pub fn probe(
+    cwd: &std::path::Path,
+    key: &str,
+    method: &str,
+    args: &[u8],
+) -> wasmtime::Result<Vec<u8>> {
+    let grants = hd_run::Grants::default();
+    match api::start(key, method, args, &grants, &Sandbox::default(), None, cwd)? {
+        api::Start::Ready(e) => Ok(e.into_bytes()),
+        api::Start::Run(job) => Ok(job.run_blocking().into_bytes()),
+        api::Start::Temporary(_) | api::Start::Opened(..) => Err(Stop::Internal(format!(
+            "a durable engine cannot probe `{method}`, which makes a resource"
+        ))
+        .into()),
+    }
+}

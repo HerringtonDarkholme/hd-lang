@@ -380,8 +380,8 @@ fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
         request: request.to_vec(),
         probes: None,
     };
-    // `read`'s reply is its length and bytes; `echo`'s request is that
-    // length and the exchange buffer's bytes, and it replies nothing.
+    // `read`'s reply is its length and bytes; `echo`'s request is the
+    // exchange buffer's bytes, and it replies nothing.
     assert_eq!(
         journal.events()[1..],
         [
@@ -390,7 +390,7 @@ fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
                 op: Op(1),
                 reply: vec![3, 0x2a, 7, 9],
             },
-            intent(1, &[3, 0x2a, 7, 9]),
+            intent(1, &[0x2a, 7, 9]),
             Event::Result {
                 op: Op(3),
                 reply: vec![],

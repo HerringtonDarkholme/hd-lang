@@ -8,14 +8,17 @@
 //! `tests/abi_model.rs` builds the ABI model from it and `lib/std`: every
 //! method with the std types it crosses and the std declarations they
 //! reach, checked in as `host/gen/abi.json`, and from the model both
-//! hosts' codecs and method descriptors: the JS host's `host/gen/abi.ts`
-//! and the wasmtime host's `hd_run_wasmtime/src/abi.rs`.
+//! hosts' codecs and method descriptors: the JS host's `host/gen/abi.ts`,
+//! the Rust codecs' `src/wire/types.rs` (feature `wire`) and the wasmtime
+//! host's `hd_run_wasmtime/src/abi.rs`.
 
 pub mod c;
 pub mod javascript;
 #[cfg(feature = "native-rust")]
 pub mod native_rust;
 pub mod schema;
+#[cfg(feature = "wire")]
+pub mod wire;
 
 /// Compatibility revision for installed Wasm programs. Bump this whenever
 /// the core runtime or host wire ABI changes incompatibly; installation

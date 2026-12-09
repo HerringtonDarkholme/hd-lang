@@ -11,8 +11,9 @@
 //! - a request is each scalar parameter in order, an integer as the uleb
 //!   of its two's complement bits and a float as its 8 IEEE 754 bytes
 //!   (little-endian, an `f32` widened bit for bit), then the bytes the
-//!   call reads: the exchange buffer's argument bytes, or the bytes of
-//!   each reference argument of a C call;
+//!   call reads: the exchange buffer's argument bytes, whose length is
+//!   not a parameter here, or the bytes of each reference argument of a
+//!   C call;
 //! - a reply is each scalar result in the same encoding, then the bytes
 //!   the call wrote: its exchange buffer result, or the bytes each
 //!   mutable reference argument of a C call holds after it.
@@ -28,7 +29,7 @@ use std::io;
 
 use hd_base::{HashMap, leb};
 
-use super::{End, Op, Scope, Sink, Writer};
+use super::{End, Op, Probe, Scope, Sink, Writer};
 
 /// How a call uses its import.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,11 +86,12 @@ pub enum Before {
 /// A durable engine. Every method that writes returns only once its row
 /// is durable, and an error stops the run.
 pub trait Engine: Send {
-    /// A call, before its dispatch.
+    /// A call, before its dispatch. `probe` reaches the host's ordinary
+    /// imports with the runtime's authority.
     ///
     /// # Errors
-    /// The journal could not be written.
-    fn before(&mut self, call: &Call<'_>) -> io::Result<Before>;
+    /// The journal could not be written, or a probe failed.
+    fn before(&mut self, call: &Call<'_>, probe: &mut dyn Probe) -> io::Result<Before>;
 
     /// The reply of a call [`Engine::before`] dispatched with `ticket`,
     /// before the guest sees it.
@@ -121,7 +123,8 @@ pub trait Engine: Send {
 }
 
 /// Tier 1's engine while a run goes forward. Each call that is an
-/// operation gets an `Intent` before it is dispatched and a `Result`
+/// operation gets an `Intent`, with the probes its file check needs,
+/// before it is dispatched and a `Result`
 /// before the guest sees its reply; a pending call's result is its
 /// `.finish`'s reply, and an abort is recorded before the provider hears
 /// it. What a step must hold is refused, since no step exists yet.
@@ -212,7 +215,7 @@ fn ready_handles(reply: &[u8]) -> Option<Vec<u32>> {
 const WAIT: Ticket = Ticket(u64::MAX);
 
 impl<S: Sink + Send> Engine for Tier1<S> {
-    fn before(&mut self, call: &Call<'_>) -> io::Result<Before> {
+    fn before(&mut self, call: &Call<'_>, probe: &mut dyn Probe) -> io::Result<Before> {
         match class(call.module, call.name) {
             Class::Skip => return Ok(Before::Pass),
             Class::Refuse(what) => {
@@ -238,12 +241,15 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                 None => Before::Pass,
             },
             Part::Call | Part::Start => {
+                // What the file check will need, before the call can
+                // change it (`decide.rs`).
+                let probes = super::probes(call.module, call.name, call.request, probe)?;
                 let op = self.journal.intent(
                     call.import,
                     (call.module, call.name),
                     Scope::Main,
                     call.request,
-                    None,
+                    probes.as_deref(),
                 )?;
                 Before::Dispatch(Ticket(op.0))
             }

@@ -80,7 +80,11 @@ struct Walk {
 }
 
 impl Engine for Walk {
-    fn before(&mut self, call: &Call<'_>) -> std::io::Result<Before> {
+    fn before(
+        &mut self,
+        call: &Call<'_>,
+        _: &mut dyn hd_run::durable::Probe,
+    ) -> std::io::Result<Before> {
         self.seen
             .push((call.module.to_owned(), call.name.to_owned(), call.part));
         Ok(Before::Serve(Vec::new()))
@@ -227,4 +231,131 @@ fn a_recorded_std_call_is_an_intent_and_its_reply_before_the_guest_sees_it() {
     hd_base::leb::get(reply, &mut at, 64).expect("the seed");
     assert_eq!(at, reply.len());
     assert_eq!(events[2], Event::End(End::Exit(0)));
+}
+
+/// A module whose exchange buffer starts as `request` and whose `hd.init`
+/// calls the `.start` import `module` `name` with its length.
+fn start_module(module: &str, name: &str, request: &[u8]) -> Vec<u8> {
+    use wasm_encoder::{ConstExpr, DataSection};
+    let mut types = TypeSection::new();
+    types
+        .ty()
+        .function([ValType::I32], [ValType::I32, ValType::I32]);
+    types.ty().function([], []);
+    types.ty().function([ValType::I32], [ValType::I32]);
+    let mut section = ImportSection::new();
+    section.import(module, name, EntityType::Function(0));
+    let mut functions = FunctionSection::new();
+    functions.function(1).function(2);
+    let mut memory = MemorySection::new();
+    memory.memory(MemoryType {
+        minimum: 1,
+        maximum: None,
+        memory64: false,
+        shared: false,
+        page_size_log2: None,
+    });
+    let mut exports = ExportSection::new();
+    exports.export("hd.x", ExportKind::Memory, 0);
+    exports.export("hd.init", ExportKind::Func, 1);
+    exports.export("hd.poll", ExportKind::Func, 2);
+    let mut init = Function::new([]);
+    init.instruction(&I::I32Const(i32::try_from(request.len()).unwrap()))
+        .instruction(&I::Call(0))
+        .instruction(&I::Drop)
+        .instruction(&I::Drop)
+        .instruction(&I::End);
+    let mut poll = Function::new([]);
+    poll.instruction(&I::I32Const(0)).instruction(&I::End);
+    let mut code = CodeSection::new();
+    code.function(&init).function(&poll);
+    let mut data = DataSection::new();
+    data.active(0, &ConstExpr::i32_const(0), request.iter().copied());
+    let mut wasm = Wasm::new();
+    wasm.section(&types)
+        .section(&section)
+        .section(&functions)
+        .section(&memory)
+        .section(&exports)
+        .section(&code)
+        .section(&data);
+    wasm.finish()
+}
+
+#[test]
+fn an_append_records_the_files_state_probed_through_the_host_before_it_runs() {
+    use hd_host_abi::wire::types::{Entry, FsError, Path};
+    use hd_host_abi::wire::{Dec, Enc, Wire};
+    let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "durable-append-probe");
+    let log = dir.join("log");
+    std::fs::write(&log, b"12").unwrap();
+    let path = log.to_string_lossy().into_owned();
+    let mut request = Enc::default();
+    Path(path.clone()).enc(&mut request);
+    b"abc".to_vec().enc(&mut request);
+    let request = request.into_bytes();
+    let tier1 = Arc::new(Mutex::new(Tier1::new(
+        Writer::create(Vec::new(), RUN).unwrap(),
+    )));
+    let engine: Wrapped = tier1.clone();
+    let wasm = start_module("hd:FsWrite", "append_text.start", &request);
+    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &engine);
+    assert_eq!(outcome, Outcome::Exit(0), "{error}");
+    assert_eq!(std::fs::read(&log).unwrap(), b"12abc");
+    let journal = durable::read(tier1.lock().unwrap().journal().sink(), RUN).unwrap();
+    let Event::Intent {
+        request: recorded,
+        probes: Some(probes),
+        ..
+    } = &journal.events()[1]
+    else {
+        panic!("{:?}", journal.events())
+    };
+    assert_eq!(*recorded, request);
+    // The state before the append: the file, its length 2, and its
+    // identity.
+    let states = Vec::<Result<Option<Entry>, FsError>>::dec(&mut Dec::new(probes)).unwrap();
+    let [Ok(Some(entry))] = states.as_slice() else {
+        panic!("{states:?}")
+    };
+    assert_eq!(entry.size, 2);
+    assert!(entry.file_id.is_some());
+    // The append's result, `Ok(())`, after it.
+    assert!(matches!(&journal.events()[2], Event::Result { .. }));
+
+    // Had the run stopped before that result, tier 1's `decide`, probing
+    // the real file through the same provider, would settle the call.
+    let decided = || {
+        let call = durable::Unsettled {
+            module: "hd:FsWrite",
+            name: "append_text.start",
+            request: &request,
+            probes: Some(probes),
+        };
+        durable::decide(&call, &mut RealDisk).unwrap()
+    };
+    assert!(matches!(decided(), durable::Decision::Deliver(_)));
+    std::fs::write(&log, b"12").unwrap();
+    assert_eq!(decided(), durable::Decision::Resend);
+    std::fs::write(&log, b"12xyz").unwrap();
+    assert!(matches!(decided(), durable::Decision::Fail(_)));
+    // The old file is kept aside, so the new one cannot reuse its inode.
+    std::fs::rename(&log, dir.join("old")).unwrap();
+    std::fs::write(&log, b"12").unwrap();
+    assert!(
+        matches!(decided(), durable::Decision::Fail(_)),
+        "another file at the path"
+    );
+}
+
+/// The real file system, as the Wasmtime host probes it.
+struct RealDisk;
+
+impl durable::Probe for RealDisk {
+    fn probe(&mut self, module: &str, name: &str, args: &[u8]) -> std::io::Result<Vec<u8>> {
+        let key = module.strip_prefix("hd:").unwrap();
+        let cwd = std::env::current_dir()?;
+        hd_run_wasmtime::internals::fs::probe(&cwd, key, name, args)
+            .map_err(|e| std::io::Error::other(e.to_string()))
+    }
 }

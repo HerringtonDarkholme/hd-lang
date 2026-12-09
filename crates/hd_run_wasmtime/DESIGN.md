@@ -99,13 +99,16 @@ those types reach, read from `lib/std`'s declarations. From it:
 
 - `host/gen/abi.ts` holds the JS codec of each of those std types and
   each method's descriptor (§17.10);
-- `hd_run_wasmtime/src/abi.rs` holds each of those std types as a Rust
-  type of the same shape with its codec (`Wire`, built on `codec.rs`'s
-  `Enc` and `Dec`), each method's descriptor (`METHODS`: import module
-  and name, wait, resource argument, parameters and result), and `Id`,
-  one variant per method (§17.5).
+- `hd_host_abi/src/wire/types.rs` holds each of those std types as a
+  Rust type of the same shape with its codec (`Wire`, built on
+  `hd_host_abi::wire`'s `Enc` and `Dec`), and `HOLDS_HANDLE`, the types
+  that hold a host handle. The `wire` feature builds them, for this host
+  and a durable engine, not for the web compiler;
+- `hd_run_wasmtime/src/abi.rs` holds each method's descriptor
+  (`METHODS`: import module and name, wait, resource argument,
+  parameters and result), and `Id`, one variant per method (§17.5).
 
-The test `crates/hd_host_abi/tests/abi_model.rs` generates all three and
+The test `crates/hd_host_abi/tests/abi_model.rs` generates all of them and
 fails when the tables or std change and the checked-in files do not;
 `HD_BLESS=1` rewrites them. No build step generates them: the
 generator is a test. Grant checks and providers stay written by hand on both
@@ -223,7 +226,7 @@ generates one encoder `(off, values...) -> off'` and one decoder
 cross the same type share them. The JS host writes the same bytes with
 the codecs generated from the ABI model (`host/gen/abi.ts`), built on
 `host/wire.ts`'s `Enc` and `Dec`, and the wasmtime host with those of
-`hd_run_wasmtime/src/abi.rs`, built on `codec.rs`.
+`hd_host_abi::wire::types`, built on `hd_host_abi::wire`.
 
 | Value | Encoding |
 | --- | --- |

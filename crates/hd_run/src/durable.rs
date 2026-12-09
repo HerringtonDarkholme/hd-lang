@@ -6,10 +6,10 @@
 //! Replay is uniform: a resume serves the recorded results in order and
 //! checks each request against its row. Recovery happens only at the
 //! resume boundary, for the operations [`Journal::unfinished`] lists: the
-//! durable engine's `decide` reads each one's request and its own probes.
-//! The engine sits on the import boundary (`engine.rs`: [`Engine`] and
-//! tier 1's [`Tier1`]), so the journal knows no host: a row names an
-//! import and holds bytes, and no recovery class.
+//! durable engine's [`decide`] reads each one's request and its own
+//! probes (`decide.rs`). The engine sits on the import boundary
+//! (`engine.rs`: [`Engine`] and tier 1's [`Tier1`]), so the journal knows
+//! no host: a row names an import and holds bytes, and no recovery class.
 //!
 //! The REPL's journal (`crate::journal`) keeps its own format. This one
 //! is separate, so neither reinterprets the other's bytes.
@@ -106,7 +106,9 @@ use hd_base::{HashMap, leb};
 
 use crate::journal::crc32_update;
 
+mod decide;
 mod engine;
+pub use decide::{Decision, Probe, Unsettled, decide, idempotent, probes, sleep_remaining};
 pub use engine::{Before, Call, Engine, Part, Ticket, Tier1};
 
 /// The format number of a `Header` row.
