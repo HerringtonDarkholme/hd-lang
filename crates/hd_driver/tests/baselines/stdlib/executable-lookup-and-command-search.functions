@@ -879,7 +879,6 @@ rt:list_grow#1
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:str_append
-rt:str_eq
 rt:hd:Process/ChildProcess.wait
 rt:hd:Process/run
 rt:hd:Process/spawn

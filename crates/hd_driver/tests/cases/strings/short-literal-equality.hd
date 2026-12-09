@@ -1,0 +1,106 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# expected: both operand orders, length edges, all mismatch positions, ownership and effects.
+use std.testing.assert
+use std.text.StringBuilder
+
+type Key(string)
+type Count(u32)
+type SmallFloat(f32)
+WRAPPED_COUNTS := [u32(Count(7)), u32(Count(9))]
+WRAPPED_FLOATS := [f32(SmallFloat(1.5f32)), f32(SmallFloat(-2.5f32))]
+
+fn fresh(value: string) -> string:
+    builder := StringBuilder::with_capacity(value.len())
+    builder.push(value)
+    builder.build()
+
+fn right(value: string, which: usize) -> bool:
+    match which:
+        0 => value == ""
+        1 => value == "a"
+        2 => value == "ab"
+        3 => value == "abc"
+        4 => value == "abcd"
+        5 => value == "abcdefg"
+        6 => value == "abcdefgh"
+        7 => value == "abcdefghijklmno"
+        8 => value == "abcdefghijklmnop"
+        9 => value == "abcdefghijklmnopq"
+        10 => value == "é\0🙂"
+        _ => value == "\0"
+
+fn left(value: string, which: usize) -> bool:
+    match which:
+        0 => "" == value
+        1 => "a" == value
+        2 => "ab" == value
+        3 => "abc" == value
+        4 => "abcd" == value
+        5 => "abcdefg" == value
+        6 => "abcdefgh" == value
+        7 => "abcdefghijklmno" == value
+        8 => "abcdefghijklmnop" == value
+        9 => "abcdefghijklmnopq" == value
+        10 => "é\0🙂" == value
+        _ => "\0" == value
+
+fn dynamic(left: string, right: string) -> bool:
+    left == right
+
+fn local_unknown(value: string, other: string) -> bool:
+    let key = Key("abc")
+    key = Key(value)
+    string(key) == other
+
+fn observed(log: &mut List[usize], marker: usize, value: string) -> string:
+    log.push(marker)
+    value
+
+pub fn main() -> void $ Console:
+    assert(string(Key("abc")) == "abc", reason="two literal origins")
+    assert("ab" != "ba" && "a\0" != "a", reason="constant bytes and lengths")
+    assert(WRAPPED_COUNTS[0] == 7 && WRAPPED_COUNTS[1] == 9, reason="shared scalar query bits")
+    assert(WRAPPED_FLOATS[0] == 1.5f32 && WRAPPED_FLOATS[1] == -2.5f32, reason="shared float bits")
+    let which = 0
+    for literal in [
+        "",
+        "a",
+        "ab",
+        "abc",
+        "abcd",
+        "abcdefg",
+        "abcdefgh",
+        "abcdefghijklmno",
+        "abcdefghijklmnop",
+        "abcdefghijklmnopq",
+        "é\0🙂",
+        "\0",
+    ]:
+        value := fresh(literal)
+        assert(right(value, which), reason="right literal accepts independent storage")
+        assert(left(value, which), reason="left literal accepts independent storage")
+        assert(dynamic(value, fresh(literal)), reason="dynamic equality stays correct")
+        assert(!right(value + "!", which), reason="wrong lengths do not read the view")
+        if which < 10:
+            for index in 0..value.len():
+                changed := value.slice(0, index) + "X" + value.slice(index + 1, value.len())
+                assert(!right(changed, which), reason="head/middle/tail mismatch on right")
+                assert(!left(changed, which), reason="head/middle/tail mismatch on left")
+        which += 1
+    assert(!right(fresh("ê\0🙂"), 10), reason="UTF-8 leading word mismatch")
+    assert(!left(fresh("é\0🙃"), 10), reason="UTF-8 trailing word mismatch")
+    assert(!right(fresh("x"), 11), reason="NUL compares as a byte")
+    assert(fresh("abc") == string(Key("abc")), reason="transparent newtype origin")
+    assert(fresh("abc") == string(Key(string(Key("abc")))), reason="nested unwrap origin")
+    assert(!local_unknown(fresh("xyz"), fresh("abc")), reason="mutable local is not constant")
+    let mut log: List[usize] = []
+    assert(observed(&mut log, 1, "ab") == observed(&mut log, 2, "ab"))
+    assert(log.len() == 2 && log[0] == 1 && log[1] == 2, reason="left then right, once each")
+    assert(observed(&mut log, 3, "ab") == "ab", reason="effectful left on literal fast path")
+    assert("ab" == observed(&mut log, 4, "ab"), reason="effectful right on literal fast path")
+    assert(log.len() == 4 && log[2] == 3 && log[3] == 4, reason="both fast orders run once")
+    assert(!(observed(&mut log, 5, "x") == "ab"), reason="wrong length keeps left effect")
+    assert(!("ab" == observed(&mut log, 6, "x")), reason="wrong length keeps right effect")
+    assert(log.len() == 6 && log[4] == 5 && log[5] == 6, reason="false guards keep effects")
+    println("ok")

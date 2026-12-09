@@ -3,7 +3,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl UrlWire for Url.escaped_path" (func $"impl UrlWire for Url.escaped_path" (param i32) (result i32 i32)))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -33,7 +32,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 31 funcref))
-  (func $"impl Url.push_segment" (param $t1 i32) (param $t7 i32) (param $t8 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t9 i32)
+  (func $"impl Url.push_segment" (param $t1 i32) (param $t7 i32) (param $t8 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t9 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -58,7 +57,25 @@
       local.get $t2
       i32.const 147 ;; &"/"
       i32.const 1
-      call $rt:str_eq
+      drop
+      local.set $t4
+      local.set $t5
+      local.set $t6
+      local.get $t5
+      i32.const 1
+      i32.eq
+      local.set $t5
+      local.get $t6
+      local.get $t4
+      local.get $t5
+      select
+      local.set $t6
+      local.get $t5
+      local.get $t6
+      i32.load8_u $heap
+      i32.const 47
+      i32.eq
+      i32.and
       local.set $t4
       local.get $t4
       i32.eqz
@@ -176,7 +193,25 @@
               local.get $t8
               i32.const 97 ;; &"."
               i32.const 1
-              call $rt:str_eq
+              drop
+              local.set $t2
+              local.set $t3
+              local.set $t6
+              local.get $t3
+              i32.const 1
+              i32.eq
+              local.set $t3
+              local.get $t6
+              local.get $t2
+              local.get $t3
+              select
+              local.set $t6
+              local.get $t3
+              local.get $t6
+              i32.load8_u $heap
+              i32.const 46
+              i32.eq
+              i32.and
               local.set $t2
               local.get $t2
               if
@@ -186,7 +221,25 @@
                 local.get $t8
                 i32.const 148 ;; &".."
                 i32.const 2
-                call $rt:str_eq
+                drop
+                local.set $t2
+                local.set $t3
+                local.set $t6
+                local.get $t3
+                i32.const 2
+                i32.eq
+                local.set $t3
+                local.get $t6
+                local.get $t2
+                local.get $t3
+                select
+                local.set $t6
+                local.get $t3
+                local.get $t6
+                i32.load16_u $heap align=1
+                i32.const 11822
+                i32.eq
+                i32.and
                 local.set $t2
                 local.get $t2
                 if
@@ -2336,7 +2389,6 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "impl string.from_utf8" (func $"impl string.from_utf8" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl UrlWire for Url.escaped_path" (func $"impl UrlWire for Url.escaped_path" (param i32) (result i32 i32)))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -2503,17 +2555,27 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Url.push_segment" (param $t0 i32) (param $t6 i32) (param $t7 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
-    block
+  (func $"impl Url.push_segment" (param $t0 i32) (param $t8 i32) (param $t7 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
-      local.get $t0
-      call $"impl UrlWire for Url.escaped_path"
-      local.set $t1
-      local.tee $t2
-      local.get $t1
-      i32.const 182 ;; &"/"
-      i32.const 1
-      call $rt:str_eq
+    local.get $t0
+    call $"impl UrlWire for Url.escaped_path"
+    local.set $t1
+    local.tee $t2
+    local.get $t1
+    i32.const 1
+    i32.eq
+    local.set $t3
+    i32.const 182 ;; &"/"
+    local.get $t3
+    select
+    local.set $t4
+    block
+      local.get $t3
+      local.get $t4
+      i32.load8_u $heap
+      i32.const 47
+      i32.eq
+      i32.and
       i32.eqz
       if
         local.get $t1
@@ -2534,11 +2596,11 @@
                   unreachable
                 end
                 i32.const 1
-                local.set $t4
+                local.set $t5
                 br 1
               end
             end
-            local.get $t4
+            local.get $t5
             br_if 1
           end
           local.get $t1
@@ -2549,9 +2611,9 @@
             local.get $t1
             i32.const 1
             i32.add
-            local.tee $t5
+            local.tee $t6
             call $rt:str
-            local.tee $t4
+            local.tee $t5
             local.tee $t3
             local.get $t2
             local.get $t1
@@ -2561,16 +2623,16 @@
             i32.add
             i32.const 47
             i32.store8 $heap
-            local.get $t4
+            local.get $t5
           end
-          local.set $t4
+          local.set $t5
           br 2
         end
       end
       i32.const 182 ;; &"/"
       i32.const 1
+      local.set $t6
       local.set $t5
-      local.set $t4
     end
     local.get $t2
     if
@@ -2583,17 +2645,31 @@
       block
         block
           block
-            local.get $t6
             local.get $t7
-            i32.const 97 ;; &"."
             i32.const 1
-            call $rt:str_eq
+            i32.eq
+            local.tee $t1
+            local.get $t8
+            i32.const 97 ;; &"."
+            local.get $t1
+            select
+            i32.load8_u $heap
+            i32.const 46
+            i32.eq
+            i32.and
             br_if 0
-            local.get $t6
             local.get $t7
-            i32.const 183 ;; &".."
             i32.const 2
-            call $rt:str_eq
+            i32.eq
+            local.tee $t1
+            local.get $t8
+            i32.const 183 ;; &".."
+            local.get $t1
+            select
+            i32.load16_u $heap align=1
+            i32.const 11822
+            i32.eq
+            i32.and
             i32.eqz
             br_if 2
             br 1
@@ -2611,38 +2687,38 @@
         local.set $t2
         br 1
       end
-      local.get $t6
+      local.get $t8
       local.get $t7
       i32.const 1
       call $std/url_internal/url_encode_component'1
       local.set $t1
       local.set $t2
     end
-    local.get $t5
+    local.get $t6
     local.get $t1
     i32.add
-    local.tee $t6
+    local.tee $t8
     i32.eqz
     if (result i32)
       i32.const 16 ;; &""
     else
-      local.get $t6
+      local.get $t8
       call $rt:str
     end
     local.tee $t7
     local.tee $t3
-    local.get $t4
     local.get $t5
+    local.get $t6
     call $rt:memory_copy/0/0
     local.get $t3
-    local.get $t5
+    local.get $t6
     i32.add
     local.get $t2
     local.get $t1
     call $rt:memory_copy/0/0
-    local.get $t4
+    local.get $t5
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_ref'2
     else
       call $skipped_test
@@ -2655,19 +2731,19 @@
       call $skipped_test
     end
     local.get $t7
-    local.tee $t4
+    local.tee $t5
     if
-      local.get $t4
+      local.get $t5
       call $retain
     else
       call $skipped_test
     end
-    local.get $t4
-    local.get $t6
+    local.get $t5
+    local.get $t8
     call $decode_component
     drop
-    local.set $t4
     local.set $t5
+    local.set $t6
     local.set $t1
     block
       block
@@ -2694,14 +2770,14 @@
     local.tee $t1
     i32.load $heap
     local.get $t1
-    local.get $t5
+    local.get $t6
     i32.store $heap
     local.get $t1
-    local.get $t4
+    local.get $t5
     i32.store $heap offset=4
-    local.tee $t4
+    local.tee $t5
     if
-      local.get $t4
+      local.get $t5
       call $rt:release_ref'2
     else
       call $skipped_test
@@ -2715,7 +2791,7 @@
     local.get $t7
     i32.store $heap
     local.get $t0
-    local.get $t6
+    local.get $t8
     i32.store $heap offset=4
     local.tee $t0
     if

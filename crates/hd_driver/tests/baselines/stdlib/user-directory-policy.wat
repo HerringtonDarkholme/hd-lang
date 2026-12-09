@@ -4,7 +4,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "rt:map_table" (func $rt:map_table (param i32 i64) (result i32)))
@@ -113,7 +112,30 @@
               local.get $t4
               i32.const 97 ;; &"windows"
               i32.const 7
-              call $rt:str_eq
+              drop
+              local.set $provider0
+              local.set $provider0.vtable
+              local.set $t1
+              local.get $provider0.vtable
+              i32.const 7
+              i32.eq
+              local.set $provider0.vtable
+              local.get $t1
+              local.get $provider0
+              local.get $provider0.vtable
+              select
+              local.set $t1
+              local.get $provider0.vtable
+              local.get $t1
+              i32.load $heap align=1
+              i32.const 1684957559
+              i32.eq
+              i32.and
+              local.get $t1
+              i32.load $heap offset=3 align=1
+              i32.const 1937207140
+              i32.eq
+              i32.and
               local.set $t3
               local.get $t3
               if
@@ -177,7 +199,30 @@
                   local.get $t4
                   i32.const 126 ;; &"macos"
                   i32.const 5
-                  call $rt:str_eq
+                  drop
+                  local.set $provider0
+                  local.set $provider0.vtable
+                  local.set $t1
+                  local.get $provider0.vtable
+                  i32.const 5
+                  i32.eq
+                  local.set $provider0.vtable
+                  local.get $t1
+                  local.get $provider0
+                  local.get $provider0.vtable
+                  select
+                  local.set $t1
+                  local.get $provider0.vtable
+                  local.get $t1
+                  i32.load $heap align=1
+                  i32.const 1868783981
+                  i32.eq
+                  i32.and
+                  local.get $t1
+                  i32.load $heap offset=1 align=1
+                  i32.const 1936679777
+                  i32.eq
+                  i32.and
                   local.set $provider0
                   local.get $provider0
                   i32.eqz
@@ -256,7 +301,30 @@
                   local.get $t4
                   i32.const 126 ;; &"macos"
                   i32.const 5
-                  call $rt:str_eq
+                  drop
+                  local.set $t9
+                  local.set $provider0
+                  local.set $provider0.vtable
+                  local.get $provider0
+                  i32.const 5
+                  i32.eq
+                  local.set $provider0
+                  local.get $provider0.vtable
+                  local.get $t9
+                  local.get $provider0
+                  select
+                  local.set $provider0.vtable
+                  local.get $provider0
+                  local.get $provider0.vtable
+                  i32.load $heap align=1
+                  i32.const 1868783981
+                  i32.eq
+                  i32.and
+                  local.get $provider0.vtable
+                  i32.load $heap offset=1 align=1
+                  i32.const 1936679777
+                  i32.eq
+                  i32.and
                   local.set $t9
                   local.get $t9
                   if
@@ -394,7 +462,30 @@
                 local.get $t4
                 i32.const 126 ;; &"macos"
                 i32.const 5
-                call $rt:str_eq
+                drop
+                local.set $provider0
+                local.set $provider0.vtable
+                local.set $t1
+                local.get $provider0.vtable
+                i32.const 5
+                i32.eq
+                local.set $provider0.vtable
+                local.get $t1
+                local.get $provider0
+                local.get $provider0.vtable
+                select
+                local.set $t1
+                local.get $provider0.vtable
+                local.get $t1
+                i32.load $heap align=1
+                i32.const 1868783981
+                i32.eq
+                i32.and
+                local.get $t1
+                i32.load $heap offset=1 align=1
+                i32.const 1936679777
+                i32.eq
+                i32.and
                 local.set $provider0
                 local.get $provider0
                 i32.eqz
@@ -473,7 +564,30 @@
                 local.get $t4
                 i32.const 126 ;; &"macos"
                 i32.const 5
-                call $rt:str_eq
+                drop
+                local.set $t10
+                local.set $provider0
+                local.set $provider0.vtable
+                local.get $provider0
+                i32.const 5
+                i32.eq
+                local.set $provider0
+                local.get $provider0.vtable
+                local.get $t10
+                local.get $provider0
+                select
+                local.set $provider0.vtable
+                local.get $provider0
+                local.get $provider0.vtable
+                i32.load $heap align=1
+                i32.const 1868783981
+                i32.eq
+                i32.and
+                local.get $provider0.vtable
+                i32.load $heap offset=1 align=1
+                i32.const 1936679777
+                i32.eq
+                i32.and
                 local.set $t10
                 local.get $t10
                 if
@@ -1726,7 +1840,6 @@
 )
 == @build: release checked program
 (module
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
@@ -1774,9 +1887,24 @@
             end
             local.get $t1
             local.get $t0
-            i32.const 97 ;; &"windows"
             i32.const 7
-            call $rt:str_eq
+            i32.eq
+            local.set $provider0
+            i32.const 97 ;; &"windows"
+            local.get $provider0
+            select
+            local.set $provider0.vtable
+            local.get $provider0
+            local.get $provider0.vtable
+            i32.load $heap align=1
+            i32.const 1684957559
+            i32.eq
+            i32.and
+            local.get $provider0.vtable
+            i32.load $heap offset=3 align=1
+            i32.const 1937207140
+            i32.eq
+            i32.and
             local.tee $provider0
             if (result i32)
               i32.const 104 ;; &"USERPROFILE"
@@ -1824,11 +1952,26 @@
                   local.set $t10
                   br 5
                 end
-                local.get $t1
                 local.get $t0
-                i32.const 126 ;; &"macos"
                 i32.const 5
-                call $rt:str_eq
+                i32.eq
+                local.set $t7
+                local.get $t1
+                i32.const 126 ;; &"macos"
+                local.get $t7
+                select
+                local.set $provider0
+                local.get $t7
+                local.get $provider0
+                i32.load $heap align=1
+                i32.const 1868783981
+                i32.eq
+                i32.and
+                local.get $provider0
+                i32.load $heap offset=1 align=1
+                i32.const 1936679777
+                i32.eq
+                i32.and
                 i32.eqz
                 if
                   i32.const 131 ;; &"XDG_CONFIG_HOME"
@@ -1881,11 +2024,26 @@
                     call $skipped_test
                   end
                 end
-                local.get $t1
                 local.get $t0
-                i32.const 126 ;; &"macos"
                 i32.const 5
-                call $rt:str_eq
+                i32.eq
+                local.set $t8
+                local.get $t1
+                i32.const 126 ;; &"macos"
+                local.get $t8
+                select
+                local.set $t9
+                local.get $t8
+                local.get $t9
+                i32.load $heap align=1
+                i32.const 1868783981
+                i32.eq
+                i32.and
+                local.get $t9
+                i32.load $heap offset=1 align=1
+                i32.const 1936679777
+                i32.eq
+                i32.and
                 if (result i32)
                   i32.const 146 ;; &"Library/Application Support"
                   i32.const 27
@@ -1960,11 +2118,26 @@
                 local.set $t10
                 br 4
               end
-              local.get $t1
               local.get $t0
-              i32.const 126 ;; &"macos"
               i32.const 5
-              call $rt:str_eq
+              i32.eq
+              local.set $t7
+              local.get $t1
+              i32.const 126 ;; &"macos"
+              local.get $t7
+              select
+              local.set $provider0
+              local.get $t7
+              local.get $provider0
+              i32.load $heap align=1
+              i32.const 1868783981
+              i32.eq
+              i32.and
+              local.get $provider0
+              i32.load $heap offset=1 align=1
+              i32.const 1936679777
+              i32.eq
+              i32.and
               i32.eqz
               if
                 i32.const 192 ;; &"XDG_CACHE_HOME"
@@ -2017,11 +2190,26 @@
                   call $skipped_test
                 end
               end
-              local.get $t1
               local.get $t0
-              i32.const 126 ;; &"macos"
               i32.const 5
-              call $rt:str_eq
+              i32.eq
+              local.set $t8
+              local.get $t1
+              i32.const 126 ;; &"macos"
+              local.get $t8
+              select
+              local.set $t9
+              local.get $t8
+              local.get $t9
+              i32.load $heap align=1
+              i32.const 1868783981
+              i32.eq
+              i32.and
+              local.get $t9
+              i32.load $heap offset=1 align=1
+              i32.const 1936679777
+              i32.eq
+              i32.and
               if (result i32)
                 i32.const 206 ;; &"Library/Caches"
                 i32.const 14

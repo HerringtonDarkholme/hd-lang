@@ -11,7 +11,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].last[string]" (func $"impl[T] List[T].last[string]" (param i32) (result i32 i32)))
@@ -171,11 +170,8 @@
           call $rt:release_ref'2
         end
         block
-          local.get $t7
           local.get $t3
-          i32.const 16 ;; &""
-          i32.const 0
-          call $rt:str_eq
+          i32.eqz
           if
             local.get $t5
             i32.eqz
@@ -287,7 +283,7 @@
     i32.add
     global.set $stack
   )
-  (func $append_clean (param $t5 i32) (param $t0 i32) (param $t8 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t9 i32)
+  (func $append_clean (param $t6 i32) (param $t0 i32) (param $t9 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=4
@@ -318,21 +314,35 @@
           br 0
           unreachable
         end
-        local.get $t4
         local.get $t3
-        i32.const 99 ;; &"."
         i32.const 1
-        call $rt:str_eq
-        br_if 0
+        i32.eq
+        local.tee $t5
         local.get $t4
+        i32.const 99 ;; &"."
+        local.get $t5
+        select
+        i32.load8_u $heap
+        i32.const 46
+        i32.eq
+        i32.and
+        br_if 0
         local.get $t3
-        i32.const 331 ;; &".."
         i32.const 2
-        call $rt:str_eq
+        i32.eq
+        local.tee $t5
+        local.get $t4
+        i32.const 331 ;; &".."
+        local.get $t5
+        select
+        i32.load16_u $heap align=1
+        i32.const 11822
+        i32.eq
+        i32.and
         if
-          local.get $t5
+          local.get $t6
           call $"impl[T] List[T].last[string]"
-          local.set $t6
+          local.set $t5
           local.set $t7
           block
             block
@@ -343,21 +353,35 @@
                 br 0
                 unreachable
               end
-              local.get $t7
-              local.get $t6
-              i32.const 331 ;; &".."
+              local.get $t5
               i32.const 2
-              call $rt:str_eq
+              i32.eq
+              local.tee $t8
+              local.get $t7
+              i32.const 331 ;; &".."
+              local.get $t8
+              select
+              i32.load16_u $heap align=1
+              i32.const 11822
+              i32.eq
+              i32.and
               i32.eqz
               if
-                local.get $t7
-                local.get $t6
-                i32.const 99 ;; &"."
+                local.get $t5
                 i32.const 1
-                call $rt:str_eq
+                i32.eq
+                local.tee $t5
+                local.get $t7
+                i32.const 99 ;; &"."
+                local.get $t5
+                select
+                i32.load8_u $heap
+                i32.const 46
+                i32.eq
+                i32.and
                 i32.eqz
                 if
-                  local.get $t5
+                  local.get $t6
                   call $"impl[T] List[T].pop[string]"
                   drop
                   local.tee $t3
@@ -381,7 +405,7 @@
             local.get $t7
             call $rt:release_ref'2
           end
-          local.get $t8
+          local.get $t9
           br_if 1
         end
         local.get $t4
@@ -389,40 +413,40 @@
           local.get $t4
           call $retain
         end
-        local.get $t5
+        local.get $t6
         i32.load $heap
         call $rt:list_unique
-        local.set $t6
+        local.set $t5
+        local.get $t6
         local.get $t5
-        local.get $t6
         i32.store $heap
-        local.get $t6
+        local.get $t5
         i32.load $heap offset=4
         local.tee $t7
-        local.get $t6
+        local.get $t5
         i32.load $heap
         i32.eq
         if
-          local.get $t6
+          local.get $t5
           i32.const 2
           call_indirect $table0 (param i32) (result i32)
-          local.set $t6
-          local.get $t5
+          local.set $t5
           local.get $t6
+          local.get $t5
           i32.store $heap
         end
-        local.get $t6
+        local.get $t5
         local.get $t7
         i32.const 8
         i32.mul
         i32.add
-        local.tee $t9
+        local.tee $t8
         local.get $t4
         i32.store $heap offset=16
-        local.get $t9
+        local.get $t8
         local.get $t3
         i32.store $heap offset=20
-        local.get $t6
+        local.get $t5
         local.get $t7
         i32.const 1
         i32.add
@@ -527,18 +551,20 @@
               unreachable
             end
             block
-              local.get $t2
               local.get $t1
-              i32.const 16 ;; &""
-              i32.const 0
-              call $rt:str_eq
-              i32.eqz
               if
-                local.get $t2
                 local.get $t1
-                i32.const 99 ;; &"."
                 i32.const 1
-                call $rt:str_eq
+                i32.eq
+                local.tee $t4
+                local.get $t2
+                i32.const 99 ;; &"."
+                local.get $t4
+                select
+                i32.load8_u $heap
+                i32.const 46
+                i32.eq
+                i32.and
                 i32.eqz
                 br_if 1
               end
@@ -549,11 +575,18 @@
               end
               br 3
             end
-            local.get $t2
             local.get $t1
-            i32.const 331 ;; &".."
             i32.const 2
-            call $rt:str_eq
+            i32.eq
+            local.tee $t4
+            local.get $t2
+            i32.const 331 ;; &".."
+            local.get $t4
+            select
+            i32.load16_u $heap align=1
+            i32.const 11822
+            i32.eq
+            i32.and
             if
               local.get $t0
               i32.const 8
@@ -570,11 +603,18 @@
                     br 0
                     unreachable
                   end
-                  local.get $t6
                   local.get $t4
-                  i32.const 331 ;; &".."
                   i32.const 2
-                  call $rt:str_eq
+                  i32.eq
+                  local.tee $t4
+                  local.get $t6
+                  i32.const 331 ;; &".."
+                  local.get $t4
+                  select
+                  i32.load16_u $heap align=1
+                  i32.const 11822
+                  i32.eq
+                  i32.and
                   i32.eqz
                   if
                     local.get $t0
@@ -723,11 +763,8 @@
       local.get $t1
       call $rt:memory_copy/0/0
     else
-      local.get $t2
       local.get $t1
-      i32.const 16 ;; &""
-      i32.const 0
-      call $rt:str_eq
+      i32.eqz
       if (result i32)
         i32.const 99 ;; &"."
         i32.const 1
@@ -772,7 +809,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].last[string]" (func $"impl[T] List[T].last[string]" (param i32) (result i32 i32)))
@@ -962,11 +998,8 @@
           call $rt:release_ref'2
         end
         block
-          local.get $t7
           local.get $t3
-          i32.const 16 ;; &""
-          i32.const 0
-          call $rt:str_eq
+          i32.eqz
           if
             local.get $t5
             i32.eqz
@@ -1078,7 +1111,7 @@
     i32.add
     global.set $stack
   )
-  (func $append_clean (param $t5 i32) (param $t0 i32) (param $t8 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t9 i32)
+  (func $append_clean (param $t6 i32) (param $t0 i32) (param $t9 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=4
@@ -1109,21 +1142,35 @@
           br 0
           unreachable
         end
-        local.get $t4
         local.get $t3
-        i32.const 99 ;; &"."
         i32.const 1
-        call $rt:str_eq
-        br_if 0
+        i32.eq
+        local.tee $t5
         local.get $t4
+        i32.const 99 ;; &"."
+        local.get $t5
+        select
+        i32.load8_u $heap
+        i32.const 46
+        i32.eq
+        i32.and
+        br_if 0
         local.get $t3
-        i32.const 331 ;; &".."
         i32.const 2
-        call $rt:str_eq
+        i32.eq
+        local.tee $t5
+        local.get $t4
+        i32.const 331 ;; &".."
+        local.get $t5
+        select
+        i32.load16_u $heap align=1
+        i32.const 11822
+        i32.eq
+        i32.and
         if
-          local.get $t5
+          local.get $t6
           call $"impl[T] List[T].last[string]"
-          local.set $t6
+          local.set $t5
           local.set $t7
           block
             block
@@ -1134,21 +1181,35 @@
                 br 0
                 unreachable
               end
-              local.get $t7
-              local.get $t6
-              i32.const 331 ;; &".."
+              local.get $t5
               i32.const 2
-              call $rt:str_eq
+              i32.eq
+              local.tee $t8
+              local.get $t7
+              i32.const 331 ;; &".."
+              local.get $t8
+              select
+              i32.load16_u $heap align=1
+              i32.const 11822
+              i32.eq
+              i32.and
               i32.eqz
               if
-                local.get $t7
-                local.get $t6
-                i32.const 99 ;; &"."
+                local.get $t5
                 i32.const 1
-                call $rt:str_eq
+                i32.eq
+                local.tee $t5
+                local.get $t7
+                i32.const 99 ;; &"."
+                local.get $t5
+                select
+                i32.load8_u $heap
+                i32.const 46
+                i32.eq
+                i32.and
                 i32.eqz
                 if
-                  local.get $t5
+                  local.get $t6
                   call $"impl[T] List[T].pop[string]"
                   drop
                   local.tee $t3
@@ -1172,7 +1233,7 @@
             local.get $t7
             call $rt:release_ref'2
           end
-          local.get $t8
+          local.get $t9
           br_if 1
         end
         local.get $t4
@@ -1180,40 +1241,40 @@
           local.get $t4
           call $retain
         end
-        local.get $t5
+        local.get $t6
         i32.load $heap
         call $rt:list_unique
-        local.set $t6
+        local.set $t5
+        local.get $t6
         local.get $t5
-        local.get $t6
         i32.store $heap
-        local.get $t6
+        local.get $t5
         i32.load $heap offset=4
         local.tee $t7
-        local.get $t6
+        local.get $t5
         i32.load $heap
         i32.eq
         if
-          local.get $t6
+          local.get $t5
           i32.const 2
           call_indirect $table0 (param i32) (result i32)
-          local.set $t6
-          local.get $t5
+          local.set $t5
           local.get $t6
+          local.get $t5
           i32.store $heap
         end
-        local.get $t6
+        local.get $t5
         local.get $t7
         i32.const 8
         i32.mul
         i32.add
-        local.tee $t9
+        local.tee $t8
         local.get $t4
         i32.store $heap offset=16
-        local.get $t9
+        local.get $t8
         local.get $t3
         i32.store $heap offset=20
-        local.get $t6
+        local.get $t5
         local.get $t7
         i32.const 1
         i32.add
@@ -1318,18 +1379,20 @@
               unreachable
             end
             block
-              local.get $t2
               local.get $t1
-              i32.const 16 ;; &""
-              i32.const 0
-              call $rt:str_eq
-              i32.eqz
               if
-                local.get $t2
                 local.get $t1
-                i32.const 99 ;; &"."
                 i32.const 1
-                call $rt:str_eq
+                i32.eq
+                local.tee $t4
+                local.get $t2
+                i32.const 99 ;; &"."
+                local.get $t4
+                select
+                i32.load8_u $heap
+                i32.const 46
+                i32.eq
+                i32.and
                 i32.eqz
                 br_if 1
               end
@@ -1340,11 +1403,18 @@
               end
               br 3
             end
-            local.get $t2
             local.get $t1
-            i32.const 331 ;; &".."
             i32.const 2
-            call $rt:str_eq
+            i32.eq
+            local.tee $t4
+            local.get $t2
+            i32.const 331 ;; &".."
+            local.get $t4
+            select
+            i32.load16_u $heap align=1
+            i32.const 11822
+            i32.eq
+            i32.and
             if
               local.get $t0
               i32.const 8
@@ -1361,11 +1431,18 @@
                     br 0
                     unreachable
                   end
-                  local.get $t6
                   local.get $t4
-                  i32.const 331 ;; &".."
                   i32.const 2
-                  call $rt:str_eq
+                  i32.eq
+                  local.tee $t4
+                  local.get $t6
+                  i32.const 331 ;; &".."
+                  local.get $t4
+                  select
+                  i32.load16_u $heap align=1
+                  i32.const 11822
+                  i32.eq
+                  i32.and
                   i32.eqz
                   if
                     local.get $t0
@@ -1530,11 +1607,8 @@
       local.get $t1
       call $rt:memory_copy/0/0
     else
-      local.get $t2
       local.get $t1
-      i32.const 16 ;; &""
-      i32.const 0
-      call $rt:str_eq
+      i32.eqz
       if (result i32)
         i32.const 99 ;; &"."
         i32.const 1

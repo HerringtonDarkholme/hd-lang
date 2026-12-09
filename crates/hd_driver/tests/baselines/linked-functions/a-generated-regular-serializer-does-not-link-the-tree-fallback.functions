@@ -150,7 +150,6 @@ rt:str_from_bytes
 rt:str_to_bytes
 rt:str_append
 rt:fmt_i64
-rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0

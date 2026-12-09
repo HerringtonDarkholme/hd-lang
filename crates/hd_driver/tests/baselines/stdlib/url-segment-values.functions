@@ -198,7 +198,6 @@ rt:dyn_slot
 rt:str_from_bytes
 rt:str_to_bytes
 rt:str_append
-rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0
@@ -388,7 +387,6 @@ rt:dyn_slot
 rt:str_from_bytes
 rt:str_to_bytes
 rt:str_append
-rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0
