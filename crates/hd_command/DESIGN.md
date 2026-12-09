@@ -212,7 +212,7 @@ on wasmtime only.
    alone (`Packages::inputs_from` is its own number): the earlier
    inputs' interfaces and checked entries come from the session
    (`hd_driver::Session`), so an input's build and the memory it leaves
-   do not grow with the inputs before it (#2841). A completed outcome commits the new
+   do not grow with the inputs before it. A completed outcome commits the new
    compiler ABI. A panic keeps its mutations and code, with its declarations
    hidden from later inputs (`Packages::failed_inputs`); a stop or cancel
    commits neither code nor bindings, and the next input restores the last

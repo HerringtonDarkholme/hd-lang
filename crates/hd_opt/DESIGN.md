@@ -158,7 +158,7 @@ the two rows below; wasmtime uses `DEV_WASMTIME` and
 emits the count fast paths inline (`crates/hd_wasm/DESIGN.md` §23.30),
 and with no `sroa` spill around a cold call. The optimized wasmtime row
 also divides by a constant with `MUL_DIVIDE` and inlines counted readers
-of lent local places with `LOCAL_READERS` (#2971, `docs/compiler/tir-v2.md`,
+of lent local places with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
 "The inliner"), which V8 ran slower.
 
 | Level | Flags | Knobs | Engine |

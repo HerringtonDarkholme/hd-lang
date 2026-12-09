@@ -150,7 +150,7 @@ frozen for the call (`ref.excl.shared`), a `*mut` write to it panics
 first (`ref.excl.alias.conflict`), and std's raw writes never reach it
 (`module.rt.ptr.write.shared`). A read there borrows across both
 (`own/derive.rs`, `frozen_params`), as a load there leaves a loop that
-writes (#2944).
+writes.
 
 **Parameters.** A value parameter is lent in every build, as Swift's
 normal parameters are; the callee retains what it consumes. In release,

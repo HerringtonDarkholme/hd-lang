@@ -435,7 +435,7 @@ obj/
   renaming onto it fails with `ERROR_ACCESS_DENIED` (`PermissionDenied`).
   A reader holds the packs it read until its command ends, and a segment
   while its view of the log names it (a store kept across commands, as a
-  REPL's, holds no segment a spill or merge replaced: #2841), so another
+  REPL's, holds no segment a spill or merge replaced), so another
   reader whose older log names one a merge removed meets that state, not
   `NotFound`. Readers and merges treat both as gone
   (`files::gone`): they read the log again, or skip the source. No

@@ -1,7 +1,7 @@
 # Durable Execution
 
 Domain: runtime, host and CLI.
-Issue [#2901](https://github.com/HerringtonDarkholme/hd-lang/issues/2901).
+Built in #2961–#2970.
 
 ## The Proposal
 

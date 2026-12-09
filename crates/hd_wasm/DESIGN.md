@@ -2455,7 +2455,7 @@ backend's is below.
   on its receiver alone and every dynamic call of the method passes a
   trait value behind a `*mut` that its caller loans exclusively for the
   call: the object's loan check then stops any other write
-  (`Cx::exclusive_slots`, #2948). Every other call, a function value's
+  (`Cx::exclusive_slots`). Every other call, a function value's
   included, runs the plain body, and no borrow flag is needed.
   Hoisting relies on it the same way: a loop's check of a place behind
   such a parameter moves before the loop over a call that may write
