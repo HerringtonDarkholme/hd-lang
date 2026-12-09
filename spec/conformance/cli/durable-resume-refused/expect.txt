@@ -1,0 +1,13 @@
+# Each refusal of `hd resume` exits with status 1 and starts no program;
+# `--durable` on the Node engine is an error before any run is kept.
+run: hd resume
+exit: 1
+run: hd resume 0123456789abcdef0123456789abcdef
+exit: 1
+run: hd resume --cancel 0123456789abcdef0123456789abcdef
+exit: 1
+run: hd resume --cap Console=true
+exit: 1
+run: hd --engine node --durable main.hd
+exit: 101
+no-file: .hd

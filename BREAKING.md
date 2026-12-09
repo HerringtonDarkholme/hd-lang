@@ -29,6 +29,16 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Durable runs are new: `hd --durable FILE`, `hd run --durable [NAME]`
+  and `hd resume [ID]`, with `--list` and `--cancel ID`. Two outputs
+  change for existing consumers:
+  - A `--format json` stream may now hold objects of `kind` `"run"`
+    (the id of a durable run, and each `hd resume --list` row). A tool
+    that rejects an unknown `kind` must accept it.
+  - A durable run keeps its files under `.hd/runs/` of the package,
+    which `hd clean` keeps. `hd new` does not list `.hd/` in the
+    `.gitignore` it writes; add `/.hd/` to keep the runs out of git.
+
 - Eight benchmark hd entries now read runtime arguments instead of fixed
   source inputs. Pass their `cases.toml` quick/full arguments when running
   them directly; brainfuck requires its program file path. Numeric entries

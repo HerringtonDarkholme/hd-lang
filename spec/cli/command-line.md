@@ -36,6 +36,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd [--release] [--engine NAME] FILE` | runs FILE as a [single file](#single-files), in the [build profile](#build-profiles) its flag selects, on the [engine](#engines) NAME |
 | `hd [--engine NAME] FILE.wasm` | runs a [prebuilt module](#prebuilt-modules) that `hd build` wrote |
 | `hd run [--release] [--engine NAME]`, `hd run [--release] [--engine NAME] NAME` | runs an [executable or a task](#running-a-package) of the package, in the [build profile](#build-profiles) its flag selects |
+| `hd --durable FILE`, `hd run --durable [NAME]`, `hd resume [ID]`, `hd resume --list`, `hd resume --cancel ID` | start, resume, list or cancel a [durable run](#durable-runs) |
 | `hd build [--release] [--engine NAME]` | builds the [package](#building-and-checking), or one FILE, in that profile |
 | `hd check [--fix]`, `hd test [--release] [--engine NAME]` | work on the [package](#building-and-checking), or on one FILE; `hd check --fix` [applies safe checker fixes](#check-fixes); `hd test` is [always checked](#r-cli.profile.test) |
 | `hd lint [FILE] [--all] [--allow CODE] [--warn CODE] [--deny CODE] [--fix]` | [reports lint findings](#linting); `--fix` applies behavior-preserving lint fixes |
@@ -1400,11 +1401,11 @@ hd check --format json
 # {"kind":"summary","errors":1,"warnings":0,"status":101}
 ```
 
-1. r[cli.json.commands] `hd build`, `hd check`, `hd test`, `hd run`, `hd doc`, `hd FILE`, and the [dependency commands](#dependency-commands) take `--format json`.
+1. r[cli.json.commands] `hd build`, `hd check`, `hd test`, `hd run`, `hd doc`, `hd FILE`, `hd resume`, and the [dependency commands](#dependency-commands) take `--format json`.
 2. r[cli.json.lines.build] With it, `hd build`, `hd check`, `hd test`, and the dependency commands write JSON lines to stdout: one JSON object per line, and no other text.
 3. r[cli.json.run] With it, `hd run` and `hd FILE` write only `hd`'s own diagnostics and summary as JSON lines, and write them to stderr.
 4. r[cli.json.run.program] The program's standard output passes through to stdout untouched.
-5. r[cli.json.kind] Each object's `kind` field is `"diagnostic"`, `"test"`, or `"summary"`.
+5. r[cli.json.kind] Each object's `kind` field is `"diagnostic"`, `"test"`, `"run"`, or `"summary"`.
 6. r[cli.json.diagnostic] Each diagnostic is one object, with its stable code, its severity, and its file and position.
 7. r[cli.json.diagnostic.fields] A diagnostic object has the fields `code`, `severity`, `message`, `file`, `line`, and `column`.
 8. r[cli.json.test.result] Each test case's result is one object, with the test case's name and its outcome: passed, failed, or ignored.
@@ -1455,9 +1456,9 @@ hd check --format json
 | Status | Meaning |
 | --- | --- |
 | 0 | the command succeeded |
-| 1 | `hd test`: a test case failed; `hd fmt --check`: a file is not formatted |
+| 1 | `hd test`: a test case failed; `hd fmt --check`: a file is not formatted; `hd resume`: the run was [refused](#refused-runs) |
 | 101 | `hd` itself failed, and ran no program |
-| the program's | `hd FILE`, `hd run`: the status of the program |
+| the program's | `hd FILE`, `hd run`, `hd resume`: the status of the program |
 | 130 | `hd FILE`, `hd run`: the program's entry turned out cancelled |
 | killed by the signal | `hd FILE`, `hd run`: a SIGINT, SIGTERM or SIGHUP that the program did not wait for |
 
@@ -1625,6 +1626,79 @@ HD_JOBS=4 hd check    # four threads
 > **Why.** Many agents often run `hd` at once on one machine. Sizing each
 > run from the free cores, and capping it at 8, keeps them from starving
 > each other.
+
+## Durable Runs
+
+A **durable run** records each host call of its program, so a run that
+stops early can resume where it stopped.
+
+```sh
+hd --engine wasmtime --durable order.hd   # prints the run's id, then runs
+# ... Ctrl-C, a crash or the time limit stops it
+hd resume                                 # continues the stopped run
+hd resume --list                          # lists the runs
+hd resume --cancel 7f3a2c...              # ends a stopped run
+```
+
+### Starting A Durable Run
+
+1. r[cli.durable.start] `hd --durable FILE` and `hd run --durable [NAME]` start a durable run of the program they run.
+2. r[cli.durable.id] Before the program's first host call, `hd` writes the run's id to standard error: 32 lowercase hexadecimal digits.
+3. r[cli.durable.id.json] With `--format json`, it writes the id as one JSON line instead: an object with `kind` `"run"` and the field `id`.
+4. r[cli.durable.store] The run is kept under `.hd/runs/` of the package at or above the working directory, or of the working directory outside a package.
+5. r[cli.durable.pin] The run keeps the module it runs, the grant, the program's arguments, the working directory and the time limit.
+6. r[cli.durable.pin.providers] It also keeps the identity, by [`module.host.package.identity`](../lang/10-modules.md#r-module.host.package.identity), of each package host provider the program binds.
+7. r[cli.durable.record] Each host call is recorded before it is made, and its result before the program receives it.
+8. r[cli.durable.engine] A durable run runs on the Wasmtime engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
+9. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
+10. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
+
+A durable run whose program starts a thread or a worker, or listens as a
+server, cannot be recorded call by call.
+
+11. r[cli.durable.unsupported] Such a call ends the run with a panic, and the run is finished. Panic: `durable-unsupported`.
+
+### Stopping And Resuming
+
+1. r[cli.durable.stopped] A run that `hd` ends before its program ends stays stopped. A signal, the [time limit](#r-cli.limit.time) or a host failure leaves a run stopped.
+2. r[cli.durable.finished] A run whose program exits or panics otherwise is finished, and records its exit status or panic.
+3. r[cli.resume] `hd resume ID` resumes the stopped run ID of the working directory's `.hd/runs/`, and `hd resume` the stopped run that started last.
+4. r[cli.resume.pinned] A resume runs the kept module with the kept grant, arguments and time limit, in the kept working directory, whatever its own working directory.
+5. r[cli.resume.replay] A host call with a recorded result returns that result and does not reach the host, so its effects, such as printed lines, do not repeat.
+6. r[cli.resume.live] Past the recorded calls, the program runs as a new run does.
+7. r[cli.resume.in-flight] A call recorded without its result is made again.
+8. r[cli.resume.lost] A resource that a recorded call opened, and the program still holds, is closed after a resume: its next use fails as closed.
+9. r[cli.resume.providers] A resume selects the package host providers again, as the start selected them. A resume whose selected identities are not the kept ones is refused.
+10. r[cli.resume.time-limit] `hd resume --time-limit DURATION` replaces the kept limit for this resume. A limit counts from the resume's start.
+11. r[cli.resume.cap] `hd resume` with `--cap` is refused, since a run keeps the grant it started with.
+12. r[cli.resume.exit] A resume exits with the program's status, by [`cli.exit.program`](#r-cli.exit.program).
+
+### Refused Runs
+
+A resume that cannot run its run is refused: it writes one diagnostic,
+exits with status 1, and the run stays as it was.
+
+1. r[cli.resume.refused] A resume is refused when no run has the id, or the run is running, finished or cancelled.
+2. r[cli.resume.refused.running] A refusal of a running run names the process that runs it.
+3. r[cli.resume.refused.identity] A resume is refused when this `hd` reads another journal format, or serves another host ABI, than the run needs.
+4. r[cli.resume.refused.damaged] A resume is refused when the run's kept files are damaged, or the kept module is not the one the run recorded.
+5. r[cli.resume.diverged] A program that makes another call than the record has at that point is refused there, with status 1. The record is kept unchanged.
+6. r[cli.resume.none] `hd resume` with no ID is refused when no run is stopped.
+
+### Listing And Cancelling Runs
+
+1. r[cli.resume.list] `hd resume --list` writes one line per run of the working directory's `.hd/runs/`, oldest first.
+2. r[cli.resume.list.fields] A line gives the run's id, its program, its start in UTC, its status and the number of recorded rows.
+3. r[cli.resume.list.json] With `--format json`, each line is a JSON object with `kind` `"run"` and the fields `id`, `program`, `started`, `status` and `rows`.
+4. r[cli.resume.list.status] `status` is `"running"`, `"stopped"`, `"cancelled"`, `"finished"`, `"incompatible"` or `"corrupt"`.
+5. r[cli.resume.list.detail] A running run also has `process`; a finished run `exit` or `panic`, its panic category; an incompatible or corrupt run `reason`.
+6. r[cli.resume.cancel] `hd resume --cancel ID` marks the stopped run ID cancelled, durably, without running its program. The program's cleanup does not run.
+7. r[cli.resume.cancel.refused] Cancelling a run that is running, finished or cancelled is refused, by [Refused Runs](#refused-runs).
+
+> **Why.** A run keeps its module, grant and directory, as Temporal's
+> pinned workflows and Restate's deployments keep theirs. An edit or an
+> upgrade then applies to new runs, and a resume never meets code its
+> record did not come from.
 
 ## Workspace Mode
 

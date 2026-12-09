@@ -1,0 +1,7 @@
+# A durable run that starts a thread outside a step panics with
+# durable-unsupported, and the run is finished with that panic.
+run: hd --engine wasmtime --durable main.hd
+exit: 3
+stdout: before
+run: hd resume --list --format json
+stdout-json: [{"kind":"run","status":"finished","panic":"durable-unsupported"}]

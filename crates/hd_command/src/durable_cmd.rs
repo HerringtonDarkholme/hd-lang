@@ -152,10 +152,18 @@ pub(crate) fn start(
 fn announce(id: u128, json: bool) {
     let id = runs::id_text(id);
     if json {
-        eprintln!("{}", serde_json::json!({ "durable_run": id }));
+        eprintln!("{}", serde_json::json!({ "kind": "run", "id": id }));
     } else {
         eprintln!("durable run {id}; continue it with `hd resume {id}`");
     }
+}
+
+/// A command line `hd resume` does not take.
+enum Wrong {
+    /// A usage error, status 101 (`cli.exit.hd-failure`).
+    Usage(String),
+    /// `--cap`, refused with status 1 (`cli.resume.cap`).
+    Cap,
 }
 
 /// The words of `hd resume`.
@@ -167,7 +175,9 @@ struct Words {
     time_limit: Option<u64>,
 }
 
-fn words(args: &[OsString]) -> Result<Words, String> {
+/// The words of `hd resume`, or why not: a usage error, or the refusal
+/// of `--cap` (`cli.resume.cap`).
+fn words(args: &[OsString]) -> Result<Words, Wrong> {
     let mut w = Words {
         id: None,
         list: false,
@@ -178,33 +188,37 @@ fn words(args: &[OsString]) -> Result<Words, String> {
     let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
-        if flags.take(args, &mut i, &[Flag::Format, Flag::TimeLimit])? {
+        if flags
+            .take(args, &mut i, &[Flag::Format, Flag::TimeLimit])
+            .map_err(Wrong::Usage)?
+        {
             continue;
         }
         let text = args[i].to_string_lossy();
         match text.as_ref() {
             "--list" => w.list = true,
             "--cancel" => w.cancel = true,
-            "--cap" => {
-                return Err(
-                    "`hd resume` takes no `--cap`: a durable run keeps the grants it started with"
-                        .into(),
-                );
+            cap if cap == "--cap" || cap.starts_with("--cap=") => {
+                return Err(Wrong::Cap);
             }
             flag if flag.starts_with('-') => {
-                return Err(format!("`hd resume` has no option `{flag}`"));
+                return Err(Wrong::Usage(format!("`hd resume` has no option `{flag}`")));
             }
             id if w.id.is_none() => w.id = Some(id.to_owned()),
-            _ => return Err("`hd resume` takes at most one run ID".into()),
+            _ => return Err(Wrong::Usage("`hd resume` takes at most one run ID".into())),
         }
         i += 1;
     }
     (w.json, w.time_limit) = (flags.json, flags.limits.wall_ms);
     if w.list && (w.cancel || w.id.is_some() || w.time_limit.is_some()) {
-        return Err("`hd resume --list` takes no run ID and no other option".into());
+        return Err(Wrong::Usage(
+            "`hd resume --list` takes no run ID and no other option".into(),
+        ));
     }
     if w.cancel && (w.id.is_none() || w.time_limit.is_some()) {
-        return Err("`hd resume --cancel` takes one run ID and no other option".into());
+        return Err(Wrong::Usage(
+            "`hd resume --cancel` takes one run ID and no other option".into(),
+        ));
     }
     Ok(w)
 }
@@ -214,7 +228,13 @@ fn words(args: &[OsString]) -> Result<Words, String> {
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
     let w = match words(args) {
         Ok(w) => w,
-        Err(e) => return refuse(&mut Reporter::stderr(false), &e),
+        Err(Wrong::Usage(e)) => return crate::fail(&e),
+        Err(Wrong::Cap) => {
+            return refuse(
+                &mut Reporter::stderr(false),
+                "`hd resume` takes no `--cap`: a durable run keeps the grant it started with",
+            );
+        }
     };
     let mut rep = Reporter::stderr(w.json);
     let cwd = match std::env::current_dir() {
@@ -377,19 +397,32 @@ fn list(root: &Path, json: bool, rep: &mut Reporter) -> ExitCode {
         Err(e) => return refuse(rep, &e.to_string()),
     };
     if json {
-        let rows: Vec<serde_json::Value> = listed
-            .iter()
-            .map(|l| {
-                serde_json::json!({
-                    "id": runs::id_text(l.id),
-                    "program": l.program,
-                    "started": utc(l.started_ns),
-                    "status": status(&l.status),
-                    "rows": l.rows,
-                })
-            })
-            .collect();
-        println!("{}", serde_json::Value::Array(rows));
+        // JSON lines (`cli.resume.list.json`): one `run` object per run.
+        for l in &listed {
+            let mut row = serde_json::json!({
+                "kind": "run",
+                "id": runs::id_text(l.id),
+                "program": l.program,
+                "started": utc(l.started_ns),
+                "rows": l.rows,
+            });
+            let (word, detail) = match &l.status {
+                Status::Running(pid) => ("running", pid.map(|p| ("process", p.into()))),
+                Status::Stopped => ("stopped", None),
+                Status::Cancelled => ("cancelled", None),
+                Status::Finished(End::Exit(code)) => ("finished", Some(("exit", (*code).into()))),
+                Status::Finished(End::Panic(p)) => {
+                    ("finished", Some(("panic", p.category.clone().into())))
+                }
+                Status::Incompatible(m) => ("incompatible", Some(("reason", m.clone().into()))),
+                Status::Corrupt(m) => ("corrupt", Some(("reason", m.clone().into()))),
+            };
+            row["status"] = word.into();
+            if let Some((key, value)) = detail {
+                row[key] = value;
+            }
+            println!("{row}");
+        }
     } else {
         for Listed {
             id,

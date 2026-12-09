@@ -499,3 +499,7 @@ new-template-links-cycle	cli.new.template.links.dangling,cli.new.template.check-
 dep-links-hash	cli.sum.tree,cli.sum.hash,cli.sum.keep,cli.dep.verify
 new-template-links-existing	cli.new.existing,cli.new.template.rules
 new-template-links-clean-cache	cli.clean.cache,cli.clean.cache.link-entries,cli.clean.cache.foreign-entry-with-links,cli.clean.cache.refetch
+durable-run-ordinary	cli.durable.ordinary,cli.resume.none,cli.resume.list.json
+durable-run-finished	cli.durable.start,cli.durable.id.json,cli.durable.store,cli.durable.finished,cli.resume.exit,cli.resume.list.json,cli.resume.list.status,cli.resume.list.detail,cli.resume.refused,cli.durable.clean,cli.json.kind
+durable-unsupported	cli.durable.unsupported,cli.resume.list.detail
+durable-resume-refused	cli.resume.none,cli.resume.refused,cli.resume.cancel.refused,cli.resume.cap,cli.durable.engine

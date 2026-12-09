@@ -153,11 +153,9 @@ pub(crate) fn start_in(
 fn waits(dir: &Scratch, id: &str, rows: u64) {
     let deadline = std::time::Instant::now() + Duration::from_mins(1);
     loop {
-        let list = run(dir, &["resume", "--list", "--format", "json"]);
-        let listed: serde_json::Value = serde_json::from_slice(&list.stdout).expect("JSON");
-        let journaled = listed
-            .as_array()
-            .and_then(|runs| runs.iter().find(|r| r["id"] == id))
+        let journaled = listed(dir)
+            .iter()
+            .find(|r| r["id"] == id)
             .and_then(|r| r["rows"].as_u64());
         if journaled.is_some_and(|journaled| journaled >= rows) {
             return;
@@ -165,6 +163,17 @@ fn waits(dir: &Scratch, id: &str, rows: u64) {
         assert!(std::time::Instant::now() < deadline, "{journaled:?} rows");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// `hd resume --list --format json` in `dir`: one `run` object per line.
+fn listed(dir: &Scratch) -> Vec<serde_json::Value> {
+    let list = run(dir, &["resume", "--list", "--format", "json"]);
+    assert!(list.status.success(), "{}", text(&list.stderr));
+    list.stdout
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).expect("a JSON line"))
+        .collect()
 }
 
 /// Stops `child` as Ctrl-C does. SIGTERM ends `hd` as SIGINT does
@@ -197,6 +206,11 @@ fn ctrl_c_leaves_a_run_that_resumes_silently_with_its_own_status() {
         text(&resumed.stderr)
     );
     assert_eq!(resumed.status.code(), Some(7));
+    let rows = listed(&dir);
+    assert_eq!(
+        (&rows[0]["status"], &rows[0]["exit"]),
+        (&"finished".into(), &7.into())
+    );
     refused(&run(&dir, &["resume", &id]), "the run has finished");
     refused(&run(&dir, &["resume"]), "no stopped durable run");
 }
@@ -281,6 +295,9 @@ fn a_failed_run_is_refused() {
     let id = announced(&text(&out.stderr));
     let list = text(&run(&dir, &["resume", "--list"]).stdout);
     assert!(list.contains("finished (panic: explicit-panic)"), "{list}");
+    let rows = listed(&dir);
+    assert_eq!(rows[0]["status"], "finished");
+    assert_eq!(rows[0]["panic"], "explicit-panic");
     refused(&run(&dir, &["resume", &id]), "the run has finished");
 }
 
@@ -295,6 +312,9 @@ fn a_running_run_is_locked_and_a_cancelled_one_is_refused() {
         list.contains(&format!("running (process {})", child.id())),
         "{list}"
     );
+    let rows = listed(&dir);
+    assert_eq!(rows[0]["status"], "running");
+    assert_eq!(rows[0]["process"], child.id());
     refused(
         &run(&dir, &["resume", "--cancel", &id]),
         "running in process",
@@ -304,8 +324,9 @@ fn a_running_run_is_locked_and_a_cancelled_one_is_refused() {
     assert!(cancelled.status.success(), "{}", text(&cancelled.stderr));
     refused(&run(&dir, &["resume", &id]), "cancelled");
     refused(&run(&dir, &["resume", "--cancel", &id]), "cancelled");
-    let list = run(&dir, &["resume", "--list", "--format", "json"]);
-    let rows: serde_json::Value = serde_json::from_slice(&list.stdout).expect("JSON");
+    let rows = listed(&dir);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["kind"], "run");
     assert_eq!(rows[0]["id"], id.as_str());
     assert_eq!(rows[0]["program"], "main.hd");
     assert_eq!(rows[0]["status"], "cancelled");
@@ -331,7 +352,9 @@ fn a_damaged_or_foreign_run_is_refused() {
         "no durable run has the id",
     );
     refused(&run(&dir, &["resume", &id, "--cap", "Console"]), "--cap");
-    refused(&run(&dir, &["resume", "--list", &id]), "--list");
+    // A usage error is no refusal: status 101 (`cli.exit.hd-failure`).
+    let usage = run(&dir, &["resume", "--list", &id]);
+    assert_eq!(usage.status.code(), Some(101), "{}", text(&usage.stderr));
 }
 
 #[test]

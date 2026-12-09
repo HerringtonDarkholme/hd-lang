@@ -18,7 +18,7 @@ A completed call is never made again. `@step` on a function, or a
 `step_do!("name"):` block, groups calls into one step: a completed step's
 result is recorded once, and a resume returns it without running it again.
 
-- **Tier 1, make it work.** `hd run --durable` and `hd resume` keep an
+- **Tier 1, make it work.** `hd --durable FILE`, `hd run --durable` and `hd resume` keep an
   append-only file journal on one machine. `std.durable` adds `@step`
   and `step_do!`. The one compiler change rewrites an `@step`
   function's body into a `step_do!`.
@@ -51,10 +51,10 @@ for turn in 0..10:
 ```
 
 ```text
-$ hd run --durable order.hd
-run 7f3a2c started (.hd/runs/7f3a2c)
+$ hd --durable order.hd
+durable run 7f3a2c...; continue it with `hd resume 7f3a2c...`
 ^C                                   # or kill -9; see "Guarantees" for power loss
-$ hd resume 7f3a2c                   # replays the charge from the journal,
+$ hd resume 7f3a2c...                # replays the charge from the journal,
 order 42 done                        # waits the hours left, then reminds
 ```
 
@@ -72,7 +72,7 @@ well as a whole function.
 5. Under `--durable`, `Fs` syncs file data, and the directory for a new or renamed file, before acknowledging a write, so a journaled write survives power loss.
 6. Package providers (`@host`, JS or C) are journaled like std's host calls, inside or outside a step, with no annotation. Threads, workers and server `listen` start runtime structures rather than make one call, so they are allowed inside a step and refused outside one: a step reruns as a whole and records only its `Wire` result.
 7. Each run is pinned to its program bytes; `hd resume` runs the pinned copy, and edits apply to new runs. The run also records its journal format, host ABI and provider identities, and any hd that serves those can resume it, so an hd upgrade does not strand a sleeping run. Vercel, void.cloud, Restate and Temporal's Pinned mode do the same.
-8. `hd run --durable FILE` starts a run and prints its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists stopped runs; `hd resume --cancel ID` ends one.
+8. `hd --durable FILE [-- ARGS]` and `hd run --durable [NAME]` start a run and print its id; Ctrl-C leaves it resumable; `hd resume [ID]` continues the most recent stopped run or the given one; `hd resume --list` lists the runs; `hd resume --cancel ID` ends one; `--format json` gives JSON lines. Applied in [Durable Runs](../../spec/cli/command-line.md#durable-runs).
 9. **Parked:** where tier 2 runs (hd's own host, or a Temporal or Restate adapter) is asked again only when durable hd is a business ("ask this until this is a business"). Appendix C keeps the comparison.
 10. Outside a durable run, a step runs in place, so tests keep their `$.with` fakes. In a durable run it runs in its own instance (owner: "approve"). `hd test` catches none of the four differences between the two:
     - In place, a step may use a `$.with` provider. In a durable run, the run ends with `durable-unsupported`.
@@ -720,7 +720,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 
 - **The journal** (`crates/hd_run/src/journal.rs`): rows with CRCs. `read` stops at the first bad row, without telling a torn tail from interior corruption. Arguments over 8 bytes are stored as a digest. Its header says "resume (§6) is not built". It stays the REPL's.
 - **The durable journal** (`crates/hd_run/src/durable.rs`): the rows above (intent with its request and the engine's probes, result, abort, wake, cancel, step begin and end, end), each synced before its writer returns, and the strict reader that cuts a torn tail and refuses interior corruption.
-- **The run directory** (`crates/hd_run/src/runs.rs`): `publish` and `open` of `.hd/runs/<id>` in the order above, with `run.json`, the pinned program's hash, the lock and the identity check. No command creates a run yet.
+- **The run directory** (`crates/hd_run/src/runs.rs`): `publish` and `open` of `.hd/runs/<id>` in the order above, with `run.json`, the pinned program's hash, the lock and the identity check, and `cancel` and `list`. `hd --durable FILE`, `hd run --durable` and `hd resume` (`crates/hd_command/src/durable_cmd.rs`) start, resume, list and cancel runs.
 - **The engine on the import boundary** (`crates/hd_run/src/durable/engine.rs`, `crates/hd_run_wasmtime/src/host/boundary.rs`): every Wasmtime import, std's, a package's or a C provider's, is defined behind one interception point that gives a wrapping engine each call's request before dispatch and its reply before delivery. A C call's reference arguments are its request bytes, and its mutable ones after the call are part of its reply, which a served reply writes back. Tier 1's engine records intents, results, aborts, wakes, cancels and the end, and refuses threads, workers and server `listen` with `durable-unsupported`.
 - **Tier 1's `decide` and the probes** (`crates/hd_run/src/durable/decide.rs`): before a file-checked `FsWrite` call, the engine probes the `lstat` of each path it names through the host's own `FsRead` provider, with the runtime's authority, and records the states in the intent. `decide` settles a call with no result: the file check of each covered method, `Lost` for a call whose result holds a handle, and resend for the rest. A `create_temp_dir` cannot be proved, since its name is not recorded. Requests, replies and probes decode with `hd_host_abi::wire`, the codec both hosts' import code uses, built only where a host needs it, so the web compiler does not grow. A test engine that resends only idempotent HTTP requests needs no protocol or provider change. A resume does not apply `decide` yet.
 - **Replay** (`crates/hd_run/src/replay.rs`, served from `crates/hd_run_wasmtime/src/host/link.rs`): a replayed call returns no live object.
@@ -749,12 +749,12 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 - **Sandbox:** grants come from `run.json`, and `--cap` is refused on resume. Of the limits, only `--time-limit` may change on resume.
 
 **CLI.**
-- `hd run --durable FILE [ARGS]` prints the run id.
+- `hd --durable FILE [-- ARGS]` and `hd run --durable [NAME]` print the run id.
 - `hd resume [ID]` resumes the given run, or the most recent stopped one. `hd resume --list` lists runs: id, program, started, status and rows.
-- `--json` is available.
+- `--format json` is available, as JSON lines of `kind` `"run"`.
 - A resume exits with the program's status. A refusal (locked, finished, identity mismatch, corruption, divergence) exits 1 with one diagnostic.
 - Runs live in `.hd/runs/`. `hd clean` keeps them.
-- Conformance cases go in `spec/cli/command-line.md`, through `spec-update` after approval.
+- The rules are [Durable Runs](../../spec/cli/command-line.md#durable-runs), with the `durable-*` CLI conformance cases.
 
 **Tier 1 tests.** Each concurrency test asserts that every guest-visible
 handle is live or failed in a defined way, not only the final output.

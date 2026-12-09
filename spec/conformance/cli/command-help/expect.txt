@@ -9,6 +9,7 @@ stdout:   FILE.cwasm  run a native release artifact that hd build wrote
 stdout:   --repl      run a REPL session whose inputs are the lines of FILE
 stdout:   build       build the package's executables, or the module of one FILE in the package
 stdout:   run         run the package's executable, or the executable or task named NAME
+stdout:   resume      continue a stopped durable run, or list or cancel the runs
 stdout:   test        run the test cases of the package, or of FILE
 stdout:   check       type-check the package, or FILE, without running it
 stdout:   lint        report optional advice; --fix applies behavior-preserving edits
@@ -35,7 +36,7 @@ run: hd fix
 exit: 101
 stderr: error: `fix` is no command of hd; `hd help` lists them
 run: hd help run
-stdout: usage: hd run [--release] [--engine NAME] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]
+stdout: usage: hd run [--release] [--engine NAME] [--durable] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]
 stdout:
 stdout: Run the package's executable, or the executable or task named NAME.
 stdout:
@@ -46,6 +47,7 @@ stdout:
 stdout: flags:
 stdout:   --release              build for release: integer overflow wraps instead of panicking
 stdout:   --engine NAME          run on the engine NAME; the default is HD_ENGINE, else the implementation's own
+stdout:   --durable              run on wasmtime as a durable run, which hd resume continues after Ctrl-C, its time limit or a crash
 stdout:   --profile[=FILE]       record Wasmtime guest samples as Firefox profiler JSON; default profile.json
 stdout:   -p, --package NAME     act on the workspace member NAME only; may be repeated
 stdout:   --cap NAME=VALUE       grant the capability NAME: true, false, or a comma-separated list, as in Http=api.example.com

@@ -1,0 +1,12 @@
+use std.http.{Http, post}
+use std.time.{Clock, ms, sleep}
+
+# Three charges in order, each a POST the fake server counts, with a
+# sleep between them.
+pub fn main!() -> void $ Console + Clock + Http:
+    for i in 0..3:
+        match post!("http://127.0.0.1:PORT/charge/${i}", i):
+            .Ok(_) => println("charged ${i}")
+            .Err(_) => println("failed ${i}")
+        sleep!(ms(1))
+    println("done")

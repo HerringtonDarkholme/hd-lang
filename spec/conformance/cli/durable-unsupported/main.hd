@@ -1,0 +1,9 @@
+use std.thread.{Scope, scope}
+
+pub fn main() -> void $ Console:
+    println("before")
+    total := scope(fn(s: &mut Scope) -> i64:
+        h := s.spawn(fn() -> i64: 2)
+        h.join()
+    )
+    println("after ${total}")

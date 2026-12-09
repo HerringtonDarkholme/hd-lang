@@ -1,0 +1,15 @@
+# A durable run of a package writes its id as a JSON line, keeps the run
+# under .hd/runs of the package, and ends with the program's status. The
+# finished run is listed with that status, is not resumed, and survives
+# `hd clean`.
+run: hd run --engine wasmtime --durable --format json
+exit: 7
+stdout: charged
+stderr-json: [{"kind":"run","id":null},{"kind":"summary","errors":0,"warnings":0,"passed":0,"failed":0,"ignored":0,"status":7}]
+file: .hd/runs
+run: hd resume --list --format json
+stdout-json: [{"kind":"run","id":null,"program":"shop","started":null,"status":"finished","exit":7,"rows":null}]
+run: hd resume
+exit: 1
+run: hd clean
+file: .hd/runs

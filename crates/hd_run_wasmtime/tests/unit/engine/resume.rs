@@ -41,6 +41,13 @@ impl Sink for Disk {
 }
 
 pub(crate) fn build(source: &str) -> Vec<u8> {
+    build_as(source, true)
+}
+
+/// [`build`], checked or not. A checked build audits its blocks at the
+/// end, and the bridged `Http` provider's object fails that audit
+/// (#2981), so an `Http` program builds unchecked until that is fixed.
+fn build_as(source: &str, checked: bool) -> Vec<u8> {
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
@@ -51,7 +58,7 @@ pub(crate) fn build(source: &str) -> Vec<u8> {
         &Packages {
             target: hd_base::EngineTarget::Wasmtime,
             level: OptLevel::Dev,
-            checked: true,
+            checked,
             build_profile: BuildProfile::Checked,
             ..Default::default()
         },
@@ -511,6 +518,114 @@ fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
                     _ => {}
                 }
             }
+        }
+    }
+}
+
+/// A fake payment server on loopback: it answers each request `200 OK`
+/// and counts the POSTs to `/charge/N` by `N`. Its port and its counts.
+fn charge_server() -> (u16, Arc<Mutex<Vec<usize>>>) {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let charges = Arc::new(Mutex::new(vec![0; 3]));
+    let counted = Arc::clone(&charges);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = std::io::BufReader::new(stream);
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                let lower = line.to_ascii_lowercase();
+                if let Some(value) = lower.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            if let Some(n) = head
+                .strip_prefix("POST /charge/")
+                .and_then(|rest| rest.split(' ').next())
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                counted.lock().unwrap()[n] += 1;
+            }
+            let _ = reader
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        }
+    });
+    (port, charges)
+}
+
+/// The counts of `charges` since the last call, which it resets.
+fn taken(charges: &Mutex<Vec<usize>>) -> Vec<usize> {
+    std::mem::replace(&mut *charges.lock().unwrap(), vec![0; 3])
+}
+
+/// The charges whose POST has its result in `journal`: an `hd:Http`
+/// `send.start` intent whose request names `/charge/N`, then its result.
+fn charged(journal: &Journal) -> Vec<usize> {
+    journal
+        .events()
+        .iter()
+        .filter_map(|e| match e {
+            Event::Result { op, .. } => match journal.event(*op) {
+                Some(Event::Intent {
+                    import, request, ..
+                }) if journal.import(*import) == Some(("hd:Http", "send.start")) => {
+                    (0..3).find(|n| {
+                        let path = format!("/charge/{n}");
+                        request.windows(path.len()).any(|w| w == path.as_bytes())
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The design's first tier-1 test: completed sequential HTTP calls are
+/// not sent again, and the one in flight at the crash is. Cut after every
+/// row of one run's journal, torn or not, a resume sends each charge
+/// whose result the kept rows lack exactly once, and no other.
+#[test]
+fn a_crash_at_any_row_sends_each_charge_without_a_result_once() {
+    let (port, charges) = charge_server();
+    let wasm = build_as(
+        &include_str!("resume/charges.hd").replace("PORT", &port.to_string()),
+        false,
+    );
+    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
+    assert_eq!(whole.out, "charged 0\ncharged 1\ncharged 2\ndone\n");
+    assert_eq!(taken(&charges), [1, 1, 1]);
+    let uninterrupted = durable::read(&bytes, RUN).unwrap();
+    assert_eq!(charged(&uninterrupted), [0, 1, 2]);
+    let ends = row_ends(&bytes);
+    assert_eq!(ends.len(), uninterrupted.events().len());
+    for k in 1..ends.len() {
+        for torn in [false, true] {
+            let end = if torn {
+                usize::midpoint(ends[k - 1], ends[k])
+            } else {
+                ends[k - 1]
+            };
+            let (journal, second, after) = resume(&wasm, &bytes[..end]);
+            assert_eq!(second.end, Ok(Outcome::Exit(0)), "row {k}: {}", second.err);
+            assert!(second.out.ends_with("done\n"), "row {k}: {}", second.out);
+            let kept = charged(&journal);
+            let sent: Vec<usize> = (0..3).map(|n| usize::from(!kept.contains(&n))).collect();
+            assert_eq!(taken(&charges), sent, "row {k}");
+            let resumed = durable::read(&after, RUN).unwrap();
+            assert!(resumed.ended(), "row {k}");
+            assert_eq!(charged(&resumed), [0, 1, 2], "row {k}");
         }
     }
 }

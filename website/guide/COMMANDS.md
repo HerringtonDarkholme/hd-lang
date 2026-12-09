@@ -103,6 +103,27 @@ generator: values live in WebAssembly linear memory, and counted objects use
 reference counting plus cycle collection. Node and wasmtime execute the same
 module.
 
+A long run, such as one that charges a card and sends a reminder a day
+later, can be durable. `hd --durable FILE` and `hd run --durable` record
+each host call on the Wasmtime engine. A run that Ctrl-C, a crash or its
+time limit stops then continues with `hd resume`, and does not repeat
+what it already did:
+
+```sh
+$ hd --engine wasmtime --durable order.hd
+durable run 7f3a...; continue it with `hd resume 7f3a...`
+charge
+^C
+$ hd resume
+remind
+```
+
+`hd resume --list` lists the runs, and `hd resume --cancel ID` ends a
+stopped one. A resume keeps the program, arguments and grants the run
+started with.
+
+Read next: [Durable Runs](../../spec/cli/command-line.md#durable-runs).
+
 ## Parse Your Program's Arguments
 
 `std.cli.ArgParser` declares your program's options and provides `-h` and

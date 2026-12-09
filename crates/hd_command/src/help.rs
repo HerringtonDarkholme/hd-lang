@@ -35,6 +35,10 @@ const TIME_LIMIT: (&str, &str) = (
     "--time-limit DURATION",
     "limit how long the program runs, as 30s; past it the program panics",
 );
+const DURABLE: (&str, &str) = (
+    "--durable",
+    "run on wasmtime as a durable run, which hd resume continues after Ctrl-C, its time limit or a crash",
+);
 const SAMPLING: (&str, &str) = (
     "--profile[=FILE]",
     "record Wasmtime guest samples as Firefox profiler JSON; default profile.json",
@@ -57,12 +61,14 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "FILE",
         summary: "run FILE as a single-file program, which may use only std",
-        usage: "hd [--release] [--engine NAME] [--profile[=FILE]] [--cap NAME=VALUE] [--time-limit DURATION] FILE [-- ARGS]",
+        usage: "hd [--release] [--engine NAME] [--durable] [--profile[=FILE]] [--cap NAME=VALUE] [--time-limit DURATION] FILE [-- ARGS]",
         about: &[
             "Run FILE as a single-file program. Outside a package it may use only std;",
             "words after -- are the program's arguments.",
         ],
-        flags: &[RELEASE, ENGINE, SAMPLING, CAP, TIME_LIMIT, FORMAT, JOBS],
+        flags: &[
+            RELEASE, ENGINE, DURABLE, SAMPLING, CAP, TIME_LIMIT, FORMAT, JOBS,
+        ],
     },
     Command {
         name: "FILE.wasm",
@@ -123,7 +129,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "run",
         summary: "run the package's executable, or the executable or task named NAME",
-        usage: "hd run [--release] [--engine NAME] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]",
+        usage: "hd run [--release] [--engine NAME] [--durable] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]",
         about: &[
             "Run the package's executable, or the executable or task named NAME.",
             "",
@@ -132,7 +138,31 @@ const COMMANDS: &[Command] = &[
             "one [[executable]] table of hd.toml. Words after -- are the program's arguments.",
         ],
         flags: &[
-            RELEASE, ENGINE, SAMPLING, PACKAGE, CAP, TIME_LIMIT, FORMAT, JOBS,
+            RELEASE, ENGINE, DURABLE, SAMPLING, PACKAGE, CAP, TIME_LIMIT, FORMAT, JOBS,
+        ],
+    },
+    Command {
+        name: "resume",
+        summary: "continue a stopped durable run, or list or cancel the runs",
+        usage: "hd resume [ID] [--time-limit DURATION] | hd resume --list | hd resume --cancel ID",
+        about: &[
+            "Continue the durable run ID, or the stopped one that started last, under .hd/runs",
+            "of the package, or of the current directory outside one. The run replays what it",
+            "already did without repeating it, then goes on, and hd resume exits with its status.",
+            "It keeps the program, arguments, grants and directory it started with; only",
+            "--time-limit may change. A run that cannot resume is refused with status 1.",
+        ],
+        flags: &[
+            TIME_LIMIT,
+            FORMAT,
+            (
+                "--list",
+                "list the runs: id, program, start, status and rows",
+            ),
+            (
+                "--cancel ID",
+                "end the stopped run ID without running its cleanup",
+            ),
         ],
     },
     Command {

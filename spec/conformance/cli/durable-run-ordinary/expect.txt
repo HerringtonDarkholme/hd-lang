@@ -1,0 +1,9 @@
+# A run without --durable keeps nothing under .hd/runs, so `hd resume`
+# finds no stopped run and the list is empty.
+run: hd main.hd
+stdout: done
+no-file: .hd
+run: hd resume
+exit: 1
+run: hd resume --list --format json
+stdout-json: []
