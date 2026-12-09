@@ -18,7 +18,18 @@
       local.set $t1
       local.get $t0
       i32.load $heap
-      call $rt:list_unique'1
+      local.tee $t2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      i32.const 1
+      i32.eq
+      if (result i32)
+        local.get $t2
+      else
+        local.get $t2
+        call $rt:list_unique'1
+      end
       local.set $t2
       local.get $t0
       local.get $t2
@@ -102,7 +113,18 @@
         br_if 1
         local.get $t1
         i32.load $heap
-        call $rt:list_unique'2
+        local.tee $t2
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t2
+        else
+          local.get $t2
+          call $rt:list_unique'2
+        end
         local.set $t2
         local.get $t1
         local.get $t2

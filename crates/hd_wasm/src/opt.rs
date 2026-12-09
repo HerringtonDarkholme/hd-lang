@@ -5070,12 +5070,15 @@ pub(crate) fn drop_quiet_calls(f: &mut Func, free: &dyn Fn(SymId) -> Option<usiz
 /// (so its decrement reaches `suspect`), or a release while the collector
 /// traces (`Tracing`) still calls the helper, which does all the rest.
 /// `acyclic` drops the two collector tests, as no object takes part.
+/// A list/map uniqueness query returns its buffer at count one and otherwise
+/// keeps the original helper, including the complete copy-on-write slow path.
+/// The pipeline keeps checked queries as calls, so each audit runs once.
 /// Gives whether anything changed.
 pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     use crate::module::{HEAP, Val, mem};
     use wasm_encoder::BlockType;
     if !f.body.iter().any(|i| {
-        matches!(i, Ins::Call(id, _) if matches!(&*f.symbol(*id), Sym::Helper(Helper::RetainKnown | Helper::ReleaseKnown)))
+        matches!(i, Ins::Call(id, _) if matches!(&*f.symbol(*id), Sym::Helper(Helper::RetainKnown | Helper::ReleaseKnown | Helper::ListUnique { .. } | Helper::MapUnique { .. })))
     }) {
         return false;
     }
@@ -5097,6 +5100,24 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     };
     f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
+        if matches!(ins, Ins::Call(id, _) if matches!(&*f.symbol(id), Sym::Helper(Helper::ListUnique { .. } | Helper::MapUnique { .. })))
+        {
+            // Keep the header query at the caller even when the engine's
+            // inliner is disabled. Unlike retain/release, null is not skipped:
+            // invalid headers trap at the same load as the original helper.
+            f.op(I::LocalTee(t));
+            f.sub(8);
+            f.op(I::I32Load(mem(HEAP, 0, 2)));
+            f.i32(1);
+            f.op(I::I32Eq);
+            f.op(I::If(BlockType::Result(wasm_encoder::ValType::I32)));
+            f.get(t);
+            f.op(I::Else);
+            f.get(t);
+            f.push(ins);
+            f.op(I::End);
+            return;
+        }
         let known = match ins {
             Ins::Call(id, _) => match &*f.symbol(id) {
                 Sym::Helper(Helper::RetainKnown) => Some(true),

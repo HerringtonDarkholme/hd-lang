@@ -18,6 +18,7 @@ mod tail;
 mod task;
 mod tests;
 mod type_names;
+mod unique;
 mod views;
 mod wide;
 

@@ -4334,6 +4334,15 @@ impl Module {
                         {
                             note.map(|n| n.action)
                         }
+                        Ins::Op(Instruction::I32Load(m))
+                            if self.inline_counts
+                                && m.offset == 0
+                                && note.is_some_and(|n| {
+                                    n.action == crate::views::CountAction::Unique
+                                }) =>
+                        {
+                            Some(crate::views::CountAction::Unique)
+                        }
                         _ => None,
                     };
                     if let Some(action) = action

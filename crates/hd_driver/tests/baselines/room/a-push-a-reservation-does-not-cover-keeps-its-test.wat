@@ -147,7 +147,7 @@
     ;; 22 |     out
     local.get $out
   )
-  (func $copied (param $n i32) (result i32) (local $out i32) (local $snap i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $copied (param $n i32) (result i32) (local $out i32) (local $snap i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
     ;; 26 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
     local.get $n
@@ -178,7 +178,18 @@
         i32.add
         local.set $t2
         local.get $out
-        call $rt:list_unique
+        local.tee $t3
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t3
+        else
+          local.get $t3
+          call $rt:list_unique
+        end
         local.tee $out
         local.tee $t3
         i32.load $heap offset=4
@@ -209,11 +220,13 @@
         br 0
       end
     end
+    local.get $snap
+    local.set $t3
     block
-      local.get $snap
+      local.get $t3
       i32.eqz
       br_if 0
-      local.get $snap
+      local.get $t3
       i32.const 8
       i32.sub
       local.tee $n
@@ -230,7 +243,7 @@
       else
         local.get $t1
         if
-          local.get $snap
+          local.get $t3
           call $rt:release_ref
         end
       end
@@ -306,7 +319,7 @@
     ;; 80 |     out
     local.get $out
   )
-  (func $captured (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32) (local $t3 i32)
+  (func $captured (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t3 i32) (local $t2 i32)
     ;; 49 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -350,9 +363,22 @@
         local.set $t1
     ;; 53 |         f(i)
         local.get $t0
-        local.get $t0
         i32.load $heap offset=8
-        call $rt:list_unique
+        local.tee $t2
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t2
+        else
+          local.get $t2
+          call $rt:list_unique
+        end
+        local.set $t2
+        local.get $t0
+        local.get $t2
         i32.store $heap offset=8
         local.get $t0
         i32.load $heap offset=8
@@ -385,9 +411,22 @@
         i32.store $heap offset=4
     ;; 54 |         out.push(i)
         local.get $t0
-        local.get $t0
         i32.load $heap offset=8
-        call $rt:list_unique
+        local.tee $t2
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t2
+        else
+          local.get $t2
+          call $rt:list_unique
+        end
+        local.set $t2
+        local.get $t0
+        local.get $t2
         i32.store $heap offset=8
         local.get $t0
         i32.load $heap offset=8
@@ -430,29 +469,29 @@
     ;; 49 |     let mut out: List[usize] = []
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t2
     block
-      local.get $t1
+      local.get $t2
       i32.eqz
       br_if 0
-      local.get $t1
+      local.get $t2
       i32.const 8
       i32.sub
-      local.tee $i
+      local.tee $t1
       i32.load $heap
-      local.tee $t2
+      local.tee $i
       i32.const 1
       i32.gt_u
       if
+        local.get $t1
         local.get $i
-        local.get $t2
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t2
+        local.get $i
         if
-          local.get $t1
+          local.get $t2
           call $rt:release_ref
         end
       end
@@ -463,7 +502,7 @@
     i32.add
     global.set $stack
   )
-  (func $inserted (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32) (local $t3 i32)
+  (func $inserted (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t3 i32) (local $t2 i32)
     ;; 41 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -509,9 +548,22 @@
         local.set $t1
     ;; 44 |         out.push(i)
         local.get $t0
-        local.get $t0
         i32.load $heap offset=8
-        call $rt:list_unique
+        local.tee $t2
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t2
+        else
+          local.get $t2
+          call $rt:list_unique
+        end
+        local.set $t2
+        local.get $t0
+        local.get $t2
         i32.store $heap offset=8
         local.get $t0
         i32.load $heap offset=8

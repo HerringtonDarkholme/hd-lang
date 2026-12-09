@@ -24,7 +24,17 @@
     i64.add
     local.set $t0
     local.get $xs
-    call $rt:list_unique
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $xs
+    else
+      local.get $xs
+      call $rt:list_unique
+    end
     local.tee $xs
     local.get $j
     i32.const 8
@@ -89,7 +99,17 @@
     i64.load $heap offset=16
     ;; 13 |     ys[j] = 0
     local.get $xs
-    call $rt:list_unique
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $xs
+    else
+      local.get $xs
+      call $rt:list_unique
+    end
     local.tee $xs
     local.get $j
     i32.const 8
@@ -179,7 +199,17 @@
     end
     ;; 45 |     ys[j] = v
     local.get $xs
-    call $rt:list_unique
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $xs
+    else
+      local.get $xs
+      call $rt:list_unique
+    end
     local.set $xs
     local.get $j
     local.get $xs
@@ -194,9 +224,7 @@
     i32.const 8
     i32.mul
     i32.add
-    ;; 44 |     v := ys.get(j).unwrap_or(0)
     local.get $value
-    ;; 45 |     ys[j] = v
     i64.store $heap offset=16
     ;; 46 |     ys[0]
     i32.const 0
@@ -263,7 +291,17 @@
       i64.add
       local.set $v
       local.get $xs
-      call $rt:list_unique
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      i32.const 1
+      i32.eq
+      if (result i32)
+        local.get $xs
+      else
+        local.get $xs
+        call $rt:list_unique
+      end
       local.tee $xs
       local.get $j
       i32.const 8
@@ -316,7 +354,17 @@
     ;; 17 |     let mut ys = xs
     local.get $xs
     ;; 18 |     ys[j] = 5
-    call $rt:list_unique
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $xs
+    else
+      local.get $xs
+      call $rt:list_unique
+    end
     local.set $xs
     local.get $j
     local.get $xs
@@ -380,7 +428,17 @@
     i32.lt_u
     if
       local.get $xs
-      call $rt:list_unique
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      i32.const 1
+      i32.eq
+      if (result i32)
+        local.get $xs
+      else
+        local.get $xs
+        call $rt:list_unique
+      end
       local.tee $xs
       local.set $t1
     end

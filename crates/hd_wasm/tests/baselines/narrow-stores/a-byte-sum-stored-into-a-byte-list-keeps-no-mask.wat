@@ -12,7 +12,18 @@
     local.set $v
     local.get $counts
     i32.load $heap
-    call $rt:list_unique'1
+    local.tee $t0
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t0
+    else
+      local.get $t0
+      call $rt:list_unique'1
+    end
     local.set $t0
     local.get $counts
     local.get $t0
@@ -56,7 +67,18 @@
     ;; 11 |     counts[i] = c
     local.get $counts
     i32.load $heap
-    call $rt:list_unique'1
+    local.tee $t0
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t0
+    else
+      local.get $t0
+      call $rt:list_unique'1
+    end
     local.set $t0
     local.get $counts
     local.get $t0
@@ -93,7 +115,18 @@
     local.set $t0
     local.get $counts
     i32.load $heap
-    call $rt:list_unique'2
+    local.tee $t1
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t1
+    else
+      local.get $t1
+      call $rt:list_unique'2
+    end
     local.set $t1
     local.get $counts
     local.get $t1
@@ -128,7 +161,18 @@
     local.set $t0
     local.get $counts
     i32.load $heap
-    call $rt:list_unique'1
+    local.tee $t1
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t1
+    else
+      local.get $t1
+      call $rt:list_unique'1
+    end
     local.set $t1
     local.get $counts
     local.get $t1

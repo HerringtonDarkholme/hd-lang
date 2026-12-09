@@ -1,0 +1,46 @@
+# @dump: stdout wat counts
+# @build: dev | wasmtime release | wasmtime release checked | v8 release
+# expected: AOT embeds the count-one guard; checked/V8 retain the helper.
+# Shared and empty buffers still take the ordinary copy-on-write path.
+use std.meta.inline
+use std.testing.assert
+
+@inline(.Never)
+fn replace_list(values: &mut List[string]) -> void:
+    # subject
+    values[0] = "changed"
+
+@inline(.Never)
+fn append_list(values: &mut List[string]) -> void:
+    # subject
+    values.push("added")
+
+@inline(.Never)
+fn replace_map(values: &mut Map[string, string]) -> void:
+    # subject
+    values["key"] = "changed"
+
+pub fn main() -> void $ Console:
+    let mut values = ["original"]
+    saved := values
+    replace_list(&mut values)
+    assert(saved[0] == "original" && values[0] == "changed")
+    replace_list(&mut values)
+    assert(values[0] == "changed")
+
+    let mut empty: List[string] = []
+    append_list(&mut empty)
+    assert(empty.len() == 1 && empty[0] == "added")
+
+    let mut entries: Map[string, string] = { "key": "original" }
+    snapshot := entries
+    replace_map(&mut entries)
+    assert(snapshot.get("key").unwrap() == "original")
+    assert(entries.get("key").unwrap() == "changed")
+    replace_map(&mut entries)
+    assert(entries.get("key").unwrap() == "changed")
+
+    let mut vacant: Map[string, string] = {}
+    replace_map(&mut vacant)
+    assert(vacant.get("key").unwrap() == "changed")
+    println("cow ok")

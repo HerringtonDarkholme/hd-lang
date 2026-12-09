@@ -26,7 +26,18 @@
     ;; 11 |     values[0] = value
     local.get $values
     i32.load $heap
-    call $rt:list_unique
+    local.tee $t0
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t0
+    else
+      local.get $t0
+      call $rt:list_unique
+    end
     local.set $t0
     local.get $values
     local.get $t0
