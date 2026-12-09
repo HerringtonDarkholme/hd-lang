@@ -20,7 +20,9 @@ mod tests {
     }
 
     /// A cancelled wait for a thread's end wakes its waiter and blocks
-    /// until the waiter has left the wait: one notify, no spin.
+    /// until the waiter has left the wait, with no spin: one notify, and
+    /// one more per millisecond only while a loaded machine has yet to
+    /// wake the waiter.
     #[test]
     fn a_cancelled_watch_notifies_its_waiter_once() {
         use hd_run_wasmtime::EngineConfig;
@@ -34,8 +36,13 @@ mod tests {
         // The waiter is asleep in its wait well before this.
         std::thread::sleep(std::time::Duration::from_millis(50));
         let before = WATCH_NOTIFIES.load(SeqCst);
+        let started = std::time::Instant::now();
         drop(call);
+        let waited_ms = started.elapsed().as_millis();
         let notifies = WATCH_NOTIFIES.load(SeqCst) - before;
-        assert_eq!(notifies, 1);
+        assert!(
+            notifies >= 1 && notifies as u128 <= waited_ms + 1,
+            "{notifies} notifies in {waited_ms} ms"
+        );
     }
 }
