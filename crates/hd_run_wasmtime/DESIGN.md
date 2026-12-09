@@ -330,6 +330,14 @@ the variant index and the path.
 
 - Host methods are plain synchronous Rust functions, defined per import
   with `Linker::func_new` (`host/link.rs`).
+- **One interception point.** Every import, std's, the runtime's, a
+  package's and a C provider's, is defined through `host/boundary.rs`
+  `define`. A run that a durable engine wraps (`WasmtimeInstance::wrap`,
+  `RunOptions::engine`, `hd_run::durable::Engine`) sees each call's
+  request before dispatch and its reply before delivery, and may serve or
+  refuse it; providers know nothing about it. Without an engine a call
+  pays one check. See
+  [durable execution](../../docs/future-work/DURABLE_EXECUTION.md#how-it-works).
   wasmtime's async support is off: with start-and-poll, no Wasm call ever
   waits inside the engine, so no fiber stacks are needed, and each call
   stays a plain native call.
