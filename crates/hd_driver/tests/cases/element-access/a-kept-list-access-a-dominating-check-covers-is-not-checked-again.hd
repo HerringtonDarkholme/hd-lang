@@ -5,9 +5,10 @@
 # counts[o].wrapping_add(1)` there checks `o` once: the header is never
 # stored again, `wrapping_add` is a pure intrinsic, and a byte stored in
 # an element changes no length. A call that may write between the read
-# and the write keeps the write's check.
+# and the write keeps the write's check: `touch` pushes, so it stays a
+# call (a store to an element would inline, and then names its own list).
 fn touch(xs: &mut List[u8]) -> void:
-    xs[0] = 1
+    xs.push(1)
 
 pub fn bump(n: usize, others: List[usize]) -> u8:
     let mut counts: List[u8] = [for _ in 0..n => 0]

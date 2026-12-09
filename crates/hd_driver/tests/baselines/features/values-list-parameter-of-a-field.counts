@@ -38,6 +38,7 @@ pub fn main() -> void $ Console:
     saved := local
 >   retain List[i64] (second owner)
     set_first(&mut local, 9)
+>   unique List[i64] (may be shared)
     println("${trail.depth} ${saved[0]} ${local[0]}")
 >   release app.main.Trail [steps] (last use)
 >   release List[i64] (last use)

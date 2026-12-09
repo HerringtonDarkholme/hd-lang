@@ -55,11 +55,39 @@
   )
   (func $write (param $n i32) (param $i i32) (param $s.0 i32) (param $s.1 i32)
     ;; 24 |     n[i] = s
+    local.get $i
+    local.get $n
+    local.get $n
+    i32.load $heap
+    call $rt:list_unique
+    i32.store $heap
+    local.get $n
+    i32.load $heap
+    local.tee $n
+    i32.load $heap offset=4
+    i32.ge_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
     local.get $n
     local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $n
+    i32.load $heap offset=16
+    local.tee $i
+    if
+      local.get $i
+      call $rt:release_ref
+    end
+    local.get $n
     local.get $s.0
+    i32.store $heap offset=16
+    local.get $n
     local.get $s.1
-    return_call $"impl IndexSet[usize, string] for Names.index_set"
+    i32.store $heap offset=20
   )
   (func $"impl Index[usize] for Names.index" (param $self i32) (param $key i32) (result i32)
     ;; 14 |         &self.items[key]

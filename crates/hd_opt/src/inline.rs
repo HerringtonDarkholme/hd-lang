@@ -1878,10 +1878,13 @@ impl dyn InlineEnv + '_ {
     }
 
     /// The existing cost filter: local references and value-layout types,
-    /// no element places or lowered collection intrinsics, and no continuing
-    /// calls except compiler intrinsics. Value-layout aggregates may still
-    /// hold counted fields. Counts are placed after copying; a writer's
-    /// call site separately proves its storage origin and loan boundary.
+    /// no lowered collection intrinsics (`push`), and no continuing calls
+    /// except compiler intrinsics. An element place is plain memory too
+    /// (`self.cells[self.at] += n`): its bounds check never returns, and a
+    /// write's uniqueness test runs no other code. Value-layout aggregates
+    /// may still hold counted fields. Counts are placed after copying; a
+    /// writer's call site separately proves its storage origin and loan
+    /// boundary.
     fn plain_memory(&self, copy: &Body) -> bool {
         let scalar = |t: Ty| {
             !self.is_open(t)
@@ -1889,15 +1892,8 @@ impl dyn InlineEnv + '_ {
         };
         copy.ty.iter().chain(&copy.local_ty).all(|&t| scalar(t))
             && (0..copy.len()).all(|i| {
-                let (oa, ob) = copy.tags[i].operands();
-                let elem = [oa, ob].into_iter().enumerate().any(|(x, op)| {
-                    op == hd_tir::ir::Op::Place
-                        && (copy.view(copy.data[i][x]).steps(copy))
-                            .any(|s| matches!(s, Proj::Elem(_)))
-                });
                 let call = matches!(copy.tags[i], Tag::Call | Tag::CallValue | Tag::DefaultCall);
-                !elem
-                    && copy.tags[i] != Tag::Intrinsic
+                copy.tags[i] != Tag::Intrinsic
                     && (!call
                         || copy.ty[i] == Ty::NEVER
                         || matches!(

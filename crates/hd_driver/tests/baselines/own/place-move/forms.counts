@@ -113,13 +113,13 @@ fn method(xs: &mut List[Big], i: usize) -> void:
 
 fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
     let mut c = xs[i]
-> app/main/generic
->   unique List[app.main.Big] (may be shared)
     c.bump()
     xs[i] = c
 
 fn generic_big(xs: &mut List[Big], i: usize) -> void:
     generic(xs, i)
+> app/main/generic_big
+>   unique List[app.main.Big] (may be shared)
 
 fn rebuild(xs: &mut List[Big], i: usize) -> void:
     c := xs[i]

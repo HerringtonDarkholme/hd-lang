@@ -76,6 +76,8 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release app.main.Bucket? (last use)
     replace(&mut value)
+>   unique List[string] (may be shared)
+>   release string (overwritten)
     match &value:
 >   release string (last use)
         .Some(bucket) => println(bucket.items[0])
@@ -104,6 +106,8 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release app.main.Bucket? (last use)
     replace(&mut value)
+>   unique List[string] (may be shared)
+>   release string (overwritten)
     match &value:
 >   release string (last use)
         .Some(bucket) => println(bucket.items[0])

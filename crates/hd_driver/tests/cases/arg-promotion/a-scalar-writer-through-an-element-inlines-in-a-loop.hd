@@ -1,0 +1,26 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: `add` writes `self.cells[self.at]` through `&mut self` and
+# returns nothing, so at its call in `run`'s loop it copies as a scalar
+# writer: an element is plain memory, its check never returns and its
+# write's uniqueness test calls nothing else. `grow` pushes, a change of
+# the list itself, so it stays a call.
+struct Tape:
+    at: usize = 0
+    cells: List[i32] = []
+
+impl Tape:
+    fn add(&mut self, n: i32) -> void:
+        self.cells[self.at] += n
+
+    fn grow(&mut self) -> void:
+        self.cells.push(0)
+
+fn run(tape: &mut Tape, n: usize) -> void:
+    for i in 0..n:
+        tape.at = i
+        tape.add(1)
+
+fn extend(tape: &mut Tape, n: usize) -> void:
+    for _ in 0..n:
+        tape.grow()

@@ -2,17 +2,18 @@
 (module
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].fill[u8]" (func $"impl[T] List[T].fill[u8]" (param i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $touch (param $xs i32) (local $t0 i32)
-    ;; 10 |     xs[0] = 1
+  (import "fixture" "table0" (table $table0 4 funcref))
+  (func $touch (param $xs i32) (local $t0 i32) (local $t1 i32)
+    ;; 11 |     xs.push(1)
     local.get $xs
     i32.load $heap
     call $rt:list_unique
@@ -20,27 +21,41 @@
     local.get $xs
     local.get $t0
     i32.store $heap
-    i32.const 0
     local.get $t0
     i32.load $heap offset=4
-    i32.ge_u
+    local.tee $t1
+    local.get $t0
+    i32.load $heap
+    i32.eq
     if
-      call $rt:panic'1
-      unreachable
+      local.get $t0
+      i32.const 0
+      call_indirect $table0 (param i32) (result i32)
+      local.set $t0
+      local.get $xs
+      local.get $t0
+      i32.store $heap
     end
     local.get $t0
+    local.get $t1
+    i32.add
     i32.const 1
     i32.store8 $heap offset=16
+    local.get $t0
+    local.get $t1
+    i32.const 1
+    i32.add
+    i32.store $heap offset=4
   )
   (func $bump_after_call (param $n i32) (param $others i32) (result i32) (local $t1 i32) (local $o i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
-    ;; 20 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
     i32.const 32
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -75,7 +90,7 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    ;; 21 |     let mut seen: List[u8] = [0]
+    ;; 22 |     let mut seen: List[u8] = [0]
     i32.const 1
     call $rt:list_buf
     local.tee $n
@@ -84,22 +99,22 @@
     local.get $n
     i32.const 0
     i32.store8 $heap offset=16
-    ;; 20 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    ;; 21 |     let mut seen: List[u8] = [0]
+    ;; 22 |     let mut seen: List[u8] = [0]
     local.get $n
-    ;; 20 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     i32.store $heap offset=24
-    ;; 22 |     counts.fill(0)
+    ;; 23 |     counts.fill(0)
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[T] List[T].fill[u8]"
-    ;; 23 |     for o in others:
+    ;; 24 |     for o in others:
     local.get $others
     i32.load $heap offset=4
     local.set $n
@@ -149,24 +164,24 @@
           br 0
           unreachable
         end
-    ;; 24 |         c := counts[o]
+    ;; 25 |         c := counts[o]
         local.get $o
         local.get $t1
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t5
         local.get $o
         i32.add
         i32.load8_u $heap
-    ;; 25 |         touch(&mut seen)
+    ;; 26 |         touch(&mut seen)
         local.get $t0
         i32.const 24
         i32.add
         call $touch
-    ;; 26 |         counts[o] = c.wrapping_add(1)
+    ;; 27 |         counts[o] = c.wrapping_add(1)
         i32.const 1
         i32.add
         local.set $t2
@@ -174,7 +189,7 @@
         local.get $t1
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t5
@@ -182,11 +197,11 @@
         i32.add
         local.get $t2
         i32.store8 $heap
-    ;; 23 |     for o in others:
+    ;; 24 |     for o in others:
         br 0
       end
     end
-    ;; 27 |     counts[0] + seen[0]
+    ;; 28 |     counts[0] + seen[0]
     local.get $t0
     i32.load $heap offset=8
     local.set $n
@@ -195,7 +210,7 @@
     i32.load $heap offset=4
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $n
@@ -238,7 +253,7 @@
     i32.load $heap offset=4
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $others
@@ -278,21 +293,21 @@
     i32.add
     i32.const 255
     i32.and
-    ;; 20 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i32.const 32
     i32.add
     global.set $stack
   )
   (func $bump (param $n i32) (param $others i32) (result i32) (local $t1 i32) (local $o i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
-    ;; 13 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -327,13 +342,13 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    ;; 14 |     counts.fill(0)
+    ;; 15 |     counts.fill(0)
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[T] List[T].fill[u8]"
-    ;; 15 |     for o in others:
+    ;; 16 |     for o in others:
     local.get $others
     i32.load $heap offset=4
     local.set $n
@@ -383,12 +398,12 @@
           br 0
           unreachable
         end
-    ;; 16 |         counts[o] = counts[o].wrapping_add(1)
+    ;; 17 |         counts[o] = counts[o].wrapping_add(1)
         local.get $o
         local.get $t1
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t5
@@ -403,11 +418,11 @@
         i32.add
         local.get $t2
         i32.store8 $heap
-    ;; 15 |     for o in others:
+    ;; 16 |     for o in others:
         br 0
       end
     end
-    ;; 17 |     counts[0]
+    ;; 18 |     counts[0]
     local.get $t0
     i32.load $heap offset=8
     local.set $n
@@ -416,13 +431,13 @@
     i32.load $heap offset=4
     i32.ge_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     local.get $n
     i32.load8_u $heap offset=16
     local.set $n
-    ;; 13 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i32.load $heap offset=8
     local.set $others

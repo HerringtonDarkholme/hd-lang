@@ -967,8 +967,9 @@ through the weakening when it decides the parameter's exclusive mode.
 A callee that takes `&mut` keeps its call boundary, with
 one exception: at a call in a loop, in release, a callee up to the `@inline`
 budget (`AUTO_INLINE_LIMIT`) that returns nothing and whose copy only moves
-scalars through plain memory, calling nothing but what never returns and the
-compiler's own code.
+scalars through plain memory, elements included, calling nothing but what
+never returns and the compiler's own code. A list's own changes (`push`)
+are not plain memory.
 Such a copy can reach no alias, so its binding's loan ending at the last use
 and not at the return changes nothing. The fallback
 requires each reference parameter to be read through; an unused receiver

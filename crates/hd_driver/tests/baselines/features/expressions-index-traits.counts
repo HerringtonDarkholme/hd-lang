@@ -26,6 +26,9 @@ fn read_len(n: Names, i: usize) -> usize:
 
 fn write(n: &mut Names, i: usize, s: string) -> void:
     n[i] = s
+> app/main/write
+>   unique List[string] (may be shared)
+>   release string (overwritten)
 
 fn first[T, C < Index[usize, Out = T]](items: C) -> T:
     items[0]

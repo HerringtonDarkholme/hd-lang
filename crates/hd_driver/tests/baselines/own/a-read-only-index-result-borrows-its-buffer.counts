@@ -162,10 +162,6 @@ fn view(value: &Wrapped) -> View:
 
 fn first[T, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
-> app/main/first
->   retain string (stored)
-> app/main/first
->   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
 
 fn first_len(items: List[string]) -> usize:
     first(items).len()
@@ -195,10 +191,8 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 pub fn main() -> void $ Console:
     println(first_len(["b" + "eta", "other" + "word"]))
 > app/main/main
->   release string (last use)
 >   release List[string] (last use)
     println(wide_len([make_wide("b" + "eta")]))
->   release string (last use)
 >   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
     shared := box(Names { first: "alpha" + "one", second: "b" + "eta" })
     println(after_alias(shared, shared))

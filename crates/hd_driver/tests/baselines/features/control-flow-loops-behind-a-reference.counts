@@ -49,5 +49,6 @@ pub fn main() -> void $ Console:
     p.held = 4
     p.drain_into(0)
     p.refill(2)
+>   unique List[usize] (may be shared)
     println("${p.index.len()} ${p.snapshot(2)}")
 >   release app.main.Parser [index, pending] (last use)

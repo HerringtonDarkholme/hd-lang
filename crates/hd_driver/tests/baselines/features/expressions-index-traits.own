@@ -81,14 +81,23 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   local $0 n: &mut Names [param read]
 >   local $1 i: usize [param read]
 >   local $2 s: string [param read]
->   %0 = Retain %6 Entry local $2 #0 : ()
+>   local $4 key: usize [read]
+>   %0 = Retain %14 Entry local $2 #0 : ()
     n[i] = s
 >   %1 = Read borrow [$0] : &mut Names
 >   %2 = Read copy [$1] : usize
->   %3 = Read move [$2] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/ops/IndexSet.index_set for Names [usize, string] via Impl (%1, %2, %3) tail : ()
->   %6 = Block - : ()
+>   %3 = Store [$4] %2 : ()
+>   %4 = Read copy [$4] : usize
+>   %5 = Read move [$2] : string
+>   %6 = Intrinsic Empty [] : ()
+>   %7 = IsUnique [*$0 .items] : ()
+>   %8 = Read borrow [$0] : &mut Names
+>   %9 = Store [*%8 .items [%4]] %5 : ()
+>   %10 = Release %9 Operation #3 : ()
+>   %11 = Break L0 - : never
+>   %12 = Block - : ()
+>   %13 = Scope %12 [] : ()
+>   %14 = Block - : ()
 >   exit sub 0 drops [$2]
 >   summary kept [$2] writes
 
