@@ -1,6 +1,6 @@
 # Durable Execution
 
-Proposal, 2026-12-07; domain: runtime, host and CLI; not accepted.
+Accepted, 2026-12-08; domain: runtime, host and CLI.
 Issue [#2901](https://github.com/HerringtonDarkholme/hd-lang/issues/2901).
 
 ## The Proposal
