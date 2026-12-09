@@ -1,0 +1,27 @@
+# test: a newtype hint preserves a closure through an independently converted Result error
+# Spec 04 Newtypes: types.newtype.construct. Spec 05 Propagation: expr.try.expected.result, expr.try.expected.hint-only, expr.try.convert.from.
+# expect-stdout: 42
+use std.convert.From
+
+type Callback = fn(u8) -> u8
+type Action(fn(u8) -> u8)
+
+struct First: pass
+struct Second: pass
+
+impl From[First] for Second:
+    fn from(value: First) -> Second:
+        Second {}
+
+fn factory[T](value: T) -> Result[T, First]:
+    .Ok(value)
+
+fn action() -> Result[Action, Second]:
+    .Ok(Action(factory(fn(x): x + 1)?))
+
+pub fn main() -> void $ Console:
+    match action():
+        .Ok(value) =>
+            callback := Callback(value)
+            println(callback(41u8))
+        .Err(_) => println("unexpected error")

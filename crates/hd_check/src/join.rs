@@ -25,6 +25,14 @@ use hd_types::{Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition};
 
+/// A required type constrains the result; a hint supplies context without
+/// requiring that result (rustc's `Expectation`, `types.newtype.construct`).
+#[derive(Clone, Copy)]
+pub(crate) enum Expectation {
+    Required(Option<Ty>),
+    Hint(Ty),
+}
+
 /// The least-common-type sites of a body, by join variable. A site keeps
 /// the values joined so far, each reaching the site's type by one admitted
 /// conversion; they are compared again only when that type changes, which
@@ -38,6 +46,8 @@ pub struct Joins {
 
 #[derive(Default)]
 struct Site {
+    /// Context for values needing it, independent of the joined result.
+    hint: Option<Ty>,
     /// The values joined so far, in order.
     values: Vec<Joined>,
     /// Inferred return sites keep each `?`'s required outer result kind.
@@ -75,6 +85,20 @@ enum Undo {
 }
 
 impl Joins {
+    pub(crate) fn hint(&self, var: Ty) -> Option<Ty> {
+        self.sites.get(&var).and_then(|site| site.hint)
+    }
+
+    fn open_hint(&mut self, var: Ty, hint: Ty) {
+        self.sites.insert(
+            var,
+            Site {
+                hint: Some(hint),
+                ..Site::default()
+            },
+        );
+        self.log.push(Undo::Open(var));
+    }
     /// Whether `var` is a site's join variable.
     pub(crate) fn is_site(&self, var: Ty) -> bool {
         self.sites.contains_key(&var)
@@ -183,6 +207,30 @@ impl Joins {
 }
 
 impl Ck<'_, '_> {
+    /// A soft expectation travels through result positions using the existing
+    /// join variable. Its values are checked once and its coercion slots are
+    /// filled once; nested functions and other statements receive no hint.
+    pub(crate) fn with_expectation<T>(
+        &mut self,
+        expectation: Expectation,
+        run: impl FnOnce(&mut Self, Option<Ty>) -> StageResult<T>,
+    ) -> StageResult<T> {
+        match expectation {
+            Expectation::Required(want) => run(self, want),
+            Expectation::Hint(hint) => {
+                let var = self.infer.fresh(self.pool(), VarKind::General);
+                self.joins.open_hint(var, hint);
+                let out = run(self, Some(var))?;
+                // Once all actual values are known, a compatible hint may
+                // resolve remaining literal classes before their slots fill.
+                self.finish_result_hint(var, Some(var));
+                self.fill_join(var);
+                self.joins.close(var);
+                Ok(out)
+            }
+        }
+    }
+
     /// A `?` whose operand kind awaits this function's inferred result.
     /// Its payload still participates in ordinary checking immediately.
     pub(crate) fn defer_try(
@@ -389,6 +437,27 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         what: &str,
     ) -> Ref {
+        // A closed hint fitting the first value selects construction:
+        // no different nominal newtype can join it (types.newtype.no-implicit).
+        // Keep that value directly, as a required context would, rather than
+        // inserting an identity slot which hides constants from lowering.
+        if self.joins.values(var).is_empty()
+            && let Some(hint) = self.joins.hint(var)
+            && !self.pool().has_infer(hint)
+            && (self.infer.resolve(self.pool(), got) == hint
+                || self
+                    .infer
+                    .kind_of(self.pool(), got)
+                    .is_some_and(|k| k.literal_default().is_some()))
+        {
+            let snap = self.infer.snapshot();
+            if self.infer.unify(self.pool(), got, hint).is_ok()
+                && self.infer.unify(self.pool(), var, hint).is_ok()
+            {
+                return r;
+            }
+            self.infer.rollback(snap);
+        }
         if self.join_type(got, var, n, what) {
             // The value's conversion, known when the site closes.
             let slot = self.b.reserve();

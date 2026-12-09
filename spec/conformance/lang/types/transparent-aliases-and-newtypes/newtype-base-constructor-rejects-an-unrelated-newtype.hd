@@ -1,0 +1,7 @@
+# test: constructor syntax does not unwrap an unrelated newtype
+# Spec lang/04-type-system.md: types.newtype.construct.
+type Key(string)
+type Outer(Key)
+type Count(u8)
+fn wrong(value: Outer) -> Count:
+    Count(value) # diagnostic: type-mismatch

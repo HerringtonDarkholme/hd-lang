@@ -1,0 +1,49 @@
+# test: actual generic arguments override soft constructor hints
+# Spec lang/04-type-system.md: types.newtype.construct.
+# expect-stdout: first
+# expect-stdout: second
+# expect-stdout: third
+# expect-stdout: fourth
+# expect-stdout: true
+# expect-stdout: local
+# expect-stdout: 9
+# expect-stdout: 10
+type Key(string)
+type Outer(Key)
+type MaybeText = string?
+type Maybe(MaybeText)
+
+fn identity[T](value: T) -> T:
+    value
+fn choose[T](first: T, next: fn() -> T) -> T:
+    _ := first
+    next()
+fn none[T = usize]() -> T?:
+    .None
+
+struct Factory:
+    pass
+impl Factory:
+    fn identity[T](value: T) -> T:
+        value
+    fn value[T](self, value: T) -> T:
+        value
+
+pub fn main() -> void $ Console:
+    println(string(Key(identity(Outer(Key("first"))))))
+    value := Outer(Key("second"))
+    println(string(Key(choose(value, fn(): value))))
+    println(string(Key(Factory::identity(Outer(Key("third"))))))
+    println(string(Key(Factory {}.value(Outer(Key("fourth"))))))
+    println(MaybeText(Maybe(none())).is_none())
+    fn local[T](value: T) -> T:
+        value
+    println(string(Key(local(Outer(Key("local"))))))
+    type Job = fn(u8) -> u8
+    type Action(Job)
+    action := Action(local(fn(x): x + 1))
+    println(Job(action)(8))
+    fn id[T](value: T) -> T:
+        value
+    direct := Action(id::[Job](fn(x): x + 1))
+    println(Job(direct)(9))

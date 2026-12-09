@@ -1,0 +1,66 @@
+# test: soft constructor hints preserve closures, variants and empty collections
+# Spec lang/04-type-system.md: types.newtype.construct.
+# expect-stdout: 3
+# expect-stdout: 4
+# expect-stdout: 5
+# expect-stdout: true
+# expect-stdout: 0
+# expect-stdout: 6
+# expect-stdout: 7
+# expect-stdout: 8
+# expect-stdout: 9
+# expect-stdout: 10
+use std.ops.{Fn, FnMut}
+
+type Job = fn(u8) -> u8
+type Action(Job)
+type Jobs = (Job, List[Job])
+type Bundle(Jobs)
+type MaybeText = string?
+type Maybe(MaybeText)
+type Texts = List[string]
+type Empty(Texts)
+
+fn identity[T](value: T) -> T:
+    value
+fn choose[F < Fn(u8) -> u8](first: F, second: F) -> F:
+    _ := second
+    first
+fn choose_values[F < FnMut(u8) -> u8](first: F, second: F) -> F:
+    _ := second
+    first
+
+pub fn main() -> void $ Console:
+    direct := Action(identity(fn(x): x + 1))
+    println(Job(direct)(2))
+    branch := Action(
+        if true:
+            fn(x): x + 1
+        else:
+            fn(x): x + 2
+    )
+    println(Job(branch)(3))
+    matched := Action(
+        match true:
+            true =>
+                fn(x): x + 1
+            false =>
+                fn(x): x + 2
+    )
+    println(Job(matched)(4))
+    maybe := Maybe(if true: .None else: .Some("text"))
+    println(MaybeText(maybe).is_none())
+    empty := Empty(if true: [] else: [])
+    println(Texts(empty).len())
+    bundle := Bundle((fn(x): x + 1, [fn(x): x + 2]))
+    let (job, jobs) = Jobs(bundle)
+    println(job(5))
+    println(jobs[0](5))
+    chosen := Action(choose(fn(x): x + 1, fn(x): x + 2))
+    println(Job(chosen)(7))
+    named := Action(choose(first=fn(x): x + 1, second=fn(x): x + 2))
+    println(Job(named)(8))
+    first := fn(x: u8) -> u8: x + 1
+    second := fn(x: u8) -> u8: x + 2
+    values := Action(choose_values(first, second))
+    println(Job(values)(9))

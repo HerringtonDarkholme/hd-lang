@@ -263,6 +263,30 @@ impl Ck<'_, '_> {
 
     fn expr_node(&mut self, n: NodeRef<'_>, want: Option<Ty>) -> StageResult<(Ref, Ty)> {
         self.charge()?;
+        // Branches and parentheses pass the soft result site on; calls use
+        // its hint without binding their generic result to it. Other forms
+        // use the hint for contextual literals, variants and closures.
+        let want = if matches!(
+            n.kind(),
+            SyntaxKind::IfExpr
+                | SyntaxKind::MatchExpr
+                | SyntaxKind::Block
+                | SyntaxKind::ParenExpr
+                | SyntaxKind::CallExpr
+                | SyntaxKind::TrailingCallExpr
+                | SyntaxKind::WhileExpr
+                | SyntaxKind::ForExpr
+                | SyntaxKind::ContextExpr
+                | SyntaxKind::TryExpr
+                | SyntaxKind::PipeExpr
+                | SyntaxKind::BindingExpr
+                | SyntaxKind::LiteralExpr
+                | SyntaxKind::StringExpr
+        ) {
+            want
+        } else {
+            want.and_then(|w| self.joins.hint(w)).or(want)
+        };
         if let Some((at, v)) = self.pipe_arg
             && at == n.index()
         {
@@ -4119,8 +4143,9 @@ impl Ck<'_, '_> {
         // `flow.if.value.else`: an `if` used where a value is required
         // must have an `else`. A function-body tail is exempt: there the
         // fallthrough is `missing-return-value`.
+        let statement = want.map(|w| self.joins.hint(w).unwrap_or(w)) == Some(Ty::VOID);
         let missing_else =
-            last_else.is_none() && want != Some(Ty::VOID) && self.fn_body_tail != Some(e.index());
+            last_else.is_none() && !statement && self.fn_body_tail != Some(e.index());
         if missing_else {
             self.err(
                 Code::TypeMismatch,
@@ -6126,7 +6151,25 @@ impl Ck<'_, '_> {
             }
             _ => None,
         };
-        let (r, t) = self.expr(e, hint)?;
+        let expectation = match (want.and_then(|w| self.joins.hint(w)), hint) {
+            (Some(soft), Some(hint)) => {
+                // The result kind comes from the enclosing function; only
+                // the success payload is a soft constructor expectation.
+                let hint = match pool.get(hint) {
+                    TyData::Adt(def, args) => {
+                        let mut args = pool.list_items(args).to_vec();
+                        if let Some(payload) = args.first_mut() {
+                            *payload = soft;
+                        }
+                        pool.intern_ty(&TyData::Adt(def, pool.list(&args)))
+                    }
+                    _ => hint,
+                };
+                crate::join::Expectation::Hint(hint)
+            }
+            _ => crate::join::Expectation::Required(hint),
+        };
+        let (r, t) = self.with_expectation(expectation, |this, want| this.expr(e, want))?;
         let mut t = self.infer.resolve(pool, t);
         // A call whose result an expected type solves later, such as
         // `collect()`, is still open here: the hint gives its shape now
@@ -6546,7 +6589,7 @@ impl Ck<'_, '_> {
         let keys: Vec<NodeRef<'_>> = n.children().filter(|c| c.kind().is_type()).collect();
         // `req.use.value.counted`: a provider is counted where a counted
         // reference is expected, for one key or for its tuple element.
-        let want = want.map(|w| self.infer.resolve(pool, w));
+        let want = want.map(|w| self.infer.resolve(pool, self.joins.hint(w).unwrap_or(w)));
         let counted_at = |me: &Self, i: usize| -> bool {
             let Some(w) = want else { return false };
             let w = if keys.len() == 1 {

@@ -1,0 +1,13 @@
+# @dump: tir
+# expected: unwrap reads one field; an argument call is emitted once.
+type Key(string)
+type Outer(Key)
+
+fn peel(value: Outer) -> Key:
+    Key(value)
+
+fn make() -> Outer:
+    Outer(Key("value"))
+
+fn once() -> Key:
+    Key(make())

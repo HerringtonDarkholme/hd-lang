@@ -1,0 +1,73 @@
+# test: unwrapping accepts conditional, match and tuple-spread arguments
+# Spec lang/04-type-system.md: types.newtype.construct.
+# expect-stdout: first
+# expect-stdout: second
+# expect-stdout: third
+# expect-stdout: fourth
+# expect-stdout: fifth
+# expect-stdout: sixth
+# expect-stdout: seventh
+# expect-stdout: eighth
+# expect-stdout: ninth
+# expect-stdout: tenth
+type Key(string)
+type Outer(Key)
+
+fn identity[T](value: T) -> T:
+    value
+
+fn conditional(flag: bool) -> Key:
+    Key(if flag: Outer(Key("first")) else: Outer(Key("other")))
+
+fn matched(flag: bool) -> Key:
+    Key(
+        match flag:
+            true => Outer(Key("other"))
+            false => Outer(Key("second"))
+    )
+
+fn optional() -> Key?:
+    let value: Outer? = .Some(Outer(Key("ninth")))
+    .Some(Key(value?))
+
+pub fn main() -> void $ Console:
+    println(string(conditional(true)))
+    println(string(matched(false)))
+    single := (Outer(Key("third")),)
+    println(string(Key(single...)))
+    println(
+        string(
+            Key(
+                if true:
+                    value := Outer(Key("fourth"))
+                    value
+                else:
+                    Outer(Key("other"))
+            )
+        )
+    )
+    fifth := Key(
+        for _ in 0..1:
+            break Outer(Key("fifth"))
+        else:
+            Outer(Key("other"))
+    )
+    println(string(fifth))
+    sixth := Key(
+        while false:
+            break Outer(Key("other"))
+        else:
+            Outer(Key("sixth"))
+    )
+    println(string(sixth))
+    println(string(Key(Outer(Key("seventh")) |> identity)))
+    eighth := Key(
+        $.with():
+            value := Outer(Key("eighth"))
+            value
+    )
+    println(string(eighth))
+    match optional():
+        .Some(value) => println(string(value))
+        .None => println("missing")
+    println(string(Key(if true: Outer(Key("tenth")) else: panic("unreachable"))))

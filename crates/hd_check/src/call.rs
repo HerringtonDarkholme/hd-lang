@@ -3,6 +3,7 @@
 //! trait methods, static members, conversions, function values, bang calls
 //! and the row check of a callee's requirements.
 
+use crate::join::Expectation;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_types::ANON_SUM;
@@ -408,7 +409,7 @@ pub(crate) struct Args<'t> {
 #[derive(Clone, Copy)]
 pub(crate) enum ArgumentDestination {
     Call,
-    Newtype,
+    Newtype(Ty),
     Payload,
 }
 
@@ -416,7 +417,7 @@ impl ArgumentDestination {
     fn storage(self) -> Option<&'static str> {
         match self {
             Self::Call => None,
-            Self::Newtype => Some("in this newtype"),
+            Self::Newtype(_) => Some("in this newtype"),
             Self::Payload => Some("in this enum payload"),
         }
     }
@@ -424,6 +425,8 @@ impl ArgumentDestination {
 
 /// The parameters a call's arguments are checked against.
 pub(crate) struct Formals<'a> {
+    /// Soft parameter contexts projected from a soft expected result.
+    pub hints: &'a [Option<Ty>],
     pub destination: ArgumentDestination,
     pub params: &'a [(Symbol, Ty)],
     pub defaults: &'a [bool],
@@ -2477,7 +2480,9 @@ impl Ck<'_, '_> {
             let defaults: Vec<bool> = form.defaults.iter().map(Option::is_some).collect();
             // Local parameters use the instantiated function type.
             let inferred: Vec<Vec<usize>> = vec![Vec::new(); formals.len()];
+            let parameter_hints = self.parameter_hints(result, &formals, call.want)?;
             let formals = Formals {
+                hints: &parameter_hints,
                 params: &formals,
                 defaults: &defaults,
                 variadic: false,
@@ -2509,6 +2514,7 @@ impl Ck<'_, '_> {
             // there is no explicit/inferred split to read.
             let inferred: Vec<Vec<usize>> = vec![Vec::new(); formals.len()];
             let formals = Formals {
+                hints: &[],
                 params: &formals,
                 defaults: &defaults,
                 variadic: inputs == Inputs::Rest,
@@ -2522,7 +2528,8 @@ impl Ck<'_, '_> {
         if let Some(call) = &form
             && let Some(vars) = &call.vars
         {
-            if let Some(want) = call.want {
+            self.finish_result_hint(result, call.want);
+            if let Some(want) = call.want.filter(|w| self.joins.hint(*w).is_none()) {
                 let mark = self.infer.snapshot();
                 if self.infer.unify(pool, result, want).is_err() {
                     self.infer.rollback(mark);
@@ -2721,6 +2728,7 @@ impl Ck<'_, '_> {
             }
         }
         let formals = Formals {
+            hints: &[],
             params,
             defaults: &[],
             variadic: false,
@@ -2735,14 +2743,157 @@ impl Ck<'_, '_> {
     fn placed_arg(
         &mut self,
         e: NodeRef<'_>,
-        want: Option<Ty>,
+        expectation: Expectation,
         scoped_capture: bool,
         destination: ArgumentDestination,
     ) -> StageResult<(Ref, Ty)> {
-        match destination.storage() {
-            Some(place) => self.stored_expr(e, want, place),
-            None => self.arg_value(e, want, scoped_capture),
+        let expectation = match (destination, expectation) {
+            (ArgumentDestination::Newtype(_), Expectation::Required(Some(want))) => {
+                Expectation::Hint(want)
+            }
+            _ => expectation,
+        };
+        self.with_expectation(expectation, |this, want| match destination {
+            // Unwrapping stores nothing. Check storage after selecting
+            // construction from the argument's actual type.
+            ArgumentDestination::Newtype(_) => this.expr(e, want),
+            _ => match destination.storage() {
+                Some(place) => this.stored_expr(e, want, place),
+                None => this.arg_value(e, want, scoped_capture),
+            },
+        })
+    }
+
+    /// Project a soft result hint onto open parameters without binding them.
+    /// Cost: the existing unifier's signature walk, then one cached resolution
+    /// per parameter; no expression is checked or retried here.
+    fn parameter_hints(
+        &mut self,
+        ret: Ty,
+        params: &[(Symbol, Ty)],
+        want: Option<Ty>,
+    ) -> StageResult<Vec<Option<Ty>>> {
+        let Some(hint) = want.and_then(|w| self.joins.hint(w)) else {
+            return Ok(Vec::new());
+        };
+        let ret = self.normalize_deep(ret)?;
+        let pool = self.pool();
+        let snap = self.infer.snapshot();
+        self.match_result_hint(ret, hint);
+        let hints = params
+            .iter()
+            .map(|p| {
+                let context = self.infer.resolve(pool, p.1);
+                (context != p.1).then_some(context)
+            })
+            .collect();
+        self.infer.rollback(snap);
+        Ok(hints)
+    }
+
+    /// Reuse the ordinary call's partial result context: `?` can convert
+    /// an error independently of the success type (`expr.try.expected.result`).
+    /// Cost: one signature relation, then its immediate ADT arguments on a
+    /// mismatch; each uses the existing iterative, memoized type unifier.
+    fn match_result_hint(&mut self, ret: Ty, hint: Ty) -> bool {
+        let pool = self.pool();
+        let snap = self.infer.snapshot();
+        if self.infer.unify(pool, ret, hint).is_ok() {
+            return true;
         }
+        self.infer.rollback(snap);
+        if let (TyData::Adt(a, args), TyData::Adt(b, hints)) = (pool.get(ret), pool.get(hint))
+            && a == b
+        {
+            for (&arg, &hint) in pool.list_items(args).iter().zip(pool.list_items(hints)) {
+                let snap = self.infer.snapshot();
+                if self.infer.unify(pool, arg, hint).is_err() {
+                    self.infer.rollback(snap);
+                }
+            }
+        }
+        false
+    }
+
+    fn argument_expectation(
+        &mut self,
+        formals: &Formals<'_>,
+        index: usize,
+        want: Option<Ty>,
+    ) -> Expectation {
+        // Earlier arguments may have solved the formal since projection.
+        // Actual constraints win over an incompatible soft hint.
+        match formals.hints.get(index).copied().flatten() {
+            Some(hint) if want.is_none_or(|w| self.can_unify(w, hint)) => Expectation::Hint(hint),
+            _ => Expectation::Required(want),
+        }
+    }
+
+    /// A checked function value confirms its contextual `fn` representation
+    /// (`fn.closure.type.fixed`). Keep distinct closures in that shared type,
+    /// rather than turning them back into distinct own types at an open `F`.
+    fn contextual_function_arg(
+        &mut self,
+        (r, got): (Ref, Ty),
+        expectation: Expectation,
+        n: NodeRef<'_>,
+    ) -> (Ref, Ty, bool) {
+        let pool = self.pool();
+        if let Expectation::Hint(hint) = expectation
+            && matches!(
+                pool.get(self.resolved(self.infer.shallow(pool, hint))),
+                TyData::Fn { .. }
+            )
+            && matches!(
+                pool.get(self.resolved(self.infer.shallow(pool, got))),
+                TyData::Fn { .. } | TyData::Closure { .. }
+            )
+        {
+            let r = self.coerce(r, got, hint, n, "argument", ExpectPosition::General);
+            return (r, hint, true);
+        }
+        (r, got, false)
+    }
+
+    pub(crate) fn finish_result_hint(&mut self, ret: Ty, want: Option<Ty>) {
+        let Some(hint) = want.and_then(|w| self.joins.hint(w)) else {
+            return;
+        };
+        let pool = self.pool();
+        let ret = self.infer.resolve(pool, ret);
+        if pool.has_infer(ret) {
+            self.match_result_hint(ret, hint);
+        }
+    }
+
+    fn argument_context(&mut self, formals: &Formals<'_>, index: usize) -> Option<Ty> {
+        let want = formals.params.get(index).map(|p| p.1);
+        match self.argument_expectation(formals, index, want) {
+            Expectation::Required(want) => want,
+            Expectation::Hint(hint) => Some(hint),
+        }
+    }
+
+    /// Select unwrapping from the checked argument's type, before coercing
+    /// it to a constructor's stored type (`types.newtype.construct`). The
+    /// stored type remains the contextual hint for literals and closures.
+    fn unwrap_constructor_arg(
+        &mut self,
+        r: Ref,
+        got: Ty,
+        destination: ArgumentDestination,
+        n: NodeRef<'_>,
+    ) -> StageResult<Option<Ref>> {
+        let ArgumentDestination::Newtype(target) = destination else {
+            return Ok(None);
+        };
+        if let Some((value, _)) = self.unwrap_newtype(r, got, target, n, n) {
+            return Ok(Some(value));
+        }
+        if r.0 != NONE {
+            self.check_stored_value(r, got, n, "in this newtype")?;
+        }
+        Ok(None)
     }
 
     /// Keep an opaque return occurrence's variable as the expectation,
@@ -2897,9 +3048,12 @@ impl Ck<'_, '_> {
         // arguments fill the ones before it (`fn.trailing.arguments`).
         // A block the callee cannot take fills nothing.
         let last_want = self.trailing_want(formals, skip, rest.len());
+        let last_context = (skip + rest.len())
+            .checked_sub(1)
+            .and_then(|index| self.argument_context(formals, index));
         let takes = args.trailing.is_some()
             && !rest.is_empty()
-            && (last_want.is_some() || self.trailing_takes(rest.last().map(|p| p.1)).is_some());
+            && (last_want.is_some() || self.trailing_takes(last_context).is_some());
         let room = rest.len() - usize::from(takes);
         if !variadic && args.positional.len() > room {
             let msg = takes_arguments(name, rest.len());
@@ -2927,7 +3081,8 @@ impl Ck<'_, '_> {
                         self.vararg_wants(rest[nfixed].1, args.positional.len() - nfixed)?;
                 }
                 let w = item_wants[i - nfixed];
-                let (r, t) = self.placed_arg(*e, w, false, formals.destination)?;
+                let (r, t) =
+                    self.placed_arg(*e, Expectation::Required(w), false, formals.destination)?;
                 let r = match w {
                     Some(w) => self.coerce(r, t, w, *e, "argument", ExpectPosition::General),
                     None => r,
@@ -2974,9 +3129,11 @@ impl Ck<'_, '_> {
             let scoped_capture = (e.kind() == SyntaxKind::ClosureExpr || self.bound_local_ref(*e))
                 && lends(formals, skip + i, fn_want);
             let crossing = self.crossing_arg(formals, skip + i, *e, false);
-            let (r, t) = self.placed_arg(*e, expect, scoped_capture, formals.destination)?;
+            let expectation = self.argument_expectation(formals, skip + i, expect);
+            let (r, t) = self.placed_arg(*e, expectation, scoped_capture, formals.destination)?;
             let r = self.crossing_captures(crossing, (r, t), *e);
-            let open_w = w.is_some_and(|w| self.open_param(w));
+            let (r, t, fixed) = self.contextual_function_arg((r, t), expectation, *e);
+            let open_w = !fixed && w.is_some_and(|w| self.open_param(w));
             let (r, t) = self.bounded_closure(r, t, fn_want, *e, open_w);
             if let Some(p) = rest.get(i)
                 && open.get(i).copied().unwrap_or(false)
@@ -3011,7 +3168,8 @@ impl Ck<'_, '_> {
                     {
                         r
                     } else {
-                        self.coerce_argument(r, t, w, *e, what)
+                        self.unwrap_constructor_arg(r, t, formals.destination, *e)?
+                            .unwrap_or_else(|| self.coerce_argument(r, t, w, *e, what))
                     }
                 }
                 None => r,
@@ -3066,7 +3224,7 @@ impl Ck<'_, '_> {
                         Code::UnknownField,
                         format!("no field `{pname}` of variant `{name}`"),
                     ),
-                    ArgumentDestination::Call | ArgumentDestination::Newtype => (
+                    ArgumentDestination::Call | ArgumentDestination::Newtype(_) => (
                         Code::UnknownNamedArgument,
                         format!("`{name}` has no parameter `{pname}`"),
                     ),
@@ -3108,9 +3266,11 @@ impl Ck<'_, '_> {
             let scoped_capture = (e.kind() == SyntaxKind::ClosureExpr || self.bound_local_ref(*e))
                 && lends(formals, skip + i, fn_want);
             let crossing = self.crossing_arg(formals, skip + i, *e, false);
-            let (r, t) = self.placed_arg(*e, Some(expect), scoped_capture, formals.destination)?;
+            let expectation = self.argument_expectation(formals, skip + i, Some(expect));
+            let (r, t) = self.placed_arg(*e, expectation, scoped_capture, formals.destination)?;
             let r = self.crossing_captures(crossing, (r, t), *e);
-            let open_w = self.open_param(w);
+            let (r, t, fixed) = self.contextual_function_arg((r, t), expectation, *e);
+            let open_w = !fixed && self.open_param(w);
             let (r, t) = self.bounded_closure(r, t, fn_want, *e, open_w);
             if open[i] && self.infer.resolve(pool, t) == Ty::NEVER && !self.diags.has_errors() {
                 self.never_args.push(rest[i].1);
@@ -3140,7 +3300,10 @@ impl Ck<'_, '_> {
                 slots[i] = Some(r);
                 continue;
             }
-            slots[i] = Some(self.coerce_argument(r, t, w, *e, what2));
+            slots[i] = Some(
+                self.unwrap_constructor_arg(r, t, formals.destination, *e)?
+                    .unwrap_or_else(|| self.coerce_argument(r, t, w, *e, what2)),
+            );
         }
         for (i, e) in read_only_named {
             if let Some(r) = slots[i] {
@@ -3152,17 +3315,18 @@ impl Ck<'_, '_> {
             // A block the callee cannot take is still checked, against
             // the poison type, but fills nothing (and cannot collide
             // with a positional argument).
-            let takes =
-                last_want.is_some() || self.trailing_takes(rest.last().map(|p| p.1)).is_some();
+            let context = (skip + rest.len())
+                .checked_sub(1)
+                .and_then(|index| self.argument_context(formals, index));
+            let takes = last_want.is_some() || self.trailing_takes(context).is_some();
             if takes {
                 let w = match rest.last() {
                     Some(p) => Some(self.argument_ty(p.1)?),
                     None => None,
                 };
-                let w = match (last_want, w) {
-                    (Some(_), Some(w)) => w,
-                    _ => self.trailing_param(w, name, block),
-                };
+                let formal = w.unwrap_or(Ty::POISON);
+                let w =
+                    last_want.map_or_else(|| self.trailing_param(context, name, block), |f| f.ty);
                 let last = rest.len() - 1;
                 if slots[last].is_some() {
                     let pname = self.cx.names.text(rest[last].0).to_owned();
@@ -3183,9 +3347,9 @@ impl Ck<'_, '_> {
                     {
                         self.check_stored_value(r, t, block, place)?;
                     }
-                    let open_w = self.open_param(w);
+                    let open_w = self.open_param(formal);
                     let (r, t) = self.bounded_closure(r, t, last_want, block, open_w);
-                    let r = self.coerce(r, t, w, block, "argument", ExpectPosition::General);
+                    let r = self.coerce(r, t, formal, block, "argument", ExpectPosition::General);
                     if last_want.is_some_and(|f| f.read_only) {
                         self.check_read_only_fn(r, t, block);
                     }
@@ -3386,7 +3550,8 @@ impl Ck<'_, '_> {
             _ => None,
         };
         let before = self.diags.mark();
-        let (r, t) = self.placed_arg(e, tail_ty.or(lt), false, destination)?;
+        let (r, t) =
+            self.placed_arg(e, Expectation::Required(tail_ty.or(lt)), false, destination)?;
         let check_storage = self.diags.errors_since(before) == 0;
         let poison = |slots: &mut [Option<Ref>], free: &[usize]| {
             for &i in free {
@@ -3463,11 +3628,19 @@ impl Ck<'_, '_> {
                 for (k, (&et, &i)) in elems.iter().zip(&free).enumerate() {
                     let idx = u32::try_from(k).unwrap_or(0);
                     let g = self.b.field(r, idx, et, e.index());
-                    if check_storage && let Some(place) = destination.storage() {
+                    if check_storage
+                        && !matches!(destination, ArgumentDestination::Newtype(_))
+                        && let Some(place) = destination.storage()
+                    {
                         self.check_stored_value(g, et, e, place)?;
                     }
                     let w = self.argument_ty(tys[i])?;
-                    slots[i] = Some(self.coerce(g, et, w, e, "argument", ExpectPosition::General));
+                    slots[i] = Some(
+                        self.unwrap_constructor_arg(g, et, destination, e)?
+                            .unwrap_or_else(|| {
+                                self.coerce(g, et, w, e, "argument", ExpectPosition::General)
+                            }),
+                    );
                 }
                 if let Some(rest) = rest {
                     let idx = u32::try_from(elems.len()).unwrap_or(0);
@@ -3607,39 +3780,20 @@ impl Ck<'_, '_> {
                 }
                 // The result first, so an expected type guides literals.
                 let ret = self.normalize_deep(inst(sig.ret))?;
-                if let Some(w) = want
+                if let Some(w) = want.filter(|w| self.joins.hint(*w).is_none())
                     && !sig.suspends
                     && pool.has_infer(ret)
                     && w != Ty::VOID
                 {
                     let snap = self.infer.snapshot();
-                    if self.infer.unify(pool, ret, w).is_err() {
-                        self.infer.rollback(snap);
-                        // An expected result still guides each result
-                        // argument that fits when another one does not. In
-                        // particular, the operand of `?` may return a
-                        // different error type that `From` converts while
-                        // its success type solves a callee parameter
-                        // (`expr.try.expected.result`).
-                        if let (TyData::Adt(ret_def, ret_args), TyData::Adt(want_def, want_args)) =
-                            (pool.get(ret), pool.get(w))
-                            && ret_def == want_def
-                        {
-                            let ret_args = pool.list_items(ret_args).to_vec();
-                            let want_args = pool.list_items(want_args).to_vec();
-                            for (ret_arg, want_arg) in ret_args.into_iter().zip(want_args) {
-                                let snap = self.infer.snapshot();
-                                if self.infer.unify(pool, ret_arg, want_arg).is_err() {
-                                    self.infer.rollback(snap);
-                                }
-                            }
-                        }
-                    } else if vars.iter().any(|&v| {
-                        matches!(
-                            pool.get(self.infer.resolve(pool, v)),
-                            TyData::TraitValue { .. }
-                        )
-                    }) {
+                    if self.match_result_hint(ret, w)
+                        && vars.iter().any(|&v| {
+                            matches!(
+                                pool.get(self.infer.resolve(pool, v)),
+                                TyData::TraitValue { .. }
+                            )
+                        })
+                    {
                         // A trait value is no type argument
                         // (types.trait.value.dyn-required.reference-values),
                         // so an expected `*mut dyn Tr` leaves `box(e)`'s `T`
@@ -3652,7 +3806,9 @@ impl Ck<'_, '_> {
                 let inferred = inferred_formals(self, def, &sig, explicit, &params);
                 let inst = |x| pool.subst_owner(x, def, &vars);
                 let closure_wants = fn_bound_formals(self, def, &sig, &params, &inst);
+                let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
                 let formals = Formals {
+                    hints: &parameter_hints,
                     params: &params,
                     defaults: &sig.defaults,
                     variadic: sig.variadic,
@@ -3662,6 +3818,7 @@ impl Ck<'_, '_> {
                     crossing: &sig.crossing,
                 };
                 let refs = self.check_args(&formals, 0, args, n, &name)?;
+                self.finish_result_hint(ret, want);
                 // A rejected argument makes the call an error value, so
                 // its context reports nothing more.
                 if refs.iter().any(|r| {
@@ -3781,12 +3938,17 @@ impl Ck<'_, '_> {
                     args,
                     n,
                     &name,
-                    ArgumentDestination::Newtype,
+                    ArgumentDestination::Newtype(t),
                 )?;
                 if refs.len() != 1 {
                     return Ok((Ref(NONE), Ty::POISON));
                 }
                 self.check_construct_bounds(def, &targs, n)?;
+                // Unwrapping already produced the target type. Construction
+                // produces its distinct base (types.newtype.no-recursion).
+                if self.b.ty_of(refs[0]) == t {
+                    return Ok((refs[0], t));
+                }
                 let rec = self.b.refs_record(&refs);
                 Ok((self.b.emit(Tag::NewStruct, NONE, rec, t, n.index()), t))
             }
@@ -4462,6 +4624,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let at = call.unwrap_or(v);
+        let want = want.map(|w| self.joins.hint(w).unwrap_or(w));
         let name = self.cx.src.text(self.cx.src.last(v)).to_owned();
         let w = want.map(|w| self.infer.shallow(pool, w));
         let enum_ty = match w.map(|w| pool.get(w)) {
@@ -4999,7 +5162,9 @@ impl Ck<'_, '_> {
             self.default_owner = Some((method, pool.list(&all), vec![]));
             let inferred = inferred_formals(self, method, &sig, &explicit, &params);
             let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
+            let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
             let formals = Formals {
+                hints: &parameter_hints,
                 params: &params,
                 defaults: &sig.defaults,
                 variadic: sig.variadic,
@@ -5009,6 +5174,7 @@ impl Ck<'_, '_> {
                 crossing: &sig.crossing,
             };
             let refs = self.check_args(&formals, 0, args, n, name)?;
+            self.finish_result_hint(inst(sig.ret), want);
             self.fill_method_defaults(&sig, &vars, &inst, want)?;
             self.row_argument_vars(impl_def, &impl_args, n);
             self.open_call_params(method, &vars, &refs, n);
@@ -6564,7 +6730,7 @@ impl Ck<'_, '_> {
                 // closure's bare `F`, which then takes that type and not
                 // its own (`fn.closure.type.fixed`).
                 let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
-                if let Some(w) = want
+                if let Some(w) = want.filter(|w| self.joins.hint(*w).is_none())
                     && !sig.suspends
                     && w != Ty::VOID
                     && (has_union_constructor || closure_wants.iter().any(Option::is_some))
@@ -6585,7 +6751,9 @@ impl Ck<'_, '_> {
                 all.extend(&vars);
                 self.default_owner = Some((method, pool.list(&all), vec![refs[0]]));
                 let inferred = inferred_formals(self, method, &sig, &explicit, &params);
+                let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
                 let formals = Formals {
+                    hints: &parameter_hints,
                     params: &params,
                     defaults: &sig.defaults,
                     variadic: sig.variadic,
@@ -6596,6 +6764,7 @@ impl Ck<'_, '_> {
                 };
                 let before = self.diags.len();
                 refs.extend(self.check_args(&formals, 1, args, n, name)?);
+                self.finish_result_hint(inst(sig.ret), want);
                 if name == "append" && params.len() == 2 && refs.len() == 2 {
                     self.list_element_append_fixes(
                         (rt, params[1].1, self.b.ty_of(refs[1])),
@@ -6897,7 +7066,7 @@ impl Ck<'_, '_> {
         // The result first, as for an inherent method: an expected adapter
         // type fixes a bare `F` before its closure is checked, which then
         // takes that type, not its own (`fn.closure.own-type`).
-        if let Some(w) = want
+        if let Some(w) = want.filter(|w| self.joins.hint(*w).is_none())
             && w != Ty::VOID
             && closure_wants.iter().any(Option::is_some)
         {
@@ -6909,7 +7078,9 @@ impl Ck<'_, '_> {
                 }
             }
         }
+        let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
         let formals = Formals {
+            hints: &parameter_hints,
             params: &params,
             defaults: &sig.defaults,
             variadic: sig.variadic,
@@ -6936,6 +7107,7 @@ impl Ck<'_, '_> {
         owner_args.extend(&vars);
         self.default_owner = Some((method, pool.list(&owner_args), refs.clone()));
         refs.extend(self.check_args(&formals, skip, args, n, &method_name)?);
+        self.finish_result_hint(inst(sig.ret), want);
         if let Some(message) = dyn_unavailable(pool, &method_name, &sig, sig.ret) {
             let self_ty = self.resolved(self.infer.resolve(pool, self_ty));
             let inner = self.ref_of(self_ty).map_or(self_ty, |(t, _)| t);

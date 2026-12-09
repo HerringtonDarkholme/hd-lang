@@ -1,0 +1,22 @@
+# test: reference-base newtypes unwrap without a new object and arguments run once
+# Spec lang/04-type-system.md: types.newtype.construct.
+# expect-stdout: once
+# expect-stdout: key
+# expect-stdout: true
+# expect-stdout: 19
+type Key(string)
+type Outer(Key)
+type Pointer = *mut i32
+type Handle(Pointer)
+type OuterHandle(Handle)
+
+fn observed(value: Outer) -> Outer $ Console:
+    println("once")
+    value
+
+pub fn main() -> void $ Console:
+    println(string(Key(observed(Outer(Key("key"))))))
+    pointer := box(+19)
+    unwrapped := Handle(OuterHandle(Handle(pointer)))
+    println(Pointer(unwrapped) is pointer)
+    println(*Pointer(unwrapped))

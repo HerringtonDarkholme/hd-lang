@@ -163,7 +163,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let template = self.cx.names.known.template;
-        let want = want.map(|w| self.infer.resolve(pool, w));
+        let want = want.map(|w| self.infer.resolve(pool, self.joins.hint(w).unwrap_or(w)));
         let Some(elem) = want.and_then(|w| match pool.get(self.resolved(w)) {
             TyData::Adt(AdtId::Declared(def), args) if def == template => {
                 pool.list_items(args).first().copied()

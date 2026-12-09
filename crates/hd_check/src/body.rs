@@ -2777,7 +2777,11 @@ impl Ck<'_, '_> {
         }
         // A least-common-type site's variable is not a declared type: the
         // value joins the others instead (types.lct).
-        if self.joins.is_site(target) {
+        let fixed_hint = self
+            .joins
+            .hint(target)
+            .is_some_and(|hint| !pool.has_infer(hint) && hint == w);
+        if self.joins.is_site(target) && !fixed_hint {
             return self.join_value(r, got, target, n, what);
         }
         // An open literal class inside a value meets the known type it

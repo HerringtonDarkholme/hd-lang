@@ -1,0 +1,38 @@
+# test: a newtype base constructor unwraps exactly one layer
+# Spec lang/04-type-system.md: types.newtype.construct.
+# expect-stdout: key
+# expect-stdout: key
+# expect-stdout: 10
+# expect-stdout: 11
+# expect-stdout: 12
+# expect-stdout: 13
+# expect-stdout: 14
+type Key(string)
+type Outer(Key)
+type Wrapped(Outer)
+type Mile(u8)
+type LongMile(Mile)
+type Generic[T](T)
+type GenericOuter[T](Generic[T])
+type Handler = fn(u8) -> u8
+type Callback(Handler)
+type CallbackOuter(Callback)
+
+fn peel(value: Outer) -> Key:
+    Key(value)
+fn generic_peel[T](value: GenericOuter[T]) -> Generic[T]:
+    Generic(value)
+fn again(value: Key) -> Outer:
+    Outer(value)
+
+pub fn main() -> void $ Console:
+    wrapped := Wrapped(again(Key("key")))
+    println(string(peel(Outer(wrapped))))
+    println(string(Key(Outer(wrapped))))
+    println(u8(Mile(LongMile(Mile(10)))))
+    println(u8(generic_peel(GenericOuter(Generic(11u8)))))
+    callback := Callback(fn(x): x + 1)
+    unwrapped := Callback(CallbackOuter(callback))
+    println(Handler(unwrapped)(11))
+    println(Handler(Callback(CallbackOuter(Callback(fn(x): x + 1))))(12))
+    println(Handler(Callback(CallbackOuter(callback)))(13))
