@@ -1982,15 +1982,28 @@ fn copy_of(copies: &[u32], n: usize, root: PlaceRoot) -> u32 {
 /// The parameter whose referent place `p` lies in through borrows, with
 /// no dereference but the parameter's own: `[%v steps]` where `%v`
 /// borrows `[*$p ...]` or another such place (a loop's hoisted row,
-/// #2944). A write overlaps it only where it overlaps that referent. Each
-/// link is an earlier instruction: O(length of the chain).
+/// #2944), or `[$l steps]` where `$l` holds such a borrow from its one
+/// store (the row hoisted into a local). A write overlaps it only where it
+/// overlaps that referent. Each link is an earlier instruction or a
+/// local's one store: O(length of the chain).
 fn behind_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
     let b = cx.b;
     let mut at = p;
     loop {
-        match at.root {
-            PlaceRoot::Value(v) if at.proj.iter().all(|s| *s != Proj::Deref) => {
-                let v = v.0 as usize;
+        // A local stored once, whole, and never addressed holds the value
+        // of that store: a loop's hoisted row (`$load`, #2944) holds its
+        // borrow.
+        let held = match at.root {
+            PlaceRoot::Local(l) if b.local_flags[l.idx()] & local_flags::PARAM == 0 => {
+                Ref(cx.reference_values[l.idx()])
+                    .as_inst()
+                    .map(|v| v.0 as usize)
+            }
+            PlaceRoot::Value(v) => Some(v.0 as usize),
+            _ => None,
+        };
+        match held {
+            Some(v) if at.proj.iter().all(|s| *s != Proj::Deref) => {
                 if b.tags.get(v) != Some(&Tag::Read) || !b.is_borrow(u32_of(v)) {
                     return None;
                 }
@@ -2001,6 +2014,16 @@ fn behind_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
             }
             _ => return None,
         }
+    }
+}
+
+/// [`behind_param_chain`] for a place reached through at least one
+/// borrow: rooted at a value or at a local other than a parameter. A
+/// place written `[*$p ...]` has its own rules at a write.
+fn borrowed_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
+    match p.root {
+        PlaceRoot::Local(l) if cx.b.local_flags[l.idx()] & local_flags::PARAM != 0 => None,
+        _ => behind_param_chain(cx, p),
     }
 }
 
@@ -2112,9 +2135,8 @@ impl Backward for Live<'_> {
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
                     // Behind a frozen reference through borrows, as below.
-                    && !(matches!(p.root, PlaceRoot::Value(_))
-                        && behind_param_chain(cx, p)
-                            .is_some_and(|l| copies[n + l as usize] == l && through != l))
+                    && !borrowed_param_chain(cx, p)
+                        .is_some_and(|l| copies[n + l as usize] == l && through != l)
                     && through_param
                         .is_none_or(|m| behind_param(cx, p).is_none_or(|l| l == m || !apart(l)))
                     && behind_param(cx, p).is_none_or(|l| {
