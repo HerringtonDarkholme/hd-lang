@@ -1912,7 +1912,7 @@
       i32.and
       local.get $command.program.0
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -2185,7 +2185,7 @@
         i32.and
         local.get $t28
         i32.load $heap offset=4
-        i32.const 0
+        i32.const -1073741824
         i32.ge_s
         i32.and
         if
@@ -2484,7 +2484,7 @@
       i32.and
       local.get $t5
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -2522,7 +2522,7 @@
       i32.and
       local.get $t5
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -2609,7 +2609,7 @@
       i32.and
       local.get $t5
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -2845,7 +2845,7 @@
       i32.and
       local.get $t5
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -2925,7 +2925,7 @@
       i32.and
       local.get $command.program.0
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -3719,7 +3719,7 @@
               i32.and
               local.get $t6
               i32.load $heap offset=4
-              i32.const 0
+              i32.const -1073741824
               i32.ge_s
               i32.and
               if
@@ -3840,7 +3840,7 @@
       i32.and
       local.get $t6
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if
@@ -3883,7 +3883,7 @@
       i32.and
       local.get $t6
       i32.load $heap offset=4
-      i32.const 0
+      i32.const -1073741824
       i32.ge_s
       i32.and
       if

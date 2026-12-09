@@ -458,7 +458,7 @@
         i32.and
         local.get $t0
         i32.load $heap offset=4
-        i32.const 0
+        i32.const -1073741824
         i32.ge_s
         i32.and
         if

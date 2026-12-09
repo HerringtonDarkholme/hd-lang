@@ -5066,9 +5066,9 @@ pub(crate) fn drop_quiet_calls(f: &mut Func, free: &dyn Fn(SymId) -> Option<usiz
 /// ([`Helper::RetainKnown`], [`Helper::ReleaseKnown`]; §23.30): a retain
 /// adds one to the header's count unless the address is null or a static
 /// object of count 0, and a release that leaves a count above zero takes
-/// one off. A last count, an object that takes part in cycle collection
-/// (so its decrement reaches `suspect`), or a release while the collector
-/// traces (`Tracing`) still calls the helper, which does all the rest.
+/// one off. A last count, an unbuffered object that takes part in cycle
+/// collection (so its decrement reaches `suspect`), or a release while
+/// the collector traces (`Tracing`) still calls the helper, which does all the rest.
 /// `acyclic` drops the two collector tests, as no object takes part.
 /// Gives whether anything changed.
 pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
@@ -5126,7 +5126,9 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                     f.op(I::I32And);
                     f.get(b);
                     f.op(I::I32Load(mem(HEAP, 4, 2)));
-                    f.i32(0);
+                    // Only high bits 10 need candidate registration; 11
+                    // is already buffered, and 00/01 are noncyclic.
+                    f.i32(-crate::module::BUFFERED.cast_signed());
                     f.op(I::I32GeS);
                     f.op(I::I32And);
                 }

@@ -1,0 +1,109 @@
+# @dump: stdout
+# @build: std release | std wasmtime release | std release checked | std wasmtime release checked
+# Buffered final counts, shared releases during tracing, and a restored
+# live ring all keep the helper's collector/drop behavior.
+use std.meta.inline
+use std.rt.Drop
+use std.rt.cycle.{marking, suspect}
+use std.rt.memory.{address_of, load_u32}
+use std.testing.{assert, assert_equal}
+
+let destroyed: usize = 0
+
+struct Ring:
+    name: string
+    next: *mut Ring?
+    links: List[List[*mut Ring]]
+
+impl !Copy for Ring
+
+impl Drop for Ring:
+    fn drop(&mut self) -> void:
+        if !marking():
+            destroyed += 1
+
+struct Trash:
+    next: *mut Trash?
+
+let parked: List[*mut Ring] = []
+
+@inline(.Never)
+fn park(xs: List[*mut Ring]) -> void:
+    parked = xs
+
+@inline(.Never)
+fn owned(r: *mut Ring) -> List[*mut Ring]:
+    [r]
+
+@inline(.Never)
+fn copied(r: *mut Ring) -> usize:
+    owned(r).len()
+
+@inline(.Never)
+fn garbage() -> void:
+    for _ in 0..20050:
+        r := box(Trash { next: .None })
+        r.next = .Some(r)
+        # Seed garbage independently of the guard under test, so even a
+        # broken first-registration predicate reaches a real collection.
+        suspect(address_of(&*r) - 8)
+
+fn flags(r: &Ring) -> u32:
+    load_u32(address_of(r) - 4)
+
+fn header(xs: &List[*mut Ring]) -> usize:
+    usize(load_u32(address_of(xs))) - 8
+
+@inline(.Never)
+fn final_buffered() -> void:
+    xs := [box(Ring { name: "last", next: .None, links: [] })]
+    park(xs)
+    park([])
+    assert((load_u32(header(&xs) + 4) & 0x40000000) != 0, reason="the list is buffered")
+    assert_equal(load_u32(header(&xs)), 1, reason="its next release is final")
+
+@inline(.Never)
+fn tracing() -> void:
+    before := destroyed
+    r := box(Ring { name: "traced", next: .None, links: [] })
+    r.next = .Some(r)
+    xs := [r]
+    r.links = [xs, xs, xs]
+    park(xs)
+    park([])
+    assert((load_u32(header(&xs) + 4) & 0x40000000) != 0, reason="a traced shared list is buffered")
+    count := load_u32(header(&xs))
+    assert_equal(count, 4, reason="three traced edges and one external root share the list")
+    garbage()
+    assert_equal(load_u32(header(&xs)), count, reason="tracing restores the shared count")
+    assert_equal(destroyed, before, reason="tracing never drops the live owner")
+    assert_equal(xs[0].name, "traced")
+
+@inline(.Never)
+fn restored() -> void:
+    before := destroyed
+    r := box(Ring { name: "held ${7}", next: .None, links: [] })
+    r.next = .Some(r)
+    suspect(address_of(&*r) - 8)
+    assert_equal(copied(r), 1)
+    assert((flags(r) & 0x40000000) != 0, reason="the owning copy buffered the ring")
+    garbage()
+    assert_equal(destroyed, before, reason="the external root survives tracing")
+    assert_equal(flags(r) & 0x40000000, 0, reason="restoration removed the old candidate")
+    for _ in 0..3:
+        assert_equal(copied(r), 1)
+    assert((flags(r) & 0x40000000) != 0, reason="a later release registered it again")
+    assert_equal(r.name, "held 7")
+
+pub fn main() -> void $ Console:
+    final_buffered()
+    assert_equal(destroyed, 1, reason="the buffered final release drops its child exactly once")
+    garbage()
+    assert_equal(destroyed, 1, reason="sweeping the dead candidate never drops it twice")
+    tracing()
+    garbage()
+    assert_equal(destroyed, 2, reason="the traced cycle is later freed once")
+    restored()
+    garbage()
+    assert_equal(destroyed, 3, reason="the final restored ring was collected exactly once")
+    println("restored ring released")

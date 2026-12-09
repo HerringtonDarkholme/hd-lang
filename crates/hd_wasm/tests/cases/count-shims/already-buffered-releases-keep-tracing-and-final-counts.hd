@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: wasmtime release
+# expected: a known shared release accepts descriptor >= -2^30 only
+# outside tracing; count1 and tracing still reach the full helper.
+pub struct Ring:
+    next: *mut Ring?
+
+pub fn create(r: *mut Ring) -> *mut Ring:
+    box(Ring { next: .Some(r) })
+
+pub fn replace(xs: List[*mut Ring]) -> List[*mut Ring]:
+    let mut held = xs
+    held = [xs[0]]
+    held
