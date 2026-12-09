@@ -319,7 +319,13 @@ fn every_runtime_helper_validates() {
     m.export(
         "hd.poll",
         Sym::Helper(Helper::EntryPoll {
-            providers: vec![(console, None), (probe, None)],
+            providers: [console, probe]
+                .map(|vtable| hd_wasm::testing::rt::RootProvider {
+                    vtable,
+                    wrap: None,
+                    owned: false,
+                })
+                .to_vec(),
             main,
             results: 0,
             report: None,

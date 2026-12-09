@@ -41,13 +41,6 @@ impl Sink for Disk {
 }
 
 pub(crate) fn build(source: &str) -> Vec<u8> {
-    build_as(source, true)
-}
-
-/// [`build`], checked or not. A checked build audits its blocks at the
-/// end, and the bridged `Http` provider's object fails that audit
-/// (#2981), so an `Http` program builds unchecked until that is fixed.
-fn build_as(source: &str, checked: bool) -> Vec<u8> {
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
@@ -58,7 +51,7 @@ fn build_as(source: &str, checked: bool) -> Vec<u8> {
         &Packages {
             target: hd_base::EngineTarget::Wasmtime,
             level: OptLevel::Dev,
-            checked,
+            checked: true,
             build_profile: BuildProfile::Checked,
             ..Default::default()
         },
@@ -598,10 +591,7 @@ fn charged(journal: &Journal) -> Vec<usize> {
 #[test]
 fn a_crash_at_any_row_sends_each_charge_without_a_result_once() {
     let (port, charges) = charge_server();
-    let wasm = build_as(
-        &include_str!("resume/charges.hd").replace("PORT", &port.to_string()),
-        false,
-    );
+    let wasm = build(&include_str!("resume/charges.hd").replace("PORT", &port.to_string()));
     let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
     assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     assert_eq!(whole.out, "charged 0\ncharged 1\ncharged 2\ndone\n");

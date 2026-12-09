@@ -118,6 +118,21 @@ pub struct RefLayout {
     pub counted: Counted,
 }
 
+/// A root's host provider of one key of its row: the vtable of host
+/// stubs (data 0), and the instance that puts it behind a reference
+/// (`req.ref.host.reference-values`) when the key's trait needs one.
+/// `owned` when that instance makes an object the entry then owns: a
+/// bridged key's adapter (`hd_host_abi::PROVIDER_BRIDGES`), which wraps
+/// the wire provider in a new adapter object. The entry releases it once
+/// the root's call returns; a suspending root's frame retains its own
+/// count (§23.21).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RootProvider {
+    pub vtable: usize,
+    pub wrap: Option<Hash128>,
+    pub owned: bool,
+}
+
 /// A generated function, by what it does.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Helper {
@@ -142,7 +157,7 @@ pub enum Helper {
     /// status (0 without a report).
     EntryPoll {
         main: Hash128,
-        providers: Vec<(usize, Option<Hash128>)>,
+        providers: Vec<RootProvider>,
         results: u32,
         report: Option<Hash128>,
         then: Vec<(Hash128, bool)>,
@@ -1692,9 +1707,14 @@ fn poll(
 ) -> StageResult<Helper> {
     let mut providers = Vec::new();
     for k in input.env.row_keys(main, TyList::EMPTY) {
-        let by_ref = input.host_refs.iter().find(|(t, _)| *t == k).map(|r| r.1);
-        let wire = input.env.host_bridge(k).map_or(k, |bridge| bridge.wire);
-        providers.push((host_vtable(input, m, wire)?, by_ref));
+        let wrap = input.host_refs.iter().find(|(t, _)| *t == k).map(|r| r.1);
+        let bridge = input.env.host_bridge(k);
+        let wire = bridge.as_ref().map_or(k, |bridge| bridge.wire);
+        providers.push(RootProvider {
+            vtable: host_vtable(input, m, wire)?,
+            wrap,
+            owned: bridge.is_some() && wrap.is_some(),
+        });
     }
     let ret = input.env.ret(main).unwrap_or(Ty::VOID);
     let rvals = crate::layout::vals(input.pool, input.env, ret)?;
@@ -2009,13 +2029,14 @@ fn entry_poll(
     f: &mut Func,
     m: &Module,
     main: Hash128,
-    providers: &[(usize, Option<Hash128>)],
+    providers: &[RootProvider],
     results: u32,
     report: Option<Hash128>,
     then: &[(Hash128, bool)],
 ) {
-    host_providers(f, providers);
+    let owned = host_providers(f, providers);
     f.call(Sym::Inst(main));
+    release_providers(f, &owned);
     if let Some(k) = report {
         f.call(Sym::Inst(k));
     } else {
@@ -2026,10 +2047,13 @@ fn entry_poll(
         // first's providers and result, and the others, as forbidden
         // contexts.
         for (k, forbid) in then.iter().filter(|(k, _)| !m.quiet_inits.contains(k)) {
-            if !forbid {
-                host_providers(f, providers);
-            }
+            let owned = if *forbid {
+                Vec::new()
+            } else {
+                host_providers(f, providers)
+            };
             call_init(f, *k, *forbid);
+            release_providers(f, &owned);
             if !forbid {
                 for _ in 0..results {
                     f.op(Instruction::Drop);
@@ -2149,15 +2173,37 @@ fn teardown(m: &Module) -> Func {
 
 /// Pushes each host provider: no data beside its vtable of host stubs; for
 /// a key whose trait has a `&self` or `&mut self` method, that trait value
-/// behind a new object (`req.ref.host.reference-values`), the reference that
-/// `std.rt.host_provider` returns, beside the vtable again.
-pub fn host_providers(f: &mut Func, providers: &[(usize, Option<Hash128>)]) {
-    for (v, by_ref) in providers {
+/// behind a reference (`req.ref.host.reference-values`), the one its
+/// `wrap` instance returns, beside the vtable again. Returns the locals
+/// that keep the data of the [`RootProvider::owned`] ones, which the
+/// caller hands to [`release_providers`] once the root's call returns.
+pub fn host_providers(f: &mut Func, providers: &[RootProvider]) -> Vec<u32> {
+    let mut owned = Vec::new();
+    let vtable = providers.iter().any(|p| p.owned).then(|| f.local(Val::I32));
+    for p in providers {
         f.i32(0);
-        f.push(Ins::VTable(*v));
-        if let Some(k) = by_ref {
-            f.call(Sym::Inst(*k));
+        f.push(Ins::VTable(p.vtable));
+        if let Some(k) = p.wrap {
+            f.call(Sym::Inst(k));
         }
+        if let (true, Some(vtable)) = (p.owned, vtable) {
+            let data = f.local(Val::I32);
+            f.set(vtable);
+            f.op(Instruction::LocalTee(data));
+            f.get(vtable);
+            owned.push(data);
+        }
+    }
+    owned
+}
+
+/// Takes the entry's count of each owned provider [`host_providers`]
+/// kept in `owned`: the root's call has returned, and a suspending root's
+/// frame keeps a count of its own. Cost: one release per bridged key.
+pub fn release_providers(f: &mut Func, owned: &[u32]) {
+    for data in owned {
+        f.get(*data);
+        f.helper(Helper::ReleaseRef);
     }
 }
 

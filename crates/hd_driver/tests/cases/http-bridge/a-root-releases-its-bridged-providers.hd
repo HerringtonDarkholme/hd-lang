@@ -1,0 +1,13 @@
+# @dump: stdout wat
+# @build: checked program | release checked program
+# @helpers: entry_poll
+# The entry wraps each bridged host provider (`Http`, `HttpServer`) in a
+# new adapter object and owns it: it releases each once `main` returns,
+# one `release_ref` per bridged key and none for `Console`. The checked
+# runs' exit audit fails on a leaked or doubly freed adapter.
+use std.http.{Http, HttpServer}
+
+pub fn main() -> void $ Console + Http + HttpServer:
+    _ := $.use(Http)
+    _ := $.use(HttpServer)
+    println("ok")

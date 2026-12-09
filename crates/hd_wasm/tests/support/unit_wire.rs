@@ -196,6 +196,15 @@ impl Sample for crate::module::DataAddr {
         }
     }
 }
+impl Sample for crate::rt::RootProvider {
+    fn sample(seed: u32) -> Self {
+        Self {
+            vtable: s(seed),
+            wrap: s(seed + 1),
+            owned: s(seed + 2),
+        }
+    }
+}
 impl Sample for TestGraph {
     fn sample(seed: u32) -> Self {
         Self {

@@ -404,6 +404,11 @@ wire_newtype!(GlobalId);
 wire_newtype!(SigId);
 wire_newtype!(super::DataId);
 wire_struct!(super::DataAddr { data, offset });
+wire_struct!(crate::rt::RootProvider {
+    vtable,
+    wrap,
+    owned
+});
 
 impl Wire for Box<str> {
     fn put(&self, o: &mut Out) {
@@ -1082,7 +1087,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 21;
+const VERSION: u32 = 22;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

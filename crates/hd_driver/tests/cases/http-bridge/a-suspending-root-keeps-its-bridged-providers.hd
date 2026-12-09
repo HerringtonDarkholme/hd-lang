@@ -1,0 +1,15 @@
+# @dump: stdout
+# @build: checked program | release checked program
+# A suspending root's frame retains its providers (§23.21), so the
+# entry's release of each bridged adapter after building the frame
+# leaves the frame's count. The provider still works after the root
+# waits, and the frame's release at the end frees the adapters once:
+# the checked runs' exit audit fails on a leak or a double free.
+use std.http.{Http, HttpServer}
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock + Http + HttpServer:
+    sleep!(ms(1))
+    _ := $.use(Http).connect_timeout(ms(5))
+    _ := $.use(HttpServer)
+    println("ok")

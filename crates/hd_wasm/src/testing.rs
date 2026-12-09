@@ -200,8 +200,8 @@ pub mod rt {
     #[cfg(feature = "checked-report")]
     pub use crate::rt::checked_kind;
     pub use crate::rt::{
-        Counted, Elem, Helper, HostCounts, LIST_ELEMS, LIST_LEN, RefLayout, RefRead, ShimSyms,
-        arity, helper,
+        Counted, Elem, Helper, HostCounts, LIST_ELEMS, LIST_LEN, RefLayout, RefRead, RootProvider,
+        ShimSyms, arity, helper,
     };
     pub mod row {
         pub use crate::rt::row::{RowAdapter, RowEntry, build};
