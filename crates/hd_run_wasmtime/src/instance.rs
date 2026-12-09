@@ -67,6 +67,9 @@ pub struct WasmtimeInstance {
     /// Whether a session's stop ended the run: `Stopped` while Wasm ran,
     /// `Cancelled` while it waited. For the input's `End` row.
     pub(crate) halt: Option<End>,
+    /// The linker that defined the module's imports: a durable resume
+    /// calls one to send a call in flight again.
+    pub(crate) linker: Option<wasmtime::Linker<Host>>,
 }
 
 impl WasmtimeInstance {
@@ -97,6 +100,7 @@ impl WasmtimeInstance {
             last_trapped: false,
             last_frames: Vec::new(),
             halt: None,
+            linker: None,
         }
     }
 
@@ -264,6 +268,84 @@ impl WasmtimeInstance {
         self.store.data_mut().durable = Some(engine);
     }
 
+    /// Before the guest starts, a durable resume's repairs
+    /// (`hd_run::durable` replay docs): new handles start after the
+    /// journal's, each call in flight is sent again under the handle the
+    /// program holds or held settled for its `.finish`, and the output is
+    /// muted while the journal replays.
+    ///
+    /// # Errors
+    /// The engine could not plan or write the repair, or a resend failed.
+    pub fn resume_durable(&mut self) -> Result<(), String> {
+        let Some(engine) = self.store.data().durable.clone() else {
+            return Ok(());
+        };
+        let (repairs, replaying) = {
+            let mut guard = engine
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let repairs = guard
+                .resume(&mut crate::host::boundary::HostProbe(self.store.data_mut()))
+                .map_err(|e| format!("the durable resume: {e}"))?;
+            (repairs, guard.replaying())
+        };
+        let host = self.store.data_mut();
+        host.reactor.reserve(repairs.handle_end);
+        if replaying {
+            host.begin_replay();
+        }
+        for repair in repairs.repairs {
+            match repair {
+                hd_run::durable::Repair::Resend {
+                    module,
+                    name,
+                    handle,
+                    woken,
+                } => {
+                    let h = handle.cast_signed();
+                    let func = self
+                        .linker
+                        .as_ref()
+                        .and_then(|l| l.get(&mut self.store, &module, &name).ok())
+                        .and_then(wasmtime::Extern::into_func)
+                        .ok_or_else(|| format!("the module does not import `{module}` `{name}`"))?;
+                    let ty = func.ty(&self.store);
+                    let zero = |t: wasmtime::ValType| match t {
+                        wasmtime::ValType::I64 => wasmtime::Val::I64(0),
+                        wasmtime::ValType::F32 => wasmtime::Val::F32(0),
+                        wasmtime::ValType::F64 => wasmtime::Val::F64(0),
+                        _ => wasmtime::Val::I32(0),
+                    };
+                    let params: Vec<wasmtime::Val> = ty.params().map(zero).collect();
+                    let mut results: Vec<wasmtime::Val> = ty.results().map(zero).collect();
+                    // The engine answers this call with the resend, whose
+                    // arguments the boundary makes from its request.
+                    self.store.data_mut().reactor.adopt(Some(h));
+                    let sent = func.call(&mut self.store, &params, &mut results);
+                    let host = self.store.data_mut();
+                    host.reactor.adopt(None);
+                    sent.map_err(|e| {
+                        format!("the durable resume sent `{module}` `{name}` again: {e}")
+                    })?;
+                    // A resend that finished at once holds its reply in the
+                    // engine, for the `.finish`.
+                    if !host.reactor.has(h) {
+                        host.reactor.settle(h, woken);
+                    } else if woken {
+                        host.reactor.prewake(h);
+                    }
+                }
+                hd_run::durable::Repair::Settled { handle, woken } => {
+                    self.store
+                        .data_mut()
+                        .reactor
+                        .settle(handle.cast_signed(), woken);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Writes the end of the run, `outcome`, to the engine that wraps the
     /// host: a panic the host reported, or the exit status. A run that
     /// ended in an internal error has no end: it stays resumable.
@@ -334,8 +416,37 @@ fn trap_text(trap: Trap) -> String {
 }
 
 impl WasmtimeInstance {
-    /// Ends the run with status `status`, writing the held output.
+    /// A durable resume diverged from its journal, as `message` says: it
+    /// is reported, unmuted, and the run ends with status 1.
+    fn diverged(&mut self, message: &str) -> Outcome {
+        let host = self.store.data_mut();
+        host.end_replay();
+        host.flush();
+        host.err(&format!("{message}\n"));
+        self.finish(Control::Exit {
+            status: 1,
+            close: self.close_on_end,
+        })
+    }
+
+    /// The program ended as `how` says while a durable resume still
+    /// replayed: the divergence's end of the run.
+    fn ended_early(&mut self, how: &str) -> Option<Outcome> {
+        let engine = self.store.data().durable.clone()?;
+        let d = engine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .ended_early(how)?;
+        Some(self.diverged(&d.0))
+    }
+
+    /// Ends the run with status `status`, writing the held output; a
+    /// durable resume that ends before its journal does diverged, and
+    /// ends with status 1.
     fn end(&mut self, status: i32) -> Outcome {
+        if let Some(outcome) = self.ended_early(&format!("ended with status {status}")) {
+            return outcome;
+        }
         self.finish(Control::Exit {
             status,
             close: self.close_on_end,
@@ -364,6 +475,14 @@ impl WasmtimeInstance {
     pub(crate) fn trapped(&mut self, e: &wasmtime::Error) -> Outcome {
         if matches!(e.downcast_ref::<Stop>(), Some(Stop::EndCase)) {
             return self.end(0);
+        }
+        // A resume that diverged from its journal is no panic of the
+        // program: it says where, and ends with status 1.
+        if let Some(Stop::Resume(message)) = e.downcast_ref::<Stop>() {
+            return self.diverged(message);
+        }
+        if let Some(outcome) = self.ended_early("stopped") {
+            return outcome;
         }
         self.last_trapped = true;
         // A guest trap has frames; a host stop (a time limit, a broken host
@@ -534,7 +653,15 @@ impl WasmtimeInstance {
                     .replay
                     .as_ref()
                     .map_or_else(|| host.waiting(), hd_run::replay::Replay::wake_next)
-                    || self.cleanup_deadline().is_some();
+                    || self.cleanup_deadline().is_some()
+                    // A durable resume's replay waits where its journal
+                    // has the wake, or diverges there.
+                    || host.durable.as_ref().is_some_and(|engine| {
+                        engine
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .replaying()
+                    });
                 if waiting {
                     Poll::Pending
                 } else {
@@ -622,6 +749,30 @@ impl Instance for WasmtimeInstance {
         if self.store.data().replay.is_some() {
             return self.replayed_wake();
         }
+        if let Some(engine) = self.store.data().durable.clone() {
+            let mut guard = engine
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.replaying() {
+                let waited = guard.waited();
+                let replaying = guard.replaying();
+                drop(guard);
+                if !replaying {
+                    self.store.data_mut().end_replay();
+                }
+                return match waited {
+                    Ok(hd_run::durable::Waited::Wake(handles)) => handles,
+                    Ok(hd_run::durable::Waited::Cancel) => {
+                        self.interrupted(&Stop::Interrupted.into());
+                        vec![0]
+                    }
+                    Err(hd_run::durable::Diverged(message)) => {
+                        self.trapped(&Stop::Resume(message).into());
+                        vec![0]
+                    }
+                };
+            }
+        }
         loop {
             match complete(&mut self.store) {
                 Ok(handles) if handles.is_empty() => {}
@@ -668,6 +819,10 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
         match stop {
             Stop::Contract(m) => host.report_panic("host-contract", m),
             Stop::Unsupported(m) => host.report_panic("durable-unsupported", m),
+            Stop::Resume(m) => {
+                host.end_replay();
+                host.err(&format!("{m}\n"));
+            }
             Stop::HeapExhausted => {
                 host.report_panic("heap-exhausted", "the exchange buffer cannot grow");
             }

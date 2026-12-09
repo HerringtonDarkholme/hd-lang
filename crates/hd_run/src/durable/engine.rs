@@ -25,11 +25,16 @@
 //! calls in the same way. Each call is an entry with its full request,
 //! and the runtime, not the service, decides what a retry resends.
 
+use std::collections::VecDeque;
 use std::io;
 
 use hd_base::{HashMap, leb};
 
-use super::{End, Op, Probe, Scope, Sink, Writer};
+use super::replay::{self, Diverged, Replay, Served};
+use super::{
+    Decision, End, Event, Journal, Op, Probe, Repair, Repairs, Scope, Sink, Unsettled, Waited,
+    Writer,
+};
 
 /// How a call uses its import.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +86,14 @@ pub enum Before {
     /// Do not dispatch it: end the run with `durable-unsupported` and this
     /// message.
     Refuse(String),
+    /// Dispatch it as [`Before::Dispatch`] does, with this request in
+    /// place of its own: a resume sends a call again with the time left
+    /// of a sleep, or a call in flight from its intent.
+    Resend(Ticket, Vec<u8>),
+    /// Do not dispatch it: the resume diverged from its journal, as this
+    /// message says. The run stops with no more rows: it stays as the
+    /// journal has it.
+    Diverged(String),
 }
 
 /// A durable engine. Every method that writes returns only once its row
@@ -118,8 +131,40 @@ pub trait Engine: Send {
     /// The run ended.
     ///
     /// # Errors
-    /// The journal could not be written.
+    /// The journal could not be written, or a resume ended before its
+    /// journal did.
     fn end(&mut self, end: &End) -> io::Result<()>;
+
+    /// Before the program starts: what the host repairs for a resume,
+    /// or nothing for a run that starts fresh.
+    ///
+    /// # Errors
+    /// The journal could not be written, or a probe failed.
+    fn resume(&mut self, _probe: &mut dyn Probe) -> io::Result<Repairs> {
+        Ok(Repairs::default())
+    }
+
+    /// Whether the engine replays its journal: the host discards the
+    /// program's output, and its driver's waits are [`Engine::waited`]'s.
+    fn replaying(&self) -> bool {
+        false
+    }
+
+    /// The driver's wait while the engine replays: the wake or cancel
+    /// the journal has there.
+    ///
+    /// # Errors
+    /// The journal has something else there.
+    fn waited(&mut self) -> Result<Waited, Diverged> {
+        Err(Diverged("the engine replays nothing".into()))
+    }
+
+    /// The program ended as `how` says ("ended with status 0"): while the
+    /// engine replays, the resume diverged there, and this is its
+    /// message. The run then writes no more rows.
+    fn ended_early(&mut self, _how: &str) -> Option<Diverged> {
+        None
+    }
 }
 
 /// Tier 1's engine while a run goes forward. Each call that is an
@@ -137,6 +182,20 @@ pub struct Tier1<S: Sink> {
     /// The op of each pending call, by its handle.
     pending: HashMap<u32, Op>,
     polls: u64,
+    /// The rows a resume serves, until its boundary.
+    replay: Option<Replay>,
+    /// A resume's calls in flight, in row order.
+    in_flight: Vec<Flight>,
+    /// The resends the host makes next, in order: op, handle and
+    /// request.
+    resends: VecDeque<(Op, u32, Vec<u8>)>,
+    /// The resend being dispatched.
+    resending: Option<(Op, u32)>,
+    /// The `.finish` reply of each settled call in flight, by handle.
+    held: HashMap<u32, Vec<u8>>,
+    /// The driver's wake or cancel came from the journal: no row.
+    served: bool,
+    diverged: Option<String>,
 }
 
 /// What tier 1 does with an import, by its module and name.
@@ -187,13 +246,196 @@ impl<S: Sink> Tier1<S> {
             journal,
             pending: HashMap::default(),
             polls: 0,
+            replay: None,
+            in_flight: Vec::new(),
+            resends: VecDeque::new(),
+            resending: None,
+            held: HashMap::default(),
+            served: false,
+            diverged: None,
         }
+    }
+
+    /// The engine of a resume of `journal`, which `writer` continues
+    /// ([`Writer::resume`]): it replays every row, then goes on live.
+    ///
+    /// # Errors
+    /// The journal holds what this engine cannot resume: a step, or a
+    /// call with no reply that rows follow.
+    pub fn resume(journal: &Journal, writer: Writer<S>) -> io::Result<Tier1<S>> {
+        let (pending, inline) = replay::in_flight(journal).map_err(io::Error::other)?;
+        let flight = |op: Op, handle: Option<u32>, woken: bool| {
+            let Some(Event::Intent {
+                import,
+                request,
+                probes,
+                ..
+            }) = journal.event(op)
+            else {
+                unreachable!("ruled out: an unfinished op is an intent")
+            };
+            let (module, name) = journal.import(*import).unwrap_or_default();
+            Flight {
+                op,
+                module: module.to_owned(),
+                name: name.to_owned(),
+                request: request.clone(),
+                probes: probes.clone(),
+                handle,
+                woken,
+            }
+        };
+        let mut engine = Tier1::new(writer);
+        engine.in_flight = pending
+            .into_iter()
+            .map(|(op, h, woken)| flight(op, Some(h), woken))
+            .chain(inline.map(|op| flight(op, None, false)))
+            .collect();
+        let replay = Replay::new(journal);
+        engine.replay = (!replay.done()).then_some(replay);
+        Ok(engine)
     }
 
     /// The journal.
     #[must_use]
     pub fn journal(&self) -> &Writer<S> {
         &self.journal
+    }
+
+    /// The divergence that stopped a resume, if one did.
+    #[must_use]
+    pub fn diverged(&self) -> Option<&str> {
+        self.diverged.as_deref()
+    }
+
+    fn diverge(&mut self, Diverged(message): Diverged) -> Before {
+        self.replay = None;
+        self.diverged.get_or_insert(message.clone());
+        Before::Diverged(message)
+    }
+
+    /// Ends the replay once its last row is served.
+    fn served(&mut self, before: Before) -> Before {
+        if self.replay.as_ref().is_some_and(Replay::done) {
+            self.replay = None;
+        }
+        before
+    }
+
+    /// A call while the engine replays.
+    fn replayed(&mut self, call: &Call<'_>, probe: &mut dyn Probe) -> io::Result<Before> {
+        let Some(cursor) = self.replay.as_mut() else {
+            unreachable!("ruled out: called while replaying")
+        };
+        let served = match call.part {
+            Part::Release => return Ok(Before::Pass),
+            Part::Call | Part::Start => match cursor.call(call.module, call.name, call.request) {
+                Ok(Served::Reply(reply)) => Before::Serve(reply),
+                Ok(Served::Pending(op, handle)) => {
+                    self.pending.insert(handle, op);
+                    Before::Serve(replay::pending_reply(handle))
+                }
+                Ok(Served::Unfinished(op)) => {
+                    self.replay = None;
+                    return self.boundary_call(call, op, probe);
+                }
+                Err(d) => return Ok(self.diverge(d)),
+            },
+            Part::Finish { handle } | Part::Abort { handle } => {
+                let finish = matches!(call.part, Part::Finish { .. });
+                let Some(&op) = self.pending.get(&handle) else {
+                    let what = if finish { "finished" } else { "aborted" };
+                    let d = cursor.unexpected(&format!(
+                        "{what} handle {handle}, which no call it made holds"
+                    ));
+                    return Ok(self.diverge(d));
+                };
+                let served = if finish {
+                    cursor.finish(op, handle).map(Before::Serve)
+                } else {
+                    cursor.abort(op, handle).map(|()| Before::Serve(Vec::new()))
+                };
+                match served {
+                    Ok(before) => {
+                        self.pending.remove(&handle);
+                        before
+                    }
+                    Err(d) => return Ok(self.diverge(d)),
+                }
+            }
+            Part::Wait => match cursor.wait(self.polls, false) {
+                Ok(Waited::Wake(handles)) => Before::Serve(replay::batch(&handles)),
+                Ok(Waited::Cancel) => unreachable!("ruled out: a block takes no cancel"),
+                Err(d) => return Ok(self.diverge(d)),
+            },
+        };
+        Ok(self.served(served))
+    }
+
+    /// The call `call` whose intent, `op`, is the journal's last row: it
+    /// was dispatched and has no reply. Tier 1's `decide` settles it now,
+    /// at the boundary, as the program makes it again.
+    fn boundary_call(
+        &mut self,
+        call: &Call<'_>,
+        op: Op,
+        probe: &mut dyn Probe,
+    ) -> io::Result<Before> {
+        let probes = self
+            .in_flight
+            .iter()
+            .find(|f| f.op == op)
+            .and_then(|f| f.probes.clone());
+        let unsettled = Unsettled {
+            module: call.module,
+            name: call.name,
+            request: call.request,
+            probes: probes.as_deref(),
+        };
+        Ok(match super::decide(&unsettled, probe)? {
+            // The program never held what a lost call made, so it is
+            // made again; a sleep for the time it has left.
+            Decision::Resend | Decision::Lost => {
+                match super::sleep_remaining(&unsettled, std::time::SystemTime::now()) {
+                    Some(left) => Before::Resend(Ticket(op.0), nanos(left)),
+                    None => Before::Dispatch(Ticket(op.0)),
+                }
+            }
+            Decision::Deliver(reply) | Decision::Fail(reply) => {
+                self.journal.result(op, &reply)?;
+                Before::Serve(reply)
+            }
+        })
+    }
+}
+
+/// A call in flight at a resume: its intent, and the handle its `.start`
+/// is pending on, with whether a wake named it.
+#[derive(Debug)]
+struct Flight {
+    op: Op,
+    module: String,
+    name: String,
+    request: Vec<u8>,
+    probes: Option<Vec<u8>>,
+    handle: Option<u32>,
+    woken: bool,
+}
+
+/// A sleep's request for `left` nanoseconds.
+fn nanos(left: i64) -> Vec<u8> {
+    let mut request = Vec::new();
+    crate::journal::put_int_arg(&mut request, left);
+    request
+}
+
+/// A ready `.start`'s reply as its `.finish` gives it: without the
+/// status 0 before it.
+fn finish_reply(start: &[u8]) -> io::Result<Vec<u8>> {
+    let mut at = 0;
+    match leb::get(start, &mut at, 64) {
+        Some(0) => Ok(start[at..].to_vec()),
+        _ => Err(io::Error::other("a ready reply has no status 0")),
     }
 }
 
@@ -229,10 +471,22 @@ impl<S: Sink + Send> Engine for Tier1<S> {
             }
             Class::Record => {}
         }
+        // A resend the host makes before the program starts again: the
+        // `.start` goes out under its op, with no new intent.
+        if call.part == Part::Start
+            && let Some((op, handle, request)) = self.resends.pop_front()
+        {
+            self.resending = Some((op, handle));
+            return Ok(Before::Resend(Ticket(op.0), request));
+        }
+        if self.replay.is_some() {
+            return self.replayed(call, probe);
+        }
         Ok(match call.part {
             Part::Release => Before::Pass,
             Part::Wait => Before::Dispatch(WAIT),
             Part::Abort { handle } => {
+                self.held.remove(&handle);
                 if let Some(op) = self.pending.remove(&handle) {
                     self.journal.abort(op)?;
                 }
@@ -240,6 +494,12 @@ impl<S: Sink + Send> Engine for Tier1<S> {
             }
             // A `.finish` of a call that was never an operation passes.
             Part::Finish { handle } => match self.pending.remove(&handle) {
+                // A call in flight at the resume, settled there: its
+                // result goes in the journal where the program takes it.
+                Some(op) if let Some(reply) = self.held.remove(&handle) => {
+                    self.journal.result(op, &reply)?;
+                    Before::Serve(reply)
+                }
                 Some(op) => Before::Dispatch(Ticket(op.0)),
                 None => Before::Pass,
             },
@@ -260,6 +520,23 @@ impl<S: Sink + Send> Engine for Tier1<S> {
     }
 
     fn after(&mut self, call: &Call<'_>, ticket: Ticket, reply: &[u8]) -> io::Result<()> {
+        if let Some((op, handle)) = self.resending.take() {
+            // The resend adopted the handle the program holds, whose
+            // `Pending` row the journal has; or it finished at once, and
+            // its reply waits for the program's `.finish`.
+            debug_assert_eq!(ticket.0, op.0);
+            return match pending_handle(reply) {
+                Some(h) if h == handle => Ok(()),
+                Some(h) => Err(io::Error::other(format!(
+                    "the resend of op {} took handle {h}, not its own {handle}",
+                    op.0
+                ))),
+                None => {
+                    self.held.insert(handle, finish_reply(reply)?);
+                    Ok(())
+                }
+            };
+        }
         if call.part == Part::Wait {
             let handles = ready_handles(reply)
                 .ok_or_else(|| io::Error::other("a wait's reply is not a handle batch"))?;
@@ -279,10 +556,16 @@ impl<S: Sink + Send> Engine for Tier1<S> {
     }
 
     fn wake(&mut self, handles: &[u32]) -> io::Result<()> {
+        if std::mem::take(&mut self.served) {
+            return Ok(());
+        }
         self.journal.wake(Scope::Main, self.polls, handles)
     }
 
     fn cancel(&mut self) -> io::Result<()> {
+        if std::mem::take(&mut self.served) {
+            return Ok(());
+        }
         self.journal.cancel(Scope::Main, self.polls)
     }
 
@@ -291,7 +574,93 @@ impl<S: Sink + Send> Engine for Tier1<S> {
     }
 
     fn end(&mut self, end: &End) -> io::Result<()> {
+        let ended = match end {
+            End::Exit(status) => format!("ended with status {status}"),
+            End::Panic(p) => format!("panicked with {}", p.category),
+        };
+        if let Some(Diverged(message)) = self.ended_early(&ended) {
+            return Err(io::Error::other(message));
+        }
+        if self.diverged.is_some() {
+            return Ok(());
+        }
         self.journal.end(end)
+    }
+
+    fn ended_early(&mut self, how: &str) -> Option<Diverged> {
+        let d = self.replay.as_ref()?.unexpected(how);
+        let Before::Diverged(message) = self.diverge(d) else {
+            unreachable!("ruled out: a divergence")
+        };
+        Some(Diverged(message))
+    }
+
+    fn resume(&mut self, probe: &mut dyn Probe) -> io::Result<Repairs> {
+        let mut repairs = Repairs {
+            handle_end: self.journal.handle_end(),
+            repairs: Vec::new(),
+        };
+        for flight in &self.in_flight {
+            let Some(handle) = flight.handle else {
+                continue;
+            };
+            let unsettled = Unsettled {
+                module: &flight.module,
+                name: &flight.name,
+                request: &flight.request,
+                probes: flight.probes.as_deref(),
+            };
+            let woken = flight.woken;
+            let settled = |reply| (handle, reply);
+            let held = match super::decide(&unsettled, probe)? {
+                Decision::Deliver(reply) | Decision::Fail(reply) => {
+                    Some(settled(finish_reply(&reply)?))
+                }
+                Decision::Lost => super::lost_reply(&flight.module, &flight.name).map(settled),
+                Decision::Resend => None,
+            };
+            if let Some((handle, reply)) = held {
+                self.held.insert(handle, reply);
+                repairs.repairs.push(Repair::Settled { handle, woken });
+                continue;
+            }
+            // A sleep is set for what remains of its deadline.
+            let request = super::sleep_remaining(&unsettled, std::time::SystemTime::now())
+                .map_or_else(|| flight.request.clone(), nanos);
+            self.resends.push_back((flight.op, handle, request));
+            repairs.repairs.push(Repair::Resend {
+                module: flight.module.clone(),
+                name: flight.name.clone(),
+                handle,
+                woken,
+            });
+        }
+        Ok(repairs)
+    }
+
+    fn replaying(&self) -> bool {
+        self.replay.is_some()
+    }
+
+    fn waited(&mut self) -> Result<Waited, Diverged> {
+        let Some(replay) = self.replay.as_mut() else {
+            return Err(Diverged("the resume replays nothing".into()));
+        };
+        match replay.wait(self.polls, true) {
+            Ok(waited) => {
+                self.served = true;
+                if replay.done() {
+                    self.replay = None;
+                }
+                Ok(waited)
+            }
+            Err(d) => {
+                let Before::Diverged(message) = self.diverge(d) else {
+                    unreachable!("ruled out: a divergence")
+                };
+                Err(Diverged(message))
+            }
+        }
     }
 }
 

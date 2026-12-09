@@ -19,7 +19,8 @@ use std::io;
 use std::time::{Duration, SystemTime};
 
 use hd_host_abi::wire::types::{
-    Entry, EntryKind, FsError, HOLDS_HANDLE, Method, Path, Timestamp, WireRequest,
+    Entry, EntryKind, FsError, HOLDS_HANDLE, Method, NetError, Path, ProcessError, Timestamp,
+    WireRequest,
 };
 use hd_host_abi::wire::{Dec, DecodeError, Decoded, Wire, encode};
 use hd_host_abi::{Codec, HANDLES, HostMethod, Scalar, TABLE};
@@ -351,6 +352,34 @@ pub fn probes(
         .map(|path| lstat(probe, path))
         .collect::<io::Result<Vec<Lstat>>>()?;
     Ok(Some(encode(&states).into_bytes()))
+}
+
+/// The `.finish` reply of a lost call `module` `name`, a `.start` whose
+/// result would hold a handle the resumed run cannot rebuild: its
+/// domain's error, as decision 3 has it (`NetError.Closed`; `FsError` and
+/// `ProcessError` have no closed variant, so `Other` says what was lost),
+/// or no value for an optional result. `None` when the result has no
+/// error to give, so the call is sent again.
+#[must_use]
+pub fn lost_reply(module: &str, name: &str) -> Option<Vec<u8>> {
+    let method = method(module, name)?;
+    let Codec::Buffer(result) = method.result else {
+        return None;
+    };
+    let base = name.strip_suffix(".start").unwrap_or(name);
+    let message = || format!("the durable run stopped while `{base}` ran; its handle is lost");
+    let payload = if result.ends_with('?') {
+        encode(&None::<()>).into_bytes()
+    } else if result.ends_with(", FsError]") {
+        encode(&Err::<(), _>(FsError::Other { message: message() })).into_bytes()
+    } else if result.ends_with(", NetError]") {
+        encode(&Err::<(), _>(NetError::Closed)).into_bytes()
+    } else if result.ends_with(", ProcessError]") {
+        encode(&Err::<(), _>(ProcessError::Other { message: message() })).into_bytes()
+    } else {
+        return None;
+    };
+    Some(reply(base, &payload))
 }
 
 /// A reply of `payload` to the call `name`: a ready `.start`'s status 0

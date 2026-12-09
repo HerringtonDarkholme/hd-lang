@@ -283,3 +283,119 @@ fn an_interrupted_call_is_unfinished() {
         [Unfinished::Intent(Op(1))]
     );
 }
+
+/// The engine that resumes the journal `w` wrote, and the journal.
+fn resumed(w: &Writer<Vec<u8>>) -> (Tier1<Vec<u8>>, crate::durable::Journal) {
+    let bytes = w.sink().clone();
+    let journal = read(&bytes, RUN).unwrap();
+    let writer = Writer::resume(bytes, RUN, &journal).unwrap();
+    (Tier1::resume(&journal, writer).unwrap(), journal)
+}
+
+#[test]
+fn a_lost_open_in_flight_is_settled_at_its_finish_with_its_error() {
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    let open = ("hd:FsRead", "open.start");
+    let op = w.intent(0, open, Scope::Main, b"path", None).unwrap();
+    w.pending(op, 4).unwrap();
+    let (mut e, _) = resumed(&w);
+    // The open made a handle no resume can rebuild: its `.finish` fails.
+    let repairs = e.resume(&mut NoProbe).unwrap();
+    assert_eq!(
+        repairs,
+        Repairs {
+            handle_end: 5,
+            repairs: vec![Repair::Settled {
+                handle: 4,
+                woken: false
+            }],
+        }
+    );
+    // The replay serves the start its pending handle; the journal ends
+    // there, so the finish is live.
+    assert!(e.replaying());
+    let start = call(0, open.0, open.1, Part::Start, b"path");
+    assert_eq!(
+        e.before(&start, &mut NoProbe).unwrap(),
+        Before::Serve(reply(&[1, 4], b""))
+    );
+    assert!(!e.replaying());
+    let finish = call(1, open.0, "open.finish", Part::Finish { handle: 4 }, b"");
+    let lost = crate::durable::lost_reply(open.0, open.1).unwrap();
+    assert_eq!(
+        e.before(&finish, &mut NoProbe).unwrap(),
+        Before::Serve(lost.clone())
+    );
+    assert_eq!(events(&e)[2..], [Event::Result { op, reply: lost }]);
+}
+
+#[test]
+fn a_woken_sleep_in_flight_is_sent_again_for_its_time_left_on_its_handle() {
+    let sleep = ("hd:Clock", "sleep.start");
+    let mut request = Vec::new();
+    crate::journal::put_int_arg(&mut request, 3_600_000_000_000);
+    let probes = crate::durable::probes(sleep.0, sleep.1, &request, &mut NoProbe).unwrap();
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    let op = w
+        .intent(0, sleep, Scope::Main, &request, probes.as_deref())
+        .unwrap();
+    w.pending(op, 2).unwrap();
+    w.wake(Scope::Main, 1, &[2]).unwrap();
+    let start = call(0, sleep.0, sleep.1, Part::Start, b"");
+    // The resend must take the handle the program holds.
+    let (mut e, _) = resumed(&w);
+    e.resume(&mut NoProbe).unwrap();
+    let t = match e.before(&start, &mut NoProbe).unwrap() {
+        Before::Resend(t, _) => t,
+        other => panic!("not a resend: {other:?}"),
+    };
+    assert!(e.after(&start, t, &reply(&[1, 3], b"")).is_err());
+
+    let (mut e, _) = resumed(&w);
+    let repairs = e.resume(&mut NoProbe).unwrap();
+    assert_eq!(
+        repairs.repairs,
+        [Repair::Resend {
+            module: sleep.0.into(),
+            name: sleep.1.into(),
+            handle: 2,
+            woken: true
+        }]
+    );
+    // The host's resend goes out under the op, for what is left of the
+    // hour, and adopts handle 2.
+    let (t, left) = match e.before(&start, &mut NoProbe).unwrap() {
+        Before::Resend(t, left) => (t, left),
+        other => panic!("not a resend: {other:?}"),
+    };
+    assert_eq!(t.0, op.0);
+    let mut at = 0;
+    let nanos = hd_base::leb::get(&left, &mut at, 64).unwrap().cast_signed();
+    assert!((1..=3_600_000_000_000).contains(&nanos), "{nanos}");
+    e.after(&start, t, &reply(&[1, 2], b"")).unwrap();
+    // The replay: the start, then the wake after the first poll.
+    let replayed = call(0, sleep.0, sleep.1, Part::Start, &request);
+    assert_eq!(
+        e.before(&replayed, &mut NoProbe).unwrap(),
+        Before::Serve(reply(&[1, 2], b""))
+    );
+    e.poll();
+    assert_eq!(e.waited(), Ok(Waited::Wake(vec![2])));
+    e.wake(&[2]).unwrap();
+    assert!(!e.replaying());
+    // Live: the finish waits on the resent sleep, and its result is the
+    // journal's next row; the replayed wake wrote none.
+    let finish = call(1, sleep.0, "sleep.finish", Part::Finish { handle: 2 }, b"");
+    assert_eq!(
+        e.before(&finish, &mut NoProbe).unwrap(),
+        Before::Dispatch(Ticket(op.0))
+    );
+    e.after(&finish, Ticket(op.0), &reply(&[0], b"")).unwrap();
+    assert_eq!(
+        events(&e)[3..],
+        [Event::Result {
+            op,
+            reply: reply(&[0], b"")
+        }]
+    );
+}

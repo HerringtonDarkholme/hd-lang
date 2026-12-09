@@ -270,6 +270,9 @@ impl WasmtimeEngine {
             "hd.init",
             poll,
         )?;
+        // A durable resume calls imports to send calls again
+        // (`resume_durable`); keeping the definitions costs no lookup.
+        run.linker = Some(linker);
         run.report.clone_from(&m.1);
         Ok(run)
     }

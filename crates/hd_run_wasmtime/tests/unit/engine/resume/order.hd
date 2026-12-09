@@ -1,0 +1,8 @@
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    println("charge")
+    sleep!(ms(30))
+    println("remind")
+    sleep!(ms(10))
+    println("order 42 done")

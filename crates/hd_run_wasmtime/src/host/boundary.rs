@@ -78,6 +78,7 @@ pub(crate) struct Site {
     name: Box<str>,
     form: Form,
     data: Data,
+    params: Box<[ValType]>,
     results: Box<[ValType]>,
 }
 
@@ -114,6 +115,7 @@ where
         name: name.into(),
         form,
         data,
+        params: ty.params().collect(),
         results: ty.results().collect(),
     };
     linker.func_new(module, name, ty, move |mut caller, params, out| {
@@ -211,18 +213,89 @@ impl Site {
             part: self.part(params),
             request: &request,
         };
-        let before = lock(&engine).before(&call, &mut HostProbe(caller));
+        let (before, replaying) = {
+            let mut guard = lock(&engine);
+            let before = guard.before(&call, &mut HostProbe(caller.data_mut()));
+            (before, guard.replaying())
+        };
+        if !replaying {
+            caller.data_mut().end_replay();
+        }
         match before.map_err(|e| journal_error(&e))? {
             Before::Pass => {
                 let delivery = dispatch(caller, params, out)?;
                 deliver(caller, delivery)
             }
             Before::Refuse(message) => Err(Stop::Unsupported(message).into()),
-            Before::Serve(reply) => self.serve(caller, params, out, &reply),
+            Before::Diverged(message) => Err(Stop::Resume(message).into()),
+            Before::Serve(reply) => {
+                // A served `.finish` ends its call: a resume's settled one
+                // holds a placeholder.
+                if let Part::Finish { handle } = call.part {
+                    caller.data_mut().reactor.remove(handle.cast_signed());
+                }
+                self.serve(caller, params, out, &reply)
+            }
             Before::Dispatch(ticket) => {
+                // A call a resume sent again whose wake the replay gave
+                // already: its `.finish` waits for it.
+                if let Part::Finish { handle } = call.part {
+                    caller.data_mut().reactor.await_woken(handle.cast_signed());
+                }
                 self.dispatch(caller, params, out, dispatch, (&engine, &call, ticket))
             }
+            // A resume's resend: its arguments are the request's.
+            Before::Resend(ticket, request) => {
+                let (args, bytes) = self.rebuild(&request).ok_or_else(|| {
+                    Stop::Internal(format!(
+                        "a durable resume cannot send `{}` `{}` again from its request",
+                        self.module, self.name
+                    ))
+                })?;
+                put_bytes(caller, &bytes)?;
+                self.dispatch(caller, &args, out, dispatch, (&engine, &call, ticket))
+            }
         }
+    }
+
+    /// The arguments and exchange buffer bytes of a call whose request is
+    /// `request`: the inverse of `request`, for a resume's resend. `None`
+    /// for a C call, whose arguments point into the guest heap.
+    fn rebuild(&self, request: &[u8]) -> Option<(Vec<Val>, Vec<u8>)> {
+        let Data::Exchange(len) = self.data else {
+            return None;
+        };
+        let mut at = 0;
+        let mut args = Vec::with_capacity(self.params.len());
+        for (k, ty) in self.params.iter().enumerate() {
+            if Some(k) == len {
+                args.push(Val::I32(0));
+                continue;
+            }
+            let float = |at: &mut usize| -> Option<u64> {
+                let bits = u64::from_le_bytes(request.get(*at..*at + 8)?.try_into().ok()?);
+                *at += 8;
+                Some(bits)
+            };
+            args.push(match ty {
+                ValType::I32 => Val::I32(
+                    i32::try_from(hd_base::leb::get(request, &mut at, 64)?.cast_signed()).ok()?,
+                ),
+                ValType::I64 => Val::I64(hd_base::leb::get(request, &mut at, 64)?.cast_signed()),
+                ValType::F32 => Val::F32(u32::try_from(float(&mut at)?).ok()?),
+                ValType::F64 => Val::F64(float(&mut at)?),
+                _ => return None,
+            });
+        }
+        let bytes = request.get(at..)?.to_vec();
+        if let Some(k) = len {
+            let n = i64::try_from(bytes.len()).ok()?;
+            args[k] = match self.params.get(k)? {
+                ValType::I64 => Val::I64(n),
+                _ => Val::I32(i32::try_from(n).ok()?),
+            };
+        }
+        Some((args, bytes))
     }
 
     fn dispatch<D>(
@@ -387,13 +460,13 @@ impl Site {
 /// runtime's authority: `FsRead` and `FsWrite` (`crate::fs::probe`), the
 /// methods tier 1's file check reads. The guest's memory and exchange
 /// buffer are untouched.
-struct HostProbe<'a, 'b>(&'a mut Caller<'b, Host>);
+pub(crate) struct HostProbe<'a>(pub(crate) &'a mut Host);
 
-impl Probe for HostProbe<'_, '_> {
+impl Probe for HostProbe<'_> {
     fn probe(&mut self, module: &str, name: &str, args: &[u8]) -> std::io::Result<Vec<u8>> {
         match module.strip_prefix("hd:") {
             Some(key @ ("FsRead" | "FsWrite")) => {
-                let host = self.0.data_mut();
+                let host = &mut *self.0;
                 let cwd =
                     super::working_directory(host.environment.as_ref(), &mut host.process_cwd)?;
                 crate::fs::probe(cwd, key, name, args)

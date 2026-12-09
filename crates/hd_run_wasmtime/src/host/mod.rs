@@ -88,12 +88,18 @@ pub enum Stop {
     /// A durable run's engine refused the call: the `durable-unsupported`
     /// panic.
     Unsupported(String),
+    /// A durable resume asked for what its journal does not hold, as the
+    /// message says ("diverged at row N"). The run stops with no more
+    /// rows.
+    Resume(String),
 }
 
 impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Stop::Contract(m) | Stop::Internal(m) | Stop::Unsupported(m) => f.write_str(m),
+            Stop::Contract(m) | Stop::Internal(m) | Stop::Unsupported(m) | Stop::Resume(m) => {
+                f.write_str(m)
+            }
             Stop::Deadlock => f.write_str("deadlock"),
             Stop::HeapExhausted => f.write_str("the exchange buffer cannot grow"),
             Stop::TimeLimit => f.write_str("the program exceeded its time limit"),

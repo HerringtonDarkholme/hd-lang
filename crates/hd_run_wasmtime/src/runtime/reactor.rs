@@ -119,6 +119,9 @@ pub enum Work {
         call: crate::native::Suspension,
         method: (usize, usize),
     },
+    /// A call a durable resume settled (`settle`): it completes at once,
+    /// and the engine answers its `.finish`.
+    Settled,
 }
 
 pub struct Op {
@@ -127,6 +130,10 @@ pub struct Op {
     at: Option<i128>,
     pub work: Work,
     completed: bool,
+    /// A durable resume replayed this operation's wake already
+    /// (`prewake`): its completion wakes no one, and its `.finish` waits
+    /// for it (`complete`).
+    woken: bool,
     /// An offloaded operation's task, until it delivers: aborted when the
     /// operation ends first.
     task: Option<Task>,
@@ -249,6 +256,9 @@ impl Wake {
 pub struct Reactor {
     ops: BTreeMap<i32, Op>,
     next_handle: i32,
+    /// The handle the next operation takes instead: a durable resume's
+    /// resend adopts the handle the program holds (`adopt`).
+    adopted: Option<i32>,
     /// The operations not completed yet.
     open: usize,
     /// The timed operations not completed yet, by deadline.
@@ -281,6 +291,7 @@ impl Reactor {
         Reactor {
             ops: BTreeMap::new(),
             next_handle: 1,
+            adopted: None,
             open: 0,
             timers: BTreeSet::new(),
             ready: Vec::new(),
@@ -295,9 +306,17 @@ impl Reactor {
         }
     }
 
+    /// The handle the next operation takes.
+    fn next(&self) -> i32 {
+        self.adopted.unwrap_or(self.next_handle)
+    }
+
     fn start(&mut self, at: Option<i128>, work: Work) -> i32 {
-        let h = self.next_handle;
-        self.next_handle = self.next_handle.wrapping_add(1);
+        let h = self.adopted.take().unwrap_or_else(|| {
+            let h = self.next_handle;
+            self.next_handle = self.next_handle.wrapping_add(1);
+            h
+        });
         if let Some(at) = at {
             self.timers.insert((at, h));
         }
@@ -308,6 +327,7 @@ impl Reactor {
                 at,
                 work,
                 completed: false,
+                woken: false,
                 task: None,
                 owner: None,
             },
@@ -318,6 +338,108 @@ impl Reactor {
     /// A sleep of `nanos` nanoseconds.
     pub fn sleep(&mut self, nanos: i64) -> i32 {
         self.start(Some(now_ns() + i128::from(nanos)), Work::Timer)
+    }
+
+    /// A durable resume's handles: the program holds every handle below
+    /// `end` already, so a new operation takes one at or above it.
+    pub fn reserve(&mut self, end: u32) {
+        self.next_handle = self.next_handle.max(i32::try_from(end).unwrap_or(i32::MAX));
+    }
+
+    /// The next operation takes the handle `h`, which the program holds
+    /// from before a resume; `None` takes the next new one again.
+    pub fn adopt(&mut self, h: Option<i32>) {
+        self.adopted = h;
+    }
+
+    /// Whether the operation `h` is pending: started and not finished.
+    #[must_use]
+    pub fn has(&self, h: i32) -> bool {
+        self.ops.contains_key(&h)
+    }
+
+    /// The operation `h`, which a resume resent, was woken in the replay
+    /// already: its completion wakes no one again.
+    pub fn prewake(&mut self, h: i32) {
+        if let Some(op) = self.ops.get_mut(&h) {
+            op.woken = true;
+        }
+    }
+
+    /// A call a durable resume settled, on the handle `h` the program
+    /// holds: complete, for the engine's answer at its `.finish`. Its
+    /// wake comes at the next `due`, unless the replay `woken` it.
+    pub fn settle(&mut self, h: i32, woken: bool) {
+        let op = Op {
+            at: None,
+            work: Work::Settled,
+            completed: woken,
+            woken,
+            task: None,
+            owner: None,
+        };
+        if !woken {
+            self.open += 1;
+            self.ready.push((now_ns(), h));
+        }
+        self.ops.insert(h, op);
+    }
+
+    /// Before the `.finish` of `h`: when it is prewoken, waits until it
+    /// completes, and completes it alone, so every other completion stays
+    /// for the next `due`. Any other operation returns at once.
+    /// cost: per delivery until `h`'s, one map probe and one scan of the
+    /// ready list.
+    pub fn await_woken(&mut self, h: i32) {
+        loop {
+            self.take_delivered();
+            let Some(op) = self.ops.get_mut(&h) else {
+                return;
+            };
+            if op.completed || !op.woken {
+                return;
+            }
+            let now = now_ns();
+            let timed_out = op.at.is_some_and(|at| at <= now);
+            let ready = self.ready.iter().position(|&(_, r)| r == h);
+            if timed_out || ready.is_some() {
+                op.completed = true;
+                if let Some(at) = op.at {
+                    self.timers.remove(&(at, h));
+                }
+                self.open -= 1;
+                if let Some(i) = ready {
+                    self.ready.swap_remove(i);
+                }
+                return;
+            }
+            let limit = op
+                .at
+                .map(|at| Duration::from_nanos(u64::try_from(at - now).unwrap_or(u64::MAX)));
+            let queue = self
+                .inbox
+                .queue
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !queue.chunks.is_empty() || !queue.done.is_empty() || !queue.woken.is_empty() {
+                continue;
+            }
+            let queue = match limit {
+                Some(limit) => {
+                    self.inbox
+                        .ready
+                        .wait_timeout(queue, limit)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0
+                }
+                None => self
+                    .inbox
+                    .ready
+                    .wait(queue)
+                    .unwrap_or_else(PoisonError::into_inner),
+            };
+            drop(queue);
+        }
     }
 
     /// A `disposed-file` `open!` or `read!`: each completes at once, and
@@ -342,7 +464,7 @@ impl Reactor {
     pub fn signal(&mut self, kind: hd_run::signals::Kind) -> Result<i32, String> {
         let wake = Wake {
             inbox: Arc::clone(&self.inbox),
-            handle: self.next_handle,
+            handle: self.next(),
         };
         let subscription = match &self.signal_domain {
             Some(domain) => domain.wait(kind, move || wake.wake()),
@@ -409,7 +531,7 @@ impl Reactor {
         method: (usize, usize),
     ) -> Option<i32> {
         use crate::native::Bound;
-        let handle = self.next_handle;
+        let handle = self.next();
         let wake = Wake {
             inbox: Arc::clone(&self.inbox),
             handle,
@@ -624,7 +746,11 @@ impl Reactor {
                 self.open -= 1;
             }
         }
-        due.into_iter().map(|(_, h)| h).collect()
+        // A replayed wake already woke the program for a prewoken one.
+        due.into_iter()
+            .map(|(_, h)| h)
+            .filter(|h| !self.ops.get(h).is_some_and(|op| op.woken))
+            .collect()
     }
 
     /// Whether an operation has not completed: something can still wake
@@ -755,7 +881,7 @@ impl Reactor {
             // notifications enter it only while due() also completes them.
             if matches!(
                 op.work,
-                Work::Read(_) | Work::Native { .. } | Work::Offloaded(_)
+                Work::Read(_) | Work::Native { .. } | Work::Offloaded(_) | Work::Settled
             ) {
                 self.ready.retain(|&(_, r)| r != h);
             }

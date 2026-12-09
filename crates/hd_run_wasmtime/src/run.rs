@@ -248,6 +248,7 @@ fn run_image(
                 })?;
                 if let Some(engine) = options.engine {
                     inst.wrap(std::sync::Arc::clone(engine));
+                    inst.resume_durable()?;
                 }
                 let outcome = match inst.init() {
                     Outcome::Exit(0) => hd_run::drive(&mut inst, usize::MAX),

@@ -116,8 +116,12 @@ use crate::journal::crc32_update;
 
 mod decide;
 mod engine;
-pub use decide::{Decision, Probe, Unsettled, decide, idempotent, probes, sleep_remaining};
+mod replay;
+pub use decide::{
+    Decision, Probe, Unsettled, decide, idempotent, lost_reply, probes, sleep_remaining,
+};
 pub use engine::{Before, Call, Engine, Part, Ticket, Tier1};
+pub use replay::{Diverged, Repair, Repairs, Waited};
 
 /// The format number of a `Header` row.
 pub const FORMAT: u64 = 1;
@@ -985,6 +989,12 @@ impl<S: Sink> Writer<S> {
     /// The sink, as written so far.
     pub fn sink(&self) -> &S {
         &self.sink
+    }
+
+    /// One past the largest handle a `Pending` row named.
+    #[must_use]
+    pub fn handle_end(&self) -> u32 {
+        self.state.handle_end
     }
 
     /// Writes `kind`'s row, which `shape` describes and `payload` encodes,

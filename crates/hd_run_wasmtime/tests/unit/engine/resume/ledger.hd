@@ -1,0 +1,10 @@
+use std.fs.{FsWrite, append_text}
+use std.path.Path
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock + FsWrite:
+    ledger := Path("PATH")
+    append_text!(ledger, "charge\n").unwrap()
+    sleep!(ms(20))
+    append_text!(ledger, "remind\n").unwrap()
+    println("order 42 done")

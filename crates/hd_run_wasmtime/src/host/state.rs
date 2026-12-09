@@ -129,6 +129,9 @@ pub struct Host {
     /// Whether standard output and error are dropped: a replayed input's
     /// output was shown when it first ran.
     pub(crate) muted: bool,
+    /// Whether a durable resume replays its journal: the output is muted
+    /// until the boundary, since it was shown when it first ran.
+    pub(crate) durable_replay: bool,
     /// The host calls made, not served from a replay's record, but for the
     /// `hd:prim` functions: what a session's tests count.
     pub(crate) calls: u64,
@@ -182,6 +185,7 @@ impl Host {
             replay: None,
             durable: None,
             muted: false,
+            durable_replay: false,
             calls: 0,
             workers: crate::workers::State::default(),
             sampling: None,
@@ -371,6 +375,20 @@ impl Host {
     fn close(&mut self) {
         self.net.stop();
         self.server.close();
+    }
+
+    /// A durable resume starts its replay: the output is muted.
+    pub(crate) fn begin_replay(&mut self) {
+        self.durable_replay = true;
+        self.muted = true;
+    }
+
+    /// A durable resume's replay reached the boundary, or stopped: the
+    /// output goes out again.
+    pub(crate) fn end_replay(&mut self) {
+        if std::mem::take(&mut self.durable_replay) {
+            self.muted = false;
+        }
     }
 
     /// Writes the held standard output once it passes `HELD_OUTPUT_BOUND`, so
