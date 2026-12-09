@@ -1515,6 +1515,13 @@ struct Em<'i, 'a, 'm> {
     walked: Option<(u32, u32)>,
     /// The next element store and its already resolved collection header.
     walked_store: Option<(u32, usize, u32)>,
+    /// Each instruction whose borrow check walked its place up to a step
+    /// and loaded the pointer there, with the local holding it: the
+    /// access's own walk, here or where a read is emitted at its use,
+    /// resumes there instead of walking the prefix again
+    /// ([`Em::borrow_access`], [`Em::walk_place`]). Locals are never
+    /// reused, and nothing between writes the place a read is moved over.
+    walked_access: HashMap<u32, (usize, u32)>,
     /// A `Read` of a `*T` a call lends, and the local holding the pointer
     /// its loan's check loaded from the place, with the memory it lies in:
     /// the read takes that local instead of walking the place again
@@ -1701,6 +1708,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             deferred_uniques: HashMap::default(),
             walked: None,
             walked_store: None,
+            walked_access: HashMap::default(),
             lent_read: None,
             driven: HashMap::default(),
         }

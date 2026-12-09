@@ -246,7 +246,7 @@
       call $rt:release_ref'1
     end
   )
-  (func $read (param $t i32) (result i32) (local $t0 i32)
+  (func $read (param $t i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 38 |     t.lead.age
     block
       local.get $t
@@ -267,8 +267,8 @@
       local.get $t0
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
+      local.set $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -276,9 +276,6 @@
         call $rt:panic'4
         unreachable
       end
-      local.get $t
-      i32.load $heap
-      local.set $t0
       local.get $t0
       i32.load $heap offset=8
       local.set $t0
@@ -287,18 +284,18 @@
     end
     local.get $t0
   )
-  (func $lend (param $t i32) (param $other i32) (result i32 i32) (local $t3 i32) (local $t7 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $held i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $lend (param $t i32) (param $other i32) (result i32 i32) (local $t3 i32) (local $t7 i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 20 |     held := &t.lead.name
     block
       local.get $t
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
+      local.set $held
+      local.get $held
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t1
+      local.get $t0
       i32.const 2097152
       i32.and
       i32.ne
@@ -308,12 +305,12 @@
       end
       local.get $t
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.set $held
+      local.get $held
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
+      local.set $t1
+      local.get $t1
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -325,9 +322,6 @@
         call $rt:panic'4
         unreachable
       end
-      local.get $t
-      i32.load $heap
-      local.set $held
       local.get $t3
       if
         local.get $t3
@@ -353,12 +347,12 @@
         i32.sub
         local.set $t2
       end
-      local.get $t0
+      local.get $t1
       local.set $t3
       local.get $t3
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.set $t1
+      local.get $t1
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -368,7 +362,7 @@
         call $loan_share
       else
         local.get $t3
-        local.get $t0
+        local.get $t1
         i32.const 65536
         i32.add
         i32.store $heap
@@ -381,8 +375,8 @@
       local.get $other
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
+      local.set $t1
+      local.get $t1
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -392,7 +386,7 @@
       end
       i32.const 599 ;; &"b"
       i32.const 1
-      local.set $t0
+      local.set $t1
       local.set $t4
       local.get $t4
       call $retain
@@ -406,18 +400,18 @@
       local.get $t4
       i32.store $heap
       local.get $other
-      local.get $t0
+      local.get $t1
       i32.store $heap offset=4
       local.get $t5
       call $rt:release_ref'2
     ;; 22 |     *held
       local.get $held
       i32.load $heap
-      local.set $t0
+      local.set $t1
       local.get $held
       i32.load $heap offset=4
       local.set $t4
-      local.get $t0
+      local.get $t1
       call $retain
       local.get $t3
       if
@@ -466,10 +460,10 @@
           i32.sub
           i32.store $heap
         end
-        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.set $t0
         i32.const 0
         local.set $t7
       end
@@ -481,21 +475,21 @@
       local.get $other
       call $rt:release_ref'1
     end
-    local.get $t0
+    local.get $t1
     local.get $t4
   )
-  (func $lend_mut (param $t i32) (param $other i32) (local $t3 i32) (local $t6 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $held i32) (local $t4 i32) (local $t5 i32)
+  (func $lend_mut (param $t i32) (param $other i32) (local $t3 i32) (local $t6 i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
     ;; 25 |     held := &mut t.lead.age
     block
       local.get $t
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
+      local.set $held
+      local.get $held
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $t1
+      local.get $t0
       i32.const 2097152
       i32.and
       i32.ne
@@ -505,12 +499,12 @@
       end
       local.get $t
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.set $held
+      local.get $held
       i32.const 4
       i32.sub
-      local.set $t0
-      local.get $t0
+      local.set $t1
+      local.get $t1
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -520,9 +514,6 @@
         call $rt:panic'2
         unreachable
       end
-      local.get $t
-      i32.load $heap
-      local.set $held
       local.get $held
       i32.const 8
       i32.add
@@ -540,7 +531,7 @@
         i32.sub
         local.set $t2
       end
-      local.get $t0
+      local.get $t1
       local.set $t3
       local.get $t3
       local.get $t3
@@ -554,7 +545,7 @@
       local.set $t2
     ;; 26 |     other.age = +4
       i32.const 4
-      local.set $t0
+      local.set $t1
       local.get $other
       i32.const 4
       i32.sub
@@ -575,16 +566,16 @@
       i32.load $heap
       local.set $t5
       local.get $t4
-      local.get $t0
+      local.get $t1
       i32.store $heap
     ;; 27 |     *held = +1
       i32.const 1
-      local.set $t0
+      local.set $t1
       local.get $held
       i32.load $heap
       local.set $t4
       local.get $held
-      local.get $t0
+      local.get $t1
       i32.store $heap
       local.get $t3
       if
@@ -621,10 +612,10 @@
           i32.sub
           i32.store $heap
         end
-        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
-        local.set $t1
+        local.set $t0
         i32.const 0
         local.set $t6
       end

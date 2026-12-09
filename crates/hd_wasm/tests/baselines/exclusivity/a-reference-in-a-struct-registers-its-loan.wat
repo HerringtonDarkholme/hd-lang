@@ -12,14 +12,11 @@
     block
       local.get $t
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.set $t
+      local.get $t
       i32.const 4
       i32.sub
       local.set $t0
-      local.get $t
-      i32.load $heap
-      local.set $t
       local.get $t1
       if
         local.get $t1
@@ -152,14 +149,11 @@
     block
       local.get $t
       i32.load $heap
-      local.set $t0
-      local.get $t0
+      local.set $t
+      local.get $t
       i32.const 4
       i32.sub
       local.set $t0
-      local.get $t
-      i32.load $heap
-      local.set $t
       local.get $t1
       if
         local.get $t1
@@ -406,14 +400,11 @@
     block
       local.get $t
       i32.load $heap
-      local.set $held.1
-      local.get $held.1
+      local.set $t
+      local.get $t
       i32.const 4
       i32.sub
       local.set $held.1
-      local.get $t
-      i32.load $heap
-      local.set $t
       local.get $t0
       if
         local.get $t0

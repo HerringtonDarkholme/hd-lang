@@ -1508,6 +1508,17 @@ impl Em<'_, '_, '_> {
             ty = self.walk_ty(self.at_root_ty(p.root), &steps[..elem])?;
             at = At::Vals(vec![header]);
             k = elem;
+        } else if let Some(&(step, o)) = self.walked_access.get(&i).filter(|&&(step, _)| {
+            step > 0
+                && step <= steps.len()
+                && self.b.decode_place(self.b.data[i as usize][0]).as_ref() == Some(p)
+        }) {
+            // The borrow check just loaded the pointer at `step`: the walk
+            // resumes at its dereference, with that prefix's checks done.
+            // It replaces `start`, which only places the root.
+            ty = self.walk_ty(self.at_root_ty(p.root), &steps[..step])?;
+            at = At::Vals(vec![o]);
+            k = step;
         } else {
             (at, ty) = match start {
                 Some(s) => s,

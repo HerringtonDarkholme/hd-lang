@@ -1191,7 +1191,10 @@ impl Em<'_, '_, '_> {
                     // there. What remains is a step of the place itself.
                     debug_assert!(k < READ, "a root or read crossing without its object");
                     let (at, _) = self.walk_place(i, &p, k, None)?;
-                    self.at_i32(&at)
+                    let o = self.at_i32(&at);
+                    // The access, and a deeper crossing, resume here.
+                    self.walked_access.insert(i, (k, o));
+                    o
                 }
             };
             let header = self.f.local(Val::I32);

@@ -1,0 +1,37 @@
+# @dump: wat stdout
+# @build: v8 release
+# expected: `lend` holds an exclusive loan on a `Cell` across a write through
+# another pointer, so `alive_at`'s read of `cells[y][x].alive` checks the
+# exclusive bit (0x200000) of the `Cell` it reaches. It walks
+# `cells[y][x]` once: the check loads the `*mut Cell`, and the read goes
+# on from it with no second pair of bounds checks. `flag_at`, over cells
+# held by value, has no check and one walk.
+use std.meta.inline
+
+struct Cell:
+    alive: bool
+    name: string
+
+@inline(.Never)
+fn lend(c: *mut Cell, other: *mut Cell) -> void:
+    held := &mut c.name
+    other.name = "b"
+    *held = "c"
+
+@inline(.Never)
+fn alive_at(cells: &List[List[*mut Cell]], x: usize, y: usize) -> bool:
+    cells[y][x].alive
+
+@inline(.Never)
+fn flag_at(cells: &List[List[Cell]], x: usize, y: usize) -> bool:
+    cells[y][x].alive
+
+pub fn main() -> void $ Console:
+    a := box(Cell { alive: true, name: "a" })
+    b := box(Cell { alive: false, name: "z" })
+    lend(a, b)
+    println(a.name)
+    cells := [[a, b]]
+    println(alive_at(&cells, 0, 0))
+    println(alive_at(&cells, 1, 0))
+    println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
