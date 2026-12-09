@@ -31,13 +31,14 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use crate::{EngineConfig, OptLevel};
 
 /// Everything that reaches `wasmtime::Config` on the on-demand path and
-/// can change generated code.
+/// can change generated code or native symbol registration.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct OnDemandKey {
     opt: OptLevel,
     max_stack: usize,
     compilation_jobs: usize,
     epochs: bool,
+    profiler: Option<hd_run::NativeProfiler>,
 }
 
 /// Compiled modules for one engine, bound to a small LRU so a process
@@ -157,6 +158,7 @@ pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
         max_stack: config.max_wasm_stack,
         compilation_jobs: config.compilation_jobs.max(1),
         epochs: config.epochs,
+        profiler: hd_run::NativeProfiler::from_env(),
     };
     if let Some(shared) = on_demand_engines()
         .lock()

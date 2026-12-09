@@ -46,6 +46,7 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
         .env_remove("HD_JOBS")
         .env_remove("HD_ENGINE")
         .env_remove("HD_WAT")
+        .env_remove("HD_PROFILE")
         .current_dir(root);
     command
 }
@@ -96,6 +97,7 @@ mod metrics_fixtures;
 mod native_companion;
 #[cfg(feature = "wasmtime")]
 mod native_parity;
+mod native_profile;
 mod node_host_exit;
 mod panic_frames;
 mod property_tests;

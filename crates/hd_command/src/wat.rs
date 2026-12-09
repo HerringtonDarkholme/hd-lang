@@ -16,15 +16,23 @@ pub fn requested() -> bool {
 /// the module's own name section. One pass over the module's sections,
 /// then the printer's: O(module size + functions log functions).
 pub fn text(wasm: &[u8], names: &[(u32, &str)]) -> Result<String, String> {
-    let module = renamed(wasm, names)?;
+    let module = renamed(wasm, names, false)?;
     wasmprinter::print_bytes(module).map_err(|e| e.to_string())
+}
+
+/// Standard names from resolved frames, falling back to compact release names.
+pub fn for_native_profiler(wasm: &[u8]) -> Result<Vec<u8>, String> {
+    renamed(wasm, &[], true)
 }
 
 /// `wasm` with one `name` section: function names from `names`, then the
 /// module's own for any function `names` leaves out, then an import's
 /// module and field; its other name subsections (locals, globals, ...)
 /// kept as they were.
-fn renamed(wasm: &[u8], names: &[(u32, &str)]) -> Result<Vec<u8>, String> {
+fn renamed(wasm: &[u8], names: &[(u32, &str)], compact: bool) -> Result<Vec<u8>, String> {
+    let frames = compact
+        .then(|| hd_run::frames::LineTable::parse(wasm))
+        .transpose()?;
     let bytes_at = |r: std::ops::Range<u64>| {
         let at = usize::try_from(r.start).ok()?..usize::try_from(r.end).ok()?;
         wasm.get(at)
@@ -102,6 +110,12 @@ fn renamed(wasm: &[u8], names: &[(u32, &str)]) -> Result<Vec<u8>, String> {
     // A function no origin and no name section names (a generated
     // helper): by its index, so every call names its callee.
     for index in unnamed {
+        if let Some(name) = frames
+            .as_ref()
+            .and_then(|frames| frames.defined_function_name(index - imported))
+        {
+            functions.insert(index, name.to_owned());
+        }
         functions
             .entry(index)
             .or_insert_with(|| format!("func{index}"));
@@ -179,6 +193,22 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("$own"), "{text}");
+    }
+
+    /// Release hd names become native-profiler names without an origins build.
+    #[test]
+    fn compact_release_names_become_standard_function_names() {
+        let mut wasm = module();
+        let mut section = vec![8];
+        section.extend_from_slice(b"hd.names");
+        section.extend_from_slice(&[1, 2, 15]);
+        section.extend_from_slice(b"Branch.cal_hash");
+        wasm.push(0);
+        super::leb(&mut wasm, section.len());
+        wasm.extend(section);
+        let named = super::for_native_profiler(&wasm).expect("named release module");
+        let text = wasmprinter::print_bytes(named).expect("prints");
+        assert!(text.contains("(func $Branch.cal_hash (;2;)"), "{text}");
     }
 
     /// A module cut short is an error, not a panic.

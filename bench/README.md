@@ -46,6 +46,8 @@ With `HD_WAT=1`, builds emit named WAT beside raw Wasm. V8 builds request
 portable `.wasm`; Wasmtime builds produce native `.cwasm` before timing,
 so its process samples include loading and deserialization, not compilation. `scripts/ir-audit.py WORKDIR` inspects those modules.
 
+For named native samples on macOS, build with `HD_PROFILE=perfmap hd build --release --engine wasmtime`, then run `HD_PROFILE=perfmap samply record -- hd build/release/NAME.cwasm --engine wasmtime -- ARGS`; the pinned Wasmtime supports perf maps on macOS and Linux, while `HD_PROFILE=jitdump` requires Linux.
+
 The LRU and Merkle reference sources are unchanged Hanabi files pinned in their
 `SOURCE.md` records. Kostya programs preserve raw sources beside input/output
 adapters; AWFY programs preserve their JS and add attributed native Rust/Go ports.
