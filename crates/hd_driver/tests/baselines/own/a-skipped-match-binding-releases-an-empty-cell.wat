@@ -7,9 +7,7 @@
   (import "fixture" "release_value[std.encoding.json.Json?]" (func $"release_value[std.encoding.json.Json?]" (param i32 i32 i32 i64 f64 i32)))
   (import "fixture" "assert" (func $assert (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain_value[std.encoding.json.JsonObject]" (func $"retain_value[std.encoding.json.JsonObject]" (param i32 i32)))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i64 f64 i32)))
-  (import "fixture" "release_value[std.encoding.json.JsonObject]" (func $"release_value[std.encoding.json.JsonObject]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -177,7 +175,7 @@
     end
     ;; ...
   )
-  (func $"impl Json.get" (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32 i32 i32 i64 f64 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t7 f64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Json.get" (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32 i32 i32 i64 f64 i32) (local $t9 i32) (local $t8 i64) (local $t7 f64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -223,9 +221,6 @@
               i32.load $heap offset=12
               local.set $t4
               local.set $t2
-              local.get $t2
-              local.get $t4
-              call $"retain_value[std.encoding.json.JsonObject]"
               local.get $t1
               local.get $t2
               i32.store $heap
@@ -238,28 +233,26 @@
             end
             unreachable
           end
-          local.get $t1
-          local.set $t4
           local.get $t5
           local.get $t6
+          local.set $t4
           local.set $t2
-          local.set $t3
           i32.const 0
           local.set $t5
           i32.const 0
           local.set $t6
-          local.get $t4
-          local.get $t3
+          local.get $t1
           local.get $t2
+          local.get $t4
           call $"impl JsonObject.get"
-          local.set $t2
+          local.set $t4
           local.set $t7
           local.set $t8
+          local.set $t2
           local.set $t3
           local.set $t9
-          local.set $t10
           i32.const 0
-          local.set $t4
+          local.set $t1
           br 1
         end
         i32.const 9
@@ -268,41 +261,27 @@
         i64.const 0
         f64.const 0x0p+0
         i32.const 0
-        local.set $t2
+        local.set $t4
         local.set $t7
         local.set $t8
+        local.set $t2
         local.set $t3
         local.set $t9
-        local.set $t10
+        local.get $t5
+        call $rt:release_ref
+        i32.const 0
+        local.set $t5
+        i32.const 0
+        local.set $t6
         br 0
       end
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        local.set $t6
-        local.get $t1
-        i32.load $heap offset=4
-        local.set $t1
-        local.get $t6
-        local.get $t1
-        call $"release_value[std.encoding.json.JsonObject]"
-      end
-      i32.const 0
-      local.set $t1
-      local.get $t5
-      call $rt:release_ref
-      i32.const 0
-      local.set $t5
-      i32.const 0
-      local.set $t6
     end
-    local.get $t10
     local.get $t9
     local.get $t3
+    local.get $t2
     local.get $t8
     local.get $t7
-    local.get $t2
+    local.get $t4
     local.get $t0
     i32.const 16
     i32.add

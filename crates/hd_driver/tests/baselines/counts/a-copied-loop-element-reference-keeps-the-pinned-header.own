@@ -4,10 +4,12 @@
 # @build: dev | checked | release | release checked
 # Copying an element reference forwards the view; its loop's header owns
 # the backing buffer until the last use of that view in the iteration.
-fn total(values: &List[string]) -> usize:
+# The list is behind `&mut`: behind a `&T` it is frozen for the call, and
+# the header borrows.
+fn total(values: &mut List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read]
+>   local $0 values: &mut List[string] [param read]
 >   local $1 size: usize [read assigned mutated]
 >   local $2 $len: usize [assigned]
 >   local $3 $pos: usize [assigned]
@@ -58,17 +60,17 @@ fn total(values: &List[string]) -> usize:
 >   %38 = Read copy [$1] : usize
 
 pub fn main() -> void $ Console:
-    values := ["one", "second"]
+    let mut values = ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured]
+>   local $0 values: List[string] [read assigned captured captured-assigned]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
 >   %3 = Box #0 #0 : ()
 >   %4 = Store [$0] %2 : ()
 >   %10 = Block - : ()
-    println(total(&values))
->   %5 = Ref local frame [$0] : &List[string]
+    println(total(&mut values))
+>   %5 = Ref mut local frame [$0] : &mut List[string]
 >   %6 = Call app/main/total[] (%5) : usize
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
@@ -79,10 +81,12 @@ pub fn main() -> void $ Console:
 # @build: dev | checked | release | release checked
 # Copying an element reference forwards the view; its loop's header owns
 # the backing buffer until the last use of that view in the iteration.
-fn total(values: &List[string]) -> usize:
+# The list is behind `&mut`: behind a `&T` it is frozen for the call, and
+# the header borrows.
+fn total(values: &mut List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read]
+>   local $0 values: &mut List[string] [param read]
 >   local $1 size: usize [read assigned mutated]
 >   local $2 $len: usize [assigned]
 >   local $3 $pos: usize [assigned]
@@ -133,17 +137,17 @@ fn total(values: &List[string]) -> usize:
 >   %38 = Read copy [$1] : usize
 
 pub fn main() -> void $ Console:
-    values := ["one", "second"]
+    let mut values = ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured]
+>   local $0 values: List[string] [read assigned captured captured-assigned]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
 >   %3 = Box #0 #0 : ()
 >   %4 = Store [$0] %2 : ()
 >   %10 = Block - : ()
-    println(total(&values))
->   %5 = Ref local frame [$0] : &List[string]
+    println(total(&mut values))
+>   %5 = Ref mut local frame [$0] : &mut List[string]
 >   %6 = Call app/main/total[] (%5) : usize
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
@@ -154,10 +158,12 @@ pub fn main() -> void $ Console:
 # @build: dev | checked | release | release checked
 # Copying an element reference forwards the view; its loop's header owns
 # the backing buffer until the last use of that view in the iteration.
-fn total(values: &List[string]) -> usize:
+# The list is behind `&mut`: behind a `&T` it is frozen for the call, and
+# the header borrows.
+fn total(values: &mut List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read]
+>   local $0 values: &mut List[string] [param read]
 >   local $1 size: usize [read assigned mutated]
 >   local $2 $len: usize [assigned]
 >   local $3 $pos: usize [assigned]
@@ -207,31 +213,34 @@ fn total(values: &List[string]) -> usize:
 >   summary kept []
 
 pub fn main() -> void $ Console:
-    values := ["one", "second"]
+    let mut values = ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured]
+>   local $0 values: List[string] [read assigned captured captured-assigned]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
->   %3 = Box #0 #255 : ()
+>   %3 = Box #0 #0 : ()
 >   %4 = Store [$0] %2 : ()
 >   %10 = Block - : ()
-    println(total(&values))
->   %5 = Ref local frame promoted [$0] : &List[string]
+    println(total(&mut values))
+>   %5 = Ref mut local frame [$0] : &mut List[string]
 >   %6 = Call app/main/total[] (%5) : usize
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
 >   %9 = Call std/console/println[usize] (%6) tail : ()
+>   storage sub 0: $0 slot
 >   summary kept [] writes
 == @build: release checked
 # @dump: own stdout
 # @build: dev | checked | release | release checked
 # Copying an element reference forwards the view; its loop's header owns
 # the backing buffer until the last use of that view in the iteration.
-fn total(values: &List[string]) -> usize:
+# The list is behind `&mut`: behind a `&T` it is frozen for the call, and
+# the header borrows.
+fn total(values: &mut List[string]) -> usize:
     let size = 0usize
 > app/main/total
->   local $0 values: &List[string] [param read]
+>   local $0 values: &mut List[string] [param read]
 >   local $1 size: usize [read assigned mutated]
 >   local $2 $len: usize [assigned]
 >   local $3 $pos: usize [assigned]
@@ -281,19 +290,20 @@ fn total(values: &List[string]) -> usize:
 >   summary kept []
 
 pub fn main() -> void $ Console:
-    values := ["one", "second"]
+    let mut values = ["one", "second"]
 > app/main/main
->   local $0 values: List[string] [:= read assigned captured]
+>   local $0 values: List[string] [read assigned captured captured-assigned]
 >   %0 = Coerce "one" [Identity -] : string
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = NewList - [%0 "second"] : List[string]
->   %3 = Box #0 #255 : ()
+>   %3 = Box #0 #0 : ()
 >   %4 = Store [$0] %2 : ()
 >   %10 = Block - : ()
-    println(total(&values))
->   %5 = Ref local frame promoted [$0] : &List[string]
+    println(total(&mut values))
+>   %5 = Ref mut local frame [$0] : &mut List[string]
 >   %6 = Call app/main/total[] (%5) : usize
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
 >   %9 = Call std/console/println[usize] (%6) tail : ()
+>   storage sub 0: $0 slot
 >   summary kept [] writes

@@ -67,6 +67,10 @@ struct Source {
     /// In exclusive mode, the one reference it is reached by is parameter k
     /// declared `&T` or `&mut T`: (its local, k).
     excl: Option<(u32, u32)>,
+    /// It lies behind a parameter declared `&T` the body never stores, one
+    /// dereference deep, then fields and elements: frozen for the whole
+    /// call (`ref.excl.shared`), so no call changes it ([`frozen_params`]).
+    frozen: bool,
     /// All or a field path of a parameter the body never stores, whose
     /// count the frame holds across a suspension point.
     frame: bool,
@@ -145,6 +149,8 @@ struct Local {
     /// Exclusive mode: its index, as a `&T` or `&mut T` parameter whose
     /// reference only calls take.
     excl: u32,
+    /// A parameter declared `&T` ([`frozen_params`]).
+    shared: bool,
     /// The reads of it that keep a count, once solved.
     kept: u32,
     reached: bool,
@@ -301,6 +307,7 @@ impl Tables {
             holds: NONE,
             bit: NONE,
             excl: NONE,
+            shared: false,
             kept: 0,
             reached: false,
             shared_lends_only: true,
@@ -411,6 +418,7 @@ impl Tables {
                     let one = derefs == 1 && first_deref && !above;
                     out.excl =
                         (one && f.excl != NONE && (!param || f.stores == 0)).then_some((l, f.excl));
+                    out.frozen = one && f.shared && f.stores == 0;
                     out.frame = param && f.stores == 0 && derefs == 0 && !elem && !through_value;
                     return out;
                 }
@@ -1029,6 +1037,27 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     }
 }
 
+/// Marks each parameter of type `&T` (no counted reference, not `&mut`).
+/// While the call runs its referent is frozen (`ref.excl.shared`): a
+/// `*mut` write to it fails its loan check (`ref.excl.alias.conflict`),
+/// and std's raw writes never reach it (`module.rt.ptr.write.shared`). So
+/// a place behind it keeps its value across every call and every write
+/// through another reference, as #2944's `loop_loads` and the verifier's
+/// `reference_copies` assume. O(parameters).
+fn frozen_params(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
+    let Some(pool) = cx.pool() else { return };
+    for l in super::params(b) {
+        t.l[l as usize].shared = matches!(
+            pool.get(b.local_ty[l as usize]),
+            hd_types::TyData::Ref {
+                mutable: false,
+                counted: false,
+                ..
+            }
+        );
+    }
+}
+
 /// Numbers the reads that may borrow: counted, whose every use lends or
 /// stores them into a binding. Their aliases and bindings share their bit, and
 /// a read has one more bit per binding its source may go through.
@@ -1233,6 +1262,7 @@ fn effective(t: &mut Tables, all: Option<bool>) {
                     known: up.source.known,
                     heap: up.source.heap || deref || (elem && up.source.elem_heap),
                     excl: if deref { None } else { up.source.excl },
+                    frozen: !deref && up.source.frozen,
                     frame: bound == Some(true) && !deref && !elem && up.source.frame,
                     elem_heap: up.source.elem_heap || deref,
                     behind: up.source.behind || own.behind,
@@ -1259,8 +1289,8 @@ fn source_changed(t: &Tables, bit: u32) -> bool {
     };
     !s.known
         || t.bits[bit as usize].levels <= e.levels
-        || (s.heap && get(calls, bit))
-        || ((s.heap || s.behind) && get(&t.reached, bit))
+        || (s.heap && !s.frozen && get(calls, bit))
+        || ((s.heap || s.behind) && !s.frozen && get(&t.reached, bit))
         || (!s.frame && get(&t.suspended, bit))
 }
 
@@ -2135,6 +2165,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
         if t.excl {
             receivers(b, cx, t);
         }
+        frozen_params(b, cx, t);
         candidates(b, cx, t);
     }
     takers(b, cx, t);

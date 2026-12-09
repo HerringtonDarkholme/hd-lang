@@ -2,11 +2,12 @@
 # @dump: counts
 # expected: a store through another reference may replace the same
 # field; keep ownership of the option and payload until their last uses.
+# `node` is `&mut`: behind a `&T` the field is frozen for the call.
 struct Node:
     value: i64
     left: (*Node)?
 
-fn value(node: &Node, other: &mut Node) -> i64:
+fn value(node: &mut Node, other: &mut Node) -> i64:
     match node.left:
 > app/main/value
 >   release *app.main.Node (last use)

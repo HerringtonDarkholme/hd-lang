@@ -16,10 +16,8 @@ fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
 fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
     by[u.name] = u
 > app/main/index
->   retain string (second owner)
 >   unique Map[string, &app.main.User] (may be shared)
 >   retain string (stored)
->   release string (last use)
 
 fn total(a: User, b: User) -> usize:
     let mut seen: List[&User] = []

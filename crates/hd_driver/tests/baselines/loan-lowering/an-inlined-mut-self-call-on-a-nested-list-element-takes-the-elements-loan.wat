@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -60,17 +59,6 @@
             if
               call $rt:panic'2
               unreachable
-            end
-            local.get $self'1
-            if
-              local.get $self'1
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $self'1
-                call $retain_known
-              end
             end
             local.get $t4
             if

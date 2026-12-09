@@ -26,16 +26,14 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 > app/main/index
 >   local $0 by: &mut Map[string, &User] [param read]
 >   local $1 u: &User [param read]
->   %0 = Read copy [*$1 .name] : string
->   %1 = Retain %0 Value #0 : ()
->   %2 = Read copy [$1] : &User
->   %3 = Retain %2 Value #0 : ()
->   %4 = IsUnique [*$0] : ()
->   %5 = Read borrow [*$0] : Map[string, &User]
->   %6 = Intrinsic MapSet [%5 %0 %2] : ()
->   %7 = Retain %6 Operation operand 1 #0 : ()
->   %8 = Drop [%0] : ()
->   %9 = Block - : ()
+>   %0 = Read borrow [*$1 .name] : string
+>   %1 = Read copy [$1] : &User
+>   %2 = Retain %1 Value #0 : ()
+>   %3 = IsUnique [*$0] : ()
+>   %4 = Read borrow [*$0] : Map[string, &User]
+>   %5 = Intrinsic MapSet [%4 %0 %1] : ()
+>   %6 = Retain %5 Operation operand 1 #0 : ()
+>   %7 = Block - : ()
 >   summary kept [$1] writes
 
 fn total(a: User, b: User) -> usize:

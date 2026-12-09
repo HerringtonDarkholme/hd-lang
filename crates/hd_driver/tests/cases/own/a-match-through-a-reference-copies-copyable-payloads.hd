@@ -1,11 +1,18 @@
 # @dump: own
-# A match reads its non-copyable enum scrutinee in place but copies pointer
-# payloads before recursive calls, so no loan crosses either call.
+# A match reads its non-copyable enum scrutinee in place. Behind `&mut`,
+# it copies pointer payloads before recursive calls, so no loan crosses
+# either call. Behind `&`, the payloads are frozen for the call and
+# borrow across the calls (#2948).
 enum Expr:
     Num(i64)
     Add(*Expr, *Expr)
 
 fn eval(expr: &Expr) -> i64:
+    match expr:
+        .Num(value) => value
+        .Add(left, right) => eval(left) + eval(right)
+
+fn eval_mut(expr: &mut Expr) -> i64:
     match expr:
         .Num(value) => value
         .Add(left, right) => eval(left) + eval(right)

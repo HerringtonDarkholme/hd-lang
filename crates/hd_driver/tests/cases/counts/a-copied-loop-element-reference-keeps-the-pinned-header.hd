@@ -2,7 +2,9 @@
 # @build: dev | checked | release | release checked
 # Copying an element reference forwards the view; its loop's header owns
 # the backing buffer until the last use of that view in the iteration.
-fn total(values: &List[string]) -> usize:
+# The list is behind `&mut`: behind a `&T` it is frozen for the call, and
+# the header borrows.
+fn total(values: &mut List[string]) -> usize:
     let size = 0usize
     for item in &*values:
         copied := item
@@ -10,5 +12,5 @@ fn total(values: &List[string]) -> usize:
     size
 
 pub fn main() -> void $ Console:
-    values := ["one", "second"]
-    println(total(&values))
+    let mut values = ["one", "second"]
+    println(total(&mut values))

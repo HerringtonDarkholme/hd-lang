@@ -183,8 +183,9 @@ fn audit(
 }
 
 /// #2765: the example printed nothing, because it built without
-/// `Packages::report`. The probe's list goes through `map` twice, so its
-/// record must name the program and `List.map`'s site counted twice.
+/// `Packages::report`. The probe's `grow` runs twice and keeps a second
+/// owner of a list it reads before a push, so its record must name the
+/// program and `grow`'s site counted twice.
 #[cfg(all(test, feature = "checked-report"))]
 #[test]
 fn a_named_program_reports_its_count_sites() {
@@ -199,9 +200,10 @@ fn a_named_program_reports_its_count_sites() {
         );
     }
     assert!(
-        report.contains(r#""function":"std/collections.list/impl[T] List[T].map""#)
-            && report.contains(r#""reason":"second owner","count":"2""#),
-        "no List.map site counted twice: {report}"
+        report.contains(
+            r#"{"function":"audit/main/grow","file":"probe.hd","line":5,"reason":"second owner","count":"2"}"#
+        ),
+        "no `grow` site counted twice: {report}"
     );
 }
 

@@ -143,6 +143,15 @@ and `copy` only with a `Retain` beside it. This is Perceus's rule on
 owned and borrowed values, with Swift's +0 convention for
 parameters.
 
+A place behind a `&T` parameter the body never stores (through its
+fields and elements, with no other dereference) changes through no call
+and no write through another reference, in every build: the referent is
+frozen for the call (`ref.excl.shared`), a `*mut` write to it panics
+first (`ref.excl.alias.conflict`), and std's raw writes never reach it
+(`module.rt.ptr.write.shared`). A read there borrows across both
+(`own/derive.rs`, `frozen_params`), as a load there leaves a loop that
+writes (#2944).
+
 **Parameters.** A value parameter is lent in every build, as Swift's
 normal parameters are; the callee retains what it consumes. In release,
 the existing per-SCC summaries mark a parameter owned when the callee
