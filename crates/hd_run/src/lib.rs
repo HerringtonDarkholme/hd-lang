@@ -6,7 +6,8 @@
 //! engine lives here: wasmtime is in `hd_run_wasmtime`, the browser's in `hd_web`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
-// the leaked slots they read (`groups`).
+// the leaked slots they read (`groups`); and on Windows, a run's
+// byte-range lock (`runs::sys`).
 #![deny(unsafe_code)]
 
 pub mod artifact;

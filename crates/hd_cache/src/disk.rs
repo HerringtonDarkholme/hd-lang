@@ -825,8 +825,8 @@ fn parse_key(name: &str) -> Option<Hash128> {
         .flatten()
 }
 
-/// A locked file, and the workspace's only way to lock one: std's file
-/// lock methods are disallowed everywhere else (clippy.toml). Dropping it
+/// A locked file, and the workspace's only caller of std's file locks,
+/// which are disallowed everywhere else (clippy.toml). Dropping it
 /// unlocks before the close. A child that any thread spawns shares every
 /// open file from its fork to its exec, and a lock (`flock` on Unix)
 /// belongs to the open file, so a lock released by its close alone stays

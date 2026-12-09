@@ -1,17 +1,26 @@
 //! The operating system's [`Storage`]: the run directory's only platform
 //! code. Files are created with mode `0600` and directories `0700`.
 //! A file sync is `fdatasync` (`F_FULLFSYNC` on Apple platforms), and a
-//! directory sync is `fsync` of the directory (none on Windows). The lock
-//! is the OS's advisory file lock through `hd_cache::LockFile`, which
-//! unlocks when it drops, so a killed process never keeps it.
+//! directory sync is `fsync` of the directory (none on Windows).
+//!
+//! The lock leaves the holder's pid readable. On Unix it is `flock`
+//! through `hd_cache::LockFile`, which is advisory. A Windows lock is
+//! mandatory: another handle cannot read the bytes it covers. So there
+//! the lock covers one byte far past the pid, as SQLite locks bytes at
+//! 1 GiB (`PENDING_BYTE`), not the file. Both belong to the open file,
+//! so a second open in the same process is refused too, and both unlock
+//! when they drop and when the process dies.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
-use hd_cache::LockFile;
-
 use super::{RunFile, Storage};
+
+#[cfg(unix)]
+type Lock = hd_cache::LockFile;
+#[cfg(windows)]
+type Lock = windows::ByteLock;
 
 /// The operating system's file system.
 #[derive(Clone, Copy, Debug, Default)]
@@ -19,7 +28,7 @@ pub struct Os;
 
 impl Storage for Os {
     type File = File;
-    type Lock = LockFile;
+    type Lock = Lock;
 
     fn exists(&mut self, path: &Path) -> bool {
         path.exists()
@@ -66,22 +75,102 @@ impl Storage for Os {
         std::fs::rename(from, to)
     }
 
-    fn try_lock(&mut self, path: &Path, pid: u32) -> io::Result<Option<LockFile>> {
-        let lock = LockFile::from(OpenOptions::new().write(true).open(path)?);
-        match lock.try_lock() {
-            Ok(()) => {
-                lock.set_len(0)?;
-                (&*lock).write_all(pid.to_string().as_bytes())?;
-                Ok(Some(lock))
+    fn try_lock(&mut self, path: &Path, pid: u32) -> io::Result<Option<Lock>> {
+        let file = OpenOptions::new().write(true).open(path)?;
+        #[cfg(unix)]
+        let lock = {
+            let lock = hd_cache::LockFile::from(file);
+            match lock.try_lock() {
+                Ok(()) => lock,
+                Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e),
             }
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(std::fs::TryLockError::Error(e)) => Err(e),
-        }
+        };
+        #[cfg(windows)]
+        let Some(lock) = windows::ByteLock::try_lock(file)? else {
+            return Ok(None);
+        };
+        lock.set_len(0)?;
+        (&*lock).write_all(pid.to_string().as_bytes())?;
+        Ok(Some(lock))
     }
 }
 
 impl RunFile for File {
     fn truncate(&mut self, len: u64) -> io::Result<()> {
         self.set_len(len)
+    }
+}
+
+/// The run's lock on Windows.
+#[cfg(windows)]
+mod windows {
+    use std::fs::File;
+    use std::io;
+    use std::os::windows::io::AsRawHandle as _;
+
+    use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx, UnlockFileEx,
+    };
+    use windows_sys::Win32::System::IO::OVERLAPPED;
+
+    /// The locked byte: past any pid, and past the end of the file, which
+    /// Windows allows to lock.
+    const BYTE: u64 = 1 << 30;
+
+    /// An exclusive lock of [`BYTE`] of a file, held by its handle,
+    /// released when it drops.
+    pub struct ByteLock(File);
+
+    fn at_byte() -> OVERLAPPED {
+        let mut at = OVERLAPPED::default();
+        #[expect(clippy::cast_possible_truncation, reason = "the halves of a u64")]
+        {
+            at.Anonymous.Anonymous.Offset = BYTE as u32;
+            at.Anonymous.Anonymous.OffsetHigh = (BYTE >> 32) as u32;
+        }
+        at
+    }
+
+    impl ByteLock {
+        /// Locks [`BYTE`] of `file`, or answers `None` when another handle
+        /// holds it.
+        pub fn try_lock(file: File) -> io::Result<Option<ByteLock>> {
+            let mut at = at_byte();
+            let flags = LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY;
+            // SAFETY: the handle is open for the call, and `at` outlives it;
+            // the handle is synchronous, so the call completes before it
+            // returns.
+            #[allow(unsafe_code)]
+            let locked = unsafe { LockFileEx(file.as_raw_handle(), flags, 0, 1, 0, &raw mut at) };
+            if locked != 0 {
+                return Ok(Some(ByteLock(file)));
+            }
+            let error = io::Error::last_os_error();
+            match error.raw_os_error() {
+                #[expect(clippy::cast_possible_wrap, reason = "a Win32 error code")]
+                Some(code) if code == ERROR_LOCK_VIOLATION as i32 => Ok(None),
+                _ => Err(error),
+            }
+        }
+    }
+
+    impl std::ops::Deref for ByteLock {
+        type Target = File;
+        fn deref(&self) -> &File {
+            &self.0
+        }
+    }
+
+    impl Drop for ByteLock {
+        /// Unlocks before the close, which alone releases the lock only
+        /// when the system gets to it.
+        fn drop(&mut self) {
+            let mut at = at_byte();
+            // SAFETY: as in `try_lock`.
+            #[allow(unsafe_code)]
+            let _ = unsafe { UnlockFileEx(self.0.as_raw_handle(), 0, 1, 0, &raw mut at) };
+        }
     }
 }
