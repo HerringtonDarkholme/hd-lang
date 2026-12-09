@@ -110,21 +110,42 @@ knowledge of the call. Recovery runs once, at the resume boundary, only
 for intents with no result. Neither host traits nor user code declare
 anything for it.
 
-The replay engine (tier 1's file runner, a tier 2 host, an adapter)
-supplies one function, called per in-flight call:
+**The engine is orthogonal to the host.** Hosts and their providers
+(std's `Fs` and `Http`, every package) only provide capabilities and know
+nothing about durability. The durable engine sits on the import boundary
+between the guest and the host: it sees each call as an import id and
+request bytes in the boundary's canonical encoding, and each result. It
+owns the journal, replay, the divergence check and recovery. An embedder
+picks an engine by wrapping a host (`engine.wrap(host)`), so one engine
+serves Wasmtime and Node alike, and a tier 2 host or an adapter swaps the
+engine without touching a provider.
+
+```text
+guest program    unchanged
+   │ host import call: import id + request bytes
+   ▼
+durable engine   journal, replay, divergence check, probes, decide
+   ▼
+host providers   unchanged
+```
+
+The engine supplies one function, called per in-flight call:
 
 ```text
 decide(call) -> Resend | Deliver(result) | Fail(error) | Lost
-call: import, op id, full request bytes, the provider's note, enclosing step and its key
+call: import, op id, full request bytes, the engine's probes, enclosing step and its key
 ```
 
-A provider may write an opaque note into the intent before dispatch, and
-may offer helpers that read it, such as std `Fs`'s
-`check(call) -> Done(result) | Untouched | Changed` and std HTTP's
-`idempotent(call)` (RFC 9110's idempotent methods, or an
-`Idempotency-Key` header). The journal never reads a note. An engine may
-choose differently for two calls to the same method, such as a GET and a
-payment POST.
+What a decision needs, the engine reads from the request or probes itself
+through the host's ordinary imports. Before an append it calls `lstat`
+and records the answer in its own intent row; at resume it calls `lstat`
+and reads the file to check. Probes run with the engine's runtime
+authority, not the program's grants, and replay never serves them to the
+guest. HTTP's "safe to send again" is read from the decoded request: an
+idempotent method by RFC 9110, or an `Idempotency-Key` header. A package
+call is opaque bytes to the engine, so it gets the engine's default. An
+engine may decide differently for two calls to the same method, such as a
+GET and a payment POST.
 
 Tier 1's `decide`:
 
@@ -132,8 +153,8 @@ Tier 1's `decide`:
 | --- | --- |
 | `hd:prim`, console output | not recorded: not an operation |
 | `Args`' program and list | served from the run's pinned arguments in `run.json` |
-| `FsWrite`'s `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `remove_temp_dir!`, `create_dir!`, `create_temp_dir!`, `hard_link!`, `symlink!` | `Fs`'s check against the note (below). Done: deliver what the call returned. Untouched: resend. Changed: `FsError.Other` naming the path |
-| `Clock.sleep` | set again for the deadline in its note |
+| `FsWrite`'s `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `remove_temp_dir!`, `create_dir!`, `create_temp_dir!`, `hard_link!`, `symlink!` | the engine's file check against its probes (below). Done: deliver what the call returned. Untouched: resend. Changed: `FsError.Other` naming the path |
+| `Clock.sleep` | set again for the deadline in its intent |
 | a call that returns a handle (an open file, a socket, a child, a stream) | lost: the next call on it returns the domain's error |
 | `step_do!`, and so every `@step` function | a new attempt (below) |
 | every other call, std's or a package's | resend its recorded request under the same op id |
@@ -154,14 +175,14 @@ directory is synced. It holds:
 
 **Recording.** Every call that is not Pure writes an `Intent` row, synced,
 before it is dispatched: the operation's identity, its full request bytes
-(not a digest), and the provider's note, such as the state `Fs`'s check needs. Its
+(not a digest), and the engine's probes, such as the file state its check needs. Its
 result is a second row, synced before the result returns to the guest.
 This holds for a call that finishes inline, with no handle, as for one
-that returns a handle. A sleep's note stores the absolute
-deadline. The host writes the deadline itself; replay serves the row and
+that returns a handle. A sleep's intent stores the absolute
+deadline. The engine writes the deadline itself; replay serves the row and
 ignores the deadline, and the guest makes no extra call.
 
-**`Fs`'s check.** A durable run owns the paths it changes: no other
+**The file check.** A durable run owns the paths it changes: no other
 writer may change them while it runs. A check reports success only when
 the state proves this call's effect, and never guesses. An identity is
 the device and inode on Unix, and the volume serial and file index on
@@ -184,9 +205,9 @@ new file shorter than the request, is neither, so it fails with
 Sending an untouched call again keeps its original errors: `create_dir!`
 on a directory that was already there still returns `AlreadyExists`.
 Another writer's bytes in an append fail the byte comparison, so they are
-an error, not a success. `create_temp_dir!` is checked because the host
-draws the random name before the intent row is synced. So a resent call
-creates the same directory, never a second one.
+an error, not a success. `create_temp_dir!` becomes std code over a recorded `Random` draw and
+`create_dir!`, so a resent call creates the same directory, never a
+second one.
 
 **Resume.**
 
@@ -395,7 +416,7 @@ and provider coverage carry most of the uncertainty.
 | Component | Change |
 | --- | --- |
 | Code removed | none |
-| Code added | ≈1,200–1,800 lines: the engine's `decide` and std's `Fs` check and HTTP helper; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
+| Code added | ≈1,200–1,800 lines: the engine on the import boundary, its `decide`, file check and probes; full request rows; the timer and clock providers; the boundary repair in the reactor (adopting a handle number); the strict journal reader; the run directory; the CLI; and the tests in Appendix E |
 | Step instance | ≈700–1,100 lines more, its own milestone: a second instance that suspends and has a row, unlike `Workers.run!`'s plain `fn()` ([`std-remote.workers.run`](../../spec/std/remote.md#r-std-remote.workers.run)); one reactor shared by the instances; the run's grants passed on; the panic result; a step frame that answers as a home, and the closed transport its returned references decode onto |
 | Steps | ≈450–700 lines more: `std.durable`, step rows as operations with attempts, the boundary rerun, the `@step` definition rewrite with its `Wire` parameter check |
 | Compile time, Wasm size, web compiler gzip | none for programs that don't use steps; one small std module for those that do |
@@ -742,7 +763,7 @@ handle is live or failed in a defined way, not only the final output.
 | A file opens before an async op and closes after it | The replayed close is consistent; the async op is redone |
 | A connection open at the crash | Its next read returns `IoError.Closed`, and `read_to_end` stops on it; earlier calls are not redone |
 | A package or C provider, inside and outside a step | Journaled both ways; a crash with it in flight resends it |
-| A GET and a POST in flight, under an engine whose `decide` resends only `idempotent(call)` | The GET is resent, the POST fails; the protocol is unchanged |
+| A GET and a POST in flight, under an engine whose `decide` resends only idempotent requests | The GET is resent, the POST fails; the protocol is unchanged |
 | A different completion order after resume | Keys are unchanged |
 | A 10 h sleep, crash at 3 h, with another operation in flight | 7 h left on the test host clock |
 | A recorded `monotonic()`, then a process restart | Later readings do not go backwards |
