@@ -103,11 +103,17 @@ const CRC_TABLE: [u32; 256] = {
 /// CRC-32 (IEEE): the journal checksum.
 #[must_use]
 pub fn crc32(bytes: &[u8]) -> u32 {
-    let mut c = !0u32;
+    !crc32_update(!0, bytes)
+}
+
+/// The CRC-32 register `c` after `bytes`: [`crc32`] starts it at `!0`
+/// and inverts the end, and a durable journal starts it at its run's seed
+/// (`crate::durable`).
+pub(crate) fn crc32_update(mut c: u32, bytes: &[u8]) -> u32 {
     for &b in bytes {
         c = CRC_TABLE[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
     }
-    !c
+    c
 }
 
 /// Appends one framed row.
