@@ -31,7 +31,7 @@ app/main/advance
   %22 = Read borrow [$0] : &mut List[Body]
   %23 = NewStruct [0.0:f64 0.0:f64] : Body
   %24 = NewList - [%23] : List[Body]
-  %25 = Store [*%22] %24 : ()
+  %25 = Store [*$0] %24 : ()
   %26 = Release %25 Operation #3 : ()
   %27 = Break L1 - : never
   %28 = Block - : ()

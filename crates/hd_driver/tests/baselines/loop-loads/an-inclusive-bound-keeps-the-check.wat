@@ -2,15 +2,13 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum_through (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $n i32) (local $t0 i32)
+  (func $sum_through (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $n i32)
     ;; 10 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
+    local.tee $t0
     local.set $n
     ;; 11 |     while i <= n:
-    local.get $xs
-    i32.load $heap offset=8
-    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs

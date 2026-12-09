@@ -1,0 +1,37 @@
+# @dump: own
+# @build: v8 release
+# A `&mut` writer that changes an element, inlined with its caller's own
+# unchanged `&mut` parameter, writes through that parameter: `IsUnique
+# [*$0]` and the stores name `$0`, where the uniqueness test can leave a
+# replaced buffer, as `generic` itself names its parameter. `via_local`
+# passes a reference read from a local it assigns, which the call keeps;
+# `via_value` lends its own list, which the copy names directly (`[$2]`).
+trait Bump:
+    fn bump(&mut self) -> void
+
+struct Big:
+    a: i64
+    name: string
+
+impl Bump for Big:
+    fn bump(&mut self) -> void:
+        self.a += 1
+
+fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
+    let mut c = xs[i]
+    c.bump()
+    xs[i] = c
+
+fn generic_big(xs: &mut List[Big], i: usize) -> void:
+    generic(xs, i)
+
+fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
+    let mut r = xs
+    if f:
+        r = ys
+    generic(r, i)
+
+fn via_value(xs: List[Big], i: usize) -> List[Big]:
+    let mut v = xs
+    generic(&mut v, i)
+    v

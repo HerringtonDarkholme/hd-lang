@@ -155,20 +155,19 @@
     ;; 67 |     sum
     local.get $sum
   )
-  (func $uniq_after_inlined_return (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $uniq_after_inlined_return (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $i i32)
     ;; 56 |     let sum = count_or_zero(xs)
+    local.get $xs
+    i32.load $heap offset=8
+    local.set $t0
     block
-      local.get $xs
-      i32.load $heap offset=8
+      local.get $t0
       i32.eqz
       br_if 0
       i32.const 1
       local.set $sum
     end
     ;; 57 |     for i in 0..n:
-    local.get $xs
-    i32.load $heap offset=8
-    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -221,10 +220,11 @@
     ;; 59 |     sum
     local.get $sum
   )
-  (func $uniq_other_mask (param $xs i32) (param $ys i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $uniq_other_mask (param $xs i32) (param $ys i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 36 |     if xs.len() > 0 && ys.len() > 0:
     local.get $xs
     i32.load $heap offset=8
+    local.tee $t0
     if
       local.get $ys
       i32.load $heap offset=8
@@ -233,9 +233,6 @@
         local.get $ys
         i32.load $heap offset=8
         local.set $ys
-        local.get $xs
-        i32.load $heap offset=8
-        local.set $t0
         local.get $xs
         i32.load $heap
         local.set $xs

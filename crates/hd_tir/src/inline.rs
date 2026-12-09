@@ -254,7 +254,9 @@ struct Ready {
     c: usize,
     k: Body,
     params: Vec<(u32, usize)>,
-    refs: Vec<(u32, usize)>,
+    /// A by-reference parameter, its argument, and the caller's parameter
+    /// that argument reads whole, if any ([`stable_local`]).
+    refs: Vec<(u32, usize, Option<LocalId>)>,
     outer: usize,
     base: u32,
     /// The copy's free captured locals and their already evaluated caller locals.
@@ -511,7 +513,8 @@ fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
         }
         if default_uses.as_ref().is_none_or(|used| used[l]) {
             if count < 64 && by_ref & (1 << count) != 0 {
-                refs.push((u32_of(l), count));
+                let stable = args.get(count).and_then(|&a| stable_local(b, a));
+                refs.push((u32_of(l), count, stable));
             } else {
                 params.push((u32_of(l), count));
             }
@@ -635,9 +638,15 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
             out.data[n] = [label, out.data[n][0]];
         }
     }
-    let refs: Vec<(u32, u32)> = refs
+    let refs: Vec<(u32, u32, Option<LocalId>)> = refs
         .into_iter()
-        .map(|(local, arg)| (relocated_local(local, lbase, &environment), args[arg]))
+        .map(|(local, arg, stable)| {
+            (
+                relocated_local(local, lbase, &environment),
+                args[arg],
+                stable,
+            )
+        })
         .collect();
     substitute_refs(out, start + np..start + np + m - 1, &refs)?;
     let syn = out.syn[c];
@@ -763,7 +772,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
         out.local_syn.push(syn);
         out.local_flags.push(k.local_flags[l] & !local_flags::PARAM);
     }
-    for &(local, _) in &refs {
+    for &(local, ..) in &refs {
         out.local_flags[local as usize] = 0;
     }
     for &(t, bits) in &k.consts {
@@ -791,6 +800,24 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
     Ok((outer, scope, before))
 }
 
+/// The parameter `argument` reads whole, at its own type, when the body
+/// never assigns or captures it: it holds that reference throughout, so a
+/// place through the argument may name the parameter instead. A write the
+/// copy makes through it then stays rooted at a local, where the
+/// ownership passes' uniqueness test leaves a replaced buffer (TIR
+/// invariant 23), as the writer's own body roots it at its parameter.
+/// Asked of the caller before its renumbering, while `argument` still
+/// numbers its row.
+fn stable_local(body: &Body, argument: u32) -> Option<LocalId> {
+    let i = crate::ir::Ref(argument).as_inst()?.0 as usize;
+    let local = body.local_read(i)?;
+    let flags = body.local_flags[local.idx()];
+    (body.ty[i] == body.local_ty[local.idx()]
+        && flags & local_flags::PARAM != 0
+        && flags & (local_flags::ASSIGNED | local_flags::CAPTURED) == 0)
+        .then_some(local)
+}
+
 /// The reader proof permits only reads through a reference parameter,
 /// including a whole read used as a match scrutinee. Substitute the
 /// caller's evaluated reference in the copied rows `rows`, so the argument
@@ -798,7 +825,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
 fn substitute_refs(
     body: &mut Body,
     rows: std::ops::Range<usize>,
-    refs: &[(u32, u32)],
+    refs: &[(u32, u32, Option<LocalId>)],
 ) -> Result<(), String> {
     if refs.is_empty() {
         return Ok(());
@@ -815,7 +842,7 @@ fn substitute_refs(
             let crate::ir::PlaceRoot::Local(local) = place.root else {
                 continue;
             };
-            let Some(&(_, argument)) = refs.iter().find(|&&(l, _)| l == local.raw()) else {
+            let Some(&(_, argument, stable)) = refs.iter().find(|r| r.0 == local.raw()) else {
                 continue;
             };
             if place.proj.is_empty() {
@@ -826,9 +853,13 @@ fn substitute_refs(
                 body.tags[i] = Tag::Coerce;
                 body.data[i] = [argument, identity];
             } else {
-                place.root = crate::ir::PlaceRoot::Value(crate::ir::Ref(argument));
-                // ruled out: only a bare local lacks words; this root is a value.
-                body.data[i][x] = body.push_record(&place.words().expect("a value-rooted place"));
+                place.root = stable.map_or(
+                    crate::ir::PlaceRoot::Value(crate::ir::Ref(argument)),
+                    crate::ir::PlaceRoot::Local,
+                );
+                // ruled out: only a bare local lacks words; this root is a
+                // value, or a local through the dereference that follows.
+                body.data[i][x] = body.push_record(&place.words().expect("a rooted place"));
             }
         }
     }

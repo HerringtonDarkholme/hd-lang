@@ -53,24 +53,24 @@
     i32.add
     global.set $stack
   )
-  (func $write (param $n i32) (param $i i32) (param $s.0 i32) (param $s.1 i32)
+  (func $write (param $n i32) (param $i i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32)
     ;; 24 |     n[i] = s
     local.get $i
     local.get $n
-    local.get $n
     i32.load $heap
     call $rt:list_unique
-    i32.store $heap
+    local.set $t0
     local.get $n
-    i32.load $heap
-    local.tee $n
+    local.get $t0
+    i32.store $heap
+    local.get $t0
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $n
+    local.get $t0
     local.get $i
     i32.const 8
     i32.mul

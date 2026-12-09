@@ -73,7 +73,7 @@ fn store_cell(c: &mut Cell, s: string) -> void:
 >   %1 = Read borrow [$0] : &mut Cell
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
->   %4 = Store [*%1 .value] %2 : ()
+>   %4 = Store [*$0 .value] %2 : ()
 >   %5 = Release %4 Operation #3 : ()
 >   %6 = Break L0 - : never
 >   %7 = Block - : ()
@@ -99,7 +99,7 @@ fn append_cell(c: &mut Cell) -> void:
 >   %8 = Store [$2] %7 : ()
 >   %9 = Read move [$2] : string
 >   %10 = Intrinsic Empty [] : ()
->   %11 = Store [*%0 .value] %9 : ()
+>   %11 = Store [*$0 .value] %9 : ()
 >   %12 = Release %11 Operation #3 : ()
 >   %13 = Break L0 - : never
 >   %14 = Block - : ()

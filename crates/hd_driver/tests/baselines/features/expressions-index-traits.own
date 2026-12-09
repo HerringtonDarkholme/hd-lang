@@ -82,7 +82,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   local $1 i: usize [param read]
 >   local $2 s: string [param read]
 >   local $4 key: usize [read]
->   %0 = Retain %14 Entry local $2 #0 : ()
+>   %0 = Retain %13 Entry local $2 #0 : ()
     n[i] = s
 >   %1 = Read borrow [$0] : &mut Names
 >   %2 = Read copy [$1] : usize
@@ -91,13 +91,12 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   %5 = Read move [$2] : string
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = IsUnique [*$0 .items] : ()
->   %8 = Read borrow [$0] : &mut Names
->   %9 = Store [*%8 .items [%4]] %5 : ()
->   %10 = Release %9 Operation #3 : ()
->   %11 = Break L0 - : never
->   %12 = Block - : ()
->   %13 = Scope %12 [] : ()
->   %14 = Block - : ()
+>   %8 = Store [*$0 .items [%4]] %5 : ()
+>   %9 = Release %8 Operation #3 : ()
+>   %10 = Break L0 - : never
+>   %11 = Block - : ()
+>   %12 = Scope %11 [] : ()
+>   %13 = Block - : ()
 >   exit sub 0 drops [$2]
 >   summary kept [$2] writes
 

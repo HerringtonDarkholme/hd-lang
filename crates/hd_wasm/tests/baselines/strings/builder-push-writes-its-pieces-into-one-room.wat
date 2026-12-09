@@ -14,7 +14,6 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $word (param $b i32) (param $i i32) (local $t0 i64) (local $t1 i32) (local $t2 i32)
     ;; 11 |     b.push("w${u64(i) * 7919 % 50_021}")
-    local.get $b
     local.get $i
     i64.extend_i32_u
     i64.const 7919
@@ -27,7 +26,9 @@
     i32.const 1
     local.get $i
     i32.add
-    local.tee $t1
+    local.set $t1
+    local.get $b
+    local.get $t1
     call $"impl StringBuilder.room"
     local.tee $t2
     i32.const 119

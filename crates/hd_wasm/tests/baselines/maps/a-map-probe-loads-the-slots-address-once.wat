@@ -8,14 +8,14 @@
     ;; (no span)
       local.get $t0
       i32.load $heap offset=16
+      local.tee $t1
       i32.eqz
       if
         i32.const 0
         i32.const 0
         return
       end
-      local.get $t0
-      i32.load $heap offset=16
+      local.get $t1
       i32.const 2
       i32.shr_u
       i32.const 1

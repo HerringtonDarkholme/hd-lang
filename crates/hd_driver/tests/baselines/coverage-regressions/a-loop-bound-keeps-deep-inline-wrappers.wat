@@ -2,13 +2,11 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum (param $xs i32) (result i64) (local $total i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $key i32)
+  (func $sum (param $xs i32) (result i64) (local $total i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $key i32)
     ;; 53 |     for index in 0..length10(xs):
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.get $xs
-    i32.load $heap offset=8
+    local.tee $t0
     local.set $t1
     local.get $xs
     i32.load $heap
@@ -16,7 +14,7 @@
     block
       loop
         local.get $t2
-        local.get $t0
+        local.get $t1
         i32.lt_u
         i32.eqz
         br_if 1
@@ -27,7 +25,7 @@
         local.set $t2
     ;; 54 |         total += xs[index]
         local.tee $key
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           i32.const 159 ;; &"index-out-of-bounds"

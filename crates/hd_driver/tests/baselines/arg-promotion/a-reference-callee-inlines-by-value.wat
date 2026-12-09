@@ -26,12 +26,4 @@
     ;; 16 |     if x < n:
     end
   )
-  (func $keep (param $r i32) (result i64)
-    ;; 22 |     r.twice()
-    local.get $r
-    i64.load $heap
-    local.get $r
-    i64.load $heap
-    i64.add
-  )
 )

@@ -33,7 +33,7 @@ fn address[T < ?Copy](room: &Room[T], index: usize) -> usize:
 >   %0 = Read borrow [$0] : &Room[T]
 >   %1 = Read copy [$1] : usize
 >   %2 = Store [$3] %1 : ()
->   %3 = Read copy [*%0 .address] : usize
+>   %3 = Read copy [*$0 .address] : usize
 >   %4 = Read copy [$3] : usize
 >   %5 = Prim Mul [%4 4:usize] : usize
 >   %6 = Prim Add [%3 %5] : usize
@@ -58,7 +58,7 @@ fn caller(room: &Room[u32], index: usize) -> usize:
 >   %5 = Coerce %4 [Identity -] : &Room[u32]
 >   %6 = Read copy [$3] : usize
 >   %7 = Store [$5] %6 : ()
->   %8 = Read copy [*%5 .address] : usize
+>   %8 = Read copy [*%1 .address] : usize
 >   %9 = Read copy [$5] : usize
 >   %10 = Prim Mul [%9 4:usize] : usize
 >   %11 = Prim Add [%8 %10] : usize

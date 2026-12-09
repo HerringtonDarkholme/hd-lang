@@ -48,13 +48,12 @@
         i32.add
         local.set $t1
         local.get $tape
-        local.get $tape
         i32.load $heap
         call $rt:list_unique
-        i32.store $heap
-        local.get $tape
-        i32.load $heap
         local.set $t2
+        local.get $tape
+        local.get $t2
+        i32.store $heap
         local.get $i
         local.get $t2
         i32.load $heap offset=4
