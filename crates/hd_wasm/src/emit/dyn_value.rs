@@ -300,6 +300,7 @@ impl Em<'_, '_, '_> {
         i: u32,
         targs: hd_types::TyList,
         recv: u32,
+        proven: bool,
     ) -> StageResult<()> {
         let Some(target) = self.pool().sole_arg(self.ty(i), self.env().option()) else {
             // ruled out: the intrinsic's shape (`Opt`) checks its result.
@@ -324,19 +325,23 @@ impl Em<'_, '_, '_> {
         self.comp(recv, 1)?;
         self.f.set(table);
         // `Inspectable` and `Error < Inspectable` reach `Inspectable`.
-        let steps = self.inspectable_steps(value_t)?;
-        let want = self.type_id_parts(concrete);
-        // The payload's recorded descriptor and T's canonical descriptor.
-        self.f.get(data);
-        self.f.get(table);
-        for at in steps {
-            self.f.op(I::I32Load(mem(HEAP, u64::from(at), 2)));
-        }
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-        self.f.call_indirect(vec![Val::I32], vec![Val::I32]);
-        self.f.helper(Helper::TypeInfo(want));
-        self.f.op(I::I32Eq);
         let same = self.f.local(Val::I32);
+        if proven {
+            self.f.i32(1);
+        } else {
+            let steps = self.inspectable_steps(value_t)?;
+            let want = self.type_id_parts(concrete);
+            // The payload's recorded descriptor and T's canonical descriptor.
+            self.f.get(data);
+            self.f.get(table);
+            for at in steps {
+                self.f.op(I::I32Load(mem(HEAP, u64::from(at), 2)));
+            }
+            self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+            self.f.call_indirect(vec![Val::I32], vec![Val::I32]);
+            self.f.helper(Helper::TypeInfo(want));
+            self.f.op(I::I32Eq);
+        }
         self.f.set(same);
         // The payload as `trait_value` stored it: the data itself, no
         // values, or a box of the target's layout.

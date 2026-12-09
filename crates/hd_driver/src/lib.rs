@@ -15359,6 +15359,30 @@ impl ProgramEnv for Env<'_> {
         let node = self.node(def, args);
         self.owned_instance(node)
     }
+    fn is_fact_find(&self, def: DefId) -> bool {
+        self.run.level == hd_base::OptLevel::Optimized && def == self.run.known.fact_find
+    }
+    fn fact_proof_env(&self) -> Option<&dyn hd_mono::facts::SourceEnv> {
+        (self.run.level == hd_base::OptLevel::Optimized).then_some(self)
+    }
+    fn fact_find_body(
+        &self,
+        def: DefId,
+        args: TyList,
+        slot: Option<usize>,
+    ) -> StageResult<Option<Arc<Body>>> {
+        self.folded_fact_find(def, args, slot)
+    }
+    fn fact_context_body(
+        &self,
+        def: DefId,
+        args: TyList,
+        selected: &Body,
+        context: &mut hd_mono::facts::Context<'_>,
+    ) -> StageResult<Option<Arc<Body>>> {
+        if !(0..selected.len()).any(|i| matches!(hd_tir::inline::plain_call(selected, i), Some(hd_tir::ir::Callee::Item { def, .. }) if def == self.run.known.fact_find)) { return Ok(None); }
+        self.folded_fact_context(def, args, context)
+    }
     fn opaque_result(
         &self,
         pool: &hd_types::InternPool,

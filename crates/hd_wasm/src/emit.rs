@@ -3530,9 +3530,12 @@ impl Em<'_, '_, '_> {
                 TargetKind::Instance => self.call_instance(i, &ct, &args, None),
                 TargetKind::Intrinsic(key) if key == "type_id_of" => self.type_id_of(i, ct.args),
                 TargetKind::Intrinsic(key)
-                    if matches!(key.as_str(), "downcast_ref" | "downcast_mut") =>
+                    if matches!(
+                        key.as_str(),
+                        "downcast_ref" | "downcast_mut" | "downcast_ref_proven"
+                    ) =>
                 {
-                    self.downcast(i, ct.args, args[0])
+                    self.downcast(i, ct.args, args[0], key == "downcast_ref_proven")
                 }
                 TargetKind::Intrinsic(key) if key == "crossing_unbuffer" => {
                     self.crossing_unbuffer(ct.args, &args)

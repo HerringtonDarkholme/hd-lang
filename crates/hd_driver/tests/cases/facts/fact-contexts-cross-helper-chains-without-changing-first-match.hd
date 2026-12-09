@@ -1,0 +1,52 @@
+# @dump: stdout
+# @build: dev | v8 release checked | v8 release
+# expected: separate contexts retain source order, copies and runtime values.
+use std.meta.{Facts, Inspectable, annotate, facts_of, inline}
+use std.testing.assert
+
+@annotate(.Fn)
+struct Text:
+    value: string
+
+struct Missing: pass
+
+fn text(value: string) -> Text:
+    Text { value: value }
+
+@text("first")
+fn first() -> void:
+    pass
+
+@text("other")
+fn other() -> void:
+    pass
+
+@inline(.Never)
+fn read(facts: Facts) -> string:
+    assert(facts.find::[Missing]().is_none())
+    facts.find::[Text]().unwrap().value
+
+@inline(.Never)
+fn pair(facts: (Facts, Facts)) -> string:
+    read(facts._0) + "/" + read(facts._1)
+
+@inline(.Never)
+fn forward(facts: Facts) -> string:
+    read(facts) + "/" + read(facts)
+
+@inline(.Never)
+fn borrowed(facts: &Facts) -> string:
+    facts.find::[Text]().unwrap().value
+
+pub fn main() -> void $ Console:
+    println(forward(facts_of(first)))
+    println(pair((facts_of(first), facts_of(other))))
+    saved := facts_of(first)
+    println(borrowed(&saved))
+    let items: List[*dyn Inspectable] = [
+        box(Text { value: "literal-first" }),
+        box(Text { value: "literal-second" }),
+    ]
+    println(forward(Facts { items: items }))
+    println(forward(facts_of(other)))
+    println(forward(facts_of(first)))

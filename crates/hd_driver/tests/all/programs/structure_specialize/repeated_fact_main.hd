@@ -1,0 +1,4 @@
+pub fn main() -> void $ Console:
+    let total: usize = 0
+    total += forward(facts_of(first)).len()
+    println(total)

@@ -1,0 +1,44 @@
+use std.meta.{Facts, inline}
+use std.cli.{Args, args}
+
+struct A: pass
+struct B: pass
+
+@inline(.Never)
+fn combinations(
+    f0: Facts,
+    f1: Facts,
+    f2: Facts,
+    f3: Facts,
+    f4: Facts,
+    f5: Facts,
+    f6: Facts,
+    f7: Facts,
+    n: usize,
+) -> usize:
+    if n == 0:
+        return (
+            (if f0.find::[A]().is_some(): 1 else: 0)
+            + (if f1.find::[A]().is_some(): 1 else: 0)
+            + (if f2.find::[A]().is_some(): 1 else: 0)
+            + (if f3.find::[A]().is_some(): 1 else: 0)
+            + (if f4.find::[A]().is_some(): 1 else: 0)
+            + (if f5.find::[A]().is_some(): 1 else: 0)
+            + (if f6.find::[A]().is_some(): 1 else: 0)
+            + (if f7.find::[A]().is_some(): 1 else: 0)
+        )
+    b := Facts { items: [box(B {})] }
+    let total: usize = 0
+    total += combinations(b, f1, f2, f3, f4, f5, f6, f7, n - 1)
+    total += combinations(f0, b, f2, f3, f4, f5, f6, f7, n - 1)
+    total += combinations(f0, f1, b, f3, f4, f5, f6, f7, n - 1)
+    total += combinations(f0, f1, f2, b, f4, f5, f6, f7, n - 1)
+    total += combinations(f0, f1, f2, f3, b, f5, f6, f7, n - 1)
+    total += combinations(f0, f1, f2, f3, f4, b, f6, f7, n - 1)
+    total += combinations(f0, f1, f2, f3, f4, f5, b, f7, n - 1)
+    total += combinations(f0, f1, f2, f3, f4, f5, f6, b, n - 1)
+    total
+
+pub fn main() -> void $ Console + Args:
+    a := Facts { items: [box(A {})] }
+    println(combinations(a, a, a, a, a, a, a, a, args().len()))

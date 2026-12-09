@@ -92,3 +92,206 @@ fn a_closed_generated_walk_specializes_but_an_enum_get_keeps_its_check() {
     let manual = own(&release, "impl Total for Manual.total");
     assert!(!manual.contains("structure walk"), "{manual}");
 }
+
+#[test]
+fn repeated_fact_contexts_own_one_copy_instead_of_one_per_call() {
+    let fixture = include_str!(
+        "../cases/facts/fact-contexts-cross-helper-chains-without-changing-first-match.hd"
+    );
+    let prefix = fixture.split("pub fn main()").next().unwrap_or_default();
+    let mut counts = Vec::new();
+    for width in [100, 1_000] {
+        let call = "    total += forward(facts_of(first)).len()\n";
+        let main = include_str!("programs/structure_specialize/repeated_fact_main.hd")
+            .replace(call, &call.repeat(width));
+        let source = format!("{prefix}{main}");
+        let mut sources = MemorySources::default();
+        sources.insert("main.hd", &source);
+        let store = MemoryStore::default();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let output = build_packages(
+            &host,
+            "app",
+            &Packages {
+                build_profile: BuildProfile::Release,
+                level: OptLevel::Optimized,
+                verify_own: true,
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        );
+        assert!(!output.diags.has_errors(), "{}", output.render());
+        assert!(output.wasm.is_some());
+        counts.push(output.counters.uncached_owned);
+    }
+    assert!(counts[0] > 0);
+    assert_eq!(
+        counts[0], counts[1],
+        "repeated calls rebuilt a fact-context body"
+    );
+}
+
+fn fact_work(source: &str) -> hd_mono::work::FactWork {
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", source);
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let (output, work) = hd_mono::work::count_fact_work(|| {
+        build_packages(
+            &host,
+            "app",
+            &Packages {
+                build_profile: BuildProfile::Release,
+                level: OptLevel::Optimized,
+                verify_own: true,
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        )
+    });
+    assert!(!output.diags.has_errors(), "{}", output.render());
+    assert!(output.wasm.is_some());
+    work
+}
+
+#[test]
+fn unused_fact_arguments_make_no_contexts_at_either_source_size() {
+    let small = fact_work(include_str!(
+        "programs/structure_specialize/fact_no_find_10.hd"
+    ));
+    let large = fact_work(include_str!(
+        "programs/structure_specialize/fact_no_find_40.hd"
+    ));
+    for work in [small, large] {
+        assert_eq!(work.candidates, 0, "{work:?}");
+        assert_eq!(work.clones, 0, "{work:?}");
+        assert_eq!(work.candidate_rows, 0, "{work:?}");
+    }
+    assert!(
+        large.proof_rows <= 4 * small.proof_rows,
+        "{small:?} → {large:?}"
+    );
+}
+
+#[test]
+fn useful_fact_shapes_make_one_context_each_with_linear_body_work() {
+    let small = fact_work(include_str!(
+        "programs/structure_specialize/fact_useful_10.hd"
+    ));
+    let large = fact_work(include_str!(
+        "programs/structure_specialize/fact_useful_40.hd"
+    ));
+    assert_eq!(small.clones, 10, "{small:?}");
+    assert_eq!(large.clones, 40, "{large:?}");
+    assert_eq!(
+        large.candidates,
+        4 * small.candidates,
+        "{small:?} → {large:?}"
+    );
+    assert_eq!(
+        large.candidate_rows,
+        4 * small.candidate_rows,
+        "{small:?} → {large:?}"
+    );
+    assert!(
+        large.proof_rows <= 4 * small.proof_rows,
+        "{small:?} → {large:?}"
+    );
+}
+
+#[test]
+fn recursive_fact_arguments_do_not_form_context_combinations() {
+    for (width, source) in [
+        (
+            4,
+            include_str!("programs/structure_specialize/fact_recursive_4.hd"),
+        ),
+        (
+            8,
+            include_str!("programs/structure_specialize/fact_recursive_8.hd"),
+        ),
+    ] {
+        let work = fact_work(source);
+        assert!(work.clones > 0, "{work:?}");
+        assert!(work.clones <= width * 2, "{work:?}");
+        assert!(work.candidates <= width * 2, "{work:?}");
+    }
+}
+
+#[test]
+fn a_borrowed_facts_parameter_admits_a_productive_context() {
+    let fixture = include_str!(
+        "../cases/facts/fact-contexts-cross-helper-chains-without-changing-first-match.hd"
+    );
+    let prefix = fixture.split("pub fn main()").next().unwrap_or_default();
+    let main = include_str!("programs/structure_specialize/borrowed_fact_main.hd");
+    let work = fact_work(&format!("{prefix}{main}"));
+    assert!(work.clones > 0, "{work:?}");
+}
+
+#[test]
+fn changing_a_factory_downcast_proof_keeps_warm_code_identical_to_cold() {
+    const MAIN: &str = include_str!("programs/structure_specialize/fact_probe.hd");
+    let declaration = |annotation: &str, value: &str| {
+        include_str!("programs/structure_specialize/fact_declaration.hd")
+            .replace("@text(\"first\")", &format!("@{annotation}(\"{value}\")"))
+    };
+    let cases = [
+        ("text", "first", "first\n"),
+        ("other", "different", "missing\n"),
+        ("text", "second", "second\n"),
+        ("text", "third", "third\n"),
+    ];
+    for target in [
+        hd_driver::EngineTarget::V8,
+        hd_driver::EngineTarget::Wasmtime,
+    ] {
+        let store = MemoryStore::default();
+        let compile = |store: &MemoryStore, facts: &str| {
+            let mut sources = MemorySources::default();
+            sources.insert("main.hd", MAIN);
+            sources.insert("facts.hd", facts);
+            let host = hd_testkit::serial_host(&sources, store);
+            let output = build_packages(
+                &host,
+                "app",
+                &Packages {
+                    target,
+                    build_profile: BuildProfile::Release,
+                    level: OptLevel::Optimized,
+                    verify_own: true,
+                    ..Packages::default()
+                },
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            );
+            assert!(!output.diags.has_errors(), "{}", output.render());
+            output
+        };
+        for (annotation, value, expected) in cases {
+            let facts = declaration(annotation, value);
+            let edited = compile(&store, &facts);
+            let cold = compile(&MemoryStore::default(), &facts);
+            assert_eq!(edited.wasm, cold.wasm, "{annotation}({value}): stale code");
+            let warm = compile(&store, &facts);
+            assert_eq!(warm.wasm, edited.wasm, "unchanged warm artifact differs");
+            assert_eq!(warm.counters.hit("link"), 1, "unchanged link was rebuilt");
+            for output in [&edited, &cold, &warm] {
+                let ran = hd_testkit::stages::node_host::run(
+                    output.wasm.as_ref().expect("wasm"),
+                    &[],
+                    std::time::Duration::from_secs(5),
+                )
+                .expect("bounded Node run");
+                assert_eq!(ran.exit, 0, "{}", String::from_utf8_lossy(&ran.stderr));
+                assert_eq!(ran.stdout, expected.as_bytes());
+                assert!(ran.stderr.is_empty(), "{ran:?}");
+            }
+        }
+    }
+}
