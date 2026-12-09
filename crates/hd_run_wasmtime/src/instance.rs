@@ -50,6 +50,9 @@ pub struct WasmtimeInstance {
     /// Set when the next wake carries no completion, only the poll that a
     /// cancel request or a passed bound asks for.
     repoll: bool,
+    /// A durable resume's replay reached the journal's `Cancel`: the next
+    /// poll takes the host's cancel again, as the run did.
+    replayed_cancel: bool,
     /// How the root ended cancelled, when it did: whether a part of its
     /// cleanup was cut short.
     pub(crate) cancelled: Option<bool>,
@@ -93,6 +96,7 @@ impl WasmtimeInstance {
             host_cancel: None,
             root_pending: false,
             repoll: false,
+            replayed_cancel: false,
             cancelled: None,
             cleanup: None,
             done: None,
@@ -573,21 +577,41 @@ impl WasmtimeInstance {
     /// cleanup bound that has passed (`cancel.rs`): the request is taken
     /// from the stop flag, and `hd.cancel` or `hd.abandon` runs. Its error
     /// is the trap of that call.
+    ///
+    /// A durable run's cancel is a `Cancel` row, written before
+    /// `hd.cancel` runs, and its resume's replay takes the step again
+    /// there ([`Self::replayed_cancel`]); a request while the journal
+    /// replays waits for the boundary. An abandon is not journaled: it
+    /// follows the cleanup bound, and a resume after it finishes the
+    /// cleanup live.
     fn host_cancel_step(&mut self) -> wasmtime::Result<()> {
         if !self.root_pending {
             return Ok(());
         }
-        let Some(cancel) = self.host_cancel.as_mut() else {
-            return Ok(());
+        let replayed = std::mem::take(&mut self.replayed_cancel);
+        let host = self.store.data();
+        let replaying = host.durable.as_ref().is_some_and(|engine| {
+            engine
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .replaying()
+        });
+        let asked = replayed
+            || (!replaying
+                && host
+                    .interrupt
+                    .as_ref()
+                    .is_some_and(|flag| flag.swap(false, Ordering::Relaxed)));
+        let step = match self.host_cancel.as_mut() {
+            Some(cancel) => cancel.next(asked, Instant::now()),
+            None if replayed => Some(CancelStep::Cancel),
+            None => return Ok(()),
         };
-        let asked = self
-            .store
-            .data()
-            .interrupt
-            .as_ref()
-            .is_some_and(|flag| flag.swap(false, Ordering::Relaxed));
-        let func = match cancel.next(asked, Instant::now()) {
-            Some(CancelStep::Cancel) => self.cancel.clone(),
+        let func = match step {
+            Some(CancelStep::Cancel) => {
+                with_engine(self.store.data(), |engine| engine.cancel())?;
+                self.cancel.clone()
+            }
             Some(CancelStep::Abandon) => self.abandon.clone(),
             None => return Ok(()),
         };
@@ -765,9 +789,11 @@ impl Instance for WasmtimeInstance {
                 }
                 return match waited {
                     Ok(hd_run::durable::Waited::Wake(handles)) => handles,
+                    // The host cancelled here: the next poll cancels the
+                    // root, and the run goes on through its cleanup.
                     Ok(hd_run::durable::Waited::Cancel) => {
-                        self.interrupted(&Stop::Interrupted.into());
-                        vec![0]
+                        self.replayed_cancel = true;
+                        self.repoll_now()
                     }
                     Err(hd_run::durable::Diverged(message)) => {
                         self.trapped(&Stop::Resume(message).into());

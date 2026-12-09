@@ -72,6 +72,15 @@ struct Ran {
 }
 
 fn run(wasm: &[u8], engine: Tier1<Disk>) -> (Ran, Vec<u8>) {
+    run_with(wasm, engine, None)
+}
+
+/// [`run`], under the embedder's cancel `cancel`.
+fn run_with(
+    wasm: &[u8],
+    engine: Tier1<Disk>,
+    cancel: Option<&hd_run_wasmtime::HostInterrupt>,
+) -> (Ran, Vec<u8>) {
     let engine = Arc::new(Mutex::new(engine));
     let wrapped: Wrapped = engine.clone();
     let (out, err) = (Shared::default(), Shared::default());
@@ -88,6 +97,7 @@ fn run(wasm: &[u8], engine: Tier1<Disk>) -> (Ran, Vec<u8>) {
     };
     let options = RunOptions {
         engine: Some(&wrapped),
+        cancel: cancel.map(|c| (c, std::time::Duration::from_secs(10))),
         ..RunOptions::default()
     };
     let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options)
@@ -114,6 +124,15 @@ fn fresh(left: usize, torn: bool) -> Tier1<Disk> {
 
 /// Resumes the journal `bytes`: what the resume read, and its run.
 fn resume(wasm: &[u8], bytes: &[u8]) -> (Journal, Ran, Vec<u8>) {
+    resume_with(wasm, bytes, None)
+}
+
+/// [`resume`], under the embedder's cancel `cancel`.
+fn resume_with(
+    wasm: &[u8],
+    bytes: &[u8],
+    cancel: Option<&hd_run_wasmtime::HostInterrupt>,
+) -> (Journal, Ran, Vec<u8>) {
     let journal = durable::read(bytes, RUN).expect("a journal");
     let disk = Disk {
         bytes: bytes[..journal.valid_len()].to_vec(),
@@ -122,7 +141,7 @@ fn resume(wasm: &[u8], bytes: &[u8]) -> (Journal, Ran, Vec<u8>) {
     };
     let writer = Writer::resume(disk, RUN, &journal).expect("a writer");
     let engine = Tier1::resume(&journal, writer).expect("an engine");
-    let (ran, bytes) = run(wasm, engine);
+    let (ran, bytes) = run_with(wasm, engine, cancel);
     (journal, ran, bytes)
 }
 
@@ -464,6 +483,110 @@ fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
                     }
                     _ => {}
                 }
+            }
+        }
+    }
+}
+
+/// An embedder's cancel, asked 200 ms from now, while the run waits in
+/// its long sleep; and the thread that asks it.
+fn cancel_soon() -> (hd_run_wasmtime::HostInterrupt, std::thread::JoinHandle<()>) {
+    let cancel = hd_run_wasmtime::HostInterrupt::new();
+    let asked = cancel.clone();
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        asked.request();
+    });
+    (cancel, thread)
+}
+
+#[test]
+fn a_crash_after_the_hosts_cancel_resumes_into_the_same_cleanup() {
+    let wasm = build(include_str!("resume/cancelled.hd"));
+    let (cancel, thread) = cancel_soon();
+    let (whole, bytes) = run_with(&wasm, fresh(usize::MAX, false), Some(&cancel));
+    thread.join().unwrap();
+    assert_eq!(whole.end, Ok(Outcome::Exit(130)), "{}", whole.err);
+    assert_eq!(whole.out, "");
+    let uninterrupted = durable::read(&bytes, RUN).unwrap();
+    assert!(
+        uninterrupted
+            .events()
+            .iter()
+            .any(|e| matches!(e, Event::Cancel { .. })),
+        "{:?}",
+        uninterrupted.events()
+    );
+    // Where each row ends in the journal's bytes.
+    let ends: Vec<usize> = (1..=bytes.len())
+        .filter_map(|n| durable::read(&bytes[..n], RUN).ok())
+        .filter(|j| !j.events().is_empty())
+        .map(|j| j.valid_len())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    assert_eq!(ends.len(), uninterrupted.events().len());
+    let cancel_row = uninterrupted
+        .events()
+        .iter()
+        .position(|e| matches!(e, Event::Cancel { .. }))
+        .unwrap();
+    for k in 1..ends.len() {
+        for torn in [false, true] {
+            // The crash cuts the journal after row `k - 1`, tearing row
+            // `k` with `torn`. A journal with the `Cancel` row replays
+            // the cancel, and the resume hears no other. One without it
+            // never cancelled: the embedder asks again, while the run
+            // waits in its long sleep.
+            let end = if torn {
+                usize::midpoint(ends[k - 1], ends[k])
+            } else {
+                ends[k - 1]
+            };
+            let (again, thread) = if k <= cancel_row {
+                let (again, thread) = cancel_soon();
+                (again, Some(thread))
+            } else {
+                (hd_run_wasmtime::HostInterrupt::new(), None)
+            };
+            let (journal, second, after) = resume_with(&wasm, &bytes[..end], Some(&again));
+            if let Some(thread) = thread {
+                thread.join().unwrap();
+            }
+            assert_eq!(journal.events().len(), k, "row {k}");
+            assert_eq!(
+                second.end,
+                Ok(Outcome::Exit(130)),
+                "row {k}: {}",
+                second.err
+            );
+            assert_eq!(second.out, "", "row {k}");
+            let resumed = durable::read(&after, RUN).unwrap();
+            assert!(resumed.ended(), "row {k}");
+            assert_eq!(
+                resumed.events()[..k],
+                uninterrupted.events()[..k],
+                "row {k}"
+            );
+            // One cancel, and each op ends once, by its result or abort.
+            let events = resumed.events();
+            let count = |f: &dyn Fn(&Event) -> bool| events.iter().filter(|e| f(e)).count();
+            assert_eq!(count(&|e| matches!(e, Event::Cancel { .. })), 1, "row {k}");
+            let mut ended = hd_base::HashSet::default();
+            for e in events {
+                if let Event::Result { op, .. } | Event::Abort { op } = e {
+                    assert!(ended.insert(*op), "row {k}: {op:?} ends twice");
+                }
+            }
+            assert_eq!(
+                ended.len(),
+                count(&|e| matches!(e, Event::Intent { .. })),
+                "row {k}"
+            );
+            // With the `Cancel` row, the same cleanup: the long sleep
+            // aborted, the guard's sleep finished.
+            if k > cancel_row {
+                assert_eq!(settled(&resumed), settled(&uninterrupted), "row {k}");
             }
         }
     }

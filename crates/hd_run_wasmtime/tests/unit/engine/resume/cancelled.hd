@@ -1,0 +1,17 @@
+use std.ops.AsyncDisposable
+use std.time.{Clock, ms, sleep}
+
+# A guard whose dispose waits on the host: the cleanup a cancel runs.
+struct Guard:
+    closing: Suspend[void]
+
+impl AsyncDisposable for Guard:
+    fn dispose!(&mut self) -> void:
+        let mut closing = self.closing
+        closing!()
+
+pub fn main!() -> void $ Console + Clock:
+    sleep!(ms(5))
+    using! guard = Guard { closing: sleep(ms(10)) }
+    sleep!(ms(60000))
+    println("not cancelled")

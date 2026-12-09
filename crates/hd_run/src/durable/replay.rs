@@ -5,7 +5,9 @@
 //! Replay is the same for every call. The rows are in the order the
 //! program met them: a call's `Intent`, then its `Result`, or its
 //! `Pending` handle; a `.finish`'s `Result` or an `Abort` where the
-//! program finished or abandoned the call; a `Wake` where it waited. So
+//! program finished or abandoned the call; a `Wake` where it waited, or
+//! a `Cancel` where the host cancelled the root, which the host takes
+//! again there before the run goes on through its cleanup. So
 //! [`Replay`] is a cursor. Each request the program makes must be the
 //! next row's, byte for byte, or the resume stops with "diverged at row
 //! N", naming the import and both requests, and the run ends with status
