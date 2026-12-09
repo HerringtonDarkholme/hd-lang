@@ -2860,6 +2860,10 @@ impl InlineEnv for Env<'_> {
         self.layout_facts(t).1.is_some()
     }
 
+    fn counted_value(&self, t: Ty) -> bool {
+        OwnCx::counted(self, t)
+    }
+
     fn lent_referent(&self, t: Ty) -> Option<Ty> {
         // A layout that fits in locals is not necessarily Copy. A promoted
         // argument reads that value out of the caller's place, and another

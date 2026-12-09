@@ -970,7 +970,14 @@ fn wrappers(b: &Body, t: &mut Tables, sources: &[u32]) {
 /// parameters whose reference something else takes; then which parameters
 /// are read through such a reference.
 fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
-    let whole = |v: usize| {
+    // A coercion that keeps its value (`&mut T` to `&T`, as an inlined
+    // `&self` call's argument) is the reference it coerces: its uses are
+    // that read's.
+    let same = |i: usize| b.tags[i] == Tag::Coerce && b.same_value_coercion(i);
+    let whole = |mut v: usize| {
+        while same(v) {
+            v = Ref(b.data[v][0]).as_inst()?.0 as usize;
+        }
         let p = (b.tags[v] == Tag::Read).then(|| b.view(b.data[v][0]))?;
         match p.root {
             Root::Local(l) if p.whole() => Some(l),
@@ -990,11 +997,14 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
             b.tags[i],
             Tag::Read | Tag::Ref | Tag::Store | Tag::Drop | Tag::IsUnique | Tag::Prim
         );
+        if same(i) {
+            continue;
+        }
         operands(b, i, &mut ops);
         for o in &ops {
             let v = o.value as usize;
             let l = match b.tags[v] {
-                Tag::Read => whole(v),
+                Tag::Read | Tag::Coerce => whole(v),
                 Tag::Ref if b.data[v][1] & ref_word::MUT != 0 => match b.view(b.data[v][0]).root {
                     Root::Local(l) => Some(l),
                     Root::Value(u) => whole(u as usize),

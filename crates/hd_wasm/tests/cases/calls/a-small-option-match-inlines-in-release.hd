@@ -23,7 +23,8 @@ fn std_sum(xs: &UniqList[f64]) -> f64:
         total += xs.get(i).unwrap_or(0.0)
     total
 
-# The existing collection-call boundaries remain; their unwrap helper disappears.
+# `List.get` only reads an element and its `f64?` holds no count, so it
+# inlines too, with its unwrap helper.
 fn copied_sum(xs: &List[f64]) -> f64:
     let total = 0.0
     for i in 0..xs.len():

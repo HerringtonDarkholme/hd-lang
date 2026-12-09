@@ -24,6 +24,19 @@ use crate::ir::{Body, Proj, Ref, Root, Tag, place, u32_of};
 /// point keeps every parameter.
 #[must_use]
 pub fn read_only_params(b: &Body, candidates: u64) -> u64 {
+    reading_params(b, candidates, false)
+}
+
+/// [`read_only_params`] for a caller that keeps each reference rather
+/// than binding its referent by value: a read through it may also go on
+/// through elements and further dereferences (`self.cells[self.at]`),
+/// as each still only reads the referent and keeps no address.
+#[must_use]
+pub fn read_through_params(b: &Body, candidates: u64) -> u64 {
+    reading_params(b, candidates, true)
+}
+
+fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
     if candidates == 0 || b.tags.iter().any(|&t| t.is_await()) {
         return 0;
     }
@@ -60,7 +73,7 @@ pub fn read_only_params(b: &Body, candidates: u64) -> u64 {
             Tag::Read if p.whole() => only_deref(b, u32_of(i)),
             Tag::Read => {
                 steps.next() == Some(Proj::Deref)
-                    && steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
+                    && (through || steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_))))
             }
             Tag::Drop | Tag::LoanEnd => p.whole(),
             _ => false,

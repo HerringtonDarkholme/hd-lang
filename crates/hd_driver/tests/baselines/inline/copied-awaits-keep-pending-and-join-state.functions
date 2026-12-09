@@ -503,7 +503,6 @@ app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
 app/main/combine#0.drop
-std/collections.deque/impl[T] Deque[T].slot#0 [i32]
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
@@ -718,7 +717,6 @@ app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
 app/main/combine#0.drop
-std/collections.deque/impl[T] Deque[T].slot#0 [i32]
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0

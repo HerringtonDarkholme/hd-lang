@@ -102,6 +102,9 @@ pub trait InlineEnv: ProgramEnv {
     /// Whether a value of type `t`, which names no parameter, is a
     /// reference in the backend's layout.
     fn reference(&self, t: Ty) -> bool;
+    /// Whether a value of type `t` holds a count or a Drop hook, as the
+    /// ownership passes track it; an open type may.
+    fn counted_value(&self, t: Ty) -> bool;
     /// Whether the closed layout is Memory and contains a Memory field.
     fn memory_value(&self, t: Ty) -> (bool, bool);
     /// The item and type arguments a trait call chosen as an impl runs;
@@ -1713,9 +1716,19 @@ impl dyn InlineEnv + '_ {
             .then_some((mask, counted, rooted))
     }
 
+    /// Whether `copy`'s result may hold a count. Inlined, a reader that
+    /// returns one read from an element can make its caller count the
+    /// receiver too (awfy-cd's `Vector[T].at`: +216,912 count
+    /// operations), where the call counts only the result.
+    fn counted_result(&self, copy: &Body) -> bool {
+        root_type(copy).is_none_or(|t| self.counted_value(t))
+    }
+
     /// A small release copy may keep its reference parameters when it
-    /// only reads through them. Unlike promotion, this preserves each
-    /// address and its lifetime, including an open or uncopyable referent.
+    /// only reads through them, or, when its result holds no count,
+    /// through their elements too (`self.cells[self.at]`). Unlike
+    /// promotion, this preserves each address and its lifetime,
+    /// including an open or uncopyable referent.
     fn read_only_refs(&self, copy: &Body) -> bool {
         let Some(refs) = self.reference_params(copy, true) else {
             return false;
@@ -1768,7 +1781,11 @@ impl dyn InlineEnv + '_ {
         // reference, rather than treating a constant body as a reader.
         mask != 0
             && read & mask == mask
-            && hd_tir::own::promote::read_only_params(copy, mask) == mask
+            && if self.counted_result(copy) {
+                hd_tir::own::promote::read_only_params(copy, mask)
+            } else {
+                hd_tir::own::promote::read_through_params(copy, mask)
+            } == mask
     }
 
     /// Promote an independent scalar reader even when another parameter
@@ -2268,12 +2285,22 @@ fn writer_arguments(body: &Body, call: usize, mask: u64, origins: &[Option<Write
 
 /// A read of an unchanged reference parameter retains a visible origin
 /// after substitution: the ownership walk follows the read back to that
-/// parameter. References held in fields or call results lack this proof.
+/// parameter. So does its weakening (`&mut T` to `&T`, a `&self` call
+/// through a `&mut` parameter), the same address. References held in
+/// fields or call results lack this proof.
 fn reference_read_args(body: &Body, call: usize) -> u64 {
     hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
-        let Some(i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
+        let Some(mut i) = Ref(arg).as_inst().map(|v| v.0 as usize) else {
             return false;
         };
+        if body.tags[i] == Tag::Coerce
+            && body.record(body.data[i][1]).first() == Some(&(hd_tir::ir::Coercion::Weaken as u32))
+        {
+            let Some(source) = Ref(body.data[i][0]).as_inst() else {
+                return false;
+            };
+            i = source.0 as usize;
+        }
         if body.tags[i] != Tag::Read {
             return false;
         }

@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: v8 release
+# `total` loops over `items` while it writes through `tape` and calls the
+# `&self` reader `full`, which inlines and reads through its argument, a
+# weakening of `&mut Tape` to `&Tape` that keeps the reference. Its
+# exclusive copy still borrows the list with no count, as with no reader
+# (#2943). `run` lends a local, so it calls that copy. `run_element`
+# lends an element, which stage 7 does not keep exclusive, so the plain
+# body still counts the list.
+struct Tape:
+    position: i32 = 0
+    limit: i32 = 100
+
+impl Tape:
+    fn full(&self) -> bool:
+        self.position == self.limit
+
+fn total(items: &List[string], tape: &mut Tape) -> i32:
+    let mut sum = 0
+    for item in items:
+        if tape.full():
+            sum += 1
+        tape.position += i32(item.len())
+    sum
+
+fn run(names: List[string], tape: &mut Tape) -> i32:
+    total(&names, tape)
+
+fn run_element(groups: List[List[string]], tape: &mut Tape) -> i32:
+    total(&groups[0], tape)

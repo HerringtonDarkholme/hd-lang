@@ -1,0 +1,44 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: `get` only reads `self.cells[self.at]`, so it inlines into
+# `sum`'s loop and keeps the reference it is called through, a weakened
+# `&mut Tape`, as brainfuck's `execute` calls `Tape.get`. `name` reads
+# an element too, but its `string` holds a count, so it stays a call, as
+# does `bump`, which writes `self.reads`: not a reader.
+struct Tape:
+    at: usize = 0
+    reads: usize = 0
+    cells: List[i32] = []
+    names: List[string] = []
+
+impl Tape:
+    fn get(&self) -> i32:
+        self.cells[self.at]
+
+    fn name(&self) -> string:
+        self.names[self.at]
+
+    fn bump(&mut self) -> i32:
+        self.reads += 1
+        self.cells[self.at]
+
+fn sum(tape: &mut Tape, n: usize) -> i32:
+    let mut total = 0
+    for i in 0..n:
+        tape.at = i
+        total += tape.get()
+    total
+
+fn counted(tape: &mut Tape, n: usize) -> i32:
+    let mut total = 0
+    for i in 0..n:
+        tape.at = i
+        total += tape.bump()
+    total
+
+fn width(tape: &mut Tape, n: usize) -> usize:
+    let mut total = 0
+    for i in 0..n:
+        tape.at = i
+        total += tape.name().len()
+    total

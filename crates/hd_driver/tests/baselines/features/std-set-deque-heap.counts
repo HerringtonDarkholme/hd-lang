@@ -10,8 +10,6 @@ use std.collections.{Deque, Heap, Set}
 
 fn seen(s: &mut Set[string], a: string, b: string) -> bool:
     _ := s.insert(a)
-> app/main/seen
->   release string (last use)
     s.contains(&b)
 
 fn queue(q: &mut Deque[string], a: string) -> usize:

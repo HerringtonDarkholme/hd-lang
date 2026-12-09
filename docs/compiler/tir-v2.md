@@ -959,7 +959,12 @@ the existing raw-budget call boundary and its loan-end contract.
 Reference getters and proved argument promotion also qualify. In release,
 a small reader may keep shared references to unpromotable referents or
 Drop owners when it only reads through them and has no reachable write
-effect. A callee that takes `&mut` keeps its call boundary, with
+effect; a reader whose result holds no count (and is no open type,
+which may) may read on through their elements
+(`self.cells[self.at]`). A weakened `&mut` parameter (`&self` called
+through it) is that parameter's reference, and the ownership pass sees
+through the weakening when it decides the parameter's exclusive mode.
+A callee that takes `&mut` keeps its call boundary, with
 one exception: at a call in a loop, in release, a callee up to the `@inline`
 budget (`AUTO_INLINE_LIMIT`) that returns nothing and whose copy only moves
 scalars through plain memory, calling nothing but what never returns and the

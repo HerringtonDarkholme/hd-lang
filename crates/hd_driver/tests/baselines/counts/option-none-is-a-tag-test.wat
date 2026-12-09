@@ -96,8 +96,18 @@
   )
   (func $borrowed (param $value i32) (result i32)
     ;; 21 |     generic(value)
-    local.get $value
-    return_call $"generic[string]"
+    block
+      block
+        local.get $value
+        i32.load $heap
+        br_if 1
+        br 0
+        unreachable
+      end
+      i32.const 1
+      return
+    end
+    i32.const 0
   )
   (func $none_first (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 12 |     .None == value
@@ -129,20 +139,5 @@
       local.set $t0
     end
     local.get $t0
-  )
-  (func $"generic[string]" (param $value i32) (result i32)
-    ;; 18 |     value == .None
-    block
-      block
-        local.get $value
-        i32.load $heap
-        br_if 1
-        br 0
-        unreachable
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
   )
 )

@@ -5,8 +5,8 @@
 # (`hd_opt::prove`'s dominated checks): a read then a write, a write then
 # a read, a compound assignment, an access in an arm after one before
 # it, and a read then a write in a loop's body, each one check. `get`
-# runs in a call, which may change the list, so the index after it keeps
-# its check.
+# inlines, but its check runs only where `j` is below the length, so the
+# index after it keeps its check.
 pub fn read_write(xs: List[i64], j: usize) -> i64:
     let mut ys = xs
     c := ys[j]
