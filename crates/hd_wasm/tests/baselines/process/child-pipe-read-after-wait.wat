@@ -8,7 +8,7 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "release_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (func $"release_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read_after_wait (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t12 i32) (local $t11 i32) (local $t2 i32) (local $self.0 i32) (local $message.0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t0 i32)
+  (func $read_after_wait (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t12 i32) (local $t11 i32) (local $t2 i32) (local $self.0 i32) (local $message.0 i32) (local $t4 i32) (local $t3 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32)
     ;; ...
     block
       block
@@ -286,7 +286,7 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "release_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (func $"release_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read_after_wait (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t12 i32) (local $t11 i32) (local $t2 i32) (local $self.0 i32) (local $message.0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t0 i32)
+  (func $read_after_wait (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t12 i32) (local $t11 i32) (local $t2 i32) (local $self.0 i32) (local $message.0 i32) (local $t4 i32) (local $t3 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32)
     ;; ...
     block
       block

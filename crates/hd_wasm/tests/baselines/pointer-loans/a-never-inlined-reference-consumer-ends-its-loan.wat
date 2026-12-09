@@ -561,6 +561,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t0
+              i32.const 0
+              local.set $self
+              i32.const 584
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -570,8 +576,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t0
           br 0
         end
       end
@@ -581,8 +585,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       local.get $t0
       call $hold_ref
       local.set $message.1

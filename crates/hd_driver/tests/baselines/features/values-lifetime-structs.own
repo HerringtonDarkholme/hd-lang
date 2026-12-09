@@ -99,8 +99,8 @@ fn token(text: string, other: string) -> usize:
 >   %5 = Store [$2] %3 : ()
 >   %6 = Store [$3] %4 : ()
 >   %7 = Read borrow [$2] : Token[string]
->   %8 = Read copy [$4] : &string
->   %9 = Retain %8 Value #0 : ()
+>   %8 = Read move [$2 as #0 .0] : &string
+>   %9 = Intrinsic Empty [] : ()
 >   %10 = Block %8 : &string
 >   %11 = Read move [$3] : &string
 >   %12 = Intrinsic Empty [] : ()

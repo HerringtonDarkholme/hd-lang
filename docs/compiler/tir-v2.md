@@ -720,6 +720,13 @@ deletes the place's `Drop`:
    whole read moves its slot's value out when the local's drop follows
    it, or when no use of what may point into the slot follows it on any
    path, drops aside: a second walk counts those uses as reads.
+5. **Forwarding.** A `copy` read of a whole binding local reads the
+   place its binding borrowed, such as `[$s as .Some .0]` of the owned
+   `$s` a match took apart. The walk sees it as a read of that place, so
+   rule 3 moves the payload out at the place's last use, and the owned
+   value hands its count on. With no move, the read reads its binding
+   again. The binding is stored once, whole, and its chain of `borrow`
+   reads to the local steps through fields and payloads only.
 
 Why it is sound: the place is read nowhere after the move, so nothing
 can see it empty; a jump past the move still drops the place, which

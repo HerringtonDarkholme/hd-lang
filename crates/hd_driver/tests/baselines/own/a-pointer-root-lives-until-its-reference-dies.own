@@ -28,7 +28,7 @@ fn probe(items: UniqList[string]) -> string:
 >   %4 = Store [$1] %2 : ()
 >   %5 = Ref take mut [$1] : *mut Outer
 >   %6 = Store [$2] %5 : ()
->   %67 = Block %62 : string
+>   %66 = Block %61 : string
     r := p.items.get_ref(0).expect("slot")
 >   %7 = Ref local [*$2 .items] : &UniqList[string]
 >   %8 = LoanBegin %7 #0 : ()
@@ -56,8 +56,8 @@ fn probe(items: UniqList[string]) -> string:
 >   %30 = Store [$5] %28 : ()
 >   %31 = Store [$6] "slot" : ()
 >   %32 = Read borrow [$5] : &string?
->   %33 = Read copy [$7] : &string
->   %34 = Retain %33 Value #0 : ()
+>   %33 = Read move [$5 as #1 .0] : &string
+>   %34 = Intrinsic Empty [] : ()
 >   %35 = Block %33 : &string
 >   %36 = Read borrow [$6] : string
 >   %37 = Call std/core/panic[] (%36) : never
@@ -72,22 +72,21 @@ fn probe(items: UniqList[string]) -> string:
 >   %49 = Block - : &string
 >   %50 = Scope %49 [] : &string
 >   %51 = Drop [$6] : ()
->   %52 = LoanEnd [$5] : ()
->   %53 = Store [$3] %50 : ()
+>   %52 = Store [$3] %50 : ()
     junk := "j".repeat(4)
->   %54 = Call std/text/impl string.repeat[] ("j", 4:usize) : string
->   %55 = Store [$4] %54 : ()
+>   %53 = Call std/text/impl string.repeat[] ("j", 4:usize) : string
+>   %54 = Store [$4] %53 : ()
     *r + junk
->   %56 = Read copy [*$3] : string
->   %57 = Retain %56 Value #0 : ()
->   %58 = LoanClose %8 : ()
->   %59 = Drop [$3] : ()
->   %60 = Read move [$4] : string
->   %61 = Intrinsic Empty [] : ()
->   %62 = Intrinsic StrConcat [%56 %60] : string
->   %63 = Release %62 Operation operand 0 #2 : ()
->   %64 = Drop [%60] : ()
->   %65 = Drop [%56] : ()
->   %66 = Drop [$2] : ()
+>   %55 = Read copy [*$3] : string
+>   %56 = Retain %55 Value #0 : ()
+>   %57 = LoanClose %8 : ()
+>   %58 = Drop [$3] : ()
+>   %59 = Read move [$4] : string
+>   %60 = Intrinsic Empty [] : ()
+>   %61 = Intrinsic StrConcat [%55 %59] : string
+>   %62 = Release %61 Operation operand 0 #2 : ()
+>   %63 = Drop [%59] : ()
+>   %64 = Drop [%55] : ()
+>   %65 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 cell

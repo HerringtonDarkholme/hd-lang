@@ -10,10 +10,10 @@ app/main/read_after_finish
   local $7 $temporary_owner: bool [read assigned]
   %0 = Intrinsic ParamOwned [0:i32] : bool
   %1 = Store [$7] %0 : ()
-  %2 = Retain %59 Cold row #0 : ()
-  %3 = Retain %59 Materialize row #0 : ()
-  %4 = Release %59 FrameDrop row #2 : ()
-  %5 = Release %59 FrameDrop child #2 : ()
+  %2 = Retain %58 Cold row #0 : ()
+  %3 = Retain %58 Materialize row #0 : ()
+  %4 = Release %58 FrameDrop row #2 : ()
+  %5 = Release %58 FrameDrop child #2 : ()
   %6 = Read move [$0] : Owner
   %7 = Intrinsic Empty [] : ()
   %8 = FlagClear [$0] #7 : ()
@@ -26,8 +26,8 @@ app/main/read_after_finish
   %15 = Store [$4] %13 : ()
   %16 = Store [$5] "part" : ()
   %17 = Read borrow [$4] : *mut dyn Source?
-  %18 = Read copy [$6] : *mut dyn Source
-  %19 = Retain %18 Value #0 : ()
+  %18 = Read move [$4 as #1 .0] : *mut dyn Source
+  %19 = Intrinsic Empty [] : ()
   %20 = Block %18 : *mut dyn Source
   %21 = Read borrow [$5] : string
   %22 = Call std/core/panic[] (%21) : never
@@ -42,41 +42,40 @@ app/main/read_after_finish
   %34 = Block - : *mut dyn Source
   %35 = Scope %34 [] : *mut dyn Source
   %36 = Drop [$5] : ()
-  %37 = Drop [$4] : ()
-  %38 = Store [$2] %35 : ()
-  %39 = FlagClear [$1] #8 : ()
-  %40 = Read move [$1] : Owner
-  %41 = Intrinsic Empty [] : ()
-  %42 = Drop [$1] : ()
-  %43 = Await app/main/impl Owner.finish[] (%40) : ()
-  %44 = Release %43 Operation child #2 : ()
-  %45 = Store [$3] 1:i64 : ()
-  %46 = Read copy [$3] : i64
-  %47 = Call std/time/impl Duration.milliseconds[] (%46) : Duration
-  %48 = Break L0 %47 : never
-  %49 = Block - : Duration
-  %50 = Scope %49 [] : Duration
-  %51 = Await std/time/sleep[] (%50) : ()
-  %52 = Release %51 Operation child #2 : ()
-  %53 = Read borrow [*$2] : Source
-  %54 = LoanBegin %53 #0 : ()
-  %55 = LoanBegin %53 #2 : ()
-  %56 = Call app/main/Source.next for Source [] via TraitValue (%53) : i32
-  %57 = LoanClose %54 : ()
-  %58 = Drop [$2] : ()
-  %59 = Block %56 : i32
-  %66 = Intrinsic ParamOwned [0:i32] : bool
-  %67 = Read copy [$7] : bool
-  %68 = Drop [$0] : ()
-  %69 = Block - : ()
-  %70 = If %67 [%69 -] : ()
-  %71 = Block - : ()
-  %72 = If %66 [%71 -] : ()
-  %73 = Block - : ()
+  %37 = Store [$2] %35 : ()
+  %38 = FlagClear [$1] #8 : ()
+  %39 = Read move [$1] : Owner
+  %40 = Intrinsic Empty [] : ()
+  %41 = Drop [$1] : ()
+  %42 = Await app/main/impl Owner.finish[] (%39) : ()
+  %43 = Release %42 Operation child #2 : ()
+  %44 = Store [$3] 1:i64 : ()
+  %45 = Read copy [$3] : i64
+  %46 = Call std/time/impl Duration.milliseconds[] (%45) : Duration
+  %47 = Break L0 %46 : never
+  %48 = Block - : Duration
+  %49 = Scope %48 [] : Duration
+  %50 = Await std/time/sleep[] (%49) : ()
+  %51 = Release %50 Operation child #2 : ()
+  %52 = Read borrow [*$2] : Source
+  %53 = LoanBegin %52 #0 : ()
+  %54 = LoanBegin %52 #2 : ()
+  %55 = Call app/main/Source.next for Source [] via TraitValue (%52) : i32
+  %56 = LoanClose %53 : ()
+  %57 = Drop [$2] : ()
+  %58 = Block %55 : i32
+  %65 = Intrinsic ParamOwned [0:i32] : bool
+  %66 = Read copy [$7] : bool
+  %67 = Drop [$0] : ()
+  %68 = Block - : ()
+  %69 = If %66 [%68 -] : ()
+  %70 = Block - : ()
+  %71 = If %65 [%70 -] : ()
+  %72 = Block - : ()
   exit sub 0 drops [$0 $2]
-  exit sub 0 nodes: %65 -> out
-  exit sub 0 entries: %60 -> %65, %62 -> %65
+  exit sub 0 nodes: %64 -> out
+  exit sub 0 entries: %59 -> %64, %61 -> %64
   storage sub 0: $1 cell
-  cancel %43 releases [%4294967295]
-  cancel %51 releases [%4294967295]
-  cancel %59 releases [%16 %66]
+  cancel %42 releases [%4294967295]
+  cancel %50 releases [%4294967295]
+  cancel %58 releases [%16 %65]

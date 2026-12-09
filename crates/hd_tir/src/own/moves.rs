@@ -55,6 +55,11 @@
 //!    copy, as Swift's lifted function takes its captures by one
 //!    convention whatever its type arguments.
 //!
+//! 6. **Forwarding.** A `copy` read of a whole binding local reads the
+//!    place its binding borrowed (`[$s as .Some .0]`), so rules 1 and 3
+//!    move it out of the owned value at that place's last use
+//!    ([`forward`]).
+//!
 //! "No path reads it again" is a backward liveness walk over the
 //! control-flow graph of each sub-body, with one bit per candidate
 //! local and temporary. Straight-line transfers are composed once; a
@@ -360,9 +365,126 @@ pub(crate) fn run(
     t: &mut Tables,
     edits: &mut splice::Tables,
 ) {
+    let forwarded = forward(b);
     if last_uses(b, topo, cx, t) {
+        // A forwarded read the walk did not find last reads its binding
+        // again, as it did.
+        for &(i, word) in &forwarded {
+            if t.decide[i as usize] != MOVE {
+                b.data[i as usize][0] = word;
+            }
+        }
         apply(b, topo, cx, t, edits);
     }
+    for &(i, word) in &forwarded {
+        if b.data[i as usize][1] != ReadMode::Move as u32 {
+            b.data[i as usize][0] = word;
+        }
+    }
+}
+
+/// Rule 6, forwarding: a `copy` read of all of a
+/// binding local reads the place its binding borrowed, a payload or field
+/// of an owned local the match took apart (`[$s as .Some .0]`). The read
+/// is written as a read of that place before the walk, so it moves when
+/// no path touches the part again (rules 1 and 3), and the owned value
+/// hands its count on instead of a retain of the copy and a release of
+/// the value; any read that does not move reads its binding again. The
+/// place holds what the binding read: the borrow it lives on keeps every
+/// write to it out (`ref.excl.shared`), and every later use of the
+/// binding or of the borrow is a use of the place ([`Tables::deps`]).
+/// The binding is stored once, whole; the chain of `borrow` reads to the
+/// local steps through fields and payloads only. Swift's OSSA forwards an
+/// owned enum's lifetime through its consuming payload extraction
+/// (`unchecked_enum_data`), as this does. Each read, its binding and its
+/// chain once: linear in the body and the chains' lengths. Returns each
+/// rewritten read and its old place word.
+fn forward(b: &mut Body) -> Vec<(u32, u32)> {
+    let locals = b.local_ty.len();
+    // Per local: its one whole store's value, `NONE` for none, or `!0`.
+    let mut stored = vec![NONE; locals];
+    let mut any = false;
+    for i in 0..b.len() {
+        if b.tags[i] != Tag::Store {
+            continue;
+        }
+        let [a, w] = b.data[i];
+        let p = b.view(a);
+        if let Some(l) = p.local() {
+            let l = l as usize;
+            stored[l] = if stored[l] == NONE && p.whole() && b.loan_read(w).is_some() {
+                any = true;
+                b.loan_read(w).unwrap_or(NONE)
+            } else {
+                !0
+            };
+        }
+    }
+    let mut out = Vec::new();
+    if !any {
+        return out;
+    }
+    for i in 0..b.len() {
+        let [a, w] = b.data[i];
+        if b.tags[i] != Tag::Read || w != ReadMode::Copy as u32 {
+            continue;
+        }
+        let p = b.view(a);
+        let Some(l) = p.local().filter(|_| p.whole()) else {
+            continue;
+        };
+        let held = stored[l as usize];
+        if held == NONE || held == !0 {
+            continue;
+        }
+        // The borrowed place, outermost read first: its steps go last.
+        let mut steps: Vec<Vec<Proj>> = Vec::new();
+        let mut x = held;
+        let root = loop {
+            if !b.is_borrow(x) {
+                break None;
+            }
+            let Some(q) = b.decode_place(b.data[x as usize][0]) else {
+                break None;
+            };
+            if !q
+                .proj
+                .iter()
+                .all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
+            {
+                break None;
+            }
+            steps.push(q.proj);
+            match q.root {
+                crate::ir::PlaceRoot::Value(v) => x = v.0,
+                crate::ir::PlaceRoot::Local(r)
+                    if stored[r.idx()] == NONE
+                        && b.local_flags[r.idx()] & crate::ir::local_flags::PARAM == 0 =>
+                {
+                    break Some(r);
+                }
+                _ => break None,
+            }
+        };
+        let Some(r) = root else {
+            continue;
+        };
+        let proj: Vec<Proj> = steps.into_iter().rev().flatten().collect();
+        if proj.is_empty() {
+            continue;
+        }
+        let place = crate::ir::Place {
+            root: crate::ir::PlaceRoot::Local(r),
+            proj,
+        };
+        let Some(words) = place.words() else {
+            continue;
+        };
+        let word = b.push_record(&words);
+        out.push((u32_of(i), a));
+        b.data[i][0] = word;
+    }
+    out
 }
 
 /// The walk alone: each read at the last use of its place. False when no

@@ -61,7 +61,7 @@
             local.get $t0
             i32.add
             local.set $t0
-            i32.const 617 ;; &"x"
+            i32.const 656 ;; &"x"
             i32.const 1
             local.get $t0
             call $"impl string.repeat"
@@ -159,7 +159,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $p i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 36 |     p := box(Slots { items: ["original-" + "z".repeat(40)] })
     block
-      i32.const 622 ;; &"z"
+      i32.const 661 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -370,7 +370,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 632 ;; &"slot"
+      i32.const 671 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -387,6 +387,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $value
+              i32.const 0
+              local.set $self
+              i32.const 632
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -396,8 +402,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $value
           br 0
         end
       end
@@ -407,8 +411,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       block
         block
           local.get $value
@@ -553,7 +555,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 632 ;; &"slot"
+      i32.const 671 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -570,6 +572,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t2
+              i32.const 0
+              local.set $self
+              i32.const 632
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -579,8 +587,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t2
           br 0
         end
       end
@@ -590,8 +596,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       local.get $t2
       call $fwd
       local.set $self

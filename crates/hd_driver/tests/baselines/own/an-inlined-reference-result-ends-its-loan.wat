@@ -13,7 +13,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 445 ;; &"slot"
+      i32.const 483 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -30,6 +30,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t0
+              i32.const 0
+              local.set $self
+              i32.const 448
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -39,8 +45,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t0
           br 0
         end
       end
@@ -50,8 +54,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       local.get $t0
       call $read
       local.set $self
@@ -94,7 +96,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 862 ;; &"slot"
+      i32.const 899 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -111,6 +113,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t0
+              i32.const 0
+              local.set $self
+              i32.const 864
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -120,8 +128,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t0
           br 0
         end
       end
@@ -131,8 +137,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       local.get $t0
       call $read
       local.set $self
@@ -241,11 +245,12 @@
     else
       i32.const 0
     end
-    local.set $p
+    local.tee $p
+    local.set $t1
     block
       block
         block
-          local.get $p
+          local.get $t1
           i32.eqz
           br_if 1
           br 0
@@ -253,7 +258,7 @@
         end
         br 1
       end
-      i32.const 628 ;; &"slot"
+      i32.const 667 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)

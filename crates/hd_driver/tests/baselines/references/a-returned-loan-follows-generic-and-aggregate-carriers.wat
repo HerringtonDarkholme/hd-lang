@@ -83,7 +83,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -100,6 +100,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t2
+              i32.const 0
+              local.set $self
+              i32.const 584
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -109,8 +115,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t2
           br 0
         end
       end
@@ -120,8 +124,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       i32.const 42
       local.set $self
       local.get $self
@@ -173,7 +175,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 574 ;; &"grown"
+      i32.const 612 ;; &"grown"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -311,7 +313,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -328,6 +330,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t2
+              i32.const 0
+              local.set $self
+              i32.const 584
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -337,8 +345,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t2
           br 0
         end
       end
@@ -348,8 +354,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       local.get $q
       i32.const 4
       i32.sub
@@ -418,7 +422,7 @@
       local.get $q
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -435,6 +439,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t5
+              i32.const 0
+              local.set $self
+              i32.const 584
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -444,8 +454,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t5
           br 0
         end
       end
@@ -455,8 +463,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       local.get $t2
       local.get $t5
       call $"optional[&string]"
@@ -508,7 +514,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 574 ;; &"grown"
+      i32.const 612 ;; &"grown"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -696,7 +702,7 @@
       local.get $p
       call $"impl Slots.get_ref"
       local.set $self
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       local.set $message.1
       local.set $message.0
@@ -713,6 +719,12 @@
                 end
                 unreachable
               end
+              local.get $self
+              local.set $t2
+              i32.const 0
+              local.set $self
+              i32.const 584
+              local.set $self
               br 1
             end
             local.get $message.0
@@ -722,8 +734,6 @@
             unreachable
             br 0
           end
-          local.get $self
-          local.set $t2
           br 0
         end
       end
@@ -733,8 +743,6 @@
       local.set $message.0
       i32.const 0
       local.set $message.1
-      i32.const 0
-      local.set $self
       i32.const 42
       local.set $self
       local.get $self
@@ -787,7 +795,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 574 ;; &"grown"
+      i32.const 612 ;; &"grown"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -986,11 +994,12 @@
     else
       i32.const 0
     end
-    local.set $p
+    local.tee $p
+    local.set $t1
     block
       block
         block
-          local.get $p
+          local.get $t1
           i32.eqz
           br_if 1
           br 0
@@ -998,7 +1007,7 @@
         end
         br 1
       end
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1047,7 +1056,7 @@
     i32.mul
     i32.add
     local.tee $alias
-    i32.const 574 ;; &"grown"
+    i32.const 612 ;; &"grown"
     i32.store $heap offset=16
     local.get $alias
     i32.const 5
@@ -1164,11 +1173,12 @@
     else
       i32.const 0
     end
-    local.set $p
+    local.tee $p
+    local.set $t1
     block
       block
         block
-          local.get $p
+          local.get $t1
           i32.eqz
           br_if 1
           br 0
@@ -1176,7 +1186,7 @@
         end
         br 1
       end
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1248,11 +1258,12 @@
     else
       i32.const 0
     end
-    local.set $q
+    local.tee $q
+    local.set $t2
     block
       block
         block
-          local.get $q
+          local.get $t2
           i32.eqz
           br_if 1
           br 0
@@ -1260,7 +1271,7 @@
         end
         br 1
       end
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1309,7 +1320,7 @@
     i32.mul
     i32.add
     local.tee $alias
-    i32.const 574 ;; &"grown"
+    i32.const 612 ;; &"grown"
     i32.store $heap offset=16
     local.get $alias
     i32.const 5
@@ -1461,11 +1472,12 @@
     else
       i32.const 0
     end
-    local.set $p
+    local.tee $p
+    local.set $t1
     block
       block
         block
-          local.get $p
+          local.get $t1
           i32.eqz
           br_if 1
           br 0
@@ -1473,7 +1485,7 @@
         end
         br 1
       end
-      i32.const 570 ;; &"slot"
+      i32.const 608 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -1523,7 +1535,7 @@
     i32.mul
     i32.add
     local.tee $alias
-    i32.const 574 ;; &"grown"
+    i32.const 612 ;; &"grown"
     i32.store $heap offset=16
     local.get $alias
     i32.const 5

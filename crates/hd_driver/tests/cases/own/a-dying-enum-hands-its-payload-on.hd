@@ -1,0 +1,81 @@
+# @dump: counts stdout
+# @build: release | release checked
+# expected: `dying`'s inlined `expect` matches an owned `Option` that dies
+# after the match. Its `.Some` payload moves out through the binding,
+# with no retain of the pointer and no release of the option.
+# `two_fields` moves `a` out of `.Pair`, and the drop of `t` releases
+# `b`. `guarded` reads its binding in the guard, then moves it. These
+# keep their retain:
+# - `aliased` copies its binding twice, so the first copy keeps one.
+# - `borrowed` matches through a reference it does not own.
+# - `live` reads the option again after the match.
+use std.meta.inline
+
+struct B:
+    name: usize
+
+enum Two:
+    Pair(*mut B, *mut B)
+    Empty
+
+@inline(.Never)
+fn make(name: usize) -> (*mut B)?:
+    .Some(box(B { name: name }))
+
+@inline(.Never)
+fn dying(name: usize) -> *mut B:
+    make(name).expect("none")
+
+@inline(.Never)
+fn two_fields(name: usize) -> *mut B:
+    t := Two.Pair(box(B { name: name }), box(B { name: name + 1 }))
+    println(name)
+    match t:
+        .Pair(a, b) => a
+        .Empty => panic("empty")
+
+@inline(.Never)
+fn guarded(name: usize) -> *mut B:
+    o := make(name)
+    match o:
+        .Some(p) if p.name > 2 => p
+        _ => box(B { name: 0 })
+
+@inline(.Never)
+fn aliased(name: usize) -> (*mut B, *mut B):
+    o := make(name)
+    match o:
+        .Some(p) =>
+            q := p
+            (q, p)
+        .None => panic("none")
+
+struct Holder:
+    slot: (*mut B)?
+
+@inline(.Never)
+fn borrowed(h: &Holder) -> *mut B:
+    match h.slot:
+        .Some(p) => p
+        .None => panic("none")
+
+@inline(.Never)
+fn live(name: usize) -> usize:
+    o := make(name)
+    first := match o:
+        .Some(p) => p
+        .None => panic("none")
+    match o:
+        .Some(p) => first.name + p.name
+        .None => 0
+
+pub fn main() -> void $ Console:
+    println(dying(1).name)
+    println(two_fields(2).name)
+    println(guarded(3).name)
+    println(guarded(1).name)
+    let (x, y) = aliased(4)
+    println(x.name + y.name)
+    h := Holder { slot: make(5) }
+    println(borrowed(&h).name)
+    println(live(6))

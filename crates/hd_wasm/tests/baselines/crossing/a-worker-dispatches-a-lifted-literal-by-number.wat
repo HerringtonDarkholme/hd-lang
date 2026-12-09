@@ -1189,12 +1189,12 @@
                     unreachable
                   end
                   local.get $provider0
-                  if
-                    local.get $provider0
-                    call $retain
-                  end
-                  local.get $provider0
                   local.get $provider0.vtable
+                  i32.const 0
+                  local.tee $b.1
+                  local.set $provider0.vtable
+                  i32.const 24
+                  local.set $provider0
                   local.set $value.1
                   local.set $value.0
                   br 1

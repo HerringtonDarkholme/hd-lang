@@ -129,8 +129,8 @@ impl C:
 >   %61 = Match %37 [%60 %51 %52] : ()
                     .Some(x) => self.add!(x)?
 >   %38 = Read borrow [$0] : &mut C
->   %39 = Read copy [$5] : *mut Query
->   %40 = Retain %39 Value #0 : ()
+>   %39 = Read move [$4 as #1 .0] : *mut Query
+>   %40 = Intrinsic Empty [] : ()
 >   %41 = Await app/main/impl C.add[] (%38, %39) : Result[(), string]
 >   %42 = Release %41 Operation child #2 : ()
 >   %43 = Read copy [%41 as #0 .0] : ()
@@ -152,7 +152,7 @@ impl C:
 >   %81 = NewVariant #0 [-] : Result[(), string]
 >   exit sub 0 drops [$0 $1 $4]
 >   exit sub 0 nodes: %90 -> out, %92 -> %90
->   exit sub 0 entries: %20 -> %90, %34 -> %92, %48 -> %92, %83 -> %90, %85 -> %92, %87 -> %92
+>   exit sub 0 entries: %20 -> %90, %34 -> %92, %48 -> %90, %83 -> %90, %85 -> %92, %87 -> %90
 >   cancel %13 releases [%4294967295]
 >   cancel %27 releases [%4294967295]
 >   cancel %41 releases [%4294967295]
