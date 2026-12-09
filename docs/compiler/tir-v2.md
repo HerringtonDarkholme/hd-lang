@@ -978,7 +978,17 @@ inline cost model credits a call whose pointer argument is a caller's
 own alloca. This is the wasmtime pipeline's `local_readers` flag, a
 cost policy as LLVM's inliner asks TargetTransformInfo: V8 inlines
 small Wasm calls itself and ran the larger loops 2 to 5% slower, so a V8
-build keeps the call. A weakened `&mut` parameter (`&self` called
+build keeps the call. In a wasmtime build a derived method (a `by
+Structure` template's or derivation's, at one type) with no written hint
+takes `.Auto` under its own budget, `DERIVED_INLINE_LIMIT` (256), judged
+on its copy once its structure walk is copied and cleaned up;
+one whose walk stays a call keeps its call, and generated factories
+always do. Once the caller's folds decide the copy's `holds`, the
+handle record nothing reads goes with its call
+(`structure_specialize::drop_unread_records`, in every release build).
+Derived comparisons and validators measured 97 to 205 and
+serializers 265 to 667. This is the `derived_inline` flag: V8 ran a
+validator copied at eight calls 9% slower. A weakened `&mut` parameter (`&self` called
 through it) is that parameter's reference, and the ownership pass sees
 through the weakening when it decides the parameter's exclusive mode.
 A callee that takes `&mut` keeps its call boundary, with

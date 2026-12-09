@@ -34,12 +34,13 @@
 //! producers never share an exit); one rebuild of the touched block
 //! records and one renumbering walk ([`hd_tir::own::reorder`]).
 
-use hd_base::NodeIdx;
+use hd_base::{NodeIdx, Symbol};
 use hd_tir::ir::{
     Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, buckets, place, slots, u32_of,
 };
 use hd_types::Ty;
 
+mod switch;
 #[cfg(test)]
 mod tests;
 
@@ -112,15 +113,18 @@ struct Edits {
 }
 
 /// Runs the pass over `b`; whether it changed anything. `copies` says a
-/// type's values copy, so a field no arm binds needs no drop.
+/// type's values copy, so a field no arm binds needs no drop. A `?` on a
+/// join of known constructors first becomes the match it stands for
+/// ([`switch::to_match`]), whose locals are named `temp`.
 ///
 /// # Errors
 /// A malformed body the renumbering refuses.
-pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool) -> Result<bool, String> {
+pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, temp: Symbol) -> Result<bool, String> {
+    let turned = switch::to_match(b, copies, temp)?;
     let n = b.len();
     charge(n);
     if !b.tags.contains(&Tag::Match) {
-        return Ok(false);
+        return Ok(turned);
     }
     let topo = Topology::new(b);
     let mut uses = vec![0u32; n];
@@ -145,7 +149,7 @@ pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool) -> Result<bool, String> {
         .filter_map(|m| plan(b, &topo, &uses, (&breaks, &from), copies, m))
         .collect();
     if plans.is_empty() {
-        return Ok(false);
+        return Ok(turned);
     }
     let mut e = Edits {
         before: hd_base::HashMap::default(),
@@ -293,6 +297,55 @@ fn plan(
     if uses[s] != 2 + reads {
         return None;
     }
+    let found = producer(
+        b,
+        topo,
+        uses,
+        (breaks, from),
+        copies,
+        (s, m),
+        &case_of,
+        default_leaf,
+        &|k| leaves[k].fields,
+    )?;
+    Some(Plan {
+        m,
+        exits: found.exits,
+        closes: found.closes,
+        joins: found.joins,
+        join_blocks: found.join_blocks,
+        leaves,
+    })
+}
+
+/// What [`producer`] finds: the join's exits and joins.
+struct Producer {
+    exits: Vec<(u32, Site, usize, u32)>,
+    closes: Vec<(u32, u32)>,
+    joins: Vec<(u32, Site)>,
+    join_blocks: Vec<u32>,
+}
+
+/// The producer of scrutinee `s` of consumer `m` (a match, or a `?`
+/// switch [`switch::to_match`] turns into one): a join of known
+/// constructors, each reaching the case `case_of` names (or the default
+/// leaf), whose leaf reads the fields `fields_of` says; listed beside
+/// `m` with only `m`'s own blocks between. `None` where `m` keeps its
+/// dispatch.
+#[allow(clippy::too_many_arguments)]
+fn producer(
+    b: &Body,
+    topo: &Topology,
+    uses: &[u32],
+    (breaks, from): (&[u32], &[u32]),
+    copies: &dyn Fn(Ty) -> bool,
+    (s, m): (usize, usize),
+    case_of: &[(u32, usize)],
+    default_leaf: Option<usize>,
+    fields_of: &dyn Fn(usize) -> u64,
+) -> Option<Producer> {
+    let n = b.len();
+    let parent = topo.blk[m];
     // The producer: a join of known constructors.
     let mut exits = Vec::new();
     let mut joins = Vec::new();
@@ -328,14 +381,13 @@ fn plan(
                     .map(|&(_, k)| k)
                     .or(default_leaf)?;
                 let fields = b.record(b.data[x][1]);
-                let l = &leaves[k];
                 // Every field the leaf reads is there; every other one
                 // copies, so dropping the variant drops nothing.
-                if fields.len() < 64 && l.fields >> fields.len() != 0 {
+                if fields.len() < 64 && fields_of(k) >> fields.len() != 0 {
                     return None;
                 }
                 for (j, &f) in fields.iter().enumerate() {
-                    let read = j < 64 && l.fields & (1 << j) != 0;
+                    let read = j < 64 && fields_of(k) & (1 << j) != 0;
                     let plain =
                         f & Ref::CONST_BIT != 0 || value(f, n).is_some_and(|f| copies(b.ty[f]));
                     if read && f == NONE || !read && f != NONE && !plain {
@@ -381,13 +433,11 @@ fn plan(
     {
         return None;
     }
-    Some(Plan {
-        m,
+    Some(Producer {
         exits,
         closes,
         joins,
         join_blocks,
-        leaves,
     })
 }
 

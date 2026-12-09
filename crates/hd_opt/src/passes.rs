@@ -71,6 +71,12 @@ pub mod flags {
     /// itself, ran the larger loops 2 to 5% slower, so only the wasmtime
     /// pipeline asks.
     pub const LOCAL_READERS: u32 = 512;
+    /// The inliner gives a derived method with no written hint the
+    /// `.Auto` hint under its own budget (`crate::inline`'s
+    /// `DERIVED_INLINE_LIMIT`). Cranelift then runs tuple-ordering 11%
+    /// faster; V8 ran structure-walk 9% slower, with its validator copied
+    /// at eight calls, so only the wasmtime pipeline asks.
+    pub const DERIVED_INLINE: u32 = 1024;
 }
 
 /// A pipeline's tuning values.
@@ -202,7 +208,11 @@ pub static DEV_WASMTIME: Pipeline = Pipeline {
 /// loop from 352 to 120 ms.
 pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
     name: "optimized",
-    flags: OPTIMIZED.flags | flags::INLINE_COUNTS | flags::MUL_DIVIDE | flags::LOCAL_READERS,
+    flags: OPTIMIZED.flags
+        | flags::INLINE_COUNTS
+        | flags::MUL_DIVIDE
+        | flags::LOCAL_READERS
+        | flags::DERIVED_INLINE,
     knobs: Knobs {
         cold_spill: false,
         ..OPTIMIZED.knobs
@@ -469,6 +479,13 @@ mod tests {
             assert!(!pipeline(EngineTarget::Browser, level).has(flags::LOCAL_READERS));
             assert_eq!(
                 pipeline(EngineTarget::Wasmtime, level).has(flags::LOCAL_READERS),
+                level == OptLevel::Optimized,
+                "{level:?}"
+            );
+            assert!(!pipeline(EngineTarget::V8, level).has(flags::DERIVED_INLINE));
+            assert!(!pipeline(EngineTarget::Browser, level).has(flags::DERIVED_INLINE));
+            assert_eq!(
+                pipeline(EngineTarget::Wasmtime, level).has(flags::DERIVED_INLINE),
                 level == OptLevel::Optimized,
                 "{level:?}"
             );

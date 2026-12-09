@@ -276,7 +276,7 @@
     i32.add
     global.set $stack
   )
-  (func $"derive Eq for Dir.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"derive Eq for Dir.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     block
       block
         block
@@ -294,91 +294,97 @@
                   block
                     block
                       block
-                        local.get $other
-                        i32.load8_u $heap
+                        block
+                          block
+                            block
+                              local.get $other
+                              i32.load8_u $heap
+                              br_if 1
+                              br 0
+                              unreachable
+                            end
+                            i32.const 1
+                            local.set $t0
+                            br 1
+                          end
+                        end
+                        local.get $t0
                         br_if 1
-                        br 0
-                        unreachable
+                        br 2
                       end
-                      i32.const 1
-                      local.set $t0
-                      br 1
                     end
-                  end
-                  local.get $t0
-                  if
-                    i32.const 2
-                    local.set $t1
                     br 1
                   end
+                  block
+                    br 7
+                  end
                 end
-                local.get $t1
-                i32.const 2
-                i32.eq
-                i32.eqz
-                br_if 5
                 br 2
               end
               block
                 block
                   block
                     block
-                      local.get $other
-                      i32.load8_u $heap
-                      i32.const 1
-                      i32.eq
-                      br_if 0
-                      br 1
-                      unreachable
+                      block
+                        block
+                          block
+                            local.get $other
+                            i32.load8_u $heap
+                            i32.const 1
+                            i32.eq
+                            br_if 0
+                            br 1
+                            unreachable
+                          end
+                          i32.const 1
+                          local.set $t1
+                          br 1
+                        end
+                      end
+                      local.get $t1
+                      br_if 1
+                      br 2
                     end
-                    i32.const 1
-                    local.set $t2
-                    br 1
                   end
-                end
-                local.get $t2
-                if
-                  i32.const 2
-                  local.set $t3
                   br 1
                 end
+                block
+                  br 6
+                end
               end
-              local.get $t3
-              i32.const 2
-              i32.eq
-              i32.eqz
-              br_if 4
               br 1
             end
             block
               block
                 block
                   block
-                    local.get $other
-                    i32.load8_u $heap
-                    i32.const 2
-                    i32.eq
-                    br_if 0
-                    br 1
-                    unreachable
+                    block
+                      block
+                        block
+                          local.get $other
+                          i32.load8_u $heap
+                          i32.const 2
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        i32.const 1
+                        local.set $t2
+                        br 1
+                      end
+                    end
+                    local.get $t2
+                    br_if 1
+                    br 2
                   end
-                  i32.const 1
-                  local.set $t4
-                  br 1
                 end
-              end
-              local.get $t4
-              if
-                i32.const 2
-                local.set $t5
                 br 1
               end
+              block
+                br 5
+              end
             end
-            local.get $t5
-            i32.const 2
-            i32.eq
-            i32.eqz
-            br_if 3
           end
           br 1
         end
@@ -428,25 +434,56 @@
     i32.add
     global.set $stack
   )
-  (func $"derive Eq for Marked.eq" (param $self i32) (param $other i32) (result i32) (local $h i32) (local $t0 i32)
+  (func $"derive Eq for Marked.eq" (param $self i32) (param $other i32) (result i32) (local $h i32)
     block
       block
         block
+          block
+            block
+              block
+                block
     ;; (no span)
-          i32.const 0
-          br_if 2
+                  br 1
+                end
+              end
+              br 1
+            end
+            block
+              br 4
+            end
+          end
           call $"Marked.structure handle 0 0"
           local.set $h
           block
-            local.get $self
-            i64.load $heap
-            local.get $other
-            i64.load $heap
-            i64.eq
-            if
-              i32.const 2
-              local.set $t0
+            block
+              block
+                block
+                  local.get $self
+                  i64.load $heap
+                  local.get $other
+                  i64.load $heap
+                  i64.eq
+                  br_if 1
+                  br 2
+                end
+              end
               br 1
+            end
+            block
+              local.get $h
+              if
+                local.get $h
+                i32.const 8
+                i32.sub
+                i32.load $heap
+                global.get $tracing
+                i32.or
+                if
+                  local.get $h
+                  call $rt:release_ref
+                end
+              end
+              br 4
             end
           end
           local.get $h
@@ -462,11 +499,6 @@
               call $rt:release_ref
             end
           end
-          local.get $t0
-          i32.const 2
-          i32.eq
-          i32.eqz
-          br_if 2
           br 1
         end
       end
@@ -545,7 +577,7 @@
     global.set $forbid
     local.get $t0
   )
-  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $value'1 i32) (local $h i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $value'2 i32) (local $t2 i32) (local $t5 i32)
+  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $h'1 i32) (local $h'2 i32) (local $value i32)
     block
       block
         block
@@ -563,211 +595,262 @@
                   block
                     block
                       block
-                        local.get $other
-                        i32.load $heap
+                        block
+                          block
+                            block
+                              local.get $other
+                              i32.load $heap
+                              br_if 1
+                              br 0
+                              unreachable
+                            end
+                            i32.const 1
+                            local.set $h'1
+                            br 1
+                          end
+                        end
+                        local.get $h'1
                         br_if 1
-                        br 0
-                        unreachable
+                        br 2
                       end
-                      i32.const 1
-                      local.set $value'1
-                      br 1
                     end
-                  end
-                  local.get $value'1
-                  if
-                    i32.const 2
-                    local.set $h
                     br 1
                   end
+                  block
+                    br 7
+                  end
                 end
-                local.get $h
-                i32.const 2
-                i32.eq
-                i32.eqz
-                br_if 5
                 br 2
               end
               block
                 block
                   block
                     block
-                      local.get $other
-                      i32.load $heap
-                      i32.const 1
-                      i32.eq
-                      br_if 0
-                      br 1
-                      unreachable
+                      block
+                        block
+                          block
+                            local.get $other
+                            i32.load $heap
+                            i32.const 1
+                            i32.eq
+                            br_if 0
+                            br 1
+                            unreachable
+                          end
+                          i32.const 1
+                          local.set $h'2
+                          br 1
+                        end
+                      end
+                      local.get $h'2
+                      br_if 1
+                      br 2
                     end
-                    i32.const 1
-                    local.set $t0
-                    br 1
                   end
-                end
-                local.get $t0
-                if
-                  i32.const 2
-                  local.set $t1
                   br 1
                 end
+                block
+                  br 6
+                end
               end
-              local.get $t1
-              i32.const 2
-              i32.eq
-              i32.eqz
-              br_if 4
               call $"Shape.structure handle 1 0"
               local.get $self
               i32.const 8
               i32.add
-              local.set $value'2
-              local.set $self
+              local.set $value
+              local.set $h'1
               block
-                local.get $self
-                local.get $other
-                call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
-                local.set $t2
-                local.get $value'2
-                i64.load $heap
-                local.get $t2
-                i64.load $heap
-                i64.eq
-                if
-                  i32.const 2
-                  local.set $t3
+                block
+                  block
+                    block
+                      local.get $h'1
+                      local.get $other
+                      call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
+                      local.set $self
+                      local.get $value
+                      i64.load $heap
+                      local.get $self
+                      i64.load $heap
+                      i64.eq
+                      br_if 1
+                      br 2
+                    end
+                  end
                   br 1
                 end
+                block
+                  local.get $h'1
+                  if
+                    local.get $h'1
+                    i32.const 8
+                    i32.sub
+                    i32.load $heap
+                    global.get $tracing
+                    i32.or
+                    if
+                      local.get $h'1
+                      call $rt:release_ref
+                    end
+                  end
+                  br 6
+                end
               end
-              local.get $self
+              local.get $h'1
               if
-                local.get $self
+                local.get $h'1
                 i32.const 8
                 i32.sub
                 i32.load $heap
                 global.get $tracing
                 i32.or
                 if
-                  local.get $self
+                  local.get $h'1
                   call $rt:release_ref
                 end
               end
-              local.get $t3
-              i32.const 2
-              i32.eq
-              i32.eqz
-              br_if 4
               br 1
             end
             block
               block
                 block
                   block
-                    local.get $other
-                    i32.load $heap
-                    i32.const 2
-                    i32.eq
-                    br_if 0
-                    br 1
-                    unreachable
+                    block
+                      block
+                        block
+                          local.get $other
+                          i32.load $heap
+                          i32.const 2
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        i32.const 1
+                        local.set $value
+                        br 1
+                      end
+                    end
+                    local.get $value
+                    br_if 1
+                    br 2
                   end
-                  i32.const 1
-                  local.set $t4
-                  br 1
                 end
-              end
-              local.get $t4
-              if
-                i32.const 2
-                local.set $value'2
                 br 1
               end
+              block
+                br 5
+              end
             end
-            local.get $value'2
-            i32.const 2
-            i32.eq
-            i32.eqz
-            br_if 3
             call $"Shape.structure handle 2 0"
             local.get $self
             i32.const 8
             i32.add
-            local.set $value'1
-            local.set $h
+            local.set $h'1
+            local.set $h'2
             block
-              local.get $h
-              local.get $other
-              call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
-              local.set $t0
-              local.get $value'1
-              i64.load $heap
-              local.get $t0
-              i64.load $heap
-              i64.eq
-              if
-                i32.const 2
-                local.set $t2
+              block
+                block
+                  block
+                    local.get $h'2
+                    local.get $other
+                    call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
+                    local.set $value
+                    local.get $h'1
+                    i64.load $heap
+                    local.get $value
+                    i64.load $heap
+                    i64.eq
+                    br_if 1
+                    br 2
+                  end
+                end
                 br 1
               end
+              block
+                local.get $h'2
+                if
+                  local.get $h'2
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $h'2
+                    call $rt:release_ref
+                  end
+                end
+                br 5
+              end
             end
-            local.get $h
+            local.get $h'2
             if
-              local.get $h
+              local.get $h'2
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $h
+                local.get $h'2
                 call $rt:release_ref
               end
             end
-            local.get $t2
-            i32.const 2
-            i32.eq
-            i32.eqz
-            br_if 3
             call $"Shape.structure handle 2 1"
             local.get $self
             i32.const 16
             i32.add
             local.set $self
-            local.set $value'1
+            local.set $h'1
             block
-              local.get $value'1
-              local.get $other
-              call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
-              local.set $other
-              local.get $self
-              i64.load $heap
-              local.get $other
-              i64.load $heap
-              i64.eq
-              if
-                i32.const 2
-                local.set $t5
+              block
+                block
+                  block
+                    local.get $h'1
+                    local.get $other
+                    call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
+                    local.set $other
+                    local.get $self
+                    i64.load $heap
+                    local.get $other
+                    i64.load $heap
+                    i64.eq
+                    br_if 1
+                    br 2
+                  end
+                end
                 br 1
               end
+              block
+                local.get $h'1
+                if
+                  local.get $h'1
+                  i32.const 8
+                  i32.sub
+                  i32.load $heap
+                  global.get $tracing
+                  i32.or
+                  if
+                    local.get $h'1
+                    call $rt:release_ref
+                  end
+                end
+                br 5
+              end
             end
-            local.get $value'1
+            local.get $h'1
             if
-              local.get $value'1
+              local.get $h'1
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $value'1
+                local.get $h'1
                 call $rt:release_ref
               end
             end
-            local.get $t5
-            i32.const 2
-            i32.eq
-            i32.eqz
-            br_if 3
           end
           br 1
         end

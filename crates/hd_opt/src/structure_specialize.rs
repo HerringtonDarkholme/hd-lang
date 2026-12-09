@@ -92,6 +92,27 @@ pub fn specialize_shared_walk(env: &dyn StructureEnv, body: &mut Body, hash: Has
     key.finish()
 }
 
+/// Deletes the generated handle records left unread once the caller's own
+/// folds have run over its copies (`drop_unused_records`): a copied
+/// derived method's `holds` that the walk's known variant decided. Returns
+/// `hash`, extended by the handle bodies that decided it when the body
+/// calls any. Linear in the body.
+pub fn drop_unread_records(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    if env.memo().is_none() {
+        return hash;
+    }
+    let hashes = drop_unused_records(env, body);
+    if hashes.is_empty() {
+        return hash;
+    }
+    let mut key = StableHasher::new("unread-structure-records-v1");
+    key.hash(hash);
+    for hash in hashes {
+        key.hash(hash);
+    }
+    key.finish()
+}
+
 /// Copies every closed generated `Structure.walk` call into `body`, after
 /// substituting its concrete instance and reselecting trait implementations.
 /// Open targets and custom `Structure` implementations never satisfy the

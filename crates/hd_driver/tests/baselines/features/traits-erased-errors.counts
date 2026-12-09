@@ -26,5 +26,5 @@ fn read_config(path: string) -> Result[string, FsError]:
 fn load(path: string) -> Result[string, *dyn Error]:
     text := read_config(path)?
 > app/main/load
->   release string (last use)
+>   retain app.main.FsError (stored)
     .Ok(text)

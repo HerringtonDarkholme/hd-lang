@@ -67,11 +67,18 @@
   )
   (func $str_lt (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 6 |     a < b
+    block
+      block
+        local.get $a.0
+        local.get $a.1
+        local.get $b.0
+        local.get $b.1
+        call $string_order
+        local.set $a.0
+        br 1
+      end
+    end
     local.get $a.0
-    local.get $a.1
-    local.get $b.0
-    local.get $b.1
-    call $string_order
     i32.eqz
     if (result i32)
       i32.const 1

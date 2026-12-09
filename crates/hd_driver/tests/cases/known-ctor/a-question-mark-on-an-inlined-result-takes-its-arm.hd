@@ -1,0 +1,54 @@
+# @dump: own wat stdout
+# @build: v8 release
+# #2913: a `?` on an inlined function's `Result` or optional is the match
+# it stands for, so each constructor jumps to its `?` arm with the payload
+# bound, a string error included, and no tag is built or tested. A `?` on
+# a call that is not inlined keeps its switch.
+use std.console.println
+use std.meta.inline
+
+@inline
+fn parse(a: i64) -> Result[i64, string]:
+    if a < 0:
+        return .Err("negative ${a}")
+    .Ok(a * 2)
+
+@inline
+fn half(a: i64) -> i64?:
+    if a % 2 == 0:
+        return .Some(a / 2)
+    .None
+
+pub fn sum(a: i64, b: i64) -> Result[i64, string]:
+    x := parse(a)?
+    y := parse(b)?
+    .Ok(x + y)
+
+pub fn quarter(a: i64) -> i64?:
+    h := half(a)?
+    half(h)
+
+@inline(.Never)
+fn opaque(a: i64) -> Result[i64, string]:
+    if a > 100:
+        return .Err("big")
+    .Ok(a)
+
+pub fn checked(a: i64) -> Result[i64, string]:
+    x := opaque(a)?
+    .Ok(x + 1)
+
+fn shown(r: Result[i64, string]) -> string:
+    match r:
+        .Ok(v) => "ok ${v}"
+        .Err(e) => e
+
+fn optional(r: i64?) -> string:
+    match r:
+        .Some(v) => "${v}"
+        .None => "none"
+
+pub fn main() -> void $ Console:
+    println("${shown(sum(1, 2))} | ${shown(sum(-1, 2))} | ${shown(sum(3, -4))}")
+    println("${optional(quarter(12))} ${optional(quarter(6))} ${optional(quarter(5))}")
+    println("${shown(checked(5))} ${shown(checked(500))}")

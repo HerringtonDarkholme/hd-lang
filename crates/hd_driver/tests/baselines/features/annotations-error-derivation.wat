@@ -274,54 +274,49 @@
     ;; 25 | @error
     local.get $self
   )
-  (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32) (local $t0 i64) (local $t1 i32)
+  (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32) (local $t0 i64)
     ;; 50 |     value := parse(text)?
     block
-      local.get $text.1
-      i32.const 3
-      i32.gt_u
-      if
-        i32.const 1
-        i64.const 1
-        local.set $t0
-        local.set $t1
+      block
+        block
+          block
+            local.get $text.1
+            i32.const 3
+            i32.gt_u
+            if
+              i64.const 1
+              local.set $t0
+              br 3
+            end
+            br 1
+          end
+        end
         br 1
       end
-    end
-    local.get $t1
-    i32.eqz
-    if
-    else
-      i32.const 1
-      i32.const 0
-      local.get $t0
-      i64.const 4294967295
-      i64.and
-      i32.wrap_i64
-      local.get $t0
-      local.get $t0
-      i64.const 32
-      i64.shr_u
-      i64.const 4294967295
-      i64.and
-      i32.wrap_i64
-      i32.const 0
-      return
+      block
+        i32.const 1
+        i32.const 0
+        local.get $t0
+        i64.const 4294967295
+        i64.and
+        i32.wrap_i64
+        local.get $t0
+        local.get $t0
+        i64.const 32
+        i64.shr_u
+        i64.const 4294967295
+        i64.and
+        i32.wrap_i64
+        i32.const 0
+        return
+      end
     end
     ;; 51 |     .Ok(value)
     i32.const 3
     i32.const 0
-    local.get $t0
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    local.get $t0
-    local.get $t0
-    i64.const 32
-    i64.shr_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
+    i32.const 0
+    i64.const 0
+    i32.const 0
     ;; 50 |     value := parse(text)?
     i32.const 0
   )

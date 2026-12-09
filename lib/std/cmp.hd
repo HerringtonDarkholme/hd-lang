@@ -188,17 +188,16 @@ impl[T < ?Copy & Ord] Ord for T?:
 
 # Derived `PartialOrd` and `Ord` (spec/std/cmp.md#derived-ordering):
 # distinct variants compare by declaration order, and the same variant's
-# members compare in declaration order until one differs. The variant
-# index of `other` is needed only when an enum holds a different variant.
+# members compare in declaration order until one differs. `other`'s
+# variant index is read first, by a walk that stops at its variant and
+# runs no member's code.
 impl[T < ?Copy] PartialOrd for T by Structure:
     fn partial_cmp(&self, other: &T) -> Ordering?:
-        index := fn(value: &T) -> usize:
-            let mut probe = VariantIndex::[T] { index: 0 }
-            _ := Structure::walk(value, &mut probe)
-            probe.index
+        let mut probe = VariantIndex::[T] { index: 0 }
+        _ := Structure::walk(other, &mut probe)
         let mut w = PartialOrderWalker::[T] {
             other: other,
-            other_index: index,
+            other_index: probe.index,
             result: .Some(.Equal),
         }
         _ := Structure::walk(self, &mut w)
@@ -206,11 +205,9 @@ impl[T < ?Copy] PartialOrd for T by Structure:
 
 impl[T < ?Copy] Ord for T by Structure:
     fn cmp(&self, other: &T) -> Ordering:
-        index := fn(value: &T) -> usize:
-            let mut probe = VariantIndex::[T] { index: 0 }
-            _ := Structure::walk(value, &mut probe)
-            probe.index
-        let mut w = OrderWalker::[T] { other: other, other_index: index, result: .Equal }
+        let mut probe = VariantIndex::[T] { index: 0 }
+        _ := Structure::walk(other, &mut probe)
+        let mut w = OrderWalker::[T] { other: other, other_index: probe.index, result: .Equal }
         _ := Structure::walk(self, &mut w)
         w.result
 
@@ -235,7 +232,7 @@ impl[S < ?Copy] Walker[S] for VariantIndex[S]:
 # Holds the order once it is decided, and stops the walk.
 struct PartialOrderWalker[S < ?Copy, 'a]:
     pub other: &'a S
-    pub other_index: fn(&S) -> usize
+    pub other_index: usize
     pub result: Ordering?
 
 impl['a, S < ?Copy] Walker[S] for PartialOrderWalker[S, 'a]:
@@ -244,7 +241,7 @@ impl['a, S < ?Copy] Walker[S] for PartialOrderWalker[S, 'a]:
     fn variant(&mut self, v: Variant[S]) -> Result[void, bool]:
         if v.holds(self.other):
             return .Ok(())
-        if v.info.index < (self.other_index)(self.other):
+        if v.info.index < self.other_index:
             self.result = .Some(.Less)
         else:
             self.result = .Some(.Greater)
@@ -270,7 +267,7 @@ impl['a, S < ?Copy] Walker[S] for PartialOrderWalker[S, 'a]:
 
 struct OrderWalker[S < ?Copy, 'a]:
     pub other: &'a S
-    pub other_index: fn(&S) -> usize
+    pub other_index: usize
     pub result: Ordering
 
 impl['a, S < ?Copy] Walker[S] for OrderWalker[S, 'a]:
@@ -279,7 +276,7 @@ impl['a, S < ?Copy] Walker[S] for OrderWalker[S, 'a]:
     fn variant(&mut self, v: Variant[S]) -> Result[void, bool]:
         if v.holds(self.other):
             return .Ok(())
-        if v.info.index < (self.other_index)(self.other):
+        if v.info.index < self.other_index:
             self.result = .Less
         else:
             self.result = .Greater
@@ -300,21 +297,13 @@ impl['a, S < ?Copy] Walker[S] for OrderWalker[S, 'a]:
 
 impl[T < ?Copy & Tuple] PartialOrd for T by Structure:
     fn partial_cmp(&self, other: &T) -> Ordering?:
-        let mut w = PartialOrderWalker::[T] {
-            other: other,
-            other_index: fn(value: &T) -> usize: 0,
-            result: .Some(.Equal),
-        }
+        let mut w = PartialOrderWalker::[T] { other: other, other_index: 0, result: .Some(.Equal) }
         _ := Structure::walk(self, &mut w)
         w.result
 
 impl[T < ?Copy & Tuple] Ord for T by Structure:
     fn cmp(&self, other: &T) -> Ordering:
-        let mut w = OrderWalker::[T] {
-            other: other,
-            other_index: fn(value: &T) -> usize: 0,
-            result: .Equal,
-        }
+        let mut w = OrderWalker::[T] { other: other, other_index: 0, result: .Equal }
         _ := Structure::walk(self, &mut w)
         w.result
 

@@ -19,6 +19,9 @@ enum After {
     LoanClose,
     /// The same block with a `Store` to `$i` in place of the close.
     Store,
+    /// Nothing, and a `?` takes the value apart in place of the match:
+    /// `$y = switch %s [.Some => payload, _ => 0]`.
+    Question,
 }
 
 /// `k` copies of an inlined `next()` matched at once: a block that breaks
@@ -45,7 +48,7 @@ fn matches_after(pool: &InternPool, k: usize, after: After) -> Body {
         let y = b.local(Ty::I32, Symbol::from_raw(1), flags, N);
         let zero = b.const_value(Ty::I32, 0);
         b.set(i, zero, N);
-        let wrap = (after != After::Nothing).then(|| {
+        let wrap = matches!(after, After::LoanClose | After::Store).then(|| {
             let outer = b.open_block();
             let at = b.place(&Place {
                 root: PlaceRoot::Local(i),
@@ -88,6 +91,22 @@ fn matches_after(pool: &InternPool, k: usize, after: After) -> Body {
             let om = b.open_scope();
             s = b.close_scope(om, outer, opt, N);
         }
+        if after == After::Question {
+            let some = b.open_block();
+            let payload = b.place(&Place {
+                root: PlaceRoot::Value(s),
+                proj: vec![Proj::Variant(1), Proj::Field(0)],
+            });
+            let r = b.emit(Tag::Read, payload, ReadMode::Use as u32, Ty::I32, N);
+            let some = b.close_block(some, Some(r), Ty::I32, N);
+            let other = b.open_block();
+            let zero = b.const_value(Ty::I32, 0);
+            let other = b.close_block(other, Some(zero), Ty::I32, N);
+            let cases = b.refs_record(&[Ref(1), some, other]);
+            let v = b.emit(Tag::SwitchTag, s.0, cases, Ty::I32, N);
+            b.set(y, v, N);
+            continue;
+        }
         // Arm 0 (`.None`) and arm 1 (`.Some(y)`) do nothing.
         let a0 = b.open_block();
         let a0 = b.close_block(a0, None, Ty::VOID, N);
@@ -117,18 +136,18 @@ fn matches_after(pool: &InternPool, k: usize, after: After) -> Body {
     b.finish(root, &[]).expect("the matches build")
 }
 
-fn work_of(k: usize) -> (usize, Body) {
+fn work_of(k: usize, after: After) -> (usize, Body) {
     let pool = InternPool::default();
-    let mut body = matches(&pool, k);
+    let mut body = matches_after(&pool, k, after);
     WORK.with(|w| w.set(0));
-    assert_eq!(run(&mut body, &|_| true), Ok(true));
+    assert_eq!(run(&mut body, &|_| true, Symbol::from_raw(2)), Ok(true));
     (WORK.with(std::cell::Cell::get), body)
 }
 
 #[test]
 fn known_constructors_jump_to_their_arms_and_the_work_is_linear() {
-    let (small, body) = work_of(100);
-    let (large, _) = work_of(1000);
+    let (small, body) = work_of(100, After::Nothing);
+    let (large, _) = work_of(1000, After::Nothing);
     // No match, switch or constructor is left: each exit stores `$y` and
     // jumps to its arm's landing.
     for tag in [Tag::Match, Tag::SwitchTag, Tag::NewVariant, Tag::ToArm] {
@@ -147,6 +166,26 @@ fn known_constructors_jump_to_their_arms_and_the_work_is_linear() {
     );
 }
 
+/// A `?` on the inlined body is the match it stands for: each exit
+/// stores its payload or takes the other arm, and nothing is left to
+/// build or test, in work linear in the body.
+#[test]
+fn a_question_mark_on_known_constructors_jumps_to_its_arms() {
+    let (small, body) = work_of(100, After::Question);
+    let (large, _) = work_of(1000, After::Question);
+    for tag in [Tag::Match, Tag::SwitchTag, Tag::NewVariant, Tag::ToArm] {
+        assert_eq!(
+            body.tags.iter().filter(|&&t| t == tag).count(),
+            0,
+            "{tag:?}"
+        );
+    }
+    assert!(
+        small > 0 && large <= 11 * small,
+        "work {small} then {large}"
+    );
+}
+
 /// A loan closed after the inlined body's value, before the match: each
 /// exit that now jumps to its arm closes the loan on its way, and the
 /// close the join's block ran after it goes with the join.
@@ -154,7 +193,7 @@ fn known_constructors_jump_to_their_arms_and_the_work_is_linear() {
 fn an_exit_past_a_loan_close_runs_its_own_close() {
     let pool = InternPool::default();
     let mut body = matches_after(&pool, 1, After::LoanClose);
-    assert_eq!(run(&mut body, &|_| true), Ok(true));
+    assert_eq!(run(&mut body, &|_| true, Symbol::from_raw(2)), Ok(true));
     let count = |tag| body.tags.iter().filter(|&&t| t == tag).count();
     assert_eq!(count(Tag::Match), 0);
     // `.None`'s exit and `.Some`'s exit each close the one loan.
@@ -172,7 +211,7 @@ fn an_exit_past_a_loan_close_runs_its_own_close() {
 fn an_exit_past_another_statement_keeps_the_match() {
     let pool = InternPool::default();
     let mut body = matches_after(&pool, 1, After::Store);
-    assert_eq!(run(&mut body, &|_| true), Ok(false));
+    assert_eq!(run(&mut body, &|_| true, Symbol::from_raw(2)), Ok(false));
     assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Match).count(), 1);
 }
 
@@ -202,6 +241,6 @@ fn a_scrutinee_used_after_the_match_stays_built() {
     body.data[root][0] = body.push_record(&members);
     // The store comes after the root block in the columns; the pass only
     // counts uses, so it sees two uses and keeps the match.
-    assert_eq!(run(&mut body, &|_| true), Ok(false));
+    assert_eq!(run(&mut body, &|_| true, Symbol::from_raw(2)), Ok(false));
     assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Match).count(), 1);
 }

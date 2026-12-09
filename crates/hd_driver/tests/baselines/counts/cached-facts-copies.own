@@ -69,20 +69,20 @@ impl[T] HasFacts for T by Structure:
 >   local $1 reader: Reader[Record] [read assigned captured captured-assigned]
 >   %0 = NewStruct [0:bool] : Reader[Record]
 >   %1 = Store [$1] %0 : ()
->   %50 = Intrinsic ParamOwned [0:i32] : bool
->   %51 = Drop [$0] : ()
->   %52 = Block - : ()
->   %53 = If %50 [%52 -] : ()
->   %54 = Release %55 Exit local $0 #2 : ()
->   %55 = Block %49 : bool
+>   %46 = Intrinsic ParamOwned [0:i32] : bool
+>   %47 = Drop [$0] : ()
+>   %48 = Block - : ()
+>   %49 = If %46 [%48 -] : ()
+>   %50 = Release %51 Exit local $0 #2 : ()
+>   %51 = Block %45 : bool
 >   %1 = Box #0 #0 : ()
 >   %2 = NewStruct [0:bool] : Reader[T]
 >   %3 = Box #1 #0 : ()
 >   %4 = Store [$1] %2 : ()
 >   %13 = Block %11 : bool
         _ := Structure::walk(&self, &mut reader)
->   %46 = Break L4 %45 : never
->   %48 = Scope %47 [] : Result[(), never]
+>   %42 = Break L4 %41 : never
+>   %44 = Scope %43 [] : Result[(), never]
 >   %5 = Ref local frame [$0] : &T
 >   %6 = Ref mut local frame [$1] : &mut Reader[T]
 >   %7 = Call std/meta/Structure.walk for T [Reader[T]] via Bound (%5, %6) : Result[(), never]
@@ -90,7 +90,7 @@ impl[T] HasFacts for T by Structure:
 >   %9 = Drop [%5] : ()
 >   %10 = Drop [$0] : ()
         reader.found
->   %49 = Read copy [$1 .found] : bool
+>   %45 = Read copy [$1 .found] : bool
 >   summary kept [] borrows [$0] writes
 >   %11 = Read copy [$1 .found] : bool
 >   %12 = Drop [$1] : ()

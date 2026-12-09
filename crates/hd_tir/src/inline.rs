@@ -119,9 +119,10 @@ pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>
     }
 }
 
-/// Whether `c` may be copied structurally: a function of one sub-body, its
-/// root block last, with no `defer`, closure, escaping context or
-/// ownership statement, and no call with explicit providers. A generic
+/// Whether `c` may be copied structurally: a function, a value default or
+/// a derived instance, of one sub-body, its root block last, with no
+/// `defer`, closure, escaping context or ownership statement, and no call
+/// with explicit providers. A generic
 /// local function's instantiation, which names its item's sub-body, is
 /// not a closure here: only that item's bodies copy one. A copied `With`
 /// retains its lexical scope. Direct awaits are allowed while preparing
@@ -158,8 +159,10 @@ pub fn copyable(c: &Body) -> bool {
                 | Tag::Box
         ),
     };
-    matches!(c.kind, BodyKind::Fn | BodyKind::Default)
-        && n >= 1
+    matches!(
+        c.kind,
+        BodyKind::Fn | BodyKind::Default | BodyKind::DeriveInstance
+    ) && n >= 1
         && c.sub_root == [u32_of(n - 1)]
         // Only eliminated shared-cell facts and instantiations' captures
         // remain, not a callee environment.

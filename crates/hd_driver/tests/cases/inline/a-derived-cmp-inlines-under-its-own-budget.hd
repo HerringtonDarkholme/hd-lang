@@ -1,0 +1,37 @@
+# @dump: wat
+# @build: wasmtime release | v8 release
+# Release: a derived method takes `.Auto` under its own budget, judged
+# once its walk is copied and cleaned up. On wasmtime
+# (`derived_inline`) `Point.cmp`, two integers, is copied into the loop,
+# while `Entry.cmp`, three strings and an integer, is over the budget
+# and stays a call. V8 ran a copied validator slower, so its build keeps
+# both calls.
+# The walk's handle record, which no folded `holds` reads, is deleted.
+# expected: the copy still calls `Point.structure handle 0` once per
+# element, for the probe's variant index, though a struct's one variant
+# is known.
+@derive(Eq, PartialOrd, Ord)
+struct Point:
+    x: i32
+    y: i32
+
+@derive(Eq, PartialOrd, Ord)
+struct Entry:
+    group: string
+    name: string
+    kind: string
+    rank: i32
+
+fn ascending(points: List[Point]) -> usize:
+    let mut n = 0
+    for i in 1..points.len():
+        if points[i - 1].cmp(&points[i]) == .Less:
+            n += 1
+    n
+
+fn ascending_entries(entries: List[Entry]) -> usize:
+    let mut n = 0
+    for i in 1..entries.len():
+        if entries[i - 1].cmp(&entries[i]) == .Less:
+            n += 1
+    n

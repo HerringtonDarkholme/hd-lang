@@ -2775,8 +2775,32 @@ impl InlineEnv for Env<'_> {
         self.run.const_fold
     }
 
+    fn derived_method(&self, def: DefId) -> bool {
+        use hd_resolve::ImplKind;
+        let items = &self.p.items;
+        let Some(hd_resolve::ItemData::Method { owner, .. }) = items.get(def).map(|i| &i.data)
+        else {
+            return false;
+        };
+        matches!(
+            items.get(*owner).map(|i| &i.data),
+            Some(hd_resolve::ItemData::Impl { kind, .. }) if matches!(
+                kind,
+                ImplKind::Template
+                    | ImplKind::TupleTemplate
+                    | ImplKind::UnionTemplate
+                    | ImplKind::Derivation
+                    | ImplKind::Derived
+            )
+        )
+    }
+
     fn local_readers(&self) -> bool {
         self.run.local_readers
+    }
+
+    fn derived_inline(&self) -> bool {
+        self.run.derived_inline
     }
 
     fn module_text(&self, def: DefId) -> std::borrow::Cow<'_, str> {
@@ -3343,7 +3367,8 @@ impl Env<'_> {
         hd_tir::inline::inline_calls(&mut body, sites)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-        hd_opt::known_ctor::run(&mut body, &copies)
+        let payload = self.run.syms.intern("$payload");
+        hd_opt::known_ctor::run(&mut body, &copies, payload)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         if let Some(folded) = hd_mono::defaults::fold(&body, &|_| None) {
             body = folded;
@@ -3416,7 +3441,8 @@ impl Env<'_> {
         // A match on an inlined body's constructors jumps to its arms.
         if self.run.known_ctor && inlined {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            hd_opt::known_ctor::run(body, &copies)
+            let payload = self.run.syms.intern("$payload");
+            hd_opt::known_ctor::run(body, &copies, payload)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // In a release build, the result's integer operators and its
@@ -3439,6 +3465,12 @@ impl Env<'_> {
         if let Some(specialized) = folded {
             *body = specialized;
         }
+        // Those folds can decide what read a copied walk's handle record.
+        let hash = if inlined {
+            hd_opt::structure_specialize::drop_unread_records(self, body, hash)
+        } else {
+            hash
+        };
         Ok(hash)
     }
 

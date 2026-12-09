@@ -1819,6 +1819,9 @@ struct Run<'a> {
     /// Whether the inliner admits counted readers of lent local places
     /// (`local_readers`, the wasmtime target's, `hd_opt::inline`).
     local_readers: bool,
+    /// Whether the inliner copies derived methods under their own budget
+    /// (`derived_inline`, the wasmtime target's, `hd_opt::inline`).
+    derived_inline: bool,
     /// Whether the pipeline replaces inlined references to local storage
     /// by the storage (`sroa`, `hd_opt::sroa`).
     sroa: bool,
@@ -3411,6 +3414,7 @@ fn build_packages_inner(
         promote_args: planner.has(hd_opt::passes::flags::ARG_PROMOTE),
         const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
         local_readers: planner.has(hd_opt::passes::flags::LOCAL_READERS),
+        derived_inline: planner.has(hd_opt::passes::flags::DERIVED_INLINE),
         sroa: planner.has(hd_opt::passes::flags::SROA),
         known_ctor: planner.has(hd_opt::passes::flags::KNOWN_CTOR),
         select: planner.has(hd_opt::passes::flags::SELECT),

@@ -3,8 +3,9 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Display for FsError.to_string" (param $self i32) (result i32 i32) (local $path.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |         match *self:
@@ -44,64 +45,63 @@
     local.get $t1
     local.get $t0
   )
-  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     text := read_config(path)?
-    local.get $path.0
-    local.get $path.1
-    call $"impl string.len"
-    if (result i32)
-      local.get $path.1
-      local.tee $t0
-      i32.const 1
-      i32.add
-      local.tee $path.1
-      call $rt:str
-      local.tee $t1
-      local.tee $t2
-      local.get $path.0
-      local.get $t0
-      call $rt:memory_copy/0/0
-      local.get $t2
-      local.get $t0
-      i32.add
-      i32.const 33
-      i32.store8 $heap
-      i32.const 0
-    else
-      local.get $path.0
-      local.set $t1
-      i32.const 0
-      local.set $path.0
-      i32.const 1
-    end
-    local.set $t0
-    local.get $path.0
-    if
-      local.get $path.0
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.eqz
-    if
-    else
-      i32.const 8
-      i32.const 1
-      call $rt:new/class-1
-      local.tee $path.0
-      local.get $t1
-      i32.store $heap
-      local.get $path.0
-      local.get $path.1
-      i32.store $heap offset=4
-      i32.const 1
-      local.get $path.0
-      i32.const 336 ;; &vtable[]
-      return
+    block
+      block
+        block
+          local.get $path.0
+          local.get $path.1
+          call $"impl string.len"
+          if
+            local.get $path.1
+            i32.const 1
+            i32.add
+            local.tee $t0
+            call $rt:str
+            local.tee $t1
+            local.tee $t2
+            local.get $path.0
+            local.get $path.1
+            call $rt:memory_copy/0/0
+            local.get $t2
+            local.get $path.1
+            i32.add
+            i32.const 33
+            i32.store8 $heap
+            br 1
+          else
+            br 2
+          end
+        end
+        br 1
+      end
+      block
+        local.get $path.0
+        if
+          local.get $path.0
+          call $retain
+        end
+        i32.const 8
+        i32.const 1
+        call $rt:new/class-1
+        local.tee $t0
+        local.get $path.0
+        i32.store $heap
+        local.get $t0
+        local.get $path.1
+        i32.store $heap offset=4
+        i32.const 1
+        local.get $t0
+        i32.const 336 ;; &vtable[]
+        return
+      end
     end
     ;; 25 |     .Ok(text)
     i32.const 0
+    ;; 24 |     text := read_config(path)?
     local.get $t1
-    local.get $path.1
+    local.get $t0
   )
   (func $read_config (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 21 |     if path.len() > 0: .Ok(path + "!") else: .Err(FsError.NotFound(path))
