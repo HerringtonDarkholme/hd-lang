@@ -6,8 +6,11 @@
 # `weight` through a function value: the value's caller passes `f` owned,
 # and the adapter releases it after the call. `set_first` keeps nothing,
 # but `pinned` passes it a reference into `xs` beside `xs`, so
-# `xs` is copied for the call. `weight` has more than 16 instructions, so
+# `xs` is copied for the call (kept a call: inlined, it only reads both
+# and counts nothing). `weight` has more than 16 instructions, so
 # a release build leaves it a call.
+use std.meta.inline
+
 struct Field:
     name: string
     n: i64
@@ -33,6 +36,7 @@ fn collect(f: Field) -> usize:
 fn apply(g: fn(Field) -> i64, f: Field) -> i64:
     g(f)
 
+@inline(.Never)
 fn set_first(target: &i64, xs: List[i64]) -> i64:
     *target + xs[0]
 

@@ -7,8 +7,11 @@
 # `weight` through a function value: the value's caller passes `f` owned,
 # and the adapter releases it after the call. `set_first` keeps nothing,
 # but `pinned` passes it a reference into `xs` beside `xs`, so
-# `xs` is copied for the call. `weight` has more than 16 instructions, so
+# `xs` is copied for the call (kept a call: inlined, it only reads both
+# and counts nothing). `weight` has more than 16 instructions, so
 # a release build leaves it a call.
+use std.meta.inline
+
 struct Field:
     name: string
     n: i64
@@ -175,6 +178,7 @@ fn apply(g: fn(Field) -> i64, f: Field) -> i64:
 >   %13 = Block %2 : i64
 >   summary kept [] borrows [$0 $1] writes
 
+@inline(.Never)
 fn set_first(target: &i64, xs: List[i64]) -> i64:
     *target + xs[0]
 > app/main/set_first
@@ -215,77 +219,76 @@ pub fn main() -> void $ Console:
     f := Field { name: "abc${1}", n: 2 }
 > app/main/main
 >   local $0 f: Field [:= read assigned]
->   local $1 xs: List[i64] [read assigned]
->   local $2 g: fn(Field) -> i64 [read]
->   local $5 all: List[Field] [read assigned captured captured-assigned]
->   local $6 at: usize [read]
->   local $7 offset: usize [read]
->   local $8 value: u64 [read]
->   local $9 width: usize [read]
->   local $10 at: usize [read]
->   local $11 offset: usize [read]
->   local $12 text: string [read]
->   local $13 result: string [read]
->   local $14 size: usize [read]
->   local $15 value: u64 [read]
+>   local $1 g: fn(Field) -> i64 [read]
+>   local $4 all: List[Field] [read assigned captured captured-assigned]
+>   local $5 at: usize [read]
+>   local $6 offset: usize [read]
+>   local $7 value: u64 [read]
+>   local $8 width: usize [read]
+>   local $9 at: usize [read]
+>   local $10 offset: usize [read]
+>   local $11 text: string [read]
+>   local $12 result: string [read]
+>   local $13 size: usize [read]
+>   local $14 value: u64 [read]
 >   %0 = Coerce 1:u64 [Identity -] : u64
->   %1 = Store [$15] %0 : ()
->   %2 = Read copy [$15] : u64
+>   %1 = Store [$14] %0 : ()
+>   %2 = Read copy [$14] : u64
 >   %3 = Call std/rt.bytes/unsigned_width[] (%2) : usize
->   %4 = Break L7 %3 : never
+>   %4 = Break L6 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Coerce 3:usize [Identity -] : usize
 >   %8 = Prim Add [%7 %6] : usize
->   %9 = Store [$14] %8 : ()
->   %10 = Read copy [$14] : usize
+>   %9 = Store [$13] %8 : ()
+>   %10 = Read copy [$13] : usize
 >   %11 = Call std/rt.memory/new_string[] (%10) : string
->   %12 = Break L6 %11 : never
+>   %12 = Break L5 %11 : never
 >   %13 = Block - : string
 >   %14 = Scope %13 [] : string
 >   %15 = Read borrow [%14] : string
->   %16 = Store [$13] %15 : ()
->   %17 = Read borrow [$13] : string
+>   %16 = Store [$12] %15 : ()
+>   %17 = Read borrow [$12] : string
 >   %18 = Call std/rt.memory/string_bytes[] (%17) : Ptr[u8]
 >   %19 = Read copy [%18 .address] : usize
->   %20 = Break L5 %19 : never
+>   %20 = Break L4 %19 : never
 >   %21 = Block - : usize
 >   %22 = Scope %21 [] : usize
->   %23 = Store [$10] %22 : ()
->   %24 = Store [$11] 0:usize : ()
->   %25 = Store [$12] "abc" : ()
->   %26 = Read copy [$10] : usize
->   %27 = Read copy [$11] : usize
+>   %23 = Store [$9] %22 : ()
+>   %24 = Store [$10] 0:usize : ()
+>   %25 = Store [$11] "abc" : ()
+>   %26 = Read copy [$9] : usize
+>   %27 = Read copy [$10] : usize
 >   %28 = Prim Add [%26 %27] : usize
->   %29 = Read borrow [$12] : string
+>   %29 = Read borrow [$11] : string
 >   %30 = Call std/rt.memory/string_bytes[] (%29) : Ptr[u8]
 >   %31 = Read copy [%30 .address] : usize
->   %32 = Read borrow [$12] : string
+>   %32 = Read borrow [$11] : string
 >   %33 = Call std/core/bytes_len[] (%32) : usize
 >   %34 = Call std/rt.memory/copy[] (%28, %31, %33) : ()
->   %35 = Break L4 - : never
+>   %35 = Break L3 - : never
 >   %36 = Block - : ()
 >   %37 = Scope %36 [] : ()
->   %38 = Drop [$12] : ()
->   %39 = Store [$6] %22 : ()
->   %40 = Store [$7] %7 : ()
->   %41 = Store [$8] %0 : ()
->   %42 = Store [$9] %6 : ()
->   %43 = Read copy [$8] : u64
->   %44 = Read copy [$6] : usize
->   %45 = Read copy [$7] : usize
+>   %38 = Drop [$11] : ()
+>   %39 = Store [$5] %22 : ()
+>   %40 = Store [$6] %7 : ()
+>   %41 = Store [$7] %0 : ()
+>   %42 = Store [$8] %6 : ()
+>   %43 = Read copy [$7] : u64
+>   %44 = Read copy [$5] : usize
+>   %45 = Read copy [$6] : usize
 >   %46 = Prim Add [%44 %45] : usize
 >   %47 = NewStruct [%46] : Ptr[u8]
->   %48 = Read copy [$9] : usize
+>   %48 = Read copy [$8] : usize
 >   %49 = Call std/rt.bytes/write_unsigned_sized[] (%43, %47, %48) : ()
->   %50 = Break L3 - : never
+>   %50 = Break L2 - : never
 >   %51 = Block - : ()
 >   %52 = Scope %51 [] : ()
 >   %53 = Read move [%14] : string
 >   %54 = Intrinsic Empty [] : ()
 >   %55 = NewStruct [%53 2:i64] : Field
 >   %56 = Store [$0] %55 : ()
->   %109 = Block - : ()
+>   %96 = Block - : ()
     println(total(f, 3))
 >   %57 = Read borrow [$0] : Field
 >   %58 = Call app/main/total[] (%57, 3:i64) : i64
@@ -293,54 +296,41 @@ pub fn main() -> void $ Console:
 >   %60 = Call std/console/println[i64] (%58) : ()
     println(collect(f))
 >   %61 = NewList - [] : List[Field]
->   %62 = Box #5 #0 : ()
->   %63 = Store [$5] %61 : ()
->   %64 = Ref mut local frame [$5] : &mut List[Field]
+>   %62 = Box #4 #0 : ()
+>   %63 = Store [$4] %61 : ()
+>   %64 = Ref mut local frame [$4] : &mut List[Field]
 >   %65 = Read copy [$0] : Field
 >   %66 = Retain %65 Value #0 : ()
 >   %67 = Call app/main/remember[] (%64, %65) : ()
 >   %68 = LoanEnd [%64] : ()
->   %69 = Ref mut local frame [$5] : &mut List[Field]
+>   %69 = Ref mut local frame [$4] : &mut List[Field]
 >   %70 = Read copy [$0] : Field
 >   %71 = Retain %70 Value #0 : ()
 >   %72 = Call app/main/remember[] (%69, %70) : ()
 >   %73 = LoanEnd [%69] : ()
->   %74 = Read move [$5] : List[Field]
+>   %74 = Read move [$4] : List[Field]
 >   %75 = Intrinsic Empty [] : ()
 >   %76 = Intrinsic ListLen [%74] : usize
 >   %77 = Drop [%74] : ()
->   %78 = Break L2 %76 : never
+>   %78 = Break L1 %76 : never
 >   %79 = Block - : usize
 >   %80 = Scope %79 [] : usize
 >   %81 = Call std/console/println[usize] (%80) : ()
     println(apply(weight, f))
 >   %82 = ItemRef #98 [..] : fn(Field) -> i64
->   %83 = Store [$2] %82 : ()
->   %84 = Read borrow [$2] : fn(Field) -> i64
+>   %83 = Store [$1] %82 : ()
+>   %84 = Read borrow [$1] : fn(Field) -> i64
 >   %85 = Read borrow [$0] : Field
 >   %86 = Call app/main/weight[] (%85) : i64
 >   %87 = Retain %86 Operation operand 0 #0 : ()
->   %88 = Break L1 %86 : never
+>   %88 = Break L0 %86 : never
 >   %89 = Block - : i64
 >   %90 = Scope %89 [] : i64
->   %91 = Drop [$2] : ()
+>   %91 = Drop [$1] : ()
 >   %92 = Drop [$0] : ()
 >   %93 = Call std/console/println[i64] (%90) : ()
     println(pinned())
->   %94 = NewList - [1:i64 2:i64] : List[i64]
->   %95 = Store [$1] %94 : ()
->   %96 = IsUnique [$1] : ()
->   %97 = Store [$1 [1:usize]] 3:i64 : ()
->   %98 = IsUnique repeat [$1] : ()
->   %99 = Ref local [$1 [0:usize]] : &i64
->   %100 = Read borrow [$1] : List[i64]
->   %101 = Call app/main/set_first[] (%99, %100) : i64
->   %102 = Retain %101 Operation operand 1 #0 : ()
->   %103 = LoanEnd [%99] : ()
->   %104 = Drop [$1] : ()
->   %105 = Break L0 %101 : never
->   %106 = Block - : i64
->   %107 = Scope %106 [] : i64
->   %108 = Call std/console/println[i64] (%107) tail : ()
->   storage sub 0: $5 slot
+>   %94 = Call app/main/pinned[] () : i64
+>   %95 = Call std/console/println[i64] (%94) tail : ()
+>   storage sub 0: $4 slot
 >   summary kept [] writes

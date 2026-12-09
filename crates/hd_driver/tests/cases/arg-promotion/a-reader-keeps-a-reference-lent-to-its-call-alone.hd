@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: wasmtime release
+# Release (#2949): a small reader inlines and keeps the address of a
+# shared `Ref` lent to its call alone, wherever the place is: a field
+# through `&mut self` (`self.cached.is_none()`), an element of a list
+# behind a reference, a field of a call's result. Each reads one tag
+# through the address. `held` names its reference with a local first,
+# and a reference read from a local the call does not lend keeps the
+# call.
+struct Leaf:
+    value: i64
+    cached: i64?
+
+impl Leaf:
+    fn fill(&mut self) -> void:
+        if self.cached.is_none():
+            self.cached = .Some(self.value)
+
+    fn me(&self) -> &Leaf:
+        self
+
+    fn mine(&self) -> bool:
+        self.me().cached.is_some()
+
+fn any_set(xs: &List[i64?], i: usize) -> bool:
+    xs[i].is_some()
+
+fn held(leaf: &Leaf) -> bool:
+    r := &leaf.cached
+    r.is_none()

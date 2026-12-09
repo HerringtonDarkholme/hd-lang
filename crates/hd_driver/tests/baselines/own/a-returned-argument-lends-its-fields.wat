@@ -66,7 +66,7 @@
 == @build: release
 (module
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 25 |     announce(value).text.len()
     local.get $value
@@ -75,6 +75,6 @@
     call $announce
     drop
     local.get $value
-    call $"impl string.len"
+    i32.load $heap offset=4
   )
 )

@@ -132,29 +132,35 @@ fn choose(value: &Guard) -> usize:
 > app/main/choose
 >   local $0 value: &Guard [param read]
 >   local $1 number: usize [read assigned]
->   local $2 value: &Guard [read]
->   %22 = Block - : never
->   %23 = Match 7:usize [%22 %14 %15] : usize
->   %24 = Block %23 : usize
+>   local $2 self: &string [read]
+>   local $3 value: &Guard [read]
+>   %27 = Block - : never
+>   %28 = Match 7:usize [%27 %19 %20] : usize
+>   %29 = Block %28 : usize
         number if view(value).text.len() > 0 => number
 >   %0 = Read borrow [$0] : &Guard
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$2] : &Guard
->   %3 = Break L0 %2 : never
+>   %1 = Store [$3] %0 : ()
+>   %2 = Read borrow [$3] : &Guard
+>   %3 = Break L1 %2 : never
 >   %4 = Block - : &Guard
 >   %5 = Scope %4 [] : &Guard
 >   %6 = Ref local [*%5 .text] : &string
 >   %7 = LoanBegin %6 #0 : ()
->   %8 = Call std/text/impl string.len[] (%6) : usize
->   %9 = LoanClose %7 : ()
->   %10 = Drop [%6] : ()
->   %11 = Prim Gt [%8 0:usize] : bool
->   %12 = Block %11 : bool
->   %13 = Read copy [$1] : usize
->   %14 = Block %13 : usize
->   %16 = Store [$1] 7:usize : ()
+>   %8 = Store [$2] %6 : ()
+>   %9 = Read borrow [*$2] : string
+>   %10 = Call std/core/bytes_len[] (%9) : usize
+>   %11 = Break L0 %10 : never
+>   %12 = Block - : usize
+>   %13 = Scope %12 [] : usize
+>   %14 = LoanClose %7 : ()
+>   %15 = Drop [$2] : ()
+>   %16 = Prim Gt [%13 0:usize] : bool
+>   %17 = Block %16 : bool
+>   %18 = Read copy [$1] : usize
+>   %19 = Block %18 : usize
+>   %21 = Store [$1] 7:usize : ()
         _ => 0
->   %15 = Block 0:usize : usize
+>   %20 = Block 0:usize : usize
 >   summary kept []
 
 pub fn main() -> void $ Console:

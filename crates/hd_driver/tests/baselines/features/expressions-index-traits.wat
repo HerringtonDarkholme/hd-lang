@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -45,9 +44,7 @@
     i32.const 8
     i32.mul
     i32.add
-    i32.const 16
-    i32.add
-    call $"impl string.len"
+    i32.load $heap offset=20
     local.get $t0
     i32.const 16
     i32.add

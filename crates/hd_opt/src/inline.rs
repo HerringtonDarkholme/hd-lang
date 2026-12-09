@@ -850,7 +850,13 @@ impl dyn InlineEnv + '_ {
                 let (references, bindings) = if self.memo().is_some() && self.read_only_refs(&copy)
                 {
                     args |= captured_read_args(body, c);
-                    (reference_read_args(body, c), weakened_read_args(body, c))
+                    let effects =
+                        caller_effects.get_or_insert_with(|| hd_tir::own::WriteEffects::new(body));
+                    let lent = hd_tir::own::promote::lent_shared_args(effects, c);
+                    (
+                        reference_read_args(body, c),
+                        weakened_read_args(body, c) | lent,
+                    )
                 } else {
                     (0, 0)
                 };

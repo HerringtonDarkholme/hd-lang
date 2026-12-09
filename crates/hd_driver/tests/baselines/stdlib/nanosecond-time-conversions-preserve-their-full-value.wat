@@ -4683,7 +4683,7 @@
       i64.const 0
       i64.ne
       if
-        i32.const 1940 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 1949 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
         i32.const 28
         call_indirect $table0 (param i32 i32)
@@ -4717,7 +4717,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 1972 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 1981 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         memory.copy $heap $heap
         local.get $t8
@@ -4742,9 +4742,9 @@
     i64.const 2047
     i64.eq
     if
-      i32.const 1166 ;; &"integer-overflow"
+      i32.const 1175 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2019 ;; &"Duration::from_secs_f64 with an infinite value"
+      i32.const 2028 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
       i32.const 27
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -4847,7 +4847,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 2074 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         memory.copy $heap $heap
         local.get $t8
@@ -4861,7 +4861,7 @@
           local.get $t5
           call $rt:release_ref
         end
-        i32.const 1166 ;; &"integer-overflow"
+        i32.const 1175 ;; &"integer-overflow"
         i32.const 16
         local.get $t7
         local.get $t6
@@ -4982,7 +4982,7 @@
       end
       local.get $t7
       local.tee $t8
-      i32.const 2065 ;; &"Duration::from_secs_f64 overflows: "
+      i32.const 2074 ;; &"Duration::from_secs_f64 overflows: "
       i32.const 35
       memory.copy $heap $heap
       local.get $t8
@@ -4996,7 +4996,7 @@
         local.get $t5
         call $rt:release_ref
       end
-      i32.const 1166 ;; &"integer-overflow"
+      i32.const 1175 ;; &"integer-overflow"
       i32.const 16
       local.get $t7
       local.get $t6

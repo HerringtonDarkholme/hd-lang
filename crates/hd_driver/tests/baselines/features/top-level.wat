@@ -5,7 +5,6 @@
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "names" (global $names (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $init.init (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
@@ -109,7 +108,7 @@
   (func $read_top (result i32)
     ;; 11 |     greeting.len() + names.len()
     i32.const 16 ;; &greeting
-    call $"impl string.len"
+    i32.load $heap offset=4
     global.get $names
     i32.load $heap offset=4
     i32.add

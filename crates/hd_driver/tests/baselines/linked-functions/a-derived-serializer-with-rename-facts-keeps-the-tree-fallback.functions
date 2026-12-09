@@ -64,7 +64,6 @@ std/rt.alloc/block_of#0
 std/encoding.json/impl Serializer for JsonWriter.member#0
 app/main/main#0
 std/core/impl[T < ?Copy & Hash] Hash for T?.hash#0 [usize, std.rt.hash.FoldHasher]
-std/option/impl[T < ?Copy] T?.is_none#0 [usize]
 std/encoding.serde/Serialize.inline_fields#adapter
 std/encoding.json/impl JsonWriter.fail#0
 std/encoding.serde/impl InlineFrame.ending#0

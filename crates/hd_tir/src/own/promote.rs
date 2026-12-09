@@ -495,6 +495,33 @@ pub fn inline_args(
     })
 }
 
+/// The arguments of `Call` `call` of `b` that a read-only inlined copy
+/// may bind as its own reference parameter, the address kept (bit k:
+/// argument k): a shared `Ref`, not one that takes its local's count,
+/// that the call alone uses (otherwise it is only dropped or its loan
+/// ended). Its place may go through elements and dereferences or start
+/// at a call's result (`self.cached`, `old[i]`, `self.node(w).block`):
+/// the copy reads through the address where the call would, inside the
+/// call's own loan, and writes nothing. One census lookup an argument.
+#[must_use]
+pub fn lent_shared_args(effects: &super::WriteEffects<'_>, call: usize) -> u64 {
+    use crate::ir::ref_word::{MUT, TAKES};
+    let b = effects.body;
+    if !matches!(b.tags[call], Tag::Call | Tag::CallValue) || effects.suspends {
+        return 0;
+    }
+    let facts = effects.promotion.get_or_init(|| Census::new(b));
+    arg_mask(b.call_args(call), |_, v| {
+        census_work(1);
+        Ref(v).as_inst().is_some_and(|i| {
+            let i = i.0 as usize;
+            b.tags[i] == Tag::Ref
+                && b.data[i][1] & (MUT | TAKES) == 0
+                && facts.counts[i] == (1, call)
+        })
+    })
+}
+
 #[cfg(test)]
 mod projection_work_tests {
     use super::*;

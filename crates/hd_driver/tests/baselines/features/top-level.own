@@ -146,17 +146,23 @@ names := ["a${1}", "b"]
 fn read_top() -> usize:
     greeting.len() + names.len()
 > app/main/read_top
+>   local $0 self: &string [read]
 >   %0 = Read borrow [@app/main/greeting] : string
 >   %1 = Ref local [@app/main/greeting] : &string
 >   %2 = LoanBegin %1 #0 : ()
->   %3 = Call std/text/impl string.len[] (%1) : usize
->   %4 = LoanClose %2 : ()
->   %5 = LoanEnd [%1] : ()
->   %6 = Read borrow [@app/main/names] : List[string]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Prim Add [%3 %7] : usize
->   %9 = Block %8 : usize
->   summary kept []
+>   %3 = Store [$0] %1 : ()
+>   %4 = Read borrow [*$0] : string
+>   %5 = Call std/core/bytes_len[] (%4) : usize
+>   %6 = Break L0 %5 : never
+>   %7 = Block - : usize
+>   %8 = Scope %7 [] : usize
+>   %9 = LoanClose %2 : ()
+>   %10 = LoanEnd [$0] : ()
+>   %11 = Read borrow [@app/main/names] : List[string]
+>   %12 = Intrinsic ListLen [%11] : usize
+>   %13 = Prim Add [%8 %12] : usize
+>   %14 = Block %13 : usize
+>   summary kept [] writes
 
 fn copy_top() -> string:
     greeting

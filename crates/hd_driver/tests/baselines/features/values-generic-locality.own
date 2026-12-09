@@ -110,33 +110,39 @@ fn bounded(u: User) -> usize:
 > app/main/bounded
 >   local $0 u: User [param read]
 >   local $1 kept: *mut User [:= read assigned]
->   local $3 $ref: User [read assigned captured captured-assigned]
->   local $4 $temporary_owner: *mut User [read assigned]
->   %0 = Retain %22 Entry local $0 #0 : ()
+>   local $2 self: &string [read]
+>   local $4 $ref: User [read assigned captured captured-assigned]
+>   local $5 $temporary_owner: *mut User [read assigned]
+>   %0 = Retain %27 Entry local $0 #0 : ()
     kept := keep(u)
 >   %1 = Read move [$0] : User
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Box #3 #1 : ()
->   %4 = Store [$3] %1 : ()
->   %5 = Ref take mut [$3] : *mut User
->   %6 = Break L0 %5 : never
+>   %3 = Box #4 #1 : ()
+>   %4 = Store [$4] %1 : ()
+>   %5 = Ref take mut [$4] : *mut User
+>   %6 = Break L1 %5 : never
 >   %7 = Block - : *mut User
 >   %8 = Scope %7 [] : *mut User
 >   %9 = Store [$1] %8 : ()
->   %22 = Block %18 : usize
+>   %27 = Block %23 : usize
     later(kept)().name.len()
 >   %10 = Read move [$1] : *mut User
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Call app/main/later[*mut User] (%10) : fn() -> *mut User
 >   %13 = CallValue %12 [] : *mut User
 >   %14 = Drop [%12] : ()
->   %15 = Store [$4] %13 : ()
->   %16 = Ref local [*$4 .name] : &string
+>   %15 = Store [$5] %13 : ()
+>   %16 = Ref local [*$5 .name] : &string
 >   %17 = LoanBegin %16 #0 : ()
->   %18 = Call std/text/impl string.len[] (%16) : usize
->   %19 = LoanClose %17 : ()
->   %20 = LoanEnd [%16] : ()
->   %21 = Drop [$4] : ()
+>   %18 = Store [$2] %16 : ()
+>   %19 = Read borrow [*$2] : string
+>   %20 = Call std/core/bytes_len[] (%19) : usize
+>   %21 = Break L0 %20 : never
+>   %22 = Block - : usize
+>   %23 = Scope %22 [] : usize
+>   %24 = LoanClose %17 : ()
+>   %25 = LoanEnd [$2] : ()
+>   %26 = Drop [$5] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $3 cell
+>   storage sub 0: $4 cell
 >   summary kept [$0] writes
