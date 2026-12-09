@@ -96,11 +96,22 @@
     i32.add
     global.set $stack
   )
-  (func $grow (param $xs i32) (param $v i32) (local $t0 i32) (local $t1 i32)
+  (func $grow (param $xs i32) (param $v i32) (local $t1 i32) (local $t0 i32)
     ;; 7 |     xs.push(v)
     local.get $xs
     i32.load $heap
-    call $rt:list_unique
+    local.tee $t0
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t0
+    else
+      local.get $t0
+      call $rt:list_unique
+    end
     local.set $t0
     local.get $xs
     local.get $t0

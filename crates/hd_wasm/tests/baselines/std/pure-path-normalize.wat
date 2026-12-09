@@ -1243,7 +1243,18 @@
         end
         local.get $t6
         i32.load $heap
-        call $rt:list_unique
+        local.tee $t5
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t5
+        else
+          local.get $t5
+          call $rt:list_unique
+        end
         local.set $t5
         local.get $t6
         local.get $t5
@@ -1486,9 +1497,22 @@
               end
             end
             local.get $t0
-            local.get $t0
             i32.load $heap offset=8
-            call $rt:list_unique
+            local.tee $t4
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            i32.const 1
+            i32.eq
+            if (result i32)
+              local.get $t4
+            else
+              local.get $t4
+              call $rt:list_unique
+            end
+            local.set $t4
+            local.get $t0
+            local.get $t4
             i32.store $heap offset=8
             local.get $t0
             i32.load $heap offset=8

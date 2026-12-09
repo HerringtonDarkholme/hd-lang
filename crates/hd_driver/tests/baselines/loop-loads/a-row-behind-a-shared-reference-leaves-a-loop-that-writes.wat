@@ -35,7 +35,18 @@
     end
     local.get $marks
     i32.load $heap
-    call $rt:list_unique
+    local.tee $t1
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t1
+    else
+      local.get $t1
+      call $rt:list_unique
+    end
     local.set $t1
     local.get $marks
     local.get $t1
@@ -203,7 +214,18 @@
     if
       local.get $marks
       i32.load $heap
-      call $rt:list_unique
+      local.tee $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      i32.const 1
+      i32.eq
+      if (result i32)
+        local.get $t1
+      else
+        local.get $t1
+        call $rt:list_unique
+      end
       local.set $t1
       local.get $marks
       local.get $t1

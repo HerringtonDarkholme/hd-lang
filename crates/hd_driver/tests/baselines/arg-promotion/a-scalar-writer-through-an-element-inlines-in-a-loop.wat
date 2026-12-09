@@ -49,7 +49,18 @@
         local.set $t1
         local.get $tape
         i32.load $heap
-        call $rt:list_unique
+        local.tee $t2
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if (result i32)
+          local.get $t2
+        else
+          local.get $t2
+          call $rt:list_unique
+        end
         local.set $t2
         local.get $tape
         local.get $t2
@@ -74,11 +85,22 @@
       end
     end
   )
-  (func $"impl Tape.grow" (param $self i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Tape.grow" (param $self i32) (local $t1 i32) (local $t0 i32)
     ;; 17 |         self.cells.push(0)
     local.get $self
     i32.load $heap
-    call $rt:list_unique
+    local.tee $t0
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t0
+    else
+      local.get $t0
+      call $rt:list_unique
+    end
     local.set $t0
     local.get $self
     local.get $t0
@@ -138,7 +160,18 @@
     local.set $n
     local.get $self
     i32.load $heap
-    call $rt:list_unique
+    local.tee $t1
+    i32.const 8
+    i32.sub
+    i32.load $heap
+    i32.const 1
+    i32.eq
+    if (result i32)
+      local.get $t1
+    else
+      local.get $t1
+      call $rt:list_unique
+    end
     local.set $t1
     local.get $self
     local.get $t1
