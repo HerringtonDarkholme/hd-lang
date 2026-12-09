@@ -16,6 +16,7 @@ action at a distance.
 Parked work is labelled `parked` on its own GitHub issue.
 
 - [Hegel Port](HEGEL_PORT.md): the property engine's chosen design, and its stages 4 (in-instance reuse) and 5 (database and health checks).
+- [Durable Execution](DURABLE_EXECUTION.md): proposal; resume a crashed run from its journal (`hd run --durable`, `hd resume`), then a production workflow host.
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 
 Better native performance is a goal; its route (wasm2c and clang, or
