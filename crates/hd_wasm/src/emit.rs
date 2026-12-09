@@ -2966,7 +2966,7 @@ impl Em<'_, '_, '_> {
                             || self.string_slice_comparisons.get(&args[1]) == Some(&i)
                         {
                             self.str_range_eq(i, args[0], args[1])?;
-                        } else {
+                        } else if !self.short_literal_eq(i, args[0], args[1])? {
                             self.push(args[0])?;
                             self.push(args[1])?;
                             self.f.helper(Helper::StrEq);

@@ -14,6 +14,9 @@ use super::{CountPart, Em};
 use crate::module::{EMPTY, HEAP, Val, mem};
 use crate::rt::Helper;
 
+// Inline at most two 64-bit loads; larger literals keep the scan helper.
+const INLINE_STRING_BYTES: usize = 16;
+
 impl Em<'_, '_, '_> {
     /// Whether `t` is `string`, through newtypes and `mut`.
     fn is_string(&self, t: Ty) -> bool {
@@ -366,6 +369,113 @@ impl Em<'_, '_, '_> {
         self.f.get(lo);
         self.f.op(I::I32Sub);
         self.store(i)
+    }
+
+    fn short_literal(&mut self, value: u32) -> Option<([u8; INLINE_STRING_BYTES], u8)> {
+        let value = self.scalar_constant(value)?;
+        let (ty, bits) = *self.b.consts.get((value & !Ref::CONST_BIT) as usize)?;
+        // Body::const_str and constant remapping use the primitive string
+        // type; the memoized origin query has already peeled newtypes.
+        if ty != Ty::STRING {
+            return None;
+        }
+        let bytes = self.b.strings.get(usize::try_from(bits).ok()?)?.as_bytes();
+        if bytes.len() > INLINE_STRING_BYTES {
+            return None;
+        }
+        let mut literal = [0; INLINE_STRING_BYTES];
+        literal[..bytes.len()].copy_from_slice(bytes);
+        Some((literal, u8::try_from(bytes.len()).ok()?))
+    }
+
+    /// LLVM `ExpandMemCmp`'s equality-only overlapping loads: no prefix index
+    /// and no read outside the selected valid view, including unaligned tails.
+    pub(super) fn short_literal_eq(&mut self, i: u32, left: u32, right: u32) -> StageResult<bool> {
+        let Some((right_constant, literal, size)) = self
+            .short_literal(right)
+            .map(|(bytes, size)| (true, bytes, size))
+            .or_else(|| {
+                self.short_literal(left)
+                    .map(|(bytes, size)| (false, bytes, size))
+            })
+        else {
+            return Ok(false);
+        };
+        let constant = self
+            .short_literal(if right_constant { left } else { right })
+            .map(|(other, other_size)| other_size == size && other == literal);
+        // cost: reuse the body-wide memoized origin query (including misses),
+        // then at most two short literals and two loads per eligible equality.
+        // Preserve both operand evaluations and their stated ownership counts.
+        self.push(left)?;
+        self.push(right)?;
+        if let Some(equal) = constant {
+            for _ in 0..4 {
+                self.f.op(I::Drop);
+            }
+            self.f.i32(i32::from(equal));
+            self.store(i)?;
+            return Ok(true);
+        }
+        let [at, len, literal_at] = self.f.locals([Val::I32; 3]);
+        if right_constant {
+            self.f.op(I::Drop);
+            self.f.set(literal_at);
+        }
+        self.f.set(len);
+        self.f.set(at);
+        if !right_constant {
+            self.f.op(I::Drop);
+            self.f.set(literal_at);
+        }
+        self.f.get(len);
+        self.f.u32(u32::from(size));
+        self.f.op(I::I32Eq);
+        if size != 0 {
+            // Select the literal's in-bounds view on a length mismatch. This
+            // pure expression keeps enclosing static-value joins intact.
+            self.f.set(len);
+            self.f.get(at);
+            self.f.get(literal_at);
+            self.f.get(len);
+            self.f.op(I::Select);
+            self.f.set(at);
+            self.f.get(len);
+            let width = if size >= 8 {
+                8
+            } else if size >= 4 {
+                4
+            } else if size >= 2 {
+                2
+            } else {
+                1
+            };
+            let loads = if size == width { 1 } else { 2 };
+            for offset in [0, size - width].into_iter().take(loads) {
+                let mut word = [0; 8];
+                word[..usize::from(width)]
+                    .copy_from_slice(&literal[usize::from(offset)..usize::from(offset + width)]);
+                self.f.get(at);
+                let memory = mem(HEAP, u64::from(offset), 0);
+                self.f.op(match width {
+                    8 => I::I64Load(memory),
+                    4 => I::I32Load(memory),
+                    2 => I::I32Load16U(memory),
+                    _ => I::I32Load8U(memory),
+                });
+                if width == 8 {
+                    self.f.op(I::I64Const(i64::from_le_bytes(word)));
+                    self.f.op(I::I64Eq);
+                } else {
+                    let [a, b, c, d, ..] = word;
+                    self.f.op(I::I32Const(i32::from_le_bytes([a, b, c, d])));
+                    self.f.op(I::I32Eq);
+                }
+                self.f.op(I::I32And);
+            }
+        }
+        self.store(i)?;
+        Ok(true)
     }
 
     /// Equality of two byte ranges, with no whole-string helper call.

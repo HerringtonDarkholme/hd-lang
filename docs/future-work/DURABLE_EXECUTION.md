@@ -686,10 +686,10 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 ## Appendix D. Today In hd
 
 - **The journal** (`crates/hd_run/src/journal.rs`): rows with CRCs. `read` stops at the first bad row, without telling a torn tail from interior corruption. Arguments over 8 bytes are stored as a digest. Its header says "resume (§6) is not built".
-- **Replay** (`crates/hd_run/src/replay.rs`, served from `host/link.rs`): a replayed call returns no live object.
+- **Replay** (`crates/hd_run/src/replay.rs`, served from `crates/hd_run_wasmtime/src/host/link.rs`): a replayed call returns no live object.
 - **The reactor** (`runtime/reactor.rs`): a fresh one starts with an empty operation map and handle 1, and `now_ns` measures from a per-process origin.
-- **Package providers** (`host/package.rs`): linked before the ordinary imports, and dispatched without the journal. C providers may take pointers into guest memory.
-- **`block_on`** waits inside `hd:rt.block` with a Wasm stack active (`hd_wasm/src/emit.rs`, `host/rt.rs`).
+- **Package providers** (`crates/hd_run_wasmtime/src/host/package.rs`): linked before the ordinary imports, and dispatched without the journal. C providers may take pointers into guest memory.
+- **`block_on`** waits inside `hd:rt.block` with a Wasm stack active (`hd_wasm/src/emit.rs`, `crates/hd_run_wasmtime/src/host/rt.rs`).
 - **Checkpoints** (`session.rs`): memories, numeric globals and the table length, taken after a REPL input completes.
 - **Files** (`fs/ops.rs`): writes don't sync, and the spec promises no durability across a machine crash (`spec/std/fs.md`).
 - **Errors** (`lib/std/io.hd`): `IoError` already has `Closed`, used for a lost resource. `Interrupted` is retried by std's readers, so it is not used.

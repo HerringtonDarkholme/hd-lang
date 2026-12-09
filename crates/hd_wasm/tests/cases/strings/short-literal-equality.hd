@@ -1,0 +1,46 @@
+# @dump: wat
+# @build: release
+# expected: length-based safe address selection and at most two in-view word comparisons.
+# Dynamic/long comparisons and the existing slice-loan path retain their general helpers.
+type Key(string)
+
+pub fn empty(text: string) -> bool:
+    text == ""
+pub fn one(text: string) -> bool:
+    text == "a"
+pub fn two(text: string) -> bool:
+    "ab" == text
+pub fn three(text: string) -> bool:
+    text == "abc"
+pub fn four(text: string) -> bool:
+    "abcd" == text
+pub fn seven(text: string) -> bool:
+    text == "abcdefg"
+pub fn eight(text: string) -> bool:
+    "abcdefgh" == text
+pub fn fifteen(text: string) -> bool:
+    text == "abcdefghijklmno"
+pub fn sixteen(text: string) -> bool:
+    "abcdefghijklmnop" == text
+pub fn utf8_nul(text: string) -> bool:
+    text == "é\0🙂"
+pub fn wrapped(text: string) -> bool:
+    text == string(Key("abc"))
+pub fn wrapped_twice(text: string) -> bool:
+    text == string(Key(string(Key("abc"))))
+pub fn local_unknown(value: string, other: string) -> bool:
+    let key = Key("abc")
+    key = Key(value)
+    string(key) == other
+pub fn long_literal(text: string) -> bool:
+    text == "abcdefghijklmnopq"
+pub fn both_equal() -> bool:
+    string(Key("abc")) == "abc"
+pub fn both_different() -> bool:
+    "ab" == "ba"
+pub fn nul_length() -> bool:
+    "a\0" == "a"
+pub fn dynamic(left: string, right: string) -> bool:
+    left == right
+pub fn range(text: string, start: usize, end: usize) -> bool:
+    text.slice(start, end) == "a"

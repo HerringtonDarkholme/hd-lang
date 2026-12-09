@@ -14,7 +14,7 @@
 use crate::op::Op as I;
 use hd_base::StageResult;
 use hd_mono::layout::StdKind;
-use hd_tir::ir::{Coercion, NONE, Ref, Tag};
+use hd_tir::ir::{Coercion, NONE, Ref, Step, Tag};
 use hd_types::Ty;
 use wasm_encoder::BlockType;
 
@@ -68,7 +68,7 @@ pub fn constant_origin(
 const MIN_TEMPLATE_BYTES: u32 = 2048;
 
 impl Em<'_, '_, '_> {
-    fn scalar_constant(&mut self, r: u32) -> Option<u32> {
+    pub(super) fn scalar_constant(&mut self, r: u32) -> Option<u32> {
         if Ref(r).as_inst().is_none() {
             return (r != NONE).then_some(r);
         }
@@ -86,6 +86,13 @@ impl Em<'_, '_, '_> {
                         return None;
                     };
                     Some(*base)
+                }
+                Tag::Read => {
+                    let (base, step) = self.b.read_step(i as usize)?;
+                    // A newtype's value-root field is an immutable identity,
+                    // unlike a local or any dereferenced place (ir::Place::writable).
+                    (matches!(step, Step::Field(0)) && self.newtype(self.ty_of(base)))
+                        .then_some(base)
                 }
                 _ => None,
             }
