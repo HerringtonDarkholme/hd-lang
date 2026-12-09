@@ -1,0 +1,8 @@
+use std.net.{Net, connect}
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock + Net:
+    using! stream = connect!("127.0.0.1", PORT).unwrap()
+    println(debug(stream.read!(2)))
+    sleep!(ms(20))
+    println(debug(stream.read!(2)))

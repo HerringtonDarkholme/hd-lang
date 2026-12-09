@@ -369,6 +369,11 @@ pub mod native {
             fn fill_vacant(&mut self, count: usize, generation: u32);
             /// Marks `slot` free for reuse.
             fn free_slot(&mut self, slot: u32);
+            /// Takes a durable resume's numbers into an empty table.
+            ///
+            /// # Errors
+            /// The table is in use, or a number is no handle number.
+            fn reserve(&mut self, numbers: Vec<Reserved>) -> Result<(), HostError>;
         }
 
         impl HandlesExt for Handles {
@@ -400,6 +405,9 @@ pub mod native {
             }
             fn free_slot(&mut self, slot: u32) {
                 Handles::free_slot(self, slot);
+            }
+            fn reserve(&mut self, numbers: Vec<Reserved>) -> Result<(), HostError> {
+                Handles::reserve(self, numbers)
             }
         }
     }

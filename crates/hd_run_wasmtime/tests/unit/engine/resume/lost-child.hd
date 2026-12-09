@@ -1,0 +1,9 @@
+use std.process.{Command, Process}
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock + Process:
+    let mut child = Command::new("true").spawn!().unwrap()
+    sleep!(ms(20))
+    match child.wait!():
+        .Ok(output) => println("exited ${output.status}")
+        .Err(error) => println(error.to_string())

@@ -61,6 +61,10 @@ pub struct Handles {
     free: Vec<u32>,
 }
 
+/// A number a durable resume's journal issued, its interface, and the
+/// value it holds, if it is not dead ([`Handles::reserve`]).
+pub type Reserved = (u32, u32, Option<Box<dyn Any>>);
+
 /// A handle's trait object, out of its slot for one method call.
 pub(crate) struct Lent {
     number: u32,
@@ -200,6 +204,56 @@ impl Handles {
             dispatch,
             value,
         })
+    }
+
+    /// Takes the numbers a durable resume's journal issued, which the
+    /// program may still hold, into an empty table: each `(number,
+    /// interface, value)` holds `value` at `number`, or with no value the
+    /// number is dead. No later insert issues any of them. Of two numbers
+    /// on one slot only the later generation can still be live: the
+    /// earlier was released before the slot was reused.
+    ///
+    /// Cost: O(the numbers, plus the slots up to the largest).
+    pub(crate) fn reserve(
+        &mut self,
+        numbers: impl IntoIterator<Item = Reserved>,
+    ) -> Result<(), HostError> {
+        if !self.slots.is_empty() {
+            return Err(fail("a durable resume's handles need an empty table"));
+        }
+        for (number, interface, value) in numbers {
+            let handle = Self::slot(number)
+                .filter(|h| h.slot() < SLOTS)
+                .ok_or_else(|| fail("a resumed handle is no handle number"))?;
+            let index = handle.slot() as usize;
+            if self.slots.len() <= index {
+                self.slots.resize_with(index + 1, || Slot {
+                    generation: 0,
+                    entry: None,
+                });
+            }
+            let slot = &mut self.slots[index];
+            if handle.generation() < slot.generation {
+                continue;
+            }
+            if let Some(value) = value {
+                slot.generation = handle.generation();
+                slot.entry = Some(Entry {
+                    interface,
+                    dispatch: None,
+                    value: Some(value),
+                });
+            } else {
+                slot.entry = None;
+                slot.generation = handle.generation() + 1;
+            }
+        }
+        // Every vacant slot that can still issue is free.
+        self.free = (0..self.slots.len())
+            .filter(|&i| self.slots[i].entry.is_none() && self.slots[i].generation < GENERATIONS)
+            .filter_map(|i| u32::try_from(i).ok())
+            .collect();
+        Ok(())
     }
 
     /// Puts a lent trait object back in its slot after its call.

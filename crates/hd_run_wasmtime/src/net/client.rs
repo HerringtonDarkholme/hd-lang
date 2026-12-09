@@ -385,6 +385,14 @@ impl Client {
         }
     }
 
+    /// A durable resume's lost socket `handle`: closed, so every
+    /// operation on it is `Closed`, and no later socket takes its number.
+    pub(crate) fn lose(&mut self, handle: u64) {
+        self.handles
+            .insert(i64::try_from(handle).unwrap_or(i64::MAX), Entry::Closed);
+        self.next_handle = self.next_handle.max(handle);
+    }
+
     fn open(&mut self, opened: Opened) -> u64 {
         self.next_handle += 1;
         let entry = match opened {

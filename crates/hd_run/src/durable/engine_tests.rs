@@ -309,6 +309,7 @@ fn a_lost_open_in_flight_is_settled_at_its_finish_with_its_error() {
                 handle: 4,
                 woken: false
             }],
+            lost: Vec::new(),
         }
     );
     // The replay serves the start its pending handle; the journal ends
@@ -397,5 +398,61 @@ fn a_woken_sleep_in_flight_is_sent_again_for_its_time_left_on_its_handle() {
             op,
             reply: reply(&[0], b"")
         }]
+    );
+}
+
+#[test]
+fn a_resume_loses_every_handle_a_completed_call_made() {
+    use hd_host_abi::wire::types::{FsError, NetError};
+    use hd_host_abi::wire::{Handle, encode};
+    let payload = |bytes: Vec<u8>| {
+        let mut out = Vec::new();
+        leb::put(&mut out, bytes.len() as u64);
+        out.extend_from_slice(&bytes);
+        out
+    };
+    let ready = |bytes: Vec<u8>| [vec![0], payload(bytes)].concat();
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    // An open that was ready at once: its `.start` reply has the file.
+    let open = w
+        .intent(0, ("hd:FsRead", "open.start"), Scope::Main, b"a", None)
+        .unwrap();
+    let file = encode(&Ok::<Handle, FsError>(Handle(5))).into_bytes();
+    w.result(open, &ready(file)).unwrap();
+    // A connect that went pending: its `.finish` reply has the stream.
+    let connect = w
+        .intent(1, ("hd:Net", "connect.start"), Scope::Main, b"b", None)
+        .unwrap();
+    w.pending(connect, 3).unwrap();
+    let stream = encode(&Ok::<Handle, NetError>(Handle(2))).into_bytes();
+    w.result(connect, &payload(stream)).unwrap();
+    // An open that failed, and a call whose result holds no handle.
+    let failed = w
+        .intent(0, ("hd:FsRead", "open.start"), Scope::Main, b"c", None)
+        .unwrap();
+    let error = encode(&Err::<Handle, _>(FsError::Other {
+        message: "no".into(),
+    }))
+    .into_bytes();
+    w.result(failed, &ready(error)).unwrap();
+    let read = w
+        .intent(2, ("hd:FsRead", "File.read.start"), Scope::Main, b"d", None)
+        .unwrap();
+    w.result(read, &ready(vec![0, 0])).unwrap();
+    // A pipe taken at once, by a call that never waits.
+    let take = w
+        .intent(
+            3,
+            ("hd:Process", "ChildProcess.take_stdout"),
+            Scope::Main,
+            b"e",
+            None,
+        )
+        .unwrap();
+    w.result(take, &payload(vec![1, 9])).unwrap();
+    let (mut e, _) = resumed(&w);
+    assert_eq!(
+        e.resume(&mut NoProbe).unwrap().lost,
+        [("File", 5), ("TcpStream", 2), ("ChildOutput", 9)]
     );
 }

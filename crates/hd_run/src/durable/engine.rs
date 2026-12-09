@@ -195,6 +195,9 @@ pub struct Tier1<S: Sink> {
     held: HashMap<u32, Vec<u8>>,
     /// The driver's wake or cancel came from the journal: no row.
     served: bool,
+    /// The host handles the journal's completed calls made, which the
+    /// resume loses ([`Repairs::lost`]).
+    lost: Vec<(&'static str, u64)>,
     diverged: Option<String>,
 }
 
@@ -252,6 +255,7 @@ impl<S: Sink> Tier1<S> {
             resending: None,
             held: HashMap::default(),
             served: false,
+            lost: Vec::new(),
             diverged: None,
         }
     }
@@ -291,6 +295,7 @@ impl<S: Sink> Tier1<S> {
             .map(|(op, h, woken)| flight(op, Some(h), woken))
             .chain(inline.map(|op| flight(op, None, false)))
             .collect();
+        engine.lost = replay::made(journal);
         let replay = Replay::new(journal);
         engine.replay = (!replay.done()).then_some(replay);
         Ok(engine)
@@ -599,6 +604,7 @@ impl<S: Sink + Send> Engine for Tier1<S> {
         let mut repairs = Repairs {
             handle_end: self.journal.handle_end(),
             repairs: Vec::new(),
+            lost: std::mem::take(&mut self.lost),
         };
         for flight in &self.in_flight {
             let Some(handle) = flight.handle else {

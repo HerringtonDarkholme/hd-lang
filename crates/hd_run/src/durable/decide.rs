@@ -100,6 +100,56 @@ fn returns_handle(method: &HostMethod) -> bool {
         .any(|word| HOLDS_HANDLE.contains(&word))
 }
 
+/// The tags a reply of type `ty` carries before its handle, and the
+/// handle's std type: `T` is a handle type, `T?` and `Result[T, E]` lead
+/// to one through `.Some` (1) and `.Ok` (0). `None` for any other shape,
+/// which no handle-making call returns (`a_made_handle_is_found_in_every_result_that_holds_one`).
+fn handle_path(ty: &str) -> Option<(Vec<u64>, &'static str)> {
+    if let Some(name) = HOLDS_HANDLE.iter().find(|h| **h == ty) {
+        return Some((Vec::new(), name));
+    }
+    let (tag, inner) = if let Some(inner) = ty.strip_suffix('?') {
+        (1, inner)
+    } else {
+        let args = ty.strip_prefix("Result[")?.strip_suffix(']')?;
+        // `.Ok`'s type ends at the first comma outside brackets.
+        let mut depth = 0usize;
+        let end = args.char_indices().find_map(|(at, c)| {
+            match c {
+                '[' | '(' => depth += 1,
+                ']' | ')' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => return Some(at),
+                _ => {}
+            }
+            None
+        })?;
+        (0, args[..end].trim())
+    };
+    let (mut tags, name) = handle_path(inner)?;
+    tags.insert(0, tag);
+    Some((tags, name))
+}
+
+/// The host handle a completed call made: its std type (a
+/// [`HOLDS_HANDLE`] name) and number, read from `payload`, its result's
+/// bytes. `None` when the call makes no handle, or its result holds none
+/// (an error, `.None`).
+#[must_use]
+pub fn made_handle(module: &str, name: &str, payload: &[u8]) -> Option<(&'static str, u64)> {
+    let method = method(module, name).filter(|m| returns_handle(m))?;
+    let Codec::Buffer(result) = method.result else {
+        return None;
+    };
+    let (tags, ty) = handle_path(result)?;
+    let mut d = Dec::new(payload);
+    for tag in tags {
+        if d.leb().ok()? != tag {
+            return None;
+        }
+    }
+    Some((ty, d.leb().ok()?))
+}
+
 /// Whether an HTTP request may be sent again: an idempotent method by
 /// RFC 9110 §9.2.2 (`GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, `DELETE`),
 /// or an `Idempotency-Key` header. `None` when `request` is not an

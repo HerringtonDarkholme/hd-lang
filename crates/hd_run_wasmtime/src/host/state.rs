@@ -377,6 +377,35 @@ impl Host {
         self.server.close();
     }
 
+    /// A durable resume's lost handles (`hd_run::durable::Repairs::lost`),
+    /// by std type and number: each one's next use returns its domain's
+    /// closed error, as a disposed one's does, and no new handle takes its
+    /// number. The host's own handles, the console's output and input,
+    /// are the resumed process's: they are not lost.
+    ///
+    /// # Errors
+    /// A number is not one this host issues, or the table is in use.
+    pub(crate) fn lose(&mut self, lost: &[(&str, u64)]) -> Result<(), String> {
+        use crate::process::spawned::{CHILD, OUTPUT, STDIN, lost_child};
+        let mut held: Vec<crate::native::handles::Reserved> = Vec::new();
+        for &(kind, number) in lost {
+            let n = || u32::try_from(number).map_err(|_| format!("`{kind}` {number} is no handle"));
+            match kind {
+                "File" => held.push((n()?, crate::fs::file::FILE, None)),
+                "FileWriter" => held.push((n()?, crate::fs::file::FILE_WRITER, None)),
+                "ChildStdin" => held.push((n()?, STDIN, None)),
+                "ChildOutput" => held.push((n()?, OUTPUT, None)),
+                "ChildProcess" => held.push((n()?, CHILD, Some(lost_child()))),
+                "TcpStream" | "TcpListener" | "UdpSocket" => self.net.lose(number),
+                "StdinHandle" | "Write" | "Console" | "Clock" | "Http" => {}
+                other => return Err(format!("a durable resume cannot lose a `{other}`")),
+            }
+        }
+        self.handles
+            .reserve(held)
+            .map_err(|e| format!("the durable resume's handles: {}", e.0))
+    }
+
     /// A durable resume starts its replay: the output is muted.
     pub(crate) fn begin_replay(&mut self) {
         self.durable_replay = true;

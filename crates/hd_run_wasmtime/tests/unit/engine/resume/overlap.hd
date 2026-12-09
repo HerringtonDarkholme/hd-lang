@@ -1,0 +1,13 @@
+use std.task.{join, race}
+use std.time.{Clock, ms, sleep}
+
+fn nap!(name: string, n: i64) -> string $ Clock:
+    sleep!(ms(n))
+    name
+
+# Two sleeps in flight at once that end in the other order, then a race
+# whose loser is aborted.
+pub fn main!() -> void $ Console + Clock:
+    let (a, b) = join!(nap("a", 40), nap("b", 10))
+    winner := race!(nap("fast", 5), nap("slow", 400))
+    println("${a} ${b} ${winner}")

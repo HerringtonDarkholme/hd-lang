@@ -118,7 +118,8 @@ mod decide;
 mod engine;
 mod replay;
 pub use decide::{
-    Decision, Probe, Unsettled, decide, idempotent, lost_reply, probes, sleep_remaining,
+    Decision, Probe, Unsettled, decide, idempotent, lost_reply, made_handle, probes,
+    sleep_remaining,
 };
 pub use engine::{Before, Call, Engine, Part, Ticket, Tier1};
 pub use replay::{Diverged, Repair, Repairs, Waited};

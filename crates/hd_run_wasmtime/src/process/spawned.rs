@@ -55,8 +55,12 @@ const CHUNK: usize = crate::net::CHUNK;
 /// program has not taken.
 struct Child {
     name: String,
-    /// The OS process id; 0 for a child instance, which has none.
+    /// The OS process id; 0 for a child instance, which has none, and
+    /// for a lost child.
     id: u32,
+    /// `None` for a child a durable resume lost ([`lost_child`]): its
+    /// process went with the run that started it. `wait` takes it with
+    /// the entry, so no other entry lacks it.
     run: Option<Run>,
     stdin: Option<Writer>,
     stdout: Option<Reader>,
@@ -260,6 +264,27 @@ fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
     Ok(Ret::encoded(insert(host, child)))
 }
 
+/// The entry of a child a durable resume lost: `wait` and `try_wait`
+/// fail, `kill` and `terminate` do nothing, and it has no pipes to take.
+pub(crate) fn lost_child() -> Box<dyn std::any::Any> {
+    Box::new(Child {
+        name: String::new(),
+        id: 0,
+        run: None,
+        stdin: None,
+        stdout: None,
+        stderr: None,
+        taken_stdin: None,
+    })
+}
+
+/// What `wait` and `try_wait` of a lost child fail with.
+fn lost() -> ProcessError {
+    ProcessError::Other {
+        message: "the durable run stopped while the child ran; the child is lost".into(),
+    }
+}
+
 /// Issues the handle of a started child.
 fn insert(host: &mut Host, child: Child) -> Enc {
     match host.handles.insert_host(CHILD, Box::new(child)) {
@@ -389,17 +414,16 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
                         message: format!("try_wait: {error}"),
                     }),
                 Some(Run::Instance(running)) => running.try_wait()?,
-                None => Err(ProcessError::Other {
-                    message: "the child was already waited for".into(),
-                }),
+                None => Err(lost()),
             };
             Ret::ready(encode(&result))
         }
         Id::ProcessChildProcessWait => {
             let Some(run) = child.run.take() else {
-                return Ret::ready(native::failed(ProcessError::Other {
-                    message: "the child was already waited for".into(),
-                }));
+                host.handles
+                    .release(number, CHILD)
+                    .map_err(|error| Stop::Contract(error.0))?;
+                return Ret::ready(native::failed(lost()));
             };
             // Closing the input lets a child that reads to its end exit.
             drop(child.stdin.take());

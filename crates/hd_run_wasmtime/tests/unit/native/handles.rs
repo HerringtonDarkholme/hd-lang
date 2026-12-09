@@ -80,4 +80,32 @@ mod tests {
         let n = h.insert(0, none, Box::new(())).unwrap();
         assert_eq!(n, i32::MAX as u32);
     }
+
+    #[test]
+    fn a_resumed_number_is_never_issued_again() {
+        let number = |slot, generation| Handle::new(slot, generation).0 + 1;
+        let mut h = Handles::default();
+        let lost: Vec<Reserved> = vec![
+            (number(0, 0), 7, None),
+            // Slot 1 held a child, released, then a file: only the file's
+            // number can be live, and both stay dead.
+            (number(1, 0), 7, Some(Box::new(()))),
+            (number(1, 1), 7, None),
+            (number(3, 0), 7, Some(Box::new(()))),
+        ];
+        let reserved: Vec<u32> = lost.iter().map(|(n, _, _)| *n).collect();
+        h.reserve(lost).unwrap();
+        assert_eq!(h.live(), 1, "slot 3's entry; slot 1's went with its slot");
+        let issued: Vec<u32> = (0..4)
+            .map(|_| h.insert(0, none, Box::new(())).unwrap())
+            .collect();
+        for n in &issued {
+            assert!(!reserved.contains(n), "{n} was the journal's");
+            assert_ne!(Handle(n - 1).slot(), 3, "slot 3 is held");
+        }
+        assert_eq!(
+            h.reserve(Vec::new()).err(),
+            Some(fail("a durable resume's handles need an empty table"))
+        );
+    }
 }

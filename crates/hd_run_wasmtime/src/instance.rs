@@ -291,6 +291,9 @@ impl WasmtimeInstance {
         };
         let host = self.store.data_mut();
         host.reactor.reserve(repairs.handle_end);
+        // Before any resend, so a call in flight on a lost handle is
+        // answered `Closed` too.
+        host.lose(&repairs.lost)?;
         if replaying {
             host.begin_replay();
         }

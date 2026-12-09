@@ -209,14 +209,21 @@ fn a_crash_at_any_append_resumes_to_the_uninterrupted_output() {
     }
 }
 
-/// The journal of `ORDER` cut after its first sleep's result.
+/// The journal of a run of `wasm` cut after its first sleep's result.
 fn after_the_first_sleep(wasm: &[u8]) -> Vec<u8> {
-    let (_, bytes) = run(wasm, fresh(usize::MAX, false));
+    let (whole, bytes) = run(wasm, fresh(usize::MAX, false));
+    assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
     let rows = durable::read(&bytes, RUN).unwrap();
+    let sleep = |op| match rows.event(op) {
+        Some(Event::Intent { import, .. }) => {
+            rows.import(*import) == Some(("hd:Clock", "sleep.start"))
+        }
+        _ => false,
+    };
     let k = rows
         .events()
         .iter()
-        .position(|e| matches!(e, Event::Result { .. }))
+        .position(|e| matches!(e, Event::Result { op, .. } if sleep(*op)))
         .unwrap()
         + 1;
     let (_, cut) = run(wasm, fresh(k, false));
@@ -319,6 +326,145 @@ fn a_crash_at_any_append_charges_the_ledger_once() {
                 "append {k}"
             );
             assert_eq!(second.out, "order 42 done\n", "append {k}");
+        }
+    }
+}
+
+/// Runs `wasm` whole, then resumes it from after its sleep: what each
+/// printed.
+fn whole_and_resumed(wasm: &[u8]) -> (String, String) {
+    let (whole, _) = run(wasm, fresh(usize::MAX, false));
+    assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
+    let cut = after_the_first_sleep(wasm);
+    let (_, resumed, _) = resume(wasm, &cut);
+    assert_eq!(resumed.end, Ok(Outcome::Exit(0)), "{}", resumed.err);
+    (whole.out, resumed.out)
+}
+
+#[test]
+fn a_file_open_across_the_crash_reads_closed_after_the_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str, bytes: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_str().unwrap().replace('\\', "/")
+    };
+    let source = include_str!("resume/lost-file.hd")
+        .replace("FIRST", &path("first", "abcd"))
+        .replace("SECOND", &path("second", "wxyz"));
+    let (whole, resumed) = whole_and_resumed(&build(&source));
+    // A file opened and closed before the crash, then one held across it.
+    assert_eq!(
+        whole,
+        "Result.Ok([119, 120])\nResult.Ok([97, 98])\nResult.Ok([99, 100])\nResult.Ok([119, 120])\n"
+    );
+    assert_eq!(
+        resumed,
+        "Result.Err(IoError.Closed)\nResult.Ok([119, 120])\n"
+    );
+}
+
+#[test]
+fn a_socket_open_across_the_crash_reads_closed_after_the_resume() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // Each connection gets its bytes and stays open until the test ends.
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for mut stream in listener.incoming().flatten() {
+            std::io::Write::write_all(&mut stream, b"okok").unwrap();
+            held.push(stream);
+        }
+    });
+    let source = include_str!("resume/lost-socket.hd").replace("PORT", &port.to_string());
+    let (whole, resumed) = whole_and_resumed(&build(&source));
+    assert_eq!(whole, "Result.Ok([111, 107])\nResult.Ok([111, 107])\n");
+    assert_eq!(resumed, "Result.Err(NetError.Closed)\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_child_running_across_the_crash_is_lost_after_the_resume() {
+    let (whole, resumed) = whole_and_resumed(&build(include_str!("resume/lost-child.hd")));
+    assert_eq!(whole, "exited 0\n");
+    assert_eq!(
+        resumed,
+        "the durable run stopped while the child ran; the child is lost\n"
+    );
+}
+
+/// How each op of `journal` ended, by its import: "result" or "abort",
+/// sorted, since two runs may complete concurrent calls in either order.
+fn settled(journal: &Journal) -> Vec<String> {
+    let name = |op| match journal.event(op) {
+        Some(Event::Intent { import, .. }) => {
+            let (m, n) = journal.import(*import).unwrap();
+            format!("{m} {n}")
+        }
+        other => panic!("op {op:?} is {other:?}"),
+    };
+    let mut ends: Vec<String> = journal
+        .events()
+        .iter()
+        .filter_map(|e| match e {
+            Event::Result { op, .. } => Some(format!("{} result", name(*op))),
+            Event::Abort { op } => Some(format!("{} abort", name(*op))),
+            _ => None,
+        })
+        .collect();
+    hd_base::SliceSort::sort_stable(&mut ends[..]);
+    ends
+}
+
+#[test]
+fn a_crash_among_overlapping_calls_and_an_abort_resumes_each_once() {
+    let wasm = build(include_str!("resume/overlap.hd"));
+    let (whole, bytes) = run(&wasm, fresh(usize::MAX, false));
+    assert_eq!(whole.end, Ok(Outcome::Exit(0)), "{}", whole.err);
+    assert_eq!(whole.out, "a b fast\n");
+    let uninterrupted = durable::read(&bytes, RUN).unwrap();
+    // Four sleeps, two pending at once; the slow one aborted.
+    assert_eq!(
+        settled(&uninterrupted)
+            .iter()
+            .filter(|s| s.ends_with("abort"))
+            .count(),
+        1
+    );
+    for k in 1..uninterrupted.events().len() {
+        for torn in [false, true] {
+            let (_, cut) = run(&wasm, fresh(k, torn));
+            let (journal, second, after) = resume(&wasm, &cut);
+            assert_eq!(
+                second.end,
+                Ok(Outcome::Exit(0)),
+                "append {k}: {}",
+                second.err
+            );
+            // The line comes after every row, so the resume prints it.
+            assert_eq!(second.out, "a b fast\n", "append {k}");
+            let resumed = durable::read(&after, RUN).unwrap();
+            assert!(resumed.ended(), "append {k}");
+            assert_eq!(resumed.events()[..k], journal.events()[..], "append {k}");
+            // Each op ends once, by its result or its abort: nothing that
+            // completed or was aborted runs again.
+            assert_eq!(settled(&resumed), settled(&uninterrupted), "append {k}");
+            // A wake names only handles the journal had pending.
+            let mut pending = hd_base::HashSet::default();
+            for e in resumed.events() {
+                match e {
+                    Event::Pending { handle, .. } => {
+                        pending.insert(*handle);
+                    }
+                    Event::Wake { handles, .. } => {
+                        assert!(
+                            handles.iter().all(|h| pending.contains(h)),
+                            "append {k}: {e:?}"
+                        );
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }

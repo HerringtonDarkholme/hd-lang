@@ -551,3 +551,32 @@ fn a_sleep_records_its_deadline_and_resumes_for_what_remains() {
     };
     assert_eq!(sleep_remaining(&other, before), None);
 }
+
+#[test]
+fn a_made_handle_is_found_in_every_result_that_holds_one() {
+    use hd_host_abi::wire::Handle;
+    for t in TABLE.iter().chain(HANDLES) {
+        for m in t.methods.iter().filter(|m| returns_handle(m)) {
+            let Codec::Buffer(result) = m.result else {
+                unreachable!("ruled out: a handle is in a buffer")
+            };
+            assert!(handle_path(result).is_some(), "{} {result}", m.name);
+        }
+    }
+    let ok = encode(&Ok::<Option<Handle>, FsError>(Some(Handle(7)))).into_bytes();
+    assert_eq!(
+        made_handle("hd:FsWrite", "create.start", &ok),
+        Some(("FileWriter", 7))
+    );
+    let none = encode(&Ok::<Option<Handle>, FsError>(None)).into_bytes();
+    assert_eq!(made_handle("hd:FsWrite", "create.start", &none), None);
+    let some = encode(&Some(Handle(3))).into_bytes();
+    assert_eq!(
+        made_handle("hd:Process", "ChildProcess.take_stdin", &some),
+        Some(("ChildStdin", 3))
+    );
+    let error = encode(&Err::<Handle, _>(NetError::Closed)).into_bytes();
+    assert_eq!(made_handle("hd:Net", "connect.finish", &error), None);
+    // A call whose result holds no handle makes none.
+    assert_eq!(made_handle("hd:FsRead", "read_text.start", &ok), None);
+}

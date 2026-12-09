@@ -1,0 +1,19 @@
+use std.fs.{FsRead, open}
+use std.io.IoError
+use std.path.Path
+use std.time.{Clock, ms, sleep}
+
+# Opens `path`, reads two bytes and closes it.
+fn peek!(path: Path) -> Result[List[u8], IoError] $ FsRead:
+    using! file = open!(path).unwrap()
+    file.read!(2)
+
+pub fn main!() -> void $ Console + Clock + FsRead:
+    println(debug(peek!(Path("SECOND"))))
+    using! file = open!(Path("FIRST")).unwrap()
+    println(debug(file.read!(2)))
+    sleep!(ms(20))
+    # A file opened after the resume never takes the lost one's number.
+    using! second = open!(Path("SECOND")).unwrap()
+    println(debug(file.read!(2)))
+    println(debug(second.read!(2)))

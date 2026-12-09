@@ -22,6 +22,13 @@
 //! the last row: the program makes that call again at the boundary, by
 //! determinism, and it is decided there.
 //!
+//! A host handle a completed call made (a file, a socket, a child) has
+//! nothing behind it in the resumed process, though the program may hold
+//! it. [`Repairs::lost`] lists each one from the rows, and the host closes
+//! them before any resend: the next use returns the domain's closed error
+//! (`IoError.Closed`, `NetError.Closed`; a child's wait fails), never a
+//! host contract failure, and no new handle takes a lost one's number.
+//!
 //! References: Temporal's replay runs the workflow code against its event
 //! history and fails a command that does not match its recorded event
 //! with a non-determinism error. Restate's resume replays the journal
@@ -29,7 +36,8 @@
 //! it has no completion for.
 //!
 //! Cost: the replay serves each row once, O(rows); the plan is one pass
-//! over the rows, plus one `decide` per call in flight.
+//! over the rows, plus one `decide` per call in flight; the lost handles
+//! are another, O(rows).
 
 use std::fmt::Write as _;
 
@@ -290,12 +298,58 @@ pub enum Repair {
     Settled { handle: u32, woken: bool },
 }
 
-/// The plan of a resume: where new handles start, and each repair.
+/// The plan of a resume: where new handles start, each repair, and the
+/// resources the resumed run lost.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Repairs {
     /// One past the largest handle the journal names.
     pub handle_end: u32,
     pub repairs: Vec<Repair>,
+    /// Each host handle a completed call made, by its std type and
+    /// number: the program may hold it, and nothing backs it now. Its
+    /// next use returns its domain's closed error, and its number is
+    /// never issued again.
+    pub lost: Vec<(&'static str, u64)>,
+}
+
+/// The host handles the completed calls of `journal` made, by std type
+/// and number, in row order ([`Repairs::lost`]). One disposed before the
+/// crash is listed too: a closed handle answers as a lost one does.
+pub(super) fn made(journal: &Journal) -> Vec<(&'static str, u64)> {
+    let mut pending: HashSet<Op> = HashSet::default();
+    let mut made = Vec::new();
+    for event in journal.events() {
+        let (op, reply) = match event {
+            Event::Pending { op, .. } => {
+                pending.insert(*op);
+                continue;
+            }
+            Event::Result { op, reply } => (*op, reply),
+            _ => continue,
+        };
+        let Some(Event::Intent { import, .. }) = journal.event(op) else {
+            continue;
+        };
+        let Some((module, name)) = journal.import(*import) else {
+            continue;
+        };
+        // A ready `.start`'s reply has its status first; a call's, or a
+        // pending call's `.finish`'s, starts with the length.
+        let payload = || {
+            let mut at = 0;
+            if name
+                .rsplit_once('.')
+                .is_some_and(|(_, part)| part == "start")
+                && !pending.contains(&op)
+            {
+                leb::get(reply, &mut at, 64)?;
+            }
+            let len = usize::try_from(leb::get(reply, &mut at, 64)?).ok()?;
+            reply.get(at..at.checked_add(len)?)
+        };
+        made.extend(payload().and_then(|p| super::made_handle(module, name, p)));
+    }
+    made
 }
 
 /// Each op pending on a handle, with whether a wake named it; and an
