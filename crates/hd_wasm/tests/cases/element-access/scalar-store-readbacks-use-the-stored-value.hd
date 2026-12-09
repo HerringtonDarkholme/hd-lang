@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: release | wasmtime release
+# expected: keep the store's bounds and CoW checks; an already-proved scalar
+# readback uses the saved typed value, including signed/unsigned narrow values.
+fn signed(values: &mut List[i8], i: usize, value: i8) -> i32:
+    values[i] = value
+    i32(values[i])
+
+fn unsigned(values: &mut List[u16], i: usize, value: u16) -> u32:
+    values[i] = value
+    u32(values[i])
+
+fn floating(values: &mut List[f64], i: usize, value: f64) -> f64:
+    values[i] = value
+    values[i]
+
+fn booleans(values: &mut List[bool], i: usize, value: bool) -> bool:
+    values[i] = value
+    values[i]

@@ -49,7 +49,8 @@ use hd_types::Ty;
 /// What an index is: a value, or a read of a scalar local that stands
 /// for its every read while the local keeps its version.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Index {
+pub(super) enum Index {
+    Constant(u64),
     Value(u32),
     Local(u32, u32),
 }
@@ -68,13 +69,13 @@ enum List {
 /// A fact's key: the list at a version, and the index.
 type Key = (List, u32, Index);
 
-fn scalar(ty: Ty) -> bool {
+pub(super) fn scalar(ty: Ty) -> bool {
     // The primitive scalar IDs precede String, the first counted primitive.
     ty.0 < Ty::STRING.0
 }
 
 /// The locals a closure captures, whose stores this walk cannot see.
-fn captured(b: &Body) -> Vec<bool> {
+pub(super) fn captured(b: &Body) -> Vec<bool> {
     let mut out: Vec<bool> = b
         .local_flags
         .iter()
@@ -84,6 +85,15 @@ fn captured(b: &Body) -> Vec<bool> {
         out[l.idx()] = true;
     }
     out
+}
+
+fn index(b: &Body, blocked: &[bool], version: &[u32], ix: u32) -> Index {
+    match super::read_local(b, ix) {
+        Some(k) if !blocked[k] && scalar(b.local_ty[k]) => {
+            Index::Local(hd_tir::ir::u32_of(k), version[k])
+        }
+        _ => Index::Value(ix),
+    }
 }
 
 /// The list and index value of access `i`: a scalar `Read copy` or a
@@ -148,12 +158,7 @@ pub(super) fn proofs(
             continue;
         }
         if let Some((l, ix)) = access(b, &captured, i) {
-            let index = match super::read_local(b, ix) {
-                Some(k) if !captured[k] && scalar(b.local_ty[k]) => {
-                    Index::Local(hd_tir::ir::u32_of(k), version[k])
-                }
-                _ => Index::Value(ix),
-            };
+            let index = index(b, &captured, &version, ix);
             let at = match l {
                 List::Local(l) | List::Referent(l) => version[l as usize],
                 List::Value(_) => 0,

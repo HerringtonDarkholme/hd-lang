@@ -56,6 +56,8 @@ use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, ReadMode, Tag, local_flags}
 use hd_tir::ir::{place, u32_of};
 use hd_types::Ty;
 
+mod elements;
+
 /// What a candidate reads: a whole load, or the reference before the
 /// dereference at projection `j` of its place.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +89,7 @@ struct Group {
 /// # Errors
 /// The splice of the new reads failing, a malformed body.
 pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
+    elements::run(b, cx)?;
     let f = super::BodyFacts::new(b);
     let (topo, sets, n) = (&f.topo, &f.sets, b.len());
     let stored = |sub, local| super::stored(b, sub, local);

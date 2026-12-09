@@ -1,0 +1,27 @@
+# @dump: stdout
+# @build: release | release checked
+# expected: a saved arithmetic result has the same narrow signed/unsigned
+# value as a store/load round trip; the original shared snapshot stays intact.
+use std.meta.cold
+use std.testing.assert
+
+@cold
+fn signed(values: &mut List[i8], i: usize) -> i8:
+    values[i] += 1i8
+    values[i]
+
+@cold
+fn unsigned(values: &mut List[u16], i: usize) -> u16:
+    values[i] += 1u16
+    values[i]
+
+pub fn main() -> void $ Console:
+    let mut narrow: List[i8] = [127i8]
+    old := narrow
+    assert(signed(&mut narrow, 0) == -128i8)
+    assert(old[0] == 127i8)
+    let mut wide: List[u16] = [65535u16]
+    previous := wide
+    assert(unsigned(&mut wide, 0) == 0u16)
+    assert(previous[0] == 65535u16)
+    println("ok")
