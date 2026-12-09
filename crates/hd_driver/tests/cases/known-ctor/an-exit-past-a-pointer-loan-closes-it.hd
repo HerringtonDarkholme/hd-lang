@@ -1,0 +1,52 @@
+# @dump: own stdout
+# @build: dev | release | release checked
+# expected: `drain`'s match on `via.step()` goes: each of the inlined
+# `Cur.step`'s exits closes the loan on `*via.inner` before it jumps to
+# its arm, so `c.step()` after the loop reads `*c` with no loan live.
+# `drain_local` matches a local cursor's `step()`: no loan, no close.
+use std.meta.inline
+
+struct Cur:
+    at: usize
+    end: usize
+
+impl Cur:
+    @inline
+    fn step(&mut self) -> usize?:
+        if self.at >= self.end:
+            return .None
+        v := self.at
+        self.at = v + 1
+        .Some(v)
+
+struct Via:
+    inner: *mut Cur
+
+impl Via:
+    @inline
+    fn step(&mut self) -> usize?:
+        self.inner.step()
+
+fn drain(c: *mut Cur) -> usize:
+    let mut via = Via { inner: c }
+    let total = 0
+    while true:
+        match via.step():
+            .Some(item) => total = total + item
+            .None => break
+    total
+
+fn drain_local(end: usize) -> usize:
+    let mut cur = Cur { at: 0, end: end }
+    let total = 0
+    while true:
+        match cur.step():
+            .Some(item) => total = total + item
+            .None => break
+    total
+
+pub fn main() -> void $ Console:
+    c := box(Cur { at: 0, end: 3 })
+    println(drain(c))
+    println(c.step().is_none())
+    println(drain_local(4))

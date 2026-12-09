@@ -84,8 +84,14 @@ struct Leaf {
 /// One match to rewrite.
 struct Plan {
     m: usize,
-    /// Each exit: the constructor, where it reaches the match, its arm.
-    exits: Vec<(u32, Site, usize)>,
+    /// Each exit: the constructor, where it reaches the match, its arm,
+    /// and the head of its chain in `closes` (`NONE` for none).
+    exits: Vec<(u32, Site, usize, u32)>,
+    /// The `LoanClose`s a join's block runs after the join's value, before
+    /// its block yields it: each a link to the next one out (`NONE` ends
+    /// the chain). An exit that now jumps past them runs a copy of each,
+    /// innermost first, as the path it replaces did.
+    closes: Vec<(u32, u32)>,
     /// The joins between them and the match, with where each reaches it.
     joins: Vec<(u32, Site)>,
     /// The blocks of the joins, whose values never come.
@@ -291,18 +297,23 @@ fn plan(
     let mut exits = Vec::new();
     let mut joins = Vec::new();
     let mut join_blocks = Vec::new();
-    let mut work = vec![(u32_of(s), Site::Root)];
-    let blocks_of = |blk: u32, work: &mut Vec<(u32, Site)>| -> Option<()> {
+    let mut closes: Vec<(u32, u32)> = Vec::new();
+    let mut work = vec![(u32_of(s), Site::Root, NONE)];
+    let blocks_of = |blk: u32, chain: u32, work: &mut Vec<(u32, Site, u32)>| -> Option<()> {
         let tail = b.data[blk as usize][1];
         if tail != NONE {
-            work.push((u32::try_from(value(tail, n)?).ok()?, Site::Tail(blk)));
+            work.push((u32::try_from(value(tail, n)?).ok()?, Site::Tail(blk), chain));
         }
         for &k in &breaks[from[blk as usize] as usize..from[blk as usize + 1] as usize] {
-            work.push((value(b.data[k as usize][1], n).map(u32_of)?, Site::Break(k)));
+            work.push((
+                value(b.data[k as usize][1], n).map(u32_of)?,
+                Site::Break(k),
+                chain,
+            ));
         }
         Some(())
     };
-    while let Some((v, site)) = work.pop() {
+    while let Some((v, site, chain)) = work.pop() {
         charge(1);
         let x = v as usize;
         if uses[x] != 1 && !matches!(site, Site::Root) {
@@ -331,23 +342,25 @@ fn plan(
                         return None;
                     }
                 }
-                exits.push((v, site, k));
+                exits.push((v, site, k, chain));
             }
             Tag::Scope if b.record(b.data[x][1]).is_empty() => {
                 let blk = b.data[x][0];
+                let chain = closes_after(b, topo, x, site, chain, &mut closes)?;
                 joins.push((v, site));
                 join_blocks.push(blk);
-                blocks_of(blk, &mut work)?;
+                blocks_of(blk, chain, &mut work)?;
             }
             Tag::If => {
                 let arms = b.record(b.data[x][1]);
                 if arms.len() != 2 || arms.contains(&NONE) {
                     return None;
                 }
+                let chain = closes_after(b, topo, x, site, chain, &mut closes)?;
                 joins.push((v, site));
                 for &a in arms {
                     join_blocks.push(a);
-                    blocks_of(a, &mut work)?;
+                    blocks_of(a, chain, &mut work)?;
                 }
             }
             _ => return None,
@@ -371,10 +384,47 @@ fn plan(
     Some(Plan {
         m,
         exits,
+        closes,
         joins,
         join_blocks,
         leaves,
     })
+}
+
+/// What join `x` leaves run after its value at `site` and before that
+/// value leaves the block: the members listed after `x` up to the block's
+/// end (a tail) or up to the `Break` that carries it. Only `LoanClose`s
+/// are copied onto the exits that now jump past them, linked in front of
+/// `chain` (outer ones run after); the new head. Anything else there is
+/// `None`: the match stays.
+fn closes_after(
+    b: &Body,
+    topo: &Topology,
+    x: usize,
+    site: Site,
+    mut chain: u32,
+    closes: &mut Vec<(u32, u32)>,
+) -> Option<u32> {
+    let (blk, end) = match site {
+        Site::Root => return Some(chain),
+        Site::Tail(blk) => (blk, None),
+        Site::Break(i) => (topo.blk[i as usize], Some(topo.pos[i as usize] as usize)),
+    };
+    if topo.blk[x] != blk {
+        return None;
+    }
+    let listed = b.record(b.data[blk as usize][0]);
+    let after = &listed[topo.pos[x] as usize + 1..end.unwrap_or(listed.len())];
+    if after.iter().any(|&c| b.tags[c as usize] != Tag::LoanClose) {
+        return None;
+    }
+    // Pushed outermost last, so the head is the first to run.
+    for &c in after.iter().rev() {
+        charge(1);
+        closes.push((c, chain));
+        chain = u32::try_from(closes.len() - 1).ok()?;
+    }
+    Some(chain)
 }
 
 /// Case block `blk` of a switch on `s` as a leaf: payload reads of `s`,
@@ -459,7 +509,7 @@ fn rewrite(b: &mut Body, topo: &Topology, e: &mut Edits, p: &Plan, empty: u32) {
     let s = b.data[m][0];
     // The arms some exit reaches, in their order: one landing each.
     let mut reached = vec![false; arms.len()];
-    for &(_, _, k) in &p.exits {
+    for &(_, _, k, _) in &p.exits {
         reached[p.leaves[k].arm as usize] = true;
     }
     let order: Vec<usize> = (0..arms.len()).filter(|&a| reached[a]).collect();
@@ -476,10 +526,23 @@ fn rewrite(b: &mut Body, topo: &Topology, e: &mut Edits, p: &Plan, empty: u32) {
     // Each exit: the leaf's stores of the constructor's operands, then a
     // jump to its arm's landing.
     let mut root_members = Vec::new();
-    for &(v, site, k) in &p.exits {
+    // The closes a join's block ran after it: never reached now, as the
+    // join never finishes; each exit past them runs its own copies.
+    for &(c, _) in &p.closes {
+        e.removed[c as usize] = true;
+        e.touched.push(topo.blk[c as usize]);
+    }
+    for &(v, site, k, chain) in &p.exits {
         let leaf = &p.leaves[k];
         let fields = b.record(b.data[v as usize][1]).to_vec();
         let mut new = Vec::new();
+        let mut link = chain;
+        while link != NONE {
+            let (c, next) = p.closes[link as usize];
+            let c = c as usize;
+            new.push(push(b, Tag::LoanClose, b.data[c], Ty::VOID, b.syn[c]));
+            link = next;
+        }
         for &(at, src, ssyn) in &leaf.stores {
             let w = match src {
                 Src::Field(j) => fields[j as usize],

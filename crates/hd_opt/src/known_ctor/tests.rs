@@ -8,13 +8,35 @@ use super::{WORK, run};
 
 const N: NodeIdx = NodeIdx::from_raw(1);
 
+/// What runs after the inlined `next()`'s value and before the match.
+#[derive(Clone, Copy, PartialEq)]
+enum After {
+    /// Nothing: the match takes the `Scope` of the inlined body.
+    Nothing,
+    /// A loan on `&mut $i` begins before the inlined body and closes after
+    /// it, in a block whose tail is the body's `Scope`: a call through a
+    /// pointer, inlined, then inlined into its caller.
+    LoanClose,
+    /// The same block with a `Store` to `$i` in place of the close.
+    Store,
+}
+
 /// `k` copies of an inlined `next()` matched at once: a block that breaks
 /// with `.None` when `$i >= 10` and else with `.Some($i)`, under a
 /// `Scope`, then `match` binding `.Some`'s payload to `$y`.
 fn matches(pool: &InternPool, k: usize) -> Body {
+    matches_after(pool, k, After::Nothing)
+}
+
+/// [`matches`] with `after` between the inlined body and the match.
+fn matches_after(pool: &InternPool, k: usize, after: After) -> Body {
     // The enum's type is opaque to the pass: any type not `void` stands in.
-    let _ = pool;
     let opt = Ty::BOOL;
+    let unique = pool.intern_ty(&hd_types::TyData::Ref {
+        inner: Ty::I32,
+        mutable: true,
+        counted: false,
+    });
     let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
     let root = b.open_block();
     let flags = local_flags::READ | local_flags::ASSIGNED;
@@ -23,6 +45,16 @@ fn matches(pool: &InternPool, k: usize) -> Body {
         let y = b.local(Ty::I32, Symbol::from_raw(1), flags, N);
         let zero = b.const_value(Ty::I32, 0);
         b.set(i, zero, N);
+        let wrap = (after != After::Nothing).then(|| {
+            let outer = b.open_block();
+            let at = b.place(&Place {
+                root: PlaceRoot::Local(i),
+                proj: vec![],
+            });
+            let r = b.emit(Tag::Ref, at, 0, unique, N);
+            let begin = b.emit(Tag::LoanBegin, r.0, 0, Ty::VOID, N);
+            (outer, begin)
+        });
         // The producer: its label is the next row, written once it closes.
         let label = u32::try_from(b.body().label_inst.len()).unwrap();
         b.body_mut().label_inst.push(NONE);
@@ -44,7 +76,18 @@ fn matches(pool: &InternPool, k: usize) -> Body {
         let blk = b.close_block(blk, None, opt, N);
         b.body_mut().label_inst[label as usize] = blk.0;
         let sm = b.open_scope();
-        let s = b.close_scope(sm, blk, opt, N);
+        let mut s = b.close_scope(sm, blk, opt, N);
+        if let Some((outer, begin)) = wrap {
+            if after == After::LoanClose {
+                b.emit(Tag::LoanClose, begin.0, NONE, Ty::VOID, N);
+            } else {
+                let one = b.const_value(Ty::I32, 1);
+                b.set(i, one, N);
+            }
+            let outer = b.close_block(outer, Some(s), opt, N);
+            let om = b.open_scope();
+            s = b.close_scope(om, outer, opt, N);
+        }
         // Arm 0 (`.None`) and arm 1 (`.Some(y)`) do nothing.
         let a0 = b.open_block();
         let a0 = b.close_block(a0, None, Ty::VOID, N);
@@ -102,6 +145,35 @@ fn known_constructors_jump_to_their_arms_and_the_work_is_linear() {
         small > 0 && large <= 11 * small,
         "work {small} then {large}"
     );
+}
+
+/// A loan closed after the inlined body's value, before the match: each
+/// exit that now jumps to its arm closes the loan on its way, and the
+/// close the join's block ran after it goes with the join.
+#[test]
+fn an_exit_past_a_loan_close_runs_its_own_close() {
+    let pool = InternPool::default();
+    let mut body = matches_after(&pool, 1, After::LoanClose);
+    assert_eq!(run(&mut body, &|_| true), Ok(true));
+    let count = |tag| body.tags.iter().filter(|&&t| t == tag).count();
+    assert_eq!(count(Tag::Match), 0);
+    // `.None`'s exit and `.Some`'s exit each close the one loan.
+    assert_eq!(count(Tag::LoanClose), 2);
+    for i in 0..body.len() {
+        if body.tags[i] == Tag::LoanClose {
+            assert_eq!(body.tags[body.data[i][0] as usize], Tag::LoanBegin);
+        }
+    }
+}
+
+/// Any other statement between the inlined body's value and the match
+/// keeps the match: the exits would jump past it.
+#[test]
+fn an_exit_past_another_statement_keeps_the_match() {
+    let pool = InternPool::default();
+    let mut body = matches_after(&pool, 1, After::Store);
+    assert_eq!(run(&mut body, &|_| true), Ok(false));
+    assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Match).count(), 1);
 }
 
 #[test]
