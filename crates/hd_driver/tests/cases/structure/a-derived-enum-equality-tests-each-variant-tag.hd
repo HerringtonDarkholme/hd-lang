@@ -7,8 +7,8 @@
 # variant's `holds` becomes a test of the value's tag, and the handles,
 # then unread, go: `Dir.eq` compares tags with no call. A payload's field
 # `get` is its handle's getter, copied in (#2993): `Shape.eq` reads each
-# member in place, behind the getter's own variant check, with no
-# accessor call and no handle. A member with a fact keeps its handle,
+# member in place, with no accessor call and no handle. The variant's
+# `holds` test decides the getter's own variant check, so it goes. A member with a fact keeps its handle,
 # unread too: building it runs `stamp` once, so `Marked.eq` counts one
 # evaluation.
 @derive(Eq)

@@ -1,0 +1,26 @@
+# @dump: own
+# @build: v8 release
+# #2993: without `@inline`, the inliner copies each `&self` receiver into a
+# local it stores once. Each copy reads `x` as of a point no write
+# follows, so it stands for `x`: in `area`'s `then`, both `radius`
+# switches keep one case, and `unwrap`'s does in `opt`'s.
+pub enum Shape:
+    Circle(i64)
+    Rect(i64, i64)
+
+impl Shape:
+    fn is_circle(&self) -> bool:
+        match self:
+            .Circle(_) => true
+            _ => false
+
+    fn radius(&self) -> i64:
+        match self:
+            .Circle(r) => r
+            _ => panic("no radius")
+
+pub fn area(x: Shape) -> i64:
+    if x.is_circle(): x.radius() * x.radius() * 3 else: 0
+
+pub fn opt(x: i64?) -> i64:
+    if x.is_some(): x.unwrap() + 1 else: 0

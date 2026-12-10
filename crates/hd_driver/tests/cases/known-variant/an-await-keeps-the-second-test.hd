@@ -1,0 +1,21 @@
+# @dump: own
+# @build: v8 release
+# #2993: other tasks run while `sleep!` waits, and may write what a
+# `&mut` reaches, so the second test of `h.shape` stays.
+use std.time.{Clock, ms, sleep}
+
+pub enum Shape:
+    Dot
+    Circle(i64)
+
+pub struct Holder:
+    shape: Shape
+
+pub fn waited!(h: &mut Holder) -> i64 $ Clock:
+    match h.shape:
+        .Circle(_) =>
+            sleep!(1ms)
+            match h.shape:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1

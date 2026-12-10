@@ -57,9 +57,6 @@
                       block
                         block
                           block
-                            local.get $other
-                            i32.load $heap
-                            br_if 1
                             br 0
                             unreachable
                           end
@@ -69,13 +66,6 @@
                           local.set $other
                           br 1
                         end
-                        i32.const 159 ;; &"structure-variant-mismatch"
-                        i32.const 26
-                        i32.const 185 ;; &"the value does not hold the variant `Line`"
-                        i32.const 42
-                        i32.const 0
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -133,10 +123,7 @@
                     block
                       block
                         block
-                          local.get $other
-                          i32.load $heap
-                          br_if 0
-                          br 1
+                          br 0
                           unreachable
                         end
                         local.get $other
@@ -145,13 +132,6 @@
                         local.set $w
                         br 1
                       end
-                      i32.const 159 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 227 ;; &"the value does not hold the variant `Cubic`"
-                      i32.const 43
-                      i32.const 0
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     local.get $value
@@ -192,7 +172,7 @@
                       end
                       i32.const 159 ;; &"structure-variant-mismatch"
                       i32.const 26
-                      i32.const 227 ;; &"the value does not hold the variant `Cubic`"
+                      i32.const 185 ;; &"the value does not hold the variant `Cubic`"
                       i32.const 43
                       i32.const 0
                       call_indirect $table0 (param i32 i32 i32 i32)
@@ -284,10 +264,7 @@
                     block
                       block
                         block
-                          local.get $other
-                          i32.load $heap
-                          br_if 0
-                          br 1
+                          br 0
                           unreachable
                         end
                         local.get $other
@@ -296,13 +273,6 @@
                         local.set $other
                         br 1
                       end
-                      i32.const 159 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 227 ;; &"the value does not hold the variant `Cubic`"
-                      i32.const 43
-                      i32.const 0
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     block
@@ -389,7 +359,7 @@
     i32.const 0
   )
   (func $same (param $a i32) (param $b i32) (result i32)
-    ;; 22 |     a == b
+    ;; 21 |     a == b
     local.get $a
     local.get $b
     return_call $"derive Eq for Seg.eq"

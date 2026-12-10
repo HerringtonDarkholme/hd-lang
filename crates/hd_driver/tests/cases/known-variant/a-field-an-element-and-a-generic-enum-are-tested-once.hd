@@ -1,0 +1,40 @@
+# @dump: own
+# @build: v8 release
+# #2993: a field of a struct, an element of a list at an unchanged index
+# and a generic enum's instance are places as a local is: each second
+# test keeps one case.
+pub enum Shape:
+    Dot
+    Circle(i64)
+
+pub struct Holder:
+    shape: Shape
+    weight: i64
+
+pub enum Either[A, B]:
+    Left(A)
+    Right(B)
+
+pub fn field(h: Holder) -> i64:
+    match h.shape:
+        .Circle(_) =>
+            match h.shape:
+                .Circle(r) => r + h.weight
+                .Dot => 0
+        .Dot => 1
+
+pub fn element(xs: List[Shape], i: usize) -> i64:
+    match xs[i]:
+        .Circle(_) =>
+            match xs[i]:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1
+
+pub fn generic(e: Either[i64, string]) -> i64:
+    match e:
+        .Left(_) =>
+            match e:
+                .Left(n) => n
+                .Right(_) => 0
+        .Right(_) => 1

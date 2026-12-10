@@ -1,0 +1,11 @@
+# @dump: own
+# @build: v8 release
+# #2993: after `let .Some(v) = x else: return`, only the arm that binds
+# `v` reaches the rest of the block, so `x` holds `.Some` there and the
+# later match on it keeps one case. A `T?` is tested as any enum.
+pub fn twice(x: i64?) -> i64:
+    let .Some(v) = x else:
+        return 2
+    match x:
+        .Some(w) => w + v
+        .None => 0

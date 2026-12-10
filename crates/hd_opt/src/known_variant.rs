@@ -1,0 +1,1543 @@
+//! Known-variant folding (#2993), on TIR before the ownership passes, in
+//! a release build: a tag test (`SwitchTag`, a `match` arm, an `if` on a
+//! `bool` a `match` made) on a place whose variant an earlier test on the
+//! same place already established, with nothing between them that may
+//! write the place, goes straight to the arm that variant selects.
+//! `if s.is_circle(): s.radius()` tests `s` once once both are inlined,
+//! and so does a derived walker's `holds` test followed by a field
+//! getter's.
+//!
+//! This is the dominated-condition fold of LLVM's
+//! `CorrelatedValuePropagation` over `PredicateInfo`, which gives each
+//! branch's successors a fact about the tested value, and of Swift SIL's
+//! `SimplifyCFG`, which folds a `switch_enum` whose operand a dominating
+//! `switch_enum` on the same value already decided. Facts are scoped to
+//! the dominator tree and killed with memory generations, as LLVM's
+//! `EarlyCSE` keeps them. hd differs in three ways:
+//! - TIR tests places, not SSA values: a fact is keyed by the place a test
+//!   read ([`Keys`]), hash-consed as rustc's move paths and
+//!   `hd_opt::prove`'s place tree are, so two reads of one local or one
+//!   field through one reference meet at one key. A local written once,
+//!   whole, and lent to nothing (an inlined receiver, a reference or a
+//!   copy) stands for the place its value came from, as of that read;
+//! - a fact flows through the `bool` a `match` of constant arms makes
+//!   (`x.is_circle()`, `holds`), through `not`, `and` and `or` and the
+//!   inlined body's `Scope`, into each branch of the `if` that tests it,
+//!   where `PredicateInfo` needs the compare and the branch in one block;
+//! - a fact also holds after a statement whose other ways out never
+//!   finish (`let .Some(v) = x else: return`, `x?`), for the rest of its
+//!   block, which is dominance in a structured body. A `Scope` left only
+//!   by falling off its block's end keeps the facts that hold there; one
+//!   left only by its one `Break` (its block never falls through) keeps
+//!   the facts that hold at that `Break`, which dominates what follows.
+//!   An inlined `variant`'s `if v.holds(x): return .Ok(())` under `?` is
+//!   both, so a derived walker's field getter after it knows `x`'s
+//!   variant.
+//!
+//! What may change a place:
+//! - a store to, or a move out of, a local a key reads (its root, or an
+//!   element's index): the local generation;
+//! - any write of memory: a store through a dereference, a call that may
+//!   write ([`run`]'s `writes`, the declared policy, so the answer does
+//!   not depend on the order bodies are owned in), a call of a function
+//!   value, a suspension, an intrinsic that changes a collection: the
+//!   memory generation, which kills the facts of a place behind a
+//!   dereference or rooted at a local a `&mut`, a closure or a cell can
+//!   reach. A local nothing lends mutably keeps its facts across a call:
+//!   only its own stores change it. A list in such a local keeps its
+//!   elements too: a list is a value (`types.coll.value`), so writing an
+//!   element of another copy changes that copy alone.
+//!
+//! Drops write nothing the caller reads (`module.rt.drop.caller-read`), so
+//! the drops the ownership passes add later kill nothing.
+//!
+//! The walk is the block tree in preorder (`hd_tir::ir::Nest`'s
+//! dominance), with each statement's blocks in the order it runs them, so
+//! a `match` decides before its arms. Generations follow `EarlyCSE`'s
+//! scoping: each alternative (an `if` branch, a switch case, a `match`
+//! arm) starts from the generation its test ran in, so a call in one arm
+//! kills nothing in another; after a statement with alternatives, the
+//! generation is new only when an alternative that finishes, or the
+//! decision, may kill; a loop that may kill starts a new generation for
+//! its body, for its back edge. A fact keeps the generations of the first
+//! read it rests on, and holds where they are still current.
+//!
+//! A test decided to one target keeps only that target, as its default.
+//! An arm of a `match` no decision reaches any more holds an
+//! `Unreachable`, and the decision folder (`hd_mono::defaults`) then
+//! folds a `match` its decision now settles, and removes the code nothing
+//! reaches.
+//!
+//! Variant sets are a mask of the first 64 variants, or its complement: a
+//! fact about a variant past 64 is not kept, which loses folds, never
+//! soundness.
+//!
+//! Cost: linear in the body. The topology, the tree and its preorder, the
+//! keys of the tested values (one step per place projection and per
+//! forwarded read), the kill of each instruction and of each subtree are
+//! each one pass. The walk visits each instruction once; a fact is pushed
+//! on entering a block and popped once, and each scope keeps a stack per
+//! key whose top is the only fact read. Each decision's targets are
+//! scanned once for the arms they reach, and each `if` condition's
+//! operators once per polarity. A `Scope` left by one `Break` scans the
+//! facts recorded since it opened once, at that `Break`, and drops them
+//! when it closes; each one still live is recorded again after it, one
+//! step per fact per `Scope` it is carried out of, as `PredicateInfo`
+//! adds one copy per fact per edge it crosses.
+
+use hd_base::SliceSort as _;
+use hd_base::{HashMap, HashSet};
+use hd_tir::ir::{
+    Body, Callee, Coercion, IntrinsicOp, NONE, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag,
+    Topology, VecOp, Word, buckets, local_flags, ref_word, slots, u32_of,
+};
+use hd_types::Ty;
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+thread_local! {
+    /// Work units of [`run`] on this thread, for the counted tests.
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn charge(n: usize) {
+    #[cfg(test)]
+    WORK.with(|w| w.set(w.get() + n));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
+/// The variants a place may hold: a mask of variants below 64, or the
+/// complement of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Set {
+    In(u64),
+    Out(u64),
+}
+
+fn bit(v: u32) -> u64 {
+    if v < 64 { 1 << v } else { 0 }
+}
+
+impl Set {
+    fn may(self, v: u32) -> bool {
+        match self {
+            Set::In(m) => m & bit(v) != 0,
+            Set::Out(m) => m & bit(v) == 0,
+        }
+    }
+
+    /// Both hold.
+    fn meet(self, o: Set) -> Set {
+        match (self, o) {
+            (Set::In(a), Set::In(b)) => Set::In(a & b),
+            (Set::In(a), Set::Out(b)) | (Set::Out(b), Set::In(a)) => Set::In(a & !b),
+            (Set::Out(a), Set::Out(b)) => Set::Out(a | b),
+        }
+    }
+
+    /// Either holds.
+    fn join(self, o: Set) -> Set {
+        match (self, o) {
+            (Set::In(a), Set::In(b)) => Set::In(a | b),
+            (Set::In(a), Set::Out(b)) | (Set::Out(b), Set::In(a)) => Set::Out(b & !a),
+            (Set::Out(a), Set::Out(b)) => Set::Out(a & b),
+        }
+    }
+}
+
+/// The one block switch record `rec` runs when its operand holds a
+/// variant of `s`, `None` when it may run two, or none.
+fn target(rec: &[u32], s: Set) -> Option<u32> {
+    let (&default, pairs) = rec.split_last()?;
+    let mut only = None;
+    let mut cases = 0u64;
+    let mut take = |blk: u32| {
+        if only.is_some_and(|o| o != blk) {
+            return false;
+        }
+        only = Some(blk);
+        true
+    };
+    for case in pairs.as_chunks::<2>().0 {
+        charge(1);
+        cases |= bit(case[0]);
+        if s.may(case[0]) && !take(case[1]) {
+            return None;
+        }
+    }
+    // The default runs for a variant no case names. A variant past 64
+    // never is in an `In` set.
+    let default_runs = match s {
+        Set::In(m) => m & !cases != 0,
+        Set::Out(_) => true,
+    };
+    if default_runs && default != NONE && !take(default) {
+        return None;
+    }
+    only
+}
+
+/// One step of a key's place: an element's index is a constant, a scalar
+/// local's current value, or a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Field(u32),
+    Deref,
+    Variant(u32),
+    Elem(Index),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Index {
+    Const(u64),
+    Local(u32),
+    Value(u32),
+}
+
+/// A place a test reads, as a node of the body's place tree: a local or a
+/// value, then steps. `mem` says whether memory another name reaches
+/// holds it: a step through a dereference, or a root local a `&mut`, a
+/// closure or a cell reaches.
+struct Node {
+    mem: bool,
+    loc: bool,
+}
+
+/// The place tree of the tested values (hash-consed: equal places are one
+/// node), and the locals any key reads, whose stores kill facts.
+struct Keys {
+    nodes: Vec<Node>,
+    roots: HashMap<(bool, u32), u32>,
+    children: HashMap<(u32, Step), u32>,
+    watched: Vec<bool>,
+}
+
+impl Keys {
+    fn root(&mut self, local: bool, id: u32, exposed: &[bool]) -> u32 {
+        let next = u32_of(self.nodes.len());
+        let at = *self.roots.entry((local, id)).or_insert(next);
+        if at == next {
+            let mem = local && exposed.get(id as usize) == Some(&true);
+            self.nodes.push(Node { mem, loc: local });
+            if local && let Some(w) = self.watched.get_mut(id as usize) {
+                *w = true;
+            }
+        }
+        at
+    }
+
+    fn child(&mut self, parent: u32, step: Step) -> u32 {
+        let next = u32_of(self.nodes.len());
+        let at = *self.children.entry((parent, step)).or_insert(next);
+        if at == next {
+            let up = &self.nodes[parent as usize];
+            let node = Node {
+                mem: up.mem || step == Step::Deref,
+                loc: up.loc || matches!(step, Step::Elem(Index::Local(_))),
+            };
+            self.nodes.push(node);
+            if let Step::Elem(Index::Local(l)) = step
+                && let Some(w) = self.watched.get_mut(l as usize)
+            {
+                *w = true;
+            }
+        }
+        at
+    }
+}
+
+/// The block tree: a non-block's parent is the block that lists it, a
+/// block's the instruction that runs it ([`hd_tir::ir::Nest`]'s), with an
+/// instruction's blocks in the order of its operands, so a `match`'s
+/// decision comes before its arms.
+struct Tree {
+    parent: Vec<u32>,
+    entry: Vec<u32>,
+    exit: Vec<u32>,
+    order: Vec<u32>,
+}
+
+impl Tree {
+    fn new(b: &Body, topo: &Topology) -> Self {
+        let n = b.len();
+        let parent: Vec<u32> = (0..n)
+            .map(|i| match (b.tags[i], topo.is_root[i]) {
+                (Tag::Block, true) => NONE,
+                (Tag::Block, false) => topo.owner[i],
+                _ => topo.blk[i],
+            })
+            .collect();
+        // The blocks each instruction runs that its operands do not name
+        // (a cancel block, an exit chain's node), in index order.
+        let (owned_at, owned) = buckets(n, |i| {
+            if b.tags[i] == Tag::Block && !topo.is_root[i] {
+                topo.owner[i]
+            } else {
+                NONE
+            }
+        });
+        let mut kid_at = Vec::with_capacity(n + 1);
+        let mut kids = Vec::with_capacity(n);
+        let mut seen = vec![false; n];
+        for i in 0..n {
+            kid_at.push(u32_of(kids.len()));
+            if b.tags[i] == Tag::Block {
+                for &m in b.record(b.data[i][0]) {
+                    charge(1);
+                    if (m as usize) < n && parent[m as usize] == u32_of(i) {
+                        kids.push(m);
+                    }
+                }
+            } else {
+                slots(b, i, |_, x, w| {
+                    charge(1);
+                    if w == Word::Block
+                        && (x as usize) < n
+                        && parent[x as usize] == u32_of(i)
+                        && !seen[x as usize]
+                    {
+                        seen[x as usize] = true;
+                        kids.push(x);
+                    }
+                });
+            }
+            for &x in &owned[owned_at[i] as usize..owned_at[i + 1] as usize] {
+                if b.tags[i] != Tag::Block && seen[x as usize] {
+                    continue;
+                }
+                seen[x as usize] = true;
+                kids.push(x);
+            }
+        }
+        kid_at.push(u32_of(kids.len()));
+        let mut entry = vec![NONE; n];
+        let mut order = Vec::with_capacity(n);
+        let mut stack = Vec::new();
+        for root in (0..n).filter(|&i| topo.is_root[i]) {
+            stack.push(u32_of(root));
+            while let Some(x) = stack.pop() {
+                let x = x as usize;
+                if entry[x] != NONE {
+                    continue;
+                }
+                entry[x] = u32_of(order.len());
+                order.push(u32_of(x));
+                stack.extend(
+                    kids[kid_at[x] as usize..kid_at[x + 1] as usize]
+                        .iter()
+                        .rev(),
+                );
+            }
+        }
+        let mut size = vec![1u32; n];
+        for &x in order.iter().rev() {
+            let p = parent[x as usize] as usize;
+            if p < n && entry[p] != NONE {
+                size[p] += size[x as usize];
+            }
+        }
+        let exit = (0..n)
+            .map(|i| entry[i].saturating_add(size[i] - 1))
+            .collect();
+        Self {
+            parent,
+            entry,
+            exit,
+            order,
+        }
+    }
+
+    /// Whether instruction `j` is in `i`'s subtree.
+    fn holds(&self, i: u32, j: u32) -> bool {
+        let (e, p) = (self.entry[i as usize], self.entry[j as usize]);
+        e != NONE && p != NONE && e <= p && p <= self.exit[i as usize]
+    }
+}
+
+/// Whether statement `d` runs before `j` on every path to it: a later
+/// statement of `d`'s block, or one inside it, holds `j`.
+fn dominates(b: &Body, tree: &Tree, d: u32, j: u32) -> bool {
+    let blk = tree.parent[d as usize];
+    (blk as usize) < b.len()
+        && b.tags[blk as usize] == Tag::Block
+        && tree.holds(blk, j)
+        && tree.entry[j as usize] > tree.exit[d as usize]
+}
+
+/// What an instruction may change, as bits.
+const MEM: u8 = 1;
+const LOC: u8 = 2;
+
+/// The memory and local generations current at a point.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Gen {
+    mem: u32,
+    loc: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Fact {
+    set: Set,
+    /// The last preorder number of the fact's scope.
+    hi: u32,
+    at: Gen,
+}
+
+/// A statement with blocks, open in the walk.
+struct Frame {
+    at: u32,
+    exit: u32,
+    /// The generations its alternatives start from.
+    start: Gen,
+    /// The generations from before it, which hold after it when nothing it
+    /// finishes through may kill.
+    before: Gen,
+    /// An `if`'s facts for its `then` and its `else`, `truths[lo..mid]` and
+    /// `truths[mid..hi]`.
+    truths: [usize; 3],
+    /// The length of the fact log when it opened.
+    log: usize,
+}
+
+/// A `match`'s tested place and, per arm, the variants that reach it.
+#[derive(Clone, Copy)]
+struct MatchInfo {
+    key: (u32, u32),
+    arms: usize,
+}
+
+struct Walk<'a> {
+    b: &'a Body,
+    tree: &'a Tree,
+    keys: Keys,
+    /// The key of each tested value, and the read its fact rests on.
+    tested: HashMap<u32, (u32, u32)>,
+    kill: Vec<u8>,
+    inner_kill: Vec<u8>,
+    /// Each block's `Break`s and the value of its last one.
+    breaks: Vec<(u32, u32)>,
+    now: Gen,
+    next: u32,
+    stamps: Vec<Gen>,
+    facts: HashMap<u32, Vec<Fact>>,
+    frames: Vec<Frame>,
+    truths: Vec<(u32, u32, Set)>,
+    cases: HashMap<u32, Option<Set>>,
+    matches: HashMap<u32, MatchInfo>,
+    arm_sets: Vec<Option<Set>>,
+    arm_of: HashMap<u32, (u32, u32)>,
+    seen: Vec<u8>,
+    deciders: Vec<(u32, u32)>,
+    decided: Vec<(u32, u32, u32)>,
+    /// Per `Scope` that finishes only through one `Break`: the
+    /// generations and the facts there, which hold after the `Scope`.
+    carried: HashMap<u32, (Gen, Vec<(u32, Set)>)>,
+    /// Each fact in the order it was recorded, with its key: a `Scope`'s
+    /// are those recorded since it opened ([`Frame::log`]).
+    log: Vec<(u32, Fact)>,
+    /// Each open `Scope`'s [`Frame::log`].
+    opened: HashMap<u32, usize>,
+}
+
+/// Folds each tag test a dominating test on the same place decides
+/// ([`self`]). `writes` says whether a call of a callee may write memory
+/// its caller reaches. Returns whether it changed `b`; the caller then
+/// sweeps what nothing reaches (`hd_mono::defaults::fold`).
+pub fn run(b: &mut Body, writes: &dyn Fn(&Callee) -> bool) -> bool {
+    // A fold needs two tests.
+    let mut tests = 0;
+    for &t in &b.tags {
+        charge(1);
+        tests += usize::from(t == Tag::SwitchTag);
+    }
+    if tests < 2 {
+        return false;
+    }
+    let decided = {
+        let topo = Topology::new(b);
+        let tree = Tree::new(b, &topo);
+        let mut walk = Walk::new(b, &tree, writes);
+        walk.walk();
+        walk.decided
+    };
+    if decided.is_empty() {
+        return false;
+    }
+    let mut matches = Vec::new();
+    for &(s, blk, m) in &decided {
+        let rec = b.push_record(&[blk]);
+        b.data[s as usize][1] = rec;
+        if m != NONE {
+            matches.push(m);
+        }
+    }
+    matches.sort_stable();
+    matches.dedup();
+    for m in matches {
+        unreached_arms(b, m);
+    }
+    true
+}
+
+/// Makes each arm of `match` `m` that no decision reaches any more hold
+/// an `Unreachable` (`hd_mono::defaults::unreachable_arm`). A decision
+/// with a statement this does not follow keeps every arm.
+fn unreached_arms(b: &mut Body, m: u32) {
+    let blocks = b.record(b.data[m as usize][1]).to_vec();
+    let Some((&decision, arms)) = blocks.split_first() else {
+        return;
+    };
+    let mut reached = vec![false; arms.len()];
+    let mut work = vec![decision];
+    let mut seen = HashSet::default();
+    while let Some(blk) = work.pop() {
+        if blk == NONE || !seen.insert(blk) || b.tags.get(blk as usize) != Some(&Tag::Block) {
+            continue;
+        }
+        for &x in b.record(b.data[blk as usize][0]) {
+            charge(1);
+            let [a, w] = b.data[x as usize];
+            match b.tags[x as usize] {
+                Tag::ToArm => {
+                    if let Some(r) = reached.get_mut(a as usize) {
+                        *r = true;
+                    }
+                }
+                Tag::SwitchTag | Tag::SwitchInt => {
+                    let rec = b.record(w);
+                    let (default, pairs) = rec.split_last().map_or((NONE, rec), |(&d, p)| (d, p));
+                    work.extend(pairs.as_chunks::<2>().0.iter().map(|c| c[1]));
+                    work.push(default);
+                }
+                Tag::Guard => {
+                    let rec = b.record(w);
+                    if let Some(r) = rec.first().and_then(|&k| reached.get_mut(k as usize)) {
+                        *r = true;
+                    }
+                    work.extend(rec.get(1).copied());
+                }
+                Tag::Block
+                | Tag::Read
+                | Tag::Store
+                | Tag::Prim
+                | Tag::Coerce
+                | Tag::Unreachable
+                | Tag::Return => {}
+                _ => return,
+            }
+        }
+    }
+    for (k, &arm) in arms.iter().enumerate() {
+        if !reached[k] {
+            hd_mono::defaults::unreachable_arm(b, arm);
+        }
+    }
+}
+
+/// Whether a local may change behind a name other than its own: a
+/// closure captures it, or a `&mut` of it is taken.
+fn exposed(b: &Body) -> Vec<bool> {
+    let mut out: Vec<bool> = b
+        .local_flags
+        .iter()
+        .map(|&f| f & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED) != 0)
+        .collect();
+    for l in &b.cap_local {
+        if let Some(o) = out.get_mut(l.idx()) {
+            *o = true;
+        }
+    }
+    for i in 0..b.len() {
+        charge(1);
+        if b.tags[i] == Tag::Ref
+            && b.data[i][1] & ref_word::MUT != 0
+            && let Some(p) = b.decode_place(b.data[i][0])
+            && let PlaceRoot::Local(l) = p.root
+            && let Some(o) = out.get_mut(l.idx())
+        {
+            *o = true;
+        }
+    }
+    out
+}
+
+impl<'a> Walk<'a> {
+    fn new(b: &'a Body, tree: &'a Tree, writes: &dyn Fn(&Callee) -> bool) -> Self {
+        let n = b.len();
+        let exposed = exposed(b);
+        let mut breaks = vec![(0u32, NONE); n];
+        for i in 0..n {
+            if b.tags[i] == Tag::Break
+                && let Some(&blk) = b.label_inst.get(b.data[i][0] as usize)
+                && let Some(e) = breaks.get_mut(blk as usize)
+            {
+                e.0 += 1;
+                e.1 = b.data[i][1];
+            }
+        }
+        let mut walk = Self {
+            b,
+            tree,
+            keys: Keys {
+                nodes: Vec::new(),
+                roots: HashMap::default(),
+                children: HashMap::default(),
+                watched: vec![false; b.local_ty.len()],
+            },
+            tested: HashMap::default(),
+            kill: vec![0; n],
+            inner_kill: vec![0; n],
+            breaks,
+            now: Gen { mem: 0, loc: 0 },
+            next: 0,
+            stamps: vec![Gen { mem: 0, loc: 0 }; n],
+            facts: HashMap::default(),
+            frames: Vec::new(),
+            truths: Vec::new(),
+            cases: HashMap::default(),
+            matches: HashMap::default(),
+            arm_sets: Vec::new(),
+            arm_of: HashMap::default(),
+            seen: vec![0; n],
+            deciders: Vec::new(),
+            decided: Vec::new(),
+            carried: HashMap::default(),
+            log: Vec::new(),
+            opened: HashMap::default(),
+        };
+        let single = single_stores(b, tree, &exposed);
+        for i in 0..n {
+            if b.tags[i] == Tag::SwitchTag
+                && let v = b.data[i][0]
+                && Ref(v).as_inst().is_some()
+                && !walk.tested.contains_key(&v)
+                && let Some(k) = walk.value_key(v, &exposed, &single)
+            {
+                walk.tested.insert(v, k);
+            }
+        }
+        for i in 0..n {
+            charge(1);
+            walk.kill[i] = kill(b, i, &walk.keys.watched, writes);
+        }
+        // Children before parents: the kills of each subtree.
+        for &x in tree.order.iter().rev() {
+            let p = tree.parent[x as usize];
+            if (p as usize) < n {
+                walk.inner_kill[p as usize] |= walk.kill[x as usize] | walk.inner_kill[x as usize];
+            }
+        }
+        walk
+    }
+
+    /// The key of value `v`, which a test reads, and the read its fact
+    /// rests on (the earliest in the forwarding chain). A whole read of a
+    /// place, or a reference to one, stands for the place; a local set once
+    /// where it is read stands for its value. `None` for a value in a
+    /// global or behind a pointer.
+    fn value_key(&mut self, v: u32, exposed: &[bool], single: &[(u32, u32)]) -> Option<(u32, u32)> {
+        let b = self.b;
+        let tree = self.tree;
+        let mut since = v;
+        let earlier = |a: u32, c: u32| {
+            if tree.entry[c as usize] < tree.entry[a as usize] {
+                c
+            } else {
+                a
+            }
+        };
+        // The steps after the root, the first on top.
+        let mut pending: Vec<Proj> = Vec::new();
+        let mut root = PlaceRoot::Value(Ref(v));
+        // The instruction whose place the root is in.
+        let mut reader = v;
+        let base = loop {
+            charge(1);
+            match root {
+                PlaceRoot::Value(r) => {
+                    let i = r.as_inst().map(|i| i.0 as usize)?;
+                    match b.tags[i] {
+                        Tag::Read if b.data[i][1] != ReadMode::Move as u32 => {
+                            let p = b.decode_place(b.data[i][0])?;
+                            since = earlier(since, u32_of(i));
+                            pending.extend(p.proj.iter().rev());
+                            root = p.root;
+                            reader = u32_of(i);
+                        }
+                        Tag::Ref if pending.last() == Some(&Proj::Deref) => {
+                            let p = b.decode_place(b.data[i][0])?;
+                            pending.pop();
+                            since = earlier(since, u32_of(i));
+                            pending.extend(p.proj.iter().rev());
+                            root = p.root;
+                            reader = u32_of(i);
+                        }
+                        Tag::Coerce
+                            if b.record(b.data[i][1]).first()
+                                == Some(&(Coercion::Identity as u32)) =>
+                        {
+                            root = PlaceRoot::Value(Ref(b.data[i][0]));
+                        }
+                        Tag::Scope
+                            if let Some(w) = b.wrapper_value(i)
+                                && self.breaks[b.data[i][0] as usize].0 == 1 =>
+                        {
+                            root = PlaceRoot::Value(Ref(w));
+                        }
+                        _ => break self.keys.root(false, r.0, exposed),
+                    }
+                }
+                PlaceRoot::Local(l) => {
+                    let (store, w) = single.get(l.idx()).copied().unwrap_or((NONE, NONE));
+                    // A local stored once, whole, and lent to nothing
+                    // holds that value wherever the store dominates: a
+                    // reference to a place, or a copy of one, which the
+                    // rest of the chain reads as of `since`.
+                    if store != NONE
+                        && dominates(b, tree, store, reader)
+                        && let Some(at) = Ref(w).as_inst()
+                        && tree.entry[at.0 as usize] != NONE
+                    {
+                        since = earlier(since, at.0);
+                        root = PlaceRoot::Value(Ref(w));
+                    } else {
+                        break self.keys.root(true, l.raw(), exposed);
+                    }
+                }
+                PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => return None,
+            }
+        };
+        let mut node = base;
+        while let Some(p) = pending.pop() {
+            charge(1);
+            let step = match p {
+                Proj::Field(k) => Step::Field(k),
+                Proj::Deref => Step::Deref,
+                Proj::Variant(k) => Step::Variant(k),
+                Proj::Elem(ix) => Step::Elem(match ix.as_inst() {
+                    None => {
+                        let row = (ix.0 & !Ref::CONST_BIT) as usize;
+                        Index::Const(b.consts.get(row)?.1)
+                    }
+                    Some(j) => match b.local_read(j.0 as usize) {
+                        Some(l)
+                            if !exposed.get(l.idx()).copied().unwrap_or(true)
+                                && b.local_ty[l.idx()].0 < Ty::STRING.0 =>
+                        {
+                            since = earlier(since, j.0);
+                            Index::Local(l.raw())
+                        }
+                        _ => Index::Value(j.0),
+                    },
+                }),
+            };
+            node = self.keys.child(node, step);
+        }
+        (tree.entry[since as usize] != NONE).then_some((node, since))
+    }
+
+    fn fresh(&mut self) -> u32 {
+        self.next += 1;
+        self.next
+    }
+
+    /// The generations after a statement that started at `before` and may
+    /// kill `k` on its ways out.
+    fn after(&mut self, before: Gen, k: u8) -> Gen {
+        Gen {
+            mem: if k & MEM != 0 {
+                self.fresh()
+            } else {
+                before.mem
+            },
+            loc: if k & LOC != 0 {
+                self.fresh()
+            } else {
+                before.loc
+            },
+        }
+    }
+
+    fn valid(&self, node: u32, at: Gen) -> bool {
+        let n = &self.keys.nodes[node as usize];
+        (!n.loc || at.loc == self.now.loc) && (!n.mem || at.mem == self.now.mem)
+    }
+
+    /// The fact on `node` that holds at preorder number `p`.
+    fn lookup(&mut self, node: u32, p: u32) -> Option<Set> {
+        let stack = self.facts.get_mut(&node)?;
+        while stack.last().is_some_and(|f| f.hi < p) {
+            charge(1);
+            stack.pop();
+        }
+        let top = stack.last()?;
+        let (set, at) = (top.set, top.at);
+        self.valid(node, at).then_some(set)
+    }
+
+    /// Records that `node` holds a variant of `set` through preorder
+    /// number `hi`, as read at `since`, where the walk is at `p`.
+    fn push(&mut self, (node, since): (u32, u32), set: Set, p: u32, hi: u32) {
+        if hi < p || !self.valid(node, self.stamps[since as usize]) {
+            return;
+        }
+        self.put(node, set, p, hi);
+    }
+
+    /// Records that `node` holds a variant of `set` from here, preorder
+    /// number `p`, through `hi`.
+    fn put(&mut self, node: u32, set: Set, p: u32, hi: u32) {
+        if hi < p {
+            return;
+        }
+        let set = match self.lookup(node, p) {
+            Some(outer) => set.meet(outer),
+            None => set,
+        };
+        let fact = Fact {
+            set,
+            hi,
+            at: self.now,
+        };
+        self.facts.entry(node).or_default().push(fact);
+        self.log.push((node, fact));
+    }
+
+    /// At `Break` `x`, preorder number `p`, the only way out of its
+    /// `Scope`: the facts that hold here, the ones recorded since the
+    /// `Scope` opened that are still in scope and current.
+    fn exit_by(&mut self, x: usize, p: u32) {
+        let Some(scope) = self.only_exit(x) else {
+            return;
+        };
+        let Some(&from) = self.opened.get(&scope) else {
+            return;
+        };
+        let mut facts = Vec::new();
+        for k in from..self.log.len() {
+            charge(1);
+            let (node, f) = self.log[k];
+            if f.hi >= p && self.valid(node, f.at) {
+                facts.push((node, f.set));
+            }
+        }
+        self.carried.insert(scope, (self.now, facts));
+    }
+
+    fn walk(&mut self) {
+        let tree = self.tree;
+        let b = self.b;
+        for k in 0..tree.order.len() {
+            let x = tree.order[k];
+            let p = u32_of(k);
+            while self.frames.last().is_some_and(|f| f.exit < p) {
+                if let Some(f) = self.frames.pop() {
+                    self.leave(&f, p);
+                }
+            }
+            while self.deciders.last().is_some_and(|d| d.0 < p) {
+                self.deciders.pop();
+            }
+            let i = x as usize;
+            if b.tags[i] == Tag::Block {
+                let owner = tree.parent[i];
+                if owner == NONE {
+                    // A sub-body starts fresh.
+                    self.now = Gen {
+                        mem: self.fresh(),
+                        loc: self.fresh(),
+                    };
+                } else {
+                    self.enter(x, owner, p);
+                }
+            }
+            self.stamps[i] = self.now;
+            let tag = b.tags[i];
+            if tag == Tag::SwitchTag {
+                self.switch(x, p);
+            } else if tag == Tag::Break {
+                self.exit_by(i, p);
+            } else if tag == Tag::Match {
+                self.decision(x);
+            }
+            if self.kill[i] != 0 {
+                let k = self.kill[i];
+                self.now = self.after(self.now, k);
+            }
+            if b.tags[i] != Tag::Block && tree.exit[i] > p {
+                self.open(x);
+            }
+        }
+    }
+
+    /// Opens statement `x`, which runs blocks.
+    fn open(&mut self, x: u32) {
+        let b = self.b;
+        let i = x as usize;
+        let before = self.now;
+        let mut start = before;
+        let mut truths = [self.truths.len(); 3];
+        let tag = b.tags[i];
+        // A loop that may kill does on its back edge, before its body.
+        if tag == Tag::Loop {
+            start = self.after(before, self.inner_kill[i]);
+            self.now = start;
+        } else if tag == Tag::Match {
+            if let Some(&d) = b.record(b.data[i][1]).first()
+                && (d as usize) < b.len()
+            {
+                start = self.after(before, self.inner_kill[d as usize] | self.kill[d as usize]);
+                self.deciders.push((self.tree.exit[d as usize], x));
+            }
+        } else if tag == Tag::Scope {
+            self.opened.insert(x, self.log.len());
+        } else if tag == Tag::If {
+            let cond = b.data[i][0];
+            self.truth(cond, true);
+            truths[1] = self.truths.len();
+            self.truth(cond, false);
+            truths[2] = self.truths.len();
+        }
+        self.frames.push(Frame {
+            at: x,
+            exit: self.tree.exit[i],
+            start,
+            before,
+            truths,
+            log: self.log.len(),
+        });
+    }
+
+    /// Enters block `x`, which statement `owner` runs: an alternative
+    /// starts from its test's generations, and the facts its test
+    /// establishes hold in it.
+    fn enter(&mut self, x: u32, owner: u32, p: u32) {
+        let b = self.b;
+        let o = owner as usize;
+        let hi = self.tree.exit[x as usize];
+        let Some(top) = self.frames.last() else {
+            return;
+        };
+        if top.at != owner {
+            return;
+        }
+        let (start, before, truths) = (top.start, top.before, top.truths);
+        let tag = b.tags[o];
+        if tag == Tag::SwitchTag {
+            self.now = before;
+            if let Some(&key) = self.tested.get(&b.data[o][0])
+                && let Some(&Some(set)) = self.cases.get(&x)
+            {
+                self.push(key, set, p, hi);
+            }
+        } else if tag == Tag::SwitchInt {
+            self.now = before;
+        } else if tag == Tag::If {
+            self.now = before;
+            let arms = b.record(b.data[o][1]);
+            let range = if arms.first() == Some(&x) {
+                truths[0]..truths[1]
+            } else {
+                truths[1]..truths[2]
+            };
+            for k in range {
+                let (node, since, set) = self.truths[k];
+                self.push((node, since), set, p, hi);
+            }
+        } else if tag == Tag::Match {
+            if b.record(b.data[o][1]).first() == Some(&x) {
+                return;
+            }
+            self.now = start;
+            if let Some(&(m, k)) = self.arm_of.get(&x)
+                && m == owner
+                && let Some(info) = self.matches.get(&m).copied()
+                && let Some(&Some(set)) = self.arm_sets.get(info.arms + k as usize)
+            {
+                self.push(info.key, set, p, hi);
+            }
+        }
+    }
+
+    /// Leaves statement frame `f`, at preorder number `p`: the generations
+    /// after it, and the facts its ways that finish leave for the rest of
+    /// its block.
+    fn leave(&mut self, f: &Frame, p: u32) {
+        let b = self.b;
+        let i = f.at as usize;
+        let finishes = |blk: u32| blk == NONE || b.ty.get(blk as usize) != Some(&Ty::NEVER);
+        let sub = |blk: u32| -> u8 {
+            if (blk as usize) < b.len() {
+                self.kill[blk as usize] | self.inner_kill[blk as usize]
+            } else {
+                0
+            }
+        };
+        let parent = self.tree.parent[i];
+        let hi = if (parent as usize) < b.len() {
+            self.reach(parent)
+        } else {
+            0
+        };
+        match b.tags[i] {
+            Tag::If => {
+                let arms = b.record(b.data[i][1]);
+                let then = arms.first().copied().unwrap_or(NONE);
+                let other = arms.get(1).copied().unwrap_or(NONE);
+                let mut k = 0;
+                for blk in [then, other] {
+                    if finishes(blk) {
+                        k |= sub(blk);
+                    }
+                }
+                self.now = self.after(f.before, k);
+                let range = match (finishes(then), finishes(other)) {
+                    (true, false) => f.truths[0]..f.truths[1],
+                    (false, true) => f.truths[1]..f.truths[2],
+                    _ => 0..0,
+                };
+                for k in range {
+                    let (node, since, set) = self.truths[k];
+                    self.push((node, since), set, p, hi);
+                }
+            }
+            // Only the end of its block reaches what follows: the
+            // generations there hold after it.
+            Tag::Scope if self.falls_out(f.at) => {}
+            Tag::Scope if let Some((at, facts)) = self.carried.remove(&f.at) => {
+                // Its one `Break` dominates what follows it: the facts
+                // there hold after it, as of that `Break`.
+                self.now = at;
+                self.log.truncate(f.log);
+                for (node, set) in facts {
+                    charge(1);
+                    self.put(node, set, p, hi);
+                }
+            }
+            Tag::Match => {
+                let blocks = b.record(b.data[i][1]);
+                let mut k = blocks.first().map_or(0, |&d| sub(d));
+                for &arm in blocks.iter().skip(1) {
+                    if finishes(arm) {
+                        k |= sub(arm);
+                    }
+                }
+                self.now = self.after(f.before, k);
+                if let Some(info) = self.matches.get(&f.at).copied() {
+                    let mut set: Option<Set> = None;
+                    let mut all = true;
+                    let mut known = true;
+                    for (k, &arm) in blocks.iter().skip(1).enumerate() {
+                        charge(1);
+                        if !finishes(arm) {
+                            all = false;
+                            continue;
+                        }
+                        match self.arm_sets.get(info.arms + k).copied().flatten() {
+                            Some(s) => set = Some(set.map_or(s, |t| t.join(s))),
+                            None => known = false,
+                        }
+                    }
+                    if !all
+                        && known
+                        && let Some(set) = set
+                    {
+                        self.push(info.key, set, p, hi);
+                    }
+                }
+            }
+            Tag::SwitchTag => {
+                let rec = b.record(b.data[i][1]);
+                let (&default, pairs) = rec.split_last().unwrap_or((&NONE, &[]));
+                let mut k = 0;
+                let mut set: Option<Set> = None;
+                let mut all = true;
+                let mut known = true;
+                let mut cases = 0u64;
+                for case in pairs.as_chunks::<2>().0 {
+                    charge(1);
+                    cases |= bit(case[0]);
+                    if !finishes(case[1]) {
+                        all = false;
+                        continue;
+                    }
+                    k |= sub(case[1]);
+                    if case[0] < 64 {
+                        set = Some(
+                            set.map_or(Set::In(bit(case[0])), |t| t.join(Set::In(bit(case[0])))),
+                        );
+                    } else {
+                        known = false;
+                    }
+                }
+                if default != NONE {
+                    if finishes(default) {
+                        k |= sub(default);
+                        let s = Set::Out(cases);
+                        set = Some(set.map_or(s, |t| t.join(s)));
+                    } else {
+                        all = false;
+                    }
+                }
+                self.now = self.after(f.before, k);
+                if !all
+                    && known
+                    && let Some(set) = set
+                    && let Some(&key) = self.tested.get(&b.data[i][0])
+                {
+                    self.push(key, set, p, hi);
+                }
+            }
+            _ => {
+                let k = self.inner_kill[i];
+                self.now = self.after(f.before, k);
+            }
+        }
+        if b.tags[i] == Tag::If {
+            self.truths.truncate(f.truths[0]);
+        }
+    }
+
+    /// Whether only the end of `Scope` `s`'s block leaves it: no `Break`
+    /// does.
+    fn falls_out(&self, s: u32) -> bool {
+        let body = self.b.data[s as usize][0];
+        self.breaks.get(body as usize).map(|e| e.0) == Some(0)
+    }
+
+    /// The `Scope` whose only way out `Break` `x` is: the `Scope`'s one
+    /// `Break`, from a block that never falls through ([`diverges`]).
+    fn only_exit(&self, x: usize) -> Option<u32> {
+        let b = self.b;
+        let &body = b.label_inst.get(b.data[x][0] as usize)?;
+        let scope = *self.tree.parent.get(body as usize)?;
+        (b.tags.get(scope as usize) == Some(&Tag::Scope)
+            && b.data[scope as usize][0] == body
+            && self.breaks.get(body as usize).map(|e| e.0) == Some(1)
+            && diverges(b, body))
+        .then_some(scope)
+    }
+
+    /// The last preorder number a fact that holds at the end of block
+    /// `blk` holds through: past each `Scope` that only its block's end
+    /// leaves, out to the first block that ends otherwise.
+    fn reach(&self, mut blk: u32) -> u32 {
+        let b = self.b;
+        loop {
+            charge(1);
+            let owner = self.tree.parent[blk as usize];
+            if b.tags.get(owner as usize) == Some(&Tag::Scope)
+                && b.data[owner as usize][0] == blk
+                && self.falls_out(owner)
+                && let Some(&up) = self.tree.parent.get(owner as usize)
+                && (up as usize) < b.len()
+            {
+                blk = up;
+            } else {
+                return self.tree.exit[blk as usize];
+            }
+        }
+    }
+
+    /// At switch `s`: folds it where a fact decides it, and records the
+    /// variants each of its blocks runs for.
+    fn switch(&mut self, s: u32, p: u32) {
+        let b = self.b;
+        let i = s as usize;
+        let rec = b.record(b.data[i][1]);
+        // The switch tests the value it reads, which stands for its place
+        // only while nothing changed the place since the read.
+        if let Some(&(node, since)) = self.tested.get(&b.data[i][0])
+            && self.valid(node, self.stamps[since as usize])
+            && let Some(set) = self.lookup(node, p)
+            && let Some(blk) = target(rec, set)
+            && rec != [blk]
+        {
+            let m = self
+                .deciders
+                .last()
+                .filter(|d| d.0 >= p)
+                .map_or(NONE, |d| d.1);
+            self.decided.push((s, blk, m));
+        }
+        let Some((&default, pairs)) = rec.split_last() else {
+            return;
+        };
+        let mut cases = 0u64;
+        for case in pairs.as_chunks::<2>().0 {
+            charge(1);
+            cases |= bit(case[0]);
+            let one = (case[0] < 64).then(|| Set::In(bit(case[0])));
+            let e = self.cases.entry(case[1]).or_insert(Some(Set::In(0)));
+            *e = match (*e, one) {
+                (Some(a), Some(c)) => Some(a.join(c)),
+                _ => None,
+            };
+        }
+        if default != NONE {
+            let e = self.cases.entry(default).or_insert(Some(Set::In(0)));
+            *e = e.map(|a| a.join(Set::Out(cases)));
+        }
+    }
+
+    /// At `match` `m`: the variants of its tested place that reach each
+    /// arm, from the first switch of its decision. Each target block is
+    /// scanned once, past any `match` inside it.
+    fn decision(&mut self, m: u32) {
+        let b = self.b;
+        let tree = self.tree;
+        let blocks = b.record(b.data[m as usize][1]);
+        let Some((&decision, arms)) = blocks.split_first() else {
+            return;
+        };
+        for (k, &arm) in arms.iter().enumerate() {
+            self.arm_of.insert(arm, (m, u32_of(k)));
+        }
+        if b.tags.get(decision as usize) != Some(&Tag::Block) {
+            return;
+        }
+        let mut switch = None;
+        for &x in b.record(b.data[decision as usize][0]) {
+            charge(1);
+            match b.tags[x as usize] {
+                Tag::Block | Tag::Read | Tag::Coerce | Tag::Prim => {}
+                Tag::SwitchTag => {
+                    switch = Some(x);
+                    break;
+                }
+                _ => break,
+            }
+        }
+        let Some(s) = switch else {
+            return;
+        };
+        let Some(&key) = self.tested.get(&b.data[s as usize][0]) else {
+            return;
+        };
+        let rec = b.record(b.data[s as usize][1]);
+        let Some((&default, pairs)) = rec.split_last() else {
+            return;
+        };
+        let n = arms.len();
+        let mut ins = vec![0u64; n];
+        let mut big = vec![false; n];
+        let mut by_default = vec![false; n];
+        let mut reach: HashMap<u32, Vec<u32>> = HashMap::default();
+        let mut reached = |blk: u32| -> Vec<u32> {
+            if let Some(r) = reach.get(&blk) {
+                return r.clone();
+            }
+            let mut out = Vec::new();
+            if (blk as usize) < b.len() && tree.entry[blk as usize] != NONE {
+                let (lo, hi) = (tree.entry[blk as usize], tree.exit[blk as usize]);
+                let mut q = lo;
+                while q <= hi {
+                    charge(1);
+                    let y = tree.order[q as usize] as usize;
+                    let tag = b.tags[y];
+                    if tag == Tag::ToArm {
+                        out.push(b.data[y][0]);
+                    } else if tag == Tag::Guard {
+                        out.extend(b.record(b.data[y][1]).first().copied());
+                    // Another match's arms are its own.
+                    } else if tag == Tag::Match {
+                        q = tree.exit[y] + 1;
+                        continue;
+                    }
+                    q += 1;
+                }
+            }
+            reach.insert(blk, out.clone());
+            out
+        };
+        let mut cases = 0u64;
+        for case in pairs.as_chunks::<2>().0 {
+            cases |= bit(case[0]);
+            for k in reached(case[1]) {
+                let k = k as usize;
+                if k < n {
+                    if case[0] < 64 {
+                        ins[k] |= bit(case[0]);
+                    } else {
+                        big[k] = true;
+                    }
+                }
+            }
+        }
+        if default != NONE {
+            for k in reached(default) {
+                if let Some(d) = by_default.get_mut(k as usize) {
+                    *d = true;
+                }
+            }
+        }
+        let start = self.arm_sets.len();
+        for k in 0..n {
+            self.arm_sets.push(if by_default[k] {
+                Some(Set::Out(cases & !ins[k]))
+            } else if big[k] {
+                None
+            } else {
+                Some(Set::In(ins[k]))
+            });
+        }
+        self.matches.insert(m, MatchInfo { key, arms: start });
+    }
+
+    /// The facts value `cond` gives where it is `t`: through `not`, `and`,
+    /// `or`, an identity conversion and a block's or wrapper `Scope`'s one
+    /// value, down to a `match` whose arms make constants. Each operator is
+    /// followed once per polarity in the whole body.
+    fn truth(&mut self, cond: u32, t: bool) {
+        let b = self.b;
+        let mut work = vec![(cond, t)];
+        while let Some((w, t)) = work.pop() {
+            let Some(i) = Ref(w).as_inst().map(|i| i.0 as usize) else {
+                continue;
+            };
+            if i >= b.len() {
+                continue;
+            }
+            let mark = 1u8 << u8::from(t);
+            if self.seen[i] & mark != 0 {
+                continue;
+            }
+            self.seen[i] |= mark;
+            charge(1);
+            let [a, c] = b.data[i];
+            let tag = b.tags[i];
+            if tag == Tag::Scope {
+                if let Some(v) = b.wrapper_value(i)
+                    && self.breaks[a as usize].0 == 1
+                {
+                    work.push((v, t));
+                } else if b.record(c).is_empty() {
+                    work.push((a, t));
+                }
+            } else if tag == Tag::Block {
+                let (n, v) = self.breaks[i];
+                if n == 0 && c != NONE {
+                    work.push((c, t));
+                } else if n == 1 && c == NONE && v != NONE {
+                    work.push((v, t));
+                }
+            } else if tag == Tag::Coerce
+                && b.record(c).first() == Some(&(Coercion::Identity as u32))
+            {
+                work.push((a, t));
+            } else if tag == Tag::Prim
+                && PrimOp::from_u32(a) == Some(PrimOp::Not)
+                && b.ty[i] == Ty::BOOL
+            {
+                if let &[x] = b.record(c) {
+                    work.push((x, !t));
+                }
+            } else if tag == Tag::And && t {
+                work.extend([(a, true), (c, true)]);
+            } else if tag == Tag::Or && !t {
+                work.extend([(a, false), (c, false)]);
+            } else if tag == Tag::Match && b.ty[i] == Ty::BOOL {
+                self.match_truth(i, t);
+            }
+        }
+    }
+
+    /// The fact `match` `m`, whose arms make `bool`s, gives where its value
+    /// is `t`: its tested place holds a variant that reaches an arm that
+    /// finishes and may make `t`.
+    fn match_truth(&mut self, m: usize, t: bool) {
+        let b = self.b;
+        let Some(info) = self.matches.get(&u32_of(m)).copied() else {
+            return;
+        };
+        let mut set: Option<Set> = None;
+        for (k, &arm) in b.record(b.data[m][1]).iter().skip(1).enumerate() {
+            charge(1);
+            if b.ty.get(arm as usize) == Some(&Ty::NEVER) {
+                continue;
+            }
+            if constant_bool(b, arm) == Some(!t) {
+                continue;
+            }
+            let Some(s) = self.arm_sets.get(info.arms + k).copied().flatten() else {
+                return;
+            };
+            set = Some(set.map_or(s, |u| u.join(s)));
+        }
+        if let Some(set) = set {
+            self.truths.push((info.key.0, info.key.1, set));
+        }
+    }
+}
+
+/// The constant an arm block of no statements makes, if it makes a `bool`
+/// constant.
+fn constant_bool(b: &Body, arm: u32) -> Option<bool> {
+    let i = arm as usize;
+    if b.tags.get(i) != Some(&Tag::Block) {
+        return None;
+    }
+    let [list, tail] = b.data[i];
+    if b.record(list)
+        .iter()
+        .any(|&m| b.tags[m as usize] != Tag::Block)
+    {
+        return None;
+    }
+    let row = Ref(tail)
+        .as_inst()
+        .is_none()
+        .then_some(tail & !Ref::CONST_BIT)?;
+    let &(ty, bits) = b.consts.get(row as usize)?;
+    (ty == Ty::BOOL).then_some(bits != 0)
+}
+
+/// Whether block `blk` never falls through: it is `never`, or one of its
+/// statements is (its member blocks are other statements' arms).
+fn diverges(b: &Body, blk: u32) -> bool {
+    let i = blk as usize;
+    b.ty.get(i) == Some(&Ty::NEVER)
+        || b.record(b.data[i][0]).iter().any(|&m| {
+            charge(1);
+            b.tags[m as usize] != Tag::Block && b.ty[m as usize] == Ty::NEVER
+        })
+}
+
+/// Each local's one whole store and its value, where it is the local's
+/// only write and nothing else can change the local, `(NONE, NONE)` for
+/// any other local. A read the store dominates sees that value.
+///
+/// Before ownership a list's elements are its local's value
+/// (`types.coll.value`), so a store to `[$l [i]]` writes `$l` as a store
+/// to `[$l .f]` does, and so does a move out of any part of it. A store
+/// through a dereference writes the referent, not `$l`.
+fn single_stores(b: &Body, tree: &Tree, exposed: &[bool]) -> Vec<(u32, u32)> {
+    // Per local: its whole store and value, `NONE` before the first,
+    // `MANY` after a second write of any kind.
+    const MANY: u32 = NONE - 1;
+    let mut out = vec![(NONE, NONE); b.local_ty.len()];
+    for i in 0..b.len() {
+        charge(1);
+        let write = match b.tags[i] {
+            Tag::Store => true,
+            Tag::Read if b.data[i][1] == ReadMode::Move as u32 => false,
+            _ => continue,
+        };
+        let Some(p) = b.decode_place(b.data[i][0]) else {
+            continue;
+        };
+        let PlaceRoot::Local(l) = p.root else {
+            continue;
+        };
+        if p.proj.contains(&Proj::Deref) {
+            continue;
+        }
+        let Some(o) = out.get_mut(l.idx()) else {
+            continue;
+        };
+        *o = if write && p.proj.is_empty() && o.0 == NONE {
+            (u32_of(i), b.data[i][1])
+        } else {
+            (MANY, NONE)
+        };
+    }
+    for (l, o) in out.iter_mut().enumerate() {
+        if o.0 == MANY
+            || o.1 == NONE
+            || exposed[l]
+            || b.local_flags[l] & local_flags::PARAM != 0
+            || tree.entry.get(o.0 as usize).is_none_or(|&e| e == NONE)
+        {
+            *o = (NONE, NONE);
+        }
+    }
+    out
+}
+
+/// What instruction `i` may change: memory another name reaches ([`MEM`]),
+/// or a local a key reads ([`LOC`]).
+fn kill(b: &Body, i: usize, watched: &[bool], writes: &dyn Fn(&Callee) -> bool) -> u8 {
+    let [a, w] = b.data[i];
+    let local_write = |word: u32| -> u8 {
+        match b.decode_place(word) {
+            Some(p) => match p.root {
+                PlaceRoot::Local(l) if !p.proj.contains(&Proj::Deref) => {
+                    if watched.get(l.idx()).copied().unwrap_or(true) {
+                        LOC
+                    } else {
+                        0
+                    }
+                }
+                _ => MEM,
+            },
+            None => MEM | LOC,
+        }
+    };
+    match b.tags[i] {
+        Tag::Store => local_write(a),
+        Tag::Read if w == ReadMode::Move as u32 => local_write(a),
+        Tag::Read
+        | Tag::Ref
+        | Tag::Prim
+        | Tag::And
+        | Tag::Or
+        | Tag::Is
+        | Tag::Coerce
+        | Tag::NewStruct
+        | Tag::CopyStruct
+        | Tag::NewVariant
+        | Tag::NewTuple
+        | Tag::NewList
+        | Tag::NewMap
+        | Tag::Closure
+        | Tag::ItemRef
+        | Tag::ProviderGet
+        | Tag::ContextNew
+        | Tag::With
+        | Tag::Hole
+        | Tag::Poison
+        | Tag::RefIdentity
+        | Tag::RefDyn
+        | Tag::Block
+        | Tag::Scope
+        | Tag::Defer
+        | Tag::If
+        | Tag::Loop
+        | Tag::Break
+        | Tag::Continue
+        | Tag::Return
+        | Tag::Unreachable
+        | Tag::Match
+        | Tag::SwitchTag
+        | Tag::SwitchInt
+        | Tag::Guard
+        | Tag::ToArm
+        | Tag::LoanBegin
+        | Tag::LoanEnd
+        | Tag::LoanClose
+        | Tag::OwnLoans => 0,
+        Tag::Call => match b.callee(i) {
+            Some(c) if !writes(&c) => 0,
+            _ => MEM,
+        },
+        Tag::Intrinsic => match IntrinsicOp::from_u32(a) {
+            Some(
+                IntrinsicOp::ListLen
+                | IntrinsicOp::MapLen
+                | IntrinsicOp::StrIndex
+                | IntrinsicOp::StrConcat
+                | IntrinsicOp::StrEq
+                | IntrinsicOp::ParamOwned
+                | IntrinsicOp::CellFlag,
+            ) => 0,
+            _ => MEM,
+        },
+        Tag::Vector if VecOp::from_u32(a) != Some(VecOp::Store) => 0,
+        // A call of a value, a suspension, a default's call, and the
+        // ownership passes' statements, which this pass never sees.
+        _ => MEM,
+    }
+}

@@ -1,0 +1,39 @@
+# @dump: own
+# @build: v8 release
+# #2993: `need_circle` returns `.Ok` only when `s` is a circle, so the
+# `?` after its inlined call is left only through that return. What
+# follows knows `s`'s variant: `radius`'s switch keeps one case and its
+# panic arm holds an `Unreachable`. In `changed`, the store after the
+# `?` keeps the test.
+use std.meta.inline
+
+pub enum Shape:
+    Dot
+    Circle(i64)
+
+impl Shape:
+    fn is_circle(&self) -> bool:
+        match self:
+            .Circle(_) => true
+            .Dot => false
+
+    fn radius(&self) -> i64:
+        match self:
+            .Circle(r) => r
+            .Dot => panic("no radius")
+
+@inline
+fn need_circle(s: &Shape) -> Result[void, i64]:
+    if s.is_circle():
+        return .Ok(())
+    .Err(-2)
+
+pub fn checked(s: Shape) -> Result[i64, i64]:
+    need_circle(&s)?
+    .Ok(s.radius())
+
+pub fn changed(start: Shape, other: Shape) -> Result[i64, i64]:
+    let mut s = start
+    need_circle(&s)?
+    s = other
+    .Ok(s.radius())

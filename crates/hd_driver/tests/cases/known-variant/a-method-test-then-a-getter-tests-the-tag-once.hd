@@ -1,0 +1,37 @@
+# @dump: own wat stdout
+# @build: v8 release
+# #2993: `is_circle` and `radius` are inlined, so `radius`'s match tests
+# the tag `is_circle`'s match just tested. In the `if`'s `then`, `x` is a
+# circle, so the second switch keeps only its `.Circle` case and the
+# panic arm holds an `Unreachable`. The `else` arm learns `x` is no
+# circle: its `is_circle` folds to `false` and its `if` goes.
+use std.console.println
+use std.meta.inline
+
+pub enum Shape:
+    Dot
+    Circle(i64)
+    Rect(i64, i64)
+
+impl Shape:
+    @inline
+    pub fn is_circle(&self) -> bool:
+        match self:
+            .Circle(_) => true
+            _ => false
+
+    @inline
+    pub fn radius(&self) -> i64:
+        match self:
+            .Circle(r) => r
+            _ => panic("not a circle")
+
+pub fn area(x: Shape) -> i64:
+    if x.is_circle():
+        x.radius() * x.radius() * 3
+    else:
+        if x.is_circle(): 1 else: 0
+
+pub fn main() -> void $ Console:
+    println(area(.Circle(2)))
+    println(area(.Rect(1, 2)))

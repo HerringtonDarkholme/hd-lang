@@ -3483,7 +3483,7 @@ impl Env<'_> {
         let payload = self.run.syms.intern("$payload");
         hd_opt::known_ctor::run(&mut body, &copies, payload)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        if let Some(folded) = hd_mono::defaults::fold(&body, &|_| None) {
+        if let Some(folded) = hd_mono::defaults::fold(&body, &|_| None, false) {
             body = folded;
         }
         if context.defaults.contains(&hd_mono::defaults::EXCLUSIVE) {
@@ -3569,7 +3569,11 @@ impl Env<'_> {
             })
         };
         let folded = if self.run.const_fold {
-            hd_mono::defaults::fold(body, &shapes)
+            // A tag test a dominating test on the same place decides goes
+            // to its known arm (#2993), before the folder settles what that
+            // decides and sweeps what it leaves unreached.
+            let known = hd_opt::known_variant::run(body, &|c| self.declared_may_write(c));
+            hd_mono::defaults::fold(body, &shapes, known)
         } else if decided {
             hd_mono::defaults::specialize(body, &[])
         } else {

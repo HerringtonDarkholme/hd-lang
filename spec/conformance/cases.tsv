@@ -5548,6 +5548,7 @@ lang/annotations/two-annotate-forms/values-are-found-by-type-in-source-order.hd	
 lang/annotations/two-annotate-forms/an-undecorated-function-holds-no-facts.hd	runtime	accept	lang/14-annotations.md#function-facts
 lang/control-flow/match-expressions/negative-and-positive-float-patterns-match-their-values.hd	runtime	accept	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/a-negative-float-pattern-on-f32-and-negative-int-patterns-match.hd	runtime	accept	lang/06-control-flow.md#match-expressions
+lang/control-flow/match-expressions/a-second-match-on-a-place-reads-the-variant-it-holds-then.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/negative-float-arms-split-by-value.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.duplicate.guarded
 std/task/block-on/block-on-in-a-defer-suite-of-a-suspending-function-panics.hd	runtime	panic:suspension-forbidden-context	lang/11-requirements-and-suspension.md#r-req.drive.block-on.indirect
 std/task/block-on/block-on-through-a-helper-during-non-entry-module-initialization-panics.hd	runtime	panic:suspension-forbidden-context	lang/11-requirements-and-suspension.md#r-req.drive.block-on.indirect

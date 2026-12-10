@@ -1,0 +1,80 @@
+# @dump: own
+# @build: v8 release
+# #2993: each second test stays. A store to the place, a call that
+# writes it through a `&mut` of the local, a call that may write the
+# memory a reference reaches, and a store on the loop's back edge may
+# each change the variant, and so does a store to an element of a copy
+# of the tested list. A call cannot reach the by-value `kept`, so its
+# second test goes.
+pub enum Shape:
+    Dot
+    Circle(i64)
+
+let touches = +0
+
+fn flatten(s: &mut Shape) -> void:
+    *s = Shape.Dot
+
+fn touch() -> void:
+    touches += 1
+
+pub fn stored(start: Shape) -> i64:
+    let mut s = start
+    match s:
+        .Circle(_) =>
+            s = .Dot
+            match s:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1
+
+pub fn aliased(start: Shape) -> i64:
+    let mut s = start
+    match s:
+        .Circle(_) =>
+            flatten(&mut s)
+            match s:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1
+
+pub fn called(s: &Shape) -> i64:
+    match s:
+        .Circle(_) =>
+            touch()
+            match s:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1
+
+pub fn kept(s: Shape) -> i64:
+    match s:
+        .Circle(_) =>
+            touch()
+            match s:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1
+
+pub fn looped(start: Shape, n: i64) -> i64:
+    let mut s = start
+    let mut total = 0
+    match s:
+        .Circle(_) =>
+            for _ in 0..n:
+                match s:
+                    .Circle(r) => total += r
+                    .Dot => total += 1
+                s = .Dot
+        .Dot => pass
+    total
+
+pub fn copied(xs: List[Shape]) -> i64:
+    let mut ys = xs
+    match xs[0]:
+        .Circle(_) =>
+            ys[0] = .Dot
+            match ys[0]:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1

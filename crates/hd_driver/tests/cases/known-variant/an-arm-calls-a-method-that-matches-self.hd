@@ -1,0 +1,24 @@
+# @dump: own
+# @build: v8 release
+# #2993: the arm for `.Rect` calls `perimeter`, which matches `self`
+# again once inlined. The arm's place is the match's, so the copy's
+# switch keeps its `.Rect` case alone.
+use std.meta.inline
+
+pub enum Shape:
+    Dot
+    Circle(i64)
+    Rect(i64, i64)
+
+impl Shape:
+    @inline
+    pub fn perimeter(&self) -> i64:
+        match self:
+            .Rect(a, b) => 2 * (a + b)
+            .Circle(r) => 6 * r
+            .Dot => 0
+
+pub fn measure(x: Shape) -> i64:
+    match x:
+        .Rect(_, _) => x.perimeter()
+        _ => 0

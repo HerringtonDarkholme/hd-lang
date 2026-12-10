@@ -19,7 +19,6 @@
   (import "fixture" "Marked.structure member facts 0 0#once" (global $"Marked.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
   (func $stamp (result i32)
     ;; 32 |     evaluations += 1
     global.get $evaluations
@@ -661,12 +660,7 @@
                       block
                         block
                           block
-                            local.get $other
-                            i32.load $heap
-                            i32.const 1
-                            i32.eq
-                            br_if 0
-                            br 1
+                            br 0
                             unreachable
                           end
                           local.get $other
@@ -675,13 +669,6 @@
                           local.set $other
                           br 1
                         end
-                        i32.const 697 ;; &"structure-variant-mismatch"
-                        i32.const 26
-                        i32.const 723 ;; &"the value does not hold the variant `Circle`"
-                        i32.const 44
-                        i32.const 7
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -743,12 +730,7 @@
                     block
                       block
                         block
-                          local.get $other
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
+                          br 0
                           unreachable
                         end
                         local.get $other
@@ -757,13 +739,6 @@
                         local.set $t0
                         br 1
                       end
-                      i32.const 697 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 767 ;; &"the value does not hold the variant `Rect`"
-                      i32.const 42
-                      i32.const 7
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     local.get $value
@@ -792,12 +767,7 @@
                     block
                       block
                         block
-                          local.get $other
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
+                          br 0
                           unreachable
                         end
                         local.get $other
@@ -806,13 +776,6 @@
                         local.set $other
                         br 1
                       end
-                      i32.const 697 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 767 ;; &"the value does not hold the variant `Rect`"
-                      i32.const 42
-                      i32.const 7
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     local.get $self

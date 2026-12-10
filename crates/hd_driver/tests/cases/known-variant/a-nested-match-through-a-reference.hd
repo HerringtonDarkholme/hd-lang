@@ -1,0 +1,18 @@
+# @dump: own
+# @build: v8 release
+# #2993: the inner match reads the place the outer one tested, `*x`,
+# through a second read of the reference. The outer arm runs only for
+# `.Rect`, so the inner switch keeps its `.Rect` case alone and its `_`
+# arm, now unreached, holds nothing.
+pub enum Shape:
+    Dot
+    Circle(i64)
+    Rect(i64, i64)
+
+pub fn sides(x: &Shape) -> i64:
+    match x:
+        .Rect(_, _) =>
+            match x:
+                .Rect(a, b) => a + b
+                _ => 0
+        _ => 1

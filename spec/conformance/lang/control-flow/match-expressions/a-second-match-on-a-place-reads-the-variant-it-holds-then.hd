@@ -1,0 +1,138 @@
+# test: a second match on a place reads the variant the place holds when it runs, after each change on the way
+# Spec 06 Match: flow.match.subject. Spec 04 Collection Values: types.coll.value. Spec 13: ref.expr.deref.target.
+enum Shape:
+    Dot
+    Circle(i32)
+
+impl Shape:
+    fn is_circle(&self) -> bool:
+        match self:
+            .Circle(_) => true
+            .Dot => false
+
+    fn radius(&self) -> i32:
+        match self:
+            .Circle(r) => r
+            .Dot => -1
+
+struct Holder:
+    shape: Shape
+
+fn flatten(s: &mut Shape) -> void:
+    *s = Shape.Dot
+
+fn flatten_holder(h: &mut Holder) -> void:
+    h.shape = .Dot
+
+fn again(s: Shape) -> i32:
+    match s:
+        .Circle(_) =>
+            match s:
+                .Circle(r) => r
+                .Dot => -1
+        .Dot => 0
+
+fn stored(start: Shape) -> i32:
+    let mut s = start
+    match s:
+        .Circle(_) =>
+            s = .Dot
+            match s:
+                .Circle(r) => r
+                .Dot => -1
+        .Dot => 0
+
+fn need_circle(s: &Shape) -> Result[void, i32]:
+    if s.is_circle():
+        return .Ok(())
+    .Err(-2)
+
+fn checked(s: Shape) -> Result[i32, i32]:
+    need_circle(&s)?
+    .Ok(s.radius())
+
+fn checked_then_changed(start: Shape) -> Result[i32, i32]:
+    let mut s = start
+    need_circle(&s)?
+    s = .Dot
+    .Ok(s.radius())
+
+fn copied_then_changed(start: Shape) -> i32:
+    let mut s = start
+    c := s
+    if c.is_circle():
+        s = .Dot
+        c.radius() * 10 + s.radius()
+    else:
+        0
+
+fn aliased(start: Shape) -> i32:
+    let mut s = start
+    if s.is_circle():
+        flatten(&mut s)
+        s.radius()
+    else:
+        0
+
+fn through(h: &mut Holder) -> i32:
+    match h.shape:
+        .Circle(_) =>
+            flatten_holder(h)
+            match h.shape:
+                .Circle(r) => r
+                .Dot => -1
+        .Dot => 0
+
+fn looped(start: Shape, n: i32) -> i32:
+    let mut s = start
+    let mut total = 0
+    if s.is_circle():
+        for _ in 0..n:
+            total += s.radius()
+            s = .Dot
+    total
+
+fn copied(xs: List[Shape]) -> i32:
+    let mut ys = xs
+    match xs[0]:
+        .Circle(_) =>
+            ys[0] = .Dot
+            xs[0].radius() * 10 + ys[0].radius()
+        .Dot => 0
+
+fn unless_circle(x: Shape?) -> i32:
+    let .Some(s) = x else:
+        return 0
+    match x:
+        .Some(t) => s.radius() + t.radius()
+        .None => -100
+
+tests:
+    use std.testing.assert_equal
+
+    it("an unchanged place keeps the variant its first match read"):
+        assert_equal(again(.Circle(5)), 5, reason="no change between")
+        assert_equal(unless_circle(.Some(.Circle(2))), 4, reason="the let-else arm finished")
+        assert_equal(unless_circle(.None), 0, reason="the else arm returned")
+        assert_equal(checked(.Circle(3)), .Ok(3), reason="the check's `?` passed")
+        assert_equal(checked(.Dot), .Err(-2), reason="the check's `?` returned")
+
+    it("a change between the matches is read by the second"):
+        assert_equal(stored(.Circle(5)), -1, reason="a store to the place")
+        assert_equal(aliased(.Circle(5)), -1, reason="a write through a mutable reference")
+        assert_equal(
+            checked_then_changed(.Circle(5)),
+            .Ok(-1),
+            reason="a store after the check's `?`",
+        )
+        assert_equal(
+            copied_then_changed(.Circle(5)),
+            49,
+            reason="the copy keeps its variant, the source changed",
+        )
+        let mut h = Holder { shape: .Circle(5) }
+        assert_equal(through(&mut h), -1, reason="a call that writes the place")
+        assert_equal(looped(.Circle(5), 3), 3, reason="the loop's next round reads the store")
+
+    it("a change to another copy of a list leaves the tested element"):
+        assert_equal(copied([.Circle(5)]), 49, reason="the copy changed, the tested list did not")

@@ -615,6 +615,11 @@ impl Values {
 
     fn switched_with(&self, body: &Body, i: usize, visit: &mut impl FnMut()) -> Option<u32> {
         let rec = body.record(body.data[i][1]);
+        // A switch of no cases runs its default, whatever its operand
+        // (`hd_opt::known_variant` leaves a decided test so).
+        if let &[default] = rec {
+            return (default != NONE).then_some(default);
+        }
         let key = match (body.tags[i], self.word(body, body.data[i][0])?) {
             (Tag::SwitchTag, Value::Variant(tag)) => tag,
             (Tag::SwitchInt, Value::Scalar(bits)) => {
@@ -842,13 +847,24 @@ pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
 /// backend lowers; a `Splat` or `Const` already is one, and a mask stays
 /// as built. Cost: [`Values`], O(n) plus the folded vectors' bytes, then
 /// as [`specialize`], and one backward sweep for the dead values.
+/// With `swept`, an earlier pass left instructions nothing reaches (a
+/// decided test's other targets), which go even when nothing here folds.
 #[must_use]
-pub fn fold(body: &Body, shapes: Shapes<'_>) -> Option<Body> {
+pub fn fold(body: &Body, shapes: Shapes<'_>, swept: bool) -> Option<Body> {
     let values = Values::compute_with(body, &[], &|_| None, true, Some(shapes), &mut || {});
-    specialize_values(body, &values, Some(shapes))
+    specialize_swept(body, &values, Some(shapes), swept)
 }
 
 fn specialize_values(body: &Body, values: &Values, shapes: Option<Shapes<'_>>) -> Option<Body> {
+    specialize_swept(body, values, shapes, false)
+}
+
+fn specialize_swept(
+    body: &Body,
+    values: &Values,
+    shapes: Option<Shapes<'_>>,
+    swept: bool,
+) -> Option<Body> {
     // A decisive short-circuit operand is itself a branch. Replace the
     // operator, not just an enclosing decision, so reachability does not
     // retain the unevaluated right-hand block. Keep the left operand as an
@@ -907,7 +923,7 @@ fn specialize_values(body: &Body, values: &Values, shapes: Option<Shapes<'_>>) -
             _ => None,
         })
         .collect();
-    if folds.is_empty() {
+    if folds.is_empty() && !swept {
         return None;
     }
     // A pure condition only its folded decision used goes too, as
@@ -1405,12 +1421,13 @@ fn dead_values(out: &mut Body, values: &Values, live: &mut [bool], empty: u32) {
     }
 }
 
-/// Makes `If` arm `dead`, which never runs, hold only an `Unreachable`:
-/// the first instruction it lists becomes one (its index comes before the
-/// block's, as TIR's order needs), and every other instruction of the arm
+/// Makes arm `dead` of an `If` or a `Match`, which never runs, hold only
+/// an `Unreachable`: the first instruction it lists becomes one (its index
+/// comes before the block's, as TIR's order needs), and every other
+/// instruction of the arm
 /// is left unreachable for [`specialize`]'s marking to remove. An arm that
 /// lists no instruction (its tail a constant or an earlier value) stays.
-fn unreachable_arm(out: &mut Body, dead: u32) {
+pub fn unreachable_arm(out: &mut Body, dead: u32) {
     if dead == NONE || out.tags.get(dead as usize) != Some(&Tag::Block) {
         return;
     }
@@ -2421,7 +2438,7 @@ mod tests {
                 .sum();
             assert!(work <= body.len() + members, "{n}: {work}");
             assert_eq!(values.word(&body, lane.0), Some(Value::Scalar(expected)));
-            let out = fold(&body, &shapes).ok_or("the chain must fold")?;
+            let out = fold(&body, &shapes, false).ok_or("the chain must fold")?;
             let tail = out.data[out.sub_root[0] as usize][1] as usize;
             assert_eq!(out.tags[tail], Tag::Coerce, "{n}");
             assert!(
