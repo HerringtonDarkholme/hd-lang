@@ -57,9 +57,14 @@
           local.get $t1
           i32.const 1
           i32.sub
-          local.tee $t3
+          local.set $t3
+          i32.const 0
+          local.get $t3
+          i32.gt_u
+          local.get $t3
           local.get $t1
           i32.gt_u
+          i32.or
           if
             call $rt:panic'1
             unreachable

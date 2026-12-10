@@ -661,9 +661,12 @@ impl OwnCx for Env<'_> {
         self.cold_transfers_declared(item, ty)
     }
     fn string_slice(&self, callee: &Callee) -> bool {
-        // An inherent method: only a direct call names it, and a trait
-        // method's impl member never is it.
-        matches!(callee, Callee::Item { def, .. } if *def == self.run.known.string_slice)
+        let chosen = self.chosen(callee);
+        let target = match chosen {
+            Callee::Item { def, .. } => Some(def),
+            Callee::TraitMethod { .. } => self.impl_target(&chosen).map(|x| x.0),
+        };
+        target.is_some_and(|def| self.run.names().path(def) == "std/text/impl string.slice")
     }
 
     fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode {

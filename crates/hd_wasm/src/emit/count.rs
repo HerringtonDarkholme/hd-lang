@@ -257,7 +257,8 @@ impl Em<'_, '_, '_> {
         // The TIR boundary pass decided what lends (`own::boundary`).
         let boundary = std::sync::Arc::clone(&self.boundary);
         let rows = &boundary.subs[usize::from(self.sub_id)];
-        self.string_slices.extend(rows.slices.iter().copied());
+        self.string_slice_comparisons
+            .extend(rows.slices.iter().copied());
         self.loans.extend(rows.loans.iter().copied());
         for x in std::sync::Arc::clone(&self.rows).iter().copied() {
             let i = x as usize;

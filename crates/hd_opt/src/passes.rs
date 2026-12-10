@@ -77,16 +77,6 @@ pub mod flags {
     /// faster; V8 ran structure-walk 9% slower, with its validator copied
     /// at eight calls, so only the wasmtime pipeline asks.
     pub const DERIVED_INLINE: u32 = 1024;
-    /// Emission lowers every `string.slice` call in place (#2988, V8's
-    /// inline `SubString`): its checks and view at the call site, no call
-    /// of the std method or its two `boundary` calls. Cranelift then runs
-    /// awfy-json 20% and string-slice 32% faster. V8 runs a loop in a
-    /// function called once in Liftoff code, with no on-stack replacement
-    /// for Wasm: string-slice's loop in `main` took about twice as long
-    /// with the inline form as with calls of the tiered-up method (3 to 7%
-    /// of the whole run), so only the wasmtime pipeline asks. A compared
-    /// slice is lowered in place on every target.
-    pub const INLINE_SLICE: u32 = 2048;
 }
 
 /// A pipeline's tuning values.
@@ -202,7 +192,7 @@ pub static OPTIMIZED: Pipeline = Pipeline {
 /// ([`flags::INLINE_COUNTS`]).
 pub static DEV_WASMTIME: Pipeline = Pipeline {
     name: "dev",
-    flags: DEV.flags | flags::INLINE_COUNTS | flags::INLINE_SLICE,
+    flags: DEV.flags | flags::INLINE_COUNTS,
     knobs: DEV.knobs,
 };
 /// [`OPTIMIZED`] for wasmtime, with `inline_counts` as [`DEV_WASMTIME`],
@@ -222,8 +212,7 @@ pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
         | flags::INLINE_COUNTS
         | flags::MUL_DIVIDE
         | flags::LOCAL_READERS
-        | flags::DERIVED_INLINE
-        | flags::INLINE_SLICE,
+        | flags::DERIVED_INLINE,
     knobs: Knobs {
         cold_spill: false,
         ..OPTIMIZED.knobs
@@ -486,9 +475,6 @@ mod tests {
             );
             assert!(!pipeline(EngineTarget::V8, level).has(flags::INLINE_COUNTS));
             assert!(pipeline(EngineTarget::Wasmtime, level).has(flags::INLINE_COUNTS));
-            assert!(!pipeline(EngineTarget::V8, level).has(flags::INLINE_SLICE));
-            assert!(!pipeline(EngineTarget::Browser, level).has(flags::INLINE_SLICE));
-            assert!(pipeline(EngineTarget::Wasmtime, level).has(flags::INLINE_SLICE));
             assert!(!pipeline(EngineTarget::V8, level).has(flags::LOCAL_READERS));
             assert!(!pipeline(EngineTarget::Browser, level).has(flags::LOCAL_READERS));
             assert_eq!(

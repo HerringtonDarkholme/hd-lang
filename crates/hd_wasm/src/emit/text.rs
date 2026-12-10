@@ -289,13 +289,12 @@ impl Em<'_, '_, '_> {
         self.f.set(lo);
         self.comp(end, 0)?;
         self.f.set(hi);
-        self.str_slice_check(text, start, [lo, hi], false)?;
+        self.str_slice_check(text, lo, hi, false)?;
         self.str_slice_view(i, text, lo, hi)
     }
 
-    /// A `string.slice(text, start, end)` call that is compared, or any one
-    /// where the pipeline asks ([`crate::Input::inline_slices`]), lowered
-    /// in place as V8's `CodeStubAssembler::SubString` is: the public
+    /// A `string.slice(text, start, end)` call whose only consumer is
+    /// string equality, lowered in place: the public
     /// method's range and scalar-boundary checks, then a view of the same
     /// bytes. The view's count comes from the receiver as the instance's ABI
     /// passes it (`param`, `lends`):
@@ -325,7 +324,7 @@ impl Em<'_, '_, '_> {
         self.f.set(lo);
         self.comp(end, 0)?;
         self.f.set(hi);
-        self.str_slice_check(text, start, [lo, hi], true)?;
+        self.str_slice_check(text, lo, hi, true)?;
         if held {
             // An empty view keeps nothing of the receiver.
             self.f.get(lo);
@@ -345,36 +344,26 @@ impl Em<'_, '_, '_> {
     }
 
     /// Panics unless `lo <= hi <= len`, and, with `scalar_boundaries`,
-    /// unless both offsets are UTF-8 scalar boundaries. A `start` that is
-    /// the constant 0 is never above `hi` and is always a boundary of valid
-    /// UTF-8, as Rust's `str::is_char_boundary` answers for index 0.
+    /// unless both offsets are UTF-8 scalar boundaries.
     fn str_slice_check(
         &mut self,
         text: u32,
-        start: u32,
-        [lo, hi]: [u32; 2],
+        lo: u32,
+        hi: u32,
         scalar_boundaries: bool,
     ) -> StageResult<()> {
-        let zero_start = self.const_u32(start) == Some(0);
-        if !zero_start {
-            self.f.get(lo);
-            self.f.get(hi);
-            self.f.op(I::I32GtU);
-        }
+        self.f.get(lo);
+        self.f.get(hi);
+        self.f.op(I::I32GtU);
         self.f.get(hi);
         self.comp(text, 1)?;
         self.f.op(I::I32GtU);
-        if !zero_start {
-            self.f.op(I::I32Or);
-        }
+        self.f.op(I::I32Or);
         self.trap_if("index-out-of-bounds: string slice out of bounds");
         if scalar_boundaries {
-            let offsets = if zero_start { &[hi][..] } else { &[lo, hi][..] };
-            for &offset in offsets {
+            for offset in [lo, hi] {
                 // The bounds check makes `offset <= len`; only a UTF-8
-                // continuation byte (`0b10xx_xxxx`) at a smaller offset is
-                // not a boundary. Read signed, a continuation byte is the one
-                // below -64, as Rust's `u8::is_utf8_char_boundary` tests.
+                // continuation byte at a smaller offset is not a boundary.
                 self.f.get(offset);
                 self.comp(text, 1)?;
                 self.f.op(I::I32Ne);
@@ -382,9 +371,16 @@ impl Em<'_, '_, '_> {
                 self.comp(text, 0)?;
                 self.f.get(offset);
                 self.f.op(I::I32Add);
-                self.f.op(I::I32Load8S(mem(HEAP, 0, 0)));
-                self.f.i32(-64);
-                self.f.op(I::I32LtS);
+                self.f.op(I::I32Load8U(mem(HEAP, 0, 0)));
+                let byte = self.f.local(Val::I32);
+                self.f.set(byte);
+                self.f.get(byte);
+                self.f.i32(128);
+                self.f.op(I::I32GeU);
+                self.f.get(byte);
+                self.f.i32(192);
+                self.f.op(I::I32LtU);
+                self.f.op(I::I32And);
                 self.trap_if("index-out-of-bounds: string slice offset is inside a character");
                 self.f.op(I::End);
             }

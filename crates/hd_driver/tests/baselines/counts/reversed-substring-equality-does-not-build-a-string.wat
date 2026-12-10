@@ -25,9 +25,15 @@
         local.get $text.0
         local.get $start
         i32.add
-        i32.load8_s $heap
-        i32.const -64
-        i32.lt_s
+        i32.load8_u $heap
+        local.set $t0
+        local.get $t0
+        i32.const 128
+        i32.ge_u
+        local.get $t0
+        i32.const 192
+        i32.lt_u
+        i32.and
         if
           call $rt:panic'2
           unreachable
@@ -40,9 +46,15 @@
         local.get $text.0
         local.get $end
         i32.add
-        i32.load8_s $heap
-        i32.const -64
-        i32.lt_s
+        i32.load8_u $heap
+        local.set $t0
+        local.get $t0
+        i32.const 128
+        i32.ge_u
+        local.get $t0
+        i32.const 192
+        i32.lt_u
+        i32.and
         if
           call $rt:panic'2
           unreachable

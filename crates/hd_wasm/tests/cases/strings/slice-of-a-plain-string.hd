@@ -1,9 +1,0 @@
-# @dump: wat
-# @build: wasmtime dev | wasmtime release | release
-# expected: on wasmtime, `string.slice` is lowered in place: the range and boundary checks, the view, and one page-table retain of the result; a constant 0 start has no check. V8 keeps the call (`INLINE_SLICE`).
-
-fn part(text: string, start: usize, end: usize) -> string:
-    text.slice(start, end)
-
-fn prefix(text: string, end: usize) -> string:
-    text.slice(0, end)
