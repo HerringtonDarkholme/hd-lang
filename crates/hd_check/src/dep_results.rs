@@ -2354,7 +2354,18 @@ pub(crate) fn runtime_sites(b: &Body, pool: Types<'_>) -> Vec<bool> {
                 p.steps(b).any(|s| matches!(s, Proj::Deref))
                     || match p.root {
                         hd_tir::ir::Root::Global(..) => true,
-                        hd_tir::ir::Root::Local(l) => captured[l as usize],
+                        // A whole read of a captured local reference takes
+                        // the reference, which points where it did before
+                        // the capture, never into a cell (#3017).
+                        hd_tir::ir::Root::Local(l) => {
+                            captured[l as usize]
+                                && !(b.tags[i] == Tag::Read
+                                    && p.whole()
+                                    && matches!(
+                                        pool.get(b.local_ty[l as usize]),
+                                        TyData::Ref { counted: false, .. }
+                                    ))
+                        }
                         hd_tir::ir::Root::Value(r) => {
                             (r as usize) < i
                                 && b.tags[r as usize] == Tag::Read

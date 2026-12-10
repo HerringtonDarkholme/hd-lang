@@ -8270,6 +8270,7 @@ lang/references/dependent-results/writes-while-borrowed/global-mut-arguments-ove
 lang/expressions/postfix-expressions/indexing/range-length-pointer-alias-pop.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/lexical/comments/a-doc-comment-documents-a-private-module-binding.hd	parse	accept	lang/01-lexical-structure.md#r-lex.doc.attach
 lang/lexical/comments/a-doc-comment-on-a-local-let-has-no-target.hd	parse	reject:doc-comment-without-target	lang/01-lexical-structure.md#r-lex.doc.unattached
+std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	runtime	accept	std/contract.md#r-std-contract.require.read-refs
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

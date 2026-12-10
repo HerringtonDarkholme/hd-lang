@@ -1,0 +1,49 @@
+# test: a `require` or `ensure` condition reading a `&mut` parameter lets the body pass it on to a writing callee, while the caller holds a loan on a shared or boxed list, directly and through `*dyn`
+# Spec std.contract: std-contract.require.read-refs, with ref.excl.alias.loan (a closure capture of a `&mut` parameter takes no loan of its own).
+# expect-stdout: 4.0
+# expect-stdout: 4.0
+# expect-stdout: 2.0
+use std.contract.{ensure, require}
+
+fn write(buf: &mut List[f64]) -> void:
+    buf[0] = buf[0] * 2.0
+
+fn double(data: &mut List[f64]) -> void:
+    require("data is not empty"):
+        data.len() > 0
+    write(data)
+
+fn doubled_after(data: &mut List[f64]) -> void:
+    write(data)
+    ensure("first doubled"):
+        data[0] > 1.0
+
+trait Op:
+    fn double(&self, data: &mut List[f64]) -> void
+
+struct Plan:
+    k: f64
+
+impl Op for Plan:
+    fn double(&self, data: &mut List[f64]) -> void:
+        require("data is not empty"):
+            data.len() > 0
+        write(data)
+
+pub fn main() -> void $ Console:
+    let mut data = [1.0, 2.0]
+    let mut step = fn() -> f64:
+        double(&mut data)
+        doubled_after(&mut data)
+        data[0]
+    println("${step()}")
+    boxed := box([1.0, 2.0])
+    double(boxed)
+    doubled_after(boxed)
+    println("${boxed[0]}")
+    let op: *dyn Op = box(Plan { k: 2.0 })
+    let mut viadyn = [1.0, 2.0]
+    let mut run = fn() -> f64:
+        op.double(&mut viadyn)
+        viadyn[0]
+    println("${run()}")
