@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: wasmtime release
+# #2993: a generic enum's handle getter is copied at the instance's
+# type arguments, so `Maybe[i64]` compares its payload in place, and
+# the derived `eq` is copied into `same`.
+@derive(Eq)
+enum Maybe[T]:
+    Nothing
+    Just(value: T)
+
+fn same(a: &Maybe[i64], b: &Maybe[i64]) -> bool:
+    a == b

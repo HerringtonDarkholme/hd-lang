@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: wasmtime release
+# #2993: a member of enum type is read in place through the outer
+# variant's getter, then compared by its own derived `Eq`. Both derived
+# `eq`s are copied into `same`, with no call left.
+@derive(Eq)
+enum Inner:
+    A(i64)
+    B
+
+@derive(Eq)
+enum Outer:
+    Wrap(inner: Inner)
+    Empty
+
+fn same(a: &Outer, b: &Outer) -> bool:
+    a == b

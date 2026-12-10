@@ -1,0 +1,39 @@
+# test: get through a borrowed target of another variant panics
+use std.meta.{Structure, Field, Variant, Walker}
+
+trait Same:
+    fn same(&self, other: &Self) -> bool
+
+impl Same for i64:
+    fn same(&self, other: &i64) -> bool:
+        *self == *other
+
+struct SameWalker['a, S]:
+    other: &'a S
+    equal: bool
+
+impl['a, S] Walker[S] for SameWalker['a, S]:
+    type Error = never
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+
+    fn member[F < Same](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+        other := h.get(self.other) # panic: structure-variant-mismatch
+        self.equal = self.equal && value.same(other)
+        .Ok(())
+
+impl[T] Same for T by Structure:
+    fn same(&self, other: &T) -> bool:
+        let mut w = SameWalker { other: other, equal: true }
+        _ := Structure::walk(self, &mut w)
+        w.equal
+
+@derive(Same)
+enum Shape:
+    Circle(radius: i64)
+    Rect(width: i64, height: i64)
+
+tests:
+    it("a walker that skips the holds check panics on another variant"):
+        _ := Shape.Rect(1, 2).same(&Shape.Circle(3))

@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: app/main/derive Eq for Seg.eq
+# #2993: derived `Eq` on an enum reads each payload member of `other`
+# through the member's handle. Its `get` becomes the handle's own
+# getter, copied in: a test of `other`'s tag, the member's place, and
+# the `structure-variant-mismatch` panic on another variant. No handle
+# is built and no `FieldRecord.get` is called.
+# expected: the getter's tag test, which the walker's `holds` test of
+# the same variant decides, is dropped with its panic arm.
+@derive(Eq)
+struct P:
+    x: f64
+    y: f64
+
+@derive(Eq)
+enum Seg:
+    Line(to: P)
+    Cubic(c1: P, c2: P, to: P)
+
+fn same(a: &Seg, b: &Seg) -> bool:
+    a == b

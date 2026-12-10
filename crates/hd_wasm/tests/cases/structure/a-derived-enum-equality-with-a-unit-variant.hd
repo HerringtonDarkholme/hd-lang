@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: wasmtime release
+# #2993: a unit variant has no member, so its arm only tests `other`'s
+# tag. Each payload member's `get` is the handle's getter, copied in,
+# and the derived `eq`, with no call left, is copied into `same`.
+@derive(Eq)
+enum Shape:
+    Dot
+    Circle(i64)
+    Rect(i64, i64)
+
+fn same(a: &Shape, b: &Shape) -> bool:
+    a == b

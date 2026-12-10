@@ -11,10 +11,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "Shape.structure handle 1 0" (func $"Shape.structure handle 1 0" (result i32)))
-  (import "fixture" "impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]" (func $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "Shape.structure handle 2 0" (func $"Shape.structure handle 2 0" (result i32)))
-  (import "fixture" "Shape.structure handle 2 1" (func $"Shape.structure handle 2 1" (result i32)))
   (import "fixture" "evaluations" (global $evaluations (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -23,17 +19,18 @@
   (import "fixture" "Marked.structure member facts 0 0#once" (global $"Marked.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $stamp (result i32)
-    ;; 30 |     evaluations += 1
+    ;; 32 |     evaluations += 1
     global.get $evaluations
     i32.const 1
     i32.add
     global.set $evaluations
-    ;; 31 |     Marker { number: evaluations }
+    ;; 33 |     Marker { number: evaluations }
     global.get $evaluations
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -74,19 +71,19 @@
     i64.const 0
     i64.store $heap offset=160
     local.get $t0
-    ;; 46 |     println(same_dir(.South, .South))
+    ;; 48 |     println(same_dir(.South, .South))
     i32.const 1
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i32.store8 $heap offset=168
     local.get $t0
     i64.const 0
     i64.store $heap offset=176
     local.get $t0
-    ;; 46 |     println(same_dir(.South, .South))
+    ;; 48 |     println(same_dir(.South, .South))
     i32.const 1
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i32.store8 $heap offset=184
-    ;; 46 |     println(same_dir(.South, .South))
+    ;; 48 |     println(same_dir(.South, .South))
     local.get $t0
     i32.const 168
     i32.add
@@ -97,32 +94,32 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap offset=96
     local.get $t0
-    ;; 47 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
+    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     i32.const 2
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=104
-    ;; 47 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
+    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     local.get $t0
     i64.const 1
     i64.store $heap offset=112
     local.get $t0
     i64.const 2
     i64.store $heap offset=120
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap offset=128
     local.get $t0
-    ;; 47 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
+    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     i32.const 2
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=136
-    ;; 47 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
+    ;; 49 |     println(same_shape(.Rect(1, 2), .Rect(1, 2)))
     local.get $t0
     i64.const 1
     i64.store $heap offset=144
@@ -139,32 +136,32 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
-    ;; 48 |     println(same_shape(.Circle(3), .Dot))
+    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     i32.const 1
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=40
-    ;; 48 |     println(same_shape(.Circle(3), .Dot))
+    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     local.get $t0
     i64.const 3
     i64.store $heap offset=48
     local.get $t0
     i64.const 0
     i64.store $heap offset=56
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap offset=64
     local.get $t0
-    ;; 48 |     println(same_shape(.Circle(3), .Dot))
+    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     i32.const 0
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i32.store $heap offset=72
-    ;; 48 |     println(same_shape(.Circle(3), .Dot))
+    ;; 50 |     println(same_shape(.Circle(3), .Dot))
     local.get $t0
     i64.const 0
     i64.store $heap offset=80
@@ -181,24 +178,24 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 49 |     println(Marked { value: 1 } == Marked { value: 1 })
+    ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
     i64.const 1
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i64.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    ;; 49 |     println(Marked { value: 1 } == Marked { value: 1 })
+    ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
     i64.const 1
-    ;; 45 |     println(same_dir(.North, .East))
+    ;; 47 |     println(same_dir(.North, .East))
     i64.store $heap offset=24
-    ;; 49 |     println(Marked { value: 1 } == Marked { value: 1 })
+    ;; 51 |     println(Marked { value: 1 } == Marked { value: 1 })
     local.get $t0
     i32.const 8
     i32.add
@@ -209,7 +206,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
-    ;; 50 |     println(evaluations)
+    ;; 52 |     println(evaluations)
     global.get $evaluations
     local.get $provider0
     local.get $provider0.vtable
@@ -220,12 +217,12 @@
     return_call $"println[i32]"
   )
   (func $init.init
-    ;; 24 | let evaluations = +0
+    ;; 26 | let evaluations = +0
     i32.const 0
     global.set $evaluations
   )
   (func $same_shape (param $t1 i32) (param $t2 i64) (param $t3 i64) (param $t4 i32) (param $t5 i64) (param $t6 i64) (result i32) (local $t0 i32)
-    ;; 42 |     a == b
+    ;; 44 |     a == b
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -395,7 +392,7 @@
     i32.const 0
   )
   (func $same_dir (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 39 |     a == b
+    ;; 41 |     a == b
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -508,7 +505,7 @@
     i32.const 0
   )
   (func $"Marked.structure member facts 0 0" (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 33 | @derive(Eq)
+    ;; 35 | @derive(Eq)
     global.get $"Marked.structure member facts 0 0#once.1"
     i32.const 1
     i32.eq
@@ -519,7 +516,7 @@
       local.get $t0
       return
     end
-    i32.const 1049 ;; &"Marked.value"
+    i32.const 685 ;; &"Marked.value"
     i32.const 12
     call $rt:to_buf
     call $hd:rt/fact
@@ -534,34 +531,34 @@
     i32.const 1
     i32.add
     global.set $forbid
-    ;; 35 |     @stamp()
+    ;; 37 |     @stamp()
     global.get $evaluations
     i32.const 1
     i32.add
     global.set $evaluations
     global.get $evaluations
     local.set $t0
-    ;; 33 | @derive(Eq)
+    ;; 35 | @derive(Eq)
     i32.const 4
     i32.const 0
     call $rt:new/class-1
     local.tee $t1
-    ;; 35 |     @stamp()
+    ;; 37 |     @stamp()
     local.get $t0
     i32.store $heap
-    ;; 33 | @derive(Eq)
+    ;; 35 | @derive(Eq)
     i32.const 1
     call $rt:list_buf
     local.tee $t0
     i32.const 1
     i32.store $heap offset=4
     local.get $t0
-    ;; 35 |     @stamp()
+    ;; 37 |     @stamp()
     local.get $t1
-    ;; 33 | @derive(Eq)
+    ;; 35 | @derive(Eq)
     i32.store $heap offset=16
     local.get $t0
-    i32.const 660 ;; &vtable[rt:type_id]
+    i32.const 588 ;; &vtable[rt:type_id]
     i32.store $heap offset=20
     local.get $t0
     call $retain_known
@@ -577,7 +574,7 @@
     global.set $forbid
     local.get $t0
   )
-  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $h'1 i32) (local $h'2 i32) (local $value i32)
+  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32)
     block
       block
         block
@@ -605,11 +602,11 @@
                               unreachable
                             end
                             i32.const 1
-                            local.set $h'1
+                            local.set $value
                             br 1
                           end
                         end
-                        local.get $h'1
+                        local.get $value
                         br_if 1
                         br 2
                       end
@@ -638,11 +635,11 @@
                             unreachable
                           end
                           i32.const 1
-                          local.set $h'2
+                          local.set $t0
                           br 1
                         end
                       end
-                      local.get $h'2
+                      local.get $t0
                       br_if 1
                       br 2
                     end
@@ -653,23 +650,43 @@
                   br 6
                 end
               end
-              call $"Shape.structure handle 1 0"
               local.get $self
               i32.const 8
               i32.add
-              local.set $value
-              local.set $h'1
+              local.set $self
               block
                 block
                   block
                     block
-                      local.get $h'1
-                      local.get $other
-                      call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
-                      local.set $self
-                      local.get $value
-                      i64.load $heap
+                      block
+                        block
+                          block
+                            local.get $other
+                            i32.load $heap
+                            i32.const 1
+                            i32.eq
+                            br_if 0
+                            br 1
+                            unreachable
+                          end
+                          local.get $other
+                          i32.const 8
+                          i32.add
+                          local.set $other
+                          br 1
+                        end
+                        i32.const 697 ;; &"structure-variant-mismatch"
+                        i32.const 26
+                        i32.const 723 ;; &"the value does not hold the variant `Circle`"
+                        i32.const 44
+                        i32.const 7
+                        call_indirect $table0 (param i32 i32 i32 i32)
+                        unreachable
+                        unreachable
+                      end
                       local.get $self
+                      i64.load $heap
+                      local.get $other
                       i64.load $heap
                       i64.eq
                       br_if 1
@@ -679,33 +696,7 @@
                   br 1
                 end
                 block
-                  local.get $h'1
-                  if
-                    local.get $h'1
-                    i32.const 8
-                    i32.sub
-                    i32.load $heap
-                    global.get $tracing
-                    i32.or
-                    if
-                      local.get $h'1
-                      call $rt:release_ref
-                    end
-                  end
                   br 6
-                end
-              end
-              local.get $h'1
-              if
-                local.get $h'1
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $h'1
-                  call $rt:release_ref
                 end
               end
               br 1
@@ -726,11 +717,11 @@
                           unreachable
                         end
                         i32.const 1
-                        local.set $value
+                        local.set $t1
                         br 1
                       end
                     end
-                    local.get $value
+                    local.get $t1
                     br_if 1
                     br 2
                   end
@@ -741,23 +732,43 @@
                 br 5
               end
             end
-            call $"Shape.structure handle 2 0"
             local.get $self
             i32.const 8
             i32.add
-            local.set $h'1
-            local.set $h'2
+            local.set $value
             block
               block
                 block
                   block
-                    local.get $h'2
-                    local.get $other
-                    call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
-                    local.set $value
-                    local.get $h'1
-                    i64.load $heap
+                    block
+                      block
+                        block
+                          local.get $other
+                          i32.load $heap
+                          i32.const 2
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        local.get $other
+                        i32.const 8
+                        i32.add
+                        local.set $t0
+                        br 1
+                      end
+                      i32.const 697 ;; &"structure-variant-mismatch"
+                      i32.const 26
+                      i32.const 767 ;; &"the value does not hold the variant `Rect`"
+                      i32.const 42
+                      i32.const 7
+                      call_indirect $table0 (param i32 i32 i32 i32)
+                      unreachable
+                      unreachable
+                    end
                     local.get $value
+                    i64.load $heap
+                    local.get $t0
                     i64.load $heap
                     i64.eq
                     br_if 1
@@ -767,49 +778,43 @@
                 br 1
               end
               block
-                local.get $h'2
-                if
-                  local.get $h'2
-                  i32.const 8
-                  i32.sub
-                  i32.load $heap
-                  global.get $tracing
-                  i32.or
-                  if
-                    local.get $h'2
-                    call $rt:release_ref
-                  end
-                end
                 br 5
               end
             end
-            local.get $h'2
-            if
-              local.get $h'2
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $h'2
-                call $rt:release_ref
-              end
-            end
-            call $"Shape.structure handle 2 1"
             local.get $self
             i32.const 16
             i32.add
             local.set $self
-            local.set $h'1
             block
               block
                 block
                   block
-                    local.get $h'1
-                    local.get $other
-                    call $"impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get[Shape, i64]"
-                    local.set $other
+                    block
+                      block
+                        block
+                          local.get $other
+                          i32.load $heap
+                          i32.const 2
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        local.get $other
+                        i32.const 16
+                        i32.add
+                        local.set $other
+                        br 1
+                      end
+                      i32.const 697 ;; &"structure-variant-mismatch"
+                      i32.const 26
+                      i32.const 767 ;; &"the value does not hold the variant `Rect`"
+                      i32.const 42
+                      i32.const 7
+                      call_indirect $table0 (param i32 i32 i32 i32)
+                      unreachable
+                      unreachable
+                    end
                     local.get $self
                     i64.load $heap
                     local.get $other
@@ -822,33 +827,7 @@
                 br 1
               end
               block
-                local.get $h'1
-                if
-                  local.get $h'1
-                  i32.const 8
-                  i32.sub
-                  i32.load $heap
-                  global.get $tracing
-                  i32.or
-                  if
-                    local.get $h'1
-                    call $rt:release_ref
-                  end
-                end
                 br 5
-              end
-            end
-            local.get $h'1
-            if
-              local.get $h'1
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $h'1
-                call $rt:release_ref
               end
             end
           end

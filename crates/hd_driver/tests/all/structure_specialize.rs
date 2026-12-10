@@ -42,7 +42,7 @@ fn own<'a>(output: &'a hd_driver::Output, path: &str) -> &'a str {
 }
 
 #[test]
-fn a_closed_generated_walk_specializes_but_an_enum_get_keeps_its_check() {
+fn a_closed_generated_walk_specializes_and_an_enum_get_keeps_its_check() {
     let release = built(OptLevel::Optimized);
     assert!(release.diags.is_empty(), "{}", release.render());
     let release_total = own(&release, "derive Total for Pair.total");
@@ -78,9 +78,15 @@ fn a_closed_generated_walk_specializes_but_an_enum_get_keeps_its_check() {
         release_eq.contains("[%13 .left]") || release_eq.contains(".left]"),
         "{release_eq}"
     );
+    // An enum's `get` is its handle's getter, copied in (#2993): no
+    // accessor call, and the getter's own variant check stays.
     let release_same = own(&release, "derive Same for Shape.same");
     assert!(
-        release_same.contains("FieldRecord[HdS, HdF].get"),
+        !release_same.contains("FieldRecord[HdS, HdF].get"),
+        "{release_same}"
+    );
+    assert!(
+        release_same.contains("structure-variant-mismatch"),
         "{release_same}"
     );
 

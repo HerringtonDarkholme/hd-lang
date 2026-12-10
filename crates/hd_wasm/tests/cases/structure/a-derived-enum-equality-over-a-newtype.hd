@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: app/main/derive Eq for Len.eq
+# #2993: a variant's member of a newtype type is read in place like any
+# other member. A newtype over an enum has one member, the owner itself
+# (`member_reference`), so its `get` reads `other` as it is.
+@derive(Eq)
+type Meters(f64)
+
+@derive(Eq)
+enum Len:
+    Exact(Meters)
+    Unknown
+
+@derive(Eq)
+type Wrapped(Len)
+
+fn same(a: &Len, b: &Len) -> bool:
+    a == b
+
+fn same_wrapped(a: &Wrapped, b: &Wrapped) -> bool:
+    a == b

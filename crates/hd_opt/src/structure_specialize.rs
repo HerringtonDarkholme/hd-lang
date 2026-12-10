@@ -3,7 +3,7 @@
 //! closed call site preserves its semantics while making the concrete walker
 //! and target visible to the ordinary instance pipeline.
 
-use hd_base::{DefId, Hash128, StableHasher};
+use hd_base::{DefId, Hash128, SliceSort as _, StableHasher};
 use hd_tir::inline::Site;
 use hd_tir::ir::{
     Body, BodyKind, Callee, Coercion, LocalStores, NONE, Place, PlaceRoot, Proj, Ref, Tag,
@@ -53,6 +53,14 @@ pub trait StructureEnv: InlineEnv {
     /// user code (`annot.fact.read`), so a handle with one is not inert.
     fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)>;
 
+    /// The code of generated field handle factory `def`'s getter at
+    /// `args`, the closure its record's `hd_get` holds (`hd_structure`'s
+    /// `new_field_handle`), as a body of its own whose one parameter is
+    /// the borrowed target, and its hash. The record is immutable static
+    /// data (`annot.handle.constants`), so `FieldRecord.get` through the
+    /// handle always runs this code. `None` for any other `def`.
+    fn field_getter(&self, def: DefId, args: TyList) -> Option<(Body, Hash128)>;
+
     /// The known `std.meta.FieldRecord.get` method.
     fn field_get(&self) -> DefId;
 
@@ -86,7 +94,7 @@ pub fn specialize_shared_walk(env: &dyn StructureEnv, body: &mut Body, hash: Has
     let mut hashes = inline_data_walker_methods(env, body, true);
     hashes.extend(inline_walker_methods(env, body, true));
     hashes.extend(inline_always_methods(env, body, true));
-    fold_handle_accessors(env, body);
+    hashes.extend(fold_handle_accessors(env, body));
     hashes.extend(drop_unused_records(env, body));
     let mut key = StableHasher::new("shared-structure-walk-hooks-v1");
     key.hash(hash);
@@ -166,7 +174,7 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
             let mut hashes = inline_data_walker_methods(env, &mut copy, false);
             hashes.extend(inline_walker_methods(env, &mut copy, false));
             hashes.extend(inline_always_methods(env, &mut copy, false));
-            fold_handle_accessors(env, &mut copy);
+            hashes.extend(fold_handle_accessors(env, &mut copy));
             hashes.extend(drop_unused_records(env, &mut copy));
             hashes
         } else if describe {
@@ -230,15 +238,27 @@ fn inline_source_methods(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128
 /// Replaces a data type's selected field handle `hd_get` with a direct
 /// projection. Its sole variant is known to hold, so its `hd_holds` becomes
 /// true as well. An enum's `hd_holds` becomes its own tag test, copied in
-/// ([`tag_test`]). An enum's field accessor keeps its check until this pass
-/// proves the active switch arm; projecting an enum field without that
-/// proof would skip `structure-variant-mismatch`. A read of a variant
-/// handle's `info.index` becomes the index the factory is named for
-/// ([`fold_variant_index`]).
-fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
+/// ([`tag_test`]). An enum's or union's `get` becomes a copy of the
+/// handle's own getter ([`StructureEnv::field_getter`]): a test of the
+/// target's tag, the member's place on a match, and the
+/// `structure-variant-mismatch` panic otherwise, so the check stays where
+/// a walker reads another variant. A read of a variant handle's
+/// `info.index` becomes the index the factory is named for
+/// ([`fold_variant_index`]). Returns the hashes of the getters copied.
+///
+/// The getter copy is LLVM's devirtualization of a call through a
+/// function pointer loaded from a constant global (`GlobalOpt` and
+/// `Evaluator` fold the load, the inliner copies the now direct callee):
+/// the handle's record is static, so its `hd_get` is known.
+///
+/// cost: one pass over the body, then one splice of every test and copy
+/// ([`hd_tir::inline::inline_calls`]); each distinct factory's getter is
+/// built once and each copy is a fixed number of rows.
+fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> {
     let stores = LocalStores::new(body);
     fold_variant_index(env, body, &stores);
-    let mut tests = Vec::new();
+    let mut sites = Vec::new();
+    let mut getters = Vec::new();
     let field_get = env.field_get();
     let variant_holds = env.variant_holds();
     for call in 0..body.len() {
@@ -260,7 +280,10 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
         let Some(&handle_arg) = args.first() else {
             continue;
         };
-        let Some(handle) = source_handle(env, body, &stores, handle_arg, 0) else {
+        let Some(factory) = source_factory(body, &stores, handle_arg, 0) else {
+            continue;
+        };
+        let Some((handle, factory)) = generated_factory(env, body, factory) else {
             continue;
         };
         match (accessor, handle, args) {
@@ -270,7 +293,9 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
                 };
                 if !single_variant(env, target_ty) {
                     // The handle's variant is not a proof about `target`:
-                    // user walkers may call `get` with another enum value.
+                    // user walkers may call `get` with another enum
+                    // value, so the getter's own check is copied in.
+                    getters.push((call, factory, *target));
                     continue;
                 }
                 let Some(words) = (Place {
@@ -289,10 +314,19 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
                     continue;
                 };
                 if !single_variant(env, target_ty) {
-                    if let Some(test) =
+                    // Each test reads only through its target reference,
+                    // so it takes the argument itself (`Site::by_ref`,
+                    // its second parameter).
+                    if let Some((call, copy)) =
                         tag_test(body, call, [handle_arg, *target], target_ty, variant)
                     {
-                        tests.push(test);
+                        sites.push(Site {
+                            call,
+                            copy,
+                            by_value: 0,
+                            by_ref: 0b10,
+                            callee: false,
+                        });
                     }
                     continue;
                 }
@@ -312,22 +346,59 @@ fn fold_handle_accessors(env: &dyn StructureEnv, body: &mut Body) {
             | (_, _, [] | [_] | [_, _, _, ..]) => {}
         }
     }
-    // Each test reads only through its target reference, so it takes the
-    // argument itself (`Site::by_ref`, its second parameter). The splice
-    // takes its sites last call first, all in one pass over the body;
-    // each test is a fixed number of rows.
-    let sites = tests
-        .into_iter()
-        .rev()
-        .map(|(call, copy)| Site {
-            call,
-            copy,
-            by_value: 0,
-            by_ref: 0b10,
-            callee: false,
-        })
-        .collect();
+    let mut built = hd_base::HashMap::<(DefId, TyList), Option<Body>>::default();
+    let mut hashes = Vec::new();
+    for (call, factory, target) in getters {
+        let getter = built.entry(factory).or_insert_with(|| {
+            let (getter, hash) = env.field_getter(factory.0, factory.1)?;
+            hashes.push(hash);
+            Some(getter)
+        });
+        let Some(getter) = getter.clone() else {
+            continue;
+        };
+        if let Some(site) = getter_site(env, body, call, target, getter) {
+            sites.push(site);
+        }
+    }
+    // The splice takes its sites last call first, all in one pass over
+    // the body.
+    sites.sort_stable_by_key(|site| std::cmp::Reverse(site.call));
     let _ = hd_tir::inline::inline_calls(body, sites);
+    hashes
+}
+
+/// The getter copy `getter` for `get` call `call` on `target`. The
+/// getter never reads its record, so the call passes only the target,
+/// which it reads only through, so the copy takes the argument itself
+/// (`Site::by_ref`). The handle, then unread, goes with
+/// `drop_unused_records`. `None`, the call unchanged, where the copy
+/// does not fit the call's types.
+fn getter_site(
+    env: &dyn StructureEnv,
+    body: &mut Body,
+    call: usize,
+    target: u32,
+    mut getter: Body,
+) -> Option<Site> {
+    let before = body.data[call][1];
+    let record = body.record(before);
+    let footer = record.get(record.len().checked_sub(3)?..)?.to_vec();
+    let mut words = vec![target];
+    words.extend(footer);
+    body.data[call][1] = body.push_record(&words);
+    getter.kind = BodyKind::Fn;
+    if !fits_call(env, body, call, &mut getter) {
+        body.data[call][1] = before;
+        return None;
+    }
+    Some(Site {
+        call,
+        copy: getter,
+        by_value: 0,
+        by_ref: 0b1,
+        callee: false,
+    })
 }
 
 /// Replaces each read of `v.info.index` through a generated variant
@@ -358,8 +429,9 @@ fn fold_variant_index(env: &dyn StructureEnv, body: &mut Body, stores: &LocalSto
             PlaceRoot::Value(Ref(v)) => Some(v),
             PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => None,
         };
-        let Some(GeneratedHandle::Variant { variant }) =
-            handle.and_then(|v| source_handle(env, body, stores, v, 0))
+        let Some((GeneratedHandle::Variant { variant }, _)) = handle
+            .and_then(|v| source_factory(body, stores, v, 0))
+            .and_then(|call| generated_factory(env, body, call))
         else {
             continue;
         };
@@ -456,13 +528,10 @@ fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> 
     hashes
 }
 
-fn source_handle(
-    env: &dyn StructureEnv,
-    body: &Body,
-    stores: &LocalStores,
-    value: u32,
-    depth: u8,
-) -> Option<GeneratedHandle> {
+/// The generated handle factory call whose result `value` carries:
+/// through a local stored once and value-preserving coercions, at most
+/// eight links.
+fn source_factory(body: &Body, stores: &LocalStores, value: u32, depth: u8) -> Option<usize> {
     if depth >= 8 || value & Ref::CONST_BIT != 0 {
         return None;
     }
@@ -471,23 +540,30 @@ fn source_handle(
         && let Some(local) = body.local_read(instruction)
     {
         let value = stores.unique(local.idx())?;
-        return source_handle(env, body, stores, value, depth + 1);
+        return source_factory(body, stores, value, depth + 1);
     }
     // The default data hook weakens its handle reference before forwarding
     // it to the ordinary member hook. This coercion preserves the value, so
     // it preserves the generated-handle provenance too.
     if body.same_value_coercion(instruction) {
-        return source_handle(env, body, stores, body.data[instruction][0], depth + 1);
+        return source_factory(body, stores, body.data[instruction][0], depth + 1);
     }
-    if body.tags.get(instruction) != Some(&Tag::Call) {
-        return None;
-    }
-    let Callee::Item { def, .. } =
-        Callee::from_words(body.record(*body.data.get(instruction)?.first()?))?
+    (body.tags.get(instruction) == Some(&Tag::Call)).then_some(instruction)
+}
+
+/// The handle a generated factory call `call` builds, and the factory's
+/// item and type arguments.
+fn generated_factory(
+    env: &dyn StructureEnv,
+    body: &Body,
+    call: usize,
+) -> Option<(GeneratedHandle, (DefId, TyList))> {
+    let Callee::Item { def, targs } =
+        Callee::from_words(body.record(*body.data.get(call)?.first()?))?
     else {
         return None;
     };
-    env.generated_structure_handle(def)
+    Some((env.generated_structure_handle(def)?, (def, targs)))
 }
 
 fn target_of_ref(body: &Body, value: u32, env: &dyn StructureEnv) -> Option<Ty> {
