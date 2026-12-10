@@ -66,6 +66,10 @@ const STEP_OWN_PROVIDER: &str = include_str!("programs/durable_runs/step_own_pro
 /// Prints `before`, then runs a step that starts another step.
 const STEP_NESTED: &str = include_str!("programs/durable_runs/step_nested.hd");
 
+/// Two steps under `join!`, one quick and one slow, whose branches log
+/// the order their results came in.
+const STEP_JOIN: &str = include_str!("programs/durable_runs/step_join.hd");
+
 /// Two steps of one name, the second slow, that return their keys.
 const STEP_KEY: &str = include_str!("programs/durable_runs/step_key.hd");
 
@@ -160,6 +164,20 @@ pub(crate) fn start_in(
     args: &[&str],
     (first, rows): (&str, u64),
 ) -> (std::process::Child, String) {
+    let (child, id, stdout) = spawned(dir, cwd, args);
+    let line = stdout.recv_timeout(Duration::from_mins(1));
+    assert_eq!(line.as_deref(), Ok(first), "the program runs");
+    waits(dir, &id, rows);
+    (child, id)
+}
+
+/// `hd ARGS` in `cwd`, started in its own process group: the child, its
+/// run's id, and the lines of its standard output.
+fn spawned(
+    dir: &Scratch,
+    cwd: &Path,
+    args: &[&str],
+) -> (std::process::Child, String, mpsc::Receiver<String>) {
     let mut child = hd(dir)
         .current_dir(cwd)
         .args(args)
@@ -183,10 +201,28 @@ pub(crate) fn start_in(
     let stderr = lines(Box::new(child.stderr.take().expect("standard error")));
     let stdout = lines(Box::new(child.stdout.take().expect("standard output")));
     let id = announced(&stderr.recv_timeout(Duration::from_mins(2)).expect("the id"));
-    let line = stdout.recv_timeout(Duration::from_mins(1));
-    assert_eq!(line.as_deref(), Ok(first), "the program runs");
-    waits(dir, &id, rows);
-    (child, id)
+    (child, id, stdout)
+}
+
+/// Returns once run `id` has journaled no row for `quiet`: a step
+/// instance's rows depend on its polls, so no fixed count marks a
+/// point between two of the program's own calls.
+fn settled(dir: &Scratch, id: &str, quiet: Duration) {
+    let rows = || {
+        listed(dir)
+            .iter()
+            .find(|r| r["id"] == id)
+            .and_then(|r| r["rows"].as_u64())
+    };
+    let mut last = rows();
+    let mut since = std::time::Instant::now();
+    while since.elapsed() < quiet {
+        std::thread::sleep(Duration::from_millis(20));
+        let now = rows();
+        if now != last {
+            (last, since) = (now, std::time::Instant::now());
+        }
+    }
 }
 
 /// Returns once run `id` has journaled `rows` rows. A stop then repeats
@@ -592,6 +628,58 @@ fn a_nested_step_panics_and_ends_the_run() {
         "{}",
         text(&out.stderr)
     );
+}
+
+/// `cli.resume.step.replay`, `cli.resume.step.again`: two steps under
+/// `join!`, stopped with neither finished, with one finished, and with
+/// both finished. The resume serves the recorded results in the order
+/// they came (the log the branches keep prints it), runs an unfinished
+/// step again, and the program's output across the stop is an
+/// uninterrupted run's, but for the last line before the stop, which
+/// may repeat (`DURABLE_EXECUTION.md`, "Guarantees").
+#[test]
+fn steps_under_join_resume_in_their_recorded_order_from_each_stop() {
+    let whole = "start\nfast 1\nslow 2\njoined 3\norder fast,slow\n";
+    let dir = work("step-join-whole", STEP_JOIN);
+    let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+    assert_eq!(text(&out.stdout), whole, "{}", text(&out.stderr));
+    // Each stop comes once the program printed these lines and its
+    // journal is quiet: both steps running; the slow one running after
+    // `fast 1`; the program sleeping after `joined 3`.
+    for (stop, printed) in [
+        ("neither", "start\n"),
+        ("fast", "start\nfast 1\n"),
+        ("both", "start\nfast 1\nslow 2\njoined 3\n"),
+    ] {
+        let dir = work(&format!("step-join-{stop}"), STEP_JOIN);
+        let args = ["--engine", "wasmtime", "--durable", "main.hd"];
+        let (child, id, stdout) = spawned(&dir, &dir, &args);
+        for line in printed.lines() {
+            let got = stdout.recv_timeout(Duration::from_mins(1));
+            assert_eq!(got.as_deref(), Ok(line), "stopped with {stop} finished");
+        }
+        settled(&dir, &id, Duration::from_millis(300));
+        interrupt(child);
+        let resumed = run(&dir, &["resume", &id]);
+        // Console output is not recorded, so a line printed after the
+        // last recorded row, here before the join's wait, may repeat
+        // once: only that line.
+        let rest = text(&resumed.stdout);
+        let last = printed.lines().last().map(|l| format!("{l}\n"));
+        let rest = match last {
+            Some(last) if format!("{printed}{rest}") != whole => {
+                rest.strip_prefix(&last).unwrap_or(&rest).to_owned()
+            }
+            _ => rest,
+        };
+        assert_eq!(
+            format!("{printed}{rest}"),
+            whole,
+            "stopped with {stop} finished: {}",
+            text(&resumed.stderr)
+        );
+        assert_eq!(resumed.status.code(), Some(0), "stopped with {stop}");
+    }
 }
 
 /// `std-durable.step-key`: a step's key is the run's id, its name and

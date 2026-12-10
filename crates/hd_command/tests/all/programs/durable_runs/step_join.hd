@@ -1,0 +1,22 @@
+use std.durable.step_do
+use std.task.join
+use std.time.{Clock, ms, sleep}
+
+# One branch of the join: a step that waits `wait` ms, then the branch
+# logs its name, so the log keeps the order the steps' results came.
+fn branch!(name: string, wait: i64, value: i32, log: &mut List[string]) -> i32 $ Console + Clock:
+    got := step_do!(name, fn!() -> i32:
+        sleep!(ms(wait))
+        value
+    )
+    log.push(name)
+    println("${name} ${got}")
+    got
+
+pub fn main!() -> void $ Console + Clock:
+    println("start")
+    let mut log: List[string] = []
+    both := join!(branch("fast", 1000, 1, &mut log), branch("slow", 3000, 2, &mut log))
+    println("joined ${both._0 + both._1}")
+    sleep!(ms(2000))
+    println("order ${log.join(",")}")
