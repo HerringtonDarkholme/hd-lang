@@ -144,12 +144,15 @@ visible in the source, every effect is a capability, and a run given the same
 inputs in the same order reproduces the same instance
 ([`req.determinism.replay`](../../spec/lang/11-requirements-and-suspension.md)).
 
-**Work in progress.** A durable workflow saves its progress at those pause
-points. After a crash or a deploy it resumes without repeating the external
-calls it already made, and shows which work it replayed. The language
-supplies the pause points and the replay rule. Durable storage, retries, and
-the runner that resumes a workflow are runtime and library work, and are
-not built yet. The requirements are in
+**Durable runs.** `hd --durable FILE` and `hd run --durable` journal every
+host call a run makes under `.hd/runs`. After a crash, `hd resume` replays
+the recorded results without repeating those calls, then goes on live.
+`std.durable`'s `step_do!` runs a block as one step in an instance of its
+own ([Durable Runs](../../spec/cli/command-line.md#durable-runs),
+[std.durable](../../spec/std/durable.md)).
+
+**Work in progress.** `@step` on a function, and the documented guarantees
+and recovery limits, are not built yet. The requirements are in
 [Use Scenarios](../../docs/use-scenarios.md#durable-workflows-and-recovery).
 
 ## Serializable closures
