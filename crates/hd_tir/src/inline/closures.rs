@@ -1173,6 +1173,7 @@ mod tests {
             + b.anchors.len()
             + b.inlined.shared.len() * 2
             + b.inlined.captures.len() * 3
+            + b.inlined.borrowed.len() * 2
     }
 
     fn run(

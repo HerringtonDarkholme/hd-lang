@@ -127,32 +127,38 @@ fn bound_mut(u: *mut User, n: string) -> void:
 >   local $1 n: string [param read]
 >   local $2 $receiver: *mut User [read assigned]
 >   local $3 $receiver: *mut User [read assigned]
->   %0 = Retain %23 Entry local $1 #0 : ()
+>   local $5 self: *mut User [read]
+>   %0 = Retain %28 Entry local $1 #0 : ()
     f := u::rename
 >   %1 = Read borrow [$0] : *mut User
 >   %2 = Store [$2] %1 : ()
 >   %3 = Read borrow [$2] : *mut User
 >   %4 = Store [$3] %3 : ()
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block - : ()
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $0 #2 : ()
+>   %28 = Block - : ()
     f(n)
 >   %5 = Read borrow [$3] : *mut User
 >   %6 = LoanBegin %5 #0 : ()
->   %7 = Read move [$1] : string
->   %8 = Intrinsic Empty [] : ()
->   %9 = LoanBegin %5 #2 : ()
->   %10 = Call app/main/impl User.rename[] (%5, %7) : ()
->   %11 = LoanClose %6 : ()
->   %12 = Read borrow [$3] : *mut User
->   %13 = Block - : ()
->   %14 = Scope %13 [] : ()
->   %15 = Break L0 %10 : never
->   %16 = Block - : ()
->   %17 = Scope %16 [] : ()
+>   %7 = LoanBegin %5 #2 : ()
+>   %8 = Store [$5] %5 : ()
+>   %9 = Read move [$1] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Store [*$5 .name] %9 : ()
+>   %12 = Release %11 Operation #3 : ()
+>   %13 = Break L1 - : never
+>   %14 = Block - : ()
+>   %15 = Scope %14 [] : ()
+>   %16 = LoanClose %6 : ()
+>   %17 = Read borrow [$3] : *mut User
+>   %18 = Block - : ()
+>   %19 = Scope %18 [] : ()
+>   %20 = Break L0 %15 : never
+>   %21 = Block - : ()
+>   %22 = Scope %21 [] : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes
 

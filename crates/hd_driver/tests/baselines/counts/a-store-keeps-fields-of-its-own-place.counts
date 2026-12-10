@@ -79,6 +79,7 @@ pub fn main() -> void $ Console:
     field(&mut o)
     replaced(&mut items[0])
 >   unique List[app.main.Item] (may be shared)
+>   release counted reference (overwritten)
     call_between(&mut items, 0)
     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
 >   release List[app.main.Item] (last use)

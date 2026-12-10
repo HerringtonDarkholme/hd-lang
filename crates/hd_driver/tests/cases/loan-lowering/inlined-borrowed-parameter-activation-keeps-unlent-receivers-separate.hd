@@ -1,0 +1,52 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: runtime loan requirements for B do not make A's quiet nested borrowed
+# calls consume another receiver's header. The borrowed free parameter is
+# parameter 1; zero, one, and many direct and field calls all succeed.
+use std.meta.inline
+
+struct A:
+    value: usize
+
+struct Holder:
+    a: A
+
+struct B:
+    value: usize
+
+@inline(.Always)
+fn apply(amount: usize, target: &mut A) -> void:
+    target.tick(amount)
+
+impl A:
+    @inline(.Always)
+    fn tick(&mut self, amount: usize) -> void:
+        self.value += amount
+
+    @inline(.Always)
+    fn outer(&mut self, amount: usize) -> void:
+        apply(amount, self)
+
+@inline(.Never)
+fn observe(value: &B, alias: *mut B) -> usize:
+    alias.value += 1
+    value.value
+
+@inline(.Never)
+# subject
+fn advance(value: *mut A, holder: *mut Holder, rounds: usize) -> usize:
+    for i in 0..rounds:
+        value.outer(2)
+        holder.a.outer(2)
+    value.value + holder.a.value
+
+pub fn main() -> void $ Console:
+    value := box(A { value: 0 })
+    holder := box(Holder { a: A { value: 0 } })
+    b := box(B { value: 7 })
+    other_b := box(B { value: 9 })
+    seen := observe(b, other_b)
+    zero := advance(value, holder, 0)
+    one := advance(value, holder, 1)
+    many := advance(value, holder, 3)
+    println("$seen ${other_b.value} $zero $one $many ${value.value} ${holder.a.value}")

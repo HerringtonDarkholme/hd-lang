@@ -461,6 +461,7 @@ pub(crate) fn local_words(b: &Body, i: usize, f: &mut dyn FnMut(u32)) {
 /// and `loan_slots`.
 #[derive(Clone, Default)]
 pub(crate) struct SideRows {
+    pub borrowed: Vec<(LocalId, u32)>,
     pub fallback: Vec<[u32; 2]>,
     pub held: Vec<(u32, u32)>,
     pub loan_slots: Vec<LoanSlot>,
@@ -471,6 +472,16 @@ impl SideRows {
     /// each names: one pass over them.
     pub(crate) fn group(b: &Body, groups: usize, group: impl Fn(u32) -> usize) -> Vec<Self> {
         let mut out = vec![Self::default(); groups];
+        for &row in &b.inlined.borrowed {
+            // A pending declaration role belongs to the copy's root;
+            // promotion may rebuild that copy before its call binds it.
+            let sub = if row.1 == NONE || Ref(row.1).as_inst().is_none() {
+                0
+            } else {
+                group(row.1)
+            };
+            out[sub].borrowed.push(row);
+        }
         for &row in &b.fallback {
             out[group(row[0])].fallback.push(row);
         }
@@ -486,6 +497,7 @@ impl SideRows {
     /// `b`'s side rows, taken out of it.
     pub(crate) fn take(b: &mut Body) -> Self {
         Self {
+            borrowed: std::mem::take(&mut b.inlined.borrowed),
             fallback: std::mem::take(&mut b.fallback),
             held: std::mem::take(&mut b.held_args),
             loan_slots: std::mem::take(&mut b.loan_slots),
@@ -498,6 +510,32 @@ impl SideRows {
     /// # Errors
     /// A local `map` has no copy for.
     pub(crate) fn copy(&self, out: &mut Body, map: &mut dyn Remap) -> Result<(), String> {
+        for &(parameter, argument) in &self.borrowed {
+            let parameter = if parameter.raw() == NONE {
+                NONE
+            } else {
+                let Some(local) = map.local(parameter.raw()).filter(|&l| l != NONE) else {
+                    continue;
+                };
+                local
+            };
+            let argument = if argument == NONE {
+                NONE
+            } else if argument & Ref::CONST_BIT != 0 {
+                let Some(c) = map.konst(out, argument & !Ref::CONST_BIT) else {
+                    continue;
+                };
+                Ref::CONST_BIT | c
+            } else {
+                let Some(argument) = map.inst(argument).filter(|&n| n != NONE) else {
+                    continue;
+                };
+                argument
+            };
+            out.inlined
+                .borrowed
+                .push((LocalId::from_raw(parameter), argument));
+        }
         let kept = |w: u32| map.inst(w).filter(|&n| n != NONE);
         for &[i, l] in &self.fallback {
             if let Some(n) = kept(i) {
@@ -552,6 +590,8 @@ mod tests {
     #[test]
     fn renumbering_drops_the_side_rows_of_a_deleted_instruction() {
         let mut b = calls();
+        let direct = LocalId::from_raw(NONE);
+        b.inlined.borrowed = vec![(direct, 0), (direct, 1), (direct, 2)];
         let n = b.len();
         let mut new_of: Vec<u32> = (0..u32_of(n)).collect();
         new_of[1] = NONE;
@@ -569,7 +609,59 @@ mod tests {
         .unwrap();
         assert_eq!(b.fallback, [[0, 0], [1, 0]]);
         assert_eq!(b.held_args, [(0, 0), (1, 1)]);
+        assert_eq!(b.inlined.borrowed, [(direct, 0), (direct, 1)]);
         assert_eq!(b.stable_lists, [[1, word, 1, 0, 1], [1, word, NONE, 1, 0]]);
+    }
+
+    /// A removed binding loses its witness. Only an explicitly unbound
+    /// row keeps NONE; pending roles and constants are not instruction IDs.
+    #[test]
+    fn copied_borrow_provenance_preserves_roles_and_exact_sources() -> Result<(), String> {
+        struct Copy;
+        impl Remap for Copy {
+            fn inst(&self, source: u32) -> Option<u32> {
+                (source != 1).then_some(source + 7)
+            }
+            fn local(&self, source: u32) -> Option<u32> {
+                (source != 3).then_some(source + 5)
+            }
+            fn konst(&mut self, _: &mut Body, source: u32) -> Option<u32> {
+                Some(source + 10)
+            }
+        }
+        let local = LocalId::from_raw;
+        let direct = local(NONE);
+        let constant = Ref::CONST_BIT | 1;
+        let mut source = calls();
+        source.inlined.borrowed = vec![
+            (local(0), 0),
+            (local(1), NONE),
+            (local(2), constant),
+            (local(3), 0),
+            (direct, 2),
+            (local(4), 1),
+            (local(3), NONE),
+            (local(5), 3),
+        ];
+        let groups = SideRows::group(&source, 2, |argument| {
+            assert!(argument < Ref::CONST_BIT);
+            (argument % 2) as usize
+        });
+        let mut copied = Body::new(source.item, source.kind);
+        for group in groups {
+            group.copy(&mut copied, &mut Copy)?;
+        }
+        assert_eq!(
+            copied.inlined.borrowed,
+            [
+                (local(5), 7),
+                (local(6), NONE),
+                (local(7), Ref::CONST_BIT | 0x0b),
+                (direct, 9),
+                (local(10), 10),
+            ]
+        );
+        Ok(())
     }
 
     /// Instructions shifted by one, as a copy into a body that holds one

@@ -1,0 +1,30 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: an inner borrowed parameter from an independent counted alias
+# stays foreign to the outer receiver, despite lexical inline nesting.
+use std.meta.inline
+
+struct Cell:
+    value: usize
+
+@inline(.Always)
+fn borrowed_read(other: &Cell) -> usize:
+    other.value
+
+impl Cell:
+    @inline(.Always)
+    # subject
+    fn outer(&mut self, alias: *Cell) -> usize:
+        self.value += 1
+        borrowed_read(alias) # panic: borrow-conflict when alias is self
+
+@inline(.Never)
+fn probe(target: *mut Cell, alias: *Cell) -> usize:
+    target.outer(alias)
+
+pub fn main() -> void $ Console:
+    target := box(Cell { value: 1 })
+    other := box(Cell { value: 9 })
+    seen := probe(target, other)
+    println("$seen ${target.value}")
+    _ := probe(target, target)

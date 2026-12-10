@@ -77,8 +77,17 @@
     ;; 27 |     f := u::rename
     local.get $u
     ;; (no span)
+    i32.load $heap
+    local.get $u
     local.get $n.0
+    i32.store $heap
+    local.get $u
     local.get $n.1
-    call $"impl User.rename"
+    i32.store $heap offset=4
+    local.tee $u
+    if
+      local.get $u
+      call $rt:release_ref
+    end
   )
 )

@@ -1,0 +1,24 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: the receiver's own crossing does not make a further counted
+# Node crossing its own, even when the child's type is also Node.
+use std.meta.inline
+
+struct Node:
+    value: usize
+    next: (*mut Node)?
+
+impl Node:
+    @inline(.Always)
+    # subject
+    fn child_value(&mut self) -> usize:
+        self.value += 1
+        self.next.expect("child").value # panic: borrow-conflict for a self link
+
+pub fn main() -> void $ Console:
+    child := box(Node { value: 7, next: .None })
+    root := box(Node { value: 1, next: .Some(child) })
+    seen := root.child_value()
+    println("$seen ${root.value}")
+    root.next = .Some(root)
+    _ := root.child_value()

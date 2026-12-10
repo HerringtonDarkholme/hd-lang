@@ -85,10 +85,13 @@ fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
 >   local $2 i: usize [param read]
 >   local $3 f: bool [param read]
 >   local $4 r: &mut List[Big] [read assigned mutated]
+>   local $5 xs: &mut List[Big] [read]
+>   local $6 i: usize [read]
+>   local $7 c: Big [read assigned captured captured-assigned]
 >   %0 = Read copy [$0] : &mut List[Big]
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Store [$4] %0 : ()
->   %15 = Block - : ()
+>   %34 = Block - : ()
     if f:
 >   %3 = Read copy [$3] : bool
 >   %9 = If %3 [%8 -] : ()
@@ -102,8 +105,27 @@ fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
 >   %10 = Read move [$4] : &mut List[Big]
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Read copy [$2] : usize
->   %13 = Call app/main/generic[Big] (%10, %12) : ()
->   %14 = Drop [%10] : ()
+>   %13 = Store [$5] %10 : ()
+>   %14 = Store [$6] %12 : ()
+>   %15 = Read copy [$6] : usize
+>   %16 = Read borrow [*$5 [%15]] : Big
+>   %17 = Store [$7] %16 : ()
+>   %18 = Read copy [$7 .a] : i64
+>   %19 = Prim Add [%18 1:i64] : i64
+>   %20 = Store [$7 .a] %19 : ()
+>   %21 = Break L0 - : never
+>   %22 = Block - : ()
+>   %23 = Scope %22 [] : ()
+>   %24 = Read copy [$6] : usize
+>   %25 = Read copy [$7] : Big
+>   %26 = Retain %25 Value #0 : ()
+>   %27 = IsUnique [*$5] : ()
+>   %28 = Store [*$5 [%24]] %25 : ()
+>   %29 = Release %28 Operation #3 : ()
+>   %30 = Break L1 - : never
+>   %31 = Block - : ()
+>   %32 = Scope %31 [] : ()
+>   %33 = Drop [$5] : ()
 >   summary kept [$0 $1] writes
 
 fn via_value(xs: List[Big], i: usize) -> List[Big]:

@@ -96,6 +96,16 @@ use hd_types::{Ty, TyData, TyList};
 pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     let topo = Topology::new(b);
     let mut errs = verify_structure(b);
+    // cost: one pass over sparse roles; no instruction/body scan.
+    for &(parameter, argument) in &b.inlined.borrowed {
+        if argument == NONE && b.phase == Phase::Checked {
+            errs.push(VerifyError {
+                invariant: 10,
+                inst: NONE,
+                what: format!("unbound inlined borrowed parameter {parameter:?} after ownership"),
+            });
+        }
+    }
     let places: Vec<Option<Place>> = (0..b.len())
         .map(|i| match b.tags[i].operands().0 {
             Op::Place => b.decode_place(b.data[i][0]),

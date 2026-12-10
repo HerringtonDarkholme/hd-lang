@@ -1,0 +1,36 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: activating a field's unloaned mutable receiver does not
+# activate its parent object's shared path loan as a whole receiver.
+# The read-only method body preserves its explicit borrowed parameter.
+use std.meta.inline
+
+struct A:
+    value: usize
+
+struct Holder:
+    a: *mut A
+    other: usize
+
+impl A:
+    @inline(.Always)
+    fn inspect(&mut self) -> usize:
+        self.value
+
+@inline(.Never)
+fn maybe_change(holder: *mut Holder, change: bool) -> void:
+    if change:
+        holder.other += 1
+
+@inline(.Never)
+# subject
+fn probe(holder: *mut Holder) -> usize:
+    held := &holder.other
+    holder_copy := holder
+    seen := holder_copy.a.inspect()
+    maybe_change(holder_copy, false)
+    seen + *held
+
+pub fn main() -> void $ Console:
+    holder := box(Holder { a: box(A { value: 7 }), other: 11 })
+    println(probe(holder))

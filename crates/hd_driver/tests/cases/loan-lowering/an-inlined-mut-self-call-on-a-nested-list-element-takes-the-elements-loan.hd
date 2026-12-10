@@ -1,12 +1,10 @@
 # @dump: wat
 # @build: release
-# The release loop over a grid of boxed cells (#2904): the call lends
-# `self.cells[y][x]` and counts that loan in a local, the loans this body
-# holds through the element's key. The inlined `update` reads and writes
-# `alive` through the element's pointer, and each access compares the
-# cell's loan bits with the count, so its own loan passes. The element's
-# pointer is loaded once, with its two bounds checks: the loan's header
-# and the receiver both take it (#2906).
+# The release loop over a grid of boxed cells (#2904). The receiver
+# pointer is loaded once after its two bounds checks (#2906). Its own
+# inlined update no longer keeps a Cell loan; no independent Cell loan
+# exists in this case, so its protocol/checks elide. Companion alias
+# negatives retain the required admission, activation and access checks.
 struct Cell:
     alive: bool = false
     next_state: bool = true

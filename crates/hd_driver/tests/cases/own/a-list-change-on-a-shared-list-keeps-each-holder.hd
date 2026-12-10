@@ -1,10 +1,10 @@
 # @build: release
 # @dump: wat stdout
-# #2217: aliased lists stay correct. In `captured`, a closure shares the
-# list, so it keeps its 16-byte frame slot and the reserve takes its
-# address. In `copied`, a second holder shares the buffer: the reserve and
-# the extend read the local by value with no frame, rt:list_room copies
-# the shared buffer, and the copy keeps its one element.
+# #2217: aliased lists stay correct. Current cost in `captured`: the
+# inlined borrowed reserve binding replaces the 16-byte stack slot with
+# one heap cell holding a 4-byte payload. This is not an intended win;
+# the closure and updates still share its address. In `copied`, the
+# second holder keeps its element while rt:list_room copies the buffer.
 
 use std.meta.inline
 

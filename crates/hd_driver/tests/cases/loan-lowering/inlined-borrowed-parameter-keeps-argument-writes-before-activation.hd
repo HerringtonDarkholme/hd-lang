@@ -1,0 +1,30 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: the shared reservation remains active while an argument
+# writes through a counted alias, before receiver activation.
+use std.meta.inline
+
+struct Cell:
+    value: usize
+
+impl Cell:
+    @inline(.Always)
+    fn set(&mut self, value: usize) -> void:
+        self.value = value
+
+@inline(.Never)
+fn argument(alias: *mut Cell) -> usize:
+    alias.value += 1 # panic: borrow-conflict
+    alias.value
+
+@inline(.Never)
+# subject
+fn probe(target: *mut Cell, alias: *mut Cell) -> void:
+    target.set(argument(alias))
+
+pub fn main() -> void $ Console:
+    target := box(Cell { value: 1 })
+    other := box(Cell { value: 9 })
+    probe(target, other)
+    println("${target.value} ${other.value}")
+    probe(target, target)

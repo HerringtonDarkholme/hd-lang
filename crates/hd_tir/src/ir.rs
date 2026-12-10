@@ -1543,6 +1543,11 @@ pub struct Body {
 /// output, empty in the checker's TIR.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inlined {
+    /// Borrowed parameters copied into this body: their local (NONE for
+    /// direct substitution) and the exact caller argument. Counted copies
+    /// do not inherit this provenance. A pending copy uses NONE as argument
+    /// until its call binds it; emitted bodies contain only bound rows.
+    pub borrowed: Vec<(LocalId, u32)>,
     /// The copies, each `[first, len, callee, call]`, sorted: an anchor
     /// `INLINED | a` with `first <= a < first + len` names instruction
     /// `a - first` of the callee's checker body, which the copy's call at
@@ -3507,6 +3512,24 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
         }
     }
     let mut snapshots = hd_base::HashSet::default();
+    let mut borrowed_parameters = hd_base::HashSet::default();
+    // cost: one sparse-row pass; the set checks each copied binding once.
+    for &(parameter, argument) in &b.inlined.borrowed {
+        let parameter_ok = parameter.raw() == NONE || parameter.idx() < b.local_ty.len();
+        let argument_ok = if argument == NONE {
+            b.phase == Phase::Checked && parameter.raw() != NONE
+        } else {
+            b.value_ty(argument).is_some()
+        };
+        let unique = parameter.raw() == NONE || borrowed_parameters.insert(parameter);
+        if !parameter_ok || !argument_ok || !unique {
+            errs.push(VerifyError {
+                invariant: 10,
+                inst: NONE,
+                what: format!("invalid inlined borrowed parameter {parameter:?} <- {argument}"),
+            });
+        }
+    }
     for &(sub, snapshot, creator) in &b.inlined.captures {
         if sub.idx() >= b.sub_root.len()
             || snapshot.idx() >= b.local_ty.len()
@@ -3734,6 +3757,44 @@ mod tests {
         b.emit(Tag::Return, w.0, super::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
         b.finish(root, &[CaptureMode::Copy]).expect("verifies")
+    }
+
+    #[test]
+    fn borrowed_parameter_rows_check_bindings_and_argument_indices() {
+        let mut body = sample();
+        let parameter = LocalId::from_raw(0);
+        let direct = LocalId::from_raw(super::NONE);
+        body.inlined.borrowed = vec![(parameter, 0), (direct, super::Ref::CONST_BIT)];
+        let rejected = |body: &super::Body| {
+            super::verify_structure(body)
+                .iter()
+                .any(|error| error.invariant == 10)
+        };
+        assert!(!rejected(&body));
+        let missing_local = LocalId::from_raw(super::u32_of(body.local_ty.len()));
+        let missing_argument = super::u32_of(body.len());
+        let missing_constant = super::Ref::CONST_BIT | super::u32_of(body.consts.len());
+        for rows in [
+            vec![(missing_local, 0)],
+            vec![(parameter, missing_argument)],
+            vec![(parameter, missing_constant)],
+            vec![(parameter, 0), (parameter, 1)],
+            vec![(direct, super::NONE)],
+        ] {
+            body.inlined.borrowed = rows;
+            assert!(rejected(&body));
+        }
+        body.inlined.borrowed = vec![(parameter, super::NONE)];
+        assert!(!rejected(&body));
+        body.phase = super::Phase::Elaborated;
+        assert!(rejected(&body));
+        let mut pending = owned_body(|_, _| {});
+        pending.inlined.borrowed = vec![(parameter, super::NONE)];
+        assert!(
+            super::verify_owned(&pending, &Counts)
+                .iter()
+                .any(|error| error.invariant == 10)
+        );
     }
 
     #[test]

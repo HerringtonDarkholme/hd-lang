@@ -10,7 +10,7 @@
 //! driver's.
 
 use hd_base::SliceSort as _;
-use hd_base::{DefId, HashMap, LocalId, NodeIdx, SubId};
+use hd_base::{DefId, HashMap, HashSet, LocalId, NodeIdx, SubId};
 use hd_types::{Ty, TyList};
 
 use crate::ir::{
@@ -488,7 +488,7 @@ fn pass_callee(b: &mut Body, c: usize) -> Option<()> {
 fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
     let Site {
         call: c,
-        copy: k,
+        copy: mut k,
         by_ref,
         by_value,
         callee,
@@ -529,6 +529,17 @@ fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
         count += 1;
     }
     let outer = *outer.get(c).filter(|&&o| o != NONE)?;
+    // Promotion consumes the referent by value, so it carries no borrowed
+    // parameter context. Keep already-bound nested call rows unchanged.
+    let promoted: HashSet<_> = params
+        .iter()
+        .filter_map(|&(local, argument)| {
+            (argument < 64 && by_value & (1 << argument) != 0).then_some(local)
+        })
+        .collect();
+    k.inlined
+        .borrowed
+        .retain(|&(local, argument)| argument != NONE || !promoted.contains(&local.raw()));
     let passed = args.len() + usize::from(callee);
     (passed == count && by_ref & by_value == 0 && !k.is_empty()).then_some(Ready {
         c,
@@ -602,8 +613,38 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
     } = r;
     let (m, np) = (k.len(), params.len());
     let args = out.record(out.data[c][1]).to_vec();
+    // Pending rows describe declaration reference roles, before fits_call
+    // changes their types to the counted arguments' kinds.
+    let pending: Vec<_> = k
+        .inlined
+        .borrowed
+        .iter()
+        .copied()
+        .filter(|&(_, argument)| argument == NONE)
+        .collect();
+    k.inlined.borrowed.retain(|&(_, argument)| argument != NONE);
     let root_at = base + u32_of(np + m + keep);
     let (start, lbase) = (out.len(), u32_of(out.local_ty.len()));
+    let arguments: HashMap<_, _> = params
+        .iter()
+        .map(|&(local, argument)| (local, (argument, false)))
+        .chain(
+            refs.iter()
+                .map(|&(local, argument, _)| (local, (argument, true))),
+        )
+        .collect();
+    for (parameter, _) in pending {
+        if let Some(&(argument, substituted)) = arguments.get(&parameter.raw()) {
+            let local = if substituted {
+                NONE
+            } else {
+                relocated_local(parameter.raw(), lbase, &environment)
+            };
+            out.inlined
+                .borrowed
+                .push((LocalId::from_raw(local), args[argument]));
+        }
+    }
     let label = u32_of(out.label_inst.len() + k.label_inst.len());
     let mut map = Moved {
         new_of: (0..m)

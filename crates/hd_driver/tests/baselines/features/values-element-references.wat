@@ -8,9 +8,9 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $by_key (param $m i32) (param $k.0 i32) (param $k.1 i32) (result i32)
-    ;; 23 |     let mut out = m
+    ;; 25 |     let mut out = m
     local.get $m
-    ;; 24 |     reward(&mut out[k], 10)
+    ;; 26 |     reward(&mut out[k], 10)
     i32.const 0
     local.get $k.0
     local.get $k.1
@@ -22,9 +22,9 @@
       call $rt:panic'1
       unreachable
     end
-    ;; 23 |     let mut out = m
+    ;; 25 |     let mut out = m
     local.get $m
-    ;; 24 |     reward(&mut out[k], 10)
+    ;; 26 |     reward(&mut out[k], 10)
     call $rt:map_unique
     local.tee $m
     local.get $m
@@ -40,13 +40,19 @@
     i32.add
     i32.const 8
     i32.add
+    local.tee $k.0
+    i32.load $heap offset=8
     i32.const 10
-    call $reward
-    ;; 25 |     out
+    i32.add
+    local.set $k.1
+    local.get $k.0
+    local.get $k.1
+    i32.store $heap offset=8
+    ;; 27 |     out
     local.get $m
   )
   (func $reward (param $player i32) (param $points i32)
-    ;; 13 |     player.score += points
+    ;; 15 |     player.score += points
     local.get $player
     local.get $player
     i32.load $heap offset=8
@@ -54,10 +60,10 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $rewarded (param $players i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 16 |     let mut out = players
+  (func $rewarded (param $players i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $player i32) (local $t0 i32)
+    ;; 18 |     let mut out = players
     local.get $players
-    ;; 17 |     reward(&mut out[best], 10)
+    ;; 19 |     reward(&mut out[best], 10)
     call $rt:list_unique
     local.set $players
     local.get $best
@@ -75,30 +81,48 @@
     i32.add
     i32.const 16
     i32.add
+    local.tee $player
+    i32.load $heap offset=8
     i32.const 10
-    call $reward
-    ;; 18 |     out[best].score += 1
-    local.get $players
+    i32.add
+    local.set $t0
+    local.get $player
+    local.get $t0
+    i32.store $heap offset=8
+    ;; 20 |     out[best].score += 1
     local.get $best
+    local.get $players
+    call $rt:list_unique
+    local.set $players
+    local.tee $player
+    local.get $players
+    i32.load $heap offset=4
+    i32.ge_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $players
+    local.get $player
     i32.const 12
     i32.mul
     i32.add
     i32.load $heap offset=24
     i32.const 1
     i32.add
-    local.set $t0
+    local.set $player
     local.get $players
     local.get $best
     i32.const 12
     i32.mul
     i32.add
-    local.get $t0
+    local.get $player
     i32.store $heap offset=24
-    ;; 19 |     out.push(Player { name: s, score: 0 })
+    ;; 21 |     out.push(Player { name: s, score: 0 })
     local.get $players
     local.tee $best
     i32.load $heap offset=4
-    local.tee $t0
+    local.tee $player
     local.get $best
     i32.load $heap
     i32.eq
@@ -110,25 +134,25 @@
       local.set $players
     end
     local.get $best
-    local.get $t0
+    local.get $player
     i32.const 12
     i32.mul
     i32.add
-    local.tee $t1
+    local.tee $t0
     local.get $s.0
     i32.store $heap offset=16
-    local.get $t1
+    local.get $t0
     local.get $s.1
     i32.store $heap offset=20
-    local.get $t1
+    local.get $t0
     i32.const 0
     i32.store $heap offset=24
     local.get $best
-    local.get $t0
+    local.get $player
     i32.const 1
     i32.add
     i32.store $heap offset=4
-    ;; 20 |     out
+    ;; 22 |     out
     local.get $players
   )
 )

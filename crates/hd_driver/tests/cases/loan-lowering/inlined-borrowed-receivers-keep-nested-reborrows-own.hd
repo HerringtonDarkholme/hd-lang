@@ -1,0 +1,23 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: the nested receiver reborrows the same explicit borrowed
+# parameter, so its own loan does not cause a borrow-conflict (#2992).
+use std.meta.inline
+
+struct Cell:
+    value: usize
+
+impl Cell:
+    @inline(.Always)
+    # subject
+    fn tick(&mut self, amount: usize) -> void:
+        self.value += amount
+
+    @inline(.Always)
+    fn outer(&mut self, amount: usize) -> void:
+        self.tick(amount)
+
+pub fn main() -> void $ Console:
+    value := box(Cell { value: 0 })
+    value.outer(2)
+    println(value.value)

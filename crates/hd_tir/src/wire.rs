@@ -728,6 +728,7 @@ fields! {
         Col::write(&x.origins, e, w)?;
         Col::write(&x.shared, e, w)?;
         Col::write(&x.captures, e, w)?;
+        Col::write(&x.borrowed, e, w)?;
     }, |r, t| {
         let frames: Vec<[u32; 4]> = Col::read(r, t)?;
         Some(Inlined {
@@ -738,6 +739,7 @@ fields! {
             origins: Col::read(r, t)?,
             shared: Col::read(r, t)?,
             captures: Col::read(r, t)?,
+            borrowed: Col::read(r, t)?,
         })
     };
 }
@@ -1396,6 +1398,83 @@ mod tests {
         assert!(plain.anchors.is_empty() && plain.inlined.frames.is_empty());
     }
 
+    /// Borrow provenance belongs to the owned section: it survives a
+    /// fresh run, changes emission's key, and leaves checked TIR unchanged.
+    #[test]
+    fn borrowed_parameter_provenance_round_trips_and_clears() -> Result<(), String> {
+        use hd_base::LocalId;
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let reference = pool.intern_ty(&TyData::Ref {
+            inner: Ty::I32,
+            mutable: true,
+            counted: false,
+        });
+        let mut builder = TirBuilder::new(paths.item("app", "main", "f"), BodyKind::Fn);
+        let node = NodeIdx::from_raw(0);
+        let block = builder.open_block();
+        let parameter = builder.local(
+            reference,
+            syms.intern("parameter"),
+            local_flags::PARAM,
+            node,
+        );
+        let argument = builder.get(parameter, reference, node);
+        let first = builder.local(reference, syms.intern("first"), 0, node);
+        builder.set(first, argument, node);
+        let nested_argument = builder.get(first, reference, node);
+        let nested = builder.local(reference, syms.intern("nested"), 0, node);
+        builder.set(nested, nested_argument, node);
+        let root = builder.close_block(block, None, Ty::VOID, node);
+        let mut body = builder
+            .finish(root, &[])
+            .map_err(|error| format!("{error:?}"))?;
+        let encode = |body: &crate::ir::Body| {
+            write_body(body, &pool, &paths, &syms).map_err(|error| format!("{error:?}"))
+        };
+        let checked = encode(&body)?;
+        let rows = vec![
+            (first, argument.0),
+            (nested, nested_argument.0),
+            (LocalId::from_raw(crate::ir::NONE), argument.0),
+        ];
+        body.inlined.borrowed = rows.clone();
+        let owned = encode(&body)?;
+        assert_eq!(tir_hash(&checked), tir_hash(&owned));
+        assert_ne!(super::content_hash(&checked), super::content_hash(&owned));
+        let (other_pool, other_paths, other_syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        other_paths.item("other", "module", "first");
+        other_pool.intern_ty(&TyData::Ref {
+            inner: Ty::BOOL,
+            mutable: false,
+            counted: true,
+        });
+        let restored = read_body(&owned, &other_pool, &other_paths, &other_syms)
+            .ok_or("borrowed provenance did not decode")?;
+        assert_eq!(restored.inlined.borrowed, rows);
+        let again = write_body(&restored, &other_pool, &other_paths, &other_syms)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(again, owned);
+        let plain = read_body(&checked, &other_pool, &other_paths, &other_syms)
+            .ok_or("checked body did not decode")?;
+        assert!(plain.inlined.borrowed.is_empty());
+        body.inlined.borrowed[1].1 = argument.0;
+        assert_ne!(
+            super::content_hash(&owned),
+            super::content_hash(&encode(&body)?)
+        );
+        body.inlined.borrowed.clear();
+        assert_eq!(encode(&body)?, checked);
+        Ok(())
+    }
+
     /// The encoded bytes of a body with every column written, checker's
     /// and owned, are pinned: the column table (`columns!`) writes what
     /// the hand-written encoder wrote, so no cache key moves.
@@ -1465,8 +1544,8 @@ mod tests {
             (
                 313,
                 "8c340fdc9095de6178c63f7a2b729af5".to_owned(),
-                535,
-                "9d3aa156c0b42c52c9a14fde7e7692a0".to_owned()
+                539,
+                "31c3d9cc4fbdd4724d61f4e606a565ef".to_owned()
             )
         );
     }

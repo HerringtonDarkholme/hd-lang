@@ -54,7 +54,7 @@
 use hd_base::{HashMap, SliceSort as _, StageResult};
 use hd_layout::field_ty;
 use hd_mono::{ProgramEnv, Target};
-use hd_tir::ir::{Body, PlaceRoot, Proj, Tag, loan_word};
+use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Tag, loan_word};
 use hd_tir::own::pointer::{READ, ROOT, root_read, root_ty};
 use hd_types::{InternPool, Ty, TyData};
 use wasm_encoder::BlockType;
@@ -103,6 +103,16 @@ type LentKey = (PlaceRoot, Vec<Proj>);
 /// whole store each. Cost: two passes over the body, once per body
 /// ([`BorrowFacts`]).
 fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, LentKey)> {
+    if b.inlined.borrowed.is_empty() {
+        return Vec::new();
+    }
+    let parameters: HashMap<_, _> = b
+        .inlined
+        .borrowed
+        .iter()
+        .copied()
+        .filter(|(local, _)| local.raw() != NONE)
+        .collect();
     let mut sites = vec![false; b.len()];
     let mut stores = vec![0u8; b.local_ty.len()];
     for i in 0..b.len() {
@@ -130,6 +140,9 @@ fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, L
         else {
             continue;
         };
+        if parameters.get(&l).copied() != Some(b.data[i][1]) {
+            continue;
+        }
         if stores[l.idx()] != 1 {
             continue;
         }
@@ -315,6 +328,9 @@ pub struct Borrows {
     /// exclusive.
     site_begin: HashMap<u32, u32>,
     active: HashMap<u32, u32>,
+    /// Explicit borrowed arguments whose elided protocol still checks its
+    /// original two-phase reservation and activation boundaries.
+    borrowed: hd_base::HashSet<u32>,
     /// The sites that are `*T` values rather than places.
     valued: hd_base::HashSet<u32>,
     /// The pointers places reach objects through, and the local holding
@@ -571,6 +587,13 @@ impl Em<'_, '_, '_> {
                 self.own_pointer(l)
             }),
             frames: std::sync::Arc::clone(&immutable.frames),
+            borrowed: self
+                .b
+                .inlined
+                .borrowed
+                .iter()
+                .map(|&(_, argument)| argument)
+                .collect(),
             ..Borrows::default()
         };
         // The counters of the own loans through the pointers a closure
@@ -814,7 +837,7 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32Sub);
         self.f.set(header);
         let keep = self.m.kept.contains(&(self.inst, site, u32::MAX));
-        let writes = mutable && !(two_phase && keep);
+        let writes = mutable && !(two_phase && keep || self.elided_receiver(site));
         if keep || mutable || lent {
             let mask = if writes { LOAN_STATE } else { LOAN_EXCL };
             self.borrow_check(header, mask, None, target, writes);
@@ -876,6 +899,16 @@ impl Em<'_, '_, '_> {
         }
     }
 
+    fn elided_receiver(&self, site: u32) -> bool {
+        self.borrows.borrowed.contains(&site)
+            && !self.m.kept_sites.contains(&(self.inst, site))
+            && self
+                .borrows
+                .site_begin
+                .get(&site)
+                .is_some_and(|begin| self.borrows.active.contains_key(begin))
+    }
+
     /// The two-phase activation of `site`'s loan, right before its call:
     /// its last object's shared loan becomes exclusive, which the state
     /// allows only when the function's own loans through its pointer are
@@ -884,6 +917,31 @@ impl Em<'_, '_, '_> {
         let Some(&begin) = self.borrows.site_begin.get(&site) else {
             return;
         };
+        if self.elided_receiver(site) {
+            // No shared reservation was added. Check the full state at
+            // the original activation point, without subtracting one.
+            // MAX marks a globally unlent object: it has no runtime loan
+            // state/header to check, even when another type has loans.
+            if let Some(&(header, key, _)) = self
+                .borrows
+                .refs
+                .get(&site)
+                .and_then(|r| r.last())
+                .filter(|r| r.0 != u32::MAX)
+            {
+                self.f.get(header);
+                self.f.op(I::If(BlockType::Empty));
+                self.own_conflict(header, LOAN_STATE, key, 0);
+                self.f.op(I::If(BlockType::Empty));
+                self.f.helper(Helper::Panic(
+                    "borrow-conflict: a receiver a live reference borrows was lent as `&mut self`"
+                        .into(),
+                ));
+                self.f.op(I::End);
+                self.f.op(I::End);
+            }
+            return;
+        }
         let (Some(&flag), Some(slots)) = (
             self.borrows.active.get(&begin),
             self.borrows.begins.get(&begin).cloned(),
@@ -1151,8 +1209,10 @@ impl Em<'_, '_, '_> {
             _ => None,
         };
         for (n, (k, object, key)) in crossed.into_iter().enumerate() {
-            let writes = write && n == last;
+            let reserved = n == last && self.elided_receiver(i);
+            let writes = write && n == last && !reserved;
             let mask = match self.lent_of(object) {
+                Some(_) if reserved => Some(LOAN_EXCL),
                 Some(_) if writes => Some(LOAN_STATE),
                 Some(true) => Some(LOAN_EXCL),
                 _ => None,
@@ -1206,6 +1266,12 @@ impl Em<'_, '_, '_> {
                 self.borrow_check(header, mask, key, object, writes);
             }
             taken.push((header, key, keep));
+        }
+        // An elided pointer receiver still names its final whole-object
+        // crossing, even if that type has no runtime state. Do not let
+        // activation mistake a preceding object's header for the receiver.
+        if whole.is_none() && self.borrows.lent.contains_key(&i) && self.elided_receiver(i) {
+            taken.push((u32::MAX, None, false));
         }
         taken.extend(whole);
         if lends {
@@ -1461,7 +1527,7 @@ impl Em<'_, '_, '_> {
         // A kept two-phase loan is shared until its call, whose
         // activation checks the whole state; without a loan the lend's
         // check is a write's at once.
-        let writes = mutable && !(two_phase && keep);
+        let writes = mutable && !(two_phase && keep || self.elided_receiver(i));
         if keep || mutable || lent {
             let mask = if writes { LOAN_STATE } else { LOAN_EXCL };
             self.borrow_check(header, mask, key, target, writes);

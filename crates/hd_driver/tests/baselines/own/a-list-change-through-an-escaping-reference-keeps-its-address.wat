@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
+  (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
@@ -47,16 +47,18 @@
     i32.store $heap offset=8
     ;; 18 |     let r = &mut xs
     local.get $t0
-    i32.const 8
-    i32.add
     ;; 19 |     r.reserve(count)
+    local.get $t0
+    i32.load $heap offset=8
     local.get $count
-    call $"impl[T] List[T].reserve[usize]"
+    i32.const -1
+    call $rt:list_room
     ;; 18 |     let r = &mut xs
+    i32.store $heap offset=8
+    ;; 20 |     fill(r, count)
     local.get $t0
     i32.const 8
     i32.add
-    ;; 20 |     fill(r, count)
     local.get $count
     call $fill
     ;; 21 |     xs

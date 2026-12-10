@@ -10,6 +10,9 @@ use crate::ir::{Body, NONE, Place, PlaceRoot, Proj, Root, Tag, loan_word};
 use hd_base::{DefId, HashMap, HashSet, InstId, NodeIdx, SliceSort as _};
 use hd_types::{Ty, TyList};
 
+mod owners;
+use owners::{Owners, Positions};
+
 /// An instruction's instance, its loan origin, and the crossed dereference.
 /// `u32::MAX` denotes a whole pointer; `u32::MAX - 1` a result's inner object.
 pub type LoanSite = (InstId, u32, u32);
@@ -87,6 +90,8 @@ struct Acc {
     any: bool,
     callees: Vec<InstId>,
     crossed: Crossed,
+    owned_w: Vec<u32>,
+    owned_r: Vec<u32>,
 }
 
 /// What a range may access through a `*T`.
@@ -117,8 +122,8 @@ impl Eff {
 /// so a wide summary is not copied into every call site.
 #[derive(Default)]
 struct EffectIndex<'a> {
-    writes: HashMap<Ty, Vec<u32>>,
-    reads: HashMap<Ty, Vec<u32>>,
+    writes: HashMap<Ty, Positions>,
+    reads: HashMap<Ty, Positions>,
     unknown: Vec<u32>,
     frequent: Vec<(&'a Eff, Vec<u32>)>,
 }
@@ -126,6 +131,8 @@ struct EffectIndex<'a> {
 impl<'a> EffectIndex<'a> {
     fn new(accesses: &HashMap<u32, Acc>, summaries: &'a HashMap<InstId, Eff>) -> Self {
         let mut index = Self::default();
+        let mut writes: HashMap<Ty, Vec<(u32, u32)>> = HashMap::default();
+        let mut reads: HashMap<Ty, Vec<(u32, u32)>> = HashMap::default();
         let mut calls: HashMap<InstId, Vec<u32>> = HashMap::default();
         let mut positions: Vec<_> = accesses.keys().copied().collect();
         positions.sort_stable();
@@ -141,12 +148,18 @@ impl<'a> EffectIndex<'a> {
                 index.unknown.push(position);
                 continue;
             }
-            for &ty in &acc.w {
-                index.writes.entry(ty).or_default().push(position);
+            for (k, &ty) in acc.w.iter().enumerate() {
+                writes
+                    .entry(ty)
+                    .or_default()
+                    .push((position, acc.owned_w.get(k).copied().unwrap_or(0)));
                 super::flow::charge(1);
             }
-            for &ty in &acc.r {
-                index.reads.entry(ty).or_default().push(position);
+            for (k, &ty) in acc.r.iter().enumerate() {
+                reads
+                    .entry(ty)
+                    .or_default()
+                    .push((position, acc.owned_r.get(k).copied().unwrap_or(0)));
                 super::flow::charge(1);
             }
             for &callee in &acc.callees {
@@ -167,18 +180,28 @@ impl<'a> EffectIndex<'a> {
                 continue;
             }
             for &ty in &effect.w {
-                index.writes.entry(ty).or_default().extend(&positions);
+                writes
+                    .entry(ty)
+                    .or_default()
+                    .extend(positions.iter().map(|&p| (p, 0)));
                 super::flow::charge(positions.len());
             }
             for &ty in &effect.r {
-                index.reads.entry(ty).or_default().extend(&positions);
+                reads
+                    .entry(ty)
+                    .or_default()
+                    .extend(positions.iter().map(|&p| (p, 0)));
                 super::flow::charge(positions.len());
             }
         }
-        for positions in index.writes.values_mut().chain(index.reads.values_mut()) {
-            positions.sort_stable();
-            positions.dedup();
-        }
+        index.writes = writes
+            .into_iter()
+            .map(|(ty, rows)| (ty, Positions::new(rows)))
+            .collect();
+        index.reads = reads
+            .into_iter()
+            .map(|(ty, rows)| (ty, Positions::new(rows)))
+            .collect();
         index
     }
 
@@ -199,17 +222,25 @@ impl<'a> EffectIndex<'a> {
         false
     }
 
-    fn meets(&self, from: u32, to: u32, excluded: &[u32], ty: Ty, exclusive: bool) -> bool {
+    fn meets(
+        &self,
+        from: u32,
+        to: u32,
+        excluded: &[u32],
+        ty: Ty,
+        exclusive: bool,
+        scope: Option<(u32, u32)>,
+    ) -> bool {
         Self::hits(&self.unknown, from, to, excluded)
             || self
                 .writes
                 .get(&ty)
-                .is_some_and(|p| Self::hits(p, from, to, excluded))
+                .is_some_and(|p| p.foreign(from, to, excluded, scope))
             || exclusive
                 && self
                     .reads
                     .get(&ty)
-                    .is_some_and(|p| Self::hits(p, from, to, excluded))
+                    .is_some_and(|p| p.foreign(from, to, excluded, scope))
             || self.frequent.iter().any(|(effect, positions)| {
                 super::flow::charge(1);
                 effect.meets(ty, exclusive) && Self::hits(positions, from, to, excluded)
@@ -248,11 +279,18 @@ fn accesses(
                 let last = crossed.steps.len().wrapping_sub(1);
                 let acc = out.entry(iu).or_default();
                 acc.crossed = crossed.clone();
-                for (n, &(_, object)) in crossed.steps.iter().enumerate() {
+                for (n, &(step, object)) in crossed.steps.iter().enumerate() {
+                    let owner = if step == 0 {
+                        roots.owners.label(roots.owners.place(&p))
+                    } else {
+                        0
+                    };
                     if write && n == last {
                         acc.w.push(object);
+                        acc.owned_w.push(owner);
                     } else {
                         acc.r.push(object);
+                        acc.owned_r.push(owner);
                     }
                 }
             }
@@ -292,8 +330,10 @@ fn accesses(
                     let acc = out.entry(u32::try_from(v).expect("insts")).or_default();
                     if mutable {
                         acc.w.push(target);
+                        acc.owned_w.push(0);
                     } else {
                         acc.r.push(target);
+                        acc.owned_r.push(0);
                     }
                 }
             }
@@ -330,10 +370,11 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let facts = cx.map(order, |id| {
         let b = cx.body(*id)?;
         cx.source(*id)?;
-        let (storage, shared) = prepared[body_at[&std::ptr::from_ref(b).addr()]].clone();
+        let (storage, shared, owners) = prepared[body_at[&std::ptr::from_ref(b).addr()]].clone();
         let r = Roots {
             storage,
             shared,
+            owners,
             pointers: pointer_locals(cx, b, cx.instructions(*id)),
         };
         let a = accesses(cx, &dyn_types, *id, b, &r);
@@ -477,9 +518,14 @@ fn kept_loans<'a>(
     let n = u32::try_from(b.tags.len()).expect("insts");
     let index = std::cell::OnceCell::new();
     let meets = |from, to, excluded: &[u32], ty, exclusive| {
-        index
-            .get_or_init(effects)
-            .meets(from, to, excluded, ty, exclusive)
+        index.get_or_init(effects).meets(
+            from,
+            to,
+            excluded,
+            ty,
+            exclusive,
+            r.owners.scope(excluded[0], from),
+        )
     };
     // Each loan's range: from its site, or from the start of a loop
     // whose next round it may outlive (a close past the loop), to its
@@ -517,11 +563,22 @@ fn kept_loans<'a>(
         }
         let excl = word & loan_word::EXCL != 0 || activated.contains(&v);
         let own = accs.get(&v);
+        let before = kept.len();
+        let mut last = None;
         ref_sites(cx, b, id, v, r, |site, object, x| {
+            last = Some((site, object, x));
             if program(object, x, own) && meets(lo, hi, &[v], object, x) {
                 kept.push((site, object, x));
             }
         });
+        // Activation always acts on the final crossing's reservation.
+        // If another crossing still needs protocol, retain that final slot
+        // as well; otherwise own-effect filtering could leave it absent.
+        let partial =
+            before != kept.len() && activated.contains(&v) && r.owners.scope(v, lo).is_some();
+        if b.tags[v as usize] == Tag::Ref && partial {
+            kept.extend(last);
+        }
         if b.tags[v as usize] != Tag::Ref {
             // A lent `*T` (read, or forwarded to its value): its whole
             // object, or a `*dyn` receiver's payload types.
@@ -538,7 +595,7 @@ fn kept_loans<'a>(
                     .unwrap_or_default(),
             };
             for t in whole {
-                if program(t, excl, own) && meets(lo, hi, &[v], t, excl) {
+                if partial || (program(t, excl, own) && meets(lo, hi, &[v], t, excl)) {
                     kept.push(((id, v, u32::MAX), t, excl));
                 }
             }
@@ -784,6 +841,7 @@ struct Roots {
     storage: std::sync::Arc<Vec<Root>>,
     shared: std::sync::Arc<HashSet<usize>>,
     pointers: HashSet<usize>,
+    owners: std::sync::Arc<Owners>,
 }
 
 /// Each body's shared root facts: its read roots and its shared locals.
@@ -792,7 +850,11 @@ struct Roots {
 fn prepare(
     cx: &impl Context,
     b: &Body,
-) -> (std::sync::Arc<Vec<Root>>, std::sync::Arc<HashSet<usize>>) {
+) -> (
+    std::sync::Arc<Vec<Root>>,
+    std::sync::Arc<HashSet<usize>>,
+    std::sync::Arc<Owners>,
+) {
     cx.shared_census();
     let recursive = super::RecursiveBindings::new(b);
     let shared = (0..b.len())
@@ -809,6 +871,7 @@ fn prepare(
     (
         std::sync::Arc::new(b.read_roots()),
         std::sync::Arc::new(shared),
+        std::sync::Arc::new(Owners::new(b)),
     )
 }
 
@@ -1048,7 +1111,10 @@ mod tests {
                                                 .is_none_or(|effect| effect.meets(ty, exclusive))
                                         }))
                             });
-                            assert_eq!(index.meets(from, to, &excluded, ty, exclusive), expected);
+                            assert_eq!(
+                                index.meets(from, to, &excluded, ty, exclusive, None),
+                                expected
+                            );
                         }
                     }
                 }
@@ -1089,8 +1155,8 @@ mod tests {
             assert!(index.writes.is_empty(), "do not expand a repeated summary");
             let ((), probes) = super::super::flow::work::measure(|| {
                 for (i, ty) in (0..width).zip(types.cycle()) {
-                    assert!(index.meets(i, i + 1, &[], ty, false));
-                    assert!(!index.meets(i, i + 1, &[i], ty, true));
+                    assert!(index.meets(i, i + 1, &[], ty, false, None));
+                    assert!(!index.meets(i, i + 1, &[i], ty, true, None));
                 }
             });
             assert_eq!(indexed, 2 * width as usize);

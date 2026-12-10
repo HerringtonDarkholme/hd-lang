@@ -93,7 +93,7 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $shared i32) (local $previous.r i32) (local $o.item.batches i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $shared i32) (local $previous.r i32) (local $o.item.batches i32) (local $p i32) (local $t0 i32) (local $t1 i32)
     ;; 50 |     let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
     global.get $stack
     global.get $stack_limit
@@ -132,10 +132,10 @@
     i32.const 600 ;; &"a"
     i32.const 1
     call $rt:map_find
-    local.set $t1
+    local.set $p
     local.get $previous.r
     local.get $o.item.batches
-    local.get $t1
+    local.get $p
     i32.const 600 ;; &"a"
     i32.const 1
     i64.const 1
@@ -229,7 +229,12 @@
     local.get $previous.r
     i32.const 16
     i32.add
-    call $through_reference
+    local.tee $previous.r
+    local.get $previous.r
+    i32.load $heap offset=8
+    i32.const 1
+    i32.add
+    i32.store $heap offset=8
     ;; 54 |     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
     i32.const 1
     call $rt:list_buf'1
@@ -248,17 +253,17 @@
     local.get $o.item.batches
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $t1
+    local.set $p
     local.get $o.item.batches
-    local.get $t1
+    local.get $p
     i32.const 600 ;; &"a"
     i32.const 1
     call $rt:map_find
-    local.set $t2
+    local.set $t1
     local.get $previous.r
     local.get $o.item.batches
+    local.get $p
     local.get $t1
-    local.get $t2
     i32.const 600 ;; &"a"
     i32.const 1
     i64.const 1
@@ -273,19 +278,42 @@
     i32.store $heap offset=8
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
+    local.set $p
     i32.const 0
-    local.get $t1
+    local.get $p
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $t1
+    local.get $p
     i32.const 16
     i32.add
-    call $replaced
+    local.tee $p
+    i32.const 1
+    call $rt:list_buf'1
+    local.tee $t1
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t1
+    i64.const 1
+    i64.store $heap offset=16
+    i32.load $heap
+    local.get $p
+    local.get $t1
+    i32.store $heap
+    local.tee $p
+    if
+      local.get $p
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $p
+        call $rt:release_ref
+      end
+    end
     ;; 57 |     call_between(&mut items, 0)
     local.get $t0
     i32.const 8
@@ -298,17 +326,17 @@
     i32.add
     i32.const 0
     call $used_after
-    local.set $t1
+    local.set $p
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t2
+    local.tee $t1
     if
-      local.get $t2
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t2
+        local.get $t1
         call $rt:release_ref
       end
     end
@@ -318,7 +346,7 @@
     i32.const 601 ;; &"t"
     i32.const 1
     call $"release_value[Outer]"
-    local.get $t1
+    local.get $p
     i32.const 1
     i32.add
     i32.const 0

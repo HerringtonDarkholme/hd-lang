@@ -161,8 +161,10 @@ pub fn main() -> void $ Console:
 >   local $0 items: List[Item] [read assigned captured captured-assigned]
 >   local $1 shared: List[Item] [:= read assigned]
 >   local $2 o: Outer [read assigned captured captured-assigned]
->   local $5 i: usize [read]
->   local $6 previous: Item [:= read assigned]
+>   local $3 p: &mut Item [read]
+>   local $5 p: &mut Item [read]
+>   local $7 i: usize [read]
+>   local $8 previous: Item [:= read assigned]
 >   %0 = NewList - [0:i64] : List[i64]
 >   %1 = NewMap ["a" 1:i64] : Map[string, i64]
 >   %2 = NewStruct [%0 %1 0:usize] : Item
@@ -170,65 +172,79 @@ pub fn main() -> void $ Console:
 >   %4 = NewList - [%3] : List[Item]
 >   %5 = Box #0 #0 : ()
 >   %6 = Store [$0] %4 : ()
->   %58 = Block - : ()
+>   %72 = Block - : ()
     shared := items
 >   %7 = Read copy [$0] : List[Item]
 >   %8 = Retain %7 Value #0 : ()
 >   %9 = Store [$1] %7 : ()
     element(&mut items, 0)
->   %10 = Store [$5] 0:usize : ()
->   %11 = Read copy [$5] : usize
+>   %10 = Store [$7] 0:usize : ()
+>   %11 = Read copy [$7] : usize
 >   %12 = Read borrow [$0 [%11]] : Item
->   %13 = Store [$6] %12 : ()
->   %14 = Read copy [$5] : usize
->   %15 = Read borrow [$6] : Item
->   %16 = Read copy [$6 .r] : usize
+>   %13 = Store [$8] %12 : ()
+>   %14 = Read copy [$7] : usize
+>   %15 = Read borrow [$8] : Item
+>   %16 = Read copy [$8 .r] : usize
 >   %17 = Prim Add [%16 1:usize] : usize
 >   %18 = IsUnique [$0] : ()
 >   %19 = Store [$0 [%14] .r] %17 : ()
->   %20 = Break L1 - : never
+>   %20 = Break L3 - : never
 >   %21 = Block - : ()
 >   %22 = Scope %21 [] : ()
     through_reference(&mut items[0])
 >   %23 = IsUnique [$0] : ()
 >   %24 = Ref mut local [$0 [0:usize]] : &mut Item
->   %25 = Call app/main/through_reference[] (%24) : ()
->   %26 = LoanEnd [%24] : ()
+>   %25 = Store [$5] %24 : ()
+>   %26 = Read borrow [*$5] : Item
+>   %27 = Read copy [*$5 .r] : usize
+>   %28 = Prim Add [%27 1:usize] : usize
+>   %29 = Store [*$5 .r] %28 : ()
+>   %30 = Break L2 - : never
+>   %31 = Block - : ()
+>   %32 = Scope %31 [] : ()
+>   %33 = LoanEnd [$5] : ()
     let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
->   %27 = NewList - [0:i64] : List[i64]
->   %28 = NewMap ["a" 1:i64] : Map[string, i64]
->   %29 = NewStruct [%27 %28 0:usize] : Item
->   %30 = NewStruct [%29 "t"] : Outer
->   %31 = Store [$2] %30 : ()
+>   %34 = NewList - [0:i64] : List[i64]
+>   %35 = NewMap ["a" 1:i64] : Map[string, i64]
+>   %36 = NewStruct [%34 %35 0:usize] : Item
+>   %37 = NewStruct [%36 "t"] : Outer
+>   %38 = Store [$2] %37 : ()
     field(&mut o)
->   %32 = Read copy [$2 .item .r] : usize
->   %33 = Prim Add [%32 1:usize] : usize
->   %34 = Store [$2 .item .r] %33 : ()
->   %35 = Break L0 - : never
->   %36 = Block - : ()
->   %37 = Scope %36 [] : ()
+>   %39 = Read copy [$2 .item .r] : usize
+>   %40 = Prim Add [%39 1:usize] : usize
+>   %41 = Store [$2 .item .r] %40 : ()
+>   %42 = Break L1 - : never
+>   %43 = Block - : ()
+>   %44 = Scope %43 [] : ()
     replaced(&mut items[0])
->   %38 = IsUnique [$0] : ()
->   %39 = Ref mut local [$0 [0:usize]] : &mut Item
->   %40 = Call app/main/replaced[] (%39) : ()
->   %41 = LoanEnd [%39] : ()
+>   %45 = IsUnique [$0] : ()
+>   %46 = Ref mut local [$0 [0:usize]] : &mut Item
+>   %47 = Store [$3] %46 : ()
+>   %48 = Read borrow [*$3] : Item
+>   %49 = NewList - [1:i64] : List[i64]
+>   %50 = Store [*$3 .batches] %49 : ()
+>   %51 = Release %50 Operation #3 : ()
+>   %52 = Break L0 - : never
+>   %53 = Block - : ()
+>   %54 = Scope %53 [] : ()
+>   %55 = LoanEnd [$3] : ()
     call_between(&mut items, 0)
->   %42 = Ref mut local frame [$0] : &mut List[Item]
->   %43 = Call app/main/call_between[] (%42, 0:usize) : ()
->   %44 = LoanEnd [%42] : ()
+>   %56 = Ref mut local frame [$0] : &mut List[Item]
+>   %57 = Call app/main/call_between[] (%56, 0:usize) : ()
+>   %58 = LoanEnd [%56] : ()
     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
->   %45 = Ref mut local frame [$0] : &mut List[Item]
->   %46 = Call app/main/used_after[] (%45, 0:usize) : usize
->   %47 = LoanEnd [%45] : ()
->   %48 = Drop [$0] : ()
->   %49 = Read copy [$2 .item .r] : usize
->   %50 = Drop [$2] : ()
->   %51 = Prim Add [%46 %49] : usize
->   %52 = Read copy [$1 [0:usize] .r] : usize
->   %53 = Drop [$1] : ()
->   %54 = Prim Add [%51 %52] : usize
->   %55 = Call app/main/local_part[] () : usize
->   %56 = Prim Add [%54 %55] : usize
->   %57 = Call std/console/println[usize] (%56) tail : ()
+>   %59 = Ref mut local frame [$0] : &mut List[Item]
+>   %60 = Call app/main/used_after[] (%59, 0:usize) : usize
+>   %61 = LoanEnd [%59] : ()
+>   %62 = Drop [$0] : ()
+>   %63 = Read copy [$2 .item .r] : usize
+>   %64 = Drop [$2] : ()
+>   %65 = Prim Add [%60 %63] : usize
+>   %66 = Read copy [$1 [0:usize] .r] : usize
+>   %67 = Drop [$1] : ()
+>   %68 = Prim Add [%65 %66] : usize
+>   %69 = Call app/main/local_part[] () : usize
+>   %70 = Prim Add [%68 %69] : usize
+>   %71 = Call std/console/println[usize] (%70) tail : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

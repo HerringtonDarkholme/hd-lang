@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use hd_base::{DefId, Hash128, HashMap, HashSet, SliceSort, StableHasher};
+use hd_base::{DefId, Hash128, HashMap, HashSet, LocalId, SliceSort, StableHasher};
 use hd_mono::ProgramEnv;
 use hd_tir::inline::Site;
 use hd_tir::ir::{Body, Callee, LocalStores, Proj, Ref, Tag, local_flags, place, ref_word};
@@ -834,6 +834,10 @@ impl dyn InlineEnv + '_ {
                 self.found_cycle(&[(def, Some(targs))]);
                 continue;
             }
+            // Keep borrowed bindings, with their call-site loan boundary,
+            // when the existing plain-memory void allowance fits. Unlike
+            // direct writer substitution, this needs no plain-root proof.
+            let borrowed_writer = self.memo().is_some() && self.borrowed_void(&copy);
             if !self.fits_call(body, c, &mut copy) {
                 continue;
             }
@@ -849,6 +853,7 @@ impl dyn InlineEnv + '_ {
                 && !self.fits_size(&copy, INLINE_LIMIT)
                 && !in_loop
                 && writer_refs.is_none()
+                && !borrowed_writer
                 && (!self.const_fold() || hd_mono::defaults::collapse(&copy).is_none())
             {
                 continue;
@@ -920,6 +925,10 @@ impl dyn InlineEnv + '_ {
                         // A writer does not prevent an independent scalar
                         // reader from keeping the call's by-value ABI.
                         values
+                    } else if borrowed_writer {
+                        // Ordinary owning bindings retain admission/activation;
+                        // explicit provenance removes only their own interference.
+                        0
                     } else if !in_loop {
                         continue;
                     } else {
@@ -1487,13 +1496,10 @@ impl dyn InlineEnv + '_ {
                         && self.fits_size(copy, AUTO_INLINE_LIMIT))
                     || (release
                         && self.takes_reference(result, copy)
-                        && self.only_local_references(copy)
-                        && ((self.plain_memory(copy)
-                            && copy
-                                .sub_root
-                                .first()
-                                .is_some_and(|&r| copy.ty[r as usize] == Ty::VOID))
-                            || (self.local_readers() && self.read_only_refs(copy, u64::MAX)))
+                        && (self.borrowed_void(copy)
+                            || (self.only_local_references(copy)
+                                && self.local_readers()
+                                && self.read_only_refs(copy, u64::MAX)))
                         && self.fits_size(copy, AUTO_INLINE_LIMIT))
             }
             // A by-value parameter of a type still open waits for the instance:
@@ -2056,9 +2062,29 @@ impl dyn InlineEnv + '_ {
     /// writer's call site separately proves its storage origin and loan
     /// boundary.
     fn plain_memory(&self, copy: &Body) -> bool {
+        self.plain_memory_refs(copy, false)
+    }
+
+    // Owning parameter bindings preserve counted-pointer call boundaries;
+    // this admission never substitutes a writer's place directly.
+    fn borrowed_void(&self, copy: &Body) -> bool {
+        hd_tir::own::params(copy)
+            .iter()
+            .any(|&local| self.local_reference_type(copy.local_ty[local as usize]))
+            && copy
+                .sub_root
+                .first()
+                .is_some_and(|&r| copy.ty[r as usize] == Ty::VOID)
+            && self.plain_memory_refs(copy, true)
+    }
+
+    fn plain_memory_refs(&self, copy: &Body, counted: bool) -> bool {
         let scalar = |t: Ty| {
             !self.is_open(t)
-                && (self.local_reference_type(t) || t == Ty::NEVER || !self.reference(t))
+                && (self.local_reference_type(t)
+                    || t == Ty::NEVER
+                    || !self.reference(t)
+                    || counted && matches!(self.pool().get(t), TyData::Ref { .. }))
         };
         copy.ty.iter().chain(&copy.local_ty).all(|&t| scalar(t))
             && (0..copy.len()).all(|i| {
@@ -2140,6 +2166,11 @@ impl dyn InlineEnv + '_ {
                 return false;
             };
             let want = copy.local_ty[l];
+            if matches!(pool.get(want), TyData::Ref { counted: false, .. }) {
+                copy.inlined
+                    .borrowed
+                    .push((LocalId::from_raw(index_word(l)), hd_tir::ir::NONE));
+            }
             if lends_by_kind(pool, arg, want) {
                 copy.local_ty[l] = arg;
                 keep_parameter_kind(pool, copy, l);
@@ -2278,6 +2309,7 @@ fn bounded_inline_metadata_with(body: &Body, mut visit: impl FnMut()) -> Option<
         body.inlined.origins.len(),
         body.inlined.shared.len(),
         body.inlined.captures.len().saturating_mul(3),
+        body.inlined.borrowed.len().saturating_mul(2),
     ] {
         visit();
         let next = remaining.checked_sub(len)?;

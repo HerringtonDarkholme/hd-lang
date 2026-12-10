@@ -7,14 +7,13 @@
   (import "fixture" "impl Regex.take" (func $"impl Regex.take" (param i32 i32 i32 i32 i64) (result i32)))
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
-  (import "fixture" "impl Regex.give" (func $"impl Regex.give" (param i32 i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Vm.start" (func $"impl Vm.start" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl Regex.groups_of" (func $"impl Regex.groups_of" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
@@ -33,7 +32,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 22 funcref))
-  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t9 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32)
+  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t9 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t14 i32) (local $t10 i32) (local $t15 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -123,43 +122,62 @@
         local.tee $t7
         i32.eqz
         if
-          local.get $t2
           local.get $t8
-          call $"impl Regex.give"
+          i32.const 0
+          i32.store8 $heap offset=272
+          i32.const 16 ;; &""
+          local.get $t8
+          i32.const 64
+          i32.add
+          local.set $t10
+          drop
+          local.get $t10
+          i32.load $heap
+          local.get $t10
+          i32.const 16 ;; &""
+          i32.store $heap
+          local.get $t10
+          i32.const 0
+          i32.store $heap offset=4
+          local.tee $t1
+          if
+            local.get $t1
+            call $rt:release_ref'1
+          end
           br 1
         end
         call $"impl TextBuffer.new"
-        local.set $t10
         local.set $t11
         local.set $t12
+        local.set $t13
         i32.const 36
         i32.const 1
         call $rt:new/class-3
-        local.tee $t13
-        local.get $t12
+        local.tee $t14
+        local.get $t13
         i32.store $heap
-        local.get $t13
-        local.get $t11
+        local.get $t14
+        local.get $t12
         i32.store $heap offset=4
-        local.get $t13
-        local.get $t10
+        local.get $t14
+        local.get $t11
         i32.store $heap offset=8
-        local.get $t13
+        local.get $t14
         i32.const 1
         i32.store $heap offset=12
-        local.get $t13
+        local.get $t14
         i32.const 1
         i32.store $heap offset=16
-        local.get $t13
+        local.get $t14
         i32.const 1
         i32.store $heap offset=20
-        local.get $t13
+        local.get $t14
         i32.const 1
         i32.store $heap offset=24
-        local.get $t13
+        local.get $t14
         i32.const 1
         i32.store $heap offset=28
-        local.get $t13
+        local.get $t14
         i32.const 1
         i32.store $heap offset=32
         block
@@ -170,7 +188,7 @@
             local.get $t8
             call $"impl Vm.start"
             local.set $t7
-            local.get $t14
+            local.get $t10
             local.get $t7
             i32.gt_u
             local.get $t7
@@ -181,12 +199,12 @@
               call $rt:panic'2
               unreachable
             end
-            local.get $t14
+            local.get $t10
             local.get $t4
             i32.ne
             if
               local.get $t3
-              local.get $t14
+              local.get $t10
               i32.add
               i32.load8_s $heap
               i32.const -64
@@ -212,25 +230,25 @@
               end
             end
             local.get $t3
-            local.get $t14
+            local.get $t10
             i32.add
-            i32.const 16
-            local.get $t14
+            i32.const 16 ;; &""
+            local.get $t10
             local.get $t7
             i32.ne
             select
             local.get $t7
-            local.get $t14
+            local.get $t10
             i32.sub
-            local.set $t14
+            local.set $t10
             local.tee $t7
             if
               local.get $t7
               call $retain
             end
-            local.get $t13
-            local.get $t7
             local.get $t14
+            local.get $t7
+            local.get $t10
             call $"impl StringBuilder.push"
             local.get $t7
             if
@@ -246,7 +264,7 @@
                   br 0
                   unreachable
                 end
-                local.get $t13
+                local.get $t14
                 local.get $t6
                 local.get $t1
                 call $"impl StringBuilder.push"
@@ -255,10 +273,10 @@
               local.get $t2
               local.get $t8
               call $"impl Regex.groups_of"
-              local.set $t14
-              local.set $t7
               local.set $t10
+              local.set $t7
               local.set $t11
+              local.set $t12
               local.get $t15
               if
                 local.get $t15
@@ -278,27 +296,27 @@
               i32.const 24
               i32.add
               local.tee $t15
-              local.get $t11
+              local.get $t12
               i32.store $heap
               local.get $t15
-              local.get $t10
+              local.get $t11
               i32.store $heap offset=4
               local.get $t15
               local.get $t7
               i32.store $heap offset=8
               local.get $t15
-              local.get $t14
+              local.get $t10
               i32.store $heap offset=12
               local.get $t0
               i32.const 8
               i32.add
               local.get $t15
-              local.get $t13
+              local.get $t14
               call $"impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]"
             end
             local.get $t8
             call $"impl Vm.end"
-            local.set $t14
+            local.set $t10
             local.get $t9
             br_if 1
             local.get $t8
@@ -324,9 +342,28 @@
           i32.load $heap offset=12
           call $"release_value[std.regex.Captures]"
         end
-        local.get $t2
         local.get $t8
-        call $"impl Regex.give"
+        i32.const 0
+        i32.store8 $heap offset=272
+        i32.const 16 ;; &""
+        local.get $t8
+        i32.const 64
+        i32.add
+        local.set $t6
+        drop
+        local.get $t6
+        i32.load $heap
+        local.get $t6
+        i32.const 16 ;; &""
+        i32.store $heap
+        local.get $t6
+        i32.const 0
+        i32.store $heap offset=4
+        local.tee $t6
+        if
+          local.get $t6
+          call $rt:release_ref'1
+        end
         block
           local.get $t8
           i32.eqz
@@ -363,7 +400,7 @@
             end
           end
         end
-        local.get $t14
+        local.get $t10
         local.get $t4
         i32.gt_u
         local.get $t4
@@ -374,12 +411,12 @@
           call $rt:panic'2
           unreachable
         end
-        local.get $t14
+        local.get $t10
         local.get $t4
         i32.ne
         if
           local.get $t3
-          local.get $t14
+          local.get $t10
           i32.add
           i32.load8_s $heap
           i32.const -64
@@ -405,15 +442,15 @@
           end
         end
         local.get $t3
-        local.get $t14
+        local.get $t10
         i32.add
-        i32.const 16
-        local.get $t14
+        i32.const 16 ;; &""
+        local.get $t10
         local.get $t4
         i32.ne
         select
         local.get $t4
-        local.get $t14
+        local.get $t10
         i32.sub
         local.set $t8
         local.tee $t2
@@ -426,7 +463,7 @@
           local.get $t3
           call $rt:release_ref'1
         end
-        local.get $t13
+        local.get $t14
         local.get $t2
         local.get $t8
         call $"impl StringBuilder.push"
@@ -435,9 +472,9 @@
           local.get $t2
           call $rt:release_ref'1
         end
-        local.get $t13
+        local.get $t14
         call $"impl StringBuilder.build"
-        local.get $t13
+        local.get $t14
         local.set $t8
         block
           local.get $t8
@@ -528,7 +565,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Regex.replacing[string]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t9 i32) (result i32 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t13 i32) (local $t14 i32)
+  (func $"impl Regex.replacing[string]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t9 i32) (result i32 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t14 i32) (local $t10 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -622,43 +659,62 @@
           local.tee $t7
           i32.eqz
           if
-            local.get $t3
             local.get $t8
-            call $"impl Regex.give"
+            i32.const 0
+            i32.store8 $heap offset=272
+            i32.const 16 ;; &""
+            local.get $t8
+            i32.const 64
+            i32.add
+            local.set $t10
+            drop
+            local.get $t10
+            i32.load $heap
+            local.get $t10
+            i32.const 16 ;; &""
+            i32.store $heap
+            local.get $t10
+            i32.const 0
+            i32.store $heap offset=4
+            local.tee $t1
+            if
+              local.get $t1
+              call $rt:release_ref'1
+            end
             br 1
           end
           call $"impl TextBuffer.new"
-          local.set $t10
           local.set $t11
           local.set $t12
+          local.set $t13
           i32.const 36
           i32.const 1
           call $rt:new/class-3
-          local.tee $t13
-          local.get $t12
+          local.tee $t14
+          local.get $t13
           i32.store $heap
-          local.get $t13
-          local.get $t11
+          local.get $t14
+          local.get $t12
           i32.store $heap offset=4
-          local.get $t13
-          local.get $t10
+          local.get $t14
+          local.get $t11
           i32.store $heap offset=8
-          local.get $t13
+          local.get $t14
           i32.const 1
           i32.store $heap offset=12
-          local.get $t13
+          local.get $t14
           i32.const 1
           i32.store $heap offset=16
-          local.get $t13
+          local.get $t14
           i32.const 1
           i32.store $heap offset=20
-          local.get $t13
+          local.get $t14
           i32.const 1
           i32.store $heap offset=24
-          local.get $t13
+          local.get $t14
           i32.const 1
           i32.store $heap offset=28
-          local.get $t13
+          local.get $t14
           i32.const 1
           i32.store $heap offset=32
           block
@@ -669,7 +725,7 @@
               local.get $t8
               call $"impl Vm.start"
               local.set $t7
-              local.get $t14
+              local.get $t10
               local.get $t7
               i32.gt_u
               local.get $t7
@@ -680,12 +736,12 @@
                 call $rt:panic'2
                 unreachable
               end
-              local.get $t14
+              local.get $t10
               local.get $t5
               i32.ne
               if
                 local.get $t4
-                local.get $t14
+                local.get $t10
                 i32.add
                 i32.load8_s $heap
                 i32.const -64
@@ -711,25 +767,25 @@
                 end
               end
               local.get $t4
-              local.get $t14
+              local.get $t10
               i32.add
-              i32.const 16
-              local.get $t14
+              i32.const 16 ;; &""
+              local.get $t10
               local.get $t7
               i32.ne
               select
               local.get $t7
-              local.get $t14
+              local.get $t10
               i32.sub
-              local.set $t14
+              local.set $t10
               local.tee $t7
               if
                 local.get $t7
                 call $retain
               end
-              local.get $t13
-              local.get $t7
               local.get $t14
+              local.get $t7
+              local.get $t10
               call $"impl StringBuilder.push"
               local.get $t7
               if
@@ -745,7 +801,7 @@
                     br 0
                     unreachable
                   end
-                  local.get $t13
+                  local.get $t14
                   local.get $t2
                   local.get $t1
                   call $"impl StringBuilder.push"
@@ -754,24 +810,24 @@
                 local.get $t3
                 local.get $t8
                 call $"impl Regex.groups_of"
-                local.set $t14
-                local.set $t7
                 local.set $t10
+                local.set $t7
                 local.set $t11
+                local.set $t12
                 local.get $t0
                 i64.const 0
                 i64.store $heap offset=16
                 local.get $t0
-                local.get $t11
+                local.get $t12
                 i32.store $heap offset=24
                 local.get $t0
-                local.get $t10
+                local.get $t11
                 i32.store $heap offset=28
                 local.get $t0
                 local.get $t7
                 i32.store $heap offset=32
                 local.get $t0
-                local.get $t14
+                local.get $t10
                 i32.store $heap offset=36
                 local.get $t0
                 i32.const 8
@@ -779,7 +835,7 @@
                 local.get $t0
                 i32.const 24
                 i32.add
-                local.get $t13
+                local.get $t14
                 call $"impl Replacer for string.replace_append"
                 local.get $t0
                 i32.load $heap offset=24
@@ -793,7 +849,7 @@
               end
               local.get $t8
               call $"impl Vm.end"
-              local.set $t14
+              local.set $t10
               local.get $t9
               br_if 1
               local.get $t8
@@ -814,9 +870,28 @@
             local.get $t2
             call $rt:release_ref'1
           end
-          local.get $t3
           local.get $t8
-          call $"impl Regex.give"
+          i32.const 0
+          i32.store8 $heap offset=272
+          i32.const 16 ;; &""
+          local.get $t8
+          i32.const 64
+          i32.add
+          local.set $t2
+          drop
+          local.get $t2
+          i32.load $heap
+          local.get $t2
+          i32.const 16 ;; &""
+          i32.store $heap
+          local.get $t2
+          i32.const 0
+          i32.store $heap offset=4
+          local.tee $t2
+          if
+            local.get $t2
+            call $rt:release_ref'1
+          end
           block
             local.get $t8
             i32.eqz
@@ -853,7 +928,7 @@
               end
             end
           end
-          local.get $t14
+          local.get $t10
           local.get $t5
           i32.gt_u
           local.get $t5
@@ -864,12 +939,12 @@
             call $rt:panic'2
             unreachable
           end
-          local.get $t14
+          local.get $t10
           local.get $t5
           i32.ne
           if
             local.get $t4
-            local.get $t14
+            local.get $t10
             i32.add
             i32.load8_s $heap
             i32.const -64
@@ -895,15 +970,15 @@
             end
           end
           local.get $t4
-          local.get $t14
+          local.get $t10
           i32.add
-          i32.const 16
-          local.get $t14
+          i32.const 16 ;; &""
+          local.get $t10
           local.get $t5
           i32.ne
           select
           local.get $t5
-          local.get $t14
+          local.get $t10
           i32.sub
           local.set $t8
           local.tee $t3
@@ -916,7 +991,7 @@
             local.get $t4
             call $rt:release_ref'1
           end
-          local.get $t13
+          local.get $t14
           local.get $t3
           local.get $t8
           call $"impl StringBuilder.push"
@@ -925,9 +1000,9 @@
             local.get $t3
             call $rt:release_ref'1
           end
-          local.get $t13
+          local.get $t14
           call $"impl StringBuilder.build"
-          local.get $t13
+          local.get $t14
           local.set $t8
           block
             local.get $t8
