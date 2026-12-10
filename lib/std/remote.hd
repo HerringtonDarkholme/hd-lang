@@ -261,15 +261,27 @@ fn crossing_sent[T < ?Copy](code: fn() -> T + Wire) -> List[u8]:
 ## host runs steps in step instances.
 ## See [std-remote.steps.run](../../spec/std/remote.md#r-std-remote.steps.run).
 pub fn step_run![T < ?Copy & Wire, $ R](code: fn!() -> T + Wire $ R) -> T $ R:
+    # Before the step starts: the step instance has only the run's host
+    # providers (std-remote.steps.run.providers), and no transport back
+    # to this instance (std-remote.steps.run.captures).
+    foreign := step_foreign()
+    if !foreign.is_empty():
+        panic_with("durable-unsupported", "a step cannot use its caller's provider of $foreign")
+    frame := step_sent(code)
+    if frame.is_empty():
+        panic_with("durable-unsupported", "a step's captures hold a remote reference")
     let mut out = WireOut { bytes: [] }
     out.leb(build_id())
-    out.bytes.extend(step_sent(code))
+    out.bytes.extend(frame)
     # The host answers with the bytes of the reply's `Ran`, and stops
     # the program when the instance cannot run the frame or refuses it.
     let sent: Suspend[List[u8]] = step_send(out.bytes)
     answer := sent!()
+    # A remote reference in the result was served by the step instance,
+    # which has ended: it decodes onto a closed transport.
+    let closed: *mut dyn Transport = box(ClosedTransport {})
     # ruled out: the step instance runs this build, which encoded a `T`.
-    match wire_decode::[T](answer):
+    match wire_read::[T](WireIn { bytes: answer, at: 0, transport: .Some(closed) }):
         .Some(value) => value
         .None => panic("a step's result does not decode")
 
@@ -299,6 +311,26 @@ pub fn step_serve![$ R]() -> void $ WorkerPort + R:
         _ => serve_wrong_home()
     $.use(WorkerPort).reply(reply)
 
+# The transport of a step instance that has ended: a remote reference
+# its result held fails every call (`std-remote.steps.run.reference`).
+struct ClosedTransport:
+    pass
+
+impl Transport for ClosedTransport:
+    fn call!(&mut self, _frame: List[u8]) -> Result[List[u8], CrossError]:
+        .Err(.Unreachable)
+
+# The trait of the first key in this context whose provider is not the
+# running root's own host provider, such as a `$.with` provider; empty
+# when there is none. The compiler supplies the body.
+@intrinsic("step_foreign")
+fn step_foreign[$ R]() -> string $ R:
+    panic("intrinsic")
+
+@intrinsic("panic")
+fn panic_with(category: string, message: string) -> never:
+    panic("intrinsic")
+
 # A suspending `Wire` crossing parameter's frame (fn.crossing.lift), as
 # `crossing_sent` gives a worker crossing's.
 @intrinsic("step_sent")
@@ -323,7 +355,12 @@ fn step_pick[$ R](number: u32, captures: List[u8]) -> Suspend[List[u8]]? $ R:
 # A lifted literal's run in a step instance, as `step_pick`'s arm starts
 # it: its result's encoded `Reply.Ran`.
 fn step_ran![T < ?Copy](run: Suspend[T]) -> List[u8]:
-    wire_encode(&Reply.Ran(wire_encode(&run!())))
+    value := run!()
+    # The instance answers as a home that ends with this reply
+    # (std-remote.steps.serve.home).
+    let mut out = WireOut { bytes: [], closing: true }
+    wire_put::[T]()(&value, &mut out)
+    wire_encode(&Reply.Ran(out.bytes))
 
 fn step_unknown() -> Suspend[List[u8]]?:
     .None
@@ -563,11 +600,15 @@ impl Objects:
 
 # The bytes one encoding writes.
 # A home's answer carries its objects and the caller's session, so a
-# remote reference in it is served; any other encoding of one refuses.
+# remote reference in it is served. The answer of a home that ends with
+# it is `closing`: it numbers each reference it holds, and serves none.
+# Any other encoding of one refuses.
 struct WireOut:
     pub bytes: List[u8]
     pub home: (*mut Objects)? = .None
     pub session: string = ""
+    pub closing: bool = false
+    pub numbered: u64 = 0
     pub refused: bool = false
 
 impl WireOut:
@@ -641,6 +682,11 @@ fn crossing_frame[C < ?Copy](number: u64, captures: C) -> List[u8]:
     let mut out = WireOut { bytes: [] }
     out.leb(number)
     wire_put::[C]()(&captures, &mut out)
+    # A capture that holds a remote reference refuses
+    # (module.remote.send-own): no frame, which a step refuses to start
+    # and a worker answers with `WrongHome`.
+    if out.refused:
+        return []
     out.bytes
 
 # Collection resolves the leading argument to the lifted literal's full
@@ -838,7 +884,15 @@ fn wire_put_remote[T < 'static](value: &*mut T, out: &mut WireOut) -> void:
     let objects = match out.home:
         .Some(objects) => objects
         .None =>
-            out.refused = true
+            if out.closing:
+                # Nothing can call it once the home ends: no object is
+                # kept, and the token is 0.
+                out.numbered += 1
+                out.leb(interface_of::[T]())
+                out.leb(out.numbered)
+                out.leb(0)
+            else:
+                out.refused = true
             return
     reference := *value
     object := box(

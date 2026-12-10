@@ -4258,6 +4258,16 @@ impl Em<'_, '_, '_> {
                 self.f.helper(leaf);
                 self.store(i)
             }
+            // The first key whose provider in the open context is not
+            // the running root's own (`std-remote.steps.run.providers`).
+            "step_foreign" => {
+                match self.open_ctx {
+                    Some(c) => self.f.get(c),
+                    None => self.f.i32(0),
+                }
+                self.f.helper(Helper::StepForeign);
+                self.store(i)
+            }
             // Whether this instance's host runs a step in an instance of
             // its own: a durable run's does.
             "step_isolated" => {

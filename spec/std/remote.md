@@ -139,10 +139,17 @@ The closure crosses as a worker's does, by
 1. r[std-remote.steps.run] `step_run!(code)`, with `code: fn!() -> T + Wire $ R` for `T < ?Copy & Wire`, sends `code` with the build ID to the host, which runs it in a new step instance, and returns the value that run of `code` returned.
 2. r[std-remote.steps.serve] `step_serve!()`, with the row `$ WorkerPort + R`, takes the one frame that `next` gives and replies with an encoded `Reply`. Another build gives `Refused(OtherBuild)`. A frame that names no suspending closure of this build, or whose captures do not decode, gives `Refused(WrongHome)`. Otherwise the closure runs to its end, under this instance's providers, and its encoded result is `Ran`.
 3. r[std-remote.steps.export] A program that runs a step in a step instance exports `step_serve!` as `hd.step`. A step instance runs it after `hd.init`, with the host's providers of the row of the program's entry point, which serve `R`.
+4. r[std-remote.steps.run.providers] Before it sends `code`, `step_run!` panics when a provider it is called with is not one of the entry point's own host providers, as a `$.with` provider is not. The message names the provider's trait. A host provider that `$.with` installs again from `$.use` is the host's own. Panic: `durable-unsupported`.
+5. r[std-remote.steps.run.captures] Before it sends `code`, `step_run!` panics when `code`'s captures hold a remote reference, which no domain without a home sends ([`module.remote.send-own`](../lang/10-modules.md#r-module.remote.send-own)). Panic: `durable-unsupported`.
+6. r[std-remote.steps.serve.home] The step instance answers as a home that ends with its reply. It encodes each remote reference in the result with its interface, its place among the result's references counted from 1, and the token 0, and it serves none of them.
+7. r[std-remote.steps.run.reference] A remote reference in the result decodes onto a closed transport ([`module.remote.decoded`](../lang/10-modules.md#r-module.remote.decoded)), so every call through it returns `CrossError.Unreachable`.
 
 > **Why.** A step's code suspends and names a row, so it cannot run as
 > a worker's closure does. A step's row is part of its caller's, and so
 > of the entry point's, unless a `$.with` provider serves a key of it.
+> That provider is state the caller owns, out of the step instance's
+> reach, so the step does not start. A step instance ends with its
+> step, so a reference it returns has no home left.
 
 See also: [Remote Traits](../lang/10-modules.md#remote-traits),
 [Crossing Errors](../lang/10-modules.md#crossing-errors),

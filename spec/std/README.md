@@ -113,6 +113,7 @@ raises with a category other than `explicit-panic`.
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()` in `std.meta`: the call site of the enclosing `@track_caller` function, which only the compiler knows ([`fn.caller.location`](../lang/07-functions.md#r-fn.caller.location)) |
 | `descriptor_glue_mask` | the checked report's mask of a block descriptor's glue bits, which the compiler lays out |
 | `step_sent`, `step_pick`, `task_step_frame` | a step's frame, the step instance's dispatcher over the suspending lifted closures, and the host's run of a frame in a step instance ([Steps](remote.md#steps)): the closures' numbers and code, which only the compiler knows, and a host operation |
+| `step_foreign` | the trait of the first provider a step is called with that is not the entry point's own ([`std-remote.steps.run.providers`](remote.md#r-std-remote.steps.run.providers)): contexts and the entry's providers are laid out by the compiler |
 
 **Runtime.** The memory intrinsics of `std.rt.memory` and its typed
 memory are language tier, because the compiler knows them by name, so

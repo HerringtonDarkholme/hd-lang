@@ -1,0 +1,11 @@
+use std.durable.step_do
+use std.remote.{Call, action}
+
+pub fn main!() -> void $ Console:
+    held := action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg))
+    println("before")
+    got := step_do!("use", fn!() -> i32:
+        _ := held
+        1
+    )
+    println("after ${got}")

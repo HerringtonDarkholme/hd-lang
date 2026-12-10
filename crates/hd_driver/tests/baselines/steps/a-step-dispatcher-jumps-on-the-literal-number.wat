@@ -20,6 +20,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "step_serve" (func $step_serve (param i32 i32 i32) (result i32)))
   (import "fixture" "root" (global $root (mut i32)))
+  (import "fixture" "step_roots" (global $step_roots (mut i32)))
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -75,7 +76,7 @@
             local.set $t0
             local.get $t0
             if
-              i32.const 2760 ;; &vtable[std/remote/crossing_absent#adapter]
+              i32.const 3216 ;; &vtable[std/remote/crossing_absent#adapter]
               local.set $t0
               local.get $t0
               local.get $t1
@@ -134,7 +135,7 @@
           local.set $t0
           local.get $t0
           if
-            i32.const 2772 ;; &vtable[std/remote/crossing_absent#adapter]
+            i32.const 3228 ;; &vtable[std/remote/crossing_absent#adapter]
             local.set $t0
             local.get $t0
             i32.const 0
@@ -169,27 +170,58 @@
     local.get $ctx
     local.get $t0
   )
-  (func $rt:entry_poll'1 (param $t0 i32) (result i32) (local $t1 i32)
+  (func $rt:entry_poll'1 (param $t2 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)
     global.get $root
     i32.eqz
     if
+      i32.const 968
+      global.set $step_roots
+      i32.const 968
+      i32.const 2
+      i32.store $heap
       i32.const 0
-      i32.const 2976 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 3432 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
+      local.set $t0
+      local.set $t1
+      i32.const 968
+      i64.const 6502919983801278103
+      i64.store $heap offset=8
+      i32.const 968
+      local.get $t1
+      i32.store $heap offset=16
+      i32.const 968
+      local.get $t0
+      i32.store $heap offset=20
+      local.get $t1
+      local.get $t0
       i32.const 0
-      i32.const 2980 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 3436 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
+      local.set $t0
+      local.set $t1
+      i32.const 968
+      i64.const -5451866295234159286
+      i64.store $heap offset=24
+      i32.const 968
+      local.get $t1
+      i32.store $heap offset=32
+      i32.const 968
+      local.get $t0
+      i32.store $heap offset=36
+      local.get $t1
+      local.get $t0
       call $main'2
       global.set $root
-      local.get $t0
+      local.get $t2
       i32.const 1
       i32.add
       global.set $owner
     end
     global.get $root
-    local.set $t1
-    local.get $t1
+    local.set $t0
+    local.get $t0
     i32.load $heap offset=12
     i32.const 1
     i32.and
@@ -197,7 +229,7 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=12
     i32.const 4
     i32.and
@@ -206,7 +238,7 @@
       unreachable
     end
     global.get $owner
-    local.get $t0
+    local.get $t2
     i32.const 1
     i32.add
     i32.ne
@@ -217,43 +249,43 @@
     loop
       i32.const 0
       global.set $rewake
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=12
       i32.const 8
       i32.and
       if
-        local.get $t1
-        local.get $t1
+        local.get $t0
+        local.get $t0
         i32.load $heap offset=4
         call_indirect $table0 (param i32)
         i32.const 0
-        local.set $t0
+        local.set $t2
       else
-        local.get $t1
-        local.get $t1
+        local.get $t0
+        local.get $t0
         i32.load $heap
         call_indirect $table0 (param i32) (result i32)
-        local.set $t0
+        local.set $t2
       end
-      local.get $t0
+      local.get $t2
       i32.eqz
       global.get $rewake
       i32.and
       br_if 0
     end
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=12
     i32.const 8
     i32.and
     if
-      local.get $t1
+      local.get $t0
       i32.load $heap offset=12
       i32.const 16
       i32.and
       i32.eqz
       if
         i32.const -2
-        local.get $t1
+        local.get $t0
         i32.load $heap offset=12
         i32.const 32
         i32.and
@@ -269,7 +301,7 @@
         return
       end
     end
-    local.get $t0
+    local.get $t2
     i32.eqz
     if
       i32.const -1
@@ -283,49 +315,85 @@
     global.set $owner
     i32.const 0
   )
-  (func $rt:entry_poll'2 (param $t3 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $rt:entry_poll'2 (param $t3 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     global.get $root
     i32.eqz
     if
+      i32.const 1008
+      global.set $step_roots
+      i32.const 1008
+      i32.const 3
+      i32.store $heap
       i32.const 0
-      i32.const 2968 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 3424 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      local.set $t0
+      local.set $t1
+      i32.const 1008
+      i64.const 8172431663508754646
+      i64.store $heap offset=8
+      i32.const 1008
+      local.get $t1
+      i32.store $heap offset=16
+      i32.const 1008
+      local.get $t0
+      i32.store $heap offset=20
+      local.get $t1
+      local.get $t0
       i32.const 2
       i32.const 0
       call $rt:ctx_new
-      local.set $t0
-      i32.const 0
-      i32.const 2976 ;; &vtable[rt:hd:Console/write_sync]
-      call $"host_provider[std.time.Clock]"
-      local.set $t1
       local.set $t2
+      i32.const 0
+      i32.const 3432 ;; &vtable[rt:hd:Console/write_sync]
+      call $"host_provider[std.time.Clock]"
+      local.set $t0
+      local.set $t1
+      i32.const 1008
+      i64.const 6502919983801278103
+      i64.store $heap offset=24
+      i32.const 1008
+      local.get $t1
+      i32.store $heap offset=32
+      i32.const 1008
       local.get $t0
+      i32.store $heap offset=36
+      local.get $t2
       i64.const 6502919983801278103
       i64.store $heap offset=16
-      local.get $t0
       local.get $t2
-      i32.store $heap offset=24
-      local.get $t0
       local.get $t1
+      i32.store $heap offset=24
+      local.get $t2
+      local.get $t0
       i32.store $heap offset=28
       i32.const 0
-      i32.const 2980 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 3436 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
+      local.set $t0
       local.set $t1
-      local.set $t2
+      i32.const 1008
+      i64.const -5451866295234159286
+      i64.store $heap offset=40
+      i32.const 1008
+      local.get $t1
+      i32.store $heap offset=48
+      i32.const 1008
       local.get $t0
+      i32.store $heap offset=52
+      local.get $t2
       i64.const -5451866295234159286
       i64.store $heap offset=32
-      local.get $t0
       local.get $t2
-      i32.store $heap offset=40
-      local.get $t0
       local.get $t1
-      i32.store $heap offset=44
+      i32.store $heap offset=40
+      local.get $t2
       local.get $t0
+      i32.store $heap offset=44
+      local.get $t2
       call $step_serve
       global.set $root
-      local.get $t0
+      local.get $t2
       call $rt:release_ref'1
       local.get $t3
       i32.const 1

@@ -863,6 +863,9 @@ pub enum Global {
     /// How many locks this instance holds (`module.rt.thread.held`),
     /// exported as `hd.held_locks` for the host to read at a stop.
     HeldLocks,
+    /// The running root's table of its own providers (`rt::Roots`), 0
+    /// before a root runs: only a program that runs steps writes it.
+    StepRoots,
 }
 
 impl Global {
@@ -872,6 +875,7 @@ impl Global {
             | Global::HashSeedReady
             | Global::PathDialect
             | Global::HeldLocks
+            | Global::StepRoots
             | Global::HeapTop
             | Global::HeapEnd
             | Global::Aband
@@ -2020,6 +2024,11 @@ pub struct Module {
     /// program that sleeps on no `ManualClock`, or a module that holds
     /// only constants.
     pub quiet_inits: BTreeSet<Hash128>,
+    /// In a program that runs steps in step instances, every key a
+    /// context can hold, by id, with its trait's name: entries record
+    /// their roots' providers (`rt::Roots`), and `rt:step_foreign`
+    /// names a key by it. `None` in any other program.
+    pub step_keys: Option<Vec<(i64, String)>>,
     /// Each count shim emission asked for (`emit::shims`), by shape and
     /// kind: its key. Types of one shape share it; each is queued once, the
     /// first type of its shape, so the drain ends.
@@ -2122,6 +2131,7 @@ impl Module {
             stored: BTreeMap::default(),
             acyclic: Default::default(),
             quiet_inits: BTreeSet::default(),
+            step_keys: None,
             shims: hd_base::HashMap::default(),
             shim_queue: Vec::new(),
             fixed_allocations: Default::default(),

@@ -199,6 +199,7 @@ impl Sample for crate::module::DataAddr {
 impl Sample for crate::rt::RootProvider {
     fn sample(seed: u32) -> Self {
         Self {
+            key: s(seed + 3),
             vtable: s(seed),
             wrap: s(seed + 1),
             owned: s(seed + 2),
@@ -871,6 +872,7 @@ pub fn round_trip_records() {
     check(&Helper::ListBuf { elem: s(11) });
     check(&Helper::DropElems { elem: s(11) });
     check(&Helper::CtxFind);
+    check(&Helper::StepForeign);
     check(&Helper::CtxNew);
     check(&Helper::RowAdapter(s(11)));
     check(&Helper::CopyElems { elem: s(11) });

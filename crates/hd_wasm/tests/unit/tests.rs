@@ -322,6 +322,7 @@ fn every_runtime_helper_validates() {
         Sym::Helper(Helper::EntryPoll {
             providers: [console, probe]
                 .map(|vtable| hd_wasm::testing::rt::RootProvider {
+                    key: 0,
                     vtable,
                     wrap: None,
                     owned: false,

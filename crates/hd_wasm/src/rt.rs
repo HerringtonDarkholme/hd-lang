@@ -128,6 +128,8 @@ pub struct RefLayout {
 /// count (§23.21).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RootProvider {
+    /// Its key's id, as a context holds it (`emit::ctx::key_id`).
+    pub key: i64,
     pub vtable: usize,
     pub wrap: Option<Hash128>,
     pub owned: bool,
@@ -135,7 +137,7 @@ pub struct RootProvider {
 
 /// A root's arguments: its own keys' providers, then, for a root with a
 /// row parameter, its context's entries (`Helper::EntryPoll`).
-pub type RootArgs<'a> = (&'a [RootProvider], Option<&'a [(i64, RootProvider)]>);
+pub type RootArgs<'a> = (&'a [RootProvider], Option<&'a [RootProvider]>);
 
 /// A generated function, by what it does.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -169,9 +171,9 @@ pub enum Helper {
         /// once and polls it (§23.21), answering -1 while it is Pending.
         bang: Option<Vec<Val>>,
         /// A root with a row parameter takes one context after its
-        /// providers: a new one of these host providers, each with its
+        /// providers: a new one of these host providers, each under its
         /// key's id ([`root_context`]).
-        context: Option<Vec<(i64, RootProvider)>>,
+        context: Option<Vec<RootProvider>>,
     },
     /// `(ctx) -> status`: checked mode's entry poll (§23.24), `poll`'s
     /// answer. Once that is not Pending, it frees the wake table, releases
@@ -764,6 +766,10 @@ pub enum Helper {
     },
     /// The immutable host path dialect, cached on first use.
     PathIsWindows,
+    /// `(ctx) -> string`: `std.remote.step_foreign`, the name of the
+    /// first key whose provider in context `ctx` is not the running
+    /// root's own ([`step_foreign`]); empty when there is none.
+    StepForeign,
     /// New with one trailing candidate-slot word, only for cycle-capable
     /// allocations in a program that starts threads. Payload offsets stay
     /// unchanged; unused slots need no initialization before buffering.
@@ -1491,6 +1497,7 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
             if let Some((serve, k)) = step {
                 let serve = poll(input, m, (*serve, *k), None, Vec::new(), Some(*main))?;
                 m.export("hd.step", Sym::Helper(collecting(serve)));
+                m.step_keys = Some(program_keys(input));
             }
             (*main, *key, inits.clone(), Vec::new(), *report)
         }
@@ -1730,8 +1737,7 @@ fn poll(
             let keys = input.env.row_keys(of, TyList::EMPTY);
             let mut entries = Vec::with_capacity(keys.len());
             for k in keys {
-                let id = crate::emit::key_id(input, k);
-                entries.push((id, root_provider(input, m, k)?));
+                entries.push(root_provider(input, m, k)?);
             }
             Some(entries)
         }
@@ -1758,6 +1764,7 @@ fn root_provider(input: &Input<'_>, m: &mut Module, k: Ty) -> StageResult<RootPr
     let bridge = input.env.host_bridge(k);
     let wire = bridge.as_ref().map_or(k, |bridge| bridge.wire);
     Ok(RootProvider {
+        key: crate::emit::key_id(input, k),
         vtable: host_vtable(input, m, wire)?,
         wrap,
         owned: bridge.is_some() && wrap.is_some(),
@@ -1988,7 +1995,7 @@ fn test_init_walk(m: &Module, inits: &[Vec<(Hash128, bool)>], g: TestGraph) -> F
 /// dispatch, an arm per case of `polls` or per part of them
 /// ([`dispatch_parts`]), in a block whose end takes the case's status;
 /// then, at the root, a checked poll's end, or a collecting poll's.
-fn test_poll(m: &Module, polls: &[Helper], reinit: Option<&[Hash128]>) -> Func {
+fn test_poll(m: &mut Module, polls: &[Helper], reinit: Option<&[Hash128]>) -> Func {
     let name = if reinit.is_some() {
         "rt:test_poll"
     } else {
@@ -2071,15 +2078,16 @@ fn entry_init(f: &mut Func, m: &Module, inits: &[(Hash128, bool)]) {
 /// dropped, then `then`.
 fn entry_poll(
     f: &mut Func,
-    m: &Module,
+    m: &mut Module,
     main: Hash128,
     (providers, context): RootArgs<'_>,
     results: u32,
     report: Option<Hash128>,
     then: &[(Hash128, bool)],
 ) {
-    let owned = host_providers(f, providers);
-    let built = context.map(|c| root_context(f, c));
+    let mut roots = Roots::begin(f, m, providers.len() + context.map_or(0, <[_]>::len));
+    let owned = host_providers(f, providers, roots.as_mut());
+    let built = context.map(|c| root_context(f, c, roots.as_mut()));
     f.call(Sym::Inst(main));
     release_providers(f, &owned);
     release_context(f, built.flatten());
@@ -2092,11 +2100,16 @@ fn entry_poll(
         // A script's later inits: its own bodies, which share the
         // first's providers and result, and the others, as forbidden
         // contexts.
-        for (k, forbid) in then.iter().filter(|(k, _)| !m.quiet_inits.contains(k)) {
+        let then: Vec<_> = (then.iter())
+            .filter(|(k, _)| !m.quiet_inits.contains(k))
+            .collect();
+        for (k, forbid) in then {
+            // An init's providers are new objects: the root it runs as.
             let owned = if *forbid {
                 Vec::new()
             } else {
-                host_providers(f, providers)
+                let mut roots = Roots::begin(f, m, providers.len());
+                host_providers(f, providers, roots.as_mut())
             };
             call_init(f, *k, *forbid);
             release_providers(f, &owned);
@@ -2223,7 +2236,11 @@ fn teardown(m: &Module) -> Func {
 /// `wrap` instance returns, beside the vtable again. Returns the locals
 /// that keep the data of the [`RootProvider::owned`] ones, which the
 /// caller hands to [`release_providers`] once the root's call returns.
-pub fn host_providers(f: &mut Func, providers: &[RootProvider]) -> Vec<u32> {
+pub fn host_providers(
+    f: &mut Func,
+    providers: &[RootProvider],
+    mut roots: Option<&mut Roots>,
+) -> Vec<u32> {
     let mut owned = Vec::new();
     let vtable = providers.iter().any(|p| p.owned).then(|| f.local(Val::I32));
     for p in providers {
@@ -2231,6 +2248,9 @@ pub fn host_providers(f: &mut Func, providers: &[RootProvider]) -> Vec<u32> {
         f.push(Ins::VTable(p.vtable));
         if let Some(k) = p.wrap {
             f.call(Sym::Inst(k));
+        }
+        if let Some(roots) = roots.as_deref_mut() {
+            roots.record(f, p.key);
         }
         if let (true, Some(vtable)) = (p.owned, vtable) {
             let data = f.local(Val::I32);
@@ -2249,7 +2269,11 @@ pub fn host_providers(f: &mut Func, providers: &[RootProvider]) -> Vec<u32> {
 /// count moves into its entry, so releasing the context frees it.
 /// Returns the local that holds the context, none for an empty one,
 /// which is 0. Cost: one entry per key.
-pub fn root_context(f: &mut Func, entries: &[(i64, RootProvider)]) -> Option<u32> {
+pub fn root_context(
+    f: &mut Func,
+    entries: &[RootProvider],
+    mut roots: Option<&mut Roots>,
+) -> Option<u32> {
     if entries.is_empty() {
         f.i32(0);
         return None;
@@ -2259,15 +2283,15 @@ pub fn root_context(f: &mut Func, entries: &[(i64, RootProvider)]) -> Option<u32
     f.i32(0);
     f.helper(Helper::CtxNew);
     f.set(c);
-    for (j, (id, p)) in (0u64..).zip(entries) {
+    for (j, p) in (0u64..).zip(entries) {
         // The provider's data and vtable; the entry keeps an owned one's
         // count, which `host_providers` leaves for its caller.
-        host_providers(f, std::slice::from_ref(p));
+        host_providers(f, std::slice::from_ref(p), roots.as_deref_mut());
         f.set(v);
         f.set(d);
         let off = u64::from(CTX_ENTRY) * j;
         f.get(c);
-        f.op(Instruction::I64Const(*id));
+        f.op(Instruction::I64Const(p.key));
         f.op(Instruction::I64Store(mem(HEAP, CTX_DATA - 8 + off, 3)));
         f.get(c);
         f.get(d);
@@ -2298,6 +2322,241 @@ pub fn release_providers(f: &mut Func, owned: &[u32]) {
         f.get(*data);
         f.helper(Helper::ReleaseRef);
     }
+}
+
+/// The table of the running root's own providers, which an entry writes
+/// in a program that runs steps, so that [`step_foreign`] tells them from
+/// a `$.with` provider by identity, data and vtable, as Koka's handler
+/// markers tell the handler that serves an operation. Its address is
+/// [`Global::StepRoots`]. Static: a count, then one 16-byte row per
+/// provider, its key id, data and vtable. The rows keep no count: the
+/// root holds its providers while any step it starts runs.
+pub struct Roots {
+    table: DataAddr,
+    row: u32,
+    data: u32,
+    vtable: u32,
+}
+
+/// A row of [`Roots`]: the key id, then the provider's data and vtable.
+const ROOT_ROW: u32 = 16;
+/// The rows' start in [`Roots`], after the count.
+const ROOT_ROWS: u64 = 8;
+
+impl Roots {
+    /// Makes the running root's table one of `n` providers, which
+    /// [`Roots::record`] fills: `None` in a program that runs no step.
+    pub fn begin(f: &mut Func, m: &mut Module, n: usize) -> Option<Roots> {
+        m.step_keys.as_ref()?;
+        let n = hd_tir::ir::u32_of(n);
+        let table = m.static_slot(8 + ROOT_ROW * n, 8);
+        f.static_addr(table);
+        f.global_set(Global::StepRoots);
+        f.static_addr(table);
+        f.u32(n);
+        f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
+        let [data, vtable] = f.locals([Val::I32, Val::I32]);
+        Some(Roots {
+            table,
+            row: 0,
+            data,
+            vtable,
+        })
+    }
+
+    /// Records the provider of key id `key` that the stack holds, its
+    /// data then its vtable, in the next row, and leaves it there.
+    pub fn record(&mut self, f: &mut Func, key: i64) {
+        let at = ROOT_ROWS + u64::from(ROOT_ROW * self.row);
+        self.row += 1;
+        f.set(self.vtable);
+        f.set(self.data);
+        f.static_addr(self.table);
+        f.op(Instruction::I64Const(key));
+        f.op(Instruction::I64Store(mem(HEAP, at, 3)));
+        for (local, off) in [(self.data, 8), (self.vtable, 12)] {
+            f.static_addr(self.table);
+            f.get(local);
+            f.op(Instruction::I32Store(mem(HEAP, at + off, 2)));
+        }
+        f.get(self.data);
+        f.get(self.vtable);
+    }
+}
+
+/// [`Helper::StepForeign`]: walks context `ctx`'s entries. An entry
+/// whose key the running root's table ([`Roots`]) holds with the same
+/// data and vtable is the root's own provider. Any other entry that
+/// `ctx_find` reaches, the first of its key, ends the walk with its key's
+/// name ([`Module::step_keys`]). Cost: one pass over the context, each
+/// entry compared with the root's rows; a shadowed foreign entry costs a
+/// `ctx_find` more. Only a step that is about to start runs it.
+fn step_foreign(m: &mut Module) -> Func {
+    let mut f = m.func("rt:step_foreign", vec![Val::I32], vec![Val::I32, Val::I32]);
+    let [at, end, root, rend, d, v] = f.locals([Val::I32; 6]);
+    let id = f.local(Val::I64);
+    let names = m.step_keys.clone().unwrap_or_default();
+    f.op(Instruction::Block(BlockType::Empty));
+    f.get(0);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::BrIf(0));
+    f.get(0);
+    f.set(at);
+    f.get(0);
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
+    f.u32(CTX_ENTRY);
+    f.op(Instruction::I32Mul);
+    f.get(0);
+    f.op(Instruction::I32Add);
+    f.set(end);
+    f.op(Instruction::Loop(BlockType::Empty));
+    f.get(at);
+    f.get(end);
+    f.op(Instruction::I32GeU);
+    f.op(Instruction::BrIf(1));
+    f.get(at);
+    f.op(Instruction::I64Load(mem(HEAP, u64::from(LIST_ELEMS), 3)));
+    f.set(id);
+    f.get(at);
+    f.op(Instruction::I32Load(mem(HEAP, CTX_DATA, 2)));
+    f.set(d);
+    f.get(at);
+    f.op(Instruction::I32Load(mem(HEAP, CTX_VTABLE, 2)));
+    f.set(v);
+    // The root's row of this key: `rend` stops at it, or past the last.
+    f.global_get(Global::StepRoots);
+    f.set(root);
+    f.get(root);
+    f.op(Instruction::If(BlockType::Empty));
+    f.get(root);
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.u32(ROOT_ROW);
+    f.op(Instruction::I32Mul);
+    f.get(root);
+    f.op(Instruction::I32Add);
+    f.set(rend);
+    f.op(Instruction::Block(BlockType::Empty));
+    f.op(Instruction::Loop(BlockType::Empty));
+    f.get(root);
+    f.get(rend);
+    f.op(Instruction::I32GeU);
+    f.op(Instruction::BrIf(1));
+    f.get(root);
+    f.op(Instruction::I64Load(mem(HEAP, ROOT_ROWS, 3)));
+    f.get(id);
+    f.op(Instruction::I64Eq);
+    f.op(Instruction::BrIf(1));
+    f.get(root);
+    f.u32(ROOT_ROW);
+    f.op(Instruction::I32Add);
+    f.set(root);
+    f.op(Instruction::Br(0));
+    f.op(Instruction::End);
+    f.op(Instruction::End);
+    f.op(Instruction::End);
+    // The root's own provider: the next entry. With no table, `rend`
+    // stays 0.
+    f.get(root);
+    f.get(rend);
+    f.op(Instruction::I32LtU);
+    f.op(Instruction::If(BlockType::Empty));
+    f.get(root);
+    f.op(Instruction::I32Load(mem(HEAP, ROOT_ROWS + 8, 2)));
+    f.get(d);
+    f.op(Instruction::I32Eq);
+    f.get(root);
+    f.op(Instruction::I32Load(mem(HEAP, ROOT_ROWS + 12, 2)));
+    f.get(v);
+    f.op(Instruction::I32Eq);
+    f.op(Instruction::I32And);
+    f.op(Instruction::If(BlockType::Empty));
+    f.get(at);
+    f.u32(CTX_ENTRY);
+    f.op(Instruction::I32Add);
+    f.set(at);
+    f.op(Instruction::Br(2));
+    f.op(Instruction::End);
+    f.op(Instruction::End);
+    // Another provider: foreign unless an earlier entry shadows it.
+    f.get(0);
+    f.get(id);
+    f.helper(Helper::CtxFind);
+    f.get(at);
+    f.op(Instruction::I32Eq);
+    f.op(Instruction::If(BlockType::Empty));
+    for (key, name) in &names {
+        f.get(id);
+        f.op(Instruction::I64Const(*key));
+        f.op(Instruction::I64Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        push_text(&mut f, m, name);
+        f.op(Instruction::Return);
+        f.op(Instruction::End);
+    }
+    push_text(&mut f, m, "a key of its row");
+    f.op(Instruction::Return);
+    f.op(Instruction::End);
+    f.get(at);
+    f.u32(CTX_ENTRY);
+    f.op(Instruction::I32Add);
+    f.set(at);
+    f.op(Instruction::Br(0));
+    f.op(Instruction::End);
+    f.op(Instruction::End);
+    f.static_addr(DataAddr::absolute(crate::module::EMPTY));
+    f.i32(0);
+    f
+}
+
+/// Pushes the string `text`, a view of static data.
+fn push_text(f: &mut Func, m: &mut Module, text: &str) {
+    let at = m.static_bytes(text.as_bytes(), 1);
+    f.static_addr(at);
+    f.u32(hd_tir::ir::u32_of(text.len()));
+}
+
+/// Every requirement key a context of this program can hold, with its
+/// trait's name in backquotes, by key id ([`Helper::StepForeign`]): the
+/// keys of each instance's own row, and of each function or context type
+/// its body holds, since a closure's code looks its row's keys up. A key
+/// a context holds is one some code looks up, or one no step can use.
+/// Cost: one pass over the instances' type columns, each distinct type
+/// once, in a program that runs steps only.
+fn program_keys(input: &Input<'_>) -> Vec<(i64, String)> {
+    use hd_types::TyData;
+    let (pool, env) = (input.pool, input.env);
+    let table = &input.collected.table;
+    let mut keys = std::collections::BTreeMap::new();
+    let add = |k: Ty, keys: &mut std::collections::BTreeMap<i64, String>| {
+        keys.entry(crate::emit::key_id(input, k))
+            .or_insert_with(|| format!("`{}`", hd_mono::shown_type(pool, env, k)));
+    };
+    let mut seen = hd_base::HashSet::default();
+    for &id in input.order {
+        let i = id.idx();
+        for k in env.row_keys(table.item[i], table.args[i]) {
+            add(k, &mut keys);
+        }
+        let Some(b) = (input.body)(id) else {
+            continue;
+        };
+        for &t in &b.ty {
+            if !seen.insert(t) {
+                continue;
+            }
+            let (TyData::Fn { row, .. } | TyData::Context(row)) =
+                pool.get(crate::layout::strip_newtype(pool, env, pool.fn_view(t)))
+            else {
+                continue;
+            };
+            for k in pool.row_data(row).keys {
+                if !matches!(pool.get(k), TyData::Canon(_)) {
+                    add(k, &mut keys);
+                }
+            }
+        }
+    }
+    keys.into_iter().collect()
 }
 
 /// The vtable of the host's provider of capability `key`, one slot per
@@ -2748,6 +3007,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::WakeSignal
         | H::All { part: 4, .. } => (2, 0),
         H::PanicWith => (4, 0),
+        H::StepForeign => (1, 2),
         H::ToBuf
         | H::New
         | H::NewFixed { .. }
@@ -3186,6 +3446,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::ListGrow { elem } => list_grow(elem, m),
         Helper::MapSeed => map::seed(m),
         Helper::PathIsWindows => path_is_windows(m),
+        Helper::StepForeign => step_foreign(m),
         Helper::MapTable { entry } => map::table(m, entry),
         Helper::DropEntries { entry } => map::drop_entries(m, entry),
         Helper::MapHash { key, ops } => map::hash(m, key, ops),

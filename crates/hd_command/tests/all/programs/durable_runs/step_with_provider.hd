@@ -1,0 +1,17 @@
+use std.durable.step_do
+
+trait Tag:
+    fn name(&mut self) -> string
+
+struct Fake:
+    pass
+
+impl Tag for Fake:
+    fn name(&mut self) -> string:
+        "fake"
+
+pub fn main!() -> void $ Console:
+    println("before")
+    $.with(Tag=box(Fake {})):
+        name := step_do!("name", fn!() -> string: $.use(Tag).name())
+        println("after ${name}")

@@ -341,6 +341,11 @@ pub fn step_key() -> string?
     boundary (the instance cannot start, or its answer cannot be decoded)
     is a host failure. The run stops and stays resumable.
 
+  Applied in [`std-remote.steps.serve.home`](../../spec/std/remote.md#r-std-remote.steps.serve.home),
+  [`.run.reference`](../../spec/std/remote.md#r-std-remote.steps.run.reference),
+  [`.run.captures`](../../spec/std/remote.md#r-std-remote.steps.run.captures)
+  and [`.run.providers`](../../spec/std/remote.md#r-std-remote.steps.run.providers).
+
   No language rule is added. Tier 2 can run the step's instance in another process.
 - **Panics and traps.** The host classifies a stop before it writes
   any terminal row:

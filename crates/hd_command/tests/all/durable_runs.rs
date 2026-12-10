@@ -46,6 +46,23 @@ const STEP_SLOW: &str = include_str!("programs/durable_runs/step_slow.hd");
 /// Runs a step, prints `ready 40`, waits 1.5 s and prints `after`.
 const STEP_DONE: &str = include_str!("programs/durable_runs/step_done.hd");
 
+/// Runs a step that returns a remote reference, prints what a call
+/// through it returns as `live ...`, waits 1.5 s and prints the next
+/// call's as `after ...`.
+const STEP_REFERENCE: &str = include_str!("programs/durable_runs/step_reference.hd");
+
+/// Prints `before`, then runs a step whose captures hold a remote
+/// reference.
+const STEP_CAPTURES_REFERENCE: &str =
+    include_str!("programs/durable_runs/step_captures_reference.hd");
+
+/// Prints `before`, then runs a step under a `$.with` provider of `Tag`.
+const STEP_WITH_PROVIDER: &str = include_str!("programs/durable_runs/step_with_provider.hd");
+
+/// Runs a step under `$.with(Clock=$.use(Clock))`, the run's own
+/// provider, and prints `slept`.
+const STEP_OWN_PROVIDER: &str = include_str!("programs/durable_runs/step_own_provider.hd");
+
 /// A package `shop` whose `src/main.hd` is `program`.
 fn package(name: &str, program: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
@@ -502,4 +519,83 @@ fn a_finished_step_is_replayed_on_a_resume() {
         text(&resumed.stderr)
     );
     assert_eq!(resumed.status.code(), Some(0));
+}
+
+/// `std-remote.steps.run.reference`: a remote reference a step returns
+/// decodes onto a closed transport, so a call through it is
+/// `CrossError.Unreachable`, live and replayed from the journal.
+#[test]
+fn a_reference_a_step_returns_is_unreachable_live_and_replayed() {
+    let dir = work("step-reference", STEP_REFERENCE);
+    // The step's three rows, `live ...`'s two, then the wait's call.
+    let (child, id) = start_in(
+        &dir,
+        &dir,
+        &["--engine", "wasmtime", "--durable", "main.hd"],
+        ("live unreachable", 6),
+    );
+    interrupt(child);
+    let resumed = run(&dir, &["resume", &id]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "after unreachable\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(0));
+}
+
+/// The panic of a step that does not start: one `durable-unsupported`
+/// report whose message starts with `message`; the run is finished.
+/// Returns the report's line.
+fn unsupported(name: &str, program: &str, message: &str) -> String {
+    let dir = work(name, program);
+    let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert_eq!(text(&out.stdout), "before\n");
+    let reports: Vec<&str> = (stderr.lines())
+        .filter(|l| l.starts_with(&format!("panic: durable-unsupported: {message}")))
+        .collect();
+    assert_eq!(reports.len(), 1, "{stderr}");
+    let rows = listed(&dir);
+    assert_eq!(
+        (&rows[0]["status"], &rows[0]["panic"]),
+        (&"finished".into(), &"durable-unsupported".into())
+    );
+    reports[0].to_owned()
+}
+
+/// `std-remote.steps.run.captures`: a step whose captures hold a remote
+/// reference ends the run before it starts.
+#[test]
+fn a_step_that_captures_a_reference_ends_the_run() {
+    let report = unsupported(
+        "step-captures-reference",
+        STEP_CAPTURES_REFERENCE,
+        "a step's captures hold a remote reference",
+    );
+    assert!(report.ends_with("reference"), "{report}");
+}
+
+/// `std-remote.steps.run.providers`: a step under a `$.with` provider of
+/// a key of its row ends the run before it starts, naming the trait.
+#[test]
+fn a_step_under_a_with_provider_ends_the_run() {
+    let report = unsupported(
+        "step-with-provider",
+        STEP_WITH_PROVIDER,
+        "a step cannot use its caller's provider of `",
+    );
+    assert!(report.ends_with(".main.Tag`"), "{report}");
+}
+
+/// `std-remote.steps.run.providers`: the run's own provider, installed
+/// again by `$.with`, is no other provider, and the step runs.
+#[test]
+fn a_step_under_the_runs_own_provider_runs() {
+    let dir = work("step-own-provider", STEP_OWN_PROVIDER);
+    let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "slept\n");
 }

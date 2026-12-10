@@ -405,6 +405,7 @@ wire_newtype!(SigId);
 wire_newtype!(super::DataId);
 wire_struct!(super::DataAddr { data, offset });
 wire_struct!(crate::rt::RootProvider {
+    key,
     vtable,
     wrap,
     owned
@@ -560,6 +561,7 @@ wire_enum!(Helper {
         140 => NewFixedCycle { size },
         141 => MapRehash { entry },
         142 => ListCopyPrefix { elem },
+        143 => StepForeign,
 });
 
 wire_enum!(Sym {
@@ -619,6 +621,7 @@ wire_enum!(Global {
     33 => Storage(a, b, c),
     34 => PathDialect,
     35 => HeldLocks,
+    36 => StepRoots,
 });
 wire_enum!(super::Address {
     0 => Static(a),

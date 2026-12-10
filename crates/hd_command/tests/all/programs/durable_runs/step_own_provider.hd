@@ -1,0 +1,12 @@
+use std.durable.step_do
+use std.time.{Clock, ms, sleep}
+
+fn later!() -> string $ Clock:
+    step_do!("later", fn!() -> string:
+        sleep!(ms(1))
+        "slept"
+    )
+
+pub fn main!() -> void $ Console + Clock:
+    $.with(Clock=$.use(Clock)):
+        println(later!())
