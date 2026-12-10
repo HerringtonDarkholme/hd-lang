@@ -1,0 +1,22 @@
+# test: a trailing block written for a crossing parameter is a crossing closure, lifted for Wire and given its captures' buffers for Send
+# Spec 07 Crossing Closures: fn.crossing.lift, fn.crossing.mode.unique, fn.trailing.closure.
+# expect-stdout: 42 ["ab", "theirs"] ["ab"]
+use std.meta.{Send, Wire}
+
+fn wire[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+    code()
+
+fn send[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+    code()
+
+pub fn main() -> void $ Console:
+    n := 20
+    doubled := wire:
+        (n + 1) * 2
+    mine := ["ab"]
+    before := mine
+    theirs := send:
+        let mut changed = mine
+        changed.push("theirs")
+        changed
+    println("${doubled} ${debug(theirs)} ${debug(before)}")

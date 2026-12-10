@@ -2942,7 +2942,11 @@ impl Ck<'_, '_> {
                     .any(|&(p, m)| p == l && m == c.marker)
             });
         let known = &self.cx.names.known;
-        if [known.wire, known.send].contains(&c.marker) && e.kind() == SyntaxKind::ClosureExpr {
+        // A trailing block is a closure literal written at the call too
+        // (`fn.trailing.closure`), so it is lifted or made unique as one.
+        if [known.wire, known.send].contains(&c.marker)
+            && (trailing || e.kind() == SyntaxKind::ClosureExpr)
+        {
             self.crossing_literals.push((e.index(), c.marker));
         }
         if forwarded {
