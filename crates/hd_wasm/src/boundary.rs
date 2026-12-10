@@ -1174,6 +1174,41 @@ fn args_area(
     Ok((area, crate::rt::HostCounts { borrowed, owned }))
 }
 
+/// `std.remote.step_send(frame)`'s cold frame (`std-remote.steps.run`): a
+/// host leaf of `hd:rt` `step`, whose host runs `frame`, the `List[u8]`
+/// `bytes`, in a new step instance and completes with its answer's bytes.
+/// An intrinsic's argument is lent, so the leaf keeps a count of its own
+/// until it ends. Cost: one frame and one host operation.
+pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty) -> StageResult<Helper> {
+    let (pool, env) = (input.pool, input.env);
+    let codec = of(input, mm, bytes, None)?;
+    let (mem, at) = layout::payload_mem(pool, env, &[bytes])?;
+    let counted = crate::rt::counted_of(input, mm, bytes)?;
+    let parts: Vec<_> = at
+        .iter()
+        .map(|p| (p.first_leaf(), counted.clone()))
+        .collect();
+    let area = Elem {
+        size: mem.size,
+        leaves: mem.leaves,
+        counted: crate::rt::Counted::None,
+        parts: parts.clone(),
+        cyclic: crate::cycle::holding(pool, env, &[bytes]),
+        leaf: false,
+    };
+    Ok(Helper::HostCold {
+        module: "hd:rt".to_owned(),
+        method: "step".to_owned(),
+        args: vec![HostArg::Buf(codec.clone())],
+        area,
+        counts: Box::new(crate::rt::HostCounts {
+            borrowed: parts,
+            owned: Vec::new(),
+        }),
+        res: HostRes::Buf(codec),
+    })
+}
+
 /// Synchronous slots borrow ordinary values, but take inline Drop values.
 /// Only those values need cleanup when the host import returns.
 fn synchronous_owned_arguments(

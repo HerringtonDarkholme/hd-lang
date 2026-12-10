@@ -142,13 +142,71 @@ pub fn serve_body(cx: &Cx<'_, '_>, item: DefId, root: Ty, served: &[Served]) -> 
     g.finish(body).map(|(body, _)| body)
 }
 
-/// `crossing_run!(number, captures)`'s body over the lifted `Wire`
-/// crossing literals `arms` (`fn.crossing.lift`): for each, a test of its
-/// number and an arm that decodes its captures, calls the lifted function
-/// (collection makes the call direct, to that literal's code) and encodes
-/// its result (`crossing_reply`). Another number, or captures that do not
-/// decode, is `crossing_unknown`. Cost: one comparison per literal.
-pub fn crossing_run_body(cx: &Cx<'_, '_>, item: DefId, arms: &[(u64, Ty)]) -> StageResult<Body> {
+/// `crossing_run(number, captures)`'s body over the lifted `Wire` crossing
+/// literals that do not suspend (`fn.crossing.lift`): `arms[n]` is the
+/// function type of the literal numbered `n`, `None` for one no worker
+/// runs. [`dispatch`] picks the arm; each calls its lifted function on
+/// the decoded captures (collection makes the call direct, to that
+/// literal's code) and encodes its result with `crossing_reply`.
+pub fn crossing_run_body(cx: &Cx<'_, '_>, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
+    dispatch(
+        cx,
+        item,
+        arms,
+        "crossing_unknown",
+        |g, code, value, result, out| {
+            let rec = g.b.call_args_record(&[value], Providers::None);
+            let ran = g.b.emit(Tag::CallValue, code.0, rec, result, SYN);
+            g.std_call("crossing_reply", &[result], &[ran], out)
+        },
+    )
+}
+
+/// `step_pick(number, captures)`'s body over the lifted `Wire` crossing
+/// literals that suspend (`std-remote.steps.serve`), numbered apart from
+/// those that do not: each arm starts its lifted function cold on the
+/// decoded captures, under the open context, which serves its row, and
+/// returns `step_ran`'s cold run of it, which encodes the result.
+pub fn step_pick_body(cx: &Cx<'_, '_>, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
+    let names = cx.names;
+    dispatch(
+        cx,
+        item,
+        arms,
+        "step_unknown",
+        |g, code, value, result, out| {
+            let rec = g.b.call_args_record(&[value], Providers::None);
+            let run_ty = g.adt(names.known.suspend, &[result]);
+            let run = g.b.emit(Tag::CallValue, code.0, rec, run_ty, SYN);
+            let (_, started) = names.pool.adt_parts(out);
+            let started = names
+                .pool
+                .list_items(started)
+                .first()
+                .copied()
+                .unwrap_or(out);
+            let ran = g.std_call("step_ran", &[result], &[run], started);
+            let rec = g.b.refs_record(&[ran]);
+            g.b.emit(Tag::NewVariant, 1, rec, out, SYN)
+        },
+    )
+}
+
+/// A crossing dispatcher's body: its parameters are the literal's number,
+/// a `u32`, and its encoded captures. Numbers are dense from 0, so one
+/// `SwitchInt` on the number, whose cases are the numbers in order,
+/// picks the arm, which the backend emits as one table jump; this is
+/// the dense `switch` that LLVM lowers to a jump table. An arm decodes
+/// its literal's captures and runs `call` on the literal's code and
+/// them; one with no code, another number, or captures that do not
+/// decode answer `unknown`. Cost: one case per number, one jump.
+fn dispatch(
+    cx: &Cx<'_, '_>,
+    item: DefId,
+    arms: &[Option<Ty>],
+    unknown: &str,
+    call: impl Fn(&mut Gen<'_, '_>, Ref, Ref, Ty, Ty) -> Ref,
+) -> StageResult<Body> {
     let names = cx.names;
     let pool = names.pool;
     let sig = cx.method_sig(item).clone();
@@ -157,43 +215,44 @@ pub fn crossing_run_body(cx: &Cx<'_, '_>, item: DefId, arms: &[(u64, Ty)]) -> St
     let out = sig.ret;
     let blk = g.b.open_block();
     let n = g.b.get(number, n_ty, SYN);
-    let mut tests = Vec::with_capacity(arms.len());
-    for &(k, f) in arms {
-        let TyData::Fn { params, result, .. } = pool.get(f) else {
-            continue;
-        };
-        let [held] = *pool.list_items(params) else {
-            continue;
-        };
+    let mut cases = Vec::with_capacity(2 * arms.len() + 1);
+    for (k, f) in (0u32..).zip(arms) {
         let arm = g.b.open_block();
-        let bytes = g.b.get(captures, c_ty, SYN);
-        let option = g.adt(names.known.option, &[held]);
-        let decoded = g.std_call("wire_decode", &[held], &[bytes], option);
-        let some = g.b.open_block();
-        let value = g.b.payload(decoded, 1, 0, held, SYN);
-        let a =
-            g.b.refs_record(&[Ref(names.item(REMOTE, "crossing_absent").raw())]);
-        let bw = g.b.refs_record(&[Ref(pool.list(&[held, result]).0)]);
-        let code = g.b.emit(Tag::ItemRef, a, bw, f, SYN);
-        let rec = g.b.call_args_record(&[value], Providers::None);
-        let ran = g.b.emit(Tag::CallValue, code.0, rec, result, SYN);
-        let reply = g.std_call("crossing_reply", &[result], &[ran], out);
-        let some = g.b.close_block(some, Some(reply), out, SYN);
-        let none = g.b.open_block();
-        let unknown = g.std_call("crossing_unknown", &[], &[], out);
-        let none = g.b.close_block(none, Some(unknown), out, SYN);
-        let chosen = g.switch_tag(decoded, 1, some, none, out);
+        let lifted = f.and_then(|f| match pool.get(f) {
+            TyData::Fn { params, result, .. } => match *pool.list_items(params) {
+                [held] => Some((f, held, result)),
+                _ => None,
+            },
+            _ => None,
+        });
+        let chosen = if let Some((f, held, result)) = lifted {
+            let bytes = g.b.get(captures, c_ty, SYN);
+            let option = g.adt(names.known.option, &[held]);
+            let decoded = g.std_call("wire_decode", &[held], &[bytes], option);
+            let some = g.b.open_block();
+            let value = g.b.payload(decoded, 1, 0, held, SYN);
+            let a =
+                g.b.refs_record(&[Ref(names.item(REMOTE, "crossing_absent").raw())]);
+            let bw = g.b.refs_record(&[Ref(pool.list(&[held, result]).0)]);
+            let code = g.b.emit(Tag::ItemRef, a, bw, f, SYN);
+            let ran = call(&mut g, code, value, result, out);
+            let some = g.b.close_block(some, Some(ran), out, SYN);
+            let none = g.b.open_block();
+            let other = g.std_call(unknown, &[], &[], out);
+            let none = g.b.close_block(none, Some(other), out, SYN);
+            g.switch_tag(decoded, 1, some, none, out)
+        } else {
+            g.std_call(unknown, &[], &[], out)
+        };
         let arm = g.b.close_block(arm, Some(chosen), out, SYN);
-        let k = g.b.const_value(Ty::prim(Prim::U64), k);
-        let hit = g.b.prim(PrimOp::Eq as u32, &[n, k], Ty::BOOL, SYN);
-        tests.push((hit, arm, g.b.open_block()));
+        cases.extend([Ref(k), arm]);
     }
-    let mut tail = g.std_call("crossing_unknown", &[], &[], out);
-    for (same, arm, other) in tests.into_iter().rev() {
-        let other = g.b.close_block(other, Some(tail), out, SYN);
-        let rec = g.b.refs_record(&[arm, other]);
-        tail = g.b.emit(Tag::If, same.0, rec, out, SYN);
-    }
+    let other = g.b.open_block();
+    let rest = g.std_call(unknown, &[], &[], out);
+    let other = g.b.close_block(other, Some(rest), out, SYN);
+    cases.push(other);
+    let rec = g.b.refs_record(&cases);
+    let tail = g.b.emit(Tag::SwitchInt, n.0, rec, out, SYN);
     let root = g.b.close_block(blk, Some(tail), out, SYN);
     g.finish(root).map(|(body, _)| body)
 }

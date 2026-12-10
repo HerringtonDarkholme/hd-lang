@@ -174,6 +174,7 @@ fn checked_poll_metadata_is_self_contained() -> Result<(), String> {
             report: None,
             then: vec![],
             bang: None,
+            context: None,
         }),
     };
     let keys: Vec<_> = hd_wasm::runtime_items(true, false)

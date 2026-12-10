@@ -62,6 +62,7 @@ const STD_CHAPTERS: readonly [module: string, title: string][] = [
   ["crypto-aes", "AES"],
   ["crypto-cipher", "Cipher modes"],
   ["crypto-rand", "Secure random bytes"],
+  ["durable", "Durable"],
   ["encoding", "Encoding"],
   ["error", "Error"],
   ["format", "Format"],

@@ -1,0 +1,21 @@
+# test: outside a durable run a step runs in place, under a `$.with` provider, and its changes stay visible
+# Spec std Durable, Steps: std-durable.step-do.in-place.
+# expect-stdout: fake 1
+use std.durable.step_do
+
+trait Tag:
+    fn name(&mut self) -> string
+
+struct Counted:
+    calls: i32
+
+impl Tag for Counted:
+    fn name(&mut self) -> string:
+        self.calls += 1
+        "fake"
+
+pub fn main!() -> void $ Console:
+    let mut tag = box(Counted { calls: 0 })
+    $.with(Tag=tag):
+        name := step_do!("name", fn!() -> string: $.use(Tag).name())
+        println("${name} ${tag.calls}")

@@ -3,7 +3,8 @@
 Status: standard library specification draft.
 
 This chapter defines the plain hd parts of `std.remote`: the homes a
-domain serves from, served functions, the HTTP adapters, and workers. They are
+domain serves from, served functions, the HTTP adapters, workers, and
+step instances. They are
 ordinary std code over the language items of
 [Remote Built-Ins](../lang/10-modules.md#remote-built-ins).
 
@@ -126,6 +127,22 @@ fn widths!(workers: *mut dyn Workers, photo: Image) -> Result[u32, CrossError]:
 > number and its captures, never as code, and a deploy is one refusal.
 > Values are copied between memories, never shared, so no count is
 > atomic.
+
+## Steps
+
+A **step instance** is another instance of the program's own module that
+runs one suspending crossing closure, under host providers of its own.
+The closure crosses as a worker's does, by
+[`fn.crossing.lift`](../lang/07-functions.md#r-fn.crossing.lift), and
+[`std.durable`](durable.md) runs its steps this way in a durable run.
+
+1. r[std-remote.steps.run] `step_run!(code)`, with `code: fn!() -> T + Wire $ R` for `T < ?Copy & Wire`, sends `code` with the build ID to the host, which runs it in a new step instance, and returns the value that run of `code` returned.
+2. r[std-remote.steps.serve] `step_serve!()`, with the row `$ WorkerPort + R`, takes the one frame that `next` gives and replies with an encoded `Reply`. Another build gives `Refused(OtherBuild)`. A frame that names no suspending closure of this build, or whose captures do not decode, gives `Refused(WrongHome)`. Otherwise the closure runs to its end, under this instance's providers, and its encoded result is `Ran`.
+3. r[std-remote.steps.export] A program that runs a step in a step instance exports `step_serve!` as `hd.step`. A step instance runs it after `hd.init`, with the host's providers of the row of the program's entry point, which serve `R`.
+
+> **Why.** A step's code suspends and names a row, so it cannot run as
+> a worker's closure does. A step's row is part of its caller's, and so
+> of the entry point's, unless a `$.with` provider serves a key of it.
 
 See also: [Remote Traits](../lang/10-modules.md#remote-traits),
 [Crossing Errors](../lang/10-modules.md#crossing-errors),

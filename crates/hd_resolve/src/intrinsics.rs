@@ -134,7 +134,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("char_scalar", &[s(0, &[CHAR], U32)]),
     ("count_release", &[s(1, &[Any], VOID)]),
     ("count_retain", &[s(1, &[Any], VOID)]),
-    ("crossing_run", &[s(0, &[U64, LIST], Opt)]),
+    ("crossing_run", &[s(0, &[U32, LIST], Opt)]),
     ("crossing_sent", &[s(1, &[Any], LIST)]),
     ("crossing_unbuffer", &[s(1, &[REF_MUT], VOID)]),
     ("crossing_unique", &[s(1, &[REF_MUT], VOID)]),
@@ -294,6 +294,9 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
         ],
     ),
     ("snapshot_update", &[s(0, &[STR], BOOL)]),
+    ("step_isolated", &[s(0, &[], BOOL)]),
+    ("step_pick", &[s(1, &[U32, LIST], Opt)]),
+    ("step_sent", &[s(2, &[Any], LIST)]),
     (
         "string_from_bytes",
         &[
@@ -312,6 +315,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("task_idle_hook", &[s(0, &[Fn], VOID)]),
     ("task_pending_frame", &[s(1, &[], SUSPEND)]),
     ("task_race_frame", &[s(1, &[LIST], SUSPEND)]),
+    ("task_step_frame", &[s(0, &[LIST], SUSPEND)]),
     ("task_thread_frame", &[s(0, &[USIZE, U32], SUSPEND)]),
     ("task_wait_cell", &[s(0, &[], COUNTED_MUT)]),
     ("task_wait_frame", &[s(0, &[COUNTED_MUT], SUSPEND)]),

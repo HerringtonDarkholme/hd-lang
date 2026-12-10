@@ -1,0 +1,14 @@
+# test: a step's body runs and its value is the step's result
+# Spec std Durable, Steps: std-durable.step-do.
+# expect-stdout: 42 seven
+use std.durable.step_do
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Clock + Console:
+    n := 20
+    doubled := step_do!("double", fn!() -> i32:
+        sleep!(ms(1))
+        (n + 1) * 2
+    )
+    name := step_do!("name", fn!() -> string: "seven")
+    println("${doubled} ${name}")

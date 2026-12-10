@@ -133,6 +133,10 @@ pub struct RootProvider {
     pub owned: bool,
 }
 
+/// A root's arguments: its own keys' providers, then, for a root with a
+/// row parameter, its context's entries (`Helper::EntryPoll`).
+pub type RootArgs<'a> = (&'a [RootProvider], Option<&'a [(i64, RootProvider)]>);
+
 /// A generated function, by what it does.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Helper {
@@ -164,6 +168,10 @@ pub enum Helper {
         /// A suspending root's result values: `hd.poll` builds its frame
         /// once and polls it (§23.21), answering -1 while it is Pending.
         bang: Option<Vec<Val>>,
+        /// A root with a row parameter takes one context after its
+        /// providers: a new one of these host providers, each with its
+        /// key's id ([`root_context`]).
+        context: Option<Vec<(i64, RootProvider)>>,
     },
     /// `(ctx) -> status`: checked mode's entry poll (§23.24), `poll`'s
     /// answer. Once that is not Pending, it frees the wake table, releases
@@ -1469,12 +1477,20 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
             inits,
             report,
             worker,
+            step,
         } => {
             // A worker instance runs `hd.init`, then this root
             // (`std-remote.workers.serve`).
             if let Some((serve, k)) = worker {
-                let serve = poll(input, m, *serve, *k, None, Vec::new())?;
+                let serve = poll(input, m, (*serve, *k), None, Vec::new(), None)?;
                 m.export("hd.worker", Sym::Helper(collecting(serve)));
+            }
+            // A step instance runs `hd.init`, then this root, whose
+            // context holds the providers of the entry's row: every step's
+            // row is part of it (`std-remote.steps.serve`).
+            if let Some((serve, k)) = step {
+                let serve = poll(input, m, (*serve, *k), None, Vec::new(), Some(*main))?;
+                m.export("hd.step", Sym::Helper(collecting(serve)));
             }
             (*main, *key, inits.clone(), Vec::new(), *report)
         }
@@ -1539,7 +1555,7 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
                 .collect();
             let mut polls = Vec::with_capacity(cases.len());
             for (def, key, report) in cases {
-                polls.push(poll(input, m, *def, *key, *report, Vec::new())?);
+                polls.push(poll(input, m, (*def, *key), *report, Vec::new(), None)?);
                 bang |= m.frames.contains_key(key);
             }
             m.export("hd.test", Sym::Helper(Helper::TestPoll { polls, reinit }));
@@ -1564,7 +1580,7 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
                         inits: i.before.clone(),
                     }),
                 );
-                let poll = poll(input, m, i.init, i.key, None, i.after.clone())?;
+                let poll = poll(input, m, (i.init, i.key), None, i.after.clone(), None)?;
                 // The input's body and its polls name the input: a later
                 // input never imports them (`Module::input_entry`).
                 m.input_entry(Sym::Inst(i.key));
@@ -1589,7 +1605,7 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
         }
     };
     m.export("hd.init", Sym::Helper(Helper::EntryInit { inits: before }));
-    let poll = poll(input, m, main, key, report, after)?;
+    let poll = poll(input, m, (main, key), report, after, None)?;
     // A scenario's host reads its bindings through
     // `hd.scenario.cleanup` after the root has ended, so it keeps them
     // and has no audit.
@@ -1700,22 +1716,27 @@ fn thread_start(m: &Module) -> Func {
 fn poll(
     input: &Input<'_>,
     m: &mut Module,
-    main: DefId,
-    key: Hash128,
+    (main, key): (DefId, Hash128),
     report: Option<Hash128>,
     then: Vec<(Hash128, bool)>,
+    context: Option<DefId>,
 ) -> StageResult<Helper> {
     let mut providers = Vec::new();
     for k in input.env.row_keys(main, TyList::EMPTY) {
-        let wrap = input.host_refs.iter().find(|(t, _)| *t == k).map(|r| r.1);
-        let bridge = input.env.host_bridge(k);
-        let wire = bridge.as_ref().map_or(k, |bridge| bridge.wire);
-        providers.push(RootProvider {
-            vtable: host_vtable(input, m, wire)?,
-            wrap,
-            owned: bridge.is_some() && wrap.is_some(),
-        });
+        providers.push(root_provider(input, m, k)?);
     }
+    let context = match context {
+        Some(of) => {
+            let keys = input.env.row_keys(of, TyList::EMPTY);
+            let mut entries = Vec::with_capacity(keys.len());
+            for k in keys {
+                let id = crate::emit::key_id(input, k);
+                entries.push((id, root_provider(input, m, k)?));
+            }
+            Some(entries)
+        }
+        None => None,
+    };
     let ret = input.env.ret(main).unwrap_or(Ty::VOID);
     let rvals = crate::layout::vals(input.pool, input.env, ret)?;
     let bang = m.frames.contains_key(&key).then(|| rvals.clone());
@@ -1726,6 +1747,20 @@ fn poll(
         report,
         then,
         bang,
+        context,
+    })
+}
+
+/// The host's provider of key `k` for an entry's root: its vtable, and
+/// the adapter that wraps it, if any (`RootProvider`).
+fn root_provider(input: &Input<'_>, m: &mut Module, k: Ty) -> StageResult<RootProvider> {
+    let wrap = input.host_refs.iter().find(|(t, _)| *t == k).map(|r| r.1);
+    let bridge = input.env.host_bridge(k);
+    let wire = bridge.as_ref().map_or(k, |bridge| bridge.wire);
+    Ok(RootProvider {
+        vtable: host_vtable(input, m, wire)?,
+        wrap,
+        owned: bridge.is_some() && wrap.is_some(),
     })
 }
 
@@ -1985,7 +2020,16 @@ fn test_poll(m: &Module, polls: &[Helper], reinit: Option<&[Hash128]>) -> Func {
                     report,
                     then,
                     bang: None,
-                } => entry_poll(&mut f, m, *main, providers, *results, *report, then),
+                    context,
+                } => entry_poll(
+                    &mut f,
+                    m,
+                    *main,
+                    (providers, context.as_deref()),
+                    *results,
+                    *report,
+                    then,
+                ),
                 // A suspending root's poll keeps its frame state machine
                 // (`task::root_poll`) in a function of its own.
                 suspending => {
@@ -2029,14 +2073,16 @@ fn entry_poll(
     f: &mut Func,
     m: &Module,
     main: Hash128,
-    providers: &[RootProvider],
+    (providers, context): RootArgs<'_>,
     results: u32,
     report: Option<Hash128>,
     then: &[(Hash128, bool)],
 ) {
     let owned = host_providers(f, providers);
+    let built = context.map(|c| root_context(f, c));
     f.call(Sym::Inst(main));
     release_providers(f, &owned);
+    release_context(f, built.flatten());
     if let Some(k) = report {
         f.call(Sym::Inst(k));
     } else {
@@ -2195,6 +2241,53 @@ pub fn host_providers(f: &mut Func, providers: &[RootProvider]) -> Vec<u32> {
         }
     }
     owned
+}
+
+/// Pushes a root's context (§23.26): a new one with an entry per
+/// provider of `entries`, each under its key's id. A provider's data is
+/// 0, which counts nothing, or the new object its adapter made, whose
+/// count moves into its entry, so releasing the context frees it.
+/// Returns the local that holds the context, none for an empty one,
+/// which is 0. Cost: one entry per key.
+pub fn root_context(f: &mut Func, entries: &[(i64, RootProvider)]) -> Option<u32> {
+    if entries.is_empty() {
+        f.i32(0);
+        return None;
+    }
+    let [c, d, v] = f.locals([Val::I32, Val::I32, Val::I32]);
+    f.u32(hd_tir::ir::u32_of(entries.len()));
+    f.i32(0);
+    f.helper(Helper::CtxNew);
+    f.set(c);
+    for (j, (id, p)) in (0u64..).zip(entries) {
+        // The provider's data and vtable; the entry keeps an owned one's
+        // count, which `host_providers` leaves for its caller.
+        host_providers(f, std::slice::from_ref(p));
+        f.set(v);
+        f.set(d);
+        let off = u64::from(CTX_ENTRY) * j;
+        f.get(c);
+        f.op(Instruction::I64Const(*id));
+        f.op(Instruction::I64Store(mem(HEAP, CTX_DATA - 8 + off, 3)));
+        f.get(c);
+        f.get(d);
+        f.op(Instruction::I32Store(mem(HEAP, CTX_DATA + off, 2)));
+        f.get(c);
+        f.get(v);
+        f.op(Instruction::I32Store(mem(HEAP, CTX_VTABLE + off, 2)));
+    }
+    f.get(c);
+    Some(c)
+}
+
+/// Takes the entry's count of the context [`root_context`] built: the
+/// root's call has returned, and a suspending root's frame keeps a count
+/// of its own.
+pub fn release_context(f: &mut Func, c: Option<u32>) {
+    if let Some(c) = c {
+        f.get(c);
+        f.helper(Helper::ReleaseRef);
+    }
 }
 
 /// Takes the entry's count of each owned provider [`host_providers`]
@@ -2862,7 +2955,8 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             report,
             then: _,
             bang: Some(rvals),
-        } => crate::task::root_poll(m, *main, providers, rvals, *report),
+            context,
+        } => crate::task::root_poll(m, *main, (providers, context.as_deref()), rvals, *report),
         Helper::EntryPoll {
             main,
             providers,
@@ -2870,11 +2964,13 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             report,
             then,
             bang: None,
+            context,
         } => {
             // Parameter 0 is the driver's `PollContext`; a plain entry
             // ignores it.
             let mut f = m.func("rt:entry_poll", vec![Val::I32], vec![Val::I32]);
-            entry_poll(&mut f, m, *main, providers, *results, *report, then);
+            let roots = (&providers[..], context.as_deref());
+            entry_poll(&mut f, m, *main, roots, *results, *report, then);
             f
         }
         Helper::CheckedPoll { poll, audit } => checked_poll(poll, *audit, m),

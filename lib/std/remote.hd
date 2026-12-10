@@ -212,7 +212,9 @@ pub fn worker_answer(frame: List[u8]) -> List[u8]:
         _ => return serve_wrong_home()
     if build != build_id():
         return serve_refused(CrossError.OtherBuild)
-    match crossing_run(number, input.bytes.slice(input.at, input.bytes.len())):
+    if number > u64(u32::max_value()):
+        return serve_wrong_home()
+    match crossing_run(u32(number), input.bytes.slice(input.at, input.bytes.len())):
         .Some(result) => wire_encode(&Reply.Ran(result))
         .None => serve_wrong_home()
 
@@ -251,6 +253,78 @@ impl Workers for LoopbackWorkers:
 @intrinsic("crossing_sent")
 fn crossing_sent[T < ?Copy](code: fn() -> T + Wire) -> List[u8]:
     panic("intrinsic")
+
+## Runs `code` in a new step instance, another instance of this program
+## that the host starts for it, and returns its result. The captures
+## cross as a worker crossing's do, the instance's host providers serve
+## its row, and it may suspend. `std.durable.step_do!` calls it where the
+## host runs steps in step instances.
+## See [std-remote.steps.run](../../spec/std/remote.md#r-std-remote.steps.run).
+pub fn step_run![T < ?Copy & Wire, $ R](code: fn!() -> T + Wire $ R) -> T $ R:
+    let mut out = WireOut { bytes: [] }
+    out.leb(build_id())
+    out.bytes.extend(step_sent(code))
+    # The host answers with the bytes of the reply's `Ran`, and stops
+    # the program when the instance cannot run the frame or refuses it.
+    let sent: Suspend[List[u8]] = step_send(out.bytes)
+    answer := sent!()
+    # ruled out: the step instance runs this build, which encoded a `T`.
+    match wire_decode::[T](answer):
+        .Some(value) => value
+        .None => panic("a step's result does not decode")
+
+## A step instance's root, which its host runs from the export `hd.step`
+## after `hd.init`: runs the frame `next` gives, and replies with an
+## encoded `Reply` that holds the closure's encoded result, as
+## `worker_answer` does. The host's providers of the entry point's row
+## serve `R`.
+## See [std-remote.steps.serve](../../spec/std/remote.md#r-std-remote.steps.serve).
+pub fn step_serve![$ R]() -> void $ WorkerPort + R:
+    frame := match $.use(WorkerPort).next():
+        .Some(frame) => frame
+        .None => return
+    let mut input = WireIn { bytes: frame, at: 0 }
+    reply := match (input.leb(), input.leb()):
+        (.Some(build), .Some(number)) =>
+            if build != build_id():
+                serve_refused(CrossError.OtherBuild)
+            else if number > u64(u32::max_value()):
+                serve_wrong_home()
+            else:
+                match step_pick(u32(number), input.bytes.slice(input.at, input.bytes.len())):
+                    .Some(run) => run!()
+                    .None => serve_wrong_home()
+        _ => serve_wrong_home()
+    $.use(WorkerPort).reply(reply)
+
+# A suspending `Wire` crossing parameter's frame (fn.crossing.lift), as
+# `crossing_sent` gives a worker crossing's.
+@intrinsic("step_sent")
+fn step_sent[T < ?Copy, $ R](code: fn!() -> T + Wire $ R) -> List[u8] $ R:
+    panic("intrinsic")
+
+# The host's step operation: runs `frame` in a new step instance and
+# completes with the encoded result its `Reply.Ran` holds.
+@intrinsic("task_step_frame")
+fn step_send(frame: List[u8]) -> Suspend[List[u8]]:
+    panic("intrinsic")
+
+# The step instance's side: the cold run of the suspending lifted literal
+# `number` on its encoded captures, which completes with its encoded
+# `Reply`; `.None` for a number this build lifted no such literal to, or
+# captures that do not decode. The compiler supplies the body once every
+# literal is numbered, one arm per literal, chosen by one table jump.
+@intrinsic("step_pick")
+fn step_pick[$ R](number: u32, captures: List[u8]) -> Suspend[List[u8]]? $ R:
+    panic("intrinsic")
+
+# A lifted literal's run in a step instance, as `step_pick`'s arm starts
+# it: its result's encoded `Reply.Ran`.
+fn step_ran![T < ?Copy](run: Suspend[T]) -> List[u8]:
+    wire_encode(&Reply.Ran(wire_encode(&run!())))
+
+fn step_unknown() -> Suspend[List[u8]]?:
+    .None
 
 ## Returns the root object at the far end of `transport`, as a stub of the
 ## remote trait `T`.
@@ -581,7 +655,7 @@ fn crossing_number[F](number: u64, _code: F) -> u64:
 # captures that do not decode. The compiler supplies the body once every
 # literal is numbered.
 @intrinsic("crossing_run")
-fn crossing_run(number: u64, captures: List[u8]) -> List[u8]?:
+fn crossing_run(number: u32, captures: List[u8]) -> List[u8]?:
     panic("intrinsic")
 
 # A lifted literal's encoded result, in `crossing_run`.

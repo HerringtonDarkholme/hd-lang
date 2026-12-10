@@ -1719,7 +1719,7 @@ fn host_cancel(m: &Module) -> Func {
 pub fn root_poll(
     m: &Module,
     main: Hash128,
-    providers: &[crate::rt::RootProvider],
+    (providers, context): crate::rt::RootArgs<'_>,
     rvals: &[Val],
     report: Option<Hash128>,
 ) -> Func {
@@ -1738,9 +1738,11 @@ pub fn root_poll(
     f.op(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
     let owned = crate::rt::host_providers(&mut f, providers);
+    let built = context.map(|c| crate::rt::root_context(&mut f, c));
     f.call(Sym::Inst(main));
     f.global_set(Global::Root);
     crate::rt::release_providers(&mut f, &owned);
+    crate::rt::release_context(&mut f, built.flatten());
     f.get(0);
     f.add(1);
     f.global_set(Global::Owner);

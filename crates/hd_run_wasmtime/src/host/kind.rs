@@ -41,6 +41,13 @@ pub(crate) enum Rt {
         finish: bool,
     },
     PathIsWindows,
+    /// Whether this host runs a step in an instance of its own.
+    StepIsolated,
+    /// A step's run in an instance of its own: its `.start`, or its
+    /// `.finish`.
+    Step {
+        finish: bool,
+    },
 }
 
 /// An `hd:prim` import (`rt.rs`).
@@ -68,9 +75,10 @@ impl Kind {
     pub(crate) fn record(self) -> Record {
         match self {
             Self::Prim(_)
-            | Self::Rt(Rt::Fact | Rt::Heap | Rt::ThreadSpawn | Rt::ThreadWatch { .. }) => {
-                Record::Skip
-            }
+            | Self::Rt(
+                Rt::Fact | Rt::Heap | Rt::ThreadSpawn | Rt::ThreadWatch { .. } | Rt::StepIsolated,
+            ) => Record::Skip,
+            Self::Rt(Rt::Step { finish: true }) => Record::Finish,
             Self::Rt(Rt::Block) => Record::Block,
             Self::Rt(Rt::Abort) => Record::Abort,
             Self::Fixture { finish: true, .. } | Self::Host { finish: true, .. } => Record::Finish,
@@ -86,10 +94,12 @@ impl Kind {
             Self::Rt(Rt::Abort) => Form::Abort,
             Self::Host { finish: true, .. }
             | Self::Fixture { finish: true, .. }
-            | Self::Rt(Rt::ThreadWatch { finish: true }) => Form::Finish,
+            | Self::Rt(Rt::ThreadWatch { finish: true } | Rt::Step { finish: true }) => {
+                Form::Finish
+            }
             Self::Host { method, .. } if method.wait == Wait::May => Form::Start,
             Self::Fixture { method, .. } if method.is_waiting() => Form::Start,
-            Self::Rt(Rt::ThreadWatch { finish: false }) => Form::Start,
+            Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => Form::Start,
             _ => Form::Call,
         }
     }
@@ -112,7 +122,7 @@ impl Kind {
                     .count();
                 (scalars < method.params.len()).then_some(scalars)
             }
-            Self::Rt(Rt::Stderr | Rt::Stdout)
+            Self::Rt(Rt::Stderr | Rt::Stdout | Rt::Step { finish: false })
             | Self::Prim(Prim::Lower | Prim::Upper | Prim::SnapshotUpdate) => Some(0),
             _ => None,
         }
@@ -140,7 +150,7 @@ impl Kind {
             Self::Rt(Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact) => {
                 results.is_empty()
             }
-            Self::Rt(Rt::ThreadWatch { finish: false }) => pair(),
+            Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
             _ => matches!(results, [value] if integer(value)),
         }
@@ -245,7 +255,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 15] = [
+const RUNTIME: [(&str, &str, Kind); 18] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -258,6 +268,9 @@ const RUNTIME: [(&str, &str, Kind); 15] = [
     ("hd:rt", "thread_spawn", Kind::Rt(Rt::ThreadSpawn)),
     ("hd:rt", "thread_watch.start", Kind::Rt(Rt::ThreadWatch { finish: false })),
     ("hd:rt", "thread_watch.finish", Kind::Rt(Rt::ThreadWatch { finish: true })),
+    ("hd:rt", "step_isolated", Kind::Rt(Rt::StepIsolated)),
+    ("hd:rt", "step.start", Kind::Rt(Rt::Step { finish: false })),
+    ("hd:rt", "step.finish", Kind::Rt(Rt::Step { finish: true })),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),

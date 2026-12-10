@@ -79,6 +79,57 @@ const CELL_READ: u64 = 2;
 type Nested = (Vec<u32>, u32, u32, u32);
 
 impl Em<'_, '_, '_> {
+    /// `SwitchInt` `i` on the 32-bit value `a` whose cases are 0, 1, ...
+    /// in order, two or more, in a body that does not suspend inside it:
+    /// one `br_table` on the value, each case's block at its index and
+    /// the `else` block for the rest, or the last case when the `else` is
+    /// unreachable. A switch of one case stays an `if`. This is LLVM's
+    /// jump table for a dense `switch` (`SelectionDAGBuilder`'s
+    /// `JumpTableHeader`) without its range check, which the table's
+    /// default entry is. Cost: one table entry per case, one jump.
+    pub(super) fn switch_int_table(&mut self, i: u32, a: u32) -> StageResult<bool> {
+        if self.range(i).is_some() {
+            return Ok(false);
+        }
+        let r = self.rec(self.b.data[i as usize][1]);
+        let Some((&other, pairs)) = r.split_last() else {
+            return Ok(false);
+        };
+        let pairs = pairs.as_chunks::<2>().0;
+        if pairs.len() < 2 || pairs.iter().zip(0u32..).any(|(p, k)| p[0] != k) {
+            return Ok(false);
+        }
+        let blocks: Vec<u32> = pairs
+            .iter()
+            .map(|p| p[1])
+            .chain(Some(other).filter(|&o| o != NONE))
+            .collect();
+        // A switch's cases are distinct `u32` constants, so fewer than
+        // 2^32 of them; a count past that keeps the chain.
+        let Ok(n) = u32::try_from(blocks.len()) else {
+            return Ok(false);
+        };
+        self.open(Ctl::Plain);
+        for _ in 0..n {
+            self.open(Ctl::Plain);
+        }
+        self.comp(a, 0)?;
+        // The last target is the `else`, or the last case for the rest.
+        let cases = n - u32::from(other != NONE);
+        self.f.br_table((0..cases).collect(), n - 1);
+        for (pos, &blk) in (0u32..).zip(&blocks) {
+            // The block of target `pos` ends here: its code follows, then
+            // the switch's end, `n - 1 - pos` out.
+            self.close();
+            self.block_into(blk, Some(i))?;
+            if !self.diverges(blk) {
+                self.f.op(I::Br(n - 1 - pos));
+            }
+        }
+        self.close();
+        Ok(true)
+    }
+
     /// `SwitchTag` `i` on `a` and the ones its `else` chains to on the
     /// same value ([`Chain`]); `None` for a suspending body's switch or a
     /// variant tested twice.

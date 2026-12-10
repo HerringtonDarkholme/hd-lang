@@ -1,0 +1,23 @@
+# @dump: stdout wat
+# @build: program
+# @helper: std/remote/step_pick
+# @helpers: entry_poll
+# Each suspending lifted literal has its own number, counted from 0 apart
+# from the literals that do not suspend, so `step_pick` picks its arm with
+# one `br_table`. Each arm decodes its captures and starts its code cold
+# under the open context. `hd.step`'s poll fills the root's context with
+# the providers of `main`'s row (`Console`, `Clock`). On this host a step
+# runs in place, so `main` prints 21 and 7.
+use std.durable.step_do
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    n := 20
+    got := step_do!("add", fn!() -> i32:
+        sleep!(ms(1))
+        n + 1
+    )
+    # subject
+    println(got)
+    text := step_do!("name", fn!() -> string: "seven")
+    println(text.len() + 2)

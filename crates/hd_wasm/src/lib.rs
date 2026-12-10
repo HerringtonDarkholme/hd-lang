@@ -102,6 +102,11 @@ pub enum Entry {
         /// instance, which `hd.worker` runs in a worker instance after
         /// `hd.init` (`std-remote.workers.serve`).
         worker: Option<(DefId, Hash128)>,
+        /// A program that runs steps in instances of their own:
+        /// `step_serve` and its instance at the open row, which `hd.step`
+        /// runs in a step instance after `hd.init`, with a context of the
+        /// providers of `main`'s row (`std-remote.steps.serve`).
+        step: Option<(DefId, Hash128)>,
     },
     /// A script (`module.init.script`): `hd.init` runs `before`, and
     /// `hd.poll` runs the script's first own init body `key`, then

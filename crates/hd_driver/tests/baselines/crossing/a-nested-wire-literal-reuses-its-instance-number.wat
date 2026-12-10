@@ -83,7 +83,7 @@
       local.set $ctx
       local.get $ctx
       call $retain_known
-      i64.const 7420542673795363667
+      i64.const 0
       local.get $ctx
       call $"crossing_number[fn((i32)) -> i32]"
       local.set $t0
@@ -197,7 +197,7 @@
       local.set $ctx
       local.get $ctx
       call $rt:retain_known
-      i64.const 7420542673795363667
+      i64.const 0
       local.get $ctx
       call $"crossing_number[fn((i32)) -> i32]"
       local.set $t0
@@ -301,7 +301,7 @@
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
-    i64.const 7420542673795363667
+    i64.const 0
     i32.const 640 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
@@ -405,7 +405,7 @@
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
-    i64.const 7420542673795363667
+    i64.const 0
     i32.const 980 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0

@@ -809,6 +809,7 @@ pub fn round_trip_records() {
         report: s(14),
         then: s(15),
         bang: s(16),
+        context: s(17),
     });
     check(&Helper::CheckedPoll {
         poll: s(11),

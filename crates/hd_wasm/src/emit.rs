@@ -47,6 +47,7 @@ pub(crate) mod control;
 mod count;
 mod ctx;
 pub(crate) use ctx::ctx_lookup;
+pub(crate) use ctx::key_id;
 mod drop_flags;
 pub(crate) use ctx::slot_ctx;
 mod dyn_value;
@@ -2924,9 +2925,11 @@ impl Em<'_, '_, '_> {
                 self.f.op(Instruction::Br(d));
             }
             Tag::SwitchTag if self.switch_to_arms(i, a)? => {}
+            Tag::SwitchInt if self.switch_int_table(i, a)? => {}
             Tag::SwitchTag | Tag::SwitchInt => {
-                // Explicit cases precede one default. Scalar switches
-                // currently have one case; enum decisions can have many.
+                // Explicit cases precede one default: a scalar switch
+                // of one case, or of other than its first cases in order,
+                // and an enum decision no table answers.
                 let r = self.rec(bw);
                 let pairs = r.len() / 2;
                 for pair in r[..pairs * 2].as_chunks::<2>().0 {
@@ -4244,6 +4247,26 @@ impl Em<'_, '_, '_> {
                 self.push(args[0])?;
                 self.push(args[1])?;
                 self.f.helper(crate::task::thread_watch());
+                self.store(i)
+            }
+            // `std-remote.steps.run`: a host leaf frame whose `hd:rt`
+            // `step` runs the frame in a new step instance.
+            "task_step_frame" => {
+                let leaf = crate::boundary::step_leaf(self.input, self.m, self.ty_of(args[0]))?;
+                self.f.i32(0);
+                self.push(args[0])?;
+                self.f.helper(leaf);
+                self.store(i)
+            }
+            // Whether this instance's host runs a step in an instance of
+            // its own: a durable run's does.
+            "step_isolated" => {
+                self.f.call(Sym::Import(Import::new(
+                    "hd:rt",
+                    "step_isolated",
+                    &[],
+                    &[Val::I32],
+                )));
                 self.store(i)
             }
             "thread_spawn" => {

@@ -47,6 +47,7 @@
   "std/crypto-aes.md": "std-crypto-aes",
   "std/crypto-cipher.md": "std-crypto-cipher",
   "std/crypto-rand.md": "std-crypto-rand",
+  "std/durable.md": "std-durable",
   "std/json.md": "std-json",
   "std/serde.md": "std-serde",
   "std/cli.md": "std-cli",

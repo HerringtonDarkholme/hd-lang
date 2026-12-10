@@ -110,6 +110,15 @@ pub(super) fn rt(
                 })?;
             Ret::int(0)
         }
+        // A step runs in place on this host (`std-remote.steps.run`).
+        Rt::StepIsolated => Ret::int(0),
+        // ruled out: `std.remote.step_run` starts a step only where
+        // `step_isolated` answers 1.
+        Rt::Step { .. } => {
+            return Err(
+                Stop::Contract("a step's run on a host that runs it in place".into()).into(),
+            );
+        }
         // ruled out: the heap is a memory, never called (`link.rs`).
         Rt::Heap => return Err(Stop::Internal("the heap is not a function".into()).into()),
     })

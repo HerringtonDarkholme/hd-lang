@@ -1233,6 +1233,11 @@ pub const RUNTIME_IMPORTS: &[(&str, &str)] = &[
     ("hd:rt", "thread_spawn"),
     ("hd:rt", "thread_watch.start"),
     ("hd:rt", "thread_watch.finish"),
+    // A program that runs steps (`std-remote.steps.run`): whether its host
+    // runs each in an instance of its own, and that run.
+    ("hd:rt", "step_isolated"),
+    ("hd:rt", "step.start"),
+    ("hd:rt", "step.finish"),
 ];
 
 /// The host primitives, imports of module `hd:prim`: the std intrinsics

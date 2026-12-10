@@ -112,6 +112,7 @@ raises with a category other than `explicit-panic`.
 | `mem_ref_address` | the address of a borrowed place, used for scalar scratch storage and returned by `MembersRecord.id` for a member directory's static record ([`annot.structure.members.id`](../lang/14-annotations.md#r-annot.structure.members.id)) |
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()` in `std.meta`: the call site of the enclosing `@track_caller` function, which only the compiler knows ([`fn.caller.location`](../lang/07-functions.md#r-fn.caller.location)) |
 | `descriptor_glue_mask` | the checked report's mask of a block descriptor's glue bits, which the compiler lays out |
+| `step_sent`, `step_pick`, `task_step_frame` | a step's frame, the step instance's dispatcher over the suspending lifted closures, and the host's run of a frame in a step instance ([Steps](remote.md#steps)): the closures' numbers and code, which only the compiler knows, and a host operation |
 
 **Runtime.** The memory intrinsics of `std.rt.memory` and its typed
 memory are language tier, because the compiler knows them by name, so
@@ -127,6 +128,7 @@ program calls them.
 | --- | --- | --- |
 | `string_lower`, `string_upper` | `(text: string) -> string` | Unicode case mapping, which needs the Unicode tables |
 | `map_hash_seed` in `std.rt` | `() -> u64` | a fresh map seed mixed from the run seed and a per-run counter ([`std-hash.map.seed-new`](hash.md#r-std-hash.map.seed-new)) |
+| `step_isolated` | `() -> bool` | whether the host runs each step of `std.durable` in a step instance ([Steps](remote.md#steps)); only `std.durable` calls it |
 | `snapshot_update` | `(text: string) -> bool` | the update run's side of [`snapshot`](testing.md#r-std-testing.snapshot.update): in an update run of an `it` test case it records `text` and the call's place and returns true, else it returns false; only `std.testing` calls it |
 
 **Test-runner hooks.** `std.testing` reaches the test runner through the
@@ -217,7 +219,8 @@ file of its own.
 | [`serde.md`](serde.md) | `std.encoding` | `std-serde` | the data model of `Serializer` and `Deserializer`, the calls of derived `Serialize` and `Deserialize`, and the standard implementations |
 | [`cli.md`](cli.md) | `std.cli` | `std-cli` | the command line: the host trait `Args`, the helper `args`, the provider `ScriptedArgs`, and argument parsing for scripts: the `Cli` builder, `parse`, `parse_args`, `Parsed`, `CliError`, and `usage` |
 | [`regex.md`](regex.md) | `std.regex` | `std-regex` | regular expressions in the RE2 subset: `Regex`, `is_match`, `find`, `Match`, and `RegexError` |
-| [`remote.md`](remote.md) | `std.remote` | `std-remote` | the homes `per_request` and `home`, served functions `Call` and `action`, and the HTTP adapters `http_transport` and `http_handler` |
+| [`remote.md`](remote.md) | `std.remote` | `std-remote` | the homes `per_request` and `home`, served functions `Call` and `action`, the HTTP adapters `http_transport` and `http_handler`, workers, and step instances |
+| [`durable.md`](durable.md) | `std.durable` | `std-durable` | the steps of a durable run: `step_do!` |
 | [`validate.md`](validate.md) | `std.validate` | `std-validate` | post-reader value validation, typed rule facts, structural paths, issue caps, and reader-selected path names |
 
 ## Test Provider Names

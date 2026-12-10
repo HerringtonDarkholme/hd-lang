@@ -13049,6 +13049,7 @@ impl Run<'_> {
                         .collect(),
                     report: *report,
                     worker: c.collected.worker,
+                    step: c.collected.step,
                 },
                 // This whole-history build runs every
                 // init, so the first own body is among them.
@@ -15836,8 +15837,9 @@ impl ProgramEnv for Env<'_> {
                 hd_structure::remote::u64_body(&cx, item, self.interface(def, args))
             }
             "type_number" => hd_structure::remote::u64_body(&cx, item, self.type_number(ty)),
-            "crossing_sent" => {
-                // The parameter's code (`fn.crossing.lift`).
+            "crossing_sent" | "step_sent" => {
+                // The parameter's code (`fn.crossing.lift`); a step's row
+                // stays open.
                 let sig = self.sig(item).ok_or_else(|| {
                     NotImplemented::bug(Stage::Collect, "crossing code without a signature")
                 })?;
@@ -15854,7 +15856,10 @@ impl ProgramEnv for Env<'_> {
         // Written at the exact argument, it is its instance's body;
         // `build_id` has none.
         let mut body = body;
-        if key != "build_id" {
+        if key == "step_sent" {
+            let open = hd_mono::open_row(&self.run.pool);
+            self.mark_instance(&mut body, self.run.pool.list(&[ty, open]));
+        } else if key != "build_id" {
             self.mark_instance(&mut body, self.run.pool.list(&[ty]));
         }
         self.owned_generated(body)
@@ -15888,7 +15893,7 @@ impl ProgramEnv for Env<'_> {
         );
         (items.0 != DefId::NONE).then_some(items)
     }
-    fn crossing_run_body(&self, item: DefId, arms: &[(u64, Ty)]) -> StageResult<Body> {
+    fn crossing_run_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
         let names = self.run.names();
         let cx = hd_structure::Cx {
             names: &names,
@@ -15896,6 +15901,21 @@ impl ProgramEnv for Env<'_> {
             stage: Stage::Collect,
         };
         self.owned_generated(hd_structure::remote::crossing_run_body(&cx, item, arms)?)
+    }
+    fn step_items(&self) -> Option<(DefId, DefId)> {
+        let names = self.run.names();
+        let item = |name| names.item(hd_resolve::known::REMOTE_MODULE, name);
+        let items = (item("step_pick"), item("step_serve"));
+        (items.0 != DefId::NONE).then_some(items)
+    }
+    fn step_pick_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
+        let names = self.run.names();
+        let cx = hd_structure::Cx {
+            names: &names,
+            items: self.p,
+            stage: Stage::Collect,
+        };
+        self.owned_generated(hd_structure::remote::step_pick_body(&cx, item, arms)?)
     }
     fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
         let rows = self.p.private_templates.get_or_init(|| {

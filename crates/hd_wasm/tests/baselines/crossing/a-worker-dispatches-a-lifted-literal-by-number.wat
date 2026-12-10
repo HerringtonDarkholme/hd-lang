@@ -40,7 +40,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 69 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i64)
-    ;; 30 |     a := workers.run!(fn() -> u32: side * 2)
+    ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
     local.get $env
     i32.load $heap offset=4
     local.set $ctx
@@ -95,7 +95,7 @@
     local.get $env
   )
   (func $"impl Workers for PausingWorkers.send'1" (param $frame'1 i32) (param $self i32) (param $frame'2 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t3 i32)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -254,7 +254,7 @@
               local.set $t5
               br 1
             end
-    ;; 20 |         self.inner.send!(frame)
+    ;; 21 |         self.inner.send!(frame)
             local.get $t1
             i32.load $heap
             local.get $t1
@@ -263,7 +263,7 @@
             i32.const 0
             i32.store $heap offset=4
             call $"impl Workers for LoopbackWorkers.send"
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
             local.get $t1
             i32.const 0
             i32.store $heap
@@ -418,7 +418,7 @@
     global.set $stack
   )
   (func $"impl Workers for PausingWorkers.send.poll" (param $t0 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     local.get $t0
     call $rt:poll_check
     if
@@ -470,7 +470,7 @@
     return
   )
   (func $"impl Workers for PausingWorkers.send.cancel" (param $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     call $rt:cancel_enter
     local.set $t0
     block
@@ -521,7 +521,7 @@
     call $rt:cancel_leave
   )
   (func $"impl Workers for PausingWorkers.send.drop" (param $t0 i32) (local $t1 i32)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     local.get $t0
     i32.load $heap offset=12
     i32.const 64
@@ -564,7 +564,7 @@
     end
   )
   (func $"impl Workers for PausingWorkers.send.lent" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     call $rt:frame'1
     local.tee $t0
     local.get $t1
@@ -575,7 +575,7 @@
     local.get $t0
   )
   (func $"impl Workers for PausingWorkers.send'2" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     call $rt:frame'1
     local.tee $t0
     local.get $t1
@@ -594,7 +594,7 @@
     local.get $t0
   )
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $value.0 i32) (local $value.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -713,7 +713,7 @@
                   local.get $t1
                   local.get $provider0.vtable
                   i32.store $heap offset=8
-    ;; 29 |     name := "thumb"
+    ;; 30 |     name := "thumb"
                   i32.const 2824 ;; &"thumb"
                   local.get $t1
                   i32.const 5
@@ -722,7 +722,7 @@
                   local.get $t1
                   local.get $provider0.vtable
                   i32.store $heap offset=16
-    ;; 30 |     a := workers.run!(fn() -> u32: side * 2)
+    ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                   local.get $t1
                   i32.load $heap offset=8
                   local.get $t1
@@ -748,7 +748,7 @@
                   local.get $t1
                   i32.load $heap offset=32
                   local.set $provider0.vtable
-                  i64.const 8902989296798280274
+                  i64.const 0
                   local.get $provider0.vtable
                   call $"crossing_number[fn((string)) -> string]"
                   local.set $t3
@@ -774,9 +774,9 @@
                   local.get $t1
                   local.get $b.1
                   i32.store $heap offset=36
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
                 end
-    ;; 30 |     a := workers.run!(fn() -> u32: side * 2)
+    ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                 block
                   block
                     local.get $self.2
@@ -925,7 +925,7 @@
                 local.get $t1
                 local.get $provider0.vtable
                 i32.store $heap offset=40
-    ;; 31 |     b := workers.run!(fn() -> string: name)
+    ;; 32 |     b := workers.run!(fn() -> string: name)
                 local.get $t1
                 i32.load $heap offset=8
                 local.get $t1
@@ -968,7 +968,7 @@
                 local.get $t1
                 i32.load $heap offset=68
                 local.set $provider0.vtable
-                i64.const 7427911135542343400
+                i64.const 1
                 local.get $provider0.vtable
                 call $"crossing_number[fn((string)) -> string]"
                 local.set $t3
@@ -1005,9 +1005,9 @@
                 local.get $t1
                 local.get $b.1
                 i32.store $heap offset=72
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
               end
-    ;; 31 |     b := workers.run!(fn() -> string: name)
+    ;; 32 |     b := workers.run!(fn() -> string: name)
               block
                 block
                   local.get $self.2
@@ -1149,7 +1149,7 @@
               local.set $provider0
               i32.const 0
               local.set $fallback
-    ;; 32 |     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")
+    ;; 33 |     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")
               local.get $t1
               i32.load $heap offset=40
               local.get $t1
@@ -1263,7 +1263,7 @@
               local.get $t1
               i32.load $heap offset=4
               call $"println[string]"
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
               local.get $self.2
               if
                 local.get $self.2
@@ -1475,7 +1475,7 @@
     global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32)
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     local.get $t0
     call $rt:poll_check
     if
@@ -1513,7 +1513,7 @@
     return
   )
   (func $main.cancel (param $t1 i32) (local $t0 i32)
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     call $rt:cancel_enter
     local.set $t0
     block
@@ -1550,7 +1550,7 @@
     call $rt:cancel_leave
   )
   (func $main.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     local.get $t0
     i32.load $heap offset=12
     i32.const 64
@@ -1617,7 +1617,7 @@
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     call $rt:frame'2
     local.tee $t0
     local.get $t1
@@ -1633,7 +1633,7 @@
     local.get $t0
   )
   (func $pause#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32) (local $t0 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     local.get $frame
     if
       local.get $frame
@@ -1671,7 +1671,7 @@
     end
   )
   (func $pause#1.poll (param $t0 i32) (result i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     local.get $t0
     call $rt:poll_check
     if
@@ -1709,7 +1709,7 @@
     return
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     call $rt:cancel_enter
     local.set $t0
     block
@@ -1746,7 +1746,7 @@
     call $rt:cancel_leave
   )
   (func $pause#1.drop (param $t0 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     local.get $t0
     i32.load $heap offset=28
     local.tee $t0
@@ -1756,7 +1756,7 @@
     end
   )
   (func $pause#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
     local.tee $t0
     local.get $t1
@@ -1772,7 +1772,7 @@
     local.get $t0
   )
   (func $pause'1 (param $frame i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -1825,7 +1825,7 @@
           local.get $t3
           i32.eqz
           if
-    ;; 24 |     step!()
+    ;; 25 |     step!()
             global.get $stack
             global.get $stack_limit
             i32.sub
@@ -1858,9 +1858,9 @@
             i32.add
             global.set $stack
             i32.store $heap
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
           end
-    ;; 24 |     step!()
+    ;; 25 |     step!()
           block
             block
               local.get $t3
@@ -1993,7 +1993,7 @@
             local.set $t6
             br 1
           end
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
           local.get $t1
           i32.load $heap
           local.tee $t4
@@ -2127,7 +2127,7 @@
     global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     local.get $t0
     call $rt:poll_check
     if
@@ -2163,7 +2163,7 @@
     return
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     call $rt:cancel_enter
     local.set $t0
     block
@@ -2198,7 +2198,7 @@
     call $rt:cancel_leave
   )
   (func $pause.drop (param $t0 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     local.get $t0
     i32.load $heap offset=16
     if
@@ -2212,11 +2212,11 @@
     end
   )
   (func $pause'2 (result i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'4
   )
   (func $main#3 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32)
-    ;; 31 |     b := workers.run!(fn() -> string: name)
+    ;; 32 |     b := workers.run!(fn() -> string: name)
     local.get $t0
     if
       local.get $t0
@@ -2226,7 +2226,7 @@
     local.get $t1
   )
   (func $main#4 (param $env i32) (param $t3 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
-    ;; 31 |     b := workers.run!(fn() -> string: name)
+    ;; 32 |     b := workers.run!(fn() -> string: name)
     local.get $env
     i32.load $heap offset=4
     local.set $ctx
@@ -2289,80 +2289,77 @@
     local.get $t3
     local.get $env
   )
-  (func $crossing_run (param $t0 i64) (param $t1 i32) (result i32) (local $t3 i32) (local $t2 i32)
+  (func $crossing_run (param $t0 i32) (param $t1 i32) (result i32)
+    block
+      block
+        block
     ;; (no span)
-    local.get $t0
-    i64.const 8902989296798280274
-    i64.eq
-    if (result i32)
-      local.get $t1
-      call $"wire_decode[(u32)]"
-      local.set $t1
-      if (result i32)
-        i32.const 2688 ;; &vtable[std/remote/crossing_absent#adapter]
+          local.get $t0
+          br_table 0 1 2
+        end
         local.get $t1
-        i32.const 0
-        call $main#1
-        return_call $"crossing_reply[u32]"
-      else
-        return_call $crossing_unknown
-      end
-    else
-      local.get $t0
-      i64.const 7427911135542343400
-      i64.eq
-      if
-        local.get $t1
-        i32.const 0
+        call $"wire_decode[(u32)]"
         local.set $t1
-        call $"wire_decode[(string)]"
-        local.set $t2
-        local.tee $t3
-        if
-          i32.const 2700 ;; &vtable[std/remote/crossing_absent#adapter]
-          local.get $t3
-          local.get $t2
+        if (result i32)
+          i32.const 2688 ;; &vtable[std/remote/crossing_absent#adapter]
+          local.get $t1
           i32.const 0
-          call $main#3
-          call $"crossing_reply[string]"
-          local.set $t2
+          call $main#1
+          return_call $"crossing_reply[u32]"
         else
-          call $crossing_unknown
-          local.set $t2
+          return_call $crossing_unknown
         end
-        local.get $t3
-        if
-          local.get $t3
-          call $rt:release_ref'2
-        end
+        return
+      end
+      local.get $t1
+      call $"wire_decode[(string)]"
+      local.set $t1
+      local.tee $t0
+      if
+        i32.const 2700 ;; &vtable[std/remote/crossing_absent#adapter]
+        local.get $t0
+        local.get $t1
+        i32.const 0
+        call $main#3
+        call $"crossing_reply[string]"
+        local.set $t1
       else
         call $crossing_unknown
-        local.set $t2
+        local.set $t1
+      end
+      local.get $t0
+      if
+        local.get $t0
+        call $rt:release_ref'2
       end
       local.get $t1
+      return
+    end
+    call $crossing_unknown
+    local.get $t1
+    if
+      local.get $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'1
-        end
+        call $rt:release_ref'1
       end
-      local.get $t2
     end
+    local.set $t0
+    local.get $t0
   )
   (func $main#1 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 30 |     a := workers.run!(fn() -> u32: side * 2)
+    ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
     local.get $t0
     i32.const 2
     i32.mul
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
-    ;; 19 |         pause!()
+    ;; 20 |         pause!()
     local.get $t0
     i32.eqz
     if
@@ -2402,7 +2399,7 @@
     local.get $t5
   )
   (func $rt:frame_ensure'2 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 27 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
+    ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     local.get $t0
     i32.eqz
     if
@@ -2436,7 +2433,7 @@
     local.get $t2
   )
   (func $rt:frame_ensure'3 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 23 |     step := fn!() -> void: pass
+    ;; 24 |     step := fn!() -> void: pass
     local.get $t0
     i32.eqz
     if

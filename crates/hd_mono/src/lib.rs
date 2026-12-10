@@ -315,9 +315,16 @@ pub trait ProgramEnv: LayoutEnv {
     /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
     /// and `Wire` (`fn.crossing.lift`); `None` without `std.remote`.
     fn crossing_items(&self) -> Option<(DefId, DefId, DefId, DefId)>;
-    /// `crossing_run`'s body over the lifted literals `arms` (number, the
-    /// lifted function's type), in order (`hd_structure::remote`).
-    fn crossing_run_body(&self, _item: DefId, _arms: &[(u64, Ty)]) -> StageResult<Body>;
+    /// `crossing_run`'s body over the lifted literals that do not suspend:
+    /// `arms[n]` is the function type of the one numbered `n`, or `None`
+    /// for one no worker runs (`hd_structure::remote`).
+    fn crossing_run_body(&self, _item: DefId, _arms: &[Option<Ty>]) -> StageResult<Body>;
+    /// `std.remote`'s `step_pick` and `step_serve`: a step instance's
+    /// dispatcher and root (`std-remote.steps.serve`); `None` without them.
+    fn step_items(&self) -> Option<(DefId, DefId)>;
+    /// `step_pick`'s body over the lifted literals that suspend, as
+    /// [`ProgramEnv::crossing_run_body`]'s over those that do not.
+    fn step_pick_body(&self, _item: DefId, _arms: &[Option<Ty>]) -> StageResult<Body>;
     /// The private `by Structure` templates (`DbgStructural`,
     /// `WireStructural`), one row per method: the template's method, the
     /// trait's method and the trait; then the `Structure` trait, whose
@@ -694,6 +701,11 @@ pub struct Collected {
     /// A program that sends a crossing to a worker: `std.remote.worker_serve`
     /// and its instance, which a worker instance runs (`hd.worker`).
     pub worker: Option<(DefId, Hash128)>,
+    /// A program that runs steps in instances of their own:
+    /// `std.remote.step_serve` and its instance at the open row, whose
+    /// context the entry's providers fill (`hd.step`,
+    /// `std-remote.steps.serve`).
+    pub step: Option<(DefId, Hash128)>,
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,
@@ -1599,9 +1611,24 @@ struct Cx<'a> {
     /// Each lifted `Wire` crossing literal an instance numbers: its
     /// number, its function's code instance and type (`fn.crossing.lift`).
     crossings: Vec<(u64, Hash128, Ty)>,
-    /// Collision lookup in expected O(1), while `crossings` retains the
-    /// deterministic first-seen order of dispatcher arms.
-    crossing_numbers: HashMap<u64, Hash128>,
+    /// The number of each literal's code instance, in expected O(1),
+    /// while `crossings` retains the deterministic first-seen order of
+    /// dispatcher arms. Numbers are dense, in that order, and counted
+    /// apart for literals that suspend, which only steps run, and those
+    /// that do not, which only workers run: so each dispatcher jumps on
+    /// its number through one table.
+    crossing_numbers: HashMap<Hash128, u64>,
+    /// The literals numbered so far that suspend, and that do not.
+    crossing_counts: [u64; 2],
+    /// `step_pick`, once a body calls it: generated after the worklist
+    /// drains, as `crossing_run` is.
+    step_pick: Option<(DefId, TyList)>,
+    /// `step_pick`'s arms: the code instance each calls, in order.
+    step_arms: Vec<Hash128>,
+    /// Whether a body runs a step in an instance of its own (`step_sent`).
+    step_sends: bool,
+    /// [`ProgramEnv::step_items`], resolved once.
+    steps: Option<(DefId, DefId)>,
     /// `crossing_run`, once a body calls it: its body waits for every
     /// literal, so it is generated after the worklist drains.
     crossing_run: Option<DefId>,
@@ -2175,13 +2202,24 @@ impl Cx<'_> {
                     | "interface_of"
                     | "type_number"
                     | "crossing_sent"
+                    | "step_sent"
                     | "crossing_unique"
                     | "serve"
                     | "build_id"
             )
         }) {
             self.worker_sends |= key == "crossing_sent";
+            self.step_sends |= key == "step_sent";
             return self.dbg_target(def, &key, args, parent);
+        }
+        // A step instance's dispatcher: generated once every literal is
+        // numbered.
+        if self.steps.is_some_and(|s| s.0 == def) {
+            let args = self.classify(def, self.pool.list_items(args));
+            let inst = rowless(self.pool, self.env, def, args);
+            self.step_pick = Some((def, inst));
+            let key = defaults::key(self.key(def, Sub::Body(0), inst), &[], &[]);
+            return Ok(self.instance_target(key, def, args));
         }
         // The worker's dispatcher: generated once every literal is numbered.
         if self.crossing.is_some_and(|c| c.1 == def) {
@@ -2623,7 +2661,9 @@ impl Cx<'_> {
             let body = self.env.dbg_body(def, key, ty, debug)?;
             self.out.supplied.insert((def, ty), Arc::new(body));
         }
-        let key = self.push(def, Sub::Body(0), args, parent)?;
+        // `step_sent`'s one body serves every row of its code.
+        let inst = rowless(self.pool, self.env, def, args);
+        let key = self.push(def, Sub::Body(0), inst, parent)?;
         Ok(self.instance_target(key, def, args))
     }
 
@@ -3677,7 +3717,7 @@ impl Cx<'_> {
                             if self.crossing.is_some_and(|c| c.0 == def) {
                                 let f = pool.list_items(targs).first().copied();
                                 let number =
-                                    self.note_crossing(body, i, f.unwrap_or(Ty::VOID), &calls, id)?;
+                                    self.note_crossing(body, i, f.unwrap_or(Ty::VOID), &calls)?;
                                 let call = self.target(def, targs, id)?;
                                 self.hash_target(&call, &mut reps);
                                 reps.u64(number);
@@ -4062,9 +4102,16 @@ impl Cx<'_> {
         }
         // The dispatcher's arm k calls the code instance of lifted literal
         // k directly (`fn.crossing.lift`), as a known closure.
-        if self.crossing.is_some_and(|c| c.1 == item) {
+        let arms = if self.crossing.is_some_and(|c| c.1 == item) {
+            Some(&self.crossing_arms)
+        } else if self.steps.is_some_and(|s| s.0 == item) {
+            Some(&self.step_arms)
+        } else {
+            None
+        };
+        if let Some(arms) = arms {
             let values = (0..body.len()).filter(|&i| body.tags[i] == Tag::CallValue);
-            for (i, &key) in values.zip(&self.crossing_arms) {
+            for (i, &key) in values.zip(arms) {
                 calls.insert(hd_tir::ir::u32_of(i), Target::KnownClosure(key));
                 reps.hash(key);
             }
@@ -4409,6 +4456,11 @@ fn collect_roots(
         table_users: Vec::new(),
         crossings: Vec::new(),
         crossing_numbers: HashMap::default(),
+        crossing_counts: [0; 2],
+        step_pick: None,
+        step_arms: Vec::new(),
+        step_sends: false,
+        steps: env.step_items(),
         crossing_run: None,
         crossing_arms: Vec::new(),
         worker_sends: false,
@@ -4494,32 +4546,24 @@ impl Cx<'_> {
             self.out.worker = Some((serve, key));
             self.drain(&mut next)?;
         }
-        // The worker's dispatcher (`fn.crossing.lift`): every literal is
-        // numbered now, and its arms reach no new one.
-        if let Some(def) = self.crossing_run.take() {
-            // A worker runs a closure that does not suspend and whose result
-            // crosses back; no domain sends another.
-            let wire = self.crossing.map_or(DefId::NONE, |c| c.3);
-            let mut arms = Vec::new();
-            for &(number, key, f) in &self.crossings.clone() {
-                if let TyData::Fn {
-                    result,
-                    suspends: false,
-                    ..
-                } = self.pool.get(f)
-                    && self.select(wire, result, TyList::EMPTY, None).is_ok()
-                {
-                    arms.push((number, f));
-                    self.crossing_arms.push(key);
-                }
-            }
-            let body = self.env.crossing_run_body(def, &arms)?;
-            self.out.supplied.insert((def, Ty::VOID), Arc::new(body));
-            self.push(def, Sub::Body(0), TyList::EMPTY, InstId::NONE)?;
+        // A program that runs a step in an instance of its own holds the
+        // step instance's root (`std-remote.steps.serve`), at the open row:
+        // its context serves the row of every step's code.
+        if self.step_sends
+            && let Some((_, serve)) = self.steps
+        {
+            let open = self.pool.list(&[open_row(self.pool)]);
+            let key = self.push(serve, Sub::Body(0), open, InstId::NONE)?;
+            self.out.step = Some((serve, key));
             self.drain(&mut next)?;
-            if self.crossing_arms.len() != arms.len() {
-                return err("a crossing dispatcher's arm numbered another literal");
-            }
+        }
+        // The dispatchers (`fn.crossing.lift`): every literal is numbered
+        // now, and their arms reach no new one.
+        if let Some(def) = self.crossing_run.take() {
+            self.dispatcher(def, TyList::EMPTY, false, &mut next)?;
+        }
+        if let Some((def, args)) = self.step_pick.take() {
+            self.dispatcher(def, args, true, &mut next)?;
         }
         // Every dynamic call is scanned now; the copies the tables' slots
         // take add bodies but no call of another receiver.
@@ -4527,6 +4571,73 @@ impl Cx<'_> {
             self.drain(&mut next)?;
         }
         self.specialize_facts(&mut next)
+    }
+
+    /// Generates and scans crossing dispatcher `def`'s instance at `args`:
+    /// `crossing_run`, whose arms are the lifted literals that do not
+    /// suspend, which a worker runs, or `step_pick`, whose arms are those
+    /// that do, which a step runs. A literal whose result is not `Wire`
+    /// keeps its number with no code: no domain sends it. Cost: one arm
+    /// per literal.
+    fn dispatcher(
+        &mut self,
+        def: DefId,
+        args: TyList,
+        suspends: bool,
+        next: &mut usize,
+    ) -> StageResult<()> {
+        let wire = self.crossing.map_or(DefId::NONE, |c| c.3);
+        let mut arms = Vec::new();
+        let mut keys = Vec::new();
+        for &(number, key, f) in &self.crossings.clone() {
+            let TyData::Fn {
+                result,
+                suspends: s,
+                ..
+            } = self.pool.get(f)
+            else {
+                continue;
+            };
+            if s != suspends {
+                continue;
+            }
+            if usize::try_from(number).ok() != Some(arms.len()) {
+                return err("a crossing dispatcher's numbers are not dense");
+            }
+            let code = self.select(wire, result, TyList::EMPTY, None).is_ok();
+            arms.push(code.then_some(f));
+            if code {
+                keys.push(key);
+            }
+        }
+        let n = keys.len();
+        let body = if suspends {
+            self.step_arms = keys;
+            self.env.step_pick_body(def, &arms)?
+        } else {
+            self.crossing_arms = keys;
+            self.env.crossing_run_body(def, &arms)?
+        };
+        // Keyed as `Cx::scan` finds it: at the first argument, `void` for
+        // none.
+        let ty = self
+            .pool
+            .list_items(args)
+            .first()
+            .copied()
+            .unwrap_or(Ty::VOID);
+        self.out.supplied.insert((def, ty), Arc::new(body));
+        self.push(def, Sub::Body(0), args, InstId::NONE)?;
+        self.drain(next)?;
+        let arms = if suspends {
+            &self.step_arms
+        } else {
+            &self.crossing_arms
+        };
+        if arms.len() != n {
+            return err("a crossing dispatcher's arm numbered another literal");
+        }
+        Ok(())
     }
 
     /// Scans the work list from `next` to its end, which scans may extend.
@@ -4612,15 +4723,16 @@ impl Cx<'_> {
     /// identity, for both the helper's argument and the dispatcher. The
     /// instance key includes the literal and enclosing type arguments,
     /// like rustc's monomorphized symbol identity, not just its signature.
-    /// Cost: a few generated instructions back to the closure, one hash
-    /// and one expected O(1) collision lookup per literal and instance.
+    /// The number is the literal's place among those numbered before it
+    /// that suspend as it does or not, so every instance of the build
+    /// gives it the same one. Cost: a few generated instructions back to
+    /// the closure and one expected O(1) lookup per literal and instance.
     fn note_crossing(
         &mut self,
         body: &Body,
         i: usize,
         f: Ty,
         calls: &HashMap<u32, Target>,
-        caller: InstId,
     ) -> StageResult<u64> {
         let (Some(&literal), Some(&code)) = (body.call_args(i).first(), body.call_args(i).get(1))
         else {
@@ -4648,33 +4760,16 @@ impl Cx<'_> {
         else {
             return err("a crossing number without its literal");
         };
-        let mut hash = StableHasher::new("crossing-instance");
-        hash.hash(key);
-        let bytes = hash.finish().0.to_le_bytes();
-        let number = u64::from_le_bytes(std::array::from_fn(|i| bytes[i]));
-        match self.crossing_numbers.entry(number) {
-            hd_base::hash::hash_map::Entry::Occupied(prior) if *prior.get() != key => {
-                let table = &self.out.table;
-                let args = self.pool.list_items(table.args[caller.idx()]);
-                let shown: Vec<_> = args
-                    .iter()
-                    .map(|&t| shown_type(self.pool, self.env, t))
-                    .collect();
-                err(&format!(
-                    "two lifted crossing literals share number {number}: `{}[{}]` {:?}, instance {key:?}, conflicts with instance {:?}",
-                    self.env.describe(table.item[caller.idx()]),
-                    shown.join(", "),
-                    table.sub[caller.idx()],
-                    prior.get(),
-                ))
-            }
-            hd_base::hash::hash_map::Entry::Occupied(_) => Ok(number),
-            hd_base::hash::hash_map::Entry::Vacant(slot) => {
-                slot.insert(key);
-                self.crossings.push((number, key, f));
-                Ok(number)
-            }
+        if let Some(&number) = self.crossing_numbers.get(&key) {
+            return Ok(number);
         }
+        let suspends = matches!(self.pool.get(f), TyData::Fn { suspends: true, .. });
+        let count = &mut self.crossing_counts[usize::from(suspends)];
+        let number = *count;
+        *count += 1;
+        self.crossing_numbers.insert(key, number);
+        self.crossings.push((number, key, f));
+        Ok(number)
     }
 }
 

@@ -31,6 +31,7 @@ fn an_empty_entry_links_two_memories_and_the_entry_exports() {
             report: None,
             then: vec![],
             bang: None,
+            context: None,
         }),
     );
     let wasm = m.finish().expect("link");
@@ -331,6 +332,7 @@ fn every_runtime_helper_validates() {
             report: None,
             then: vec![],
             bang: None,
+            context: None,
         }),
     );
     validate(&m.finish().expect("link"));
@@ -571,6 +573,7 @@ fn cold_paths_are_no_direct_calls() {
             report: None,
             then: vec![],
             bang: None,
+            context: None,
         }),
     );
     let wasm = m.finish().expect("link");

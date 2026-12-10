@@ -53,6 +53,7 @@ For a body or an edge case, read the std source
 | [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash of bytes, per FIPS 180-4. |
 | [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash of bytes, per FIPS 180-4. |
 | [`std.crypto.words_internal`](crypto.words_internal.md) | Word helpers that the hash functions share. |
+| [`std.durable`](durable.md) | Durable steps. |
 | [`std.encoding`](encoding.md) | Data formats: JSON, hex and base64, and the format-neutral serialization opt-in. |
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
 | [`std.encoding.codec`](encoding.codec.md) | The parts the hex and base64 codecs share, such as `DecodeError`. |
