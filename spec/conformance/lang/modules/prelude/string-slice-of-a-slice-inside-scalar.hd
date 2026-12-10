@@ -1,0 +1,4 @@
+# test: a slice of a slice whose offset falls inside a scalar's encoding panics as index-out-of-bounds
+# Spec 10 String Methods: module.string.slice.bad-offset.
+text := "aébc"
+part := text.slice(0, 4).slice(0, 2) # panic: index-out-of-bounds

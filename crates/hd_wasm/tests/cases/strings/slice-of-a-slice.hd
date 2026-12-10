@@ -1,0 +1,6 @@
+# @dump: wat
+# @build: wasmtime dev | wasmtime release | release
+# expected: on wasmtime, each `slice` is lowered in place. The outer view points into the inner one's bytes, so its count goes through the page table, never the payload-start retain. V8 keeps the calls.
+
+fn inner(text: string, start: usize) -> string:
+    text.slice(start, start + 6).slice(1, 2)

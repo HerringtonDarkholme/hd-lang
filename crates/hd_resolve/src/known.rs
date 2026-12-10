@@ -258,6 +258,9 @@ pub struct KnownItems {
     pub repl_value: DefId,
     /// `std.text.StringBuilder`, which a template literal builds into.
     pub string_builder: DefId,
+    /// `string.slice`, whose calls the Wasm backend can lower in place
+    /// (`hd_tir::own::boundary`'s slice rows).
+    pub string_slice: DefId,
     // std.encoding
     pub serialize: DefId,
     pub deserialize: DefId,
@@ -649,6 +652,7 @@ impl KnownItems {
             repl_text: item(FORMAT_MODULE, "repl_text"),
             repl_value: item(FORMAT_MODULE, "repl_value"),
             string_builder: item("std.text", "StringBuilder"),
+            string_slice: inherent_method(TEXT_MODULE, "impl string", "slice"),
             serialize: item("std.encoding.serde", "Serialize"),
             deserialize: item("std.encoding.serde", "Deserialize"),
             skip_none: item("std.encoding.serde", "SkipNone"),

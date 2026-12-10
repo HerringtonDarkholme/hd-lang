@@ -1,0 +1,4 @@
+# test: a slice of a slice is bounded by its own length, not by the original string's
+# Spec 10 String Methods: module.string.slice.bad-offset.
+text := "abcdef"
+part := text.slice(1, 4).slice(1, 4) # panic: index-out-of-bounds

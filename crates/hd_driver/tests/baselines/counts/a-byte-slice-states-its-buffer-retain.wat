@@ -80,13 +80,9 @@
       local.set $t0
       i32.const 0
       local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.gt_u
       local.get $t1
       local.get $text.1
       i32.gt_u
-      i32.or
       if
         call $rt:panic
         unreachable

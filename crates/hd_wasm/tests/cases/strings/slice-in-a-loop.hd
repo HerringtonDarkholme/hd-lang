@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: wasmtime dev | wasmtime release | release
+# expected: on wasmtime, the per-character `slice` is lowered in place: no call of `slice` or `boundary` in the loop. V8 keeps the call.
+struct Reader:
+    input: string
+    index: usize
+    current: string
+
+impl Reader:
+    fn read(&mut self) -> void:
+        while self.index < self.input.len():
+            # subject
+            self.current = self.input.slice(self.index, self.index + 1)
+            self.index = self.index + 1

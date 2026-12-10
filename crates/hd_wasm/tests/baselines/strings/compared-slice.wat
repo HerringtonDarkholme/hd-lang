@@ -49,15 +49,9 @@
         local.get $t1
         local.get $start
         i32.add
-        i32.load8_u $heap
-        local.set $text.1
-        local.get $text.1
-        i32.const 128
-        i32.ge_u
-        local.get $text.1
-        i32.const 192
-        i32.lt_u
-        i32.and
+        i32.load8_s $heap
+        i32.const -64
+        i32.lt_s
         if
           call $rt:panic'3
           unreachable
@@ -70,15 +64,9 @@
         local.get $t1
         local.get $text.0
         i32.add
-        i32.load8_u $heap
-        local.set $text.1
-        local.get $text.1
-        i32.const 128
-        i32.ge_u
-        local.get $text.1
-        i32.const 192
-        i32.lt_u
-        i32.and
+        i32.load8_s $heap
+        i32.const -64
+        i32.lt_s
         if
           call $rt:panic'3
           unreachable
@@ -179,15 +167,9 @@
         local.get $text.1
         local.get $start
         i32.add
-        i32.load8_u $heap
-        local.set $t1
-        local.get $t1
-        i32.const 128
-        i32.ge_u
-        local.get $t1
-        i32.const 192
-        i32.lt_u
-        i32.and
+        i32.load8_s $heap
+        i32.const -64
+        i32.lt_s
         if
           call $rt:panic'3
           unreachable
@@ -200,15 +182,9 @@
         local.get $text.1
         local.get $t0
         i32.add
-        i32.load8_u $heap
-        local.set $text.0
-        local.get $text.0
-        i32.const 128
-        i32.ge_u
-        local.get $text.0
-        i32.const 192
-        i32.lt_u
-        i32.and
+        i32.load8_s $heap
+        i32.const -64
+        i32.lt_s
         if
           call $rt:panic'3
           unreachable
@@ -258,7 +234,7 @@
     end
     local.get $start
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
     block
       local.get $holder
@@ -298,15 +274,9 @@
         local.get $t0
         local.get $start
         i32.add
-        i32.load8_u $heap
-        local.set $t2
-        local.get $t2
-        i32.const 128
-        i32.ge_u
-        local.get $t2
-        i32.const 192
-        i32.lt_u
-        i32.and
+        i32.load8_s $heap
+        i32.const -64
+        i32.lt_s
         if
           call $rt:panic'3
           unreachable
@@ -319,15 +289,9 @@
         local.get $t0
         local.get $t1
         i32.add
-        i32.load8_u $heap
-        local.set $holder
-        local.get $holder
-        i32.const 128
-        i32.ge_u
-        local.get $holder
-        i32.const 192
-        i32.lt_u
-        i32.and
+        i32.load8_s $heap
+        i32.const -64
+        i32.lt_s
         if
           call $rt:panic'3
           unreachable
@@ -387,7 +351,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $t0 i32)
     ;; 8 |     text.slice(start, start + 1) == "a"
     local.get $start
     i32.const 1
@@ -411,14 +375,9 @@
       local.get $text.0
       local.get $start
       i32.add
-      i32.load8_u $heap
-      local.tee $t1
-      i32.const 128
-      i32.ge_u
-      local.get $t1
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -431,14 +390,9 @@
       local.get $text.0
       local.get $t0
       i32.add
-      i32.load8_u $heap
-      local.tee $text.1
-      i32.const 128
-      i32.ge_u
-      local.get $text.1
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -499,14 +453,9 @@
     i32.ne
     if
       local.get $text.1
-      i32.load8_u $heap offset=1
-      local.tee $start
-      i32.const 128
-      i32.ge_u
-      local.get $start
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap offset=1
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -517,14 +466,9 @@
     i32.ne
     if
       local.get $text.1
-      i32.load8_u $heap offset=2
-      local.tee $text.0
-      i32.const 128
-      i32.ge_u
-      local.get $text.0
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap offset=2
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -559,7 +503,7 @@
       call $rt:release_ref
     end
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
     local.get $holder
     i32.load $heap
@@ -589,14 +533,9 @@
       local.get $t0
       local.get $start
       i32.add
-      i32.load8_u $heap
-      local.tee $t2
-      i32.const 128
-      i32.ge_u
-      local.get $t2
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -609,14 +548,9 @@
       local.get $t0
       local.get $t1
       i32.add
-      i32.load8_u $heap
-      local.tee $holder
-      i32.const 128
-      i32.ge_u
-      local.get $holder
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -665,11 +599,10 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $t0 i32)
     ;; 8 |     text.slice(start, start + 1) == "a"
     local.get $start
     i32.const 1
@@ -693,14 +626,9 @@
       local.get $text.0
       local.get $start
       i32.add
-      i32.load8_u $heap
-      local.tee $t1
-      i32.const 128
-      i32.ge_u
-      local.get $t1
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -713,14 +641,9 @@
       local.get $text.0
       local.get $t0
       i32.add
-      i32.load8_u $heap
-      local.tee $text.1
-      i32.const 128
-      i32.ge_u
-      local.get $text.1
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -745,7 +668,7 @@
     if (result i32)
       local.get $text.1
       local.get $text.0
-      i32.const 477 ;; &"a"
+      i32.const 430 ;; &"a"
       i32.const 1
       call $rt:bytes_mismatch
       local.get $text.0
@@ -760,13 +683,64 @@
     i32.const 6
     i32.add
     local.set $t0
-    local.get $text.0
-    local.get $text.1
     local.get $start
     local.get $t0
-    call $"impl string.slice"
+    i32.gt_u
+    local.get $t0
+    local.get $text.1
+    i32.gt_u
+    i32.or
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $start
+    local.get $text.1
+    i32.ne
+    if
+      local.get $text.0
+      local.get $start
+      i32.add
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
+      if
+        call $rt:panic'2
+        unreachable
+      end
+    end
+    local.get $t0
+    local.get $text.1
+    i32.ne
+    if
+      local.get $text.0
+      local.get $t0
+      i32.add
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
+      if
+        call $rt:panic'2
+        unreachable
+      end
+    end
+    local.get $text.0
+    local.get $start
+    i32.add
+    i32.const 16
+    local.get $start
+    local.get $t0
+    i32.ne
+    select
+    local.get $t0
+    local.get $start
+    i32.sub
     local.set $text.0
-    local.set $text.1
+    local.tee $text.1
+    if
+      local.get $text.1
+      call $retain
+    end
     i32.const 0
     i32.const 2
     local.get $text.0
@@ -781,14 +755,9 @@
     i32.ne
     if
       local.get $text.1
-      i32.load8_u $heap offset=1
-      local.tee $start
-      i32.const 128
-      i32.ge_u
-      local.get $start
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap offset=1
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -799,14 +768,9 @@
     i32.ne
     if
       local.get $text.1
-      i32.load8_u $heap offset=2
-      local.tee $text.0
-      i32.const 128
-      i32.ge_u
-      local.get $text.0
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap offset=2
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -830,7 +794,7 @@
     end
     local.get $text.0
     i32.const 1
-    i32.const 477 ;; &"a"
+    i32.const 430 ;; &"a"
     i32.const 1
     call $rt:bytes_mismatch
     i32.const 1
@@ -841,7 +805,7 @@
       call $rt:release_ref
     end
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
     local.get $holder
     i32.load $heap
@@ -871,14 +835,9 @@
       local.get $t0
       local.get $start
       i32.add
-      i32.load8_u $heap
-      local.tee $t2
-      i32.const 128
-      i32.ge_u
-      local.get $t2
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -891,14 +850,9 @@
       local.get $t0
       local.get $t1
       i32.add
-      i32.load8_u $heap
-      local.tee $holder
-      i32.const 128
-      i32.ge_u
-      local.get $holder
-      i32.const 192
-      i32.lt_u
-      i32.and
+      i32.load8_s $heap
+      i32.const -64
+      i32.lt_s
       if
         call $rt:panic'2
         unreachable
@@ -927,7 +881,7 @@
     if (result i32)
       local.get $start
       local.get $holder
-      i32.const 477 ;; &"a"
+      i32.const 430 ;; &"a"
       i32.const 1
       call $rt:bytes_mismatch
       local.get $holder

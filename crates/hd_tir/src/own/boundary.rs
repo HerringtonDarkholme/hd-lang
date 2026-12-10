@@ -192,7 +192,13 @@ pub struct Boundary {
 pub struct SubBoundary {
     pub borrowed: Vec<usize>,
     pub loans: Vec<u32>,
+    /// Every `string.slice` call, with the string equality that is its
+    /// only consumer, else [`NONE`]. The backend lowers a compared one in
+    /// place, and every one where its pipeline asks.
+    ///
+    /// [`NONE`]: crate::ir::NONE
     pub slices: Vec<(u32, u32)>,
+    /// A compared slice of a local's copy read, and that read: both lend.
     pub slice_loans: Vec<u32>,
     /// Each promoted argument with the referent type it is read as.
     pub promoted: Vec<(u32, Ty)>,
@@ -261,6 +267,13 @@ pub fn plan(
             if cx.counted(target) && b.data[i][1] & ref_word::TAKES == 0 {
                 rows.loans.push(x);
             }
+        }
+        // Every `string.slice` call, which the backend may lower in place
+        // (`hd_opt::passes::flags::INLINE_SLICE`); one compared by string
+        // equality always is, and is read as a byte range there.
+        // cost: one callee decode and id compare per call.
+        if b.tags[i] == Tag::Call && b.callee(i).is_some_and(|c| cx.string_slice(&c)) {
+            out.subs[topo.sub[i] as usize].slices.push((x, NONE));
         }
         if b.tags[i] == Tag::Intrinsic
             && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::StrEq)
