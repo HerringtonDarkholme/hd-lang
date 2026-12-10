@@ -630,3 +630,9 @@ pub use persistent_maps::persistent_method_map_history;
 pub fn exclusive_paths(b: &hd_tir::ir::Body, words: &[u32]) -> Vec<Option<hd_tir::ir::Place>> {
     crate::dep_results::testing_paths(b, words)
 }
+
+/// The terminal-access census used before exclusivity projection queries.
+#[must_use]
+pub fn exclusive_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {
+    crate::dep_results::testing_terminal_bases(b)
+}

@@ -53,6 +53,11 @@ use crate::regions::Category;
 mod constraints;
 
 #[cfg(feature = "testing")]
+pub(crate) fn testing_terminal_bases(b: &Body) -> Vec<bool> {
+    constraints::testing_terminal_bases(b)
+}
+
+#[cfg(feature = "testing")]
 pub(crate) fn testing_paths(b: &Body, words: &[u32]) -> Vec<Option<hd_tir::ir::Place>> {
     constraints::testing_paths(b, words)
 }
@@ -2472,8 +2477,8 @@ struct Inputs<'a> {
     /// The one `Store` of the whole of each local, indexed once on first
     /// use ([`Inputs::sole_stores`]).
     sole: std::cell::OnceCell<Vec<u32>>,
-    /// Canonical words of transparent read/coercion chains, built lazily once.
-    place_words: std::cell::OnceCell<Vec<u32>>,
+    /// Canonical words and terminal roots of read/coercion chains, built lazily once.
+    place_words: std::cell::OnceCell<(Vec<u32>, Vec<u32>)>,
     /// The call that returns a result holding each site loan, with the
     /// path steps its result paths name, indexed once on first use
     /// ([`Inputs::held_by`]).

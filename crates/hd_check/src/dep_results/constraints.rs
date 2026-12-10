@@ -23,6 +23,11 @@ mod exclusive;
 pub(super) use exclusive::{elem_receiver, elem_ref, writes_place};
 
 #[cfg(feature = "testing")]
+pub(super) fn testing_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {
+    exclusive::terminal_bases(b)
+}
+
+#[cfg(feature = "testing")]
 pub(super) fn testing_paths(b: &hd_tir::ir::Body, words: &[u32]) -> Vec<Option<hd_tir::ir::Place>> {
     exclusive::testing_paths(b, words)
 }

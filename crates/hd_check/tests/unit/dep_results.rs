@@ -396,7 +396,7 @@ mod call_proof_cache_tests {
 
 mod exclusive_path_tests {
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_check::testing::exclusive_paths;
+    use hd_check::testing::{exclusive_paths, exclusive_terminal_bases};
     use hd_tir::ir::{
         Body, BodyKind, Coercion, NONE, Place, PlaceRoot, Proj, ReadMode, Ref, Tag, TirBuilder,
         local_flags,
@@ -477,6 +477,35 @@ mod exclusive_path_tests {
         let end = b.close_block(block, None, Ty::VOID, AT);
         let b = finish(b, end);
         assert_eq!(exclusive_paths(&b, &words), vec![None, None, None]);
+    }
+
+    #[test]
+    fn terminal_accesses_mark_shared_coercion_tails_once() {
+        for depth in [20, 20_000] {
+            for width in [100, 1_000] {
+                let mut b = builder();
+                let block = b.open_block();
+                let local = b.local(NODE, Symbol::NONE, local_flags::PARAM, AT);
+                let mut tail = read(&mut b, PlaceRoot::Local(local), vec![]);
+                for _ in 0..depth {
+                    tail = b.coerce(Coercion::Identity, NONE, tail, NODE, AT);
+                }
+                let ends: Vec<_> = (0..width)
+                    .map(|_| read(&mut b, PlaceRoot::Value(tail), vec![Proj::Field(0)]))
+                    .collect();
+                let end = b.close_block(block, None, Ty::VOID, AT);
+                let b = finish(b, end);
+                let (bases, scans) =
+                    hd_check::work::count_scan_work(|| exclusive_terminal_bases(&b));
+                assert!(ends.iter().all(|i| !bases[i.0 as usize]));
+                assert!(bases[tail.0 as usize]);
+                assert_eq!(
+                    scans,
+                    (b.len() + depth) as u64,
+                    "one census and each shared coercion once"
+                );
+            }
+        }
     }
 
     #[test]
