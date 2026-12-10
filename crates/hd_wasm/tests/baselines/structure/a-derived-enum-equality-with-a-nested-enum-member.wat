@@ -55,16 +55,6 @@
                       block
                         block
                           block
-                            br 0
-                            unreachable
-                          end
-                          br 1
-                        end
-                        unreachable
-                      end
-                      block
-                        block
-                          block
                             block
                               block
                                 block
@@ -112,20 +102,10 @@
                                     block
                                       block
                                         block
-                                          block
-                                            block
-                                              block
-                                                br 0
-                                                unreachable
-                                              end
-                                              local.get $b
-                                              i32.const 8
-                                              i32.add
-                                              local.set $b
-                                              br 1
-                                            end
-                                            unreachable
-                                          end
+                                          local.get $b
+                                          i32.const 8
+                                          i32.add
+                                          local.set $b
                                           local.get $value
                                           i64.load $heap
                                           local.get $b

@@ -99,7 +99,7 @@ fn has(m: &Map[string, string], k: string) -> bool:
 > app/main/has
 >   local $0 m: &Map[string, string] [param read]
 >   local $1 k: string [param read]
->   %0 = Read borrow [$0] : &Map[string, string]
+>   %0 = Block - : ()
 >   %1 = Read borrow [*$0] : Map[string, string]
 >   %2 = Read borrow [$1] : string
 >   %3 = Intrinsic MapGet [%1 %2] : string?

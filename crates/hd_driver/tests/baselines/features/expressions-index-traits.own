@@ -90,7 +90,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   local $4 key: usize [read]
 >   %0 = Retain %13 Entry local $2 #0 : ()
     n[i] = s
->   %1 = Read borrow [$0] : &mut Names
+>   %1 = Block - : ()
 >   %2 = Read copy [$1] : usize
 >   %3 = Store [$4] %2 : ()
 >   %4 = Read copy [$4] : usize

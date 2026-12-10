@@ -1,7 +1,7 @@
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_tir::ir::{
-    Body, BodyKind, Callee, NONE, Place, PlaceRoot, Proj, Providers, Ref, Tag, TirBuilder,
-    local_flags,
+    Body, BodyKind, Callee, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag,
+    TirBuilder, local_flags,
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
 
@@ -289,4 +289,343 @@ fn carried_facts_cost_linear_work_at_width_1000_and_depth_20() {
         dw * nl * 10 <= nw * dl * 15,
         "work {nw}/{nl} then {dw}/{dl} at depth 20"
     );
+}
+
+/// What happens to a `&` of the built local before its test.
+#[derive(Clone, Copy, PartialEq)]
+enum Lend {
+    None,
+    /// `$r := &$y; $p := $r; *$p`: copies carry it to a load.
+    Loaded,
+    /// `$r := &$y; f($r)`: a call receives it.
+    Passed,
+}
+
+/// `width` times: `$y := .1` then `match $y`, or, with `given`, only
+/// `match $x` of parameter `$x` that the site gives `.1`. The switches
+/// left with one target, and the work of the run.
+fn constructed(width: usize, given: bool) -> (usize, usize, usize) {
+    lent(width, given, Lend::None)
+}
+
+/// As [`constructed`], with `lend` between the store and the test.
+fn lent(width: usize, given: bool, lend: Lend) -> (usize, usize, usize) {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let x = b.local(
+        ENUM,
+        Symbol::from_raw(0),
+        local_flags::PARAM | local_flags::READ,
+        N,
+    );
+    let total = b.local(Ty::I32, Symbol::from_raw(1), local_flags::ASSIGNED, N);
+    for k in 0..width {
+        let tested = if given {
+            x
+        } else {
+            // ruled out: a test body has a few thousand locals.
+            let name = Symbol::from_raw(u32::try_from(k + 2).expect("few locals"));
+            let y = b.local(ENUM, name, local_flags::ASSIGNED | local_flags::READ, N);
+            let none = b.refs_record(&[]);
+            let made = b.emit(Tag::NewVariant, 1, none, ENUM, N);
+            b.set(y, made, N);
+            if lend != Lend::None {
+                let at = b.place(&Place::local(y));
+                let r = b.emit(Tag::Ref, at, 0, ENUM, N);
+                if lend == Lend::Passed {
+                    b.call(
+                        &Callee::Item {
+                            def: DefId::from_raw(7),
+                            targs: TyList::EMPTY,
+                        },
+                        &[r],
+                        Providers::None,
+                        Ty::VOID,
+                        N,
+                    );
+                } else {
+                    // ruled out: a test body has a few thousand locals.
+                    let name = Symbol::from_raw(u32::try_from(width + k + 2).expect("few locals"));
+                    let p = b.local(ENUM, name, local_flags::ASSIGNED | local_flags::READ, N);
+                    b.set(p, r, N);
+                    let at = b.place(&Place {
+                        root: PlaceRoot::Local(p),
+                        proj: vec![Proj::Deref],
+                    });
+                    b.emit(Tag::Read, at, 0, ENUM, N);
+                }
+            }
+            y
+        };
+        let a0 = b.open_block();
+        let one = b.const_value(Ty::I32, 1);
+        let a0 = b.close_block(a0, Some(one), Ty::I32, N);
+        let a1 = b.open_block();
+        let zero = b.const_value(Ty::I32, 0);
+        let a1 = b.close_block(a1, Some(zero), Ty::I32, N);
+        let v = test(&mut b, tested, a0, a1, Ty::I32);
+        b.set(total, v, N);
+    }
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: every local is stored before it is read.
+    let mut body = b.finish(root, &[]).expect("the tests build");
+    WORK.with(|w| w.set(0));
+    let facts = [super::Given {
+        param: 0,
+        deref: false,
+        variant: 1,
+    }];
+    super::run_given(&mut body, &|_| true, if given { &facts } else { &[] });
+    let work = WORK.with(std::cell::Cell::get);
+    let one = (0..body.len())
+        .filter(|&i| body.tags[i] == Tag::SwitchTag && body.record(body.data[i][1]).len() == 1)
+        .count();
+    (one, work, body.len())
+}
+
+#[test]
+fn a_test_of_a_built_variant_or_a_given_one_keeps_one_target() {
+    // Every test is decided, the first too: the constructor, or the
+    // site's argument, says what it holds.
+    assert_eq!(constructed(3, false).0, 3);
+    assert_eq!(constructed(3, true).0, 3);
+}
+
+#[test]
+fn a_reference_a_call_receives_exposes_its_local() {
+    // std writes a `std.sync` lock's value through a `&`
+    // (`module.rt.memory.store.shared`): the call may change `$y`. A
+    // reference only loads read leaves the fact.
+    assert_eq!(lent(3, false, Lend::Passed).0, 0);
+    assert_eq!(lent(3, false, Lend::Loaded).0, 3);
+}
+
+/// The work per instruction stays flat from width 1,000 to width 10,000
+/// for locals lent to loads and to calls.
+#[test]
+fn lent_locals_cost_linear_work_at_width_10000() {
+    for lend in [Lend::Loaded, Lend::Passed] {
+        let (_, nw, nl) = lent(1000, false, lend);
+        let (_, ww, wl) = lent(10_000, false, lend);
+        assert!(
+            ww * nl * 10 <= nw * wl * 11,
+            "work {nw}/{nl} then {ww}/{wl}"
+        );
+    }
+}
+
+/// The work per instruction stays flat from width 100 to width 1000, for
+/// facts from constructors and from a site's arguments.
+#[test]
+fn built_and_given_facts_cost_linear_work_at_width_1000() {
+    for given in [false, true] {
+        let (_, nw, nl) = constructed(100, given);
+        let (one, ww, wl) = constructed(1000, given);
+        assert_eq!(one, 1000);
+        assert!(
+            ww * nl * 10 <= nw * wl * 11,
+            "work {nw}/{nl} then {ww}/{wl}"
+        );
+    }
+}
+
+/// `$y := .0; $n := $y?`, the `?` a switch that makes the payload's value
+/// and leaves on `.0`: the fact decides it, but it stays as it is, typed
+/// `i32` with both targets. A `never` switch with one arm is a form the
+/// ownership passes mishandle (they borrowed the payload `?` moves out
+/// of `$y` across `$y`'s drop, std-ops.defer.cleanup's closure case).
+#[test]
+fn a_value_switch_whose_decided_target_never_finishes_stays() {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let y = b.local(
+        ENUM,
+        Symbol::from_raw(0),
+        local_flags::ASSIGNED | local_flags::READ,
+        N,
+    );
+    let n = b.local(Ty::I32, Symbol::from_raw(1), local_flags::ASSIGNED, N);
+    let none = b.refs_record(&[]);
+    let made = b.emit(Tag::NewVariant, 0, none, ENUM, N);
+    b.set(y, made, N);
+    let at = b.place(&Place::local(y));
+    let read = b.emit(Tag::Read, at, 0, ENUM, N);
+    let leave = b.open_block();
+    b.emit(Tag::Unreachable, NONE, NONE, Ty::NEVER, N);
+    let leave = b.close_block(leave, None, Ty::NEVER, N);
+    let cases = b.refs_record(&[Ref(0), leave, Ref(NONE)]);
+    let unwrapped = b.emit(Tag::SwitchTag, read.0, cases, Ty::I32, N);
+    b.set(n, unwrapped, N);
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: every local is stored before it is read.
+    let mut body = b.finish(root, &[]).expect("the unwrap builds");
+    assert!(!run(&mut body, &|_| true));
+    let s = unwrapped.0 as usize;
+    assert_eq!(body.record(body.data[s][1]), [0, leave.0, NONE]);
+    assert_eq!(body.ty[s], Ty::I32);
+}
+
+/// `$y := .1; match $y: .1 if c => 1, _ => 0`: decided, the switch goes
+/// to the guard, which runs the first arm when it holds and still reaches
+/// the second when it fails.
+#[test]
+fn a_decided_guard_keeps_both_of_its_arms() {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let y = b.local(
+        ENUM,
+        Symbol::from_raw(0),
+        local_flags::ASSIGNED | local_flags::READ,
+        N,
+    );
+    let c = b.local(
+        Ty::BOOL,
+        Symbol::from_raw(1),
+        local_flags::PARAM | local_flags::READ,
+        N,
+    );
+    let total = b.local(Ty::I32, Symbol::from_raw(2), local_flags::ASSIGNED, N);
+    let none = b.refs_record(&[]);
+    let made = b.emit(Tag::NewVariant, 1, none, ENUM, N);
+    b.set(y, made, N);
+    // Each arm runs a statement, which an unreached arm would lose.
+    let a0 = b.open_block();
+    let at = b.place(&Place::local(c));
+    b.emit(Tag::Read, at, 0, Ty::BOOL, N);
+    let one = b.const_value(Ty::I32, 1);
+    let a0 = b.close_block(a0, Some(one), Ty::I32, N);
+    let a1 = b.open_block();
+    let at = b.place(&Place::local(c));
+    b.emit(Tag::Read, at, 0, Ty::BOOL, N);
+    let zero = b.const_value(Ty::I32, 0);
+    let a1 = b.close_block(a1, Some(zero), Ty::I32, N);
+    let dec = b.open_block();
+    let at = b.place(&Place::local(y));
+    let read = b.emit(Tag::Read, at, 0, ENUM, N);
+    let guarded = b.open_block();
+    let cond = b.open_block();
+    let at = b.place(&Place::local(c));
+    let held = b.emit(Tag::Read, at, 0, Ty::BOOL, N);
+    let cond = b.close_block(cond, Some(held), Ty::BOOL, N);
+    let holds = b.open_block();
+    b.emit(Tag::ToArm, 0, NONE, Ty::NEVER, N);
+    let holds = b.close_block(holds, None, Ty::NEVER, N);
+    let fails = b.open_block();
+    b.emit(Tag::ToArm, 1, NONE, Ty::NEVER, N);
+    let fails = b.close_block(fails, None, Ty::NEVER, N);
+    let arms = b.refs_record(&[holds, fails]);
+    b.emit(Tag::Guard, cond.0, arms, Ty::NEVER, N);
+    let guarded = b.close_block(guarded, None, Ty::NEVER, N);
+    let other = b.open_block();
+    b.emit(Tag::ToArm, 1, NONE, Ty::NEVER, N);
+    let other = b.close_block(other, None, Ty::NEVER, N);
+    let cases = b.refs_record(&[Ref(1), guarded, other]);
+    b.emit(Tag::SwitchTag, read.0, cases, Ty::NEVER, N);
+    let dec = b.close_block(dec, None, Ty::NEVER, N);
+    let blocks = b.refs_record(&[dec, a0, a1]);
+    let v = b.emit(Tag::Match, read.0, blocks, Ty::I32, N);
+    b.set(total, v, N);
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: every local is stored before it is read.
+    let mut body = b.finish(root, &[]).expect("the guarded match builds");
+    assert!(run(&mut body, &|_| true));
+    let arm_ends = |arm: Ref| {
+        let members = body.record(body.data[arm.0 as usize][0]);
+        members
+            .iter()
+            .any(|&m| body.tags[m as usize] == Tag::Unreachable)
+    };
+    assert!(!arm_ends(a0));
+    assert!(!arm_ends(a1));
+}
+
+/// `$y0 := .1`, then `links` times `$yk := $y(k-1)`, then `f($yn)`, or
+/// with `lend` `f(&$yn)`; with `before`, `g(&$yn)` runs first. What `f`
+/// gives its parameter, and the work of building [`super::Arguments`]
+/// and asking.
+fn chain(links: usize, lend: bool) -> (Vec<super::Given>, usize) {
+    chain_after(links, lend, false)
+}
+
+fn chain_after(links: usize, lend: bool, before: bool) -> (Vec<super::Given>, usize) {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let flags = local_flags::ASSIGNED | local_flags::READ;
+    let mut y = b.local(ENUM, Symbol::from_raw(0), flags, N);
+    let none = b.refs_record(&[]);
+    let made = b.emit(Tag::NewVariant, 1, none, ENUM, N);
+    b.set(y, made, N);
+    for k in 1..=links {
+        // ruled out: a test body has a few tens of thousands of locals.
+        let name = Symbol::from_raw(u32::try_from(k).expect("few locals"));
+        let next = b.local(ENUM, name, flags, N);
+        let at = b.place(&Place::local(y));
+        let read = b.emit(Tag::Read, at, ReadMode::Use as u32, ENUM, N);
+        b.set(next, read, N);
+        y = next;
+    }
+    let callee = |def| Callee::Item {
+        def: DefId::from_raw(def),
+        targs: TyList::EMPTY,
+    };
+    if before {
+        let at = b.place(&Place::local(y));
+        let earlier = b.emit(Tag::Ref, at, 0, ENUM, N);
+        b.call(&callee(8), &[earlier], Providers::None, Ty::VOID, N);
+    }
+    let at = b.place(&Place::local(y));
+    let arg = if lend {
+        b.emit(Tag::Ref, at, 0, ENUM, N)
+    } else {
+        b.emit(Tag::Read, at, ReadMode::Use as u32, ENUM, N)
+    };
+    let call = b.call(&callee(7), &[arg], Providers::None, Ty::VOID, N);
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: every local is stored before it is read.
+    let body = b.finish(root, &[]).expect("the chain builds");
+    WORK.with(|w| w.set(0));
+    let args = super::Arguments::new(&body);
+    // ruled out: the call is an instruction.
+    let given = args.given(&body, call.as_inst().expect("a call row").0 as usize);
+    (given, WORK.with(std::cell::Cell::get))
+}
+
+#[test]
+fn a_chain_of_1000_copies_still_gives_its_variant() {
+    // By value, and through the reference the call alone receives.
+    for lend in [false, true] {
+        let (given, _) = chain(1000, lend);
+        assert_eq!(
+            given,
+            [super::Given {
+                param: 0,
+                deref: lend,
+                variant: 1,
+            }]
+        );
+    }
+}
+
+#[test]
+fn a_reference_an_earlier_call_receives_gives_nothing() {
+    // `g` may write `$yn` through its reference (std writes a lock's
+    // value so) before `f` runs.
+    for lend in [false, true] {
+        assert_eq!(chain_after(3, lend, true).0, []);
+    }
+}
+
+/// Each link is resolved once: the work per link stays flat from 1,000
+/// links to 10,000.
+#[test]
+fn argument_chains_cost_linear_work_at_10000_links() {
+    for lend in [false, true] {
+        let (_, small) = chain(1000, lend);
+        let (given, large) = chain(10_000, lend);
+        assert_eq!(given.len(), 1);
+        assert!(
+            large * 1000 <= small * 10_000 * 11 / 10,
+            "{small} then {large}"
+        );
+    }
 }

@@ -103,26 +103,20 @@
     end
     i32.const 0
   )
-  (func $made (param $w i32) (result i32) (local $t0 i32) (local $t1 i32) (local $p.width i32)
+  (func $made (param $w i32) (result i32) (local $t0 i32) (local $p.width i32)
     ;; 34 |     match make(w):
     i32.const 248 ;; &empty-buffer
     ;; 36 |         other => width(other) + 100
-    local.tee $t0
-    local.set $t1
+    local.set $t0
     ;; 34 |     match make(w):
     block
       block
     ;; 35 |         .Some(p) if p.width > 3 => p.width
-        local.get $t1
+        local.get $w
+        i32.const 3
+        i32.gt_u
         if
-          local.get $w
-          i32.const 3
-          i32.gt_u
-          if
-            br 2
-          else
-            br 3
-          end
+          br 1
         else
           br 2
         end

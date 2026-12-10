@@ -1,10 +1,8 @@
 # @dump: wat
 # @build: wasmtime release
-# expected: `OPS` is bound with `:=`, so only its init writes it, and
-# `run` could call `plus` and copy the closure's code directly, as a
-# record in a local does. The optimizer cannot yet tell a `:=` binding
-# from a reassignable `let` one, so each call stays a `call_indirect`
-# through the loaded field, and the record is counted (#3007).
+# `OPS` is bound with `:=`, so only its init stores it and nothing
+# changes it in place: `run` calls `plus` and copies the closure's code
+# directly, as it does for a record in a local, and reads no field.
 struct Ops:
     add: fn(i64, i64) -> i64
     neg: fn(i64) -> i64

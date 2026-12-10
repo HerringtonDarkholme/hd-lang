@@ -25,24 +25,24 @@
     local.tee $t0
     global.set $stack
     ;; 32 |     for i in 1..points.len():
-    i32.const 1
     local.get $points
     i32.load $heap offset=4
+    i32.const 1
     local.set $t1
     local.set $t2
     block
       loop
-        local.get $t2
         local.get $t1
+        local.get $t2
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         local.tee $i
-        local.get $t2
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 1
         i32.sub
@@ -111,104 +111,28 @@
                       end
                       block
                         block
-                          block
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $t0
-                                    i32.load8_u $heap offset=24
-                                    br_if 1
-                                    br 0
-                                    unreachable
-                                  end
-                                  i32.const 1
-                                  local.set $i
-                                  br 1
-                                end
-                                i32.const 0
-                                local.set $i
-                              end
-                              local.get $i
-                              br_if 1
-                              br 2
-                            end
-                          end
                           br 1
-                        end
-                        block
-                          br 7
                         end
                       end
                       br 2
                     end
                     block
                       block
-                        block
-                          block
-                            block
-                              block
-                                block
-                                  local.get $t0
-                                  i32.load8_u $heap offset=24
-                                  i32.const 1
-                                  i32.eq
-                                  br_if 0
-                                  br 1
-                                  unreachable
-                                end
-                                i32.const 1
-                                local.set $i
-                                br 1
-                              end
-                              i32.const 0
-                              local.set $i
-                            end
-                            local.get $i
-                            br_if 1
-                            br 2
-                          end
-                        end
                         br 1
                       end
-                      block
-                        br 6
-                      end
+                    end
+                    block
+                      br 5
                     end
                     br 1
                   end
                   block
                     block
-                      block
-                        block
-                          block
-                            block
-                              block
-                                local.get $t0
-                                i32.load8_u $heap offset=24
-                                i32.const 2
-                                i32.eq
-                                br_if 0
-                                br 1
-                                unreachable
-                              end
-                              i32.const 1
-                              local.set $i
-                              br 1
-                            end
-                            i32.const 0
-                            local.set $i
-                          end
-                          local.get $i
-                          br_if 1
-                          br 2
-                        end
-                      end
                       br 1
                     end
-                    block
-                      br 5
-                    end
+                  end
+                  block
+                    br 4
                   end
                 end
                 br 1
@@ -257,24 +181,24 @@
     local.tee $t0
     global.set $stack
     ;; 46 |     for i in 1..points.len():
-    i32.const 1
     local.get $points
     i32.load $heap offset=4
+    i32.const 1
     local.set $t1
     local.set $t2
     block
       loop
-        local.get $t2
         local.get $t1
+        local.get $t2
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         local.tee $i
-        local.get $t2
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 1
         i32.sub
@@ -343,104 +267,28 @@
                       end
                       block
                         block
-                          block
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $t0
-                                    i32.load8_u $heap offset=24
-                                    br_if 1
-                                    br 0
-                                    unreachable
-                                  end
-                                  i32.const 1
-                                  local.set $t3
-                                  br 1
-                                end
-                                i32.const 0
-                                local.set $t3
-                              end
-                              local.get $t3
-                              br_if 1
-                              br 2
-                            end
-                          end
                           br 1
-                        end
-                        block
-                          br 7
                         end
                       end
                       br 2
                     end
                     block
                       block
-                        block
-                          block
-                            block
-                              block
-                                block
-                                  local.get $t0
-                                  i32.load8_u $heap offset=24
-                                  i32.const 1
-                                  i32.eq
-                                  br_if 0
-                                  br 1
-                                  unreachable
-                                end
-                                i32.const 1
-                                local.set $t3
-                                br 1
-                              end
-                              i32.const 0
-                              local.set $t3
-                            end
-                            local.get $t3
-                            br_if 1
-                            br 2
-                          end
-                        end
                         br 1
                       end
-                      block
-                        br 6
-                      end
+                    end
+                    block
+                      br 5
                     end
                     br 1
                   end
                   block
                     block
-                      block
-                        block
-                          block
-                            block
-                              block
-                                local.get $t0
-                                i32.load8_u $heap offset=24
-                                i32.const 2
-                                i32.eq
-                                br_if 0
-                                br 1
-                                unreachable
-                              end
-                              i32.const 1
-                              local.set $t3
-                              br 1
-                            end
-                            i32.const 0
-                            local.set $t3
-                          end
-                          local.get $t3
-                          br_if 1
-                          br 2
-                        end
-                      end
                       br 1
                     end
-                    block
-                      br 5
-                    end
+                  end
+                  block
+                    br 4
                   end
                 end
                 br 1
@@ -522,103 +370,27 @@
                       end
                       block
                         block
-                          block
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $t0
-                                    i32.load8_u $heap offset=56
-                                    br_if 1
-                                    br 0
-                                    unreachable
-                                  end
-                                  i32.const 1
-                                  local.set $i
-                                  br 1
-                                end
-                                i32.const 0
-                                local.set $i
-                              end
-                              local.get $i
-                              br_if 1
-                              br 2
-                            end
-                          end
                           br 1
                         end
-                        block
-                          br 7
-                        end
+                      end
+                      block
+                        br 6
                       end
                       br 2
                     end
                     block
                       block
-                        block
-                          block
-                            block
-                              block
-                                block
-                                  local.get $t0
-                                  i32.load8_u $heap offset=56
-                                  i32.const 1
-                                  i32.eq
-                                  br_if 0
-                                  br 1
-                                  unreachable
-                                end
-                                i32.const 1
-                                local.set $i
-                                br 1
-                              end
-                              i32.const 0
-                              local.set $i
-                            end
-                            local.get $i
-                            br_if 1
-                            br 2
-                          end
-                        end
                         br 1
                       end
-                      block
-                        br 6
-                      end
+                    end
+                    block
+                      br 5
                     end
                     br 1
                   end
                   block
                     block
-                      block
-                        block
-                          block
-                            block
-                              block
-                                local.get $t0
-                                i32.load8_u $heap offset=56
-                                i32.const 2
-                                i32.eq
-                                br_if 0
-                                br 1
-                                unreachable
-                              end
-                              i32.const 1
-                              local.set $i
-                              br 1
-                            end
-                            i32.const 0
-                            local.set $i
-                          end
-                          local.get $i
-                          br_if 1
-                          br 2
-                        end
-                      end
                       br 1
-                    end
-                    block
-                      br 5
                     end
                   end
                 end
@@ -668,24 +440,24 @@
     local.tee $t0
     global.set $stack
     ;; 39 |     for i in 1..entries.len():
-    i32.const 1
     local.get $entries
     i32.load $heap offset=4
+    i32.const 1
     local.set $t1
     local.set $t2
     block
       loop
-        local.get $t2
         local.get $t1
+        local.get $t2
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         local.tee $i
-        local.get $t2
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         i32.const 1
         i32.sub
@@ -754,104 +526,28 @@
                       end
                       block
                         block
-                          block
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $t0
-                                    i32.load8_u $heap offset=24
-                                    br_if 1
-                                    br 0
-                                    unreachable
-                                  end
-                                  i32.const 1
-                                  local.set $i
-                                  br 1
-                                end
-                                i32.const 0
-                                local.set $i
-                              end
-                              local.get $i
-                              br_if 1
-                              br 2
-                            end
-                          end
                           br 1
-                        end
-                        block
-                          br 7
                         end
                       end
                       br 2
                     end
                     block
                       block
-                        block
-                          block
-                            block
-                              block
-                                block
-                                  local.get $t0
-                                  i32.load8_u $heap offset=24
-                                  i32.const 1
-                                  i32.eq
-                                  br_if 0
-                                  br 1
-                                  unreachable
-                                end
-                                i32.const 1
-                                local.set $i
-                                br 1
-                              end
-                              i32.const 0
-                              local.set $i
-                            end
-                            local.get $i
-                            br_if 1
-                            br 2
-                          end
-                        end
                         br 1
                       end
-                      block
-                        br 6
-                      end
+                    end
+                    block
+                      br 5
                     end
                     br 1
                   end
                   block
                     block
-                      block
-                        block
-                          block
-                            block
-                              block
-                                local.get $t0
-                                i32.load8_u $heap offset=24
-                                i32.const 2
-                                i32.eq
-                                br_if 0
-                                br 1
-                                unreachable
-                              end
-                              i32.const 1
-                              local.set $i
-                              br 1
-                            end
-                            i32.const 0
-                            local.set $i
-                          end
-                          local.get $i
-                          br_if 1
-                          br 2
-                        end
-                      end
                       br 1
                     end
-                    block
-                      br 5
-                    end
+                  end
+                  block
+                    br 4
                   end
                 end
                 br 1

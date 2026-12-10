@@ -5,7 +5,6 @@ app/main/drive
   local $2 x: i32 [read assigned mutated]
   local $3 $cur: i32 [assigned]
   local $4 $end: i32 [assigned]
-  local $5 $incl: bool [assigned]
   local $6 s: Double [read]
   local $7 x: i32 [read]
   local $8 self: Double [read]
@@ -16,12 +15,12 @@ app/main/drive
   %6 = Store [$3] %5 : ()
   %7 = Read copy [%4 .end] : i32
   %8 = Store [$4] %7 : ()
-  %9 = Read copy [%4 .inclusive] : bool
-  %10 = Store [$5] %9 : ()
+  %9 = Block - : ()
+  %10 = Block - : ()
   %11 = Read copy [$3] : i32
   %12 = Read copy [$4] : i32
   %13 = Prim Lt [%11 %12] : bool
-  %14 = Read copy [$3] : i32
+  %14 = Block - : ()
   %15 = Read copy [$3] : i32
   %16 = Prim Add [%15 1:i32] : i32
   %17 = Store [$3] %16 : ()

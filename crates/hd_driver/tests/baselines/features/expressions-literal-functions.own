@@ -136,8 +136,7 @@ fn tag(t: Template[string]) -> usize:
 fn suffixed() -> Label:
     12lbl
 > app/main/suffixed
->   local $0 n: i64 [read captured]
->   %0 = Store [$0] 12:i64 : ()
+>   %0 = Block - : ()
 >   %1 = Block - : ()
 >   %2 = Coerce 12:i64 [Identity -] : i64
 >   %3 = Call std/text/impl StringBuilder.signed_width[] (%2) : usize

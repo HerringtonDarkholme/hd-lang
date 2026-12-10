@@ -113,8 +113,8 @@ pub fn checked(s: Shape) -> Result[i64, i64]:
 >   %25 = Scope %24 [] : never
 >   %26 = Block - : ()
 >   %27 = Scope %26 [] : ()
->   %28 = Block 0:() : ()
->   %29 = Scope %28 [] : ()
+>   %28 = Block - : ()
+>   %29 = Block - : ()
 >   %30 = Break L5 - : never
 >   %31 = Block - : ()
 >   %32 = Scope %31 [] : ()
@@ -193,8 +193,8 @@ pub fn changed(start: Shape, other: Shape) -> Result[i64, i64]:
 >   %28 = Scope %27 [] : never
 >   %29 = Block - : ()
 >   %30 = Scope %29 [] : ()
->   %31 = Block 0:() : ()
->   %32 = Scope %31 [] : ()
+>   %31 = Block - : ()
+>   %32 = Block - : ()
 >   %33 = Break L5 - : never
 >   %34 = Block - : ()
 >   %35 = Scope %34 [] : ()

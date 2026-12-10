@@ -63,15 +63,13 @@
       block
         block
           local.get $t0
-          i32.load $heap offset=8
-          i32.eqz
-          br_if 0
-          local.get $t0
           i32.load $heap offset=16
           local.set $v'1
           br 1
           unreachable
         end
+        i32.const 0
+        local.set $v'1
         br 1
       end
     end
@@ -79,15 +77,13 @@
       block
         block
           local.get $t0
-          i32.load $heap offset=8
-          i32.eqz
-          br_if 0
-          local.get $t0
           i32.load $heap offset=16
           local.set $v'2
           br 1
           unreachable
         end
+        i32.const 0
+        local.set $v'2
         br 1
       end
     end
@@ -100,38 +96,36 @@
     i32.add
     global.set $stack
   )
-  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $index i32) (local $value f64) (local $fallback f64) (local $t3 i32)
+  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $index i32) (local $value f64) (local $fallback f64) (local $t2 i32)
     ;; 30 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
-    local.set $t1
     local.get $xs
     i32.load $heap
     local.tee $xs
     i32.load $heap offset=4
-    local.set $t2
+    local.set $t1
     block
       local.get $xs
       i32.const 16
       i32.add
-      local.set $t3
+      local.set $t2
       loop
-        local.get $t1
+        local.get $t3
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t1
-        local.get $t1
+        local.get $t3
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t3
     ;; 31 |         total += xs.get(i).unwrap_or(0.0)
         local.tee $index
-        local.get $t2
+        local.get $t1
         i32.ge_u
         if (result i32)
           i32.const 0
@@ -139,7 +133,7 @@
           local.set $value
         else
           i32.const 1
-          local.get $t3
+          local.get $t2
           local.get $index
           i32.const 8
           i32.mul

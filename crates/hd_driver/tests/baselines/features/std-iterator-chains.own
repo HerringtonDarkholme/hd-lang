@@ -106,7 +106,7 @@ fn loud(xs: List[string]) -> List[string]:
 >   %55 = Block %53 : List[string]
         .filter(fn(s: &string) -> bool: s.len() > 2)
 >   %9 = Retain %18 Entry local $1 #0 : ()
->   %10 = Read borrow [$1] : &string
+>   %10 = Block - : ()
 >   %11 = Read borrow [*$1] : string
 >   %12 = Call std/core/bytes_len[] (%11) : usize
 >   %13 = Break L3 %12 : never

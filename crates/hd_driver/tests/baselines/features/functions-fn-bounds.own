@@ -50,10 +50,9 @@ fn static_bound(s: string) -> usize:
     invoke(width, s) + invoke(fn(x: string) -> usize: x.len() + 1, s)
 > app/main/static_bound
 >   local $0 s: string [param read]
->   local $2 f: fn(string) -> usize [read]
->   %0 = ItemRef #0 [..] : fn(string) -> usize
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$2] : fn(string) -> usize
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Block - : ()
 >   %3 = Read borrow [$0] : string
 >   %4 = Call std/core/bytes_len[] (%3) : usize
 >   %5 = Break L4 %4 : never
@@ -65,26 +64,25 @@ fn static_bound(s: string) -> usize:
 >   %11 = Break L0 %10 : never
 >   %12 = Block - : usize
 >   %13 = Scope %12 [] : usize
->   %14 = Drop [$2] : ()
->   %15 = Read borrow [$0] : string
->   %16 = Call std/core/bytes_len[] (%15) : usize
->   %17 = Break L1 %16 : never
->   %18 = Block - : usize
->   %19 = Scope %18 [] : usize
->   %20 = Prim Add [%19 1:usize] : usize
->   %21 = Break L2 %20 : never
->   %22 = Block - : usize
->   %23 = Scope %22 [] : usize
->   %24 = Break L3 %23 : never
->   %25 = Block - : usize
->   %26 = Scope %25 [] : usize
->   %27 = Prim Add [%13 %26] : usize
->   %28 = Intrinsic ParamOwned [0:i32] : bool
->   %29 = Drop [$0] : ()
->   %30 = Block - : ()
->   %31 = If %28 [%30 -] : ()
->   %32 = Release %33 Exit local $0 #2 : ()
->   %33 = Block %27 : usize
+>   %14 = Read borrow [$0] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L1 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Prim Add [%18 1:usize] : usize
+>   %20 = Break L2 %19 : never
+>   %21 = Block - : usize
+>   %22 = Scope %21 [] : usize
+>   %23 = Break L3 %22 : never
+>   %24 = Block - : usize
+>   %25 = Scope %24 [] : usize
+>   %26 = Prim Add [%13 %25] : usize
+>   %27 = Intrinsic ParamOwned [0:i32] : bool
+>   %28 = Drop [$0] : ()
+>   %29 = Block - : ()
+>   %30 = If %27 [%29 -] : ()
+>   %31 = Release %32 Exit local $0 #2 : ()
+>   %32 = Block %26 : usize
 >   summary kept [] borrows [$0]
 
 fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:

@@ -204,8 +204,6 @@
     block
       block
     ;; 84 |         .Tallied(t) =>
-        i32.const 0
-        br_if 1
         br 0
     ;; 83 |     match shape:
         unreachable

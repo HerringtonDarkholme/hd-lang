@@ -68,7 +68,6 @@ fn total(f: Field, times: i64) -> i64:
 >   local $2 sum: i64 [read assigned mutated]
 >   local $3 $cur: i64 [assigned]
 >   local $4 $end: i64 [assigned]
->   local $5 $incl: bool [assigned]
 >   %0 = Store [$2] 0:i64 : ()
 >   %46 = Intrinsic ParamOwned [0:i32] : bool
 >   %47 = Drop [$0] : ()
@@ -83,12 +82,12 @@ fn total(f: Field, times: i64) -> i64:
 >   %4 = Store [$3] %3 : ()
 >   %5 = Read copy [%2 .end] : i64
 >   %6 = Store [$4] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$5] %7 : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
 >   %9 = Read copy [$3] : i64
 >   %10 = Read copy [$4] : i64
 >   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$3] : i64
+>   %12 = Block - : ()
 >   %13 = Read copy [$3] : i64
 >   %14 = Prim Add [%13 1:i64] : i64
 >   %15 = Store [$3] %14 : ()
@@ -219,7 +218,6 @@ pub fn main() -> void $ Console:
     f := Field { name: "abc${1}", n: 2 }
 > app/main/main
 >   local $0 f: Field [:= read assigned]
->   local $1 g: fn(Field) -> i64 [read]
 >   local $4 all: List[Field] [read assigned captured captured-assigned]
 >   local $5 at: usize [read]
 >   local $6 offset: usize [read]
@@ -288,7 +286,7 @@ pub fn main() -> void $ Console:
 >   %54 = Intrinsic Empty [] : ()
 >   %55 = NewStruct [%53 2:i64] : Field
 >   %56 = Store [$0] %55 : ()
->   %96 = Block - : ()
+>   %95 = Block - : ()
     println(total(f, 3))
 >   %57 = Read borrow [$0] : Field
 >   %58 = Call app/main/total[] (%57, 3:i64) : i64
@@ -317,20 +315,19 @@ pub fn main() -> void $ Console:
 >   %80 = Scope %79 [] : usize
 >   %81 = Call std/console/println[usize] (%80) : ()
     println(apply(weight, f))
->   %82 = ItemRef #98 [..] : fn(Field) -> i64
->   %83 = Store [$1] %82 : ()
->   %84 = Read borrow [$1] : fn(Field) -> i64
+>   %82 = Block - : ()
+>   %83 = Block - : ()
+>   %84 = Block - : ()
 >   %85 = Read borrow [$0] : Field
 >   %86 = Call app/main/weight[] (%85) : i64
 >   %87 = Retain %86 Operation operand 0 #0 : ()
 >   %88 = Break L0 %86 : never
 >   %89 = Block - : i64
 >   %90 = Scope %89 [] : i64
->   %91 = Drop [$1] : ()
->   %92 = Drop [$0] : ()
->   %93 = Call std/console/println[i64] (%90) : ()
+>   %91 = Drop [$0] : ()
+>   %92 = Call std/console/println[i64] (%90) : ()
     println(pinned())
->   %94 = Call app/main/pinned[] () : i64
->   %95 = Call std/console/println[i64] (%94) tail : ()
+>   %93 = Call app/main/pinned[] () : i64
+>   %94 = Call std/console/println[i64] (%93) tail : ()
 >   storage sub 0: $4 slot
 >   summary kept [] writes

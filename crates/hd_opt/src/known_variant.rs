@@ -88,7 +88,7 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_tir::ir::{
-    Body, Callee, Coercion, IntrinsicOp, NONE, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag,
+    Body, Callee, Coercion, IntrinsicOp, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag,
     Topology, VecOp, Word, buckets, local_flags, ref_word, slots, u32_of,
 };
 use hd_types::Ty;
@@ -440,6 +440,9 @@ struct Walk<'a> {
     log: Vec<(u32, Fact)>,
     /// Each open `Scope`'s [`Frame::log`].
     opened: HashMap<u32, usize>,
+    /// The variant of each key that is a constructor's value
+    /// (`NewVariant`), which no write changes.
+    built: HashMap<u32, u32>,
 }
 
 /// Folds each tag test a dominating test on the same place decides
@@ -447,19 +450,35 @@ struct Walk<'a> {
 /// its caller reaches. Returns whether it changed `b`; the caller then
 /// sweeps what nothing reaches (`hd_mono::defaults::fold`).
 pub fn run(b: &mut Body, writes: &dyn Fn(&Callee) -> bool) -> bool {
-    // A fold needs two tests.
-    let mut tests = 0;
-    for &t in &b.tags {
-        charge(1);
-        tests += usize::from(t == Tag::SwitchTag);
-    }
-    if tests < 2 {
+    run_given(b, writes, &[])
+}
+
+/// A variant one call site gives a parameter of its callee: parameter
+/// `param` holds variant `variant`, or, with `deref`, refers to a place
+/// that does ([`Arguments::given`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Given {
+    pub param: u32,
+    pub deref: bool,
+    pub variant: u32,
+}
+
+/// [`run`] on a copy of a callee for one call site, whose arguments give
+/// `given`: LLVM's `InlineCost` analysis simplifies a callee under the
+/// site's constant arguments the same way. A given fact holds wherever the
+/// body reads its parameter: the body never writes the parameter (checked
+/// here), and a shared reference's referent is a place no write reaches
+/// for the call ([`Arguments`]).
+pub fn run_given(b: &mut Body, writes: &dyn Fn(&Callee) -> bool, given: &[Given]) -> bool {
+    // A fold needs a test.
+    if !b.tags.contains(&Tag::SwitchTag) {
         return false;
     }
     let decided = {
         let topo = Topology::new(b);
         let tree = Tree::new(b, &topo);
         let mut walk = Walk::new(b, &tree, writes);
+        walk.seed(given);
         walk.walk();
         walk.decided
     };
@@ -467,9 +486,21 @@ pub fn run(b: &mut Body, writes: &dyn Fn(&Callee) -> bool) -> bool {
         return false;
     }
     let mut matches = Vec::new();
+    let mut changed = false;
     for &(s, blk, m) in &decided {
+        // A switch that makes a value (`value?`) and is left with a target
+        // that never finishes stays as it is: as one arm that never
+        // finishes, its value type no longer matches its arm, and as a
+        // `never` switch with one arm the ownership passes borrow what
+        // the arm moves out of the scrutinee across its drop. A `match`
+        // statement, or a switch the checker typed `never`, is decided.
+        let made = b.ty[s as usize];
+        if b.ty.get(blk as usize) == Some(&Ty::NEVER) && made != Ty::VOID && made != Ty::NEVER {
+            continue;
+        }
         let rec = b.push_record(&[blk]);
         b.data[s as usize][1] = rec;
+        changed = true;
         if m != NONE {
             matches.push(m);
         }
@@ -479,7 +510,7 @@ pub fn run(b: &mut Body, writes: &dyn Fn(&Callee) -> bool) -> bool {
     for m in matches {
         unreached_arms(b, m);
     }
-    true
+    changed
 }
 
 /// Makes each arm of `match` `m` that no decision reaches any more hold
@@ -512,13 +543,9 @@ fn unreached_arms(b: &mut Body, m: u32) {
                     work.extend(pairs.as_chunks::<2>().0.iter().map(|c| c[1]));
                     work.push(default);
                 }
-                Tag::Guard => {
-                    let rec = b.record(w);
-                    if let Some(r) = rec.first().and_then(|&k| reached.get_mut(k as usize)) {
-                        *r = true;
-                    }
-                    work.extend(rec.get(1).copied());
-                }
+                // `if` the guard holds, its first block, else its second:
+                // both run their `ToArm`s.
+                Tag::Guard => work.extend_from_slice(b.record(w)),
                 Tag::Block
                 | Tag::Read
                 | Tag::Store
@@ -537,31 +564,222 @@ fn unreached_arms(b: &mut Body, m: u32) {
     }
 }
 
+/// Root of `x`'s class in the union-find `p`, halving the path.
+fn find(p: &mut [u32], mut x: u32) -> u32 {
+    while p[x as usize] != x {
+        p[x as usize] = p[p[x as usize] as usize];
+        x = p[x as usize];
+    }
+    x
+}
+
+/// Joins the classes of `a` and `c` under the lower root.
+fn union(p: &mut [u32], a: u32, c: u32) {
+    let (a, c) = (find(p, a), find(p, c));
+    p[a.max(c) as usize] = a.min(c);
+}
+
 /// Whether a local may change behind a name other than its own: a
-/// closure captures it, or a `&mut` of it is taken.
+/// closure captures it, a `&mut` of it is taken, or a `&` of it escapes.
+/// A `&` lets the program write nothing (`types.mut.no-upgrade.v2`), but
+/// std writes the state and value of a `std.sync` atomic or lock through
+/// one (`module.rt.memory.store.shared`), so a reference that reaches a
+/// call, a return, a capture or a store into memory exposes its local.
+/// One that only local copies and the tuples and structs holding it carry
+/// to loads does not,
+/// such as the one `&.Less` stores its operand in once its `eq` is
+/// copied. The checker's `CAPTURED` flags stay as the reference's former
+/// closure form left them and say nothing more here.
+///
+/// Reference: LLVM's `CaptureTracking` (`PointerMayBeCaptured`), with the
+/// copies of a reference as one class of a union-find over the values
+/// and locals, since TIR locals are not SSA: a copy, a reborrow `&*r`, a
+/// constructor's operand and a whole store join two classes, and an
+/// escape of any member exposes every local a member lends. cost: one
+/// pass over the rows and operand words, then near-constant work per
+/// union and per find.
 fn exposed(b: &Body) -> Vec<bool> {
-    let mut out: Vec<bool> = b
-        .local_flags
-        .iter()
-        .map(|&f| f & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED) != 0)
-        .collect();
+    let e = exposure(b);
+    (0..e.written.len())
+        .map(|l| e.written[l] || e.escape[l] != NONE)
+        .collect()
+}
+
+/// How a local may change behind a name other than its own ([`exposed`]).
+struct Exposure {
+    /// Per local: a closure captures it or a `&mut` of it is taken.
+    written: Vec<bool>,
+    /// Per local: where a `&` of it escapes. `NONE` nowhere, the row when
+    /// one row receives every escape, [`MANY`] otherwise.
+    escape: Vec<u32>,
+}
+
+/// Several rows ([`Exposure::escape`]).
+const MANY: u32 = NONE - 1;
+
+/// One escape row from two: `NONE` gives the other; two rows give [`MANY`].
+fn merge_escape(a: u32, c: u32) -> u32 {
+    match (a, c) {
+        (NONE, x) | (x, NONE) => x,
+        (x, y) if x == y => x,
+        _ => MANY,
+    }
+}
+
+/// [`exposed`], with each lent local's escape row.
+fn exposure(b: &Body) -> Exposure {
+    let n = b.len();
+    let locals = b.local_ty.len();
+    let mut out = vec![false; locals];
+    // Union-find over values `0..n` then locals `n..n + locals`.
+    let mut parent: Vec<u32> = (0..u32_of(n + locals)).collect();
+    let local = |l: usize| u32_of(n + l);
+    // Each `&` of a local: the reference's value, and the local.
+    let mut lends: Vec<(u32, usize)> = Vec::new();
+    // Each escape: the node, and the row it escapes at (`MANY` for a
+    // capture).
+    let mut escapes: Vec<(u32, u32)> = b.cap_local.iter().map(|l| (local(l.idx()), MANY)).collect();
     for l in &b.cap_local {
         if let Some(o) = out.get_mut(l.idx()) {
             *o = true;
         }
     }
-    for i in 0..b.len() {
+    for i in 0..n {
         charge(1);
-        if b.tags[i] == Tag::Ref
-            && b.data[i][1] & ref_word::MUT != 0
-            && let Some(p) = b.decode_place(b.data[i][0])
-            && let PlaceRoot::Local(l) = p.root
-            && let Some(o) = out.get_mut(l.idx())
-        {
-            *o = true;
+        let tag = b.tags[i];
+        // A loan guards the reference; it passes it nowhere.
+        if matches!(tag, Tag::LoanBegin | Tag::LoanClose) {
+            continue;
+        }
+        if tag == Tag::Coerce && b.same_value_coercion(i) {
+            if let Some(v) = Ref(b.data[i][0]).as_inst() {
+                union(&mut parent, u32_of(i), v.0);
+            }
+            continue;
+        }
+        // A block's value is its tail's; a `Break` gives its target its
+        // value; a test reads its operand, and its value is its arms'.
+        if tag == Tag::Block {
+            if let Some(v) = Ref(b.data[i][1]).as_inst() {
+                union(&mut parent, u32_of(i), v.0);
+            }
+            continue;
+        }
+        if tag == Tag::Break {
+            if let Some(v) = Ref(b.data[i][1]).as_inst()
+                && let Some(&t) = b.label_inst.get(b.data[i][0] as usize)
+                && (t as usize) < n
+            {
+                union(&mut parent, t, v.0);
+            }
+            continue;
+        }
+        if matches!(tag, Tag::Scope | Tag::Loop) {
+            if (b.data[i][0] as usize) < n {
+                union(&mut parent, u32_of(i), b.data[i][0]);
+            }
+            continue;
+        }
+        if matches!(tag, Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt) {
+            slots(b, i, |_, w, word| {
+                if matches!(word, Word::Block) && (w as usize) < n {
+                    union(&mut parent, u32_of(i), w);
+                }
+            });
+            continue;
+        }
+        // A tuple, struct or variant holds its operands: they join it.
+        if matches!(tag, Tag::NewTuple | Tag::NewStruct | Tag::NewVariant) {
+            slots(b, i, |_, v, w| {
+                if matches!(w, Word::Value(_))
+                    && let Some(v) = Ref(v).as_inst()
+                {
+                    union(&mut parent, u32_of(i), v.0);
+                }
+            });
+            continue;
+        }
+        // The operand word this row's own rule handles.
+        let mut handled = NONE;
+        let place = if matches!(tag, Tag::Read | Tag::Ref | Tag::Store) {
+            b.decode_place(b.data[i][0])
+        } else {
+            None
+        };
+        if let Some(p) = place {
+            let root = match p.root {
+                PlaceRoot::Local(l) => Some(local(l.idx())),
+                PlaceRoot::Value(v) => {
+                    handled = v.0;
+                    Some(v.0)
+                }
+                _ => None,
+            };
+            // Through a reference the root or a part of it holds.
+            let through = p.proj.contains(&Proj::Deref);
+            let shared = tag == Tag::Ref && b.data[i][1] & ref_word::MUT == 0;
+            match (tag, root) {
+                (_, None) => {}
+                // A reborrow `&*r` is a copy of `r`.
+                (Tag::Ref, Some(r)) if shared && through => union(&mut parent, u32_of(i), r),
+                (Tag::Ref, Some(r)) => {
+                    if let PlaceRoot::Local(l) = p.root {
+                        if shared {
+                            lends.push((u32_of(i), l.idx()));
+                        } else if let Some(o) = out.get_mut(l.idx()) {
+                            *o = true;
+                        }
+                    }
+                    // A reference to a holder of one.
+                    escapes.push((r, u32_of(i)));
+                }
+                // A load: the value is the referent's, not a reference
+                // into the lent local (a reference the referent holds was
+                // stored there whole, and a `&` of its holder escapes it).
+                (Tag::Read, Some(_)) if through => {}
+                // A copy of the root or of a part of it.
+                (Tag::Read, Some(r)) => union(&mut parent, u32_of(i), r),
+                (Tag::Store, Some(r))
+                    if p.proj.is_empty() && matches!(p.root, PlaceRoot::Local(_)) =>
+                {
+                    handled = b.data[i][1];
+                    if let Some(v) = Ref(handled).as_inst() {
+                        union(&mut parent, v.0, r);
+                    }
+                }
+                (_, Some(r)) => escapes.push((r, u32_of(i))),
+            }
+        }
+        slots(b, i, |_, v, w| {
+            if v != handled
+                && matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
+                && let Some(v) = Ref(v).as_inst()
+            {
+                escapes.push((v.0, u32_of(i)));
+            }
+        });
+    }
+    // Per class root: the row its escapes reach.
+    let mut gone = vec![NONE; n + locals];
+    for (e, row) in escapes {
+        charge(1);
+        if (e as usize) < gone.len() {
+            let r = find(&mut parent, e) as usize;
+            gone[r] = merge_escape(gone[r], row);
         }
     }
-    out
+    let mut escape = vec![NONE; locals];
+    for (v, l) in lends {
+        charge(1);
+        let at = gone[find(&mut parent, v) as usize];
+        if let Some(o) = escape.get_mut(l) {
+            *o = merge_escape(*o, at);
+        }
+    }
+    Exposure {
+        written: out,
+        escape,
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -607,6 +825,7 @@ impl<'a> Walk<'a> {
             carried: HashMap::default(),
             log: Vec::new(),
             opened: HashMap::default(),
+            built: HashMap::default(),
         };
         let single = single_stores(b, tree, &exposed);
         for i in 0..n {
@@ -687,7 +906,25 @@ impl<'a> Walk<'a> {
                         {
                             root = PlaceRoot::Value(Ref(w));
                         }
-                        _ => break self.keys.root(false, r.0, exposed),
+                        // Field `k` of a struct literal is its operand `k`
+                        // (store-to-load forwarding from an aggregate, as
+                        // LLVM's `GVN` forwards a load from a whole store).
+                        Tag::NewStruct
+                            if let Some(&Proj::Field(k)) = pending.last()
+                                && let Some(&w) = b.record(b.data[i][1]).get(k as usize) =>
+                        {
+                            pending.pop();
+                            root = PlaceRoot::Value(Ref(w));
+                        }
+                        _ => {
+                            let node = self.keys.root(false, r.0, exposed);
+                            // A constructor's own value holds its variant
+                            // wherever it is read: SCCP's constant.
+                            if pending.is_empty() && b.tags[i] == Tag::NewVariant {
+                                self.built.insert(node, b.data[i][0]);
+                            }
+                            break node;
+                        }
                     }
                 }
                 PlaceRoot::Local(l) => {
@@ -742,6 +979,47 @@ impl<'a> Walk<'a> {
     fn fresh(&mut self) -> u32 {
         self.next += 1;
         self.next
+    }
+
+    /// Records each fact in `given` on its parameter's key, when the body
+    /// never writes the parameter itself. One pass over the body.
+    fn seed(&mut self, given: &[Given]) {
+        if given.is_empty() {
+            return;
+        }
+        let b = self.b;
+        let params = hd_tir::own::params(b);
+        let exposed = exposed(b);
+        let mut written = vec![false; b.local_ty.len()];
+        for i in 0..b.len() {
+            charge(1);
+            let write = match b.tags[i] {
+                Tag::Store => true,
+                Tag::Read => b.data[i][1] == ReadMode::Move as u32,
+                _ => false,
+            };
+            if write
+                && let Some(p) = b.decode_place(b.data[i][0])
+                && let PlaceRoot::Local(l) = p.root
+                && !p.proj.contains(&Proj::Deref)
+                && let Some(w) = written.get_mut(l.idx())
+            {
+                *w = true;
+            }
+        }
+        for g in given {
+            let Some(&p) = params.get(g.param as usize) else {
+                continue;
+            };
+            if written[p as usize] || exposed[p as usize] || g.variant >= 64 {
+                continue;
+            }
+            let mut node = self.keys.root(true, p, &exposed);
+            if g.deref {
+                node = self.keys.child(node, Step::Deref);
+            }
+            self.built.insert(node, g.variant);
+        }
     }
 
     /// The generations after a statement that started at `before` and may
@@ -1152,7 +1430,10 @@ impl<'a> Walk<'a> {
         // only while nothing changed the place since the read.
         if let Some(&(node, since)) = self.tested.get(&b.data[i][0])
             && self.valid(node, self.stamps[since as usize])
-            && let Some(set) = self.lookup(node, p)
+            && let Some(set) = match self.built.get(&node) {
+                Some(&v) if v < 64 => Some(Set::In(bit(v))),
+                _ => self.lookup(node, p),
+            }
             && let Some(blk) = target(rec, set)
             && rec != [blk]
         {
@@ -1539,5 +1820,171 @@ fn kill(b: &Body, i: usize, watched: &[bool], writes: &dyn Fn(&Callee) -> bool) 
         // A call of a value, a suspension, a default's call, and the
         // ownership passes' statements, which this pass never sees.
         _ => MEM,
+    }
+}
+
+/// The variants a caller's call sites give their callees' parameters
+/// ([`Given`]): an argument that is a constructor's value (`NewVariant`)
+/// or a shared reference to a place holding one, followed through locals
+/// stored once and never exposed ([`single_stores`]), struct literals'
+/// fields and same-value coercions, as [`Walk::value_key`] follows a
+/// test's operand. A place such a reference names is a local nothing but
+/// its one store writes, so no write reaches it during the call either.
+/// A local whose `&` escapes counts only for the one call that receives
+/// every escape: nothing before that call can write it, and in the
+/// callee's copy a write through the reference kills the fact as any
+/// write through a parameter does ([`exposure`]).
+///
+/// Each value is resolved once, in evaluation order, and memoized: a
+/// value's source ([`Self::source`]) is the row it copies, and a
+/// reference's referent ([`Self::referent`]) the source of the place it
+/// names. A read of a once-stored local, a struct field or a referent
+/// then takes one memoized step, so a chain of any length costs O(1)
+/// per link, as value numbering resolves a copy chain in one pass over
+/// the dominator tree.
+///
+/// Cost: one topology, block tree and store pass over the caller, then
+/// one pass over the rows and their places' steps, built once per
+/// inlining round; each argument then costs O(1).
+pub struct Arguments {
+    /// Per row: the row whose value it copies (itself when none), or
+    /// `NONE` outside the tree.
+    source: Vec<u32>,
+    /// Per `Ref` row: the source of the place it names, or `NONE`.
+    referent: Vec<u32>,
+    /// Per row: the one call its source holds for ([`Exposure::escape`]),
+    /// `NONE` for every call; the same for its referent.
+    needs: Vec<(u32, u32)>,
+    tree: Tree,
+}
+
+impl Arguments {
+    #[must_use]
+    pub fn new(b: &Body) -> Self {
+        let topo = Topology::new(b);
+        let tree = Tree::new(b, &topo);
+        let exposure = exposure(b);
+        let single = single_stores(b, &tree, &exposure.written);
+        let n = b.len();
+        let mut out = Self {
+            source: vec![NONE; n],
+            referent: vec![NONE; n],
+            needs: vec![(NONE, NONE); n],
+            tree,
+        };
+        // Evaluation order: a value comes before its users, and a store
+        // that dominates a read before the read, so what a row resolves
+        // through is resolved first; anything else stays unknown.
+        for k in 0..out.tree.order.len() {
+            charge(1);
+            let i = out.tree.order[k] as usize;
+            let at = u32_of(i);
+            let (x, need) = match b.tags[i] {
+                Tag::Coerce if b.same_value_coercion(i) => {
+                    Ref(b.data[i][0]).as_inst().and_then(|v| out.known(v.0))
+                }
+                Tag::Read if b.data[i][1] != ReadMode::Move as u32 => b
+                    .decode_place(b.data[i][0])
+                    .and_then(|p| out.place(b, &single, &exposure.escape, &p, at)),
+                _ => None,
+            }
+            .unwrap_or((at, NONE));
+            out.source[i] = x;
+            out.needs[i].0 = need;
+            if b.tags[i] == Tag::Ref
+                && let Some(p) = b.decode_place(b.data[i][0])
+                && let Some((x, need)) = out.place(b, &single, &exposure.escape, &p, at)
+            {
+                out.referent[i] = x;
+                out.needs[i].1 = need;
+            }
+        }
+        out
+    }
+
+    /// The resolved source of row `v` and the call it holds for, when
+    /// it is.
+    fn known(&self, v: u32) -> Option<(u32, u32)> {
+        let x = *self.source.get(v as usize)?;
+        (x != NONE).then(|| (x, self.needs[v as usize].0))
+    }
+
+    /// The source of the value place `p` holds where row `reader` reads
+    /// it, and the call that holds for: its root's, then one memoized
+    /// step per projection.
+    fn place(
+        &self,
+        b: &Body,
+        single: &[(u32, u32)],
+        escape: &[u32],
+        p: &Place,
+        reader: u32,
+    ) -> Option<(u32, u32)> {
+        let (mut x, mut need) = match p.root {
+            PlaceRoot::Value(v) => self.known(v.as_inst()?.0)?,
+            PlaceRoot::Local(l) => {
+                let (store, w) = single.get(l.idx()).copied()?;
+                if store == NONE || !dominates(b, &self.tree, store, reader) {
+                    return None;
+                }
+                let (x, need) = self.known(Ref(w).as_inst()?.0)?;
+                (x, merge_escape(need, escape.get(l.idx()).copied()?))
+            }
+            PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => return None,
+        };
+        for step in &p.proj {
+            charge(1);
+            let i = x as usize;
+            let (y, more) = match (*step, b.tags[i]) {
+                (Proj::Field(k), Tag::NewStruct) => {
+                    let w = *b.record(b.data[i][1]).get(k as usize)?;
+                    self.known(Ref(w).as_inst()?.0)?
+                }
+                (Proj::Deref, Tag::Ref) if self.referent[i] != NONE => {
+                    (self.referent[i], self.needs[i].1)
+                }
+                _ => return None,
+            };
+            (x, need) = (y, merge_escape(need, more));
+        }
+        (need != MANY).then_some((x, need))
+    }
+
+    /// What call `call`'s arguments give its callee's parameters, by
+    /// position.
+    #[must_use]
+    pub fn given(&self, b: &Body, call: usize) -> Vec<Given> {
+        let mut out = Vec::new();
+        if self.tree.entry.get(call).is_none_or(|&e| e == NONE) {
+            return out;
+        }
+        for (k, &arg) in b.call_args(call).iter().enumerate() {
+            charge(1);
+            let Some((x, need)) = Ref(arg).as_inst().and_then(|v| self.known(v.0)) else {
+                continue;
+            };
+            let x = x as usize;
+            let here = |need: u32| need == NONE || need == u32_of(call);
+            // The argument a constructor made, or the place a reference
+            // to one names.
+            let found = if !here(need) {
+                None
+            } else if b.tags[x] == Tag::NewVariant {
+                Some((false, x))
+            } else if b.tags[x] == Tag::Ref && self.referent[x] != NONE && here(self.needs[x].1) {
+                let r = self.referent[x] as usize;
+                (b.tags[r] == Tag::NewVariant).then_some((true, r))
+            } else {
+                None
+            };
+            if let Some((deref, r)) = found {
+                out.push(Given {
+                    param: u32_of(k),
+                    deref,
+                    variant: b.data[r][0],
+                });
+            }
+        }
+        out
     }
 }

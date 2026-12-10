@@ -32,7 +32,6 @@ fn lens(xs: List[string]) -> usize:
 >   local $1 n: usize [read assigned mutated]
 >   local $2 $cur: usize [assigned]
 >   local $3 $end: usize [assigned]
->   local $4 $incl: bool [assigned]
 >   local $5 i: usize [read assigned]
 >   local $6 self: string [read]
 >   %0 = Store [$1] 0:usize : ()
@@ -50,8 +49,8 @@ fn lens(xs: List[string]) -> usize:
 >   %5 = Store [$2] %4 : ()
 >   %6 = Read copy [%3 .end] : usize
 >   %7 = Store [$3] %6 : ()
->   %8 = Read copy [%3 .inclusive] : bool
->   %9 = Store [$4] %8 : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
 >   %10 = Read copy [$2] : usize
 >   %11 = Read copy [$3] : usize
 >   %12 = Prim Lt [%10 %11] : bool

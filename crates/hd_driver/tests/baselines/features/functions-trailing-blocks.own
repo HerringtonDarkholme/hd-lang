@@ -53,7 +53,7 @@ fn trailing(s: string) -> usize:
 >   %5 = Scope %4 [] : usize
 >   %6 = Read borrow [$0] : string
 >   %7 = Intrinsic StrConcat [%6 "!"] : string
->   %8 = Read borrow [$0] : string
+>   %8 = Block - : ()
 >   %9 = Block - : ()
 >   %10 = Scope %9 [] : ()
 >   %11 = Break L0 %7 : never
@@ -106,7 +106,7 @@ fn no_args(s: string) -> usize:
 >   %2 = Break L0 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
->   %5 = Read borrow [$0] : string
+>   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %7 = Scope %6 [] : ()
 >   %8 = Break L1 %4 : never
@@ -117,7 +117,7 @@ fn no_args(s: string) -> usize:
 >   %13 = Break L2 %12 : never
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
->   %16 = Read borrow [$0] : string
+>   %16 = Block - : ()
 >   %17 = Block - : ()
 >   %18 = Scope %17 [] : ()
 >   %19 = Break L3 %15 : never

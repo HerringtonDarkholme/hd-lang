@@ -256,7 +256,7 @@ fn lexical(s: string) -> usize:
 >   %31 = Block - : usize
 >   %32 = Scope %31 [] : usize
 >   %33 = Drop [$5] : ()
->   %34 = Read borrow [$4] : &dyn Tag
+>   %34 = Block - : ()
 >   %35 = Block - : ()
 >   %36 = Scope %35 [] : ()
 >   %37 = Break L2 %32 : never
@@ -326,7 +326,7 @@ fn unrelated_provider(s: string) -> usize:
 >   %35 = Break L1 %34 : never
 >   %36 = Block - : usize
 >   %37 = Scope %36 [] : usize
->   %38 = Read borrow [$0] : string
+>   %38 = Block - : ()
 >   %39 = Block - : ()
 >   %40 = Scope %39 [] : ()
 >   %41 = Break L0 %37 : never

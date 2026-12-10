@@ -212,16 +212,11 @@
     i32.const 0
     i32.store $heap offset=16
     ;; 34 |     for i in 0..4:
-    i32.const 0
-    i32.const 4
-    i32.lt_u
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      call $rt:list_unique
-      i32.store $heap offset=12
-    end
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    call $rt:list_unique
+    i32.store $heap offset=12
     block
       loop
         local.get $t1
@@ -280,16 +275,11 @@
     i32.const 0
     call $"impl Parser.drain_into"
     ;; 38 |     p.refill(2)
-    i32.const 0
-    i32.const 2
-    i32.lt_u
-    if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=8
-      call $rt:list_unique
-      i32.store $heap offset=8
-    end
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=8
+    call $rt:list_unique
+    i32.store $heap offset=8
     block
       loop
         local.get $t5

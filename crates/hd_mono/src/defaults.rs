@@ -4,8 +4,8 @@
 
 use hd_base::{Hash128, Range32, StableHasher};
 use hd_tir::ir::{
-    Body, Coercion, NONE, Op, PlaceRoot, PrimOp, Ref, Tag, VecOp, Word, local_flags, ref_word,
-    slots,
+    Body, Coercion, NONE, Op, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Root, Tag, VecOp, Word,
+    local_flags, ref_word, slots,
 };
 use hd_types::Ty;
 
@@ -538,6 +538,22 @@ impl Values {
             Tag::Scope if body.record(b).is_empty() => word(a),
             Tag::Read if body.local_read(i).is_some() => {
                 PURE | (u8::from(self.val[i].is_some()) * LITERAL)
+            }
+            // A read through fields and references, which cannot fail
+            // and writes nothing, goes when nothing uses it, as a local's
+            // does: a load from a valid pointer is trivially dead
+            // (LLVM's `isInstructionTriviallyDead`).
+            Tag::Read if b != ReadMode::Move as u32 => {
+                let view = body.view(a);
+                let steps = view
+                    .steps(body)
+                    .all(|p| matches!(p, Proj::Field(_) | Proj::Deref));
+                match view.root {
+                    _ if !steps => 0,
+                    Root::Local(_) => PURE,
+                    Root::Value(v) => PURE & word(v),
+                    _ => 0,
+                }
             }
             Tag::NewVariant if no_payload(body, i) => PURE | LITERAL,
             Tag::NewStruct | Tag::NewVariant => LITERAL & words(body.record(b)),

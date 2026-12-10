@@ -40,7 +40,7 @@ fn size!(text: &string) -> usize $ Clock:
 >   %31 = If %28 [%30 -] : ()
 >   %32 = Block - : ()
     text.len()
->   %17 = Read borrow [$0] : &string
+>   %17 = Block - : ()
 >   %18 = Read borrow [*$0] : string
 >   %19 = Call std/core/bytes_len[] (%18) : usize
 >   %20 = Break L0 %19 : never

@@ -80,7 +80,6 @@ fn parse(raw: string) -> usize:
 > app/main/parse
 >   local $0 raw: string [param read]
 >   local $1 rest: string [read assigned mutated]
->   local $2 key: string [assigned]
 >   local $3 after: string [read assigned]
 >   local $4 self: string [read]
 >   %0 = Retain %45 Entry local $0 #0 : ()
@@ -113,8 +112,8 @@ fn parse(raw: string) -> usize:
 >   %18 = Block - : never
 >   %19 = Read move [%14 as #1 .0] : (string, string)
 >   %20 = Intrinsic Empty [] : ()
->   %21 = Read borrow [%19 .0] : string
->   %22 = Store [$2] %21 : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
 >   %23 = Read move [%19 .1] : string
 >   %24 = Intrinsic Empty [] : ()
 >   %25 = Drop [%19] : ()

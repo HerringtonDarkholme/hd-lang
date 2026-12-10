@@ -54,22 +54,10 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            br 0
-                            unreachable
-                          end
-                          local.get $other
-                          i32.const 8
-                          i32.add
-                          local.set $other
-                          br 1
-                        end
-                        unreachable
-                      end
                       local.get $self
                       local.get $other
+                      i32.const 8
+                      i32.add
                       call $"derive Eq for P.eq"
                       br_if 1
                       br 2
@@ -120,22 +108,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          br 0
-                          unreachable
-                        end
-                        local.get $other
-                        i32.const 8
-                        i32.add
-                        local.set $w
-                        br 1
-                      end
-                      unreachable
-                    end
                     local.get $value
-                    local.get $w
+                    local.get $other
+                    i32.const 8
+                    i32.add
                     call $"derive Eq for P.eq"
                     br_if 1
                     br 2
@@ -264,7 +240,10 @@
                     block
                       block
                         block
-                          br 0
+                          local.get $other
+                          i32.load $heap
+                          br_if 0
+                          br 1
                           unreachable
                         end
                         local.get $other
@@ -273,6 +252,13 @@
                         local.set $other
                         br 1
                       end
+                      i32.const 159 ;; &"structure-variant-mismatch"
+                      i32.const 26
+                      i32.const 185 ;; &"the value does not hold the variant `Cubic`"
+                      i32.const 43
+                      i32.const 0
+                      call_indirect $table0 (param i32 i32 i32 i32)
+                      unreachable
                       unreachable
                     end
                     block

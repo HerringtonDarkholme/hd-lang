@@ -10,6 +10,14 @@
 //! itself, calls the item directly, or copies the closure's code in place
 //! of a call through the field.
 //!
+//! A top-level binding bound with `:=` is such data too: only its
+//! module's init stores it, once and whole, and nothing changes it in
+//! place (`expr.bind.one-name`, `ref.place.writable.top-level`), so a
+//! read of its fields gives what that store's record holds wherever it
+//! runs (`module.init.definite`). The language proves what LLVM's
+//! `GlobalOpt` finds by scanning an internal global's uses for stores
+//! before it marks the global `constant`.
+//!
 //! This is LLVM's folding of a load from a constant global's initializer
 //! (`ConstantFoldLoadFromConstPtr`, which `GlobalOpt` and `SCCP` apply),
 //! followed by its devirtualization of a call through the loaded function
@@ -18,7 +26,9 @@
 //! cost: per body, one pass over its instructions and locals
 //! ([`Statics::new`]); each place resolves in at most [`MAX_LINKS`] links
 //! of the caller and as many of the source; each source body is fetched
-//! and indexed once per body that reads it.
+//! once per body that reads it, and indexed through its locals only
+//! when a value resolves through one; a module's init body and the
+//! values of its bindings are made once per run ([`stored_globals`]).
 
 use std::sync::Arc;
 
@@ -31,6 +41,54 @@ use crate::inline::value_sets;
 /// The built-once body of an item at its type arguments, with its hash
 /// (`crate::inline::InlineEnv::once_body`).
 pub type OnceBodies<'e> = &'e dyn Fn(DefId, TyList) -> Option<(Arc<Body>, Hash128)>;
+
+/// The init body that stores a `:=` binding, by the binding
+/// (`crate::inline::InlineEnv::constant_global`).
+pub type ConstantGlobals<'e> = &'e dyn Fn(DefId) -> Option<Constant>;
+
+/// A `:=` binding's source: its module's init body at its instance,
+/// with its hash, and the value the binding's one store gives.
+#[derive(Clone)]
+pub struct Constant {
+    pub body: Arc<Body>,
+    pub hash: Hash128,
+    pub value: u32,
+}
+
+/// The top-level bindings init body `body` stores once, whole, and
+/// writes no other way: per binding, the value its store gives. One pass
+/// over the body's instructions.
+#[must_use]
+pub fn stored_globals(body: &Body) -> HashMap<DefId, u32> {
+    let mut stored: HashMap<DefId, Option<u32>> = HashMap::default();
+    for i in 0..body.len() {
+        charge();
+        let write = match body.tags[i] {
+            Tag::Store => true,
+            Tag::Ref => body.data[i][1] & hd_tir::ir::ref_word::MUT != 0,
+            Tag::Read => body.data[i][1] == hd_tir::ir::ReadMode::Move as u32,
+            _ => false,
+        };
+        if !write {
+            continue;
+        }
+        let Some(place) = body.decode_place(body.data[i][0]) else {
+            continue;
+        };
+        let PlaceRoot::Global(def, _) = place.root else {
+            continue;
+        };
+        let whole = body.tags[i] == Tag::Store && place.proj.is_empty();
+        stored
+            .entry(def)
+            .and_modify(|v| *v = None)
+            .or_insert(whole.then_some(body.data[i][1]));
+    }
+    stored
+        .into_iter()
+        .filter_map(|(def, v)| Some((def, v?)))
+        .collect()
+}
 
 #[cfg(test)]
 mod tests;
@@ -67,33 +125,50 @@ pub enum Leaf {
 pub struct Source {
     pub body: Arc<Body>,
     pub hash: Hash128,
-    sets: Vec<Option<u32>>,
+    /// The body's locals stored once ([`value_sets`]), indexed on the
+    /// first resolution through a local.
+    sets: std::cell::OnceCell<Vec<Option<u32>>>,
     /// The value of the record the body's result refers to.
     record: Option<u32>,
     /// Whether building the record runs no code a caller could see: the
     /// root calls nothing (a closure it builds runs only when called).
     pub inert: bool,
+    /// Whether the body is a module's init, the source of `:=` bindings.
+    binding: bool,
 }
 
 /// Resolution state for one caller body.
 pub struct Statics<'e> {
     pool: &'e InternPool,
     once: OnceBodies<'e>,
+    globals: ConstantGlobals<'e>,
     sets: Vec<Option<u32>>,
     pub sources: Vec<Source>,
     by_item: HashMap<(DefId, TyList), Option<usize>>,
+    /// Per `:=` binding read: its source and stored value.
+    by_global: HashMap<DefId, Option<(usize, u32)>>,
+    /// Per init body, by its hash: its source, shared by its bindings.
+    by_init: HashMap<Hash128, usize>,
 }
 
 impl<'e> Statics<'e> {
     /// Indexes `body`'s locals stored once ([`value_sets`]).
     #[must_use]
-    pub fn new(pool: &'e InternPool, once: OnceBodies<'e>, body: &Body) -> Self {
+    pub fn new(
+        pool: &'e InternPool,
+        once: OnceBodies<'e>,
+        globals: ConstantGlobals<'e>,
+        body: &Body,
+    ) -> Self {
         Self {
             pool,
             once,
+            globals,
             sets: value_sets(body),
             sources: Vec::new(),
             by_item: HashMap::default(),
+            by_global: HashMap::default(),
+            by_init: HashMap::default(),
         }
     }
 
@@ -102,7 +177,13 @@ impl<'e> Statics<'e> {
     /// by fields only.
     pub fn leaf(&mut self, body: &Body, place: &Place) -> Option<Leaf> {
         let (source, value) = self.object(body, place.root, &place.proj, MAX_LINKS)?;
-        self.field_leaf(source, value)
+        match self.field_leaf(source, value)? {
+            // A binding's number stays a read: the bounds prover relates a
+            // list's length to the value that sized it, not to a constant
+            // (`n := N; flags := [for _ in 0..n => true]` then `j < n`).
+            Leaf::Const { .. } if self.sources[source].binding => None,
+            leaf => Some(leaf),
+        }
     }
 
     /// Indexes `body` again after a change to its rows, keeping the
@@ -160,7 +241,19 @@ impl<'e> Statics<'e> {
         let v = match root {
             PlaceRoot::Value(Ref(v)) => v,
             PlaceRoot::Local(l) => self.sets.get(l.idx()).copied().flatten()?,
-            PlaceRoot::Global(..) | PlaceRoot::Ptr(_) => return None,
+            // `G.f.g` of a `:=` binding: fields of the value its store
+            // gives.
+            PlaceRoot::Global(def, _) => {
+                let (source, mut value) = self.global(def)?;
+                for p in proj {
+                    let Proj::Field(k) = *p else {
+                        return None;
+                    };
+                    value = self.field(source, value, k)?;
+                }
+                return Some((source, value));
+            }
+            PlaceRoot::Ptr(_) => return None,
         };
         let i = Ref(v).as_inst()?.0 as usize;
         match body.tags.get(i)? {
@@ -196,6 +289,31 @@ impl<'e> Statics<'e> {
         }
     }
 
+    /// The source and stored value of `:=` binding `def`, fetched once;
+    /// the bindings of one init body share its source.
+    fn global(&mut self, def: DefId) -> Option<(usize, u32)> {
+        if let Some(&known) = self.by_global.get(&def) {
+            return known;
+        }
+        charge();
+        let made = (self.globals)(def).map(|c| {
+            let at = *self.by_init.entry(c.hash).or_insert_with(|| {
+                self.sources.push(Source {
+                    body: c.body,
+                    hash: c.hash,
+                    sets: std::cell::OnceCell::new(),
+                    record: None,
+                    inert: false,
+                    binding: true,
+                });
+                self.sources.len() - 1
+            });
+            (at, c.value)
+        });
+        self.by_global.insert(def, made);
+        made
+    }
+
     /// The source of built-once item `def` at `targs`, fetched once.
     fn source(&mut self, def: DefId, targs: TyList) -> Option<usize> {
         if let Some(&known) = self.by_item.get(&(def, targs)) {
@@ -203,7 +321,6 @@ impl<'e> Statics<'e> {
         }
         charge();
         let made = (self.once)(def, targs).map(|(body, hash)| {
-            let sets = value_sets(&body);
             let topo = hd_tir::ir::Topology::new(&body);
             let inert = !(0..body.len()).any(|i| {
                 topo.sub[i] == 0
@@ -221,9 +338,10 @@ impl<'e> Statics<'e> {
             let mut source = Source {
                 body,
                 hash,
-                sets,
+                sets: std::cell::OnceCell::new(),
                 record: None,
                 inert,
+                binding: false,
             };
             source.record = record_of(self.pool, &source);
             let at = self.sources.len();
@@ -284,7 +402,8 @@ fn resolve(s: &Source, mut value: u32) -> Option<u32> {
         };
         let i = i.0 as usize;
         value = if let Some(l) = s.body.local_read(i) {
-            s.sets.get(l.idx()).copied().flatten()?
+            let sets = s.sets.get_or_init(|| value_sets(&s.body));
+            sets.get(l.idx()).copied().flatten()?
         } else if s.body.same_value_coercion(i) {
             s.body.data[i][0]
         } else {

@@ -48,29 +48,27 @@ fn unbound(u: User) -> usize:
     f := User::name_len
 > app/main/unbound
 >   local $0 u: User [param read]
->   local $1 f: fn(User) -> usize [:= read assigned]
 >   local $3 self: string [read]
->   %0 = ItemRef #0 [..] : fn(User) -> usize
->   %1 = Store [$1] %0 : ()
->   %14 = Intrinsic ParamOwned [0:i32] : bool
->   %15 = Drop [$0] : ()
->   %16 = Block - : ()
->   %17 = If %14 [%16 -] : ()
->   %18 = Release %19 Exit local $0 #2 : ()
->   %19 = Block %13 : usize
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %13 = Intrinsic ParamOwned [0:i32] : bool
+>   %14 = Drop [$0] : ()
+>   %15 = Block - : ()
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Release %18 Exit local $0 #2 : ()
+>   %18 = Block %12 : usize
     f(u)
->   %2 = Read borrow [$1] : fn(User) -> usize
->   %3 = Drop [$1] : ()
->   %4 = Read borrow [$0 .name] : string
->   %5 = Store [$3] %4 : ()
->   %6 = Read borrow [$3] : string
->   %7 = Call std/core/bytes_len[] (%6) tail : usize
->   %8 = Break L0 %7 : never
->   %9 = Block - : usize
->   %10 = Scope %9 [] : usize
->   %11 = Break L1 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
+>   %2 = Block - : ()
+>   %3 = Read borrow [$0 .name] : string
+>   %4 = Store [$3] %3 : ()
+>   %5 = Read borrow [$3] : string
+>   %6 = Call std/core/bytes_len[] (%5) tail : usize
+>   %7 = Break L0 %6 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Break L1 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
 >   summary kept [] borrows [$0]
 
 fn bound(u: User) -> usize:
@@ -96,7 +94,7 @@ fn bound(u: User) -> usize:
 >   %7 = Break L5 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
->   %10 = Read borrow [$0] : User
+>   %10 = Block - : ()
 >   %11 = Block - : ()
 >   %12 = Scope %11 [] : ()
 >   %13 = Break L0 %9 : never
@@ -112,7 +110,7 @@ fn bound(u: User) -> usize:
 >   %23 = Break L3 %22 : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
->   %26 = Read borrow [$0] : User
+>   %26 = Block - : ()
 >   %27 = Block - : ()
 >   %28 = Scope %27 [] : ()
 >   %29 = Break L1 %25 : never
@@ -153,7 +151,7 @@ fn bound_mut(u: *mut User, n: string) -> void:
 >   %14 = Block - : ()
 >   %15 = Scope %14 [] : ()
 >   %16 = LoanClose %6 : ()
->   %17 = Read borrow [$3] : *mut User
+>   %17 = Block - : ()
 >   %18 = Block - : ()
 >   %19 = Scope %18 [] : ()
 >   %20 = Break L0 %15 : never

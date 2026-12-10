@@ -188,6 +188,11 @@ pub struct InitSummary {
     pub stmts: Vec<StmtSummary>,
     /// Each top-level binding and the statement that initializes it.
     pub globals: Vec<(DefId, u32)>,
+    /// The top-level bindings bound with `:=`: only their statement
+    /// stores them (`expr.bind.one-name`), and nothing changes them in
+    /// place (`ref.place.writable.top-level`), so every read gives the
+    /// value it stored (`module.init.definite`).
+    pub constants: Vec<DefId>,
     /// What each body of the module reaches directly, when anything.
     pub fns: Vec<(DefId, InitFacts)>,
     /// The methods each dispatch key the facts name reaches in this
@@ -208,6 +213,11 @@ pub fn summary(
     let init = cx.init.borrow();
     let mut globals: Vec<(DefId, u32)> = init.globals.values().map(|g| (g.def, g.stmt)).collect();
     globals.sort_stable_by_cached_key(|(d, s)| (*s, cx.names.path(*d)));
+    let mut constants: Vec<DefId> = (init.globals.values())
+        .filter(|g| g.short && !g.mutable)
+        .map(|g| g.def)
+        .collect();
+    constants.sort_stable_by_cached_key(|d| cx.names.path(*d));
     for s in &mut stmts {
         s.facts.calls.retain(|d| keep(*d));
     }
@@ -245,6 +255,7 @@ pub fn summary(
     InitSummary {
         stmts,
         globals,
+        constants,
         fns,
         dispatch,
     }

@@ -148,7 +148,6 @@ pub fn main() -> void $ Console:
 >   local $0 p: Parser [read assigned mutated captured captured-assigned]
 >   local $1 $cur: usize [assigned]
 >   local $2 $end: usize [assigned]
->   local $3 $incl: bool [assigned]
 >   local $4 i: usize [read assigned]
 >   local $5 at: usize [read]
 >   local $6 offset: usize [read]
@@ -168,7 +167,6 @@ pub fn main() -> void $ Console:
 >   local $21 n: usize [read]
 >   local $22 $cur: usize [assigned]
 >   local $23 $end: usize [assigned]
->   local $24 $incl: bool [assigned]
 >   local $25 i: usize [read assigned]
 >   %0 = NewList - [] : List[usize]
 >   %1 = NewList - [] : List[usize]
@@ -182,8 +180,8 @@ pub fn main() -> void $ Console:
 >   %7 = Store [$1] %6 : ()
 >   %8 = Read copy [%5 .end] : usize
 >   %9 = Store [$2] %8 : ()
->   %10 = Read copy [%5 .inclusive] : bool
->   %11 = Store [$3] %10 : ()
+>   %10 = Block - : ()
+>   %11 = Block - : ()
 >   %12 = IsUnique hoisted [$0 .pending] : ()
 >   %13 = Read copy [$1] : usize
 >   %14 = Read copy [$2] : usize
@@ -217,8 +215,8 @@ pub fn main() -> void $ Console:
 >   %38 = Store [$22] %37 : ()
 >   %39 = Read copy [%36 .end] : usize
 >   %40 = Store [$23] %39 : ()
->   %41 = Read copy [%36 .inclusive] : bool
->   %42 = Store [$24] %41 : ()
+>   %41 = Block - : ()
+>   %42 = Block - : ()
 >   %43 = IsUnique hoisted [$0 .index] : ()
 >   %44 = Read copy [$22] : usize
 >   %45 = Read copy [$23] : usize

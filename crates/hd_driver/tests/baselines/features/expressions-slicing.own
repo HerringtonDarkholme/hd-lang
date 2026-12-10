@@ -94,7 +94,6 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   local $5 start: usize [read]
 >   local $6 end: usize [read]
 >   local $7 size: usize [:= read assigned]
->   local $8 inside: bool [:= read assigned]
 >   local $9 byte: u8 [read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Store [$5] 0:usize : ()
@@ -114,12 +113,12 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   %15 = Block - : never
 >   %16 = If %13 [%15 -] : ()
 >   %17 = Block - : ()
->   %18 = Coerce 0:bool [Identity -] : bool
+>   %18 = Block - : ()
 >   %22 = Block - : ()
->   %23 = Coerce %18 [Identity -] : bool
+>   %23 = Block - : ()
 >   %34 = Block - : ()
->   %35 = Coerce %23 [Identity -] : bool
->   %36 = Store [$8] %35 : ()
+>   %35 = Block - : ()
+>   %36 = Block - : ()
 >   %37 = Block - : ()
 >   %38 = Read copy [$6] : usize
 >   %39 = Read copy [$7] : usize

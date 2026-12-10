@@ -101,7 +101,6 @@ app/main/main
   local $1 owned: Token? [:= read assigned captured]
   local $2 token: Token [read]
   local $3 self: Token? [read]
-  local $4 message: string [read]
   local $5 value: Token [read assigned]
   %63 = Ref mut local [$0] : &mut UniqList[Token]
   %64 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].pop[Token] (%63) : Token?
@@ -125,33 +124,32 @@ app/main/main
   %86 = Read move [$1] : Token?
   %87 = Intrinsic Empty [] : ()
   %88 = Store [$3] %86 : ()
-  %89 = Store [$4] "token" : ()
-  %90 = Drop [$4] : ()
-  %91 = Read move [$3] : Token?
-  %92 = Intrinsic Empty [] : ()
-  %93 = Read move [$5] : Token
-  %94 = Intrinsic Empty [] : ()
-  %95 = Block %93 : Token
-  %96 = Unreachable  : never
-  %98 = Block - : never
-  %99 = Read move [%91 as #1 .0] : Token
-  %100 = Intrinsic Empty [] : ()
-  %101 = Store [$5] %99 : ()
-  %103 = Block - : never
-  %106 = SwitchTag %91 [%103] : never
-  %107 = Block - : never
-  %108 = Match %91 [%107 %95 %98] : Token
-  %109 = Break L1 %108 : never
-  %110 = Block - : Token
-  %111 = Scope %110 [] : Token
-  %112 = Store [$2] %111 : ()
-  %113 = Read copy [$2 .value] : usize
-  %114 = Call std/console/println[usize] (%113) : ()
-  %115 = Break L0 - : never
-  %116 = Block - : ()
-  %117 = Scope %116 [] : ()
-  %118 = Block - : ()
-  %119 = If %84 [%118 -] : ()
-  %120 = Drop [$1] : ()
+  %89 = Block - : ()
+  %90 = Read move [$3] : Token?
+  %91 = Intrinsic Empty [] : ()
+  %92 = Read move [$5] : Token
+  %93 = Intrinsic Empty [] : ()
+  %94 = Block %92 : Token
+  %95 = Unreachable  : never
+  %97 = Block - : never
+  %98 = Read move [%90 as #1 .0] : Token
+  %99 = Intrinsic Empty [] : ()
+  %100 = Store [$5] %98 : ()
+  %102 = Block - : never
+  %105 = SwitchTag %90 [%102] : never
+  %106 = Block - : never
+  %107 = Match %90 [%106 %94 %97] : Token
+  %108 = Break L1 %107 : never
+  %109 = Block - : Token
+  %110 = Scope %109 [] : Token
+  %111 = Store [$2] %110 : ()
+  %112 = Read copy [$2 .value] : usize
+  %113 = Call std/console/println[usize] (%112) : ()
+  %114 = Break L0 - : never
+  %115 = Block - : ()
+  %116 = Scope %115 [] : ()
+  %117 = Block - : ()
+  %118 = If %84 [%117 -] : ()
+  %119 = Drop [$1] : ()
   storage sub 0: $0 cell, $1 cell
   summary none

@@ -16,7 +16,6 @@ fn total!(c: bool) -> i64 $ Clock:
 >   local $3 s: i64 [read assigned mutated]
 >   local $4 $cur: usize [assigned]
 >   local $5 $end: usize [assigned]
->   local $6 $incl: bool [assigned]
 >   local $7 i: usize [read assigned]
 >   local $8 count: i64 [read]
 >   %0 = Retain %57 Cold row #0 : ()
@@ -62,8 +61,8 @@ fn total!(c: bool) -> i64 $ Clock:
 >   %31 = Store [$4] %30 : ()
 >   %32 = Read copy [%29 .end] : usize
 >   %33 = Store [$5] %32 : ()
->   %34 = Read copy [%29 .inclusive] : bool
->   %35 = Store [$6] %34 : ()
+>   %34 = Block - : ()
+>   %35 = Block - : ()
 >   %36 = Read copy [$4] : usize
 >   %37 = Read copy [$5] : usize
 >   %38 = Prim Lt [%36 %37] : bool

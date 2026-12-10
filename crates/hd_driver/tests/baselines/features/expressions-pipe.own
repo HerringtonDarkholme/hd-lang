@@ -262,7 +262,6 @@ fn chain(raw: string) -> string:
 > app/main/chain
 >   local $0 raw: string [param read]
 >   local $1 label: string [read]
->   local $2 level: i64 [read captured]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/text/impl StringBuilder.text_width[] (%0) : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -282,7 +281,7 @@ fn chain(raw: string) -> string:
 >   %16 = Block - : string
 >   %17 = Scope %16 [] : string
 >   %18 = Store [$1] %17 : ()
->   %19 = Store [$2] 2:i64 : ()
+>   %19 = Block - : ()
 >   %20 = Read borrow [$1] : string
 >   %21 = Call std/text/impl StringBuilder.text_width[] (%20) : usize
 >   %22 = Retain %21 Operation operand 0 #0 : ()
@@ -318,7 +317,6 @@ fn direct(raw: string) -> string:
 > app/main/direct
 >   local $0 raw: string [param read]
 >   local $1 label: string [read]
->   local $2 level: i64 [read captured]
 >   %0 = Read borrow [$0] : string
 >   %1 = Call std/text/impl StringBuilder.text_width[] (%0) : usize
 >   %2 = Retain %1 Operation operand 0 #0 : ()
@@ -338,7 +336,7 @@ fn direct(raw: string) -> string:
 >   %16 = Block - : string
 >   %17 = Scope %16 [] : string
 >   %18 = Store [$1] %17 : ()
->   %19 = Store [$2] 2:i64 : ()
+>   %19 = Block - : ()
 >   %20 = Read borrow [$1] : string
 >   %21 = Call std/text/impl StringBuilder.text_width[] (%20) : usize
 >   %22 = Retain %21 Operation operand 0 #0 : ()

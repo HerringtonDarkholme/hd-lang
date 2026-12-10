@@ -202,6 +202,15 @@ pub trait InlineEnv: ProgramEnv {
         let _ = (def, args);
         None
     }
+    /// The init body of the module of top-level binding `def`, at its
+    /// instance, with its hash and the value its one store gives
+    /// ([`crate::static_data::stored_globals`]), when only that store
+    /// writes the binding and nothing changes it in place, a `:=` binding
+    /// (`expr.bind.one-name`); `None` for any other (`crate::static_data`).
+    fn constant_global(&self, def: DefId) -> Option<crate::static_data::Constant> {
+        let _ = def;
+        None
+    }
     /// The code of the closure of own type `closure`, a non-generic
     /// item's literal whose captures are all by value, as a body of its
     /// own whose first locals are its captures
@@ -210,6 +219,13 @@ pub trait InlineEnv: ProgramEnv {
     fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
         let _ = closure;
         None
+    }
+    /// Scalar replacement (`crate::sroa`) of one site's copy, where the
+    /// pipeline runs it, before its tag tests fold, so the site's
+    /// arguments reach what the copy reads through its own `&mut self`
+    /// bindings ([`crate::known_variant::run_given`]).
+    fn clean_copy(&self, copy: &mut Body) {
+        let _ = copy;
     }
 }
 
@@ -769,7 +785,10 @@ impl dyn InlineEnv + '_ {
         let mut caller_effects = None;
         // Built-once data the caller reads, for forwarders' loans.
         let loan_statics = OnceCell::new();
+        // The variants the caller's arguments give, for derived sites.
+        let arguments = OnceCell::new();
         let once = |def, args| self.once_body(def, args);
+        let globals = |def| self.constant_global(def);
         let sets =
             (self.memo().is_some() && body.tags.contains(&Tag::Closure)).then(|| value_sets(body));
         let args = stack.args();
@@ -960,7 +979,12 @@ impl dyn InlineEnv + '_ {
                         0
                     } else if let Some((refs, needs)) = self.forwarded_refs(&copy) {
                         let statics = loan_statics.get_or_init(|| {
-                            RefCell::new(crate::static_data::Statics::new(self.pool(), &once, body))
+                            RefCell::new(crate::static_data::Statics::new(
+                                self.pool(),
+                                &once,
+                                &globals,
+                                body,
+                            ))
                         });
                         if needs & !self.loan_free(body, c, &mut statics.borrow_mut()) != 0 {
                             continue;
@@ -990,10 +1014,17 @@ impl dyn InlineEnv + '_ {
             // `large-function-growth` bounds what inlining adds to one
             // caller: the last sites first, the rest stay calls.
             if !key.local() && self.derived_walk(def) {
+                // Priced as this site's arguments simplify it.
+                let given = arguments
+                    .get_or_init(|| crate::known_variant::Arguments::new(body))
+                    .given(body, c);
+                if !given.is_empty() {
+                    self.simplify_given(&mut copy, &given);
+                }
                 let Some(size) = hd_tir::inline::lowered_size(&copy, derived_left.get()) else {
                     continue;
                 };
-                derived_left.set(derived_left.get() - size);
+                derived_left.set(derived_left.get().saturating_sub(size));
             }
             if by_value != 0 {
                 let referent = |t: Ty| {
@@ -1809,6 +1840,25 @@ impl dyn InlineEnv + '_ {
         Some((copy, hash))
     }
 
+    /// Simplifies `copy`, a callee's copy for one call site, under the
+    /// variants the site's arguments give its parameters (`given`):
+    /// scalar replacement first ([`InlineEnv::clean_copy`]), so what the
+    /// copy reads through its own bindings reaches the parameters; then
+    /// the tag tests the variants decide go to their known arms
+    /// ([`crate::known_variant::run_given`]) and the folder sweeps what
+    /// that leaves unreached. The copy then costs what it will cost at
+    /// this site, as LLVM's `InlineCost` prices a callee under the call's
+    /// constant arguments (`CallAnalyzer`). Linear in the copy.
+    fn simplify_given(&self, copy: &mut Body, given: &[crate::known_variant::Given]) {
+        let writes = |c: &Callee| self.call_may_write(c);
+        self.clean_copy(copy);
+        if crate::known_variant::run_given(copy, &writes, given)
+            && let Some(folded) = hd_mono::defaults::fold(copy, &|_| None, true)
+        {
+            *copy = folded;
+        }
+    }
+
     /// Folds what `body` reads of built-once data (`crate::static_data`):
     /// a constant field becomes the constant; an item's function becomes
     /// its reference, which [`Self::direct_item_calls`] calls directly;
@@ -1823,12 +1873,20 @@ impl dyn InlineEnv + '_ {
     /// extracted once per body, and all copies splice in one rebuild.
     fn fold_static(&self, body: &mut Body) -> Vec<Hash128> {
         use crate::static_data::{Leaf, Statics};
-        if !body.tags.contains(&Tag::Call) {
+        // Built-once data is a handle call's or a top-level binding's.
+        let global_read = |i: usize| {
+            let w = body.data[i][0];
+            body.tags[i] == Tag::Read
+                && w & place::BARE_LOCAL == 0
+                && body.extra.get(w as usize + 1) == Some(&place::ROOT_GLOBAL)
+        };
+        if !body.tags.contains(&Tag::Call) && !(0..body.len()).any(global_read) {
             return Vec::new();
         }
         let n = body.len();
         let once = |def, args| self.once_body(def, args);
-        let mut statics = Statics::new(self.pool(), &once, body);
+        let globals = |def| self.constant_global(def);
+        let mut statics = Statics::new(self.pool(), &once, &globals, body);
         // The call each value is the callee of.
         let mut callee_of = vec![hd_tir::ir::NONE; n];
         for (i, &tag) in body.tags.iter().enumerate() {

@@ -70,7 +70,7 @@ fn store_cell(c: &mut Cell, s: string) -> void:
 >   local $1 s: string [param read]
 >   %0 = Retain %9 Entry local $1 #0 : ()
     c() = s
->   %1 = Read borrow [$0] : &mut Cell
+>   %1 = Block - : ()
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [*$0 .value] %2 : ()

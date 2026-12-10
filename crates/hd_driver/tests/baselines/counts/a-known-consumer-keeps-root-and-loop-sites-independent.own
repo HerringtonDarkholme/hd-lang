@@ -64,7 +64,6 @@ fn mixed(xs: List[string]) -> usize:
 >     frame cell [$1]
 >   local $2 $cur: usize [assigned]
 >   local $3 $end: usize [assigned]
->   local $4 $incl: bool [assigned]
 >   local $5 x: string [param read]
 >   local $6 x: string [param read]
 >   %0 = Box #1 #0 : ()
@@ -82,12 +81,12 @@ fn mixed(xs: List[string]) -> usize:
 >   %4 = Store [$2] %3 : ()
 >   %5 = Read copy [%2 .end] : usize
 >   %6 = Store [$3] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$4] %7 : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
 >   %9 = Read copy [$2] : usize
 >   %10 = Read copy [$3] : usize
 >   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$2] : usize
+>   %12 = Block - : ()
 >   %13 = Read copy [$2] : usize
 >   %14 = Prim Add [%13 1:usize] : usize
 >   %15 = Store [$2] %14 : ()

@@ -5,66 +5,49 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $token (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
+  (func $token (param $t0 i32) (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i32)
     ;; 28 |     word(Token.Word(&text), &other).len()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
-    local.tee $t0
+    local.tee $other.0
     global.set $stack
-    local.get $t0
+    local.get $other.0
     i64.const 0
     i64.store $heap
+    local.get $other.0
     local.get $t0
-    local.get $t1
     i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
+    local.get $other.0
+    local.get $t1
     i32.store $heap offset=12
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=28
     block
       block
         block
-          local.get $t0
-          i32.const 8
-          i32.add
-          i32.eqz
-          br_if 1
           br 0
           unreachable
         end
-        local.get $t0
+        local.get $other.0
         i32.const 8
         i32.add
-        local.set $t1
+        local.set $t0
         br 1
       end
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.set $t1
+      unreachable
     end
-    local.get $t1
-    call $"impl string.len"
     local.get $t0
-    i32.const 32
+    call $"impl string.len"
+    local.get $other.0
+    i32.const 16
     i32.add
     global.set $stack
   )

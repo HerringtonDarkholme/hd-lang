@@ -43,7 +43,7 @@ fn probe() -> (string, string):
 >   %9 = Store [$3] %8 : ()
 >   %10 = Store [*$3 .value] "b" : ()
 >   %11 = Release %10 Operation #3 : ()
->   %12 = Read borrow [$3] : *mut Cell
+>   %12 = Block - : ()
 >   %13 = Block - : ()
 >   %14 = Scope %13 [] : ()
 >   %15 = Break L0 - : never

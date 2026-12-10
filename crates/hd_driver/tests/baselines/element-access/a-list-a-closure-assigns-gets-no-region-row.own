@@ -13,7 +13,6 @@ pub fn main() -> void $ Console:
 >   local $3 s: i64 [read assigned mutated]
 >   local $4 $cur: usize [assigned]
 >   local $5 $end: usize [assigned]
->   local $6 $incl: bool [assigned]
 >   local $7 i: usize [read assigned]
 >   local $9 at: usize [read]
 >   local $10 offset: usize [read]
@@ -62,8 +61,8 @@ pub fn main() -> void $ Console:
 >   %17 = Store [$4] %16 : ()
 >   %18 = Read copy [%15 .end] : usize
 >   %19 = Store [$5] %18 : ()
->   %20 = Read copy [%15 .inclusive] : bool
->   %21 = Store [$6] %20 : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
 >   %22 = Read copy [$4] : usize
 >   %23 = Read copy [$5] : usize
 >   %24 = Prim Lt [%22 %23] : bool
@@ -88,7 +87,7 @@ pub fn main() -> void $ Console:
 >   %41 = NewList - [9:i64] : List[i64]
 >   %42 = Store [$0] %41 : ()
 >   %43 = Release %42 Operation #3 : ()
->   %44 = Read borrow [$0] : List[i64]
+>   %44 = Block - : ()
 >   %45 = Block - : ()
 >   %46 = Scope %45 [] : ()
 >   %47 = Break L1 - : never

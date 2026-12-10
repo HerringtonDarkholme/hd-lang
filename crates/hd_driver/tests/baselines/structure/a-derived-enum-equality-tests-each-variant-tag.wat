@@ -430,7 +430,7 @@
     i32.add
     global.set $stack
   )
-  (func $"derive Eq for Marked.eq" (param $self i32) (param $other i32) (result i32) (local $h i32)
+  (func $"derive Eq for Marked.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32)
     block
       block
         block
@@ -449,7 +449,19 @@
             end
           end
           call $"Marked.structure handle 0 0"
-          local.set $h
+          local.tee $t0
+          if
+            local.get $t0
+            i32.const 8
+            i32.sub
+            i32.load $heap
+            global.get $tracing
+            i32.or
+            if
+              local.get $t0
+              call $rt:release_ref
+            end
+          end
           block
             block
               block
@@ -466,33 +478,7 @@
               br 1
             end
             block
-              local.get $h
-              if
-                local.get $h
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $h
-                  call $rt:release_ref
-                end
-              end
               br 4
-            end
-          end
-          local.get $h
-          if
-            local.get $h
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $h
-              call $rt:release_ref
             end
           end
           br 1
@@ -657,20 +643,10 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            br 0
-                            unreachable
-                          end
-                          local.get $other
-                          i32.const 8
-                          i32.add
-                          local.set $other
-                          br 1
-                        end
-                        unreachable
-                      end
+                      local.get $other
+                      i32.const 8
+                      i32.add
+                      local.set $other
                       local.get $self
                       i64.load $heap
                       local.get $other
@@ -727,20 +703,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          br 0
-                          unreachable
-                        end
-                        local.get $other
-                        i32.const 8
-                        i32.add
-                        local.set $t0
-                        br 1
-                      end
-                      unreachable
-                    end
+                    local.get $other
+                    i32.const 8
+                    i32.add
+                    local.set $t0
                     local.get $value
                     i64.load $heap
                     local.get $t0
@@ -764,20 +730,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          br 0
-                          unreachable
-                        end
-                        local.get $other
-                        i32.const 16
-                        i32.add
-                        local.set $other
-                        br 1
-                      end
-                      unreachable
-                    end
+                    local.get $other
+                    i32.const 16
+                    i32.add
+                    local.set $other
                     local.get $self
                     i64.load $heap
                     local.get $other

@@ -2693,6 +2693,34 @@ impl InlineEnv for Env<'_> {
         Some((std::sync::Arc::new(body), *hash))
     }
 
+    fn constant_global(&self, def: DefId) -> Option<hd_opt::static_data::Constant> {
+        let run = self.run;
+        let m = run.constant_module(def)?;
+        let made = run.init_sources[m].get_or_init(|| {
+            let names = run.names();
+            let path = &run.table.modules[m].path;
+            let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
+            let (checked, hash) = InlineEnv::checked_body(self, init)?;
+            let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+            let body = hd_mono::instantiate(
+                &run.pool,
+                self,
+                init,
+                TyList::EMPTY,
+                Cow::Borrowed(checked),
+                &choose,
+            );
+            let stored = hd_opt::static_data::stored_globals(&body);
+            Some((std::sync::Arc::new(body), *hash, stored))
+        });
+        let (body, hash, stored) = made.as_ref()?;
+        Some(hd_opt::static_data::Constant {
+            body: body.clone(),
+            hash: *hash,
+            value: *stored.get(&def)?,
+        })
+    }
+
     fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
         let TyData::Closure {
             item,
@@ -2746,6 +2774,14 @@ impl InlineEnv for Env<'_> {
 
     fn call_may_write(&self, callee: &Callee) -> bool {
         self.declared_may_write(callee)
+    }
+
+    fn clean_copy(&self, copy: &mut Body) {
+        // A copy the pass refuses stays as it was: it is only priced.
+        if self.run.sroa {
+            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
+            let _ = hd_opt::sroa::run(copy, &self.run.pool, &copies, false);
+        }
     }
 
     fn retained_call_cost(&self, callee: &Callee) -> usize {
@@ -3503,11 +3539,12 @@ impl Env<'_> {
                 mask: s.mask,
             })
         };
+        let mut known = false;
         let folded = if self.run.const_fold {
             // A tag test a dominating test on the same place decides goes
             // to its known arm (#2993), before the folder settles what that
             // decides and sweeps what it leaves unreached.
-            let known = hd_opt::known_variant::run(body, &|c| self.declared_may_write(c));
+            known = hd_opt::known_variant::run(body, &|c| self.declared_may_write(c));
             hd_mono::defaults::fold(body, &shapes, known)
         } else if decided {
             hd_mono::defaults::specialize(body, &[])
@@ -3516,6 +3553,32 @@ impl Env<'_> {
         };
         if let Some(specialized) = folded {
             *body = specialized;
+        }
+        // What the decided tests read, and the loans and locals that
+        // carried it, go (`hd_opt::dead`).
+        if known || (inlined && self.run.const_fold) {
+            // A local reference drops nothing, whatever it refers to.
+            let drops = |t: Ty| {
+                !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
+                    && self.holds_drop(t) != Tri::No
+            };
+            // A facts factory builds a record of type facts and runs no
+            // user code. A handle factory's record evaluates its fields'
+            // annotations, which may write (`@stamp()`); only
+            // `drop_unread_records` drops one, once `inert_handle` proves
+            // it runs nothing and keys the body on that proof.
+            let quiet = |b: &Body, i: usize| {
+                b.tags[i] == hd_tir::Tag::Call
+                    && matches!(
+                        b.callee(i),
+                        Some(hd_tir::ir::Callee::Item { def, .. })
+                            if matches!(
+                                hd_structure::generated_body(&self.run.names(), def),
+                                Some(hd_structure::GeneratedBody::Facts)
+                            )
+                    )
+            };
+            hd_opt::dead::run(body, &quiet, &drops);
         }
         // Those folds can decide what read a copied walk's handle record.
         let hash = if inlined {

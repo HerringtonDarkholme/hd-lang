@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $waits'1 (param $frame i32) (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $waits'1 (param $frame i32) (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $i i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 9 |     sleep!(ms(1))
     global.get $stack
     global.get $stack_limit
@@ -84,10 +84,10 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $t4
+          local.set $i
         end
         block
-          local.get $t4
+          local.get $i
           i32.eqz
           if
             local.get $t1
@@ -97,7 +97,7 @@
           end
           block
             block
-              local.get $t4
+              local.get $i
               i32.const 1
               i32.eq
               if
@@ -109,7 +109,7 @@
               end
               i32.const 0
               local.set $xs
-              local.get $t4
+              local.get $i
               i32.const 1
               i32.eq
               if
@@ -209,7 +209,7 @@
             i32.const 0
             local.set $provider0
             i32.const 1
-            local.set $t5
+            local.set $t4
             br 1
           end
     ;; 10 |     let sum = +0
@@ -222,22 +222,20 @@
           local.set $provider0.vtable
     ;; 12 |     for i in 0..n:
           i32.const 0
-          local.get $provider0.vtable
           local.set $xs
-          local.set $t4
           block
             loop
-              local.get $t4
               local.get $xs
+              local.get $provider0.vtable
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t4
-              local.tee $provider0.vtable
-              local.get $t4
+              local.get $xs
+              local.tee $i
+              local.get $xs
               i32.const 1
               i32.add
-              local.set $t4
+              local.set $xs
     ;; 13 |         sum += xs[i]
               local.get $t1
               i32.load $heap
@@ -249,14 +247,14 @@
               end
               local.get $t1
               i32.load $heap
-              local.get $provider0.vtable
+              local.get $i
               i32.const 4
               i32.mul
               i32.add
               i32.load $heap offset=16
-              local.set $provider0.vtable
+              local.set $i
               local.get $provider0
-              local.get $provider0.vtable
+              local.get $i
               i32.add
               local.set $provider0
     ;; 12 |     for i in 0..n:
@@ -293,7 +291,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame

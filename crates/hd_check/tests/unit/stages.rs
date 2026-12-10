@@ -29,6 +29,7 @@ fn module(
     InitSummary {
         stmts,
         globals: globals.iter().map(|(g, s)| (d(*g), *s)).collect(),
+        constants: Vec::new(),
         fns: fns
             .iter()
             .map(|(f, r, c)| {

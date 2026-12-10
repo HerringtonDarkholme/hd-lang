@@ -213,10 +213,9 @@ enum FsError:
 >   local $3 $ref: *FsError [read assigned captured]
 >   local $4 $ref: YamlError [read assigned captured captured-assigned]
 >   local $5 $ref: *YamlError [read assigned captured]
->   local $6 $ref: FsError [read assigned captured captured-assigned]
 >   %0 = Read borrow [*$0] : LoadError
 >   %1 = Store [$1] %0 : ()
->   %43 = Block %42 : *dyn Error?
+>   %45 = Block %44 : *dyn Error?
 > app/main/error From 1.0 for LoadError.from
 >   local $0 value: YamlError [param]
 >   %0 = Read copy [$0] : YamlError
@@ -299,9 +298,9 @@ enum LoadError:
 >   %78 = SwitchTag %77 [#0 %63 %76] : string
 >   %4 = Box #2 #1 : ()
 >   %16 = Block %14 : *dyn Error?
->   %40 = Block %39 : *dyn Error?
->   %41 = Read borrow [$1] : LoadError
->   %42 = SwitchTag %41 [#0 %16 %40] : *dyn Error?
+>   %42 = Block %41 : *dyn Error?
+>   %43 = Read borrow [$1] : LoadError
+>   %44 = SwitchTag %43 [#0 %16 %42] : *dyn Error?
     Read(
         path: string,
 >   %2 = Read copy [$1 as #0 .0] : string
@@ -330,9 +329,9 @@ enum LoadError:
 >   %75 = SwitchTag %74 [#1 %64 %73] : string
 >   %18 = Box #4 #1 : ()
 >   %30 = Block %28 : *dyn Error?
->   %37 = Block %36 : *dyn Error?
->   %38 = Read borrow [$1] : LoadError
->   %39 = SwitchTag %38 [#1 %30 %37] : *dyn Error?
+>   %39 = Block %38 : *dyn Error?
+>   %40 = Read borrow [$1] : LoadError
+>   %41 = SwitchTag %40 [#1 %30 %39] : *dyn Error?
     Yaml(
         @from
 >   %17 = Read copy [$1 as #1 .0] : YamlError
@@ -360,12 +359,14 @@ enum LoadError:
 >   %71 = LoanEnd [%69] : ()
 >   %72 = Drop [$3] : ()
 >   summary kept [] writes relies [$0]
->   %31 = Read borrow [$1 as #2 .0] : FsError
->   %32 = Store [$6] %31 : ()
->   %33 = NewVariant #0 [] : *dyn Error?
->   %34 = Break L0 %33 : never
->   %35 = Block - : *dyn Error?
->   %36 = Scope %35 [] : *dyn Error?
+>   %31 = Block - : ()
+>   %32 = Block - : ()
+>   %33 = Block - : ()
+>   %34 = Block - : ()
+>   %35 = NewVariant #0 [] : *dyn Error?
+>   %36 = Break L0 %35 : never
+>   %37 = Block - : *dyn Error?
+>   %38 = Scope %37 [] : *dyn Error?
 >   storage sub 0: $2 cell, $4 cell
 >   summary kept []
         error: FsError,

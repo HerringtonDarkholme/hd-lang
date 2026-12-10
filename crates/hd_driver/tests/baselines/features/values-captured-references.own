@@ -89,7 +89,7 @@ fn local(xs: &List[string]) -> usize:
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [*$1] : List[string]
 >   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Read borrow [$1] : &List[string]
+>   %4 = Block - : ()
 >   %5 = Block - : ()
 >   %6 = Scope %5 [] : ()
 >   %7 = Break L0 %3 : never

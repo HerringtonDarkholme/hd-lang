@@ -240,7 +240,7 @@ pub fn main!() -> void $ Console:
 >   %22 = Store [*$4 .value] "b" : ()
 >   %23 = Release %22 Operation #3 : ()
 >   %24 = OwnLoans [$6] : ()
->   %25 = Read borrow [$4] : *mut Cell
+>   %25 = Block - : ()
 >   %26 = Block - : ()
 >   %27 = Scope %26 [] : ()
 >   %28 = Break L1 - : never

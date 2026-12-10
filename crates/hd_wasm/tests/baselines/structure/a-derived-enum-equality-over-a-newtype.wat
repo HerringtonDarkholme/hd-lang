@@ -52,20 +52,10 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            br 0
-                            unreachable
-                          end
-                          local.get $other
-                          i32.const 8
-                          i32.add
-                          local.set $other
-                          br 1
-                        end
-                        unreachable
-                      end
+                      local.get $other
+                      i32.const 8
+                      i32.add
+                      local.set $other
                       local.get $value
                       f64.load $heap
                       local.get $other

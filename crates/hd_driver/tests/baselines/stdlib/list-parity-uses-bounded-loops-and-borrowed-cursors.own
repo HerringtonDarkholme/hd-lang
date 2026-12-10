@@ -676,7 +676,7 @@ fn compact(items: &mut List[string]) -> void:
 >   local $1 item: &string [param read]
 >   %0 = Read borrow [$0] : &mut List[string]
 >   %1 = Retain %10 Entry local $1 #0 : ()
->   %2 = Read borrow [$1] : &string
+>   %2 = Block - : ()
 >   %3 = Read borrow [*$1] : string
 >   %4 = Call std/core/bytes_len[] (%3) : usize
 >   %5 = Break L0 %4 : never

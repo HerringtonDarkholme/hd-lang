@@ -21,7 +21,7 @@ fn capture_call(s: string) -> usize:
 >   %2 = Break L3 %1 : never
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
->   %5 = Read borrow [$0] : string
+>   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %7 = Scope %6 [] : ()
 >   %8 = Break L0 %4 : never
@@ -32,7 +32,7 @@ fn capture_call(s: string) -> usize:
 >   %13 = Break L2 %12 : never
 >   %14 = Block - : usize
 >   %15 = Scope %14 [] : usize
->   %16 = Read borrow [$0] : string
+>   %16 = Block - : ()
 >   %17 = Block - : ()
 >   %18 = Scope %17 [] : ()
 >   %19 = Break L1 %15 : never

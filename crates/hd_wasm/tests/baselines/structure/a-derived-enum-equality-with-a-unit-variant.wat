@@ -85,20 +85,10 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            br 0
-                            unreachable
-                          end
-                          local.get $b
-                          i32.const 8
-                          i32.add
-                          local.set $b
-                          br 1
-                        end
-                        unreachable
-                      end
+                      local.get $b
+                      i32.const 8
+                      i32.add
+                      local.set $b
                       local.get $a
                       i64.load $heap
                       local.get $b
@@ -155,20 +145,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          br 0
-                          unreachable
-                        end
-                        local.get $b
-                        i32.const 8
-                        i32.add
-                        local.set $t0
-                        br 1
-                      end
-                      unreachable
-                    end
+                    local.get $b
+                    i32.const 8
+                    i32.add
+                    local.set $t0
                     local.get $value
                     i64.load $heap
                     local.get $t0
@@ -192,20 +172,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          br 0
-                          unreachable
-                        end
-                        local.get $b
-                        i32.const 16
-                        i32.add
-                        local.set $b
-                        br 1
-                      end
-                      unreachable
-                    end
+                    local.get $b
+                    i32.const 16
+                    i32.add
+                    local.set $b
                     local.get $a
                     i64.load $heap
                     local.get $b

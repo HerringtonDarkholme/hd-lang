@@ -124,14 +124,12 @@
     ;; 27 |     found
     local.get $found
   )
-  (func $called (param $xs i32) (result i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t2 i32)
+  (func $called (param $xs i32) (result i32) (local $found i32) (local $t2 i32) (local $t0 i32) (local $i i32) (local $t1 i32)
     ;; 40 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
     local.set $t0
-    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -139,24 +137,24 @@
       local.get $xs
       i32.const 16
       i32.add
-      local.set $t2
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t1
+        local.get $t2
         local.set $i
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
     ;; 41 |         found = found || above(xs[i])
         local.get $found
         i32.eqz
         if (result i32)
-          local.get $t2
+          local.get $t1
           local.get $i
           i32.add
           i32.load8_u $heap

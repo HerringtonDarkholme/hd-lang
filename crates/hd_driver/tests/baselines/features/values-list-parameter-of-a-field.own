@@ -73,7 +73,6 @@ pub fn main() -> void $ Console:
 >   local $0 trail: Trail [read assigned captured captured-assigned]
 >   local $1 $cur: usize [assigned]
 >   local $2 $end: usize [assigned]
->   local $3 $incl: bool [assigned]
 >   local $4 i: usize [read assigned]
 >   local $5 local: List[i64] [read assigned captured captured-assigned]
 >   local $6 saved: List[i64] [:= read assigned]
@@ -122,8 +121,8 @@ pub fn main() -> void $ Console:
 >   %6 = Store [$1] %5 : ()
 >   %7 = Read copy [%4 .end] : usize
 >   %8 = Store [$2] %7 : ()
->   %9 = Read copy [%4 .inclusive] : bool
->   %10 = Store [$3] %9 : ()
+>   %9 = Block - : ()
+>   %10 = Block - : ()
 >   %11 = Read copy [$1] : usize
 >   %12 = Read copy [$2] : usize
 >   %13 = Prim Lt [%11 %12] : bool

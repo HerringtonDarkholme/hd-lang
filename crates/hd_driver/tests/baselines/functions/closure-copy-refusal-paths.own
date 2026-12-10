@@ -15,8 +15,8 @@ app/main/written
   %8 = Block - : ()
   %9 = Closure #1 : closure fn(&mut Counter) -> ()
   %10 = Store [$3] %9 : ()
-  %11 = Read borrow [$3] : closure fn(&mut Counter) -> ()
-  %12 = Drop [$3] : ()
+  %11 = Drop [$3] : ()
+  %12 = Block - : ()
   %13 = Read copy [$1 .value] : usize
   %14 = Prim Add [%13 1:usize] : usize
   %15 = Store [$1 .value] %14 : ()

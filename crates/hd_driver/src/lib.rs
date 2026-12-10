@@ -815,6 +815,10 @@ type BodyOut = (
     hd_check::crossing::Reach,
 );
 
+/// A module's init body at its instance, its hash, and the value each
+/// binding it stores once is given (`hd_opt::static_data::stored_globals`).
+type InitSource = (Arc<Body>, Hash128, HashMap<DefId, u32>);
+
 /// What a module's derivations add to its `check` entry: the derived
 /// implementations' methods and their bodies (`crates/hd_mono/DESIGN.md` §12.3).
 #[derive(Default)]
@@ -2019,6 +2023,12 @@ struct Run<'a> {
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
+    /// Per module: its `:=` bindings, read from its init summary once
+    /// ([`Run::constant_module`]), and its init body at its instance,
+    /// made once for the optimizer to read their values from
+    /// (`hd_opt::static_data`).
+    constants: Vec<OnceLock<HashSet<DefId>>>,
+    init_sources: Vec<OnceLock<Option<InitSource>>>,
     diags: Mutex<DiagBuf>,
     report: Mutex<PipelineReport>,
     counters: Mutex<Counters>,
@@ -3485,6 +3495,8 @@ fn build_packages_inner(
         language_key: OnceLock::new(),
         repl_scope: OnceLock::new(),
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
+        constants: (0..n).map(|_| OnceLock::new()).collect(),
+        init_sources: (0..n).map(|_| OnceLock::new()).collect(),
         diags: Mutex::new(DiagBuf::default()),
         report: Mutex::new(PipelineReport {
             package: package.to_owned(),
@@ -4525,6 +4537,24 @@ impl Run<'_> {
         self.module_nodes
             .get(&self.names().module_node(item))
             .copied()
+    }
+
+    /// The module of top-level binding `def` when it is bound with `:=`
+    /// ([`hd_check::init::InitSummary::constants`]): its summary is read
+    /// once per module, and each binding is one lookup.
+    fn constant_module(&self, def: DefId) -> Option<usize> {
+        let m = self.item_module(def)?.idx();
+        let constants = self
+            .constants
+            .get(m)?
+            .get_or_init(|| match self.check[m].get() {
+                Some(Some(c)) => summary_constants(&c.summary, &self.names())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect(),
+                _ => HashSet::default(),
+            });
+        constants.contains(&def).then_some(m)
     }
 
     fn item_unit(&self, item: DefId) -> Option<UnitId> {
@@ -13820,6 +13850,9 @@ fn encode_summary(
             list(t, w, &mut f.calls.iter().copied());
             list(t, w, &mut f.dispatch.iter().copied());
         };
+    // The constants first: [`summary_constants`] reads them with no
+    // line table.
+    list(&mut t, &mut body, &mut sum.constants.iter().copied());
     body.len_of(&sum.stmts);
     for st in &sum.stmts {
         body.u32(st.first_inst);
@@ -13849,6 +13882,18 @@ fn encode_summary(
     w.bytes
 }
 
+/// The `:=` bindings of an encoded init summary
+/// ([`hd_check::init::InitSummary::constants`]); empty for none.
+fn summary_constants(b: &[u8], names: &Names<'_>) -> Option<Vec<DefId>> {
+    if b.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut r = Reader::new(b);
+    let _ = r.count();
+    let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    (0..r.count()).map(|_| t.def(r.u32())).collect()
+}
+
 /// The statement count of an encoded init summary; 0 for none.
 fn summary_statements(b: &[u8]) -> usize {
     if b.is_empty() {
@@ -13875,7 +13920,12 @@ fn decode_summary(
             dispatch: set(r)?,
         })
     };
-    let mut sum = hd_check::init::InitSummary::default();
+    let mut sum = hd_check::init::InitSummary {
+        constants: (0..r.count())
+            .map(|_| t.def(r.u32()))
+            .collect::<Option<_>>()?,
+        ..hd_check::init::InitSummary::default()
+    };
     for _ in 0..r.count() {
         let first_inst = r.u32();
         let lo = lines.read(&mut r);

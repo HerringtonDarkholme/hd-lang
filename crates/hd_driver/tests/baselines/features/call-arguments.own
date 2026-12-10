@@ -57,14 +57,14 @@ fn by_ref(s: &string) -> usize:
     (s.len() + 1) * (s.len() + 2) * (s.len() + 3) * (s.len() + 4) / (s.len() + 5)
 > app/main/by_ref
 >   local $0 s: &string [param read]
->   %0 = Read borrow [$0] : &string
+>   %0 = Block - : ()
 >   %1 = Read borrow [*$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
 >   %3 = Break L4 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
 >   %6 = Prim Add [%5 1:usize] : usize
->   %7 = Read borrow [$0] : &string
+>   %7 = Block - : ()
 >   %8 = Read borrow [*$0] : string
 >   %9 = Call std/core/bytes_len[] (%8) : usize
 >   %10 = Break L3 %9 : never
@@ -72,7 +72,7 @@ fn by_ref(s: &string) -> usize:
 >   %12 = Scope %11 [] : usize
 >   %13 = Prim Add [%12 2:usize] : usize
 >   %14 = Prim Mul [%6 %13] : usize
->   %15 = Read borrow [$0] : &string
+>   %15 = Block - : ()
 >   %16 = Read borrow [*$0] : string
 >   %17 = Call std/core/bytes_len[] (%16) : usize
 >   %18 = Break L2 %17 : never
@@ -80,7 +80,7 @@ fn by_ref(s: &string) -> usize:
 >   %20 = Scope %19 [] : usize
 >   %21 = Prim Add [%20 3:usize] : usize
 >   %22 = Prim Mul [%14 %21] : usize
->   %23 = Read borrow [$0] : &string
+>   %23 = Block - : ()
 >   %24 = Read borrow [*$0] : string
 >   %25 = Call std/core/bytes_len[] (%24) : usize
 >   %26 = Break L1 %25 : never
@@ -88,7 +88,7 @@ fn by_ref(s: &string) -> usize:
 >   %28 = Scope %27 [] : usize
 >   %29 = Prim Add [%28 4:usize] : usize
 >   %30 = Prim Mul [%22 %29] : usize
->   %31 = Read borrow [$0] : &string
+>   %31 = Block - : ()
 >   %32 = Read borrow [*$0] : string
 >   %33 = Call std/core/bytes_len[] (%32) : usize
 >   %34 = Break L0 %33 : never
