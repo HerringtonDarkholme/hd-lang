@@ -18,35 +18,21 @@
     ;; 12 |     s.contains(&b)
     local.get $s
     i32.load $heap
-    local.tee $s
     i32.const 0
     local.get $b.0
     local.get $b.1
     call $rt:map_lookup
-    local.tee $a.0
     i32.const 0
     i32.ge_s
     if (result i32)
-      local.get $s
-      local.get $s
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $a.0
-      i32.const 12
-      i32.mul
-      i32.add
-      i32.load8_u $heap offset=40
+      i32.const 1
     else
-      i32.const 2
+      i32.const 0
     end
     local.set $s
     block
       block
         local.get $s
-        i32.const 2
-        i32.ne
         br_if 0
         br 1
         unreachable

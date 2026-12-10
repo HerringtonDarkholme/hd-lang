@@ -1,0 +1,38 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# expected: zero-sized and counted keys preserve duplicates, snapshots,
+# retain, insertion order and drain ownership with a zero-sized map value.
+use std.collections.Set
+use std.iter.ExactSizeIterator
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void $ Console:
+    let mut units = Set::[void].with_capacity(4)
+    assert(units.insert(()))
+    assert(!units.insert(()))
+    saved_unit := units
+    units.retain(fn(_key: &void) -> bool: true)
+    assert(units.contains(&()))
+    assert(units.remove(()))
+    assert(units.is_empty())
+    assert(saved_unit.contains(&()))
+
+    let mut words = Set::[string].with_capacity(40)
+    for index in 0..40:
+        assert(words.insert("key-$index"))
+    saved_words := words
+    words.retain(fn(key: &string) -> bool: *key != "key-2")
+    assert_equal(words.len(), 39)
+    assert(saved_words.contains(&"key-2"))
+    assert(!words.contains(&"key-2"))
+    words.clear()
+    assert_equal(saved_words.len(), 40)
+    let mut copied = saved_words
+    let mut removed = copied.drain()
+    assert_equal(removed.len(), 40)
+    assert_equal(removed.next(), .Some("key-0"))
+    assert_equal(removed.next(), .Some("key-1"))
+    assert_equal(removed.count(), 38)
+    assert(copied.is_empty())
+    assert_equal(saved_words.iter().count(), 40)
+    println("set keys preserved")

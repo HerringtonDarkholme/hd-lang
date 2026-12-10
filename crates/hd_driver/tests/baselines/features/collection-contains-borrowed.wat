@@ -3,7 +3,7 @@
   (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Eq for string.eq" (func $"impl Eq for string.eq" (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $set_has (param $items i32) (param $needle i32) (result i32) (local $t0 i32)
+  (func $set_has (param $items i32) (param $needle i32) (result i32)
     ;; 12 |     items.contains(needle)
     local.get $items
     i32.load $heap
@@ -13,35 +13,21 @@
     local.get $needle
     i32.load $heap offset=4
     local.set $needle
-    local.tee $t0
     i32.const 0
     local.get $items
     local.get $needle
     call $rt:map_lookup
-    local.tee $items
     i32.const 0
     i32.ge_s
     if (result i32)
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $items
-      i32.const 12
-      i32.mul
-      i32.add
-      i32.load8_u $heap offset=40
+      i32.const 1
     else
-      i32.const 2
+      i32.const 0
     end
     local.set $items
     block
       block
         local.get $items
-        i32.const 2
-        i32.ne
         br_if 0
         br 1
         unreachable
