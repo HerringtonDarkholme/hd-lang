@@ -1,0 +1,10 @@
+use std.process.ExitCode
+use std.time.{Clock, now}
+
+pub fn main() -> ExitCode $ Console + Clock:
+    println("one")
+    _ := now()
+    println("two")
+    _ := now()
+    println("three")
+    ExitCode(5)

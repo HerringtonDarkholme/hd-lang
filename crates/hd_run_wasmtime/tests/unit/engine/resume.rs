@@ -75,6 +75,8 @@ struct Ran {
     end: Result<Outcome, String>,
     out: String,
     err: String,
+    /// The divergence the engine kept, which the embedder reports.
+    diverged: Option<String>,
 }
 
 /// Runs `wasm` as an ordinary run, with no engine: what it printed.
@@ -148,14 +150,19 @@ fn run_in(
     };
     let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options)
         .map(|(outcome, _)| outcome);
-    let (bytes, replaying) = {
+    let (bytes, replaying, diverged) = {
         let engine = engine.lock().unwrap();
-        (engine.journal().sink().bytes.clone(), engine.replaying())
+        (
+            engine.journal().sink().bytes.clone(),
+            engine.replaying(),
+            engine.diverged().map(str::to_owned),
+        )
     };
     let ran = Ran {
         end,
         out: String::from_utf8(out.take()).unwrap(),
         err: String::from_utf8(err.take()).unwrap(),
+        diverged,
     };
     (ran, bytes, replaying)
 }
@@ -323,17 +330,20 @@ fn a_resume_whose_program_asks_otherwise_stops_at_that_row() {
     hd_run::journal::put_int_arg(&mut asked, 31_000_000);
     let differ = asked.iter().zip(request).position(|(a, b)| a != b).unwrap();
     assert_eq!(
-        ran.err,
-        format!(
+        ran.diverged,
+        Some(format!(
             "diverged at row 1: the program called `hd:Clock` `sleep.start` with {} bytes 0x{}, \
              but the journal has a call of `hd:Clock` `sleep.start` with {} bytes 0x{}; the \
-             requests first differ at byte {differ}\n",
+             requests first differ at byte {differ}",
             asked.len(),
             hex(&asked),
             request.len(),
             hex(request),
-        )
+        ))
     );
+    // The engine keeps the message for the embedder's refusal; the run
+    // writes none of its own.
+    assert_eq!(ran.err, "");
     // The replay muted the line before the call, and the journal keeps
     // its rows: no row follows a divergence, so it resumes again.
     assert_eq!(ran.out, "");
@@ -347,11 +357,13 @@ fn a_resume_whose_program_ends_before_its_journal_stops_there() {
     let (_, ran, after) = resume(&short, &cut);
     assert_eq!(ran.end, Ok(Outcome::Exit(1)), "{}", ran.err);
     assert_eq!(
-        ran.err,
-        "diverged at row 1: the program ended with status 0, but the journal has a call of \
-         `hd:Clock` `sleep.start`\n"
+        ran.diverged.as_deref(),
+        Some(
+            "diverged at row 1: the program ended with status 0, but the journal has a call of \
+             `hd:Clock` `sleep.start`"
+        )
     );
-    assert_eq!(ran.out, "");
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("", ""));
     assert_eq!(after, cut);
 }
 

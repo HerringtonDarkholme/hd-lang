@@ -442,13 +442,14 @@ fn trap_text(trap: Trap) -> String {
 }
 
 impl WasmtimeInstance {
-    /// A durable resume diverged from its journal, as `message` says: it
-    /// is reported, unmuted, and the run ends with status 1.
-    fn diverged(&mut self, message: &str) -> Outcome {
+    /// A durable resume diverged from its journal: the output it held is
+    /// written, and the run ends with status 1. The engine keeps the
+    /// message (`Tier1::diverged`), and the embedder reports it as its
+    /// refusal of the resume (`cli.resume.diverged`), in its own format.
+    fn diverged(&mut self) -> Outcome {
         let host = self.store.data_mut();
         host.end_replay();
         host.flush();
-        host.err(&format!("{message}\n"));
         self.finish(Control::Exit {
             status: 1,
             close: self.close_on_end,
@@ -459,11 +460,11 @@ impl WasmtimeInstance {
     /// replayed: the divergence's end of the run.
     fn ended_early(&mut self, how: &str) -> Option<Outcome> {
         let engine = self.store.data().durable.clone()?;
-        let d = engine
+        engine
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .ended_early(how)?;
-        Some(self.diverged(&d.0))
+        Some(self.diverged())
     }
 
     /// Ends the run with status `status`, writing the held output; a
@@ -504,8 +505,8 @@ impl WasmtimeInstance {
         }
         // A resume that diverged from its journal is no panic of the
         // program: it says where, and ends with status 1.
-        if let Some(Stop::Resume(message)) = e.downcast_ref::<Stop>() {
-            return self.diverged(message);
+        if let Some(Stop::Resume(_)) = e.downcast_ref::<Stop>() {
+            return self.diverged();
         }
         if let Some(outcome) = self.ended_early("stopped") {
             return outcome;
@@ -871,10 +872,9 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
             Stop::Contract(m) => host.report_panic("host-contract", m),
             Stop::Unsupported(m) => host.report_panic("durable-unsupported", m),
             Stop::Step(report, _) => host.adopt_panic(report),
-            Stop::Resume(m) => {
-                host.end_replay();
-                host.err(&format!("{m}\n"));
-            }
+            // The engine keeps the divergence's message for the
+            // embedder's refusal, as `WasmtimeInstance::diverged` says.
+            Stop::Resume(_) => host.end_replay(),
             Stop::HeapExhausted => {
                 host.report_panic("heap-exhausted", "the exchange buffer cannot grow");
             }

@@ -1,0 +1,9 @@
+use std.time.{Clock, now}
+
+pub fn main() -> void $ Console + Clock:
+    println("start")
+    _ := now()
+    let mut total: i32 = 2147483600
+    for _ in 0..100:
+        total += 1
+    println("${total}")

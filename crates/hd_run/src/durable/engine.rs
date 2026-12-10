@@ -172,6 +172,12 @@ pub trait Engine: Send {
         None
     }
 
+    /// The divergence that stopped a resume, if one did: the embedder
+    /// reports it as its refusal, since the run writes no report of it.
+    fn diverged(&self) -> Option<&str> {
+        None
+    }
+
     /// The step that the call dispatched with `ticket` starts: the scope
     /// its instance's rows carry, and its key (`std.durable.step_key`).
     fn step(&self, _ticket: Ticket) -> Option<(Scope, String)> {
@@ -490,12 +496,6 @@ impl<S: Sink> Tier1<S> {
     #[must_use]
     pub fn journal(&self) -> &Writer<S> {
         &self.journal
-    }
-
-    /// The divergence that stopped a resume, if one did.
-    #[must_use]
-    pub fn diverged(&self) -> Option<&str> {
-        self.diverged.as_deref()
     }
 
     fn diverge(&mut self, Diverged(message): Diverged) -> Before {
@@ -835,6 +835,10 @@ impl<S: Sink + Send> Engine for Tier1<S> {
             return Ok(());
         }
         self.journal.end(end)
+    }
+
+    fn diverged(&self) -> Option<&str> {
+        self.diverged.as_deref()
     }
 
     fn ended_early(&mut self, how: &str) -> Option<Diverged> {

@@ -81,6 +81,8 @@ mod doc_links;
 mod doc_name;
 mod doc_tests;
 #[cfg(all(unix, feature = "wasmtime"))]
+mod durable_faults;
+#[cfg(all(unix, feature = "wasmtime"))]
 mod durable_runs;
 mod edit_script;
 #[cfg(unix)]

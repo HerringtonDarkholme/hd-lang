@@ -340,7 +340,7 @@ fn resume(root: &Path, id: u128, time_limit: Option<u64>, rep: &mut Reporter) ->
         args: config.args,
         program: config.program,
     };
-    match engine::run(
+    let ran = engine::run(
         EngineKind::Wasmtime,
         level,
         hd_run::artifact::Image::Wasm(&program),
@@ -348,14 +348,28 @@ fn resume(root: &Path, id: u128, time_limit: Option<u64>, rep: &mut Reporter) ->
         (&[], &c_libraries),
         None,
         Some(&engine),
-    ) {
+    );
+    // A divergence is the resume's refusal, however the program then
+    // ended (`cli.resume.diverged`): one diagnostic, status 1.
+    let diverged = engine
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .diverged()
+        .map(str::to_owned);
+    if let Some(message) = diverged {
+        return refuse(
+            rep,
+            &format!("durable run {}: {message}", runs::id_text(id)),
+        );
+    }
+    match ran {
         Ok((Outcome::Exit(code), _)) => rep.finish(code),
         Ok((Outcome::Panic(p), _)) => {
             eprintln!("panic: {}: {}", p.category, p.message);
             rep.finish(HD_FAILURE)
         }
         Ok((Outcome::Internal(e), _)) => rep.fail(&e),
-        // A refusal the run reached: its divergence or its journal.
+        // A refusal the run reached: its journal.
         Err(e) => refuse(rep, &e),
     }
 }

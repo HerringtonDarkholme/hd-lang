@@ -93,7 +93,7 @@ const STEP_HEAP: &str = include_str!("programs/durable_runs/step_heap.hd");
 const STEP_TESTS: &str = include_str!("programs/durable_runs/step_tests.hd");
 
 /// A package `shop` whose `src/main.hd` is `program`.
-fn package(name: &str, program: &str) -> Scratch {
+pub(crate) fn package(name: &str, program: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
     std::fs::create_dir_all(dir.join("src")).expect("src");
     std::fs::write(
@@ -105,7 +105,7 @@ fn package(name: &str, program: &str) -> Scratch {
     dir
 }
 
-fn work(name: &str, program: &str) -> Scratch {
+pub(crate) fn work(name: &str, program: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
     std::fs::write(dir.join("main.hd"), program).expect("write the program");
     dir
@@ -115,11 +115,11 @@ fn hd(dir: &Scratch) -> Command {
     crate::hd_cmd(dir.path(), &dir.cache())
 }
 
-fn run(dir: &Scratch, args: &[&str]) -> Output {
+pub(crate) fn run(dir: &Scratch, args: &[&str]) -> Output {
     hd(dir).args(args).output().expect("run hd")
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -258,7 +258,7 @@ fn waits(dir: &Scratch, id: &str, rows: u64) {
 }
 
 /// `hd resume --list --format json` in `dir`: one `run` object per line.
-fn listed(dir: &Scratch) -> Vec<serde_json::Value> {
+pub(crate) fn listed(dir: &Scratch) -> Vec<serde_json::Value> {
     let list = run(dir, &["resume", "--list", "--format", "json"]);
     assert!(list.status.success(), "{}", text(&list.stderr));
     list.stdout

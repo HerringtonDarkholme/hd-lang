@@ -38,6 +38,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   - A durable run keeps its files under `.hd/runs/` of the package,
     which `hd clean` keeps. `hd new` does not list `.hd/` in the
     `.gitignore` it writes; add `/.hd/` to keep the runs out of git.
+  - A resume that diverges from its record is now refused as the other
+    refusals are: one diagnostic, `error: durable run ID: diverged at
+    row N: ...`, or one JSON diagnostic with `--format json`, and status
+    1. Before, it wrote the bare `diverged at row N: ...` line to the
+    program's standard error, outside the diagnostics. Match the
+    `durable run ID:` prefix, or read the JSON diagnostic's `message`.
 
 - Eight benchmark hd entries now read runtime arguments instead of fixed
   source inputs. Pass their `cases.toml` quick/full arguments when running
