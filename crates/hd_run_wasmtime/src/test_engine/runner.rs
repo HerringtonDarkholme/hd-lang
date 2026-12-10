@@ -70,6 +70,7 @@ impl NativeBodyRunner {
                     engine: Arc::clone(&engine.engine),
                     profile: kind.profile(),
                     module: Arc::clone(module),
+                    package: None,
                     test: Some(*kind),
                 });
                 let mut linker = linker.clone();

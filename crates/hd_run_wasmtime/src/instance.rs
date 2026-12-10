@@ -501,7 +501,10 @@ impl WasmtimeInstance {
         self.last_trapped = true;
         // A guest trap has frames; a host stop (a time limit, a broken host
         // contract, an exhausted heap) has none, as on the Node host.
+        // A step's panic has the step instance's frames, in the same
+        // module.
         self.last_frames = match (e.downcast_ref::<Trap>(), e.downcast_ref::<WasmBacktrace>()) {
+            _ if let Some(Stop::Step(_, frames)) = e.downcast_ref::<Stop>() => frames.clone(),
             (Some(_), Some(trace)) if !limits::is_heap_exhausted(e) => trace
                 .frames()
                 .iter()
@@ -855,6 +858,7 @@ pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
         match stop {
             Stop::Contract(m) => host.report_panic("host-contract", m),
             Stop::Unsupported(m) => host.report_panic("durable-unsupported", m),
+            Stop::Step(report, _) => host.adopt_panic(report),
             Stop::Resume(m) => {
                 host.end_replay();
                 host.err(&format!("{m}\n"));

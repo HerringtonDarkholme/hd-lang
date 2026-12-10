@@ -91,6 +91,18 @@ impl Output {
         Ok(Some(if at == 0 { bytes } else { bytes[at..].to_vec() }))
     }
 
+    /// Another writer on the same streams, which a step instance's host
+    /// writes through. It shares the count of queued chunks, so a direct
+    /// write never passes one this writer's thread or the other's holds.
+    pub(super) fn beside(&self) -> Self {
+        Self {
+            streams: Arc::clone(&self.streams),
+            queued: Arc::clone(&self.queued),
+            sender: None,
+            thread: None,
+        }
+    }
+
     fn ensure_thread(&mut self) {
         if self.sender.is_none() {
             let streams = Arc::clone(&self.streams);

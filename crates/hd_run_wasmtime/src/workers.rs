@@ -32,6 +32,9 @@ pub(crate) struct Spawn {
     pub(crate) engine: Arc<wasmtime::Engine>,
     pub(crate) profile: crate::profiles::RuntimeProfile,
     pub(crate) module: Arc<wasmtime::Module>,
+    /// The module's package contract, which a step instance binds its C
+    /// providers by (`cli.durable.step.host`).
+    pub(crate) package: Option<Arc<crate::host::package::Package>>,
     /// A test program's host kind, whose imports its threads link too.
     pub(crate) test: Option<crate::test_engine::TestHostKind>,
 }
@@ -45,7 +48,7 @@ pub(crate) struct State {
     /// (`module.rt.thread.heap`).
     pub(crate) heap: Option<wasmtime::SharedMemory>,
     link: Option<mpsc::Sender<Job>>,
-    port: Option<Port>,
+    pub(crate) port: Option<Port>,
 }
 
 /// The `List[u8]` argument, as its codec wrote it.

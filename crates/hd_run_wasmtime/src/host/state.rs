@@ -147,6 +147,44 @@ pub struct Host {
     pub(crate) sampling: Option<crate::sampling::Collector>,
 }
 
+/// The host of a step instance, before its thread builds it: the run's
+/// arguments, program, grants, C libraries, deadline, stop flag, working
+/// directory and test environment, and writers on its standard streams.
+/// Its input is closed, and no durable engine wraps it: the step is one
+/// operation of the run (`cli.durable.step.record`).
+pub(crate) struct StepHost {
+    output: super::output::Output,
+    args: Vec<String>,
+    program: String,
+    grants: Grants,
+    deadlines: (Option<Instant>, Option<Instant>),
+    interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    c_libraries: std::sync::Arc<[crate::native::c::Library]>,
+    process_cwd: Option<std::path::PathBuf>,
+    environment: Option<crate::test_engine::TestEnvironment>,
+    env_overlay: crate::process::environment::Environment,
+}
+
+impl StepHost {
+    /// The step instance's host.
+    pub(crate) fn host(self) -> Host {
+        let closed = HostIo {
+            out: Box::new(std::io::sink()),
+            err: Box::new(std::io::sink()),
+            input: None,
+        };
+        let mut host = Host::new(closed, self.args, self.program, self.grants, None);
+        host.output = self.output;
+        (host.deadline, host.base_deadline) = self.deadlines;
+        host.interrupt = self.interrupt;
+        host.c_libraries = self.c_libraries;
+        host.process_cwd = self.process_cwd;
+        host.environment = self.environment;
+        host.env_overlay = self.env_overlay;
+        host
+    }
+}
+
 impl Host {
     #[must_use]
     pub fn new(
@@ -294,6 +332,30 @@ impl Host {
     /// The panic report written, if one was: `CATEGORY: MESSAGE`.
     pub(crate) fn panic_report(&self) -> Option<&str> {
         self.panic.as_deref()
+    }
+
+    /// Takes `report`, which a step instance wrote, as this instance's
+    /// panic, without writing it again (`cli.durable.step.panic`).
+    pub(crate) fn adopt_panic(&mut self, report: &str) {
+        self.reported = true;
+        self.panic = Some(report.to_owned());
+    }
+
+    /// What a step instance's host takes from this run's
+    /// (`cli.durable.step.host`), to build on the step's thread.
+    pub(crate) fn step_host(&self) -> StepHost {
+        StepHost {
+            output: self.output.beside(),
+            args: self.args.clone(),
+            program: self.program.clone(),
+            grants: self.grants.clone(),
+            deadlines: (self.deadline, self.base_deadline),
+            interrupt: self.interrupt.clone(),
+            c_libraries: std::sync::Arc::clone(&self.c_libraries),
+            process_cwd: self.process_cwd.clone(),
+            environment: self.environment.clone(),
+            env_overlay: self.env_overlay.clone(),
+        }
     }
 
     /// The category and message of the panic reported, if one was, and

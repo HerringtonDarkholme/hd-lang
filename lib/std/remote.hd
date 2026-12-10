@@ -291,7 +291,9 @@ pub fn step_serve![$ R]() -> void $ WorkerPort + R:
             else if number > u64(u32::max_value()):
                 serve_wrong_home()
             else:
-                match step_pick(u32(number), input.bytes.slice(input.at, input.bytes.len())):
+                # `R` is named: no argument of `step_pick` infers it.
+                captures := input.bytes.slice(input.at, input.bytes.len())
+                match step_pick::[$ R](u32(number), captures):
                     .Some(run) => run!()
                     .None => serve_wrong_home()
         _ => serve_wrong_home()

@@ -15844,8 +15844,11 @@ impl ProgramEnv for Env<'_> {
                     NotImplemented::bug(Stage::Collect, "crossing code without a signature")
                 })?;
                 let crossing = self.crossing_param(sig, 0, sig.params[0].1);
+                // `T` is `ty`; a step's `R`, its second parameter, is the
+                // open row, so the code takes the caller's context.
+                let open = hd_mono::open_row(&self.run.pool);
                 let crossing = self.run.pool.subst(crossing, &|p: hd_types::ParamRef| {
-                    (p.owner == item).then_some(ty)
+                    (p.owner == item).then_some(if p.index == 0 { ty } else { open })
                 });
                 hd_structure::remote::crossing_sent_body(&cx, item, crossing)
             }

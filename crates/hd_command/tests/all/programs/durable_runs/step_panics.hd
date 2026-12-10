@@ -1,0 +1,12 @@
+use std.durable.step_do
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    println("before")
+    n := step_do!("refund", fn!() -> i32:
+        sleep!(ms(1))
+        if true:
+            panic("the card is gone")
+        3
+    )
+    println("after ${n}")

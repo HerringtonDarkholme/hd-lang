@@ -32,6 +32,20 @@ const PINNED: &str = include_str!("programs/durable_runs/pinned.hd");
 /// Panics after one call.
 const FAILING: &str = include_str!("programs/durable_runs/failing.hd");
 
+/// Runs a step that sleeps, reads `note.txt` and prints its arguments,
+/// beside a task that prints `sibling` meanwhile.
+const STEP_BESIDE: &str = include_str!("programs/durable_runs/step_beside.hd");
+
+/// Prints `before`, then runs a step that panics.
+const STEP_PANICS: &str = include_str!("programs/durable_runs/step_panics.hd");
+
+/// Prints `before`, then runs a step that prints `step start`, waits
+/// 1.5 s and prints `step end`.
+const STEP_SLOW: &str = include_str!("programs/durable_runs/step_slow.hd");
+
+/// Runs a step, prints `ready 40`, waits 1.5 s and prints `after`.
+const STEP_DONE: &str = include_str!("programs/durable_runs/step_done.hd");
+
 /// A package `shop` whose `src/main.hd` is `program`.
 fn package(name: &str, program: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
@@ -395,4 +409,97 @@ fn a_durable_run_needs_wasmtime() {
         text(&out.stderr)
     );
     assert!(ids(&dir).is_empty());
+}
+
+/// `cli.durable.step`, `cli.durable.step.host`: the step runs in its own
+/// instance while a sibling task goes on, with the run's arguments, grant
+/// and working directory, and prints to the run's standard output.
+#[test]
+fn a_step_runs_in_its_own_instance_beside_the_rest_of_the_program() {
+    let dir = work("step-beside", STEP_BESIDE);
+    std::fs::write(dir.join("note.txt"), "noted").expect("note.txt");
+    let out = run(
+        &dir,
+        &[
+            "--engine",
+            "wasmtime",
+            "--durable",
+            "--cap",
+            "FsRead=.",
+            "main.hd",
+            "--",
+            "x",
+            "y",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "sibling\nstep: x y, noted\nmain: 42\n");
+}
+
+/// `cli.durable.step.panic`: the step's report, with its frames, is the
+/// run's panic at the step's call, and the run is finished.
+#[test]
+fn a_steps_panic_is_the_runs_panic() {
+    let dir = work("step-panics", STEP_PANICS);
+    let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert_eq!(text(&out.stdout), "before\n");
+    assert_eq!(
+        stderr
+            .matches("panic: explicit-panic: the card is gone\n")
+            .count(),
+        1,
+        "reported once: {stderr}"
+    );
+    assert!(
+        stderr.contains("main.hd:9 main.main"),
+        "the step's frame: {stderr}"
+    );
+    let rows = listed(&dir);
+    assert_eq!(
+        (&rows[0]["status"], &rows[0]["panic"]),
+        (&"finished".into(), &"explicit-panic".into())
+    );
+}
+
+/// `cli.durable.step.record`, `cli.resume.resend`: a step stopped while
+/// it runs runs again, from its start, on a resume.
+#[test]
+fn a_step_stopped_while_it_runs_runs_again_on_a_resume() {
+    let dir = work("step-slow", STEP_SLOW);
+    // `before`'s call and result, then the step's start.
+    let (child, id) = start(&dir, "before");
+    interrupt(child);
+    let resumed = run(&dir, &["resume", &id]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "step start\nstep end\nafter 40\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(0));
+}
+
+/// `cli.durable.step.record`, `cli.resume.replay`: a finished step's value
+/// is replayed on a resume, and the step does not run again.
+#[test]
+fn a_finished_step_is_replayed_on_a_resume() {
+    let dir = work("step-done", STEP_DONE);
+    // The step's three rows, `ready 40`'s two, then the wait's call.
+    let (child, id) = start_in(
+        &dir,
+        &dir,
+        &["--engine", "wasmtime", "--durable", "main.hd"],
+        ("ready 40", 6),
+    );
+    interrupt(child);
+    let resumed = run(&dir, &["resume", &id]);
+    assert_eq!(
+        text(&resumed.stdout),
+        "after\n",
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(0));
 }

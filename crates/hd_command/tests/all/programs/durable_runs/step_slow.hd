@@ -1,0 +1,13 @@
+use std.durable.step_do
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    println("before")
+    n := 4
+    got := step_do!("slow", fn!() -> i32:
+        println("step start")
+        sleep!(ms(1500))
+        println("step end")
+        n * 10
+    )
+    println("after ${got}")

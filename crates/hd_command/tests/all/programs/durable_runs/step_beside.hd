@@ -1,0 +1,25 @@
+use std.cli.{Args, args}
+use std.durable.step_do
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.task.join
+use std.time.{Clock, ms, sleep}
+
+fn counted!(base: i32) -> i32 $ Console + Clock + Args + FsRead:
+    step_do!("count", fn!() -> i32:
+        sleep!(ms(300))
+        note := match read_text!(Path("note.txt")):
+            .Ok(text) => text
+            .Err(_) => "no note"
+        println("step: ${args().join(" ")}, ${note}")
+        base * 2
+    )
+
+fn sibling!() -> i32 $ Console + Clock:
+    sleep!(ms(20))
+    println("sibling")
+    0
+
+pub fn main!() -> void $ Console + Clock + Args + FsRead:
+    both := join!(counted(21), sibling())
+    println("main: ${both._0}")

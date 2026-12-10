@@ -78,6 +78,8 @@ pub enum Done {
     Read(std::io::Result<Vec<u8>>),
     /// `Workers.send!`: the encoded reply or `CrossError`.
     Workers(crate::codec::Enc),
+    /// `hd:rt` `step`: how the step instance ended.
+    Step(crate::steps::Stepped),
     /// The reactor tests' offloaded operation.
     #[cfg(feature = "testing")]
     Test(u32),

@@ -59,6 +59,7 @@ mod sampling;
 pub mod scenario;
 mod server;
 mod session;
+mod steps;
 mod sys;
 mod test_engine;
 pub mod testing;

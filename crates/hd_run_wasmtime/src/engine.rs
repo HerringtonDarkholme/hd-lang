@@ -220,6 +220,16 @@ impl WasmtimeEngine {
         self.instantiate_native(m, host, None, "hd.worker")
     }
 
+    /// A step instance of `m` (`std-remote.steps.export`): `hd.init`, then
+    /// `hd.step`.
+    pub(crate) fn instantiate_step(
+        &self,
+        m: &Module,
+        host: Host,
+    ) -> Result<WasmtimeInstance, StartError> {
+        self.instantiate_native(m, host, None, "hd.step")
+    }
+
     fn instantiate_native(
         &self,
         m: &Module,
@@ -233,6 +243,7 @@ impl WasmtimeEngine {
             engine: Arc::clone(&self.engine),
             profile: self.profile,
             module: Arc::clone(&m.0),
+            package: m.2.clone(),
             test: None,
         });
         let package = m.2.as_deref();

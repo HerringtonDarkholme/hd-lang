@@ -1655,10 +1655,19 @@ hd resume --cancel 7f3a2c...              # ends a stopped run
 11. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
 12. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
 
-A durable run whose program starts a thread or a worker, or listens as a
-server, cannot be recorded call by call.
+A durable run whose program, outside a step, starts a thread or a
+worker, or listens as a server, cannot be recorded call by call.
 
 13. r[cli.durable.unsupported] Such a call ends the run with a panic, and the run is finished. Panic: `durable-unsupported`.
+
+A **step** of a durable run is a call of
+[`std.durable.step_do!`](../std/durable.md#steps).
+
+14. r[cli.durable.step] A step runs in a step instance of its own ([`std-remote.steps.run`](../std/remote.md#r-std-remote.steps.run)), on a thread of its own, while the rest of the program goes on.
+15. r[cli.durable.step.host] The step instance has the run's grant, arguments, working directory, time limit and package host providers. Its standard output and error are the run's, and its standard input is closed.
+16. r[cli.durable.step.record] A step is recorded as one host call, whose result is the value the step returned. The host calls inside the step are not recorded, and none is refused by [`cli.durable.unsupported`](#r-cli.durable.unsupported).
+17. r[cli.durable.step.panic] A panic in the step instance is the program's panic at the step's call. The step instance writes the report, with the step's frames.
+18. r[cli.durable.step.failure] A step instance that cannot start, refuses its frame, or ends without a reply is a host failure.
 
 ### Stopping And Resuming
 

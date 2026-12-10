@@ -62,6 +62,7 @@ pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
 pub(crate) use reply::{Ret, bytes, count_arg, deliver_batch, handle, int_arg, text};
 pub use reply::{complete, heap_bytes};
+pub(crate) use state::StepHost;
 pub(crate) use state::working_directory;
 pub use state::{Host, HostIo};
 
@@ -92,14 +93,21 @@ pub enum Stop {
     /// message says ("diverged at row N"). The run stops with no more
     /// rows.
     Resume(String),
+    /// A step instance's panic, which that instance reported: the program
+    /// panics with it at the step's call (`cli.durable.step.panic`): the
+    /// report after `panic: `, and the step's Wasm frames, innermost
+    /// first, which the program's line table symbolizes.
+    Step(String, Vec<(u32, u32)>),
 }
 
 impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Stop::Contract(m) | Stop::Internal(m) | Stop::Unsupported(m) | Stop::Resume(m) => {
-                f.write_str(m)
-            }
+            Stop::Contract(m)
+            | Stop::Internal(m)
+            | Stop::Unsupported(m)
+            | Stop::Resume(m)
+            | Stop::Step(m, _) => f.write_str(m),
             Stop::Deadlock => f.write_str("deadlock"),
             Stop::HeapExhausted => f.write_str("the exchange buffer cannot grow"),
             Stop::TimeLimit => f.write_str("the program exceeded its time limit"),
