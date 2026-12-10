@@ -1,4 +1,4 @@
-//! Durable time (decision 4 and "Durable time" of the durable design):
+//! Durable time (`docs/compiler/durable-runs.md`, "Durable Time"):
 //! a run's time goes on while it is stopped. A sleep keeps its deadline
 //! on the wall clock, recorded in its intent, and a resume waits only
 //! what remains of it ([`super::sleep_remaining`]). `monotonic()` reads

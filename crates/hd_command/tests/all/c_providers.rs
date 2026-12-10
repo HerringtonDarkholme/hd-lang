@@ -412,7 +412,7 @@ fn a_race_cancels_a_c_read_and_runs_its_abort_slot_once() {
 }
 
 /// A durable run binds a package's C provider and journals its calls, as
-/// std's (decision 6 of the durable design). The run is a named
+/// std's (`docs/compiler/durable-runs.md`, "Recording"). The run is a named
 /// executable at `src/tools/charge.hd`, in a package with no
 /// `src/main.hd`. It pins the trait's identity
 /// (`module.host.package.identity`), its package and that entry; a

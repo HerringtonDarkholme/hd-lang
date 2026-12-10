@@ -88,8 +88,8 @@ const STEP_STACK: &str = include_str!("programs/durable_runs/step_stack.hd");
 const STEP_HEAP: &str = include_str!("programs/durable_runs/step_heap.hd");
 
 /// Five test cases that hold when a step runs in place: one for each
-/// difference of a step instance (decision 10 of the durable design),
-/// and a nested step (decision 12).
+/// difference of a step instance (`docs/compiler/durable-runs.md`,
+/// "Steps"), and a nested step.
 const STEP_TESTS: &str = include_str!("programs/durable_runs/step_tests.hd");
 
 /// A package `shop` whose `src/main.hd` is `program`.
@@ -698,7 +698,7 @@ fn a_nested_step_panics_and_ends_the_run() {
 /// they came (the log the branches keep prints it), runs an unfinished
 /// step again, and the program's output across the stop is an
 /// uninterrupted run's, but for the last line before the stop, which
-/// may repeat (`DURABLE_EXECUTION.md`, "Guarantees").
+/// may repeat (`docs/compiler/durable-runs.md`, "Guarantees").
 #[test]
 fn steps_under_join_resume_in_their_recorded_order_from_each_stop() {
     let whole = "start\nfast 1\nslow 2\njoined 3\norder fast,slow\n";

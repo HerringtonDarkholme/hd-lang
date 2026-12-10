@@ -1,4 +1,4 @@
-//! A durable run's journal (`docs/future-work/DURABLE_EXECUTION.md`,
+//! A durable run's journal (`docs/compiler/durable-runs.md`,
 //! "Recording" and "Resume"). It has three parts: the rows, a [`Writer`]
 //! that makes each row durable before it returns, and a strict [`read`]
 //! that tells a torn tail from interior corruption.

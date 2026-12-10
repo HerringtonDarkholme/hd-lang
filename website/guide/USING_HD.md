@@ -116,7 +116,7 @@ What keeps the sandbox closed:
 - **Fakes for tests.** Each standard capability has a fake, so a test can fix
   the clock, the random source or the files a program sees.
 
-## As a workflow (work in progress): steps that can resume
+## As a workflow: steps that can resume
 
 A function that waits ends in `!`, and so does every call that waits. Each
 `!` call is a point where the computation can pause and continue later:
@@ -139,22 +139,109 @@ pub fn main!() -> void $ Clock + Console:
 
 It prints `charged order 42`.
 
-**Works today.** Suspension compiles to a state machine. Every pause point is
-visible in the source, every effect is a capability, and a run given the same
-inputs in the same order reproduces the same instance
+Suspension compiles to a state machine. Every pause point is visible in
+the source, every effect is a capability, and a run given the same inputs
+in the same order reproduces the same instance
 ([`req.determinism.replay`](../../spec/lang/11-requirements-and-suspension.md)).
 
-**Durable runs.** `hd --durable FILE` and `hd run --durable` journal every
-host call a run makes under `.hd/runs`. After a crash, `hd resume` replays
-the recorded results without repeating those calls, then goes on live.
-`std.durable`'s `step_do!` runs a block as one step in an instance of its
-own, and `@step` makes every call of a `!` function one step
-([Durable Runs](../../spec/cli/command-line.md#durable-runs),
-[std.durable](../../spec/std/durable.md),
-[Step Functions](../../spec/lang/14-annotations.md#step-functions)).
+### Durable runs
 
-**Work in progress.** The documented guarantees and recovery limits are not
-written yet. The requirements are in
+A durable run records every host call its program makes, so a run that
+stops early resumes where it stopped instead of starting over:
+
+```sh
+hd --durable order.hd       # prints the run's id, then runs
+# ... Ctrl-C, a crash, kill -9 or the time limit stops it
+hd resume                   # continues the run that stopped last
+hd resume ID                # continues one run
+hd resume --list            # lists the runs: id, program, start, status, rows
+hd resume --cancel ID       # ends a stopped run without running it
+```
+
+`hd run --durable [NAME]` starts a package's executable the same way, and
+`--format json` gives the id and the list as JSON lines. Durable runs need
+the Wasmtime engine
+([Durable Runs](../../spec/cli/command-line.md#durable-runs)).
+
+**What a run keeps.** Each run is a directory under `.hd/runs/` of the
+package. It holds the compiled module, the grant, the arguments, the
+working directory, the time limit and the identities of the package's host
+providers. `hd resume` runs that copy, so an edit or an `hd` upgrade
+applies to new runs, and a resume never meets code its record did not come
+from. The journal holds each call's request and result, such as HTTP
+bodies and file contents. On Unix the directory is readable only by you
+(mode 0700, its files 0600). `hd clean` keeps it.
+
+**What a resume does.**
+
+- A call with a recorded result returns that result without reaching the
+  host. Its effect, such as a printed line or a sent request, does not
+  repeat.
+- A call recorded without its result, because the run stopped while it was
+  in flight, is made again: at least once. A checked file operation, such
+  as `rename!` or `append_text!`, looks at its paths first and returns its
+  original result when its effect is already there.
+- Past the recorded calls, the program runs live.
+- A program that makes another call than its record has at that point is
+  refused, and the record stays as it was.
+
+**Steps.** `@step` makes every call of a `!` function one step, and
+`std.durable.step_do!` runs a block as one. A step's result is recorded
+once; a resume returns it without running the step. A step that stopped
+before it finished runs again from its start:
+
+```hd
+use std.durable.{step, step_key}
+use std.time.{Clock, ms, sleep}
+
+@step
+fn charge!(cents: u32) -> string $ Clock:
+    sleep!(ms(1))
+    # The same key on every attempt, so a payment API can deduplicate.
+    key := step_key().unwrap_or("local")
+    "${key} charged ${cents}"
+
+pub fn main!() -> void $ Clock + Console:
+    println(charge!(1200))
+```
+
+A step function's parameters and result are `Wire`, and its step is named
+by its path, here `order.charge`. `hd lint` warns about a step called
+inside another step.
+
+In a durable run, a step runs in an instance of its own, on a thread of its
+own. It starts from the program's initial globals, its changes to a global
+`box` stay in its instance, and a `$.with` provider it uses ends the run
+with `durable-unsupported`. Outside
+a durable run it runs in place, so tests keep their fakes.
+`hd test --durable` runs each step in its own instance, as a durable run
+does, to catch those differences. A step inside a step panics with
+`nested step` in a durable run
+([std.durable](../../spec/std/durable.md)).
+
+**Limits.**
+
+- A call in flight when the run stopped may run twice. An HTTP `POST` or
+  `PATCH` without an idempotency key repeats. Make such a call inside a
+  step, and send a key built from `step_key()`, which stays the same on
+  every attempt of that step.
+- The last line printed before a stop may print again.
+- A socket, file or child process opened before the stop is closed after
+  a resume: its next use fails, with `NetError.Closed` for a socket and an
+  `Other` error that says what was lost for a file or a child. Inside a
+  step, the step runs again and opens it again.
+- Outside a step, starting a thread or a worker, or listening as a server,
+  ends the run with `durable-unsupported`. Inside a step they work.
+- `sleep!` keeps its wall-clock deadline, so the time a run was stopped
+  counts toward it. The time limit counts only time spent running after a
+  resume's replay.
+- A file write is synced before it is recorded, so it survives power loss.
+  On Windows a new or renamed file's name may not.
+- `hd resume --cancel` does not run the program's cleanup.
+
+Durable runs are single-machine. A workflow host that suspends sleeping
+runs, injects idempotency keys and takes outside signals is not built; the
+requirements are in
 [Use Scenarios](../../docs/use-scenarios.md#durable-workflows-and-recovery).
 
 ## Serializable closures

@@ -6,7 +6,7 @@ holds everything else.
 
 | Path | Holds |
 | --- | --- |
-| [compiler/](compiler/ARCHITECTURE.md) | The Rust compiler's design: the [architecture map](compiler/ARCHITECTURE.md) first, then the cross-cutting design docs (ownership, lowered TIR, SIMD lowering, live execution, package host capabilities). Per-crate designs are `crates/*/DESIGN.md` ([crates table](../crates/README.md)). |
+| [compiler/](compiler/ARCHITECTURE.md) | The Rust compiler's design: the [architecture map](compiler/ARCHITECTURE.md) first, then the cross-cutting design docs (ownership, lowered TIR, SIMD lowering, live execution, durable runs, package host capabilities). Per-crate designs are `crates/*/DESIGN.md` ([crates table](../crates/README.md)). |
 | [future-work/](future-work/README.md) | Designs not built yet; a design moves to `compiler/` or a crate's DESIGN.md once built. Parked work is labelled `parked` on its own GitHub issue. |
 | [audit/](audit/) | Logs that are still written: [diagnostic notes](audit/diagnostic-notes.md) (owner rule) and the [hd writing log](audit/hd-writing-log.md) ([AGENTS.md](../AGENTS.md#writing-hd-code-model-choice-and-a-feedback-log); the mistake corpus in `bench/metrics/fixtures/mistakes/` cites its rows). Finished audits are deleted. |
 | [use-scenarios.md](use-scenarios.md) | The two product scenarios and the needs that shape the design. |
