@@ -1233,9 +1233,10 @@ pub const RUNTIME_IMPORTS: &[(&str, &str)] = &[
     ("hd:rt", "thread_spawn"),
     ("hd:rt", "thread_watch.start"),
     ("hd:rt", "thread_watch.finish"),
-    // A program that runs steps (`std-remote.steps.run`): whether its host
-    // runs each in an instance of its own, and that run.
-    ("hd:rt", "step_isolated"),
+    // A program that runs steps (`std-remote.steps.run`): how its host
+    // runs each (`std-durable.step-do`), and a run in an instance of its
+    // own.
+    ("hd:rt", "step_mode"),
     ("hd:rt", "step.start"),
     ("hd:rt", "step.finish"),
 ];

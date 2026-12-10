@@ -231,7 +231,7 @@ fn class(module: &str, name: &str) -> Class {
             | "thread_watch.finish"
             // A fact of the run: a durable run's host runs steps in step
             // instances.
-            | "step_isolated" => Class::Skip,
+            | "step_mode" => Class::Skip,
             _ => Class::Record,
         },
         // Console output; whether it is a terminal is a fact of the run.

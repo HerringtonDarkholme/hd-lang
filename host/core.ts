@@ -674,7 +674,7 @@ function rtImports({
     path_is_windows: () => Number(pathIsWindows()),
     // A step runs in place on this host (spec/std/remote.md#r-std-remote.steps.run),
     // so the program never starts one.
-    step_isolated: () => 0,
+    step_mode: () => 0,
     "step.start": (): never => {
       throw new HostContract("a step's run on a host that runs it in place");
     },

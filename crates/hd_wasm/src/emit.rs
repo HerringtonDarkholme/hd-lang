@@ -4268,12 +4268,13 @@ impl Em<'_, '_, '_> {
                 self.f.helper(Helper::StepForeign);
                 self.store(i)
             }
-            // Whether this instance's host runs a step in an instance of
-            // its own: a durable run's does.
-            "step_isolated" => {
+            // How this instance's host runs a step: in place, in an
+            // instance of its own (a durable run's), or not at all, in
+            // a step instance (`std-durable.step-do`).
+            "step_mode" => {
                 self.f.call(Sym::Import(Import::new(
                     "hd:rt",
-                    "step_isolated",
+                    "step_mode",
                     &[],
                     &[Val::I32],
                 )));

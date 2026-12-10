@@ -129,7 +129,7 @@ program calls them.
 | --- | --- | --- |
 | `string_lower`, `string_upper` | `(text: string) -> string` | Unicode case mapping, which needs the Unicode tables |
 | `map_hash_seed` in `std.rt` | `() -> u64` | a fresh map seed mixed from the run seed and a per-run counter ([`std-hash.map.seed-new`](hash.md#r-std-hash.map.seed-new)) |
-| `step_isolated` | `() -> bool` | whether the host runs each step of `std.durable` in a step instance ([Steps](remote.md#steps)); only `std.durable` calls it |
+| `step_mode` | `() -> u8` | how the host runs a step of `std.durable`: 0 in place, 1 in a step instance ([Steps](remote.md#steps)), 2 not at all, in a step instance ([`std-durable.step-do.nested`](durable.md#r-std-durable.step-do.nested)); only `std.durable` calls it |
 | `snapshot_update` | `(text: string) -> bool` | the update run's side of [`snapshot`](testing.md#r-std-testing.snapshot.update): in an update run of an `it` test case it records `text` and the call's place and returns true, else it returns false; only `std.testing` calls it |
 
 **Test-runner hooks.** `std.testing` reaches the test runner through the

@@ -1,6 +1,6 @@
 # Each case holds in place, as `hd test` runs a step, and fails under
 # `hd test --durable`, which runs it in a step instance: decision 10's
-# four differences.
+# four differences, and a nested step (decision 12).
 use std.durable.step_do
 use std.remote.{Call, CrossError, action}
 
@@ -52,3 +52,9 @@ tests:
             action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg + 1))
         )
         assert_equal(show(made.call!(1)), "ok 2", reason="the worker lives")
+
+    it("a step inside a step runs"):
+        got := step_do!("outer", fn!() -> i32:
+            step_do!("inner", fn!() -> i32: 1) + 1
+        )
+        assert_equal(got, 2, reason="the inner step's value")

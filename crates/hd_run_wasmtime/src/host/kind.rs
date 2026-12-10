@@ -42,7 +42,7 @@ pub(crate) enum Rt {
     },
     PathIsWindows,
     /// Whether this host runs a step in an instance of its own.
-    StepIsolated,
+    StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
     /// `.finish`.
     Step {
@@ -76,7 +76,7 @@ impl Kind {
         match self {
             Self::Prim(_)
             | Self::Rt(
-                Rt::Fact | Rt::Heap | Rt::ThreadSpawn | Rt::ThreadWatch { .. } | Rt::StepIsolated,
+                Rt::Fact | Rt::Heap | Rt::ThreadSpawn | Rt::ThreadWatch { .. } | Rt::StepMode,
             ) => Record::Skip,
             Self::Rt(Rt::Step { finish: true }) => Record::Finish,
             Self::Rt(Rt::Block) => Record::Block,
@@ -278,7 +278,7 @@ const RUNTIME: [(&str, &str, Kind); 18] = [
     ("hd:rt", "thread_spawn", Kind::Rt(Rt::ThreadSpawn)),
     ("hd:rt", "thread_watch.start", Kind::Rt(Rt::ThreadWatch { finish: false })),
     ("hd:rt", "thread_watch.finish", Kind::Rt(Rt::ThreadWatch { finish: true })),
-    ("hd:rt", "step_isolated", Kind::Rt(Rt::StepIsolated)),
+    ("hd:rt", "step_mode", Kind::Rt(Rt::StepMode)),
     ("hd:rt", "step.start", Kind::Rt(Rt::Step { finish: false })),
     ("hd:rt", "step.finish", Kind::Rt(Rt::Step { finish: true })),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),

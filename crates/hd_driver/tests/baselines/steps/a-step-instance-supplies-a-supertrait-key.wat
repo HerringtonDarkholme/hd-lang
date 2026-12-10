@@ -176,7 +176,7 @@
           local.get $t4
           i32.eqz
           if
-            i32.const 2288 ;; &vtable[main#1]
+            i32.const 2300 ;; &vtable[main#1]
             local.set $provider0
             local.get $t1
             local.get $provider0
@@ -314,7 +314,7 @@
                 local.set $provider0.vtable
               end
               local.get $provider0.vtable
-              i32.const 2560 ;; &"based"
+              i32.const 2572 ;; &"based"
               i32.const 5
               local.get $t1
               i32.load $heap offset=12
@@ -897,7 +897,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 2520 ;; &vtable[]
+      i32.const 2532 ;; &vtable[]
       call $"host_provider[Probe]"
       local.set $t0
       local.set $t1
@@ -1036,7 +1036,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 2508 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 2520 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 840
@@ -1055,7 +1055,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 2520 ;; &vtable[]
+      i32.const 2532 ;; &vtable[]
       call $"host_provider[Probe]"
       local.set $t0
       local.set $t1

@@ -9,13 +9,22 @@ use std.remote.step_run
 ## Runs `body` as one step named `name`, and returns its result.
 ##
 ## Outside a durable run, `body` runs in place, under the caller's
-## providers.
+## providers. In a durable run, a step started inside a step panics.
 ## See [std-durable.step-do](../../spec/std/durable.md#r-std-durable.step-do).
 pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R:
-    if isolated(): step_run!(body) else: body!()
+    match mode():
+        0 => body!()
+        1 => step_run!(body)
+        _ => panic_with("durable-unsupported", "nested step `${name}`")
 
-# Whether this instance's host runs steps in instances of their own
-# (std-remote.steps.run).
-@intrinsic("step_isolated")
-fn isolated() -> bool:
+# How this instance's host runs a step: 0 in place, 1 in an instance of
+# its own (std-remote.steps.run), 2 not at all, since this instance runs
+# a step (std-durable.step-do.nested).
+@intrinsic("step_mode")
+fn mode() -> u8:
+    panic("intrinsic")
+
+# A panic of `category` with `message`, as std's own refusals raise.
+@intrinsic("panic")
+fn panic_with(category: string, message: string) -> never:
     panic("intrinsic")

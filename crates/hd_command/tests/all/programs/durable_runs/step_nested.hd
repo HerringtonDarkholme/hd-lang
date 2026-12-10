@@ -1,0 +1,8 @@
+use std.durable.step_do
+
+pub fn main!() -> void $ Console:
+    println("before")
+    got := step_do!("outer", fn!() -> i32:
+        step_do!("inner", fn!() -> i32: 1) + 1
+    )
+    println("after ${got}")

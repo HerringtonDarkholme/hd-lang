@@ -14,7 +14,7 @@ pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $
 Runs `body` as one step named `name`, and returns its result.
 
 Outside a durable run, `body` runs in place, under the caller's
-providers.
+providers. In a durable run, a step started inside a step panics.
 See [std-durable.step-do](spec/std/durable.md#r-std-durable.step-do).
 
 Reference: [std.durable](spec/std/durable.md)

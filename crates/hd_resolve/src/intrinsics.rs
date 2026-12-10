@@ -295,7 +295,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ),
     ("snapshot_update", &[s(0, &[STR], BOOL)]),
     ("step_foreign", &[s(1, &[], STR)]),
-    ("step_isolated", &[s(0, &[], BOOL)]),
+    ("step_mode", &[s(0, &[], U8)]),
     ("step_pick", &[s(1, &[U32, LIST], Opt)]),
     ("step_sent", &[s(2, &[Any], LIST)]),
     (

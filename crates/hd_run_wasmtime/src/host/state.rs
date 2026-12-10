@@ -139,6 +139,9 @@ pub struct Host {
     /// steps run in step instances of this case, as a durable run's do,
     /// with no journal. A step instance's own host has none.
     pub(crate) test_steps: Option<crate::test_engine::TestSteps>,
+    /// A step instance's host, which starts no step of its own
+    /// (`std-durable.step-do.nested`).
+    pub(crate) in_step: bool,
     /// The names a durable engine drew for the next `create_temp_dir`
     /// calls, in order (`hd_run::durable::TEMP_NAME`): each such call
     /// makes the first, so its intent could record it.
@@ -185,6 +188,7 @@ impl StepHost {
         host.process_cwd = self.process_cwd;
         host.environment = self.environment;
         host.env_overlay = self.env_overlay;
+        host.in_step = true;
         host
     }
 }
@@ -238,6 +242,7 @@ impl Host {
             muted: false,
             durable_replay: false,
             test_steps: None,
+            in_step: false,
             temp_names: std::collections::VecDeque::new(),
             calls: 0,
             workers: crate::workers::State::default(),

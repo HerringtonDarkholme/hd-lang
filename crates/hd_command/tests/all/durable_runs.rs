@@ -63,8 +63,12 @@ const STEP_WITH_PROVIDER: &str = include_str!("programs/durable_runs/step_with_p
 /// provider, and prints `slept`.
 const STEP_OWN_PROVIDER: &str = include_str!("programs/durable_runs/step_own_provider.hd");
 
-/// Four test cases that hold when a step runs in place, one for each
-/// difference of a step instance (decision 10 of the durable design).
+/// Prints `before`, then runs a step that starts another step.
+const STEP_NESTED: &str = include_str!("programs/durable_runs/step_nested.hd");
+
+/// Five test cases that hold when a step runs in place: one for each
+/// difference of a step instance (decision 10 of the durable design),
+/// and a nested step (decision 12).
 const STEP_TESTS: &str = include_str!("programs/durable_runs/step_tests.hd");
 
 /// A package `shop` whose `src/main.hd` is `program`.
@@ -570,6 +574,23 @@ fn unsupported(name: &str, program: &str, message: &str) -> String {
     reports[0].to_owned()
 }
 
+/// `std-durable.step-do.nested`: a step that starts another step panics
+/// in its instance, and the outer step's call panics with it, so the run
+/// is finished. Without `--durable` the inner step runs in place.
+#[test]
+fn a_nested_step_panics_and_ends_the_run() {
+    let report = unsupported("step-nested", STEP_NESTED, "nested step `inner`");
+    assert_eq!(report, "panic: durable-unsupported: nested step `inner`");
+    let dir = work("step-nested-in-place", STEP_NESTED);
+    let out = run(&dir, &["--engine", "wasmtime", "main.hd"]);
+    assert_eq!(
+        text(&out.stdout),
+        "before\nafter 2\n",
+        "{}",
+        text(&out.stderr)
+    );
+}
+
 /// `std-remote.steps.run.captures`: a step whose captures hold a remote
 /// reference ends the run before it starts.
 #[test]
@@ -608,7 +629,7 @@ fn a_step_under_the_runs_own_provider_runs() {
 /// in a step instance of its own, so each of the four differences from a
 /// step in place fails a case that `hd test` passes: a `$.with`
 /// provider, a global's change, a global the caller set, and a returned
-/// remote reference. Another engine is refused with status 101
+/// remote reference. So does a nested step (`std-durable.step-do.nested`). Another engine is refused with status 101
 /// (`cli.test.durable.engine`).
 #[test]
 fn hd_test_durable_catches_each_difference_of_a_step_instance() {
@@ -621,7 +642,7 @@ fn hd_test_durable_catches_each_difference_of_a_step_instance() {
         text(&in_place.stderr)
     );
     assert!(
-        shown.contains("test result: ok. 4 passed; 0 failed"),
+        shown.contains("test result: ok. 5 passed; 0 failed"),
         "{shown}"
     );
     let durable = run(
@@ -640,7 +661,8 @@ fn hd_test_durable_catches_each_difference_of_a_step_instance() {
         "panic: assertion-failed: the caller sees the change: actual 0, expected 1",
         "panic: assertion-failed: the caller's value: actual 0, expected 5",
         "panic: assertion-failed: the worker lives: actual \"unreachable\", expected \"ok 2\"",
-        "test result: FAILED. 0 passed; 4 failed",
+        "panic: durable-unsupported: nested step `inner`",
+        "test result: FAILED. 0 passed; 5 failed",
     ] {
         assert!(shown.contains(line), "{line}: {shown}");
     }
