@@ -22,6 +22,11 @@ use crate::regions::{Category, Constraints, Edge, Loan, Region, RegionTable, Sol
 mod exclusive;
 pub(super) use exclusive::{elem_receiver, elem_ref, writes_place};
 
+#[cfg(feature = "testing")]
+pub(super) fn testing_paths(b: &hd_tir::ir::Body, words: &[u32]) -> Vec<Option<hd_tir::ir::Place>> {
+    exclusive::testing_paths(b, words)
+}
+
 /// A value's or a place's region variables, one per slot of its type.
 type View = (Vec<Region>, Ty);
 
@@ -451,7 +456,7 @@ impl Gen<'_, '_> {
         };
         let l = l.raw();
         let flags = hd_tir::ir::local_flags::ASSIGNED | hd_tir::ir::local_flags::CAPTURED_ASSIGNED;
-        let Some((_, proj)) = exclusive::path_of(b, b.data[i as usize][0]) else {
+        let Some((_, proj)) = exclusive::path_of(self.s, b.data[i as usize][0]) else {
             return false;
         };
         if paths.iter().all(|p| p.param != l) || b.local_flags[l as usize] & flags != 0 {

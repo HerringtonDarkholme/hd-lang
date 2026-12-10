@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: v8 release
+# expected: a callback may write closure-shared storage reached by read; keep the header reload and bounds check after each callback.
+use std.meta.inline
+
+@inline(.Never)
+fn read_after_change(read: &List[usize], change: fn() -> void) -> usize:
+    let total = 0
+    # subject
+    for i in 0..3:
+        change()
+        total += read[i]
+    total
+
+pub fn main() -> void $ Console:
+    let mut values = [0, 1, 2]
+    change := fn() -> void: values.push(3)
+    println(read_after_change(&values, change))

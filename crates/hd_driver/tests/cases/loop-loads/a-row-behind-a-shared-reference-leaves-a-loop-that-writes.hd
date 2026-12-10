@@ -1,13 +1,13 @@
 # @dump: wat
 # @build: wasmtime release
-# #2944: `mark` reads `self.rows[row]` through `&self` in a loop that
-# writes `marks`. While `self` is lent, nothing writes its referent
-# (`ref.excl.shared`), so the row is read once before the loop, behind
-# its bounds test, and the loop reads only `row[c]`. `mark_mut` takes
-# `&mut self`, whose referent the loop may reach, so its row loads and
-# is checked on every iteration. `count` loops over a `&UniqList` while
-# it calls an opaque function: the buffer address loads once, and the
-# check against the length the loop test already tested goes.
+# Borrowed formal parameters are disjoint, but raw/global/captured
+# writes and possible-finalizer operations do not share that scope.
+# `mark` and `mark_mut` keep row reads behind memory-writing checks,
+# preserving the original access's bounds test.
+# `count` keeps shared header/length loads and its bounds check
+# inside the loop around the opaque `observe` call.
+# Plain scalar stores through another borrowed formal may be apart;
+# an allocation/check/call remains a possible aliasing barrier.
 use std.collections.UniqList
 use std.meta.inline
 

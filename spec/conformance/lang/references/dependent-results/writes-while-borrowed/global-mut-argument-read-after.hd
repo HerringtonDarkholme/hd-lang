@@ -1,0 +1,7 @@
+# test: an argument cannot read a top-level place after a mutable argument
+# Spec 13 Writes While Borrowed: ref.excl.args.after.
+fn add(target: &mut List[i32], n: usize) -> void:
+    target.push(i32(n))
+
+let mut VALUE = [+1]
+add(&mut VALUE, VALUE.len()) # diagnostic: conflicting-access

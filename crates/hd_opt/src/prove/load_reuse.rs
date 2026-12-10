@@ -5,8 +5,9 @@
 //! reference read on the way of a longer place, `*$p .state` in
 //! `[*$p .state * .next]`, gives the value an earlier load of the same
 //! place gave when that load dominates it and nothing on the way may write
-//! the place. The group's first load is read once before it, a frozen one
-//! before the inlined bodies around it ([`anchor`]); a longer place
+//! the place. The group's first load is read once before it, a shared
+//! parameter's before inlined bodies with no preceding unknown writer
+//! ([`anchor`]); a longer place
 //! restarts at that read's value (`[*%r .next]`, so a write through it
 //! keeps the value, invariant 23), and a whole load reads a local the
 //! read fills. The parameter is one the body never stores, so every copy
@@ -20,13 +21,12 @@
 //! kills every one; here places give the classes, and the language rules
 //! and the callee's write summary say what a write can reach:
 //!
-//! - **Frozen**: a field of the referent of a `&T` parameter, which
-//!   nothing kills, as Rust's `&T` is `noalias`. While the reference is
-//!   live, the whole call, no place overlapping its referent is written
-//!   (`ref.excl.shared`), a write through another `*mut`, a list slot's
-//!   included, panics first (`ref.excl.alias.conflict`), and no write std
-//!   makes reaches it (`module.rt.ptr.write.shared`,
-//!   `module.rt.memory.store.shared`).
+//! - **`SharedParam`**: a field of a shared-reference parameter. Only a
+//!   plain store through a distinct mutable-reference parameter is apart
+//!   (`ref.excl.params.disjoint`). Global, pointer and captured writes,
+//!   calls, and operations that may run finalizers still kill it. This is
+//!   scoped disjointness as in LLVM's `ScopedNoAliasAA`, not whole-call
+//!   immutability of the referent.
 //! - **Apart**: a field of the referent of any other parameter reference,
 //!   killed by any write but a store that drops nothing into another
 //!   field of the same referent: two fields of one value never share a
@@ -69,7 +69,7 @@ enum Part {
 /// The alias class of a key ([`self`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Class {
-    Frozen,
+    SharedParam,
     Apart(Option<u32>),
 }
 
@@ -106,6 +106,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
     // stores of an uncounted value to a field of a referent, by root local
     // and by root and field.
     let mut any = vec![0u32; n + 1];
+    // A shared parameter ignores only stores proved scoped to another
+    // borrowed parameter; absence of a scope is a possible alias.
+    let mut unscoped = vec![0u32; n + 1];
     let mut keyed: hd_base::HashMap<(u32, Option<u32>), Vec<u32>> = hd_base::HashMap::default();
     let mut keyed_root: hd_base::HashMap<u32, Vec<u32>> = hd_base::HashMap::default();
     let mut loads: Vec<(u32, Part, Key, Class, Option<Ty>)> = Vec::new();
@@ -114,18 +117,13 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let sub = topo.sub[i];
         let cell = |local: usize| stored(sub, local);
         let lists = f.lists(b, cx, &cell);
-        // A store that drops nothing: of an uncounted value, or into a
-        // `Ptr` place (`module.rt.ptr.write.over`).
-        let plain_store = b.tags[i] == Tag::Store
-            && (!cx.tracked(stored_ty(b, i))
-                || b.decode_place(b.data[i][0])
-                    .is_some_and(|p| matches!(p.root, PlaceRoot::Ptr(_))));
         // A count's header word is no place's byte.
         let writes = b.tags[i] != Tag::Retain && lists.writes_memory(i);
+        let destination = writes.then(|| store_key(&lists, &defs, i)).flatten();
         any[i + 1] = any[i] + u32::from(writes);
-        if writes
-            && plain_store
-            && let Some(s) = b.decode_place(b.data[i][0]).and_then(|p| key(&defs, &p, x))
+        unscoped[i + 1] =
+            unscoped[i] + u32::from(writes && !destination.is_some_and(|(_, scoped)| scoped));
+        if let Some((Some(s), _)) = destination
             && let Some(class) = class_of(b, cx, &defs, s)
             && let Class::Apart(field) = class
         {
@@ -174,7 +172,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
                 })
             };
             let killed = match class {
-                Class::Frozen => false,
+                Class::SharedParam => count(&unscoped) != 0,
                 // A store to another field of the same referent is apart.
                 Class::Apart(field) => {
                     let root = defs.local(key);
@@ -200,13 +198,13 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let Some(ty) = ty else {
             continue;
         };
-        // A frozen read moves up unless a move or drop empties its root
-        // before `x`.
+        // A shared-parameter read moves up only past scoped writers and
+        // while no move or drop empties its root before `x`.
         let root = defs.local(key) as usize;
-        let at = if class == Class::Frozen
+        let at = if class == Class::SharedParam
             && !sets.emptied(b, root, 0, x.saturating_sub(1), || defs.proj(key))
         {
-            anchor(b, topo, x)
+            anchor(b, topo, x, &unscoped)
         } else {
             (topo.blk[x as usize], topo.pos[x as usize])
         };
@@ -278,14 +276,19 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
     hd_tir::own::insert_batch(b, topo, &inserts).map(|_| ())
 }
 
-/// Where a frozen group led by load `x` reads: before the outermost
-/// `Scope` (an inlined body) around `x`, which always runs its block, so
-/// the read also serves the loads after it. O(the scopes around `x`).
-fn anchor(b: &Body, topo: &Topology, x: u32) -> (u32, u32) {
+/// Where a shared-parameter group reads: before the outermost inlined
+/// `Scope` with no unknown writer before `x`. Each scope always runs its
+/// block, so the read also serves later loads. O(the scopes around `x`),
+/// with one prefix-count comparison per scope and no instruction rescan.
+fn anchor(b: &Body, topo: &Topology, x: u32, unscoped: &[u32]) -> (u32, u32) {
     let mut at = (topo.blk[x as usize], topo.pos[x as usize]);
     while at.0 != NONE && !topo.is_root[at.0 as usize] {
         let owner = topo.owner[at.0 as usize];
         if owner == NONE || b.tags[owner as usize] != Tag::Scope {
+            break;
+        }
+        let first = topo.first[owner as usize];
+        if first > x || unscoped[x as usize + 1] != unscoped[first as usize] {
             break;
         }
         at = (topo.blk[owner as usize], topo.pos[owner as usize]);
@@ -366,12 +369,65 @@ fn class_of(b: &Body, cx: &dyn Cx, defs: &Defs, key: Key) -> Option<Class> {
         return None;
     }
     if cx.shared_ref(b.local_ty[defs.local(key) as usize]) {
-        return Some(Class::Frozen);
+        return Some(Class::SharedParam);
     }
     Some(Class::Apart(match path.get(1) {
         Some(Proj::Field(f)) => Some(*f),
         _ => None,
     }))
+}
+
+/// A plain store's optional canonical destination and whether it is
+/// scoped to a mutable borrowed parameter. The parameter
+/// guarantee excludes shared-parameter aliases, but does not cover a
+/// pointer pointee, global, captured cell, or a destructor's side effects.
+/// Cost: at most two memoized definition queries and linear place work.
+pub(super) fn store_key(
+    lists: &super::Lists<'_>,
+    defs: &Defs<'_>,
+    i: usize,
+) -> Option<(Option<Key>, bool)> {
+    let b = lists.b;
+    if b.tags[i] != Tag::Store {
+        return None;
+    }
+    let place = b.decode_place(b.data[i][0])?;
+    super::scans(place.proj.len());
+    let uncounted = !lists.cx.tracked(stored_ty(b, i));
+    if !uncounted && !matches!(place.root, PlaceRoot::Ptr(_)) {
+        return None;
+    }
+    let full = key(defs, &place, u32_of(i));
+    // Elements and variant payloads stay inside the borrowed value, but
+    // dereferencing a pointer stored there may leave that value's scope.
+    // Keep the full key separate: a list-buffer store is not a store of
+    // its header field for the field-disjointness class above.
+    let boundary = place
+        .proj
+        .iter()
+        .position(|p| matches!(p, Proj::Elem(_) | Proj::Variant(_)));
+    let scope = match boundary {
+        Some(j) if !place.proj[j..].contains(&Proj::Deref) => key(
+            defs,
+            &Place {
+                root: place.root,
+                proj: place.proj[..j].to_vec(),
+            },
+            u32_of(i),
+        ),
+        Some(_) => None,
+        None => full,
+    };
+    let scoped = uncounted
+        && scope.is_some_and(|scope| {
+            let root = defs.local(scope) as usize;
+            matches!(place.root, PlaceRoot::Local(_))
+                && defs.derefs(scope) == 1
+                && defs.proj(scope).first() == Some(&Proj::Deref)
+                && lists.cx.mutable_ref(b.local_ty[root])
+                && fixed(b, lists.sets, lists.cell, root)
+        });
+    Some((full, scoped))
 }
 
 /// The key of place `p` that instruction `at` names, when no memory read

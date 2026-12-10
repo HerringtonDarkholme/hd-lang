@@ -17,7 +17,7 @@
 //! a place holding it, and with any reference into it. Reads and stores
 //! of its elements stay apart.
 
-use hd_base::{HashMap, NodeIdx, SliceSort as _};
+use hd_base::{DefId, HashMap, NodeIdx, SliceSort as _};
 use hd_tir::ir::{
     Body, IntrinsicOp, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, local_flags, slots,
 };
@@ -28,32 +28,140 @@ use hd_syntax::SyntaxKind;
 
 use super::{Gen, Inputs, Origin, Region, Solution, is_mut, w};
 
-/// A place as a local and a path from it: fields, variants,
-/// dereferences, and elements, which overlap any other step.
-type Path = (u32, Vec<Proj>);
+/// Storage identity, independent of the projections that reach a place.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum StorageRoot {
+    Local(u32),
+    Global(DefId, Ty),
+}
 
-/// The path of place `word`, through the reads its value root is made of.
-pub(super) fn path_of(b: &Body, word: u32) -> Option<Path> {
-    let p = b.decode_place(word)?;
-    match p.root {
-        PlaceRoot::Local(l) => Some((l.raw(), p.proj)),
-        PlaceRoot::Value(v) => {
-            let mut v = v.0;
-            while b.ty.get(v as usize).is_some()
-                && b.tags[v as usize] == Tag::Coerce
-                && b.row_adaptation(v as usize).is_none()
-            {
-                v = b.data[v as usize][0];
-            }
-            if b.ty.get(v as usize).is_none() || b.tags[v as usize] != Tag::Read {
-                return None;
-            }
-            let (l, mut path) = path_of(b, b.data[v as usize][0])?;
-            path.extend(p.proj);
-            Some((l, path))
+impl StorageRoot {
+    fn ty(self, s: &Inputs<'_>) -> Ty {
+        match self {
+            Self::Local(l) => s.b.local_ty[l as usize],
+            Self::Global(_, ty) => ty,
         }
-        _ => None,
     }
+
+    fn name<'a>(self, s: &'a Inputs<'_>) -> &'a str {
+        match self {
+            Self::Local(l) => s.cx.names.text(s.b.local_name[l as usize]),
+            Self::Global(def, _) => {
+                s.cx.lookup
+                    .item(def)
+                    .map_or("$global", |item| s.cx.names.text(item.name))
+            }
+        }
+    }
+
+    fn display(self, s: &Inputs<'_>) -> Option<String> {
+        let name = self.name(s);
+        (!name.starts_with('$')).then(|| format!("`{name}`"))
+    }
+}
+
+/// A storage root and its fields, variants, dereferences and elements.
+type Path = (StorageRoot, Vec<Proj>);
+
+/// Transparent source words in SSA order, as `Body::read_roots` resolves
+/// identities. Projection-bearing reads stay as fragments, not copied paths.
+/// Cost: O(instructions), four bytes per instruction, once on first use.
+fn place_words(b: &Body) -> Vec<u32> {
+    let mut words = vec![NONE; b.len()];
+    crate::work::scan_work(b.len());
+    for i in 0..b.len() {
+        let source = b.data[i][0];
+        words[i] = match b.tags[i] {
+            Tag::Coerce if b.row_adaptation(i).is_none() => {
+                words.get(source as usize).copied().unwrap_or(NONE)
+            }
+            Tag::Read => {
+                let p = b.view(source);
+                match p.root {
+                    hd_tir::ir::Root::Value(v) => {
+                        let previous = words.get(v as usize).copied().unwrap_or(NONE);
+                        if p.whole() || previous == NONE {
+                            previous
+                        } else {
+                            source
+                        }
+                    }
+                    hd_tir::ir::Root::Local(_) | hd_tir::ir::Root::Global(..) => source,
+                    _ => NONE,
+                }
+            }
+            _ => NONE,
+        };
+    }
+    words
+}
+
+/// The path of `word` through its reads, without native recursion. The
+/// lazy index compresses transparent tails (Cranelift `resolve_all_aliases`);
+/// each remaining link contributes output projections. Aggregate cost:
+/// O(instructions + queries + returned projection words), with no depth cap.
+pub(super) fn path_of(s: &Inputs<'_>, word: u32) -> Option<Path> {
+    path_from(s.b, word, |v| {
+        s.place_words
+            .get_or_init(|| place_words(s.b))
+            .get(v as usize)
+            .copied()
+            .unwrap_or(NONE)
+    })
+}
+
+fn path_from(b: &Body, mut word: u32, source: impl Fn(u32) -> u32) -> Option<Path> {
+    let mut path = Vec::new();
+    loop {
+        crate::work::scan_work(1);
+        let next = match b.view(word).root {
+            hd_tir::ir::Root::Value(v) => {
+                let next = source(v);
+                if next == NONE {
+                    return None;
+                }
+                next
+            }
+            hd_tir::ir::Root::Local(_) | hd_tir::ir::Root::Global(..) => NONE,
+            _ => return None,
+        };
+        let p = b.decode_place(word)?;
+        crate::work::scan_work(p.proj.len());
+        path.extend(p.proj.into_iter().rev());
+        let root = match p.root {
+            PlaceRoot::Local(l) => StorageRoot::Local(l.raw()),
+            PlaceRoot::Global(def, ty) => StorageRoot::Global(def, ty),
+            PlaceRoot::Value(_) => {
+                word = next;
+                continue;
+            }
+            PlaceRoot::Ptr(_) => return None,
+        };
+        path.reverse();
+        return Some((root, path));
+    }
+}
+
+#[cfg(feature = "testing")]
+pub(super) fn testing_paths(b: &Body, words: &[u32]) -> Vec<Option<hd_tir::ir::Place>> {
+    let cache = std::cell::OnceCell::new();
+    words
+        .iter()
+        .map(|&word| {
+            let (root, proj) = path_from(b, word, |v| {
+                cache
+                    .get_or_init(|| place_words(b))
+                    .get(v as usize)
+                    .copied()
+                    .unwrap_or(NONE)
+            })?;
+            let root = match root {
+                StorageRoot::Local(l) => PlaceRoot::Local(hd_base::LocalId::from_raw(l)),
+                StorageRoot::Global(def, ty) => PlaceRoot::Global(def, ty),
+            };
+            Some(hd_tir::ir::Place { root, proj })
+        })
+        .collect()
 }
 
 /// Follow a local reference's single structural source. A loop binding
@@ -62,14 +170,15 @@ pub(super) fn path_of(b: &Body, word: u32) -> Option<Path> {
 fn source_path(s: &Inputs<'_>, mut path: Path) -> Path {
     let b = s.b;
     for _ in 0..b.local_ty.len() {
-        let (l, steps) = &path;
+        let (root, steps) = &path;
+        let StorageRoot::Local(l) = *root else { break };
         if steps.first() != Some(&Proj::Deref)
-            || b.local_flags[*l as usize] & local_flags::PARAM != 0
-            || super::local_ref(s.pool, b.local_ty[*l as usize]).is_none_or(|(counted, _)| counted)
+            || b.local_flags[l as usize] & local_flags::PARAM != 0
+            || super::local_ref(s.pool, b.local_ty[l as usize]).is_none_or(|(counted, _)| counted)
         {
             break;
         }
-        let store = s.sole_stores()[*l as usize] as usize;
+        let store = s.sole_stores()[l as usize] as usize;
         if store == u32::MAX as usize {
             break;
         }
@@ -87,7 +196,7 @@ fn source_path(s: &Inputs<'_>, mut path: Path) -> Path {
             }
             _ => break,
         };
-        let Some((root, mut source)) = path_of(b, b.data[v][0]) else {
+        let Some((root, mut source)) = path_of(s, b.data[v][0]) else {
             break;
         };
         source.extend_from_slice(&steps[skip..]);
@@ -243,8 +352,8 @@ enum Access {
 /// Whether an element path then reads through a counted pointer. That
 /// pointer slot keeps the pointee alive: replacing it must keep the loan
 /// of the root, even though the referent is outside the collection buffer.
-fn counted_after_element(s: &Inputs<'_>, root: u32, path: &[Proj], element: usize) -> bool {
-    let mut ty = s.b.local_ty[root as usize];
+fn counted_after_element(s: &Inputs<'_>, root: StorageRoot, path: &[Proj], element: usize) -> bool {
+    let mut ty = root.ty(s);
     let mut variant = None;
     for (at, step) in path.iter().enumerate() {
         ty = match *step {
@@ -296,11 +405,11 @@ fn raw_loan_path(s: &Inputs<'_>, i: u32) -> Option<Path> {
     let (b, i) = (s.b, i as usize);
     let excl = is_mut(s.pool, b.ty[i]);
     match b.tags[i] {
-        Tag::Ref => path_of(b, b.data[i][0]),
+        Tag::Ref => path_of(s, b.data[i][0]),
         Tag::Read
             if excl || super::local_ref(s.pool, b.ty[i]).is_some_and(|(counted, _)| counted) =>
         {
-            path_of(b, b.data[i][0]).map(|(l, mut p)| {
+            path_of(s, b.data[i][0]).map(|(l, mut p)| {
                 p.push(Proj::Deref);
                 (l, p)
             })
@@ -314,7 +423,7 @@ fn raw_loan_path(s: &Inputs<'_>, i: u32) -> Option<Path> {
             {
                 return None;
             }
-            path_of(b, b.data[v][0]).map(|(l, mut p)| {
+            path_of(s, b.data[v][0]).map(|(l, mut p)| {
                 p.push(Proj::Deref);
                 (l, p)
             })
@@ -450,7 +559,7 @@ pub(super) fn runtime_site(s: &Inputs<'_>, i: u32) -> bool {
 
 /// Whether argument `u` passes local `root` itself as a counted pointer,
 /// `*T` or `*mut T`, through any same-value coercion.
-fn passes_pointer(s: &Inputs<'_>, u: u32, root: u32) -> bool {
+fn passes_pointer(s: &Inputs<'_>, u: u32, root: StorageRoot) -> bool {
     let b = s.b;
     let counted = |t: Ty| matches!(s.pool.get(t), TyData::Ref { counted: true, .. });
     if b.ty.get(u as usize).is_none_or(|&t| !counted(t)) {
@@ -465,9 +574,7 @@ fn passes_pointer(s: &Inputs<'_>, u: u32, root: u32) -> bool {
     }
     (v as usize) < b.tags.len()
         && b.tags[v as usize] == Tag::Read
-        && b.decode_place(b.data[v as usize][0]).is_some_and(|p| {
-            matches!(p.root, PlaceRoot::Local(l) if l.raw() == root) && p.proj.is_empty()
-        })
+        && path_of(s, b.data[v as usize][0]).is_some_and(|(r, path)| r == root && path.is_empty())
 }
 
 /// Whether two key values are one key: one constant, or reads of one
@@ -562,7 +669,7 @@ impl Gen<'_, '_> {
                 }
                 _ => continue,
             };
-            if let Some((l, mut p)) = path_of(b, word) {
+            if let Some((l, mut p)) = path_of(self.s, word) {
                 if through {
                     p.push(Proj::Deref);
                 }
@@ -646,7 +753,7 @@ impl Gen<'_, '_> {
     fn moves(&self) -> Vec<(u32, Path)> {
         let b = self.s.b;
         let mut out: Vec<(u32, Path)> = (self.s.moves.iter())
-            .filter_map(|&i| Some((i, path_of(b, b.data[i as usize][0])?)))
+            .filter_map(|&i| Some((i, path_of(self.s, b.data[i as usize][0])?)))
             .collect();
         out.sort_stable_by_key(|x| x.0);
         out
@@ -684,7 +791,7 @@ impl Gen<'_, '_> {
                     if let [start, len, ..] = *b.record(b.data[i][1]) {
                         for c in start..start.saturating_add(len) {
                             if let Some(l) = b.cap_local.get(c as usize) {
-                                out.push((w(i), (l.raw(), Vec::new())));
+                                out.push((w(i), (StorageRoot::Local(l.raw()), Vec::new())));
                             }
                         }
                     }
@@ -692,7 +799,7 @@ impl Gen<'_, '_> {
                 }
                 _ => continue,
             }
-            if let Some(p) = path_of(b, b.data[i][0]) {
+            if let Some(p) = path_of(self.s, b.data[i][0]) {
                 out.push((w(i), p));
             }
         }
@@ -764,6 +871,11 @@ impl Gen<'_, '_> {
             let Some((mut place, mut kind)) = loan_path(self.s, i) else {
                 continue;
             };
+            // Global accesses outside one call retain their run-time checks
+            // (`ref.excl.alias.global`); only call argument overlaps are static.
+            if matches!(place.0, StorageRoot::Global(..)) {
+                continue;
+            }
             // A frozen loan lets no store reach its place, an element's
             // included (`ref.frozen.write`): it is a shared loan of the
             // element's own place.
@@ -781,7 +893,7 @@ impl Gen<'_, '_> {
             let holders: Vec<(u32, Vec<u32>)> = held_by[loan]
                 .iter()
                 .copied()
-                .filter(|&h| h != place.0)
+                .filter(|&h| StorageRoot::Local(h) != place.0)
                 .map(|h| {
                     let other = (sets[h as usize].iter().copied())
                         .filter(|&s| {
@@ -906,7 +1018,7 @@ impl Gen<'_, '_> {
                     (*kind, order.source_loop(*i), holders.first())
                     && order.chain(at).contains(&l)
                 {
-                    let name = self.s.cx.names.text(b.local_name[root as usize]);
+                    let name = root.name(self.s);
                     let place = if name.starts_with('$') {
                         "the borrowed collection".to_owned()
                     } else {
@@ -1111,7 +1223,7 @@ impl Gen<'_, '_> {
                     .map(|&u| b.syn[u as usize])
                     .find(|&n| n != NodeIdx::NONE);
                 if let Some(node) = node.filter(|n| !out.iter().any(|x| x.0 == *n)) {
-                    let n = self.s.cx.names.text(b.local_name[root as usize]);
+                    let n = root.name(self.s);
                     let place = if n.starts_with('$') {
                         "a temporary".to_owned()
                     } else {
@@ -1183,8 +1295,8 @@ impl Gen<'_, '_> {
     ) -> Option<(NodeIdx, String)> {
         let b = self.s.b;
         let cw = w(c);
-        let name = |r: u32, sp: &[Proj]| {
-            let n = self.s.cx.names.text(b.local_name[r as usize]);
+        let name = |r: StorageRoot, sp: &[Proj]| {
+            let n = r.name(self.s);
             let place = if n.starts_with('$') {
                 "a temporary".to_owned()
             } else {
@@ -1259,7 +1371,7 @@ impl Gen<'_, '_> {
             // collection, or a later use of it or of a place holding it.
             let into = |u: u32, h: &Held| {
                 if b.tags[u as usize] == Tag::Ref
-                    && let Some((r, q)) = path_of(b, b.data[u as usize][0])
+                    && let Some((r, q)) = path_of(self.s, b.data[u as usize][0])
                 {
                     return r == *root && overlap(sp, &q);
                 }
@@ -1321,7 +1433,7 @@ impl Gen<'_, '_> {
         t: &CallTables,
     ) -> Option<(NodeIdx, String)> {
         let b = self.s.b;
-        let (root, mut sp) = path_of(b, b.data[recv as usize][0])?;
+        let (root, mut sp) = path_of(self.s, b.data[recv as usize][0])?;
         sp.truncate(sp.iter().rposition(|s| matches!(s, Proj::Elem(_)))?);
         let (wi, at) = window(&t.writes, |x| x.2, recv, w(c))
             .iter()
@@ -1337,7 +1449,7 @@ impl Gen<'_, '_> {
             .into_iter()
             .map(|x| b.syn[x as usize])
             .find(|&n| n != NodeIdx::NONE)?;
-        let n = self.s.cx.names.text(b.local_name[root as usize]);
+        let n = root.name(self.s);
         let place = if n.starts_with('$') {
             "a temporary".to_owned()
         } else {
@@ -1409,13 +1521,21 @@ impl Gen<'_, '_> {
     /// The message of an element reference's conflict on local `root`,
     /// held by local `holder` if any, `inner` when the collection is a
     /// part of it.
-    fn elem_message(&self, root: u32, holder: Option<u32>, what: ElemWhat, inner: bool) -> String {
+    fn elem_message(
+        &self,
+        root: StorageRoot,
+        holder: Option<u32>,
+        what: ElemWhat,
+        inner: bool,
+    ) -> String {
         let (b, names) = (self.s.b, &self.s.cx.names);
         let name = |l: u32| {
             let n = names.text(b.local_name[l as usize]);
             (!n.starts_with('$')).then(|| format!("`{n}`"))
         };
-        let mut place = name(root).unwrap_or_else(|| "a temporary".to_owned());
+        let mut place = root
+            .display(self.s)
+            .unwrap_or_else(|| "a temporary".to_owned());
         if inner {
             place = format!("a collection in {place}");
         }
@@ -1466,13 +1586,15 @@ impl Gen<'_, '_> {
     /// The message of a move of local `root` or a part of it while a
     /// loan of it is live (`ref.excl.move`), `inner` when an element
     /// reference's collection is a part of it.
-    fn move_message(&self, root: u32, holder: u32, kind: Kind, inner: bool) -> String {
+    fn move_message(&self, root: StorageRoot, holder: u32, kind: Kind, inner: bool) -> String {
         let (b, names) = (self.s.b, &self.s.cx.names);
         let name = |l: u32| {
             let n = names.text(b.local_name[l as usize]);
             (!n.starts_with('$')).then(|| format!("`{n}`"))
         };
-        let place = name(root).unwrap_or_else(|| "a temporary".to_owned());
+        let place = root
+            .display(self.s)
+            .unwrap_or_else(|| "a temporary".to_owned());
         let what = match (kind, inner) {
             (Kind::Elem(_), true) => "an element of a collection in it",
             (Kind::Elem(_), false) => "an element of it",
@@ -1490,13 +1612,15 @@ impl Gen<'_, '_> {
 
     /// The message of a conflict on local `root`, `inner` when the
     /// collection is a part of it.
-    fn conflict_message(&self, root: u32, holder: u32, kind: Kind, inner: bool) -> String {
+    fn conflict_message(&self, root: StorageRoot, holder: u32, kind: Kind, inner: bool) -> String {
         let (b, names) = (self.s.b, &self.s.cx.names);
         let name = |l: u32| {
             let n = names.text(b.local_name[l as usize]);
             (!n.starts_with('$')).then(|| format!("`{n}`"))
         };
-        let mut place = name(root).unwrap_or_else(|| "a temporary".to_owned());
+        let mut place = root
+            .display(self.s)
+            .unwrap_or_else(|| "a temporary".to_owned());
         if inner {
             place = format!("a collection in {place}");
         }
@@ -1778,8 +1902,8 @@ impl Stab {
 struct SiteIndex {
     /// By the root a site covers: the sites that compare it with their
     /// accesses' own root, and the rooted ones, with their sources'.
-    plain: HashMap<u32, Stab>,
-    rooted: HashMap<u32, Stab>,
+    plain: HashMap<StorageRoot, Stab>,
+    rooted: HashMap<StorageRoot, Stab>,
     any_rooted: bool,
     /// By loop: the sites a holder outside it, or an element or source
     /// loop of it, ties to accesses inside it.
@@ -1842,7 +1966,7 @@ impl Gen<'_, '_> {
         let b = self.s.b;
         let bound: hd_base::HashSet<u32> = self.bound.iter().map(|x| x.0).collect();
         let mut index = SiteIndex::default();
-        let (mut plain, mut rooted): (HashMap<u32, Vec<_>>, HashMap<u32, Vec<_>>) =
+        let (mut plain, mut rooted): (HashMap<StorageRoot, Vec<_>>, HashMap<StorageRoot, Vec<_>>) =
             Default::default();
         // The loops and matches around each local's reads.
         let mut around: HashMap<u32, Vec<u32>> = HashMap::default();

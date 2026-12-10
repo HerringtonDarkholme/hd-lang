@@ -1,0 +1,12 @@
+# test: another counted-pointer value may shrink the indexed list
+# Spec 05 List Indexing: expr.index.list.panic.
+# Pointer values hold no reference loan across these calls.
+fn read(xs: *mut List[i32], alias: *mut List[i32]) -> void:
+    n := xs.len()
+    for i in 0..n:
+        _ := alias.pop()
+        _ := xs[i] # panic: index-out-of-bounds
+
+xs := box([+1, 2])
+alias := xs
+read(xs, alias)

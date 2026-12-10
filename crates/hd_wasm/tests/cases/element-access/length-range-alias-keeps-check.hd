@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release
-# expected: distinct reference parameters may alias; keep the read check.
+# expected: disjoint borrowed formals do not erase pop's unscoped effects; retain the header reload and element check.
 fn total(xs: &List[i32], other: &mut List[i32]) -> i32:
     n := xs.len()
     let sum = +0

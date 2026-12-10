@@ -42,7 +42,7 @@
     i32.store $heap offset=4
     local.get $at
   )
-  (func $label (param $arena i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $at i32) (local $t1 i32)
+  (func $label (param $arena i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $at i32)
     ;; 23 |     arena.alloc(Label { text: text })
     local.get $arena
     i32.load $heap
@@ -75,28 +75,31 @@
       local.set $at
     end
     local.get $at
-    local.tee $t1
+    local.tee $t0
     local.get $text.0
     i32.store $heap
-    local.get $t1
+    local.get $t0
     local.get $text.1
     i32.store $heap offset=4
+    local.get $arena
+    i32.load $heap
+    local.set $text.0
     block
-      local.get $t0
+      local.get $text.0
       i32.load $heap
       i32.const 3
       i32.add
       i32.const -4
       i32.and
-      local.tee $text.0
+      local.tee $text.1
       i32.const 12
       i32.add
-      local.get $t0
+      local.get $text.0
       i32.load $heap offset=4
       i32.le_u
       if
-        local.get $t0
         local.get $text.0
+        local.get $text.1
         i32.const 12
         i32.add
         i32.store $heap
@@ -106,23 +109,25 @@
       i32.const 12
       i32.const 4
       call $"impl Arena.refill"
-      local.set $text.0
+      local.set $text.1
     end
-    local.get $text.0
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $arena
-    local.tee $text.1
-    local.get $arena
-    i32.store $heap offset=4
     local.get $text.1
+    local.get $arena
+    i32.load $heap
+    i32.load $heap offset=12
+    local.set $text.0
+    local.tee $t0
+    local.get $text.0
+    i32.store $heap offset=4
+    local.get $t0
     local.get $at
     i32.store $heap offset=8
-    local.get $text.1
+    local.get $t0
     i32.const 276 ;; &vtable[std/arena/drop_at#adapter]
     i32.store $heap
-    local.get $t0
-    local.get $text.0
+    local.get $arena
+    i32.load $heap
+    local.get $text.1
     i32.store $heap offset=12
     local.get $at
   )

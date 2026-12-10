@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
-# expected: `alloc` inlines at each call: a round-up, one compare against
-# the chunk end and a store of the new next byte, then the value's
-# stores; `align_of` and `needs_drop` are constants with no call left.
-# A `Node` (no drop work) writes no drop entry; a `Label` (a `string`)
-# writes one. Only the chunk refill stays a call. `label` loads
-# `arena.state` once for both bumps and the drop list: no call or release
-# writes a live `&Arena` (`module.rt.memory.store.shared`).
+# expected: `alloc` inlines its round-up, chunk-end comparison and bump;
+# `align_of`/`needs_drop` are constants, and only refill calls out.
+# A Node records no drop work; Label writes its string's drop entry.
+# Raw bump/drop-list writes and allocations remain possible aliases
+# of the shared Arena receiver without a scoped-formal proof.
+# Keep state-pointer reloads behind those effects instead of assuming
+# that `&Arena` makes every raw/global/captured write disjoint.
 use std.arena.Arena
 
 struct Node:

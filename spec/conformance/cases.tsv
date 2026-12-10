@@ -5616,7 +5616,7 @@ lang/references/boxes/match-reference-field-loan.hd	runtime	accept	lang/13-value
 lang/expressions/postfix-expressions/indexing/range-length-index-proof.hd	runtime	accept	lang/05-expressions.md#r-expr.index.list.range
 lang/expressions/postfix-expressions/indexing/range-length-pop-body.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/expressions/postfix-expressions/indexing/range-length-pop-prelude.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
-lang/expressions/postfix-expressions/indexing/range-length-alias-pop.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
+lang/expressions/postfix-expressions/indexing/range-length-alias-pop.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
 lang/expressions/postfix-expressions/indexing/range-length-offset-index.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/expressions/postfix-expressions/indexing/range-length-counter-alias.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/functions/parameters/local-function-default-calls.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
@@ -8237,6 +8237,17 @@ std/time/precision/rfc3339-year-past-max.hd	runtime	panic:integer-overflow	std/t
 std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	runtime	accept	std/collections.md#r-std-collections.helper.sort.stable
 std/durable/steps/a-step-returns-its-bodys-value.hd	runtime	accept	std/durable.md#r-std-durable.step-do
 std/durable/steps/a-step-outside-a-durable-run-uses-the-callers-providers.hd	runtime	accept	std/durable.md#r-std-durable.step-do.in-place
+lang/references/dependent-results/writes-while-borrowed/global-mut-argument-shared-borrow.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
+lang/references/dependent-results/writes-while-borrowed/global-field-arguments-overlap.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
+lang/references/dependent-results/writes-while-borrowed/global-tuple-arguments-overlap.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
+lang/references/dependent-results/writes-while-borrowed/global-generic-arguments-overlap.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
+lang/references/dependent-results/writes-while-borrowed/global-function-value-arguments-overlap.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
+lang/references/dependent-results/writes-while-borrowed/global-mut-argument-read-after.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.after
+lang/references/dependent-results/writes-while-borrowed/global-shared-argument-write-after.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.shared
+lang/references/dependent-results/writes-while-borrowed/global-disjoint-field-arguments.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.args.storage
+lang/references/dependent-results/writes-while-borrowed/global-shared-arguments-overlap.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.params.disjoint
+lang/references/dependent-results/writes-while-borrowed/global-mut-arguments-overlap.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args
+lang/expressions/postfix-expressions/indexing/range-length-pointer-alias-pop.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

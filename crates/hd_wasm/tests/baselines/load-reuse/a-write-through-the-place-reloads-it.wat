@@ -233,42 +233,42 @@
     local.get $x
     i64.add
   )
-  (func $through (param $c i32) (result i64) (local $t0 i32) (local $x i64)
+  (func $through (param $c i32) (result i64) (local $x i64) (local $t0 i32)
     ;; 110 |     x := c.inner.a
     local.get $c
     i32.load $heap
-    local.tee $t0
     i64.load $heap
     local.set $x
     ;; 111 |     bump_ptr(c.inner)
     local.get $c
     i32.load $heap
-    local.tee $c
+    local.tee $t0
     if
-      local.get $c
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $c
+        local.get $t0
         call $retain_known
       end
     end
-    local.get $c
+    local.get $t0
     call $"impl Wrap.inc"
-    local.get $c
+    local.get $t0
     if
-      local.get $c
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $c
+        local.get $t0
         call $rt:release_ref
       end
     end
     ;; 112 |     c.inner.a + x
-    local.get $t0
+    local.get $c
+    i32.load $heap
     i64.load $heap
     local.get $x
     i64.add

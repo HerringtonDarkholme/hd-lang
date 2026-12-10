@@ -1,0 +1,326 @@
+//! The parameter guarantee supplies a scope, not whole-call immutability.
+use super::tests::{build, call, finish, local, test_branch};
+use super::*;
+use hd_base::{DefId, NodeIdx, Symbol};
+use hd_tir::ir::{BodyKind, TirBuilder};
+
+const LIST: Ty = Ty(29_000);
+const SHARED: Ty = Ty(29_001);
+const MUTABLE: Ty = Ty(29_002);
+const RAW: Ty = Ty(29_003);
+const POINTERS: Ty = Ty(29_004);
+const MUTABLE_POINTERS: Ty = Ty(29_005);
+const AT: NodeIdx = NodeIdx::NONE;
+
+struct AliasCx;
+impl Cx for AliasCx {
+    fn list(&self, ty: Ty) -> bool {
+        matches!(ty, LIST | POINTERS)
+    }
+    fn tracked(&self, ty: Ty) -> bool {
+        matches!(ty, LIST | POINTERS | RAW)
+    }
+    fn elems_tracked(&self, ty: Ty) -> bool {
+        ty == POINTERS
+    }
+    fn length_name(&self) -> Symbol {
+        Symbol::NONE
+    }
+    fn load_name(&self) -> Symbol {
+        Symbol::NONE
+    }
+    fn tuple(&self, _: Ty) -> bool {
+        false
+    }
+    fn ref_target(&self, ty: Ty) -> Option<(Ty, bool)> {
+        match ty {
+            SHARED | MUTABLE => Some((LIST, false)),
+            RAW => Some((LIST, true)),
+            MUTABLE_POINTERS => Some((POINTERS, false)),
+            _ => None,
+        }
+    }
+    fn field(&self, ty: Ty, field: u32) -> Option<Ty> {
+        (ty == LIST && field < 2).then_some(usize_ty())
+    }
+    fn elem(&self, ty: Ty) -> Option<Ty> {
+        match ty {
+            LIST => Some(usize_ty()),
+            POINTERS => Some(RAW),
+            _ => None,
+        }
+    }
+    fn intrinsic(&self, callee: &Callee) -> Option<String> {
+        matches!(callee, Callee::Item { def, .. } if def.raw() == 2).then(|| "panic".to_owned())
+    }
+    fn shared_ref(&self, ty: Ty) -> bool {
+        ty == SHARED
+    }
+    fn mutable_ref(&self, ty: Ty) -> bool {
+        matches!(ty, MUTABLE | MUTABLE_POINTERS)
+    }
+    fn call_writes(&self, _: &Callee) -> bool {
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Writer {
+    Formal,
+    Element,
+    ElementPointer,
+    Raw,
+    Global,
+    Opaque,
+    Captured,
+}
+impl Writer {
+    const ALL: [Self; 7] = [
+        Self::Formal,
+        Self::Element,
+        Self::ElementPointer,
+        Self::Raw,
+        Self::Global,
+        Self::Opaque,
+        Self::Captured,
+    ];
+    fn scoped(self) -> bool {
+        matches!(self, Self::Formal | Self::Element)
+    }
+}
+
+fn write(b: &mut TirBuilder, kind: Writer) {
+    if matches!(kind, Writer::Opaque) {
+        call(b, 90, &[], Ty::VOID);
+        return;
+    }
+    let value = b.const_value(usize_ty(), 7);
+    let (root, proj) = match kind {
+        Writer::Global => (
+            PlaceRoot::Global(DefId::from_raw(70), LIST),
+            vec![Proj::Field(0)],
+        ),
+        Writer::Formal
+        | Writer::Element
+        | Writer::ElementPointer
+        | Writer::Raw
+        | Writer::Captured => {
+            let ty = if matches!(kind, Writer::Raw) {
+                RAW
+            } else if matches!(kind, Writer::ElementPointer) {
+                MUTABLE_POINTERS
+            } else {
+                MUTABLE
+            };
+            let flags = local_flags::PARAM
+                | if matches!(kind, Writer::Captured) {
+                    local_flags::CAPTURED_ASSIGNED
+                } else {
+                    0
+                };
+            let target = b.local(ty, Symbol::NONE, flags, AT);
+            let tail = if matches!(kind, Writer::Element | Writer::ElementPointer) {
+                Proj::Elem(b.const_value(usize_ty(), 0))
+            } else {
+                Proj::Field(0)
+            };
+            let mut path = vec![Proj::Deref, tail];
+            if matches!(kind, Writer::ElementPointer) {
+                path.extend([Proj::Deref, Proj::Field(0)]);
+            }
+            (PlaceRoot::Local(target), path)
+        }
+        Writer::Opaque => unreachable!("ruled out: opaque calls return before forming a store"),
+    };
+    let word = b.place(&Place { root, proj });
+    b.emit(Tag::Store, word, value.0, Ty::VOID, AT);
+}
+
+fn load(b: &mut TirBuilder, xs: LocalId, field: u32) -> Ref {
+    let word = b.place(&Place {
+        root: PlaceRoot::Local(xs),
+        proj: vec![Proj::Deref, Proj::Field(field)],
+    });
+    b.emit(Tag::Read, word, ReadMode::Copy as u32, usize_ty(), AT)
+}
+
+fn memory_loads(b: &Body, field: u32) -> Vec<usize> {
+    (0..b.len())
+        .filter(|&i| {
+            b.tags[i] == Tag::Read
+                && b.decode_place(b.data[i][0]).is_some_and(|p| {
+                    p.proj == [Proj::Deref, Proj::Field(field)]
+                        && matches!(p.root, PlaceRoot::Local(l) if b.local_ty[l.idx()] == SHARED)
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn shared_parameter_reuse_requires_a_scoped_writer() {
+    for writer in Writer::ALL {
+        let mut b = build();
+        let root = b.open_block();
+        let xs = local(&mut b, SHARED);
+        load(&mut b, xs, 1);
+        write(&mut b, writer);
+        load(&mut b, xs, 1);
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let mut body = finish(b, root);
+        assert_eq!(
+            load_reuse::run(&mut body, &AliasCx),
+            Ok(()),
+            "reuse preserves TIR"
+        );
+        assert_eq!(
+            memory_loads(&body, 1).len(),
+            if writer.scoped() { 1 } else { 2 },
+            "{writer:?}"
+        );
+    }
+}
+
+fn loop_body(writer: Option<Writer>, before_loop: bool) -> Body {
+    let mut b = build();
+    let root = b.open_block();
+    let xs = local(&mut b, SHARED);
+    let index = b.local(usize_ty(), Symbol::NONE, 0, AT);
+    let bound = b.local(usize_ty(), Symbol::NONE, 0, AT);
+    let zero = b.const_value(usize_ty(), 0);
+    let one = b.const_value(usize_ty(), 1);
+    b.set(index, zero, AT);
+    let len = load(&mut b, xs, 0);
+    b.set(bound, len, AT);
+    if before_loop && let Some(writer) = writer {
+        write(&mut b, writer);
+    }
+    let lp = b.open_loop();
+    let block = b.open_block();
+    let at = b.get(index, usize_ty(), AT);
+    let end = b.get(bound, usize_ty(), AT);
+    let condition = b.prim(PrimOp::Lt as u32, &[at, end], Ty::BOOL, AT);
+    test_branch(&mut b, lp.0.raw(), condition);
+    if !before_loop && let Some(writer) = writer {
+        write(&mut b, writer);
+    }
+    let at = b.get(index, usize_ty(), AT);
+    let len = load(&mut b, xs, 0);
+    let outside = b.prim(PrimOp::Ge as u32, &[at, len], Ty::BOOL, AT);
+    let panic = b.open_block();
+    call(&mut b, 2, &[], Ty::VOID);
+    let panic = b.close_block(panic, None, Ty::VOID, AT);
+    let arms = b.refs_record(&[panic, Ref(NONE)]);
+    b.emit(Tag::If, outside.0, arms, Ty::VOID, AT);
+    load(&mut b, xs, 1);
+    let at = b.get(index, usize_ty(), AT);
+    let step = b.prim(PrimOp::Add as u32, &[at, one], usize_ty(), AT);
+    b.set(index, step, AT);
+    let block = b.close_block(block, None, Ty::VOID, AT);
+    b.close_loop(lp, block, Ty::VOID, AT);
+    let root = b.close_block(root, None, Ty::VOID, AT);
+    finish(b, root)
+}
+
+#[test]
+fn loop_hoists_only_past_scoped_parameter_writers() {
+    for writer in Writer::ALL {
+        let mut body = loop_body(Some(writer), false);
+        assert_eq!(
+            loop_loads::run(&mut body, &AliasCx),
+            Ok(()),
+            "loop hoists preserve TIR"
+        );
+        let topo = Topology::new(&body);
+        let in_loop = memory_loads(&body, 1)
+            .into_iter()
+            .filter(|&i| topo.loop_of[i] != NONE)
+            .count();
+        assert_eq!(in_loop, usize::from(!writer.scoped()), "{writer:?}");
+    }
+}
+
+#[test]
+fn an_unknown_preloop_write_keeps_the_bounds_guard() {
+    for writer in [None, Some(Writer::Formal), Some(Writer::Opaque)] {
+        let mut body = loop_body(writer, true);
+        assert_eq!(
+            loop_loads::run(&mut body, &AliasCx),
+            Ok(()),
+            "bounds proof preserves TIR"
+        );
+        let decided = (0..body.len())
+            .filter(|&i| body.tags[i] == Tag::If && body.data[i][0] & Ref::CONST_BIT != 0)
+            .count();
+        assert_eq!(
+            decided,
+            usize::from(!matches!(writer, Some(Writer::Opaque))),
+            "{writer:?}"
+        );
+    }
+}
+
+fn scoped_reads(width: usize, depth: usize, writer: Writer) -> Body {
+    let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+    let root = b.open_block();
+    let xs = local(&mut b, SHARED);
+    let mut scopes = Vec::new();
+    for _ in 0..depth {
+        scopes.push(b.open_block());
+    }
+    write(&mut b, writer);
+    for _ in 0..width {
+        if writer.scoped() {
+            write(&mut b, writer);
+        }
+        load(&mut b, xs, 1);
+    }
+    for scope in scopes.into_iter().rev() {
+        let child = b.close_block(scope, None, Ty::VOID, AT);
+        let empty = b.refs_record(&[]);
+        b.emit(Tag::Scope, child.0, empty, Ty::VOID, AT);
+    }
+    let root = b.close_block(root, None, Ty::VOID, AT);
+    finish(b, root)
+}
+
+#[test]
+fn a_scope_does_not_lift_a_load_before_an_unknown_writer() {
+    let mut body = scoped_reads(2, 2, Writer::Opaque);
+    assert_eq!(
+        load_reuse::run(&mut body, &AliasCx),
+        Ok(()),
+        "scope reuse preserves TIR"
+    );
+    let loads = memory_loads(&body, 1);
+    assert_eq!(
+        loads.len(),
+        1,
+        "the two post-write loads may reuse one another"
+    );
+    let topo = Topology::new(&body);
+    let block = topo.blk[loads[0]] as usize;
+    assert_eq!(
+        body.tags[topo.owner[block] as usize],
+        Tag::Scope,
+        "the actual load must remain in the scope after its writer"
+    );
+}
+
+#[test]
+fn scoped_writer_census_scales_at_width_1000_and_depth_20() {
+    let work = |width, depth| {
+        let mut body = scoped_reads(width, depth, Writer::Formal);
+        let (result, work) = count_scans(|| load_reuse::run(&mut body, &AliasCx));
+        assert_eq!(result, Ok(()), "generated scope reuses");
+        assert_eq!(memory_loads(&body, 1).len(), 1);
+        work
+    };
+    let small = work(100, 20);
+    let wide = work(1000, 20);
+    let shallow = work(1000, 2);
+    assert!(
+        small > 0 && wide <= 11 * small,
+        "width100/1000 work: {small}/{wide}"
+    );
+    assert!(wide <= shallow + 200, "depth2/20 work: {shallow}/{wide}");
+}

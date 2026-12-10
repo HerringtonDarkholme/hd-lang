@@ -1,0 +1,8 @@
+# test: a mutable top-level argument conflicts with a shared argument
+# Spec 13 Writes While Borrowed: ref.excl.args.
+fn read(alias: &mut List[i32], xs: &List[i32]) -> void:
+    _ := xs.len()
+    _ := alias.pop()
+
+let mut VALUES = [+1, 2]
+read(&mut VALUES, &VALUES) # diagnostic: conflicting-access

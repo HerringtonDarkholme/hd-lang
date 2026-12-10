@@ -1,0 +1,8 @@
+# test: overlapping tuple paths of a top-level binding conflict
+# Spec 13 Writes While Borrowed: ref.excl.args.
+fn read(xs: &List[i32], alias: &mut List[i32]) -> void:
+    _ := xs.len()
+    _ := alias.pop()
+
+let mut PAIR = ([+1], [+2])
+read(&PAIR._0, &mut PAIR._0) # diagnostic: conflicting-access

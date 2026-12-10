@@ -558,6 +558,16 @@ impl hd_opt::prove::Cx for Env<'_> {
             }
         )
     }
+    fn mutable_ref(&self, t: Ty) -> bool {
+        matches!(
+            self.run.pool.get(t),
+            TyData::Ref {
+                mutable: true,
+                counted: false,
+                ..
+            }
+        )
+    }
     fn call_writes(&self, callee: &Callee) -> bool {
         OwnCx::call_writes(self, callee).any()
     }

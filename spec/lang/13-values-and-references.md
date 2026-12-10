@@ -684,6 +684,9 @@ fn set_name(to: &mut string, from: &string) -> void:
 fn copy_name(u: &mut User, v: &User) -> void:
     set_name(&mut u.name, &u.name) # error: conflicting-access
     set_name(&mut u.name, &v.name) # valid: another place
+
+let mut GLOBAL_USER = User { name: "Ada", age: +1 }
+set_name(&mut GLOBAL_USER.name, &GLOBAL_USER.name) # error: conflicting-access
 ```
 
 1. r[ref.excl.shared] While a shared reference `&p` is live, a write to `p` or to a place that overlaps it is an error. Error: `conflicting-access`.
@@ -701,6 +704,8 @@ fn copy_name(u: &mut User, v: &User) -> void:
 11. r[ref.excl.args.after] An argument after a written `&mut p` argument may not use `p` or an overlapping place. The arguments of a `&mut self` method call may read the receiver's place, as in `xs.push(xs.len())`. Error: `conflicting-access`.
 12. r[ref.excl.args.shared] An argument after a `&` of `p` that the call takes, written or for a `&self` receiver, may not write or move `p` or an overlapping place: `referred(&ys, ys.pop())` is an error, and `referred(&ys, ys.len())` is valid. An element reference falls under [`ref.elem.conflict`](#r-ref.elem.conflict) instead. Error: `conflicting-access`.
 13. r[ref.excl.args.pointer] A `*T` or `*mut T` argument accesses its whole pointee for the call's other arguments: a `*mut` writes it and a `*T` reads it. So `inspect(view, &mut view.n)` and `mutate(boxed, &boxed.n)` are errors, and `look(view, &view.n)` is valid. Passing a pointer is no access at run time. Error: `conflicting-access`.
+14. r[ref.excl.args.storage] The rules for overlapping call arguments also cover top-level bindings and their paths, with the overlap test of [`ref.excl.place`](#r-ref.excl.place).
+15. r[ref.excl.params.disjoint] The places lent to distinct `&` or `&mut` parameters never overlap when either parameter is `&mut`.
 
 ```text
 struct Bag:
@@ -730,6 +735,10 @@ fn early(bag: Bag) -> usize:
 > reader sees behind its back, and a `&mut` holder expects the same of its
 > place. A move would leave the reference pointing at a value that another
 > owner may free.
+>
+> The parameter guarantee follows from the caller's overlap checks, including
+> checks of top-level arguments. It does not separate a parameter from a
+> global, a counted-pointer pointee or a closure-shared variable.
 >
 > A call's result locks its whole source, as in Rust, unless its
 > signature names the field the result points into ([Result Paths](#result-paths)). The fixes are

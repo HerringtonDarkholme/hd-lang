@@ -88,9 +88,14 @@ pub trait Cx {
     }
     /// The intrinsic `callee` names, if it names one.
     fn intrinsic(&self, callee: &Callee) -> Option<String>;
-    /// Whether `t` is a shared local reference, `&T`: its referent is
-    /// written by no place while it is live (`ref.excl.shared`).
+    /// Whether `t` is a shared local reference, `&T`. This describes
+    /// the borrow kind, not immutability against aliases outside parameters.
     fn shared_ref(&self, _t: Ty) -> bool {
+        false
+    }
+    /// Whether `t` is a mutable local reference, `&mut T`, rather than
+    /// a counted pointer. Distinct borrowed parameters are disjoint.
+    fn mutable_ref(&self, _t: Ty) -> bool {
         false
     }
     /// Whether a call of `callee` may write memory its caller reaches
@@ -1326,6 +1331,9 @@ fn scans(n: usize) {
 }
 
 #[cfg(test)]
+mod parameter_alias_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
@@ -1400,24 +1408,24 @@ mod tests {
     ) -> R {
         run(&BodyFacts::new(body).lists(body, &Facts, cell))
     }
-    fn build() -> TirBuilder {
+    pub(super) fn build() -> TirBuilder {
         TirBuilder::new(DefId::from_raw(1), BodyKind::Fn)
     }
-    fn local(b: &mut TirBuilder, ty: Ty) -> hd_base::LocalId {
+    pub(super) fn local(b: &mut TirBuilder, ty: Ty) -> hd_base::LocalId {
         b.local(ty, Symbol::NONE, local_flags::PARAM, AT)
     }
-    fn finish(b: TirBuilder, root: Ref) -> Body {
+    pub(super) fn finish(b: TirBuilder, root: Ref) -> Body {
         b.finish_tolerating(root, &[], &[22])
             .expect("structural TIR")
     }
-    fn read(b: &mut TirBuilder, root: PlaceRoot, proj: Vec<Proj>, ty: Ty) -> Ref {
+    pub(super) fn read(b: &mut TirBuilder, root: PlaceRoot, proj: Vec<Proj>, ty: Ty) -> Ref {
         let word = b.place(&Place { root, proj });
         b.emit(Tag::Read, word, ReadMode::Use as u32, ty, AT)
     }
     fn element(b: &mut TirBuilder, list: Ref, index: Ref) -> Ref {
         read(b, PlaceRoot::Value(list), vec![Proj::Elem(index)], Ty::I32)
     }
-    fn call(b: &mut TirBuilder, def: u32, args: &[Ref], ty: Ty) -> Ref {
+    pub(super) fn call(b: &mut TirBuilder, def: u32, args: &[Ref], ty: Ty) -> Ref {
         b.call(
             &Callee::Item {
                 def: DefId::from_raw(def),
@@ -1714,7 +1722,7 @@ mod tests {
         before: u32,
         incoming: hd_base::LocalId,
     }
-    fn test_branch(b: &mut TirBuilder, label: u32, condition: Ref) -> Ref {
+    pub(super) fn test_branch(b: &mut TirBuilder, label: u32, condition: Ref) -> Ref {
         let yes = b.open_block();
         let yes = b.close_block(yes, None, Ty::VOID, AT);
         let no = b.open_block();

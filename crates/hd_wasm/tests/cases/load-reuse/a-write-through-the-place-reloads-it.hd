@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
-# A load reloads after a write that may reach its place, in each form: a
-# `&mut` alias of the field (`*_alias`), a write through another `*mut`
-# that may be the same object (`*_ptr`), and a callee that takes the
-# reference as `&mut` (`*_mut`). Each loads `p.a` again after the write in
-# a direct call, a method (`method_alias` calls one on the field `o.w`),
-# an inlined callee and a loop. Under a `&T`, `through` loads `c.inner.a`
-# again after `bump_ptr`, from the `c.inner` its first load read.
+# A load reloads after a possible write through its place or alias.
+# `*_alias` lends the field, `*_ptr` may reach the same object, and
+# `*_mut` passes the referent to a writer. Direct, method, inlined and
+# loop forms preserve the barrier instead of reusing the earlier value.
+# Under `&T`, `through` reloads `c.inner` and its field after `bump_ptr`:
+# the formal guarantee does not exclude global or raw-pointer writes.
+# Counted pointer values are outside the borrowed-parameter guarantee.
 use std.meta.inline
 
 struct Pair:
