@@ -29,6 +29,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Optimized checked builds preserve null-release observations during module
+  initialization in std as well as user code. Reported no-op count totals
+  can increase; update tools or tests that compare those totals exactly.
+
 - A call now rejects overlapping top-level arguments when one is borrowed
   as `&mut`, with `conflicting-access`, just as it rejects local arguments.
   For example, `copy_to(&G, &mut G)` no longer compiles. Copy a value into

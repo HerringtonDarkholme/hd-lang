@@ -914,9 +914,6 @@ fn link_prepared(
         let key = input.collected.table.key[id.idx()];
         facts.index_instance(key, *id);
         let item = input.collected.table.item[id.idx()];
-        if (input.path)(item).starts_with("std/") {
-            facts.std_insts.insert(key);
-        }
         if (input.path)(item).starts_with("std/rt.cycle/") {
             facts.cycle_insts.insert(key);
         }
