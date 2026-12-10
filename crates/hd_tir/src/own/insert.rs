@@ -803,12 +803,19 @@ fn uniqueness(
                     }
                 }
                 if !readonly {
+                    // A compound assignment's check runs before its read
+                    // of the element, when nothing between can copy the
+                    // list (`compound_read`).
+                    let at = match (b.tags[i], base) {
+                        (Tag::Store, None) => compound_read(b, topo, cx, i).unwrap_or(pos),
+                        _ => pos,
+                    };
                     for k in 0..t.elems.len() {
                         let word = match base {
                             Some(w) => graft(b, w, a, t.elems[k]),
                             None => prefix(b, a, t.elems[k]),
                         };
-                        edits.insert(blk, pos, Tag::IsUnique, [word, 0], Ty::VOID, syn);
+                        edits.insert(blk, at, Tag::IsUnique, [word, 0], Ty::VOID, syn);
                     }
                 }
                 // Keep the re-rooting that `changes` planned even without
@@ -838,6 +845,52 @@ fn uniqueness(
     for k in 0..t.changes.len() {
         own_place(b, topo, t, edits, t.changes[k]);
     }
+}
+
+/// The position, in the block of the element `Store` `store`, of the
+/// statement that reads the store's own place for its value, as
+/// `place[i] op= v` lowers (`expr.assign.compound`): the read, then only
+/// reads of values that hold no count and `Prim`s, then the store. The
+/// store's `IsUnique`s may run before that read instead: nothing between
+/// copies, retains or writes a list, so the buffer each check leaves is
+/// still its place's own at the store, and making a buffer unique earlier
+/// only copies it, which changes no value the program sees. No read
+/// between may start from a value made before the read, which a check
+/// could leave reading a buffer it replaced. The read then reads the
+/// buffer the store writes, and the bounds proofs see one place read and
+/// written with no check between, as Swift hoists the
+/// `isUniquelyReferenced` check of a `modify` accessor above its read.
+/// A read through a list temporary, `[%l [%j]]` (a list in a struct in a
+/// list), is left alone: the temporary's later uses are not known here.
+/// The walk stops at any other instruction, a store among them, so the
+/// walks of a block's stores cover disjoint runs: O(n) for a body.
+fn compound_read(b: &Body, topo: &Topology, cx: &dyn OwnCx, store: usize) -> Option<u32> {
+    let blk = topo.blk[store];
+    let stmts = b.record(b.data[blk as usize][0]);
+    let end = topo.pos[store] as usize;
+    let want = b.decode_place(b.data[store][0])?;
+    let start = (0..end).rev().find_map(|k| {
+        let x = stmts[k] as usize;
+        match b.tags[x] {
+            Tag::Read if b.decode_place(b.data[x][0]).as_ref() == Some(&want) => Some(Some(k)),
+            Tag::Read if !cx.counted(b.ty[x]) => None,
+            Tag::Prim => None,
+            _ => Some(None),
+        }
+    })??;
+    // A read from a value made before `start`, in this block or another.
+    let early = stmts[start..end].iter().any(|&x| {
+        b.tags[x as usize] == Tag::Read
+            && b.decode_place(b.data[x as usize][0])
+                .is_some_and(|p| match p.root {
+                    crate::ir::PlaceRoot::Value(v) => v.as_inst().is_none_or(|r| {
+                        let r = r.0 as usize;
+                        r >= topo.blk.len() || topo.blk[r] != blk || (topo.pos[r] as usize) < start
+                    }),
+                    _ => false,
+                })
+    });
+    (!early).then(|| u32_of(start))
 }
 
 /// Marks each `for x in &xs` loop's element reference whose buffer

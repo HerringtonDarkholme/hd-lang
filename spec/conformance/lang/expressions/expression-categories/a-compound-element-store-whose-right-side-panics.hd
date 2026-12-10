@@ -1,0 +1,15 @@
+# test: an element's compound assignment whose right side panics stores nothing
+# Spec 05 Compound Assignment: expr.assign.compound.meaning, expr.order.left-to-right.
+struct Tape:
+    position: usize = 1
+    cells: List[i32] = [1, 2]
+
+fn add(tape: &mut Tape, divisor: i32) -> void:
+    tape.cells[tape.position] += 10 / divisor # panic: integer-division-by-zero
+
+pub fn main() -> void $ Console:
+    let mut tape = Tape {}
+    shared := tape.cells
+    add(&mut tape, 5)
+    println("${tape.cells[1]} ${shared[1]}")
+    add(&mut tape, 0)

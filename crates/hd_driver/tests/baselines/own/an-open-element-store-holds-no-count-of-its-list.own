@@ -48,10 +48,10 @@ fn bump[T](cells: List[Cell[T]], i: usize) -> List[Cell[T]]:
 >   %11 = Block %9 : List[Cell[T]]
     all[i].hits += 1
 >   %4 = Read copy [$1] : usize
->   %5 = Read copy [$2 [%4] .hits] : usize
->   %6 = Prim Add [%5 1:usize] : usize
->   %7 = IsUnique [$2] : ()
->   %8 = Store [$2 [%4] .hits] %6 : ()
+>   %5 = IsUnique [$2] : ()
+>   %6 = Read copy [$2 [%4] .hits] : usize
+>   %7 = Prim Add [%6 1:usize] : usize
+>   %8 = Store [$2 [%4] .hits] %7 : ()
     all
 >   %9 = Read move [$2] : List[Cell[T]]
 >   %10 = Intrinsic Empty [] : ()

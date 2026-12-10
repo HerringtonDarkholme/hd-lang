@@ -2777,6 +2777,9 @@ lang/functions/function-types-and-values/literal-suffix-default-parameter.hd	run
 lang/expressions/unary-and-binary-operators/operator-traits/operator-string-add.hd	runtime	accept	lang/05-expressions.md#r-expr.op.std.string-generic
 lang/expressions/expression-categories/compound-assign-index.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.compound.index-place
 lang/expressions/expression-categories/compound-assign-index-no-read.hd	type	reject:not-writable	lang/05-expressions.md#r-expr.assign.compound.index-place
+lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.assign.compound.meaning
+lang/expressions/expression-categories/a-compound-element-store-whose-right-side-panics.hd	runtime	panic:integer-division-by-zero	lang/05-expressions.md#r-expr.assign.compound.meaning
+lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.compound.meaning
 lang/modules/public-uses-and-visibility/use-through-pub-use-loop.hd	type	reject:re-export-loop	lang/10-modules.md#r-module.pub-use.chain.loop-use
 lang/expressions/postfix-expressions/calls/only-apply-and-update-make-a-value-callable-store.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.call.apply.place
 lang/expressions/unary-and-binary-operators/operator-traits/operator-function-left-exact.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.op.left-dispatch.exact-function

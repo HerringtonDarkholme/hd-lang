@@ -1,0 +1,10 @@
+# test: an element's compound assignment reads the element, so checks its index, before the right side runs
+# Spec 05 Compound Assignment: expr.assign.compound.meaning, expr.order.left-to-right.
+fn right_side() -> i32:
+    panic("the right side ran")
+
+pub fn main() -> void $ Console:
+    let mut cells: List[i32] = [1, 2]
+    shared := cells
+    cells[2] += right_side() # panic: index-out-of-bounds
+    println(shared[0])

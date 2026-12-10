@@ -43,10 +43,10 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %9 = LoanEnd [%7] : ()
     out[best].score += 1
 >   %10 = Read copy [$1] : usize
->   %11 = Read copy [$3 [%10] .score] : i32
->   %12 = Prim Add [%11 1:i32] : i32
->   %13 = IsUnique repeat [$3] : ()
->   %14 = Store [$3 [%10] .score] %12 : ()
+>   %11 = IsUnique repeat [$3] : ()
+>   %12 = Read copy [$3 [%10] .score] : i32
+>   %13 = Prim Add [%12 1:i32] : i32
+>   %14 = Store [$3 [%10] .score] %13 : ()
     out.push(Player { name: s, score: 0 })
 >   %15 = Read move [$2] : string
 >   %16 = Intrinsic Empty [] : ()

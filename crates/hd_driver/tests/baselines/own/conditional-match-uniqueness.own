@@ -16,10 +16,10 @@ app/main/fill
   %8 = Read copy [$1] : usize
   %9 = Prim Lt [%7 %8] : bool
   %10 = Read copy [$0] : Choice
-  %11 = Read copy [%4 [0:usize]] : usize
-  %12 = Prim Add [%11 1:usize] : usize
-  %13 = IsUnique fresh [$2] : ()
-  %14 = Store [%4 [0:usize]] %12 : ()
+  %11 = IsUnique fresh [$2] : ()
+  %12 = Read copy [%4 [0:usize]] : usize
+  %13 = Prim Add [%12 1:usize] : usize
+  %14 = Store [%4 [0:usize]] %13 : ()
   %15 = Block - : ()
   %17 = Block - : ()
   %18 = Scope %15 [] : ()
