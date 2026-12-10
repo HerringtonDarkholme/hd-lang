@@ -137,7 +137,7 @@ fn decided(
     change: impl FnOnce(&mut Disk),
 ) -> Decision {
     let start = format!("{name}.start");
-    let probes = probes("hd:FsWrite", &start, request, disk).unwrap();
+    let probes = probes("hd:FsWrite", &start, request, SystemTime::now(), disk).unwrap();
     change(disk);
     let call = Unsettled {
         module: "hd:FsWrite",
@@ -556,9 +556,15 @@ fn a_sleep_records_its_deadline_and_resumes_for_what_remains() {
     hd_base::leb::put(&mut request, (10 * second).cast_unsigned());
     let before = SystemTime::now();
     let mut nothing = Disk::default();
-    let recorded = probes("hd:Clock", "sleep.start", &request, &mut nothing)
-        .unwrap()
-        .expect("a sleep records its deadline");
+    let recorded = probes(
+        "hd:Clock",
+        "sleep.start",
+        &request,
+        SystemTime::now(),
+        &mut nothing,
+    )
+    .unwrap()
+    .expect("a sleep records its deadline");
     let after = SystemTime::now();
     let call = Unsettled {
         module: "hd:Clock",

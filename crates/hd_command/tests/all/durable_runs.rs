@@ -232,7 +232,8 @@ fn a_run_past_its_time_limit_resumes_with_a_new_one() {
     assert_eq!(first.status.code(), Some(3), "{}", text(&first.stderr));
     let id = announced(&text(&first.stderr));
     assert_eq!(text(&first.stdout), "charge\n");
-    // The pinned limit stops it again; `--time-limit` gives it more.
+    // The pinned limit stops it again; `--time-limit` gives it more
+    // (`cli.resume.time-limit.replace`).
     let again = run(&dir, &["resume", &id]);
     assert_eq!(again.status.code(), Some(3), "{}", text(&again.stderr));
     let resumed = run(&dir, &["resume", &id, "--time-limit", "60s"]);

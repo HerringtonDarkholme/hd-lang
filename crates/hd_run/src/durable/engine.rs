@@ -27,10 +27,12 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::time::{Duration, SystemTime};
 
 use hd_base::{HashMap, leb};
 
 use super::replay::{self, Diverged, Replay, Served};
+use super::time::{self, Clocks, SystemClocks, Timeline};
 use super::{
     Decision, End, Event, Journal, Op, Probe, Repair, Repairs, Scope, Sink, Unsettled, Waited,
     Writer,
@@ -199,6 +201,10 @@ pub struct Tier1<S: Sink> {
     /// resume loses ([`Repairs::lost`]).
     lost: Vec<(&'static str, u64)>,
     diverged: Option<String>,
+    /// The clocks durable time reads (`time.rs`).
+    clocks: Box<dyn Clocks>,
+    /// The run's monotonic timeline in this process.
+    timeline: Timeline,
 }
 
 /// What tier 1 does with an import, by its module and name.
@@ -245,6 +251,14 @@ impl<S: Sink> Tier1<S> {
     /// The engine of a run whose journal is `journal`.
     #[must_use]
     pub fn new(journal: Writer<S>) -> Tier1<S> {
+        Tier1::timed(journal, Box::new(SystemClocks::default()))
+    }
+
+    /// The engine of a run whose journal is `journal`, which reads
+    /// `clocks`: its monotonic time starts at 0.
+    #[must_use]
+    pub fn timed(journal: Writer<S>, clocks: Box<dyn Clocks>) -> Tier1<S> {
+        let timeline = Timeline::start(&*clocks, Duration::ZERO, None);
         Tier1 {
             journal,
             pending: HashMap::default(),
@@ -257,16 +271,39 @@ impl<S: Sink> Tier1<S> {
             served: false,
             lost: Vec::new(),
             diverged: None,
+            clocks,
+            timeline,
         }
     }
 
     /// The engine of a resume of `journal`, which `writer` continues
     /// ([`Writer::resume`]): it replays every row, then goes on live.
+    /// `origin` is the run's start on the wall clock, which its
+    /// monotonic time continues from.
     ///
     /// # Errors
     /// The journal holds what this engine cannot resume: a step, or a
     /// call with no reply that rows follow.
-    pub fn resume(journal: &Journal, writer: Writer<S>) -> io::Result<Tier1<S>> {
+    pub fn resume(
+        journal: &Journal,
+        writer: Writer<S>,
+        origin: SystemTime,
+    ) -> io::Result<Tier1<S>> {
+        Tier1::resume_timed(journal, writer, origin, Box::new(SystemClocks::default()))
+    }
+
+    /// [`Tier1::resume`], reading `clocks`. The run's monotonic time
+    /// goes on from `max(last recorded reading, wall now - origin)`,
+    /// computed once, here.
+    ///
+    /// # Errors
+    /// As [`Tier1::resume`].
+    pub fn resume_timed(
+        journal: &Journal,
+        writer: Writer<S>,
+        origin: SystemTime,
+        clocks: Box<dyn Clocks>,
+    ) -> io::Result<Tier1<S>> {
         let (pending, inline) = replay::in_flight(journal).map_err(io::Error::other)?;
         let flight = |op: Op, handle: Option<u32>, woken: bool| {
             let Some(Event::Intent {
@@ -289,7 +326,9 @@ impl<S: Sink> Tier1<S> {
                 woken,
             }
         };
-        let mut engine = Tier1::new(writer);
+        let timeline = Timeline::start(&*clocks, time::last_reading(journal), Some(origin));
+        let mut engine = Tier1::timed(writer, clocks);
+        engine.timeline = timeline;
         engine.in_flight = pending
             .into_iter()
             .map(|(op, h, woken)| flight(op, Some(h), woken))
@@ -386,6 +425,12 @@ impl<S: Sink> Tier1<S> {
         op: Op,
         probe: &mut dyn Probe,
     ) -> io::Result<Before> {
+        // A reading has no effect to check: the run's time answers it.
+        if time::is_monotonic(call.module, call.name) {
+            let reply = time::reply(self.timeline.reading(&*self.clocks));
+            self.journal.result(op, &reply)?;
+            return Ok(Before::Serve(reply));
+        }
         let probes = self
             .in_flight
             .iter()
@@ -401,7 +446,7 @@ impl<S: Sink> Tier1<S> {
             // The program never held what a lost call made, so it is
             // made again; a sleep for the time it has left.
             Decision::Resend | Decision::Lost => {
-                match super::sleep_remaining(&unsettled, std::time::SystemTime::now()) {
+                match super::sleep_remaining(&unsettled, self.clocks.wall()) {
                     Some(left) => Before::Resend(Ticket(op.0), nanos(left)),
                     None => Before::Dispatch(Ticket(op.0)),
                 }
@@ -508,10 +553,24 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                 Some(op) => Before::Dispatch(Ticket(op.0)),
                 None => Before::Pass,
             },
+            // The run's time, not the process's (`time.rs`).
+            Part::Call if time::is_monotonic(call.module, call.name) => {
+                let reply = time::reply(self.timeline.reading(&*self.clocks));
+                let op = self.journal.intent(
+                    call.import,
+                    (call.module, call.name),
+                    Scope::Main,
+                    call.request,
+                    None,
+                )?;
+                self.journal.result(op, &reply)?;
+                Before::Serve(reply)
+            }
             Part::Call | Part::Start => {
                 // What the file check will need, before the call can
                 // change it (`decide.rs`).
-                let probes = super::probes(call.module, call.name, call.request, probe)?;
+                let wall = self.clocks.wall();
+                let probes = super::probes(call.module, call.name, call.request, wall, probe)?;
                 let op = self.journal.intent(
                     call.import,
                     (call.module, call.name),
@@ -631,7 +690,7 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                 continue;
             }
             // A sleep is set for what remains of its deadline.
-            let request = super::sleep_remaining(&unsettled, std::time::SystemTime::now())
+            let request = super::sleep_remaining(&unsettled, self.clocks.wall())
                 .map_or_else(|| flight.request.clone(), nanos);
             self.resends.push_back((flight.op, handle, request));
             repairs.repairs.push(Repair::Resend {

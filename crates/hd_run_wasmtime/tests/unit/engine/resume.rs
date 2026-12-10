@@ -6,10 +6,12 @@
 use std::sync::{Arc, Mutex};
 
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
-use hd_run::durable::{self, Event, Journal, Sink, Tier1, Writer};
+use hd_run::durable::{self, Engine as _, Event, Journal, Sink, Tier1, Writer};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
 use hd_run_wasmtime::internals::Shared;
 use hd_run_wasmtime::{EngineConfig, HostIo, RunOptions, Wrapped};
+
+mod time;
 
 const RUN: u128 = 11;
 
@@ -110,6 +112,18 @@ fn run_with(
     engine: Tier1<Disk>,
     cancel: Option<&hd_run_wasmtime::HostInterrupt>,
 ) -> (Ran, Vec<u8>) {
+    let (ran, bytes, _) = run_in(wasm, engine, cancel, None);
+    (ran, bytes)
+}
+
+/// [`run_with`], with the time limit `wall_ms`, and whether the engine
+/// still replays at the end.
+fn run_in(
+    wasm: &[u8],
+    engine: Tier1<Disk>,
+    cancel: Option<&hd_run_wasmtime::HostInterrupt>,
+    wall_ms: Option<u64>,
+) -> (Ran, Vec<u8>, bool) {
     let engine = Arc::new(Mutex::new(engine));
     let wrapped: Wrapped = engine.clone();
     let (out, err) = (Shared::default(), Shared::default());
@@ -120,7 +134,10 @@ fn run_with(
     };
     let setup = HostSetup {
         grants: Grants::default(),
-        limits: Limits::default(),
+        limits: Limits {
+            wall_ms,
+            ..Limits::default()
+        },
         args: vec![],
         program: "durable".into(),
     };
@@ -131,13 +148,16 @@ fn run_with(
     };
     let end = hd_run_wasmtime::run_wasm(EngineConfig::default(), wasm, &setup, io, &options)
         .map(|(outcome, _)| outcome);
-    let bytes = engine.lock().unwrap().journal().sink().bytes.clone();
+    let (bytes, replaying) = {
+        let engine = engine.lock().unwrap();
+        (engine.journal().sink().bytes.clone(), engine.replaying())
+    };
     let ran = Ran {
         end,
         out: String::from_utf8(out.take()).unwrap(),
         err: String::from_utf8(err.take()).unwrap(),
     };
-    (ran, bytes)
+    (ran, bytes, replaying)
 }
 
 /// A fresh run whose journal crashes at append `left` (the header is
@@ -169,7 +189,8 @@ fn resume_with(
         torn: false,
     };
     let writer = Writer::resume(disk, RUN, &journal).expect("a writer");
-    let engine = Tier1::resume(&journal, writer).expect("an engine");
+    // No downtime: the run started now.
+    let engine = Tier1::resume(&journal, writer, std::time::SystemTime::now()).expect("an engine");
     let (ran, bytes) = run_with(wasm, engine, cancel);
     (journal, ran, bytes)
 }

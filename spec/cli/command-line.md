@@ -1672,9 +1672,13 @@ server, cannot be recorded call by call.
 8. r[cli.resume.fs.check] For `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `create_dir!`, `temp_dir!`, `hard_link!` and `symlink!`, the record holds the state of the paths the call names from before it was made. A resume returns the call's original success when the paths show its effect, makes it again when they are as recorded, and otherwise fails it with `FsError.Other` naming the path.
 9. r[cli.resume.lost] A resource that a recorded call opened, and the program still holds, is closed after a resume: its next use fails as closed.
 10. r[cli.resume.providers] A resume selects the package host providers again, as the start selected them. A resume whose selected identities are not the kept ones is refused.
-11. r[cli.resume.time-limit] `hd resume --time-limit DURATION` replaces the kept limit for this resume. A limit counts from the resume's start.
-12. r[cli.resume.cap] `hd resume` with `--cap` is refused, since a run keeps the grant it started with.
-13. r[cli.resume.exit] A resume exits with the program's status, by [`cli.exit.program`](#r-cli.exit.program).
+11. r[cli.resume.time-limit.replace] `hd resume --time-limit DURATION` replaces the kept limit for this resume.
+12. r[cli.resume.time-limit.live] A resume's limit counts from the end of its replay, so neither the replay nor the time the run was stopped spends it.
+13. r[cli.resume.time.sleep] A `sleep!` keeps the deadline it had on the wall clock when it started. A resume waits only for what is left of it, and not at all once the deadline has passed.
+14. r[cli.resume.time.monotonic] In a durable run, `monotonic` reads the run's own time. It starts when the run starts, counts the time the run was stopped, and never goes backwards across a resume.
+15. r[cli.resume.time.monotonic.base] A resume sets the run's time once, when it starts: the later of the last recorded reading and the wall-clock time since the run started. A later change of the wall clock does not move it.
+16. r[cli.resume.cap] `hd resume` with `--cap` is refused, since a run keeps the grant it started with.
+17. r[cli.resume.exit] A resume exits with the program's status, by [`cli.exit.program`](#r-cli.exit.program).
 
 ### Refused Runs
 

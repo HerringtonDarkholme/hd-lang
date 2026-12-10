@@ -117,12 +117,14 @@ use crate::journal::crc32_update;
 mod decide;
 mod engine;
 mod replay;
+mod time;
 pub use decide::{
     Decision, Probe, TEMP_NAME, Unsettled, decide, idempotent, lost_reply, made_handle, probes,
     sleep_remaining,
 };
 pub use engine::{Before, Call, Engine, Part, Ticket, Tier1};
 pub use replay::{Diverged, Repair, Repairs, Waited};
+pub use time::{Clocks, SystemClocks};
 
 /// The format number of a `Header` row.
 pub const FORMAT: u64 = 1;

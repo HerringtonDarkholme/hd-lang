@@ -1,0 +1,13 @@
+use std.time.{Clock, monotonic, now}
+
+pub fn main() -> void $ Console + Clock:
+    a := monotonic()
+    first := now()
+    b := monotonic()
+    second := now()
+    c := monotonic()
+    # Whole hours between the readings: 0 unless the run was stopped
+    # between them.
+    let hour: i64 = 3_600_000_000_000
+    println("${b.since(a).as_nanos() / hour} ${c.since(b).as_nanos() / hour}")
+    println("${second.since(first).as_nanos() >= 0}")

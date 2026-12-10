@@ -325,7 +325,9 @@ fn resume(root: &Path, id: u128, time_limit: Option<u64>, rep: &mut Reporter) ->
         );
     }
     let (writer, _lock) = run.into_parts();
-    let engine: DurableEngine = match Tier1::resume(&journal, writer) {
+    // Durable time continues from the run's start (`cli.resume.time.monotonic`).
+    let origin = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(config.origin_ns);
+    let engine: DurableEngine = match Tier1::resume(&journal, writer, origin) {
         Ok(engine) => Arc::new(Mutex::new(engine)),
         Err(e) => return refuse(rep, &refused(id, &RunError::Corrupt(e.to_string()))),
     };

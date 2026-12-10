@@ -289,7 +289,10 @@ fn resumed(w: &Writer<Vec<u8>>) -> (Tier1<Vec<u8>>, crate::durable::Journal) {
     let bytes = w.sink().clone();
     let journal = read(&bytes, RUN).unwrap();
     let writer = Writer::resume(bytes, RUN, &journal).unwrap();
-    (Tier1::resume(&journal, writer).unwrap(), journal)
+    (
+        Tier1::resume(&journal, writer, std::time::SystemTime::now()).unwrap(),
+        journal,
+    )
 }
 
 #[test]
@@ -335,7 +338,14 @@ fn a_woken_sleep_in_flight_is_sent_again_for_its_time_left_on_its_handle() {
     let sleep = ("hd:Clock", "sleep.start");
     let mut request = Vec::new();
     crate::journal::put_int_arg(&mut request, 3_600_000_000_000);
-    let probes = crate::durable::probes(sleep.0, sleep.1, &request, &mut NoProbe).unwrap();
+    let probes = crate::durable::probes(
+        sleep.0,
+        sleep.1,
+        &request,
+        std::time::SystemTime::now(),
+        &mut NoProbe,
+    )
+    .unwrap();
     let mut w = Writer::create(Vec::new(), RUN).unwrap();
     let op = w
         .intent(0, sleep, Scope::Main, &request, probes.as_deref())

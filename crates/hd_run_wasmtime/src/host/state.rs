@@ -112,6 +112,9 @@ pub struct Host {
     /// own value.
     pub(crate) env_overlay: crate::process::environment::Environment,
     base_deadline: Option<Instant>,
+    /// `--time-limit`: a durable resume arms it again where its replay
+    /// ends, so the replay does not spend it.
+    time_limit: Option<Duration>,
     /// A session's stop flag: set from another thread, read at every
     /// deadline check and epoch tick.
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -153,7 +156,8 @@ impl Host {
         grants: Grants,
         wall_ms: Option<u64>,
     ) -> Host {
-        let deadline = wall_ms.and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)));
+        let time_limit = wall_ms.map(Duration::from_millis);
+        let deadline = time_limit.and_then(|limit| Instant::now().checked_add(limit));
         Host {
             output: super::output::Output::new(io.out, io.err),
             out: Vec::new(),
@@ -183,6 +187,7 @@ impl Host {
             process_cwd: None,
             env_overlay: crate::process::environment::Environment::default(),
             base_deadline: deadline,
+            time_limit,
             interrupt: None,
             timeout_millis: None,
             journal: None,
@@ -411,17 +416,24 @@ impl Host {
             .map_err(|e| format!("the durable resume's handles: {}", e.0))
     }
 
-    /// A durable resume starts its replay: the output is muted.
+    /// A durable resume starts its replay: the output is muted, and the
+    /// time limit waits for the boundary, since the replay runs no live
+    /// call (`cli.resume.time-limit.live`).
     pub(crate) fn begin_replay(&mut self) {
         self.durable_replay = true;
         self.muted = true;
+        self.set_deadline(None);
     }
 
     /// A durable resume's replay reached the boundary, or stopped: the
-    /// output goes out again.
+    /// output goes out again, and the whole time limit counts from here.
     pub(crate) fn end_replay(&mut self) {
         if std::mem::take(&mut self.durable_replay) {
             self.muted = false;
+            let deadline = self
+                .time_limit
+                .and_then(|limit| Instant::now().checked_add(limit));
+            self.set_deadline(deadline);
         }
     }
 

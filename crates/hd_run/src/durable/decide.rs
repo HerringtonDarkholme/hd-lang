@@ -383,9 +383,9 @@ pub fn sleep_remaining(call: &Unsettled<'_>, now: SystemTime) -> Option<i64> {
 
 /// The probes of a call's intent. For a call the file check covers, the
 /// `lstat` of each path it names, as `List[Result[Entry?, FsError]]`.
-/// For a sleep, its absolute deadline on the wall clock, a `Timestamp`,
-/// which a resume in another process can still read. `None` for any
-/// other call.
+/// For a sleep, its absolute deadline on the wall clock `wall`, a
+/// `Timestamp`, which a resume in another process can still read. `None`
+/// for any other call.
 ///
 /// # Errors
 /// A probe failed.
@@ -393,12 +393,12 @@ pub fn probes(
     module: &str,
     name: &str,
     request: &[u8],
+    wall: SystemTime,
     probe: &mut dyn Probe,
 ) -> io::Result<Option<Vec<u8>>> {
     if let Some(nanos) = sleep(module, name, request) {
         let span = Duration::from_nanos(u64::try_from(nanos).unwrap_or(0));
-        let now = SystemTime::now();
-        let deadline = now.checked_add(span).unwrap_or(now);
+        let deadline = wall.checked_add(span).unwrap_or(wall);
         return Ok(Some(encode(&timestamp(deadline)).into_bytes()));
     }
     let Some(Ok(check)) = Check::of(module, name, request) else {
@@ -450,7 +450,7 @@ pub fn lost_reply(module: &str, name: &str) -> Option<Vec<u8>> {
 
 /// A reply of `payload` to the call `name`: a ready `.start`'s status 0
 /// and length, or a call's length, then the bytes.
-fn reply(name: &str, payload: &[u8]) -> Vec<u8> {
+pub(super) fn reply(name: &str, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if name
         .rsplit_once('.')
