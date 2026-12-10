@@ -3,6 +3,7 @@
 mod docs;
 pub mod format_spec;
 mod green;
+pub mod highlight;
 mod layout;
 mod lexer;
 mod names;

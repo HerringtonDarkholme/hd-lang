@@ -208,20 +208,60 @@ struct Entry {
 struct Page {
     md: String,
     html: String,
+    /// The page's items for the sidebar: kind group and anchor.
+    toc: Vec<(&'static str, String)>,
+}
+
+/// An item's sidebar group and its badge, from its signature's keyword.
+fn kind_of(signature: &str) -> (&'static str, &'static str) {
+    for word in signature.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+        match word {
+            "struct" => return ("type", "struct"),
+            "enum" => return ("type", "enum"),
+            "type" => return ("type", "type"),
+            "trait" => return ("trait", "trait"),
+            "fn" => return ("fn", "fn"),
+            "let" => return ("let", "let"),
+            _ => {}
+        }
+    }
+    ("let", "item")
 }
 
 impl Page {
     fn heading(&mut self, level: usize, prefix: &str, code: &str, anchor: Option<&str>) {
+        self.heading_with(level, prefix, code, anchor, None);
+    }
+    /// A heading, with a kind badge on the HTML page when `badge` is set;
+    /// an anchored one links to itself.
+    fn heading_with(
+        &mut self,
+        level: usize,
+        prefix: &str,
+        code: &str,
+        anchor: Option<&str>,
+        badge: Option<&str>,
+    ) {
         if let Some(a) = anchor {
             let _ = writeln!(self.md, "<a id=\"{}\"></a>", html::escape(a));
         }
         let _ = writeln!(self.md, "{} {prefix}`{code}`\n", "#".repeat(level));
         let id = anchor.map_or_else(String::new, |a| format!(" id=\"{}\"", html::escape(a)));
+        let badge = badge.map_or_else(String::new, |b| {
+            format!("<span class=\"kind {b}\">{b}</span>")
+        });
+        let name = match anchor {
+            Some(a) => format!(
+                "<a class=\"anchor\" href=\"#{}\"><code>{}</code></a>",
+                html::escape(a),
+                html::escape(code)
+            ),
+            None => format!("<code>{}</code>", html::escape(code)),
+        };
         let _ = writeln!(
             self.html,
-            "<h{level}{id}>{}<code>{}</code></h{level}>",
+            "<h{level}{id}>{badge}{}{name}</h{level}>",
             html::escape(prefix),
-            html::escape(code)
         );
     }
     /// Documentation text, in its Markdown form and in the form the HTML
@@ -235,18 +275,15 @@ impl Page {
     }
     fn signature(&mut self, sig: &str) {
         let _ = writeln!(self.md, "```hd\n{sig}\n```\n");
-        let _ = writeln!(
-            self.html,
-            "<pre><code class=\"language-hd\">{}</code></pre>",
-            html::escape(sig)
-        );
+        self.html
+            .push_str(&html::code_block(sig, Some("hd"), "sig"));
     }
     /// A list of links to items and modules, each with its summary.
     fn links(&mut self, entries: &[Entry]) {
         if entries.is_empty() {
             return;
         }
-        self.html.push_str("<ul>\n");
+        self.html.push_str("<ul class=\"entries\">\n");
         for e in entries {
             let tail = |summary: &str| {
                 if summary.is_empty() {
@@ -255,24 +292,25 @@ impl Page {
                     format!(": {summary}")
                 }
             };
+            // Every row has its summary cell, so the column rule runs
+            // the table's height.
+            let summary = format!("<span class=\"summary\">{}</span>", html::inline(&e.html));
             // An entry with no page to link to shows as code.
             if e.md_href.is_empty() {
                 let _ = writeln!(self.md, "- `{}`{}", e.code, tail(&e.md));
                 let _ = writeln!(
                     self.html,
-                    "<li><code>{}</code>{}</li>",
+                    "<li><code>{}</code>{summary}</li>",
                     html::escape(&e.code),
-                    html::inline(&tail(&e.html))
                 );
                 continue;
             }
             let _ = writeln!(self.md, "- [`{}`]({}){}", e.code, e.md_href, tail(&e.md));
             let _ = writeln!(
                 self.html,
-                "<li><a href=\"{}\"><code>{}</code></a>{}</li>",
+                "<li><a href=\"{}\"><code>{}</code></a>{summary}</li>",
                 html::escape(&e.html_href),
                 html::escape(&e.code),
-                html::inline(&tail(&e.html))
             );
         }
         self.md.push('\n');
@@ -283,7 +321,7 @@ impl Page {
         if lines.is_empty() {
             return;
         }
-        self.html.push_str("<ul>\n");
+        self.html.push_str("<ul class=\"impls\">\n");
         for l in lines {
             let _ = writeln!(self.md, "- {l}");
             let _ = writeln!(self.html, "<li>{}</li>", html::inline(l));
@@ -292,7 +330,12 @@ impl Page {
         self.html.push_str("</ul>\n");
     }
     fn section(&mut self, level: usize, s: &Section, base: &str, cx: &mut Cx<'_, '_>) {
-        self.heading(level, "", &s.anchor, Some(&s.anchor));
+        let badge = (level == 2).then(|| {
+            let (group, badge) = kind_of(&s.signature);
+            self.toc.push((group, s.anchor.clone()));
+            badge
+        });
+        self.heading_with(level, "", &s.anchor, Some(&s.anchor), badge);
         self.signature(&s.signature);
         let doc = with_examples(&s.doc, &format!("{base}.{}", s.anchor), cx.counts);
         let (md, html) = cx.both(&doc);
@@ -406,10 +449,14 @@ fn module_page(
     entries.extend(reexports(p, ex, &cx, &full));
     page.links(&entries);
     for it in &items {
+        page.html.push_str("<section class=\"item\">\n");
         page.section(2, &it.section, &base, &mut cx);
         for member in &it.members {
+            page.html.push_str("<div class=\"member\">\n");
             page.section(3, member, &base, &mut cx);
+            page.html.push_str("</div>\n");
         }
+        page.html.push_str("</section>\n");
     }
     (page, summary(&module_doc))
 }
@@ -498,6 +545,10 @@ pub fn render(p: &Package<'_>) -> Rendered {
     let mut llms_modules = String::new();
     let mut full = String::new();
     let mut root_summary = String::new();
+    let nav: Vec<(String, String)> = modules
+        .iter()
+        .map(|m| (shown_name(m.path).to_owned(), page_stem(m.path)))
+        .collect();
     for m in &modules {
         let (page, sum) = module_page(m, p, ex, &impl_lines, links, true, false);
         let stem = page_stem(m.path);
@@ -538,11 +589,28 @@ pub fn render(p: &Package<'_>) -> Rendered {
         });
         files.push(DocFile {
             path: format!("{stem}.html"),
-            text: html::page(&title, &page.html),
+            text: html::page(
+                &html::Shell {
+                    title: &title,
+                    package: p.name,
+                    modules: &nav,
+                    here: Some(&stem),
+                    toc: &page.toc,
+                },
+                &page.html,
+            ),
         });
     }
     let _ = writeln!(index.md, "# {}\n", p.name);
     let _ = writeln!(index.html, "<h1>{}</h1>", html::escape(p.name));
+    if !root_summary.is_empty() {
+        let summary = links.map_or_else(
+            || root_summary.clone(),
+            |l| from_root(l, &root_summary, p.root, "html"),
+        );
+        let _ = writeln!(index.html, "<p>{}</p>", html::inline(&summary));
+    }
+    index.html.push_str("<h2>Modules</h2>\n");
     index.links(&entries);
     files.push(DocFile {
         path: "index.md".to_owned(),
@@ -550,7 +618,16 @@ pub fn render(p: &Package<'_>) -> Rendered {
     });
     files.push(DocFile {
         path: "index.html".to_owned(),
-        text: html::page(p.name, &index.html),
+        text: html::page(
+            &html::Shell {
+                title: p.name,
+                package: p.name,
+                modules: &nav,
+                here: None,
+                toc: &[],
+            },
+            &index.html,
+        ),
     });
     let mut llms = format!("# {}\n\n", p.name);
     if !root_summary.is_empty() {

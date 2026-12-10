@@ -242,11 +242,15 @@ fn items_signatures_members_impls_and_examples() {
     assert!(!pkg.contains("helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
     let html = file(&files, "pkg.html");
     assert!(
-        html.contains("<h2 id=\"Line\"><code>Line</code></h2>"),
+        html.contains(
+            "<h2 id=\"Line\"><span class=\"kind struct\">struct</span><a class=\"anchor\" href=\"#Line\"><code>Line</code></a></h2>"
+        ),
         "{html}"
     );
     assert!(
-        html.contains("<h3 id=\"Line.new\"><code>Line.new</code></h3>"),
+        html.contains(
+            "<h3 id=\"Line.new\"><a class=\"anchor\" href=\"#Line.new\"><code>Line.new</code></a></h3>"
+        ),
         "{html}"
     );
     assert!(html.contains("<code>doc pkg.Line.new[0]</code>"), "{html}");
@@ -784,4 +788,39 @@ fn links_and_pages_follow_reexports() {
         "{pkg}"
     );
     assert!(out.broken.is_empty(), "{:?}", out.broken);
+}
+
+#[test]
+fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
+    let files = site(false);
+    let pkg = file(&files, "pkg.html");
+    // The module sidebar marks the page's own module.
+    assert!(
+        pkg.contains("<a href=\"pkg.html\" class=\"current\" aria-current=\"page\">pkg</a>"),
+        "{pkg}"
+    );
+    assert!(pkg.contains("<a href=\"text.html\">text</a>"), "{pkg}");
+    // The outline groups the page's items by kind, for the scroll spy.
+    assert!(
+        pkg.contains(
+            "<div class=\"outline-group\">Traits</div>\n<ul class=\"outline-list\">\n\
+<li><a href=\"#Show\">Show</a></li>"
+        ),
+        "{pkg}"
+    );
+    assert!(
+        pkg.contains("<li><a href=\"#total\">total</a></li>"),
+        "{pkg}"
+    );
+    assert!(
+        pkg.contains("<script>") && pkg.contains(".outline a"),
+        "{pkg}"
+    );
+    // Signatures are highlighted with the website's token classes.
+    assert!(
+        pkg.contains("<span class=\"hl-keyword\">pub</span> <span class=\"hl-keyword\">fn</span>"),
+        "{pkg}"
+    );
+    // A page with no items has no outline.
+    assert!(!file(&files, "index.html").contains("<aside"));
 }
