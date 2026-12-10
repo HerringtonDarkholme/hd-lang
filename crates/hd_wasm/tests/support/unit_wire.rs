@@ -200,6 +200,7 @@ impl Sample for crate::rt::RootProvider {
     fn sample(seed: u32) -> Self {
         Self {
             key: s(seed + 3),
+            supers: s(seed + 4),
             vtable: s(seed),
             wrap: s(seed + 1),
             owned: s(seed + 2),

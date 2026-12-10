@@ -127,6 +127,21 @@ impl DynPaths {
         Some(self.path_from_index(*self.exact.get(&(def, args))?))
     }
 
+    /// Every trait the root reaches through its supertraits, the root
+    /// excepted, each with its first path ([`DynPaths::exact_path`]), in
+    /// the order the walk met them.
+    #[must_use]
+    pub fn supers(&self) -> Vec<(Ty, Vec<u32>)> {
+        // The walk visits each trait once, so each index has one trait.
+        let mut at = vec![None; self.predecessors.len()];
+        for (&ty, &index) in &self.whole {
+            at[index] = Some(ty);
+        }
+        (at.into_iter().enumerate().skip(1))
+            .filter_map(|(index, ty)| Some((ty?, self.path_from_index(index))))
+            .collect()
+    }
+
     #[must_use]
     pub fn path(&self, to: (DefId, TyList)) -> Option<Vec<u32>> {
         Some(self.path_from_index(*self.exact.get(&to).or_else(|| self.fallback.get(&to.0))?))

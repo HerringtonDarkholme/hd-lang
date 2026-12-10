@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: program
+# @host: main.Probe
+# @helpers: entry_poll
+# A step's row may name `Base`, which the entry's `Probe < Base`
+# supplies (`req.row.entail.super`, `std-remote.steps.export`).
+# `hd.step`'s poll puts `Base` in the root's context and in its table of
+# providers, with `Probe`'s data behind the vtable widened by one load of
+# `Probe`'s table. `main`'s poll puts it in its table, so a step under
+# `Base` uses the run's own provider.
+use std.durable.step_do
+
+pub trait Base:
+    fn base(&self) -> i32
+
+@host
+pub trait Probe < Base:
+    fn probe(&self) -> i32
+
+fn based() -> i32 $ Base:
+    $.use(Base).base()
+
+pub fn main!() -> void $ Probe:
+    # subject
+    _ := step_do!("based", fn!() -> i32: based())

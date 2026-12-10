@@ -1737,10 +1737,10 @@ pub fn root_poll(
     f.global_get(Global::Root);
     f.op(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
-    let mut roots =
-        crate::rt::Roots::begin(&mut f, m, providers.len() + context.map_or(0, <[_]>::len));
+    let rows = crate::rt::root_rows(providers) + context.map_or(0, crate::rt::root_rows);
+    let mut roots = crate::rt::Roots::begin(&mut f, m, rows);
     let owned = crate::rt::host_providers(&mut f, providers, roots.as_mut());
-    let built = context.map(|c| crate::rt::root_context(&mut f, c, roots.as_mut()));
+    let built = context.map(|c| crate::rt::root_context(&mut f, m, c, roots.as_mut()));
     f.call(Sym::Inst(main));
     f.global_set(Global::Root);
     crate::rt::release_providers(&mut f, &owned);

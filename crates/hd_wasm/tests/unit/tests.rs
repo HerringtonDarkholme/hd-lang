@@ -323,6 +323,7 @@ fn every_runtime_helper_validates() {
             providers: [console, probe]
                 .map(|vtable| hd_wasm::testing::rt::RootProvider {
                     key: 0,
+                    supers: Vec::new(),
                     vtable,
                     wrap: None,
                     owned: false,

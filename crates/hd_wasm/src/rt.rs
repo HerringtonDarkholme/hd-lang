@@ -130,6 +130,11 @@ pub struct RefLayout {
 pub struct RootProvider {
     /// Its key's id, as a context holds it (`emit::ctx::key_id`).
     pub key: i64,
+    /// In a program that runs steps, each key its trait supplies through
+    /// its supertraits (`req.row.entail.super`) that no earlier provider
+    /// of the root supplies: its id, and the path of vtable loads that
+    /// widens this provider to it (`hd_mono::dyn_graph::DynPaths`).
+    pub supers: Vec<(i64, Vec<u32>)>,
     pub vtable: usize,
     pub wrap: Option<Hash128>,
     pub owned: bool,
@@ -1485,6 +1490,11 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
             worker,
             step,
         } => {
+            // A program that runs steps names its keys, and its roots
+            // record their providers (`Roots`), before any root is made.
+            if step.is_some() {
+                m.step_keys = Some(program_keys(input));
+            }
             // A worker instance runs `hd.init`, then this root
             // (`std-remote.workers.serve`).
             if let Some((serve, k)) = worker {
@@ -1497,7 +1507,6 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
             if let Some((serve, k)) = step {
                 let serve = poll(input, m, (*serve, *k), None, Vec::new(), Some(*main))?;
                 m.export("hd.step", Sym::Helper(collecting(serve)));
-                m.step_keys = Some(program_keys(input));
             }
             (*main, *key, inits.clone(), Vec::new(), *report)
         }
@@ -1732,7 +1741,7 @@ fn poll(
     for k in input.env.row_keys(main, TyList::EMPTY) {
         providers.push(root_provider(input, m, k)?);
     }
-    let context = match context {
+    let mut context = match context {
         Some(of) => {
             let keys = input.env.row_keys(of, TyList::EMPTY);
             let mut entries = Vec::with_capacity(keys.len());
@@ -1743,6 +1752,15 @@ fn poll(
         }
         None => None,
     };
+    // A key the root's own row or an earlier provider supplies keeps
+    // that provider: each key is in the root's context and table once.
+    let mut supplied: hd_base::HashSet<i64> = (providers.iter())
+        .chain(context.iter().flatten())
+        .map(|p| p.key)
+        .collect();
+    for p in providers.iter_mut().chain(context.iter_mut().flatten()) {
+        p.supers.retain(|(id, _)| supplied.insert(*id));
+    }
     let ret = input.env.ret(main).unwrap_or(Ty::VOID);
     let rvals = crate::layout::vals(input.pool, input.env, ret)?;
     let bang = m.frames.contains_key(&key).then(|| rvals.clone());
@@ -1763,8 +1781,19 @@ fn root_provider(input: &Input<'_>, m: &mut Module, k: Ty) -> StageResult<RootPr
     let wrap = input.host_refs.iter().find(|(t, _)| *t == k).map(|r| r.1);
     let bridge = input.env.host_bridge(k);
     let wire = bridge.as_ref().map_or(k, |bridge| bridge.wire);
+    // A step's row may name a key that a key of the entry's row
+    // supplies through its supertraits, as the checker entails it.
+    let supers = if m.step_keys.is_some() {
+        let graph = hd_mono::dyn_graph::DynPaths::new(input.pool, input.env, input.collected, k);
+        (graph.supers().into_iter())
+            .map(|(sup, path)| (crate::emit::key_id(input, sup), path))
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(RootProvider {
         key: crate::emit::key_id(input, k),
+        supers,
         vtable: host_vtable(input, m, wire)?,
         wrap,
         owned: bridge.is_some() && wrap.is_some(),
@@ -2085,9 +2114,10 @@ fn entry_poll(
     report: Option<Hash128>,
     then: &[(Hash128, bool)],
 ) {
-    let mut roots = Roots::begin(f, m, providers.len() + context.map_or(0, <[_]>::len));
+    let rows = root_rows(providers) + context.map_or(0, root_rows);
+    let mut roots = Roots::begin(f, m, rows);
     let owned = host_providers(f, providers, roots.as_mut());
-    let built = context.map(|c| root_context(f, c, roots.as_mut()));
+    let built = context.map(|c| root_context(f, m, c, roots.as_mut()));
     f.call(Sym::Inst(main));
     release_providers(f, &owned);
     release_context(f, built.flatten());
@@ -2108,7 +2138,7 @@ fn entry_poll(
             let owned = if *forbid {
                 Vec::new()
             } else {
-                let mut roots = Roots::begin(f, m, providers.len());
+                let mut roots = Roots::begin(f, m, root_rows(providers));
                 host_providers(f, providers, roots.as_mut())
             };
             call_init(f, *k, *forbid);
@@ -2250,7 +2280,7 @@ pub fn host_providers(
             f.call(Sym::Inst(k));
         }
         if let Some(roots) = roots.as_deref_mut() {
-            roots.record(f, p.key);
+            roots.record(f, p);
         }
         if let (true, Some(vtable)) = (p.owned, vtable) {
             let data = f.local(Val::I32);
@@ -2271,6 +2301,7 @@ pub fn host_providers(
 /// which is 0. Cost: one entry per key.
 pub fn root_context(
     f: &mut Func,
+    m: &Module,
     entries: &[RootProvider],
     mut roots: Option<&mut Roots>,
 ) -> Option<u32> {
@@ -2279,29 +2310,58 @@ pub fn root_context(
         return None;
     }
     let [c, d, v] = f.locals([Val::I32, Val::I32, Val::I32]);
-    f.u32(hd_tir::ir::u32_of(entries.len()));
+    f.u32(hd_tir::ir::u32_of(root_rows(entries)));
     f.i32(0);
     f.helper(Helper::CtxNew);
     f.set(c);
-    for (j, p) in (0u64..).zip(entries) {
-        // The provider's data and vtable; the entry keeps an owned one's
-        // count, which `host_providers` leaves for its caller.
-        host_providers(f, std::slice::from_ref(p), roots.as_deref_mut());
-        f.set(v);
-        f.set(d);
+    let mut j = 0u64;
+    let mut entry = |f: &mut Func, key: i64, path: &[u32]| {
         let off = u64::from(CTX_ENTRY) * j;
+        j += 1;
         f.get(c);
-        f.op(Instruction::I64Const(p.key));
+        f.op(Instruction::I64Const(key));
         f.op(Instruction::I64Store(mem(HEAP, CTX_DATA - 8 + off, 3)));
         f.get(c);
         f.get(d);
         f.op(Instruction::I32Store(mem(HEAP, CTX_DATA + off, 2)));
         f.get(c);
         f.get(v);
+        widen(f, path);
         f.op(Instruction::I32Store(mem(HEAP, CTX_VTABLE + off, 2)));
+    };
+    for p in entries {
+        // The provider's data and vtable; the entry keeps an owned one's
+        // count, which `host_providers` leaves for its caller.
+        host_providers(f, std::slice::from_ref(p), roots.as_deref_mut());
+        f.set(v);
+        f.set(d);
+        entry(f, p.key, &[]);
+        // Each supertrait key's entry: the same data, which it counts
+        // once more, behind the widened vtable. Data 0 counts nothing.
+        for (key, path) in &p.supers {
+            entry(f, *key, path);
+            if p.wrap.is_some() {
+                f.get(d);
+                f.call(Sym::Inst(m.runtime.retain));
+            }
+        }
     }
     f.get(c);
     Some(c)
+}
+
+/// The rows a root's `providers` take in its context and its [`Roots`]:
+/// each provider's own key and its supertrait keys.
+pub fn root_rows(providers: &[RootProvider]) -> usize {
+    providers.iter().map(|p| 1 + p.supers.len()).sum()
+}
+
+/// Widens the vtable on the stack to a supertrait's along `path`: one
+/// load of each parent's table address (`hd_mono::dyn_graph`).
+fn widen(f: &mut Func, path: &[u32]) {
+    for &step in path {
+        f.op(Instruction::I32Load(mem(HEAP, u64::from(step), 2)));
+    }
 }
 
 /// Takes the entry's count of the context [`root_context`] built: the
@@ -2364,23 +2424,33 @@ impl Roots {
         })
     }
 
-    /// Records the provider of key id `key` that the stack holds, its
-    /// data then its vtable, in the next row, and leaves it there.
-    pub fn record(&mut self, f: &mut Func, key: i64) {
-        let at = ROOT_ROWS + u64::from(ROOT_ROW * self.row);
-        self.row += 1;
+    /// Records provider `p`, which the stack holds, its data then its
+    /// vtable, in the next rows: one for its key and one for each of its
+    /// supertrait keys, widened. Leaves it on the stack.
+    pub fn record(&mut self, f: &mut Func, p: &RootProvider) {
         f.set(self.vtable);
         f.set(self.data);
-        f.static_addr(self.table);
-        f.op(Instruction::I64Const(key));
-        f.op(Instruction::I64Store(mem(HEAP, at, 3)));
-        for (local, off) in [(self.data, 8), (self.vtable, 12)] {
-            f.static_addr(self.table);
-            f.get(local);
-            f.op(Instruction::I32Store(mem(HEAP, at + off, 2)));
+        self.row(f, p.key, &[]);
+        for (key, path) in &p.supers {
+            self.row(f, *key, path);
         }
         f.get(self.data);
         f.get(self.vtable);
+    }
+
+    fn row(&mut self, f: &mut Func, key: i64, path: &[u32]) {
+        let at = ROOT_ROWS + u64::from(ROOT_ROW * self.row);
+        self.row += 1;
+        f.static_addr(self.table);
+        f.op(Instruction::I64Const(key));
+        f.op(Instruction::I64Store(mem(HEAP, at, 3)));
+        f.static_addr(self.table);
+        f.get(self.data);
+        f.op(Instruction::I32Store(mem(HEAP, at + 8, 2)));
+        f.static_addr(self.table);
+        f.get(self.vtable);
+        widen(f, path);
+        f.op(Instruction::I32Store(mem(HEAP, at + 12, 2)));
     }
 }
 

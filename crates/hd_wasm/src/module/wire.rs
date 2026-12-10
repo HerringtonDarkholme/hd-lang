@@ -406,6 +406,7 @@ wire_newtype!(super::DataId);
 wire_struct!(super::DataAddr { data, offset });
 wire_struct!(crate::rt::RootProvider {
     key,
+    supers,
     vtable,
     wrap,
     owned
