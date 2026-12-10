@@ -149,20 +149,18 @@ fn access(
         (PlaceRoot::Local(l), proj) if !captured[l.idx()] => {
             let deref = proj.first() == Some(&Proj::Deref);
             let rest = &proj[usize::from(deref)..];
-            let fields = rest
+            // The field indices up to the first other step, which must be
+            // the list's element.
+            let path: Vec<u32> = rest
                 .iter()
-                .take_while(|s| matches!(s, Proj::Field(_)))
-                .count();
-            let Some(Proj::Elem(ix)) = rest.get(fields) else {
-                return None;
-            };
-            let path: Vec<u32> = rest[..fields]
-                .iter()
-                .map(|s| match s {
-                    Proj::Field(k) => *k,
-                    _ => unreachable!("ruled out: the fields counted above"),
+                .map_while(|s| match s {
+                    Proj::Field(k) => Some(*k),
+                    _ => None,
                 })
                 .collect();
+            let Some(Proj::Elem(ix)) = rest.get(path.len()) else {
+                return None;
+            };
             let list = match (deref, path.is_empty()) {
                 (false, true) => List::Local(l.raw()),
                 (true, true) => List::Referent(l.raw()),
