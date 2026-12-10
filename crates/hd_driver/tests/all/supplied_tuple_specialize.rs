@@ -149,7 +149,7 @@ fn existing_read_only_string_helpers_keep_their_effects() {
     let store = MemoryStore::default();
     let host = Host {
         render_tir: &[
-            "std/encoding.serde/member_name",
+            "std/encoding.serde/member_name_nonempty",
             "std/encoding.serde/case_name",
             "std/text/concat_all",
             "app/main/impl Reader.name",
@@ -170,7 +170,7 @@ fn existing_read_only_string_helpers_keep_their_effects() {
         },
     );
     assert!(!out.diags.has_errors(), "{}", out.render());
-    let owned = &out.own_text["std/encoding.serde/member_name"].text;
+    let owned = &out.own_text["std/encoding.serde/member_name_nonempty"].text;
     assert!(
         owned
             .lines()
