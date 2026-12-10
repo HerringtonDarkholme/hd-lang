@@ -728,7 +728,7 @@ run inside one Temporal activity is worth a prototype once tier 1 exists.
 - **Package providers** (`crates/hd_run_wasmtime/src/host/package.rs`): linked before the ordinary imports, through the same interception point. C providers may take pointers into guest memory; the engine records those bytes (above).
 - **`block_on`** waits inside `hd:rt.block` with a Wasm stack active (`hd_wasm/src/emit.rs`, `crates/hd_run_wasmtime/src/host/rt.rs`).
 - **Checkpoints** (`session.rs`): memories, numeric globals and the table length, taken after a REPL input completes.
-- **Files** (`fs/durable.rs`): an ordinary run's writes don't sync, and the spec promises no durability across a machine crash (`spec/std/fs.md`). A durable run syncs each write's file and each changed directory before the result row (`cli.durable.fs.sync`).
+- **Files** (`fs/durable.rs`): an ordinary run's writes don't sync, and the spec promises no durability across a machine crash (`spec/std/fs.md`). A durable run syncs each write's file, and outside Windows each changed directory, before the result row (`cli.durable.fs.sync`).
 - **Errors** (`lib/std/io.hd`): `IoError` already has `Closed`, used for a lost resource. `Interrupted` is retried by std's readers, so it is not used.
 - **Design**: [live-execution §4–5](../compiler/live-execution.md#4-the-journal), which has no resume section.
 - **Spec**:

@@ -649,8 +649,9 @@ impl Place {
     /// directory's path. A place that names a granted entry itself is
     /// held by the handle's own directory. Windows opens no directory as
     /// a file without backup semantics, and NTFS journals its directory
-    /// changes, so there it syncs nothing, as SQLite's `winSync` does not.
-    pub(crate) fn sync_holder(&self) -> io::Result<PathBuf> {
+    /// changes, so there it syncs nothing and gives `None`, as SQLite's
+    /// `winSync` syncs no directory.
+    pub(crate) fn sync_holder(&self) -> io::Result<Option<PathBuf>> {
         let holder = |path: &Path| {
             path.parent()
                 .filter(|p| !p.as_os_str().is_empty())
@@ -658,16 +659,16 @@ impl Place {
                 .to_owned()
         };
         if cfg!(windows) {
-            return self.resolved().map(holder).ok_or_else(|| match self {
-                Place::Unreachable(error) => again(error),
-                _ => io::ErrorKind::NotFound.into(),
-            });
+            return match self {
+                Place::Unreachable(error) => Err(again(error)),
+                _ => Ok(None),
+            };
         }
         match self {
             Place::Ambient(path) => {
                 let dir = holder(path);
                 std::fs::File::open(&dir)?.sync_all()?;
-                Ok(dir)
+                Ok(Some(dir))
             }
             Place::Under {
                 dir, rel, target, ..
@@ -677,7 +678,7 @@ impl Place {
                     None => dir.try_clone()?,
                 };
                 opened.into_std_file().sync_all()?;
-                Ok(holder(target))
+                Ok(Some(holder(target)))
             }
             Place::Unreachable(error) => Err(again(error)),
         }

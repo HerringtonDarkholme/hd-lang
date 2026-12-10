@@ -51,10 +51,12 @@ pub(crate) fn handle(file: &std::fs::File, path: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Syncs the directory that holds `place`'s entry.
+/// Syncs the directory that holds `place`'s entry, where the platform
+/// syncs directories (not on Windows: `Place::sync_holder`).
 pub(crate) fn holder(place: &Place) -> Result<(), Failure> {
-    let dir = place.sync_holder().map_err(|e| Failure::new("fsync", e))?;
-    note(|| Synced::Dir(dir));
+    if let Some(dir) = place.sync_holder().map_err(|e| Failure::new("fsync", e))? {
+        note(|| Synced::Dir(dir));
+    }
     Ok(())
 }
 

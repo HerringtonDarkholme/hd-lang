@@ -1649,7 +1649,7 @@ hd resume --cancel 7f3a2c...              # ends a stopped run
 5. r[cli.durable.pin] The run keeps the module it runs, the grant, the program's arguments, the working directory and the time limit.
 6. r[cli.durable.pin.providers] It also keeps the identity, by [`module.host.package.identity`](../lang/10-modules.md#r-module.host.package.identity), of each package host provider the program binds.
 7. r[cli.durable.record] Each host call is recorded before it is made, and its result before the program receives it.
-8. r[cli.durable.fs.sync] An `FsWrite` call that writes a file's bytes, or adds, removes or renames a directory entry, syncs those to storage before its result is recorded. A write or `set_len!` through an open file syncs the file the same way. So a recorded write survives power loss.
+8. r[cli.durable.fs.sync] An `FsWrite` call that writes a file's bytes, or adds, removes or renames a directory entry, syncs those to storage before its result is recorded. A write or `set_len!` through an open file syncs the file the same way. So a recorded write survives power loss. On Windows, a directory's entries are not synced, so power loss may lose a new or renamed name even when the file's bytes are kept.
 9. r[cli.durable.fs.temp] A `temp_dir!` call's directory name is drawn and recorded before the directory is made.
 10. r[cli.durable.engine] A durable run runs on the Wasmtime engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
 11. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.

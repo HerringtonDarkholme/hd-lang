@@ -41,6 +41,20 @@ fn effects() -> (tempfile::TempDir, PathBuf, Vec<u8>) {
     (dir, root, build(&source))
 }
 
+/// A sync as the test compares it: whether it is a file's, and its path
+/// with `/` separators and no verbatim prefix. On Windows the trace holds
+/// a path as the program wrote it, `//?/C:/...`, and `canonicalize` gives
+/// `\\?\C:\...` for the same directory.
+fn shown(synced: &Synced) -> (bool, String) {
+    let (file, path) = match synced {
+        Synced::File(p) => (true, p),
+        Synced::Dir(p) => (false, p),
+        Synced::Journal(_) => unreachable!("ruled out: journal syncs split the segments"),
+    };
+    let path = path.to_string_lossy().replace('\\', "/");
+    (file, path.strip_prefix("//?/").unwrap_or(&path).to_owned())
+}
+
 #[test]
 fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result() {
     let (_dir, root, wasm) = effects();
@@ -75,7 +89,11 @@ fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result()
     let at = |p: &str| -> PathBuf { root.join(p) };
     let file = |p: &str| Synced::File(at(p));
     let dir = |p: &str| Synced::Dir(if p.is_empty() { root.clone() } else { at(p) });
-    let mut expected: Vec<(&str, Vec<Synced>)> = vec![
+    let segments: Vec<_> = segments
+        .into_iter()
+        .map(|(before, files, after)| (before, files.iter().map(shown).collect::<Vec<_>>(), after))
+        .collect();
+    let expected: Vec<(&str, Vec<Synced>)> = vec![
         ("create_dir", vec![dir("")]),
         ("write_text", vec![file("out/a"), dir("out")]),
         ("write_text", vec![file("out/a")]),
@@ -91,7 +109,21 @@ fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result()
         ("create", vec![dir("out")]),
         ("FileWriter.write", vec![file("out/h")]),
     ];
-    expected.retain(|(method, _)| !(cfg!(windows) && *method == "symlink"));
+    // Windows syncs no directory (`Place::sync_holder`), so a call that
+    // changes only a directory's entries syncs nothing there.
+    let expected: Vec<(&str, Vec<(bool, String)>)> = expected
+        .into_iter()
+        .filter(|(method, _)| !(cfg!(windows) && *method == "symlink"))
+        .map(|(method, want)| {
+            let want: Vec<_> = want
+                .iter()
+                .filter(|s| !(cfg!(windows) && matches!(s, Synced::Dir(_))))
+                .map(shown)
+                .collect();
+            (method, want)
+        })
+        .filter(|(_, want)| !want.is_empty())
+        .collect();
     assert_eq!(segments.len(), expected.len(), "{segments:#?} {before:?}");
     for ((before, files, after), (method, want)) in segments.iter().zip(&expected) {
         // The intent is the row synced just before the syncs, and the
