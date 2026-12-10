@@ -71,6 +71,19 @@ pub struct LineTable {
 /// (`hd_tir::ir::INLINED`).
 const INLINED: u32 = 1 << 31;
 
+/// Property-test frame classes use canonical item paths, shared by both engines.
+fn frame_class(item: &str, hidden: bool) -> char {
+    if hidden {
+        'h'
+    } else if matches!(item, "std/testing/prop_case" | "std/testing/prop_with_case") {
+        'p'
+    } else if item.starts_with("std/") {
+        's'
+    } else {
+        'u'
+    }
+}
+
 impl LineTable {
     /// Reads the table of a module; a module without `hd.lines` has no rows.
     pub fn parse(wasm: &[u8]) -> Result<LineTable, String> {
@@ -307,15 +320,7 @@ impl LineTable {
                 let item = name
                     .rsplit_once('#')
                     .map_or(name.as_str(), |(item, _)| item);
-                if hidden(item) {
-                    'h'
-                } else if matches!(item, "std.testing.prop_case" | "std.testing.prop_with_case") {
-                    'p'
-                } else if item.starts_with("std.") {
-                    's'
-                } else {
-                    'u'
-                }
+                frame_class(item, hidden(item))
             })
             .collect()
     }
@@ -538,6 +543,41 @@ mod tests {
         assert_eq!(table.defined_function_name(1), Some("app/main/f#0"));
         assert_eq!(table.defined_function_name(2), None);
         assert_eq!(table.defined_function_name(u32::MAX), None);
+        Ok(())
+    }
+
+    #[test]
+    fn property_frame_classes_read_stable_item_paths() -> Result<(), Box<dyn std::error::Error>> {
+        for names in ["name", "hd.names"] {
+            for (path, class) in [
+                ("std/testing/assert#0", "s"),
+                ("std/testing/prop_case#0", "p"),
+                ("std/testing/prop_with_case#0", "p"),
+                ("std/testing/assert_equal#0", "h"),
+                ("app/main/assert#0", "u"),
+                ("stdish/testing/assert#0", "u"),
+            ] {
+                let mut wasm = module(names);
+                super::cut_names(&mut wasm);
+                let mut entries = vec![1, 2];
+                leb(&mut entries, u32::try_from(path.len())?);
+                entries.extend(path.bytes());
+                if names == "name" {
+                    let mut subsection = vec![1];
+                    leb(&mut subsection, u32::try_from(entries.len())?);
+                    subsection.extend(entries);
+                    custom(&mut wasm, names, &subsection);
+                } else {
+                    custom(&mut wasm, names, &entries);
+                }
+                let table = LineTable::parse(&wasm)?;
+                assert_eq!(
+                    table.classes(|item| item == "std/testing/assert_equal"),
+                    format!("hh{class}"),
+                    "{names}: {path}"
+                );
+            }
+        }
         Ok(())
     }
 
