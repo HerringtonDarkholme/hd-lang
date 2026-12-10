@@ -9,6 +9,7 @@ std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.ma
 std/encoding.json/encode_pretty#0 [List[app.main.Row]]
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
+std/encoding.serde/member_name_nonempty#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
@@ -80,7 +81,6 @@ std/rt.cycle/mark#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/rt.cycle/visit#0
-std/encoding.serde/member_name#0
 std/result/expect_failed#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
