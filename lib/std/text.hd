@@ -18,7 +18,7 @@ use std.format.DebugWriter
 use std.num.{Integer, ParseNumberError}
 use std.rt.TextBuffer
 use std.rt.{new_string, string_bytes, copy, load_u64, store_u8, Ptr}
-use std.meta.inline
+use std.meta.{cold, inline}
 use std.float_text_internal.parse_decimal
 use std.rt.{
     bytes_len,
@@ -286,11 +286,16 @@ impl string:
     # shares the bytes (spec/lang/10-modules.md#r-module.string.slice.shared).
     ## Returns the characters from byte offset `start` up to `end`, sharing the string's bytes.
     ## See [module.string.slice](../../spec/lang/10-modules.md#r-module.string.slice).
+    @inline
     pub fn slice(self, start: usize, end: usize) -> string:
-        if start > end || end > bytes_len(self):
-            panic_with("index-out-of-bounds", "string slice out of bounds")
-        if !boundary(self, start) || !boundary(self, end):
-            panic_with("index-out-of-bounds", "string slice offset is inside a character")
+        size := bytes_len(self)
+        if start > end || end > size:
+            slice_out_of_bounds()
+        # Offset 0 and the end are always boundaries, so only an offset
+        # inside the string reads its byte.
+        inside := start != 0 && start < size && continuation_byte(bytes_at(self, start))
+        if inside || (end < size && continuation_byte(bytes_at(self, end))):
+            slice_inside_character()
         bytes_slice(self, start, end)
 
     ## Whether index is a UTF-8 scalar boundary, including the end of the string.
@@ -1644,8 +1649,18 @@ fn scalar_count(text: string) -> usize:
         found = found + 1
     found
 
+# A UTF-8 continuation byte is `10xxxxxx`.
 fn continuation_byte(byte: u8) -> bool:
-    byte >= 128 && byte < 192
+    byte & 192 == 128
+
+# The refusals of `slice`, kept out of its inlined body.
+@cold
+fn slice_out_of_bounds() -> never:
+    panic_with("index-out-of-bounds", "string slice out of bounds")
+
+@cold
+fn slice_inside_character() -> never:
+    panic_with("index-out-of-bounds", "string slice offset is inside a character")
 
 # cost: O(input + needle + output bytes), reusing the existing Two-Way
 # searcher once. Piece views are concatenated once. An optional decreasing

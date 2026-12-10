@@ -96,7 +96,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 3760 ;; &"file was not opened for writing"
+      i32.const 3786 ;; &"file was not opened for writing"
       i32.const 31
       return
     end
@@ -136,7 +136,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t2
-    i32.const 96
+    i32.const 98
     i32.store $heap
     local.get $t2
     local.get $t1

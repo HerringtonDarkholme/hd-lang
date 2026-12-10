@@ -298,7 +298,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $$test0 (local $t1 i32) (local $value.0 i32) (local $value.1 i32) (local $value.2'2 i32) (local $value.3 i64) (local $value.4 f64) (local $value.5'2 i32) (local $t0 i32) (local $value.5'1 i32) (local $t4 i32) (local $t2 i64) (local $t3 f64) (local $value.2'1 i32) (local $t5 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
@@ -326,7 +326,7 @@
       end
       i32.const 1011 ;; &"invalid JSON"
       i32.const 12
-      i32.const 9
+      i32.const 11
       call_indirect $table0 (param i32 i32)
       unreachable
     end

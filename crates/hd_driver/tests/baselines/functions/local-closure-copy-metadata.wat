@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 27 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $borrowed (param $values i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack

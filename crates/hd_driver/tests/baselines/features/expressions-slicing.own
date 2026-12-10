@@ -9,15 +9,80 @@ fn str_slice(s: string) -> string:
     s.slice(1, 3)
 > app/main/str_slice
 >   local $0 s: string [param read]
->   %0 = Read borrow [$0] : string
->   %1 = Call std/text/impl string.slice[] (%0, 1:usize, 3:usize) tail : string
->   %2 = Retain %1 Operation operand 0 #0 : ()
->   %3 = Intrinsic ParamOwned [0:i32] : bool
->   %4 = Drop [$0] : ()
+>   local $2 start: usize [read]
+>   local $3 end: usize [read]
+>   local $4 size: usize [:= read assigned]
+>   local $6 byte: u8 [read]
+>   local $7 byte: u8 [read]
+>   %0 = Store [$2] 1:usize : ()
+>   %1 = Store [$3] 3:usize : ()
+>   %2 = Read borrow [$0] : string
+>   %3 = Call std/core/bytes_len[] (%2) : usize
+>   %4 = Store [$4] %3 : ()
 >   %5 = Block - : ()
->   %6 = If %3 [%5 -] : ()
->   %7 = Release %8 Exit local $0 #2 : ()
->   %8 = Block %1 : string
+>   %6 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Read copy [$3] : usize
+>   %9 = Read copy [$4] : usize
+>   %10 = Prim Gt [%8 %9] : bool
+>   %11 = Block %10 : bool
+>   %12 = Scope %11 [] : bool
+>   %13 = Call std/text/slice_out_of_bounds[] () : never
+>   %14 = Block - : never
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Block - : ()
+>   %17 = Block - : ()
+>   %18 = Read copy [$2] : usize
+>   %19 = Read copy [$4] : usize
+>   %20 = Prim Lt [%18 %19] : bool
+>   %21 = Block %20 : bool
+>   %22 = Scope %21 [] : bool
+>   %23 = Read borrow [$0] : string
+>   %24 = Read copy [$2] : usize
+>   %25 = Call std/rt.bytes/bytes_at[] (%23, %24) : u8
+>   %26 = Store [$7] %25 : ()
+>   %27 = Read copy [$7] : u8
+>   %28 = Prim BitAnd [%27 192:u8] : u8
+>   %29 = Prim Eq [%28 128:u8] : bool
+>   %30 = Break L1 %29 : never
+>   %31 = Block - : bool
+>   %32 = Scope %31 [] : bool
+>   %33 = Block %32 : bool
+>   %34 = And %22 %33 : bool
+>   %35 = Read copy [$3] : usize
+>   %36 = Read copy [$4] : usize
+>   %37 = Prim Lt [%35 %36] : bool
+>   %38 = Read borrow [$0] : string
+>   %39 = Read copy [$3] : usize
+>   %40 = Call std/rt.bytes/bytes_at[] (%38, %39) : u8
+>   %41 = Store [$6] %40 : ()
+>   %42 = Read copy [$6] : u8
+>   %43 = Prim BitAnd [%42 192:u8] : u8
+>   %44 = Prim Eq [%43 128:u8] : bool
+>   %45 = Break L0 %44 : never
+>   %46 = Block - : bool
+>   %47 = Scope %46 [] : bool
+>   %48 = Block %47 : bool
+>   %49 = And %37 %48 : bool
+>   %50 = Block %49 : bool
+>   %51 = Or %34 %50 : bool
+>   %52 = Call std/text/slice_inside_character[] () : never
+>   %53 = Block - : never
+>   %54 = If %51 [%53 -] : ()
+>   %55 = Read borrow [$0] : string
+>   %56 = Read copy [$2] : usize
+>   %57 = Read copy [$3] : usize
+>   %58 = Call std/rt.bytes/bytes_slice[] (%55, %56, %57) : string
+>   %59 = Retain %58 Value #0 : ()
+>   %60 = Break L2 %58 : never
+>   %61 = Block - : string
+>   %62 = Scope %61 [] : string
+>   %63 = Intrinsic ParamOwned [0:i32] : bool
+>   %64 = Drop [$0] : ()
+>   %65 = Block - : ()
+>   %66 = If %63 [%65 -] : ()
+>   %67 = Release %68 Exit local $0 #2 : ()
+>   %68 = Block %62 : string
 >   summary kept [] borrows [$0]
 
 fn str_slice_len(s: string, n: usize) -> usize:
@@ -26,23 +91,77 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   local $0 s: string [param read]
 >   local $1 n: usize [param read]
 >   local $2 $ref: string [read assigned captured captured-assigned]
->   %0 = Read borrow [$0] : string
->   %1 = Read copy [$1] : usize
->   %2 = Call std/text/impl string.slice[] (%0, 0:usize, %1) : string
->   %3 = Retain %2 Operation operand 0 #0 : ()
->   %4 = Store [$2] %2 : ()
->   %5 = Read borrow [$2] : string
->   %6 = Call std/core/bytes_len[] (%5) : usize
->   %7 = Break L0 %6 : never
->   %8 = Block - : usize
->   %9 = Scope %8 [] : usize
->   %10 = Drop [$2] : ()
->   %11 = Intrinsic ParamOwned [0:i32] : bool
->   %12 = Drop [$0] : ()
->   %13 = Block - : ()
->   %14 = If %11 [%13 -] : ()
->   %15 = Release %16 Exit local $0 #2 : ()
->   %16 = Block %9 : usize
+>   local $5 start: usize [read]
+>   local $6 end: usize [read]
+>   local $7 size: usize [:= read assigned]
+>   local $8 inside: bool [:= read assigned]
+>   local $9 byte: u8 [read]
+>   %0 = Read copy [$1] : usize
+>   %1 = Store [$5] 0:usize : ()
+>   %2 = Store [$6] %0 : ()
+>   %3 = Read borrow [$0] : string
+>   %4 = Call std/core/bytes_len[] (%3) : usize
+>   %5 = Store [$7] %4 : ()
+>   %6 = Read copy [$5] : usize
+>   %7 = Read copy [$6] : usize
+>   %8 = Prim Gt [%6 %7] : bool
+>   %9 = Read copy [$6] : usize
+>   %10 = Read copy [$7] : usize
+>   %11 = Prim Gt [%9 %10] : bool
+>   %12 = Block %11 : bool
+>   %13 = Or %8 %12 : bool
+>   %14 = Call std/text/slice_out_of_bounds[] () : never
+>   %15 = Block - : never
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Block - : ()
+>   %18 = Coerce 0:bool [Identity -] : bool
+>   %22 = Block - : ()
+>   %23 = Coerce %18 [Identity -] : bool
+>   %34 = Block - : ()
+>   %35 = Coerce %23 [Identity -] : bool
+>   %36 = Store [$8] %35 : ()
+>   %37 = Block - : ()
+>   %38 = Read copy [$6] : usize
+>   %39 = Read copy [$7] : usize
+>   %40 = Prim Lt [%38 %39] : bool
+>   %41 = Read borrow [$0] : string
+>   %42 = Read copy [$6] : usize
+>   %43 = Call std/rt.bytes/bytes_at[] (%41, %42) : u8
+>   %44 = Store [$9] %43 : ()
+>   %45 = Read copy [$9] : u8
+>   %46 = Prim BitAnd [%45 192:u8] : u8
+>   %47 = Prim Eq [%46 128:u8] : bool
+>   %48 = Break L1 %47 : never
+>   %49 = Block - : bool
+>   %50 = Scope %49 [] : bool
+>   %51 = Block %50 : bool
+>   %52 = And %40 %51 : bool
+>   %53 = Block %52 : bool
+>   %54 = Scope %53 [] : bool
+>   %55 = Call std/text/slice_inside_character[] () : never
+>   %56 = Block - : never
+>   %57 = If %54 [%56 -] : ()
+>   %58 = Read borrow [$0] : string
+>   %59 = Read copy [$5] : usize
+>   %60 = Read copy [$6] : usize
+>   %61 = Call std/rt.bytes/bytes_slice[] (%58, %59, %60) : string
+>   %62 = Retain %61 Value #0 : ()
+>   %63 = Break L3 %61 : never
+>   %64 = Block - : string
+>   %65 = Scope %64 [] : string
+>   %66 = Store [$2] %65 : ()
+>   %67 = Read borrow [$2] : string
+>   %68 = Call std/core/bytes_len[] (%67) : usize
+>   %69 = Break L0 %68 : never
+>   %70 = Block - : usize
+>   %71 = Scope %70 [] : usize
+>   %72 = Drop [$2] : ()
+>   %73 = Intrinsic ParamOwned [0:i32] : bool
+>   %74 = Drop [$0] : ()
+>   %75 = Block - : ()
+>   %76 = If %73 [%75 -] : ()
+>   %77 = Release %78 Exit local $0 #2 : ()
+>   %78 = Block %71 : usize
 >   summary kept [] borrows [$0]
 
 fn list_slice(xs: List[string]) -> List[string]:

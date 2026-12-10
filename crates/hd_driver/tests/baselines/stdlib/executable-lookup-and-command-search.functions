@@ -14,6 +14,7 @@ std/process/ProcessError.structure handle 1#0
 std/encoding.json/impl JsonWriter.value_path#0
 std/text/debug_escape#0
 std/rt.cycle/compact#0
+std/text/slice_out_of_bounds#0
 std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
 std/format/impl DebugTuple.field#0 [&i32]
@@ -229,7 +230,6 @@ std/format/impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].deb
 std/format/dbg_nested#adapter
 std/rt.bytes/unsigned_width#0
 std/process/ProcessError.structure handle 3#0
-std/text/boundary#0
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
@@ -255,6 +255,7 @@ std/encoding.json/line_break#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugFields[std.process.ProcessOutput]]
 std/meta/Walker.data_member#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput, i32]
 std/process/ProcessOutput.structure handle 0 1#0
+std/text/slice_inside_character#0
 std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/process/ProcessError.structure handle 0 0#1
@@ -543,6 +544,7 @@ std/process/impl Command.status#0.cancel
 std/process/ProcessError.structure handle 1#0
 std/text/debug_escape#0
 std/rt.cycle/compact#0
+std/text/slice_out_of_bounds#0
 std/rt.alloc/class_of#0
 std/format/impl DebugTuple.field#0 [&i32]
 std/process/ProcessError.structure handle 5 0#1
@@ -715,7 +717,6 @@ std/format/dbg_nested#adapter
 std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.write#0
 std/process/ProcessError.structure handle 3#0
-std/text/boundary#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/process/derive Debug for ProcessOutput.debug#0
@@ -733,6 +734,7 @@ std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
 std/process/ProcessError.structure handle 0#0
 std/process/ProcessOutput.structure handle 0 1#0
+std/text/slice_inside_character#0
 std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/process/ProcessError.structure handle 0 0#1
 std/rt.cycle/collection_due#0
