@@ -1,0 +1,20 @@
+# @dump: own
+# @build: release
+# A `break` before the write defers `xs`'s check in the inner loop as in
+# the outer one. Left to the inner loop, it would decide once per round
+# and still test its flag on each step, so the outer loop keeps one
+# deferred decision. `ys`'s inner loop checks on every step before any
+# exit, so that loop hoists `ys`'s check eagerly.
+fn defer(xs: &mut List[i32], rounds: usize, stop: usize) -> void:
+    for _ in 0..rounds:
+        for i in 0..128:
+            if i == stop:
+                break
+            xs[0] += 1
+
+fn inner(ys: &mut List[i32], rounds: usize, stop: usize) -> void:
+    for round in 0..rounds:
+        if round == stop:
+            break
+        for i in 0..ys.len():
+            ys[i] += 1

@@ -37,6 +37,15 @@ fn rewrite(table: &Table, out: &mut List[i32]) -> void:
         for j in 0..3:
             out[j] = table.rows[i][j] + out[j]
 
+fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], width: usize) -> void:
+    for here in 0..marks.len():
+        marks[here] = 1
+        let slot: usize = 0
+        while slot < width:
+            table[here * width + slot] = scratch[slot]
+            slot = slot + 1
+        scratch[0] += 1
+
 tests:
     use std.testing.assert_equal
 
@@ -65,3 +74,17 @@ tests:
         fields(&mut a, &mut b)
         assert_equal(a.items, [+2, +4, +6], reason="the doubled list is the first record's")
         assert_equal(b.items, [+1, +2, +3, +2, +4, +6], reason="the grown list is the second's")
+
+    it("one parameter's row is read while another's elements change"):
+        let mut scratch = [+5, +6]
+        let mut table = [+0, +0, +0, +0, +0, +0]
+        let mut marks = [+0, +0, +0]
+        save(&mut table, &mut scratch, &mut marks, 2)
+        assert_equal(table, [+5, +6, +6, +6, +7, +6], reason="each row copies the scratch as it was")
+        assert_equal(scratch, [+8, +6], reason="the scratch changes only by its own writes")
+        let mut shared = [+1, +2, +3, +4]
+        let mut row = shared
+        let mut seen = [+0]
+        save(&mut shared, &mut row, &mut seen, 2)
+        assert_equal(shared, [+1, +2, +3, +4], reason="the copied row is the shared buffer's own")
+        assert_equal(row, [+2, +2, +3, +4], reason="the row's own write separates it")

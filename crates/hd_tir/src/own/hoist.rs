@@ -328,6 +328,10 @@ pub(crate) struct Tables {
     csteps: Vec<u32>,
     /// The `IsUnique`s of each candidate in the loop: (candidate, inst).
     hits: Vec<(u32, u32)>,
+    /// (candidate, inner loop): a check of the candidate that inner loop
+    /// runs on each iteration before any exit, so that loop's own hoist
+    /// makes it eager; sorted before use.
+    inner_eager: Vec<(u32, u32)>,
     /// Per `Body::stable_lists` row in push order, its candidate, whose
     /// steps are in `rsteps` ([`regions`]).
     rkeys: Vec<Cand>,
@@ -1614,6 +1618,22 @@ fn leaves_counted(b: &Body, topo: &Topology, visit: &mut impl FnMut()) -> Vec<bo
     out
 }
 
+/// Loop `l`'s iteration block, and whether its hoist could make a check
+/// there eager (rule 1): the entry test's prefix is pure, or there is no
+/// entry test.
+fn iteration(b: &Body, topo: &Topology, cx: &dyn OwnCx, l: u32) -> (u32, bool) {
+    match entry_test(b, topo, l) {
+        Some(e) => {
+            let mut budget = b.len();
+            let pure = loop_statements(b, l)
+                .take(e.prefix)
+                .all(|x| pure(b, cx, x, &mut budget));
+            (e.iteration, pure)
+        }
+        None => (b.data[l as usize][0], true),
+    }
+}
+
 fn hoist_loop(
     b: &mut Body,
     topo: &Topology,
@@ -1627,24 +1647,17 @@ fn hoist_loop(
     t.cands.clear();
     t.csteps.clear();
     t.hits.clear();
+    t.inner_eager.clear();
     // Rule 1: the `IsUnique`s of the iteration block, behind a pure
     // prefix; a loop with no entry test runs its body block whenever it
-    // is entered.
-    let mut blocks = match entry_test(b, topo, l) {
-        Some(e) => {
-            let mut budget = b.len();
-            if loop_statements(b, l)
-                .take(e.prefix)
-                .all(|x| pure(b, cx, x, &mut budget))
-            {
-                vec![(e.iteration, true)]
-            } else {
-                Vec::new()
-            }
-        }
-        None => vec![(b.data[l as usize][0], true)],
+    // is entered. Each block also carries whether its innermost loop
+    // reaches it on every iteration before any exit, by the rule that
+    // loop's own hoist applies, and that loop.
+    let mut blocks = match iteration(b, topo, cx, l) {
+        (blk, true) => vec![(blk, true, true, l)],
+        (_, false) => Vec::new(),
     };
-    while let Some((blk, mut eager)) = blocks.pop() {
+    while let Some((blk, mut eager, mut inner, m)) = blocks.pop() {
         for k in 0..b.record(b.data[blk as usize][0]).len() {
             let x = b.record(b.data[blk as usize][0])[k];
             let i = x as usize;
@@ -1652,13 +1665,11 @@ fn hoist_loop(
                 continue;
             }
             if b.tags[i] == Tag::Loop {
-                blocks.push((
-                    entry_test(b, topo, x).map_or(b.data[i][0], |e| e.iteration),
-                    eager,
-                ));
+                let (body, pure) = iteration(b, topo, cx, x);
+                blocks.push((body, eager, pure, x));
             } else if b.tags[i] == Tag::Match {
                 if let Some(arm) = unconditional_arm(b, i) {
-                    blocks.push((arm, eager));
+                    blocks.push((arm, eager, inner, m));
                 }
             } else if b.tags[i] == Tag::IsUnique && !t.gone[i] {
                 let word = b.data[i][0];
@@ -1671,11 +1682,16 @@ fn hoist_loop(
                     && let Some(c) = candidate(t, local, hoist)
                 {
                     t.cands[c].eager |= eager && hoist;
+                    if inner && hoist && m != l {
+                        t.inner_eager.push((u32_of(c), m));
+                    }
                 }
             }
             eager &= !t.leaves[i];
+            inner &= !t.leaves[i];
         }
     }
+    t.inner_eager.sort_stable();
     // The stable list candidates: the headers element accesses and
     // `ListLen` read.
     for x in lo..l {
@@ -1779,16 +1795,23 @@ fn hoist_loop(
                 }
             }
             // A deferred decision whose checks all stand in inner loops
-            // would test its flag on each of their iterations and keep
-            // their buffer out of locals; each inner loop hoists its own
-            // check instead, once per entry, as LLVM's LICM hoists to the
-            // innermost preheader a guard allows. cost: one pass over the
-            // loop's hits per candidate, as the edits below make.
+            // that each check on every iteration before any exit would
+            // test its flag on each of their iterations and keep their
+            // buffer out of locals. Each such inner loop hoists its own
+            // check eagerly instead, once per entry, as LLVM's LICM hoists
+            // to the innermost preheader a guard allows. An inner loop
+            // that would defer too keeps the flag tests and adds a check
+            // per entry, so the outer loop keeps the decision then.
+            // cost: one pass over the loop's hits per candidate, as the
+            // edits below make, with a binary search each.
             if c.hoist
                 && !c.eager
                 && (t.hits.iter())
                     .filter(|&&(kk, _)| kk as usize == k)
-                    .all(|&(_, x)| topo.loop_of[x as usize] != l)
+                    .all(|&(_, x)| {
+                        let m = topo.loop_of[x as usize];
+                        m != l && t.inner_eager.binary_search(&(u32_of(k), m)).is_ok()
+                    })
             {
                 break 'hoist (None, false);
             }

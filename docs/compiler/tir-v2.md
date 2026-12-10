@@ -797,10 +797,13 @@ been made unique; later covered writes use that decision without another
 uniqueness operation. The same non-sharing proof (rules 2 and 3) keeps
 that decision valid. A loop that exits before its first write copies
 nothing. An eager check remains before the loop when no exit can skip it.
-A deferred decision whose checks all stand in inner loops is left to
-those loops: each hoists its own check before it, once per entry, and
-keeps its buffer in locals, where the outer flag would be tested on every
-inner iteration. A same-block repeat of a deferred check stays a repeat.
+A deferred decision whose checks all stand in inner loops that each
+reach a check on every iteration before any exit is left to those loops:
+each hoists its own check eagerly before it, once per entry, and keeps
+its buffer in locals, where the outer flag would be tested on every inner
+iteration. An inner loop that would defer too stays under the outer
+decision, which then decides once for all its rounds. A same-block repeat
+of a deferred check stays a repeat.
 
 A deferred decision does not mark its place stable from loop entry:
 the first write can replace the buffer. When no operation in the loop can

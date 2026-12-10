@@ -29,8 +29,10 @@
 //!   parameter's reference across a call that may write, unless the body
 //!   is exclusive (`sub_flags::EXCLUSIVE`), the parameter is declared `&T`
 //!   or `&mut T` and the call does not receive the reference itself. In
-//!   such a body, a write one dereference behind another such parameter
-//!   ends no such borrow: the caller's loans keep the referents apart. Behind
+//!   any body, a write one dereference behind a never-stored `&T` or
+//!   `&mut T` parameter ends no borrow behind another such parameter:
+//!   their places never overlap (`ref.excl.params.disjoint`). A store
+//!   through the header a check returns writes the checked place. Behind
 //!   a never-stored `&T` parameter, directly or through borrows of such
 //!   places with no other dereference, only a write through it or a copy
 //!   of it does ([`reference_copies`], [`behind_param_chain`]);
@@ -1641,6 +1643,15 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         }
     }
     let copies = reference_copies(cx, own, &frame);
+    // Per local: a `&T` or `&mut T` parameter the body never stores. Two
+    // such lend places that never overlap when either is `&mut`
+    // (`ref.excl.params.disjoint`), in every body, as the hoist relies on.
+    let params = crate::own::params(b);
+    let mut disjoint = vec![false; b.local_ty.len()];
+    for &l in &params {
+        disjoint[l as usize] = frame[l as usize]
+            && crate::own::hoist::exclusive_place(b, own, l, &[super::view::DEREF]);
+    }
     // A frame local's references live in this body: each use of what may
     // point into one may write it, there and nowhere else.
     let mut frame_uses = Vec::new();
@@ -1701,6 +1712,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         lent_drops,
         may,
         excl,
+        disjoint,
         copies,
         frame,
         by_ref,
@@ -1887,6 +1899,9 @@ struct Live<'a> {
     /// whose referent exclusive mode lets a borrow live across such calls.
     may: Vec<bool>,
     excl: Vec<bool>,
+    /// Per local: a reference parameter whose referent no other such
+    /// parameter's overlaps (`ref.excl.params.disjoint`).
+    disjoint: Vec<bool>,
     /// [`reference_copies`].
     copies: Vec<u32>,
     /// Per local: a parameter the body never stores, which a borrow of all
@@ -2027,6 +2042,22 @@ fn borrowed_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
     }
 }
 
+/// The place a store into `q` writes when `q` is rooted at the header a
+/// check returns (`%h = IsUnique [*$0]`, `[%h [i]]`): the checked place
+/// with `q`'s steps after it. cost: O(steps) per write.
+fn checked_place(cx: &Cx<'_>, q: &Place) -> Option<Place> {
+    let PlaceRoot::Value(v) = q.root else {
+        return None;
+    };
+    if cx.b.tags.get(v.0 as usize) != Some(&Tag::IsUnique) {
+        return None;
+    }
+    let p = cx.places.get(v.0 as usize)?.as_ref()?;
+    let mut proj = p.proj.clone();
+    proj.extend_from_slice(&q.proj);
+    Some(Place { root: p.root, proj })
+}
+
 /// The parameter whose referent place `p` lies in: `[*$p ...]`, or
 /// through a whole read of `$p`.
 fn behind_param(cx: &Cx<'_>, p: &Place) -> Option<u32> {
@@ -2119,19 +2150,22 @@ impl Backward for Live<'_> {
         if writes && let Some(q) = &self.cx.places[i] {
             let words = std::mem::take(&mut self.words);
             let copies = std::mem::take(&mut self.copies);
-            let excl = std::mem::take(&mut self.excl);
-            let frame = std::mem::take(&mut self.frame);
+            let disjoint = std::mem::take(&mut self.disjoint);
             let capture_drop = self.capture_drops.at(i);
             let (cx, n) = (self.cx, self.cx.b.len());
             // Behind a frozen reference, a write through a copy of it, but
             // not one on through the borrowed place's value, which it keeps.
             let through = copy_of(&copies, n, q.root);
-            // Exclusive mode: a write one dereference behind an exclusive
-            // parameter the body never stores reaches no other exclusive
-            // parameter's referent.
-            let apart = |m: u32| excl[m as usize] && frame[m as usize];
-            let through_param =
-                behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
+            // A write one dereference behind a reference parameter the
+            // body never stores reaches no other such parameter's referent
+            // (`ref.excl.params.disjoint`). A write is the `&mut` side. A
+            // store through the header a check returns writes the checked
+            // place.
+            let apart = |m: u32| disjoint[m as usize];
+            let checked = checked_place(cx, q);
+            let q_param = checked.as_ref().unwrap_or(q);
+            let through_param = behind_param(cx, q_param)
+                .filter(|&m| apart(m) && !q_param.proj[1..].contains(&Proj::Deref));
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
                     // Behind a frozen reference through borrows, as below.
@@ -2161,8 +2195,7 @@ impl Backward for Live<'_> {
             });
             self.words = words;
             self.copies = copies;
-            self.excl = excl;
-            self.frame = frame;
+            self.disjoint = disjoint;
         }
         let k = self.frame_uses.partition_point(|u| u.0 < x);
         for u in k..self.frame_uses.len() {

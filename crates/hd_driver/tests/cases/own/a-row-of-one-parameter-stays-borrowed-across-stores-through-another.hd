@@ -1,0 +1,12 @@
+# @dump: own
+# @build: release
+# `ref.excl.params.disjoint`: `table` and `scratch` are distinct `&mut`
+# parameters, so `table`'s check leaves the inner loop and `scratch`'s row
+# stays borrowed across each store through the header that check returns.
+fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], width: usize) -> void:
+    for here in 0..marks.len():
+        marks[here] = 1
+        let slot: usize = 0
+        while slot < width:
+            table[here * width + slot] = scratch[slot]
+            slot = slot + 1
