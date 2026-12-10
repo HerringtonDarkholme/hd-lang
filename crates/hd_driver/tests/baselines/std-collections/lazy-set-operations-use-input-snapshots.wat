@@ -124,7 +124,7 @@
     call $"impl[T < Eq & Hash] Set[T].difference[i32]"
     i32.const 1
   )
-  (func $"impl[T < Eq & Hash] Iterator[T] for Union[T].next[i32]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl[T < Eq & Hash] Iterator[T] for Union[T].next[i32]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     block
     ;; (no span)
       local.get $t0
@@ -171,35 +171,21 @@
             end
             local.get $t0
             i32.load $heap offset=16
-            local.tee $t2
             i32.const 0
             local.get $t1
             call $rt:map_lookup
-            local.tee $t3
             i32.const 0
             i32.ge_s
             if (result i32)
-              local.get $t2
-              local.get $t2
-              i32.load $heap offset=12
-              i32.const 14
-              i32.mul
-              i32.add
-              local.get $t3
-              i32.const 8
-              i32.mul
-              i32.add
-              i32.load8_u $heap offset=36
+              i32.const 1
             else
-              i32.const 2
+              i32.const 0
             end
             local.set $t2
             block
               block
                 block
                   local.get $t2
-                  i32.const 2
-                  i32.ne
                   br_if 0
                   br 1
                   unreachable
@@ -238,7 +224,7 @@
     call $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]"
     return_call $"Iterator.count[std.collections.set.SymmetricDifference[i32], i32]"
   )
-  (func $"impl[T < Eq & Hash] Iterator[T] for Intersection[T].next[i32]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl[T < Eq & Hash] Iterator[T] for Intersection[T].next[i32]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     block
       loop
     ;; (no span)
@@ -257,35 +243,21 @@
             end
             local.get $t0
             i32.load $heap offset=8
-            local.tee $t2
             i32.const 0
             local.get $t1
             call $rt:map_lookup
-            local.tee $t3
             i32.const 0
             i32.ge_s
             if (result i32)
-              local.get $t2
-              local.get $t2
-              i32.load $heap offset=12
-              i32.const 14
-              i32.mul
-              i32.add
-              local.get $t3
-              i32.const 8
-              i32.mul
-              i32.add
-              i32.load8_u $heap offset=36
+              i32.const 1
             else
-              i32.const 2
+              i32.const 0
             end
             local.set $t2
             block
               block
                 block
                   local.get $t2
-                  i32.const 2
-                  i32.ne
                   br_if 0
                   br 1
                   unreachable
@@ -330,7 +302,7 @@
     call $"impl[T < Eq & Hash] Set[T].intersection[i32]"
     return_call $"Iterator.count[std.collections.set.Intersection[i32], i32]"
   )
-  (func $"impl[T < Eq & Hash] Iterator[T] for Difference[T].next[i32]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl[T < Eq & Hash] Iterator[T] for Difference[T].next[i32]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     block
       loop
     ;; (no span)
@@ -349,35 +321,21 @@
             end
             local.get $t0
             i32.load $heap offset=8
-            local.tee $t2
             i32.const 0
             local.get $t1
             call $rt:map_lookup
-            local.tee $t3
             i32.const 0
             i32.ge_s
             if (result i32)
-              local.get $t2
-              local.get $t2
-              i32.load $heap offset=12
-              i32.const 14
-              i32.mul
-              i32.add
-              local.get $t3
-              i32.const 8
-              i32.mul
-              i32.add
-              i32.load8_u $heap offset=36
+              i32.const 1
             else
-              i32.const 2
+              i32.const 0
             end
             local.set $t2
             block
               block
                 block
                   local.get $t2
-                  i32.const 2
-                  i32.ne
                   br_if 0
                   br 1
                   unreachable

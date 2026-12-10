@@ -1,0 +1,9 @@
+# @dump: wat
+# @build: release | wasmtime release
+# @helpers: map_put
+# expected: Set insertion passes only its key to the map helper; the entry
+# payload has no boolean value parameter or store.
+use std.collections.Set
+
+fn add(values: &mut Set[usize], value: usize) -> bool:
+    values.insert(value)

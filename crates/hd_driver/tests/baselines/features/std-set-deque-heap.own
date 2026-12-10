@@ -14,7 +14,7 @@ fn seen(s: &mut Set[string], a: string, b: string) -> bool:
 >   local $0 s: &mut Set[string] [param read]
 >   local $1 a: string [param read]
 >   local $2 b: string [param read]
->   local $6 self: bool? [read]
+>   local $6 self: ()? [read]
 >   %0 = Read borrow [$0] : &mut Set[string]
 >   %1 = Read borrow [$1] : string
 >   %2 = Call std/collections.set/impl[T < Eq & Hash] Set[T].insert[string] (%0, %1) : bool
@@ -33,14 +33,14 @@ fn seen(s: &mut Set[string], a: string, b: string) -> bool:
     s.contains(&b)
 >   %4 = Read borrow [$0] : &mut Set[string]
 >   %5 = Coerce %4 [Weaken -] : &Set[string]
->   %6 = Read borrow [*%5 .entries] : Map[string, bool]
+>   %6 = Read borrow [*%5 .entries] : Map[string, ()]
 >   %7 = Read borrow [$2] : string
->   %8 = Intrinsic MapGet [%6 %7] : bool?
+>   %8 = Intrinsic MapGet [%6 %7] : ()?
 >   %9 = Store [$6] %8 : ()
->   %10 = Read copy [$6] : bool?
+>   %10 = Read copy [$6] : ()?
 >   %11 = Block 1:bool : bool
 >   %12 = Block 0:bool : bool
->   %13 = Read copy [%10] : bool?
+>   %13 = Read copy [%10] : ()?
 >   %15 = Block - : never
 >   %18 = SwitchTag %13 [#1 %15 %17] : never
 >   %19 = Block - : never
