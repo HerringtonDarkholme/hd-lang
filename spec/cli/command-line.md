@@ -1677,9 +1677,9 @@ A **step** of a durable run is a call of
 A test run can run its steps as a durable run does, so a test catches
 what changes when a step leaves its caller's instance.
 
-23. r[cli.test.durable] `hd test --durable` runs each step that a test case starts in a step instance of its own, as [`cli.durable.step`](#r-cli.durable.step) runs a durable run's, and records nothing. Without `--durable`, a test case's step runs in place.
-24. r[cli.test.durable.providers] The step instance runs the initializers that the test case's own instance runs, and its providers are the ones `hd test` binds for the test case's row.
-25. r[cli.test.durable.engine] `hd test --durable` runs on the Wasmtime engine. With another engine, it is an error with status 101, and no test case runs.
+19. r[cli.test.durable] `hd test --durable` runs each step that a test case starts in a step instance of its own, as [`cli.durable.step`](#r-cli.durable.step) runs a durable run's, and records nothing. Without `--durable`, a test case's step runs in place.
+20. r[cli.test.durable.providers] The step instance runs the initializers that the test case's own instance runs, and its providers are the ones `hd test` binds for the test case's row.
+21. r[cli.test.durable.engine] `hd test --durable` runs on the Wasmtime engine. With another engine, it is an error with status 101, and no test case runs.
 
 ### Stopping And Resuming
 

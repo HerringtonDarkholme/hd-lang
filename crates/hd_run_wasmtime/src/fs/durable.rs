@@ -17,7 +17,7 @@
 //!   `open` or `create` that made the file: its directory.
 //!
 //! Metadata alone (`set_readonly`, `set_permissions`, `set_times`) is not
-//! synced: the durable guarantee (`docs/compiler/durable-runs.md`) covers a file's bytes and its
+//! synced: the durable design's guarantee covers a file's bytes and its
 //! name.
 //!
 //! Reference: the rule that a new or renamed entry is durable only once

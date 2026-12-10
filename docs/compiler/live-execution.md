@@ -2,8 +2,7 @@
 
 Part of the [compiler design](ARCHITECTURE.md).
 
-The code cites sections 2, 4, 5, 7, 8 and 9 by number; section 6 points at
-[durable runs](durable-runs.md). Journal
+The code cites sections 2, 4, 5, 7, 8 and 9 by number. Journal
 checkpoints, an initialized base module with extension modules using a
 memory snapshot inside it, are `Checkpoint` in
 `hd_run_wasmtime/src/session.rs`.
@@ -273,13 +272,6 @@ GHCi's `:reload`, bindings whose inputs still check and replay survive.
 Same-code rebuilds recompile nothing. A `:reload` compiles a fresh base
 module holding the kept prefix, replays its recorded effects once with no
 live call, and adopts that instance for the next input.
-
-## 6. Durable Runs
-
-A durable run keeps a journal of its own on disk, in another format, and
-resumes from it after a stop: [durable-runs.md](durable-runs.md). It shares
-this chapter's premise, that the host-call results in order determine a
-run, but not its code.
 
 ## 7. Panics, Cancellation And Stops In The REPL
 

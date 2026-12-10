@@ -1,6 +1,6 @@
 //! The durable engine on the import boundary
-//! (`docs/compiler/durable-runs.md`, "The Engine Is Orthogonal
-//! To The Host"). A host gives every import call to its engine twice:
+//! (`docs/future-work/DURABLE_EXECUTION.md`, "The engine is orthogonal
+//! to the host"). A host gives every import call to its engine twice:
 //! [`Engine::before`] with the import and its request, and
 //! [`Engine::after`] with the reply, before the guest sees it. The engine
 //! owns the journal. Hosts and providers know nothing of it, and a run

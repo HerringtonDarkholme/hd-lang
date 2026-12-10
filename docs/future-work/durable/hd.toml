@@ -1,0 +1,7 @@
+[package]
+name = "durable_design"
+
+[capabilities]
+Console = true
+Http = true
+Clock = true
