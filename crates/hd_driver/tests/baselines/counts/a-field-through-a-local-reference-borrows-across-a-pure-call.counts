@@ -34,8 +34,9 @@ impl Reader:
     fn name(&mut self, m: &Member) -> string:
         frame := self.top()
         name := member_name(m, frame.facts)
-        frame.next = frame.next + 1
 > app/main/impl Reader.name
+>   retain string (stored)
+        frame.next = frame.next + 1
 >   release *mut app.main.Frame (last use)
         name
 

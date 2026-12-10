@@ -135,7 +135,14 @@ pub fn untagged() -> EnumTagging:
 
 ## Resolves a wire name: member rename, then container rename_all, then source name.
 ## See [std-serde.member-name.precedence](../../../spec/std/serde.md#r-std-serde.member-name.precedence).
+@inline(.Always)
 pub fn member_name(member: &Member, container: Facts) -> string:
+    if member.facts.items.is_empty() && container.items.is_empty():
+        return member.name
+    member_name_nonempty(member, container)
+
+@inline(.Never)
+fn member_name_nonempty(member: &Member, container: Facts) -> string:
     # Most members and containers have no facts, so the searches are skipped.
     if !member.facts.items.is_empty():
         match member.facts.find::[Rename]():
@@ -1474,9 +1481,14 @@ fn next_index[R < Deserializer](
         walk.at = 0
     .Ok(.None)
 
+@inline(.Always)
 pub fn inline_kind(m: &Member) -> u8:
     if m.facts.items.is_empty():
         return 0
+    inline_kind_nonempty(m)
+
+@inline(.Never)
+fn inline_kind_nonempty(m: &Member) -> u8:
     if m.facts.find::[Rest]().is_some():
         return 2
     if m.facts.find::[Flatten]().is_some():
@@ -1494,8 +1506,15 @@ pub fn has_inline(members: &List[Member]) -> bool:
     false
 
 # A member without `Skip`, which a reader reads.
+@inline(.Always)
 fn read_member(m: &Member) -> bool:
-    m.facts.items.is_empty() || m.facts.find::[Skip]().is_none()
+    if m.facts.items.is_empty():
+        return true
+    read_member_nonempty(m)
+
+@inline(.Never)
+fn read_member_nonempty(m: &Member) -> bool:
+    m.facts.find::[Skip]().is_none()
 
 @cold
 fn enum_tagging(facts: Facts) -> EnumTagging?:
