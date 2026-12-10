@@ -1,0 +1,46 @@
+# test: every call of a step function runs its body, whichever way the call reaches it
+# Spec 14 Step Functions: annot.step.recognized, annot.step.function and annot.step.body.
+# expect-stdout: receipt for order 42 1999
+# expect-stdout: 15 25
+# expect-stdout: xx
+# expect-stdout: 7
+use std.durable.step
+use std.meta.Wire
+
+struct Receipt:
+    id: string
+    cents: i64
+
+@step
+fn charge!(order: string, cents: i64) -> Receipt:
+    Receipt { id: "receipt for ${order}", cents: cents }
+
+trait Pricer:
+    fn price!(self, cents: i64) -> i64
+
+struct Flat:
+    fee: i64
+
+impl Pricer for Flat:
+    @step
+    fn price!(self, cents: i64) -> i64:
+        cents + self.fee
+
+@step
+fn twice![T < Wire & 'static](x: T) -> (T, T):
+    (x, x)
+
+@step
+fn seven!() -> i32:
+    7
+
+pub fn main!() -> void $ Console:
+    receipt := charge!("order 42", 1999)
+    println("${receipt.id} ${receipt.cents}")
+    flat := Flat { fee: 5 }
+    let pricer: &dyn Pricer = &flat
+    println("${flat.price!(10)} ${pricer.price!(20)}")
+    let (a, b) = twice!("x")
+    println("${a}${b}")
+    run := seven
+    println("${run!()}")

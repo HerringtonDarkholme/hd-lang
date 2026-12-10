@@ -32,7 +32,8 @@ runtime wrapper execution. `@derive(Trait, ...)` generates
 ordinary trait implementations, either through a compiler intrinsic or
 through a trait's template, as [Typed Derivation](#typed-derivation)
 defines. An ordinary decorator must not silently change a declaration's
-name, type, behavior, or visibility.
+name, type, behavior, or visibility. The one decorator that changes a
+body, `@step`, does so as [Step Functions](#step-functions) defines.
 
 > **Note.** Information derived from a type is an ordinary trait with an
 > associated function, derived through a template, as in
@@ -88,7 +89,7 @@ type ToolId(i64)
 
 1. r[annot.decorator.targets] A decorator may precede an item: a module-level function, struct, enum, trait, implementation, or newtype declaration.
 2. r[annot.decorator.members] A decorator may also precede a member: a struct field, an enum variant, a value parameter, or a method of a trait or implementation.
-3. r[annot.decorator.attach] A decorator before a function, trait, implementation, newtype, or method attaches its value to that declaration and changes nothing else about it.
+3. r[annot.decorator.attach.v2] A decorator before a function, trait, implementation, newtype, or method attaches its value to that declaration. It changes nothing else about it, except that a step function's body is checked as [`annot.step.body`](#r-annot.step.body) says.
 4. r[annot.decorator.no-locals] A local declaration, a statement, and an expression take no decorator. A decorator there is an error. Error: `decorator-not-top-level`.
 5. r[annot.decorator.no-module] A module takes no decorator, because it has no declaration.
 6. r[annot.decorator.function-derive] A `@derive(...)` line before a module-level function declaration is an error, reported on the decorator. Error: `decorator-not-annotator`.
@@ -252,7 +253,7 @@ An `@inline` or `@cold` line before any other target, such as a struct, is a
 > **Why.** A table call is one V8 does not inline, so `@cold` keeps a rare
 > path out of a hot caller's code in both compilers. The decorators are
 > compiler decorators, not values, because an ordinary value changes
-> nothing by [`annot.decorator.attach`](#r-annot.decorator.attach).
+> nothing by [`annot.decorator.attach.v2`](#r-annot.decorator.attach.v2).
 
 #### Auto-Closing Functions
 
@@ -357,6 +358,72 @@ fn require[F < Fn() -> bool](condition: F) -> void:
 
 The two bodies share one function type and one package interface. Ordinary
 optimization removes calls and values that the selected body does not use.
+
+#### Step Functions
+
+`@step` makes each call of a `!` function one durable step, whichever way
+the call reaches the function:
+
+```hd
+use std.durable.step
+
+struct Receipt:
+    id: string
+    cents: i64
+
+@step
+fn charge!(order: string, cents: i64) -> Receipt:
+    Receipt { id: "receipt for ${order}", cents: cents }
+
+fn total!(order: string) -> i64:
+    charge!(order, 1999).cents
+```
+
+1. r[annot.step.recognized] The compiler recognizes `std.durable.step` by its qualified name, through an alias, a re-export, or a module path. A decorator line that calls it, or names it bare by [`annot.decorator.bare-call-defaults`](#r-annot.decorator.bare-call-defaults), is an `@step` line.
+2. r[annot.step.function] A module-level function or a method with an `@step` line is a **step function**. The line attaches its `std.durable.Step` value as any decorator does.
+3. r[annot.step.suspends] A step function must be a `!` function. Error: `invalid-step-function`.
+4. r[annot.step.body-own] A step function must have a body of its own. An `@step` line before a trait requirement without a default body, or before an `@intrinsic` declaration, is an error. Error: `invalid-step-function`.
+5. r[annot.step.body] A step function's body is checked and runs as the call `std.durable.step_do!(NAME): BODY`, where `NAME` is its name and `BODY` its written body as a trailing block. So every call of the function runs the step, a call through a function value or `&dyn` included.
+6. r[annot.step.return] `return` and `?` in the body leave that block, by [`fn.trailing.return`](07-functions.md#r-fn.trailing.return), and its value is the function's result.
+7. r[annot.step.name] A step function's name joins with `.` its module's path, for a method its type's or trait's name, and its own name. The module's path is spelled as its declarations print, by [`trait.typeid.name.package`](09-traits.md#r-trait.typeid.name.package) and [`trait.typeid.name.single-file`](09-traits.md#r-trait.typeid.name.single-file). A method `charge` of `Cart` in module `orders` of package `shop` is named `shop.orders.Cart.charge`.
+8. r[annot.step.wire] Each parameter of a step function, its receiver included, and its result type must implement `Wire`, whether the body uses the parameter or not. A parameter that does not is an error at the parameter, and a result type that does not is an error at the `@step` line. Error: `unsatisfied-trait-bound`.
+9. r[annot.step.captures] The body is a `Wire` crossing closure whose captures are the parameters, so [Capture Mode](07-functions.md#capture-mode) applies: a body that assigns a parameter, or changes one in place, is an error. Error: `crossing-capture-written`.
+
+```text
+use std.durable.step
+
+struct Pen:
+    ink: *mut i32
+
+trait Job:
+    @step  # error: invalid-step-function
+    fn run!(self) -> i32
+
+@step  # error: invalid-step-function
+fn plain(n: i32) -> i32:
+    n
+
+@step
+fn write!(pen: Pen) -> i32:  # error: unsatisfied-trait-bound
+    1
+
+@step
+fn count!(mut n: i32) -> i32:
+    n += 1  # error: crossing-capture-written
+    n
+```
+
+An `@step` line before any other target, such as a struct, is a
+`decorator-target-kind` error, because `Step` carries
+`@annotate(.Fn, .Method)`, by [`annot.target.limit.kind-error`](#r-annot.target.limit.kind-error).
+
+> **Why.** Rewriting the definition, not each call, makes every call path
+> a step, including the ones a call-site rewrite would miss. `NAME` is the
+> function's path, so it is the same in every run of one build, and two
+> step functions never share one by accident.
+
+See also: [Steps](../std/durable.md#steps) defines what `step_do!` does
+in and out of a durable run.
 
 ### Function Facts
 

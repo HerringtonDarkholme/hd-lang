@@ -1,0 +1,17 @@
+# test: a step function carries its Step fact and returns its body's value
+# Spec std Durable, Step Functions: std-durable.step and std-durable.step.call.
+# expect-stdout: true local/create order 42 1999
+use std.durable.{Step, step, step_key}
+use std.meta.facts_of
+
+@step
+fn charge!(order: string, cents: i64) -> string:
+    key := step_key().unwrap_or("local")
+    "${key}/create ${order} ${cents}"
+
+fn checkout!() -> string:
+    charge!("order 42", 1999)
+
+pub fn main!() -> void $ Console:
+    marked := facts_of(charge).find::[Step]().is_some()
+    println("${marked} ${checkout!()}")

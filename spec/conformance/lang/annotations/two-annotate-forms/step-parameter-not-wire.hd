@@ -1,0 +1,10 @@
+# test: a step function's parameter must be Wire even when its body never uses it
+# Spec 14 Step Functions: annot.step.wire.
+use std.durable.step
+
+struct Pen:
+    ink: *mut i32
+
+@step
+fn write!(pen: Pen) -> i32: # diagnostic: unsatisfied-trait-bound
+    1

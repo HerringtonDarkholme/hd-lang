@@ -631,6 +631,69 @@ impl Lower<'_, '_, '_> {
             .map_or(0, |(v, _)| v)
     }
 
+    /// The `@step` line of a function or method: a decorator whose callee
+    /// reaches std's `step`, through an alias, a re-export or a module path
+    /// (`annot.step.recognized`). Cost: one name resolution per decorator.
+    fn step_line<'t>(&self, n: NodeRef<'t>) -> Option<NodeRef<'t>> {
+        let step = self.names.known.step;
+        n.children()
+            .filter(|c| c.kind() == SyntaxKind::Decorator)
+            .find(|d| self.decorator_def(*d) == Some(step))
+    }
+
+    /// Why the step function `n` is not one whose body can be a step
+    /// (`annot.step.suspends`, `annot.step.body-own`), or `None` when it
+    /// is one.
+    fn step_refusal(&self, n: NodeRef<'_>) -> Option<&'static str> {
+        if Src::child(n, SyntaxKind::Block).is_none() || self.intrinsic(n).is_some() {
+            Some("only a function or method with a body of its own is a step")
+        } else if n
+            .direct_token(&self.src.parse.tokens, TokenKind::Bang)
+            .is_none()
+        {
+            Some("a step suspends, so an `@step` function is a `!` function")
+        } else {
+            None
+        }
+    }
+
+    /// Whether `n` is a step function whose body is checked as the call
+    /// `step_do!(NAME): BODY` (`annot.step.body`): it has an `@step` line,
+    /// a body of its own, and a `!`. An invalid one is reported by
+    /// [`Self::check_step`] and checked as written.
+    pub(super) fn step_function(&self, n: NodeRef<'_>) -> bool {
+        self.step_line(n).is_some() && self.step_refusal(n).is_none()
+    }
+
+    /// Reports an `@step` line before a function or method that cannot be
+    /// a step (`annot.step.suspends`, `annot.step.body-own`). A missing
+    /// `!` gets a fix-it that adds it after the name; its calls then need
+    /// one too, so the fix is a suggestion.
+    fn check_step(&mut self, f: NodeRef<'_>) {
+        let Some(line) = self.step_line(f) else {
+            return;
+        };
+        let Some(why) = self.step_refusal(f) else {
+            return;
+        };
+        self.diags
+            .error(Code::InvalidStepFunction, self.src.span(line), why);
+        let bodied = Src::child(f, SyntaxKind::Block).is_some() && self.intrinsic(f).is_none();
+        if bodied && let Some(name) = f.name(&self.src.parse.tokens) {
+            let at = self.src.token_span(name).hi;
+            let span = Span {
+                file: self.src.file,
+                lo: at,
+                hi: at,
+            };
+            self.diags.add_fix(
+                "make it a `!` function",
+                hd_diag::FixSafety::Suggestion,
+                &[(span, "!")],
+            );
+        }
+    }
+
     /// Whether a module-level function carries an `@auto_closing` line.
     /// A misspelled line still marks the function: its spelling error is the
     /// one mistake, and the function's `AutoClosing` result and statement calls
@@ -741,6 +804,7 @@ impl Lower<'_, '_, '_> {
     fn check_fn(&mut self, f: NodeRef<'_>, k: u16, items: &HashMap<DefId, &Item>) {
         self.check_cfg(f, k);
         self.check_inline(f);
+        self.check_step(f);
         self.check_auto_closing(f);
         self.check_decorators(
             f,

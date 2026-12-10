@@ -49,6 +49,10 @@ pub const NUM_MODULE: &str = "std.num";
 /// program that does not use it never builds it, and its known ids then
 /// match nothing.
 pub const SIMD_MODULE: &str = "std.simd";
+/// `std.durable`, whose `step` makes a function a step function
+/// (`annot.step.recognized`). As with `std.simd`, no language rule needs
+/// it in every program: only a program that imports it builds it.
+pub const DURABLE_MODULE: &str = "std.durable";
 
 /// A built-in constructor whose inherent implementations have one home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +101,7 @@ pub fn item_modules() -> &'static [String] {
             .map(PathId::from_raw)
             .filter(|&id| paths.kind(id) == PathKind::Module)
             .map(|id| paths.display(id).to_string().replace('/', "."))
-            .filter(|m| m != SIMD_MODULE)
+            .filter(|m| m != SIMD_MODULE && m != DURABLE_MODULE)
             .collect()
     });
     &MODULES
@@ -356,6 +360,11 @@ pub struct KnownItems {
     /// function are compiled (`annot.inline.recognized`).
     pub inline: DefId,
     pub cold: DefId,
+    /// `std.durable.step`, the decorator that makes a function a step
+    /// function, and `std.durable.step_do`, the call its body becomes
+    /// (`annot.step.recognized`, `annot.step.body`).
+    pub step: DefId,
+    pub step_do: DefId,
     /// The test registration functions besides `it`
     /// (`module.testing.reg.calls-ref`), and the private std bodies that their
     /// test cases run, which take the generics of the registration
@@ -664,6 +673,8 @@ impl KnownItems {
             annotate: item(META_MODULE, "annotate"),
             inline: item("std.rt.hint", "inline"),
             cold: item("std.rt.hint", "cold"),
+            step: item(DURABLE_MODULE, "step"),
+            step_do: item(DURABLE_MODULE, "step_do"),
             hd_run: item(TESTING_MODULE, "hd_run"),
             case_timeout: item(TESTING_MODULE, "case_timeout"),
             it_each: item(TESTING_MODULE, "it_each"),

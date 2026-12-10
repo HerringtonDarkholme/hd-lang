@@ -1,0 +1,7 @@
+# test: @step before a trait requirement without a default body
+# Spec 14 Step Functions: annot.step.body-own.
+use std.durable.step
+
+trait Job:
+    @step # diagnostic: invalid-step-function
+    fn run!(self) -> i32

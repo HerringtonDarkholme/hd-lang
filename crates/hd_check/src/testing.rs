@@ -156,6 +156,7 @@ pub fn with_checker_items(
         instantiations: RefCell::default(),
         traits_in_scope: Arc::default(),
         file_name: "test.hd",
+        printed_module: "test",
         tests: None,
         session: &[],
         fuel: Fuel::BODY_DEFAULT,

@@ -3006,6 +3006,13 @@ impl Ck<'_, '_> {
             let caps = self.closure_caps(r);
             (caps.into_iter().map(|l| self.b.local_ty(l)).collect(), r)
         };
+        // A step function's captures are its parameters, each checked at
+        // its declaration (`annot.step.wire`).
+        let caps = if self.step_block == Some(e.index()) {
+            Vec::new()
+        } else {
+            caps
+        };
         for self_ty in caps {
             let tref = TraitRef {
                 trait_: marker,

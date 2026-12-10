@@ -263,7 +263,9 @@ pub fn step_key() -> string?
   `&dyn`, which a call-site rewrite would miss. The parameters must be
   `Wire`, since they are the closure's captures, the result too, and the
   function must be a `!` function. Both are checked at the declaration. This rewrite is the
-  one compiler change, and it needs approval.
+  one compiler change; the owner approved it. Applied in
+  [Step Functions](../../spec/lang/14-annotations.md#step-functions) and
+  [`std-durable.step`](../../spec/std/durable.md#r-std-durable.step).
 - **Its own instance.** In a durable run, a step runs as a worker crossing
   does ([`std-remote.workers.host`](../../spec/std/remote.md#r-std-remote.workers.host)).
   The captures are framed, a second instance of the same program runs the

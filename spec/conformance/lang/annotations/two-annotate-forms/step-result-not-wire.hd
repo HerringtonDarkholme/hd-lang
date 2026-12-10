@@ -1,0 +1,10 @@
+# test: a step function's result type must be Wire
+# Spec 14 Step Functions: annot.step.wire.
+use std.durable.step
+
+struct Pen:
+    ink: *mut i32
+
+@step # diagnostic: unsatisfied-trait-bound
+fn pen!() -> Pen:
+    Pen { ink: box(1) }

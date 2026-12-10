@@ -77,6 +77,10 @@ pub struct BodyCx<'a> {
     /// The module's file as diagnostics name it, which a `dbg` line's
     /// location starts with (`module.dbg.location`).
     pub file_name: &'a str,
+    /// The module's path as its declarations print, a single file's by its
+    /// stem (`trait.typeid.name.package`, `trait.typeid.name.single-file`),
+    /// which a step function's name starts with (`annot.step.name`).
+    pub printed_module: &'a str,
     /// When the module's test code is checked, its `tests:` block.
     pub tests: Option<TestsView<'a>>,
     /// For a REPL input: the modules of its session, the input itself,
@@ -725,6 +729,10 @@ pub(crate) struct Ck<'a, 'c> {
     /// `Wire` one left for the call (`fn.crossing.lift`).
     pub crossing_literals: Vec<(hd_base::NodeIdx, DefId)>,
     pub wire_lifted: Option<crate::wire_crossing::WireLift>,
+    /// The body block of the step function being checked, whose captures
+    /// are its parameters: those are checked `Wire` at the parameters
+    /// themselves, every one (`annot.step.wire`), not as captures.
+    pub step_block: Option<hd_base::NodeIdx>,
     /// The tail expression of the function body block, when it is an `if`
     /// without `else`: that `if` is `missing-return-value`, not a value
     /// `if` (`flow.if.value.else` reports every other value position).
@@ -1071,6 +1079,7 @@ pub(crate) fn new_ck<'a, 'c>(
         crossing_closures: Vec::new(),
         crossing_literals: Vec::new(),
         wire_lifted: None,
+        step_block: None,
         fn_body_tail: None,
         written_row: None,
         let_view: None,
@@ -1747,7 +1756,7 @@ fn fn_body_steps(
         let ret = ck.open_opaque_return(sig.ret);
         let occurrences = before..ck.opaque_rets.len();
         *ck.rets.base_mut() = ret;
-        let (tail, _) = ck.block_value(body, Some(ret))?;
+        let (tail, _) = ck.fn_block(def, node, body, Some(ret))?;
         ck.check_opaque_occurrences(occurrences, node)?;
         (tail, ret)
     } else {
@@ -1758,7 +1767,7 @@ fn fn_body_steps(
         let (tail, ret) = ck.join_site(want, |ck, ret| {
             *ck.rets.base_mut() = ret;
             crate::results::live_result(cx, node.index(), ret);
-            let (tail, _) = ck.block_value(body, Some(ret))?;
+            let (tail, _) = ck.fn_block(def, node, body, Some(ret))?;
             ck.finish_tries(ret)?;
             Ok((tail, ret))
         })?;
@@ -1767,6 +1776,30 @@ fn fn_body_steps(
     };
     let root = ck.b.close_block(blk, tail, ret, body.index());
     ck.finish_with(root, ret, Some(node))
+}
+
+impl Ck<'_, '_> {
+    /// The body `body` of the function `def`, declared by `node`: a step
+    /// function's as its step (`annot.step.body`), any other as written.
+    fn fn_block(
+        &mut self,
+        def: DefId,
+        node: NodeRef<'_>,
+        body: NodeRef<'_>,
+        want: Option<Ty>,
+    ) -> StageResult<(Option<Ref>, Ty)> {
+        if self
+            .cx
+            .lookup
+            .item(def)
+            .and_then(Item::call)
+            .is_some_and(|c| c.step)
+        {
+            self.step_body(def, node, body, want)
+        } else {
+            self.block_value(body, want)
+        }
+    }
 }
 
 /// The `DefId` of a default body: the declaration's path plus the field or

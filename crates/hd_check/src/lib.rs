@@ -66,6 +66,7 @@ mod result_cycles;
 pub mod results;
 mod rows;
 pub mod stages;
+mod step;
 pub mod structure;
 #[cfg(feature = "testing")]
 pub mod testing;

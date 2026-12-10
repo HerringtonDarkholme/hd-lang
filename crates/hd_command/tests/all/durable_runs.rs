@@ -73,6 +73,11 @@ const STEP_JOIN: &str = include_str!("programs/durable_runs/step_join.hd");
 /// Two steps of one name, the second slow, that return their keys.
 const STEP_KEY: &str = include_str!("programs/durable_runs/step_key.hd");
 
+/// Two `@step` functions: `charge!` prints `charge ran` and returns its
+/// key and argument; `confirm!` waits 1.5 s and returns its argument
+/// confirmed. `main!` prints `charged` between them, then the result.
+const STEP_FUNCTION: &str = include_str!("programs/durable_runs/step_function.hd");
+
 /// Five test cases that hold when a step runs in place: one for each
 /// difference of a step instance (decision 10 of the durable design),
 /// and a nested step (decision 12).
@@ -707,6 +712,32 @@ fn a_steps_key_names_its_run_and_count_and_survives_a_resume() {
     let dir = work("step-key-in-place", STEP_KEY);
     let out = run(&dir, &["--engine", "wasmtime", "main.hd"]);
     assert_eq!(text(&out.stdout), "outside false\nnone\nnone\n");
+}
+
+/// `annot.step.body`, `std-durable.step`: an `@step` function's every
+/// call is a step named by its path. A finished one is replayed with its
+/// recorded result, its body not run again; one stopped while it runs
+/// runs again from its start, with its parameter.
+#[test]
+fn a_step_function_is_replayed_or_run_again_on_a_resume() {
+    let dir = work("step-function", STEP_FUNCTION);
+    // `charge!`'s rows and `charged`'s, then `confirm!`'s start and its
+    // wait's call.
+    let (child, id) = start_in(
+        &dir,
+        &dir,
+        &["--engine", "wasmtime", "--durable", "main.hd"],
+        ("charge ran", 9),
+    );
+    interrupt(child);
+    let resumed = run(&dir, &["resume", &id]);
+    assert_eq!(
+        text(&resumed.stdout),
+        format!("{id}/main.charge/0 1999 confirmed\n"),
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(0));
 }
 
 /// `std-remote.steps.run.captures`: a step whose captures hold a remote

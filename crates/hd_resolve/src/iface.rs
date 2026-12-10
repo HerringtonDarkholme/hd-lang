@@ -652,6 +652,10 @@ pub struct CallAttrs {
     pub inline: u8,
     /// One checked body for each build profile (`annot.cfg.pair`).
     pub configured: bool,
+    /// A step function (`annot.step.function`): a valid one, a `!`
+    /// function with a body, whose body is checked as the call
+    /// `step_do!(NAME): BODY` (`annot.step.body`).
+    pub step: bool,
 }
 
 /// A `@must_use` line (`annot.must-use.target`): discarding a value of the
@@ -2445,12 +2449,12 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
 const FILLS_DEFAULTS: u8 = 0x80;
 
 /// A callable's attributes: the intrinsic key, the inline choice, and one
-/// flags byte whose bit 0 is `configured`; the caller's own flags take
-/// bits 2 and up.
+/// flags byte whose bit 0 is `configured` and bit 1 `step`; the caller's
+/// own flags take bits 2 and up.
 fn put_call(w: &mut Writer, t: &mut TableWriter<'_>, c: CallAttrs, flags: u8) {
     w.u32(c.intrinsic.map_or(u32::MAX, |s| t.sym(s)));
     w.u8(c.inline);
-    w.u8(flags | u8::from(c.configured));
+    w.u8(flags | u8::from(c.configured) | u8::from(c.step) << 1);
 }
 
 /// Reads `put_call`'s record; returns the flags byte for the caller's bits.
@@ -2463,6 +2467,7 @@ fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
         intrinsic,
         inline,
         configured: flags & 1 != 0,
+        step: flags & 2 != 0,
     };
     Some((call, flags))
 }
@@ -4189,6 +4194,7 @@ mod tests {
                 intrinsic: Some(syms.intern("first")),
                 inline: INLINE_NEVER,
                 configured: true,
+                step: true,
             },
             literal_fn: LITERAL_SUFFIX,
             auto_closing: true,
@@ -4229,6 +4235,7 @@ mod tests {
         };
         assert_eq!(back_attrs.call.inline, INLINE_NEVER);
         assert!(back_attrs.call.configured && back[0].configured());
+        assert!(back_attrs.call.step);
         assert_eq!(back_attrs.literal_fn, LITERAL_SUFFIX);
         assert!(back_attrs.auto_closing && back_attrs.has_facts);
         assert!(back_attrs.track_caller && back_attrs.reads_site && back_attrs.reads_args);

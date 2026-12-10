@@ -1,0 +1,19 @@
+use std.durable.{step, step_key}
+use std.time.{Clock, ms, sleep}
+
+# A step function whose result a resume replays.
+@step
+fn charge!(cents: i32) -> string $ Console:
+    println("charge ran")
+    "${step_key().unwrap_or("none")} ${cents}"
+
+# A step function stopped while it sleeps, so a resume runs it again.
+@step
+fn confirm!(receipt: string) -> string $ Clock:
+    sleep!(ms(1500))
+    "${receipt} confirmed"
+
+pub fn main!() -> void $ Console + Clock:
+    receipt := charge!(1999)
+    println("charged")
+    println(confirm!(receipt))

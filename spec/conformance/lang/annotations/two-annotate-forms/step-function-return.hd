@@ -1,0 +1,28 @@
+# test: return and ? in a step function's body give the function's result
+# Spec 14 Step Functions: annot.step.return.
+# expect-stdout: negative
+# expect-stdout: not a number
+# expect-stdout: 12
+use std.durable.step
+
+fn parse(text: string) -> Result[i32, string]:
+    if text == "six":
+        return .Ok(6)
+    .Err("not a number")
+
+@step
+fn double!(text: string) -> Result[i32, string]:
+    if text.starts_with("-"):
+        return .Err("negative")
+    n := parse(text)?
+    .Ok(n * 2)
+
+fn show(r: Result[i32, string]) -> string:
+    match r:
+        .Ok(n) => "${n}"
+        .Err(e) => e
+
+pub fn main!() -> void $ Console:
+    println(show(double!("-1")))
+    println(show(double!("ten")))
+    println(show(double!("six")))

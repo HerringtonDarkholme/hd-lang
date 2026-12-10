@@ -148,11 +148,13 @@ inputs in the same order reproduces the same instance
 host call a run makes under `.hd/runs`. After a crash, `hd resume` replays
 the recorded results without repeating those calls, then goes on live.
 `std.durable`'s `step_do!` runs a block as one step in an instance of its
-own ([Durable Runs](../../spec/cli/command-line.md#durable-runs),
-[std.durable](../../spec/std/durable.md)).
+own, and `@step` makes every call of a `!` function one step
+([Durable Runs](../../spec/cli/command-line.md#durable-runs),
+[std.durable](../../spec/std/durable.md),
+[Step Functions](../../spec/lang/14-annotations.md#step-functions)).
 
-**Work in progress.** `@step` on a function, and the documented guarantees
-and recovery limits, are not built yet. The requirements are in
+**Work in progress.** The documented guarantees and recovery limits are not
+written yet. The requirements are in
 [Use Scenarios](../../docs/use-scenarios.md#durable-workflows-and-recovery).
 
 ## Serializable closures

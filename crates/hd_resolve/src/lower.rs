@@ -5724,6 +5724,7 @@ impl Lower<'_, '_, '_> {
                         intrinsic: self.checked_intrinsic(f, &sig),
                         inline: self.inline_hint(f),
                         configured: false,
+                        step: self.step_function(f),
                     };
                     out.push(Item::new(
                         def,
@@ -7108,6 +7109,7 @@ impl Lower<'_, '_, '_> {
                         intrinsic: self.checked_intrinsic(n, &sig),
                         inline: self.inline_hint(n),
                         configured: false,
+                        step: self.step_function(n),
                     },
                     literal_fn: self.literal_fn(n),
                     auto_closing: self.auto_closing(n),

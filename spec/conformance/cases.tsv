@@ -2518,6 +2518,13 @@ lang/annotations/two-annotate-forms/inline-unknown-argument.hd	type	reject:inval
 lang/annotations/two-annotate-forms/cold-argument.hd	type	reject:invalid-inline-decorator	lang/14-annotations.md#r-annot.inline.argument
 lang/annotations/two-annotate-forms/inline-with-cold.hd	type	reject:invalid-inline-decorator	lang/14-annotations.md#r-annot.inline.exclusive
 lang/annotations/two-annotate-forms/inline-twice.hd	type	reject:duplicate-fact	lang/14-annotations.md#r-annot.inline.duplicate
+lang/annotations/two-annotate-forms/step-function-call-forms.hd	runtime	accept	lang/14-annotations.md#r-annot.step.body
+lang/annotations/two-annotate-forms/step-function-return.hd	runtime	accept	lang/14-annotations.md#r-annot.step.return
+lang/annotations/two-annotate-forms/step-not-suspending.hd	type	reject:invalid-step-function	lang/14-annotations.md#r-annot.step.suspends
+lang/annotations/two-annotate-forms/step-on-requirement.hd	type	reject:invalid-step-function	lang/14-annotations.md#r-annot.step.body-own
+lang/annotations/two-annotate-forms/step-parameter-not-wire.hd	type	reject:unsatisfied-trait-bound	lang/14-annotations.md#r-annot.step.wire
+lang/annotations/two-annotate-forms/step-result-not-wire.hd	type	reject:unsatisfied-trait-bound	lang/14-annotations.md#r-annot.step.wire
+lang/annotations/two-annotate-forms/step-writes-parameter.hd	type	reject:crossing-capture-written	lang/14-annotations.md#r-annot.step.captures
 lang/annotations/two-annotate-forms/inline-on-struct.hd	type	reject:decorator-target-kind	lang/14-annotations.md#r-annot.target.limit.kind-error
 lang/annotations/two-annotate-forms/inline-attaches-no-value.hd	runtime	accept	lang/14-annotations.md#r-annot.inline.recognized
 lang/annotations/two-annotate-forms/facts-of-read.hd	runtime	accept	lang/14-annotations.md#r-annot.decorator.facts-of
@@ -8238,6 +8245,8 @@ std/time/precision/rfc3339-year-past-max.hd	runtime	panic:integer-overflow	std/t
 std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	runtime	accept	std/collections.md#r-std-collections.helper.sort.stable
 std/durable/steps/a-step-returns-its-bodys-value.hd	runtime	accept	std/durable.md#r-std-durable.step-do
 std/durable/steps/a-step-outside-a-durable-run-uses-the-callers-providers.hd	runtime	accept	std/durable.md#r-std-durable.step-do.in-place
+std/durable/steps/a-step-function-attaches-its-step.hd	runtime	accept	std/durable.md#r-std-durable.step
+std/durable/steps/step-on-a-struct.hd	type	reject:decorator-target-kind	std/durable.md#r-std-durable.step
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

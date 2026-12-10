@@ -8032,6 +8032,7 @@ impl Run<'_> {
         let solver = TableSolver;
         let locals = hd_resolve::local_items(&heads);
         let session = self.session_nodes(m);
+        let printed = self.frame_module(&self.table.modules[m].path);
         let cx = hd_base::stack::on_heap(|| BodyCx {
             names,
             src,
@@ -8060,6 +8061,7 @@ impl Run<'_> {
                 scope,
             }),
             file_name: &self.table.files[m],
+            printed_module: &printed,
             session: &session,
             fuel: self.fuel_of(m),
             verify_tir: self.verify_tir,
@@ -9465,6 +9467,7 @@ impl Run<'_> {
         let theads = hd_resolve::heads(&names, &src, &self.table.modules[tm].path, false);
         let tlocals = hd_resolve::local_items(&theads);
         let session = self.session_nodes(tm);
+        let tprinted = self.frame_module(&self.table.modules[tm].path);
         let tcx = BodyCx {
             names,
             src,
@@ -9485,6 +9488,7 @@ impl Run<'_> {
             traits_in_scope: std::sync::Arc::default(),
             tests: None,
             file_name: &self.table.files[tm],
+            printed_module: &tprinted,
             session: &session,
             fuel: self.fuel_of(tm),
             verify_tir: self.verify_tir,
@@ -9536,6 +9540,7 @@ impl Run<'_> {
         let src = self.src(tm);
         let theads = hd_resolve::heads(&names, &src, &self.table.modules[tm].path, false);
         let tlocals = hd_resolve::local_items(&theads);
+        let tprinted = self.frame_module(&self.table.modules[tm].path);
         let tcx = BodyCx {
             names,
             src,
@@ -9556,6 +9561,7 @@ impl Run<'_> {
             traits_in_scope: std::sync::Arc::default(),
             tests: None,
             file_name: &self.table.files[tm],
+            printed_module: &tprinted,
             session: &[],
             fuel: self.fuel_of(tm),
             verify_tir: self.verify_tir,

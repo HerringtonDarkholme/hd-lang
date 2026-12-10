@@ -1,0 +1,7 @@
+# test: @step before a struct
+# Spec std Durable, Step Functions: std-durable.step.
+use std.durable.step
+
+@step # diagnostic: decorator-target-kind
+struct Order:
+    id: i32

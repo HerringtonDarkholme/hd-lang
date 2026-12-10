@@ -4,7 +4,8 @@ Status: standard library specification draft.
 
 This chapter defines `std.durable`, the steps of a
 [durable run](../cli/command-line.md#durable-runs). It is ordinary std code
-over the steps of [Remote](remote.md#steps).
+over the steps of [Remote](remote.md#steps). The compiler recognizes its
+`step` as [Step Functions](../lang/14-annotations.md#step-functions) defines.
 
 ## Steps
 
@@ -43,3 +44,26 @@ fn charge!(cents: u32) -> string:
 
 > **Why.** A test runs a step in place, with the fakes its `$.with`
 > installs, as Vercel's steps run outside a workflow.
+
+### Step Functions
+
+`@step` makes a whole `!` function a step, named by its path:
+
+```hd
+use std.durable.{step, step_key}
+
+@step
+fn charge!(order: string, cents: i64) -> string:
+    key := step_key().unwrap_or("local")
+    "${key}/create ${order} ${cents}"
+
+fn checkout!() -> string:
+    charge!("order 42", 1999)
+```
+
+1. r[std-durable.step] `std.durable` declares `pub struct Step`, limited to functions and methods by `@annotate(.Fn, .Method)`, and `pub fn step() -> Step`. A function or method written with `@step` is a [step function](../lang/14-annotations.md#r-annot.step.function).
+2. r[std-durable.step.call] Each call of a step function runs its body as one step, by [`std-durable.step-do`](#r-std-durable.step-do), named by the function's [name](../lang/14-annotations.md#r-annot.step.name). Its key's name is that name, so the step of `charge!` above in package `shop`'s module `orders` has a key such as `RUN/shop.orders.charge/0`.
+
+> **Why.** One decorator covers the common case, a whole function that is
+> one step, and the function's path names it, so a step needs no string
+> written by hand.

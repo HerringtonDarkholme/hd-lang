@@ -1,0 +1,7 @@
+# test: an @step function that is not a ! function
+# Spec 14 Step Functions: annot.step.suspends.
+use std.durable.step
+
+@step # diagnostic: invalid-step-function
+fn plain(n: i32) -> i32:
+    n

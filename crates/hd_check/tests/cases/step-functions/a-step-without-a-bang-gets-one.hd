@@ -1,0 +1,12 @@
+# @dump: diagnostics fixed
+# expected: one `invalid-step-function` at the `@step` line, whose fix adds
+# `!` after the name; a suggestion, since a plain call of the fixed
+# function is then a cold suspension, which checking again reports.
+use std.durable.step
+
+@step
+fn double(n: i32) -> i32:
+    n * 2
+
+fn twice!(n: i32) -> i32:
+    double(n)

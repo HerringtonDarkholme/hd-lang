@@ -83,7 +83,7 @@ fn path_def(cx: &BodyCx<'_>, at: NodeRef<'_>, path: &[&str]) -> Option<DefId> {
 }
 
 /// A decorator's resolved declaration, including a qualified path.
-fn decorator_def(cx: &BodyCx<'_>, d: NodeRef<'_>) -> Option<DefId> {
+pub(crate) fn decorator_def(cx: &BodyCx<'_>, d: NodeRef<'_>) -> Option<DefId> {
     path_def(cx, d, &name_path(&cx.src, callee_of(d.children().next()?)?))
 }
 

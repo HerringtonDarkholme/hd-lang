@@ -2,8 +2,32 @@
 
 Durable steps.
 
+- [`Step`](#Step): The fact `@step` attaches to a step function.
+- [`step`](#step): Makes a `!` function or method a step: each call runs its body as one step named by the function's path, and its parameters and result are `Wire`.
 - [`step_do`](#step_do): Runs `body` as one step named `name`, and returns its result.
 - [`step_key`](#step_key): The key of the running step: the run's id, the step's name and the count of earlier steps of that name in the run, as `RUN/NAME/COUNT`.
+
+<a id="Step"></a>
+## `Step`
+
+```hd
+pub struct Step
+```
+
+The fact `@step` attaches to a step function.
+See [std-durable.step](spec/std/durable.md#r-std-durable.step).
+
+<a id="step"></a>
+## `step`
+
+```hd
+pub fn step() -> Step
+```
+
+Makes a `!` function or method a step: each call runs its body as one
+step named by the function's path, and its parameters and result are
+`Wire`. Written `@step`.
+See [annot.step.body](spec/lang/14-annotations.md#r-annot.step.body).
 
 <a id="step_do"></a>
 ## `step_do`

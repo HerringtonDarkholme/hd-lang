@@ -1,0 +1,8 @@
+# test: a step function's body that changes a parameter changes only its own copy
+# Spec 14 Step Functions: annot.step.captures.
+use std.durable.step
+
+@step
+fn count!(mut n: i32) -> i32:
+    n += 1 # diagnostic: crossing-capture-written
+    n

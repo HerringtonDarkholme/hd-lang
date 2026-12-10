@@ -3,8 +3,23 @@
 # std.durable: the steps of a durable run (spec/std/durable.md). A host
 # that runs steps in instances of their own runs each through
 # `std.remote.step_run!`; elsewhere a step runs in place.
-use std.meta.Wire
+use std.meta.{Wire, annotate}
 use std.remote.{step_run, step_running_key}
+
+# The fact `@step` attaches. The compiler recognizes `step` by its
+# qualified name and checks the function's body as
+# `step_do!(NAME): BODY` (r-annot.step.body).
+## The fact `@step` attaches to a step function.
+## See [std-durable.step](../../spec/std/durable.md#r-std-durable.step).
+@annotate(.Fn, .Method)
+pub struct Step: pass
+
+## Makes a `!` function or method a step: each call runs its body as one
+## step named by the function's path, and its parameters and result are
+## `Wire`. Written `@step`.
+## See [annot.step.body](../../spec/lang/14-annotations.md#r-annot.step.body).
+pub fn step() -> Step:
+    Step {}
 
 ## Runs `body` as one step named `name`, and returns its result.
 ##
