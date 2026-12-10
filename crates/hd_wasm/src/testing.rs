@@ -164,6 +164,10 @@ pub mod map {
     pub use crate::map::{Entry, KeyOps, SEED};
 }
 pub mod module {
+    /// Runs initializer null-release compaction without the other link passes.
+    pub fn drop_null_releases(module: &mut Module, id: SymId) -> bool {
+        module.drop_null_releases(id)
+    }
     pub use crate::module::{
         Address, BUF, CYCLIC, DataAddr, DataId, DescriptorKey, Func, Global, HEADER, HEAP, Import,
         Ins, Module, Numbers, Reached, STATIC_BASE, Site, Sym, SymId, Symbols, Val, WasmVal, Word,

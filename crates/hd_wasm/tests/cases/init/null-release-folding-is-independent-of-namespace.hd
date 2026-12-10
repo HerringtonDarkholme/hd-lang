@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: program dev | program checked | program release | program release checked | std program dev | std program checked | std program release | std program release checked
+# @helpers: entry_init
+# A None initializer stays quiet in either package, while checked builds
+# preserve the runtime's initialization calls. The assembler linker unit
+# separately exercises explicit null-release IR before peephole compaction.
+let missing: *usize? = .None
+
+pub fn main() -> void:
+    match missing:
+        .None => pass
+        .Some(_) => panic("unexpected reference")

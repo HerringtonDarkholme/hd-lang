@@ -1854,7 +1854,7 @@ fn unreachable_static_bytes_leave_live_addresses_and_zero_slots_intact() -> Resu
     Ok(())
 }
 
-/// Constant propagation can remove a std initializer while its static pointer
+/// Constant propagation can remove an initializer while its static pointer
 /// survives in a reader which had no static operands before optimization.
 #[test]
 fn a_folded_initializer_keeps_its_forwarded_literal() -> Result<(), String> {
@@ -1869,7 +1869,6 @@ fn a_folded_initializer_keeps_its_forwarded_literal() -> Result<(), String> {
     init.global_set(global);
     m.define(Sym::Inst(init_key), init);
     m.facts_mut().init_insts.push(init_key);
-    m.facts_mut().std_insts.insert(init_key);
     m.export(
         "hd.init",
         Sym::Helper(Helper::EntryInit {
@@ -1928,7 +1927,6 @@ fn session_entry_init_reuses_keyed_initializers_and_forbid_flags() -> Result<(),
             f.global_set(trace);
             m.define(Sym::Inst(key), f);
             m.facts_mut().init_insts.push(key);
-            m.facts_mut().std_insts.insert(key);
         }
     };
     let entry = |flipped: bool| {
@@ -2256,4 +2254,126 @@ fn symbolic_descriptors_fold_their_constant_addends() {
         assert_eq!(adds, 0, "addend {addend}");
         assert_eq!(constants, [addend]);
     }
+}
+
+/// Width and nested control flow grow the instruction count, never the
+/// number of visits per instruction or the native call depth.
+#[test]
+fn null_release_compaction_visits_each_initializer_instruction_once() {
+    use hd_wasm::testing::{module::drop_null_releases, op::Op as I};
+    for width in [250usize, 1000] {
+        let mut m = Module::default();
+        let depth = 20;
+        let mut instructions = 0;
+        for index in 0..width {
+            let key = Sym::Inst(Hash128(30_010 + index as u128));
+            let id = m.symbols.intern(key.clone());
+            let mut f = m.func("init", vec![], vec![]);
+            for _ in 0..depth {
+                f.op(I::Block(wasm_encoder::BlockType::Empty));
+                for helper in [Helper::ReleaseRef, Helper::ReleaseKnown] {
+                    f.i32(0);
+                    f.helper(helper);
+                }
+                f.i32(0);
+                f.call(Sym::Shim(Hash128(30_001), false, 1, false));
+            }
+            for _ in 0..depth {
+                f.op(I::End);
+            }
+            instructions += f.body.len();
+            f.origins = Some(vec![Some(7); f.body.len()]);
+            m.define(key, f);
+            assert!(drop_null_releases(&mut m, id));
+        }
+        assert_eq!(m.null_release_work, (width, instructions));
+    }
+}
+
+#[test]
+fn null_release_compaction_keeps_non_null_hooked_and_ordinary_calls() {
+    use hd_wasm::testing::module::drop_null_releases;
+    let mut m = Module::default();
+    let key = Sym::Inst(Hash128(30_002));
+    let id = m.symbols.intern(key.clone());
+    let mut f = m.func("init", vec![], vec![]);
+    for helper in [Helper::ReleaseRef, Helper::ReleaseKnown] {
+        f.i32(8);
+        f.helper(helper);
+    }
+    for callee in [
+        Sym::Shim(Hash128(30_003), false, 1, true),
+        Sym::Shim(Hash128(30_003), true, 1, false),
+        Sym::Inst(Hash128(30_004)),
+    ] {
+        f.i32(0);
+        f.call(callee);
+    }
+    let instructions = f.body.len();
+    m.define(key, f);
+    assert!(!drop_null_releases(&mut m, id));
+    assert_eq!(m.null_release_work, (1, instructions));
+}
+
+#[test]
+fn null_release_compaction_preserves_checked_observations() {
+    use hd_wasm::testing::module::drop_null_releases;
+    let mut m = Module::default();
+    m.facts_mut().runtime.checked = Some(hd_wasm::Checked {
+        live: Hash128(0),
+        audit: Hash128(0),
+        retained: Hash128(0),
+        released: Hash128(0),
+        observe_unique: Hash128(0),
+        unique_checks: Hash128(0),
+        no_op_counts: Hash128(0),
+        skipped_test: Hash128(0),
+        skipped_tests: Hash128(0),
+        report: None,
+    });
+    let key = Sym::Inst(Hash128(30_005));
+    let id = m.symbols.intern(key.clone());
+    let mut f = m.func("init", vec![], vec![]);
+    for helper in [Helper::ReleaseRef, Helper::ReleaseKnown] {
+        f.i32(0);
+        f.helper(helper);
+    }
+    f.i32(0);
+    f.call(Sym::Shim(Hash128(30_006), false, 1, false));
+    m.define(key, f);
+    assert!(!drop_null_releases(&mut m, id));
+    assert_eq!(m.null_release_work, (0, 0));
+}
+
+/// Drive the actual linker policy, not only the local peephole: both
+/// initializer names lose their no-op body and the entry's call of it.
+#[test]
+fn the_linker_folds_null_releases_for_both_initializer_names() -> Result<(), String> {
+    for name in ["user/init.init", "std/fixture/init.init"] {
+        let mut m = Module::default();
+        m.facts_mut().optimized = true;
+        let key = Hash128(30_007);
+        let mut f = m.func(name, vec![], vec![]);
+        for helper in [Helper::ReleaseRef, Helper::ReleaseKnown] {
+            f.i32(0);
+            f.helper(helper);
+        }
+        m.define(Sym::Inst(key), f);
+        m.facts_mut().init_insts.push(key);
+        m.export(
+            "hd.init",
+            Sym::Helper(Helper::EntryInit {
+                inits: vec![(key, false)],
+            }),
+        );
+        let mapped = m.finish_with_origins().map_err(|e| format!("{e:?}"))?;
+        validate(&mapped.wasm);
+        assert!(
+            mapped
+                .functions
+                .iter()
+                .all(|function| function.name != name)
+        );
+    }
+    Ok(())
 }

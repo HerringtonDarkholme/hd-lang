@@ -1879,10 +1879,6 @@ pub struct Facts {
     /// The instances of the runtime modules, whose inits a thread's
     /// instance runs too (`module.rt.thread.spawn`).
     pub rt_insts: BTreeSet<Hash128>,
-    /// Every `std.*` instance, the runtime's included: the inits whose
-    /// releases of a binding's constant link drops before it looks for
-    /// quiet inits.
-    pub std_insts: BTreeSet<Hash128>,
     /// The instances of `@cold` functions: [`Module::finish`] lowers each
     /// direct call of one as [`Func::cold_helper`] lowers a helper's
     /// (`annot.inline.cold`).
@@ -1931,6 +1927,9 @@ pub struct Module {
     pub package_interface_at: hd_base::HashMap<String, usize>,
     #[cfg(feature = "testing")]
     pub package_interface_probes: usize,
+    /// Initializer bodies and instructions visited by null-release compaction.
+    #[cfg(feature = "testing")]
+    pub null_release_work: (usize, usize),
     /// Defined functions by symbol. A helper is defined when
     /// [`Module::finish`] finds a body naming it.
     pub symbols: Symbols,
@@ -2084,7 +2083,6 @@ impl Module {
                 optimized: Default::default(),
                 cycle_insts: BTreeSet::default(),
                 rt_insts: BTreeSet::default(),
-                std_insts: BTreeSet::default(),
                 cold_insts: BTreeSet::default(),
                 inline_counts: Default::default(),
                 threads: false,
@@ -2100,6 +2098,8 @@ impl Module {
             package_interface_at: hd_base::HashMap::default(),
             #[cfg(feature = "testing")]
             package_interface_probes: 0,
+            #[cfg(feature = "testing")]
+            null_release_work: (0, 0),
             symbols: Symbols::default(),
             funcs: Vec::default(),
             unit: Unit::default(),
@@ -3224,42 +3224,63 @@ impl Module {
         }
     }
 
-    /// Drops each release of a constant that holds no reference, such as
-    /// an init's release of a binding's old `.None` once
-    /// [`crate::opt::constants`] read the binding as that constant, and
-    /// answers whether it dropped one. Cost: one pass over the body.
-    fn drop_null_releases(&mut self, id: SymId) -> bool {
+    /// Drops each release of null after constant propagation. Checked
+    /// builds observe even a no-op release, so keep those calls. Cost:
+    /// one in-place compaction of instructions, origins and callee edges;
+    /// no allocation, per-removal vector shifts or input-dependent recursion.
+    pub(crate) fn drop_null_releases(&mut self, id: SymId) -> bool {
+        if self.runtime.checked.is_some() {
+            return false;
+        }
         let Some(f) = self.funcs.get_mut(id.idx()).and_then(Option::as_mut) else {
             return false;
         };
-        let mut k = 0;
+        #[cfg(feature = "testing")]
+        {
+            self.null_release_work.0 += 1;
+        }
+        let mut read = 0;
+        let mut write = 0;
+        f.callees.clear();
         let mut dropped = false;
-        while k < f.body.len() {
-            let Ins::Op(Instruction::I32Const(c)) = f.body[k] else {
-                k += 1;
-                continue;
-            };
-            let call = k + 1;
-            let nothing = match f.body.get(call) {
-                Some(Ins::Call(callee, _)) => match &*self.symbols.get(*callee) {
-                    // Every address count tests null: a release of null
-                    // releases nothing.
-                    Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown)
-                    | Sym::Shim(_, false, 1, false) => c == 0,
+        while read < f.body.len() {
+            let ins = f.body[read];
+            #[cfg(feature = "testing")]
+            {
+                self.null_release_work.1 += 1;
+            }
+            let nothing = matches!(ins, Ins::Op(Instruction::I32Const(0)))
+                && f.body.get(read + 1).is_some_and(|next| match next {
+                    Ins::Call(callee, _) => matches!(
+                        &*self.symbols.get(*callee),
+                        Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown)
+                            | Sym::Shim(_, false, 1, false)
+                    ),
                     _ => false,
-                },
-                _ => false,
-            };
+                });
             if nothing {
-                f.remove(call);
-                f.remove(k);
+                read += 2;
+                #[cfg(feature = "testing")]
+                {
+                    self.null_release_work.1 += 1;
+                }
                 dropped = true;
             } else {
-                k += 1;
+                // Like Vec::retain_mut, write never overtakes read.
+                if write != read {
+                    f.body[write] = ins;
+                    if let Some(origins) = &mut f.origins {
+                        origins[write] = origins[read];
+                    }
+                }
+                f.callees.extend(Func::edge(ins));
+                read += 1;
+                write += 1;
             }
         }
-        if dropped {
-            f.rebuild_callees();
+        f.body.truncate(write);
+        if let Some(origins) = &mut f.origins {
+            origins.truncate(write);
         }
         dropped
     }
@@ -3430,7 +3451,7 @@ impl Module {
         store: Option<&dyn crate::UnitStore>,
     ) {
         if !session && !self.open_world {
-            // A std init's release of its binding's old value reads the
+            // An init's release of its binding's old value reads the
             // constant the fold just gave it. Dropping a release of a
             // value that holds no reference leaves its helper's writes
             // unreached (#1423), and so can a fold itself: a branch on a
@@ -3440,10 +3461,8 @@ impl Module {
             // anything (#2328).
             let mut dropped = false;
             for key in self.init_insts.clone() {
-                if self.std_insts.contains(&key) {
-                    let init = self.symbols.intern(Sym::Inst(key));
-                    dropped |= self.drop_null_releases(init);
-                }
+                let init = self.symbols.intern(Sym::Inst(key));
+                dropped |= self.drop_null_releases(init);
             }
             if dropped || folded {
                 self.reach();
