@@ -1,0 +1,4 @@
+fn run() -> i32:
+    ## A binding in a body is a statement.  # diagnostic: doc-comment-without-target
+    let value: i32 = 1
+    value

@@ -1,0 +1,7 @@
+## The answer, documented though private.
+let ANSWER: i32 = 41
+## Public, documented the same way.
+pub let PUBLIC: i32 = 1
+
+pub fn main() -> void:
+    _ = ANSWER + PUBLIC

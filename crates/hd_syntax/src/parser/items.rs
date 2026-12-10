@@ -126,6 +126,11 @@ impl Parser<'_> {
             self.declaration(place);
             return;
         }
+        // `lex.doc.attach`: a module's binding is a declaration, private
+        // or `pub`; a binding in a body is an executable statement.
+        if place == Place::Top && self.at(TokenKind::KwLet) {
+            self.attach_docs();
+        }
         self.statement();
     }
 
