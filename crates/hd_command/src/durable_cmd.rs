@@ -1,5 +1,5 @@
-//! Durable runs on the command line (`docs/future-work/DURABLE_EXECUTION.md`,
-//! decision 8 and Appendix E): `hd --durable FILE [-- ARGS]` and
+//! Durable runs on the command line (`docs/compiler/durable-runs.md`;
+//! spec "Durable Runs"): `hd --durable FILE [-- ARGS]` and
 //! `hd run --durable [NAME]` start one, and `hd resume [ID]` continues
 //! it, with `--list`, `--cancel ID` and `--format json`.
 //!

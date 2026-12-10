@@ -1,4 +1,4 @@
-//! Tier 1's resume (`docs/future-work/DURABLE_EXECUTION.md`, "Resume"):
+//! Tier 1's resume (`docs/compiler/durable-runs.md`, "Resume"):
 //! replay every row silently, then repair the operations that were in
 //! flight, and go on live in the same journal.
 //!

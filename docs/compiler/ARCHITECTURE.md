@@ -147,6 +147,8 @@ Tools and front ends:
   (model A) and raw buffers.
 - [live-execution.md](live-execution.md): the REPL, the execution journal
   and replay.
+- [durable-runs.md](durable-runs.md): durable runs: the journal on disk,
+  the engine on the import boundary, resume, steps and durable time.
 - [package-host-capabilities.md](package-host-capabilities.md): `@host`
   traits an SDK maps to JavaScript providers, consent and generated glue.
 - [native-ffi.md](native-ffi.md): C libraries as providers of package

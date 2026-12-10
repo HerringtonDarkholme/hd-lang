@@ -337,7 +337,7 @@ the variant index and the path.
   request before dispatch and its reply before delivery, and may serve or
   refuse it; providers know nothing about it. Without an engine a call
   pays one check. See
-  [durable execution](../../docs/future-work/DURABLE_EXECUTION.md#how-it-works).
+  [durable runs](../../docs/compiler/durable-runs.md).
   wasmtime's async support is off: with start-and-poll, no Wasm call ever
   waits inside the engine, so no fiber stacks are needed, and each call
   stays a plain native call.

@@ -1,5 +1,5 @@
-//! A durable run's directory (`docs/future-work/DURABLE_EXECUTION.md`,
-//! "The run directory"): `.hd/runs/<id>/`, published before the run's
+//! A durable run's directory (`docs/compiler/durable-runs.md`,
+//! "The Run Directory"): `.hd/runs/<id>/`, published before the run's
 //! first host call. It is the durable engine's, not a host's, so every
 //! host reuses it. It holds:
 //! - `program.wasm`, the exact bytes that run;

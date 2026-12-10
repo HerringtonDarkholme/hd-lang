@@ -2,7 +2,7 @@
 //! driver (`crates/hd_wasm/DESIGN.md` §14.4), the test runner core
 //! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
 //! (`docs/compiler/live-execution.md` §4), and a durable run's journal and
-//! directory (`durable`, `runs`; `docs/future-work/DURABLE_EXECUTION.md`). No
+//! directory (`durable`, `runs`; `docs/compiler/durable-runs.md`). No
 //! engine lives here: wasmtime is in `hd_run_wasmtime`, the browser's in `hd_web`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and

@@ -1,5 +1,5 @@
-//! Tier 1's recovery (`docs/future-work/DURABLE_EXECUTION.md`, "Tier 1's
-//! `decide`" and "The file check"): the probes an intent records, and
+//! Tier 1's recovery (`docs/compiler/durable-runs.md`, "The
+//! Engine Is Orthogonal To The Host" and "The File Check"): the probes an intent records, and
 //! [`decide`], which settles a call that has an intent and no result.
 //!
 //! The engine reads what a decision needs from the request, or probes it
@@ -422,7 +422,7 @@ pub fn probes(
 
 /// The `.finish` reply of a lost call `module` `name`, a `.start` whose
 /// result would hold a handle the resumed run cannot rebuild: its
-/// domain's error, as decision 3 has it (`NetError.Closed`; `FsError` and
+/// domain's error, as "Resume" of `docs/compiler/durable-runs.md` has it (`NetError.Closed`; `FsError` and
 /// `ProcessError` have no closed variant, so `Other` says what was lost),
 /// or no value for an optional result. `None` when the result has no
 /// error to give, so the call is sent again.
@@ -490,7 +490,7 @@ fn unknown(name: &str) -> Decision {
     )
 }
 
-/// Tier 1's decision for `call`, by the design's table: the file check
+/// Tier 1's decision for `call`, by the table of `docs/compiler/durable-runs.md`: the file check
 /// for the `FsWrite` calls it covers, `Lost` for a call whose result
 /// holds a handle, and `Resend` for any other call, std's or a
 /// package's. A sleep is `Resend` too, for what remains of its recorded

@@ -134,10 +134,10 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 - **As a sandbox.** Every effect is named in a signature, and a run stops
   before it starts unless the package grants each one.
   [How](website/guide/USING_HD.md#as-a-sandbox-run-code-you-didnt-write)
-- **As a workflow (work in progress).** Each `!` call is a point where a
-  computation can pause and resume. `hd --durable` journals a run, and
-  `hd resume` continues it after a crash.
-  [Status](website/guide/USING_HD.md#as-a-workflow-work-in-progress-steps-that-can-resume)
+- **As a workflow.** Each `!` call is a point where a computation can
+  pause and resume. `hd --durable` journals a run, `hd resume` continues
+  it after a crash, and `@step` makes a function one step.
+  [How](website/guide/USING_HD.md#as-a-workflow-steps-that-can-resume)
 - **With serializable closures.** Send a closure as an RPC, to a thread,
   or as a worker script.
   [Status](website/guide/USING_HD.md#serializable-closures)
