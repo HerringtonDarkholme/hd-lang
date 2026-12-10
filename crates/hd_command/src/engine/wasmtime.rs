@@ -227,6 +227,9 @@ impl Session {
                 environment,
                 setup,
             );
+            if env.durable {
+                runner = runner.isolating_steps();
+            }
             let engine = property.clone().filter(|_| case.seed.is_some());
             hd_run_wasmtime::testing::execute_case(&test_case, &mut runner, engine, &mut |case| {
                 done(case_run(case));

@@ -46,6 +46,9 @@ struct Options {
     /// `--shrink-fresh`: every shrink attempt runs in a fresh instance
     /// (`cli.test.shrink-fresh`).
     shrink_fresh: bool,
+    /// `--durable`: each step runs in a step instance of its own
+    /// (`cli.test.durable`).
+    durable: bool,
     /// `--update`: an update run, which records missing or differing
     /// snapshot files (`std-testing.snapshot-file.missing`).
     update: bool,
@@ -74,6 +77,7 @@ fn parse_with_engine(
         caps: Vec::new(),
         seed: None,
         shrink_fresh: false,
+        durable: false,
         update: false,
         engine,
         release: false,
@@ -122,6 +126,8 @@ fn parse_with_engine(
             o.update = true;
         } else if text == "--shrink-fresh" {
             o.shrink_fresh = true;
+        } else if text == "--durable" {
+            o.durable = true;
         } else if text == "--affected" {
             o.affected = true;
         } else if text == "--filter" || text.starts_with("--filter=") {
@@ -145,6 +151,12 @@ fn parse_with_engine(
     }
     o.engine = flags.engine.unwrap_or(o.engine);
     o.jobs = flags.jobs.unwrap_or(o.jobs);
+    // `cli.test.durable.engine`: step instances are Wasmtime's.
+    if o.durable
+        && let Some(message) = crate::durable_cmd::refusal(o.engine, false)
+    {
+        return Err(message);
+    }
     (o.json, o.packages, o.caps, o.limits) = (flags.json, flags.packages, flags.caps, flags.limits);
     Ok(o)
 }
@@ -1931,6 +1943,8 @@ fn run(
             envs.push(TestEnv {
                 cwd: prog.cwd.as_deref(),
                 programs: programs.filter(|_| prog.cwd.is_some()),
+                #[cfg(feature = "wasmtime")]
+                durable: options.durable,
             });
             if !cases.is_empty() && prepared.is_none() {
                 error.get_or_insert_with(|| "internal: a test program was not prepared".to_owned());

@@ -176,6 +176,11 @@ impl Kind {
         })
     }
 
+    /// Whether no grant names `module`'s trait (`hd_host_abi::RUNNERS`).
+    fn ungranted(module: &str) -> bool {
+        (hd_host_abi::RUNNERS.iter()).any(|t| module.strip_prefix("hd:") == Some(t.key))
+    }
+
     /// Whether `module` is a test runner's (`hd_host_abi::RUNNERS` of
     /// `std.testing`), which only a test binds.
     fn runner(module: &str) -> bool {
@@ -192,7 +197,12 @@ impl Kind {
         if Self::runner(module) {
             return Self::host(module, name);
         }
-        if kind == crate::test_engine::TestHostKind::Unit && !matches!(module, "hd:rt" | "hd:prim")
+        // A unit test gets no provider of a granted trait. The traits no
+        // grant names (`hd_host_abi::RUNNERS`), such as a step instance's
+        // `WorkerPort`, it links as an integration test does.
+        if kind == crate::test_engine::TestHostKind::Unit
+            && !matches!(module, "hd:rt" | "hd:prim")
+            && !Self::ungranted(module)
         {
             return None;
         }

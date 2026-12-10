@@ -125,6 +125,11 @@ pub enum Entry {
     /// result, as `hd.poll` runs `main`.
     Tests {
         cases: Vec<(DefId, Hash128, Option<Hash128>)>,
+        /// A test program that runs steps: `step_serve` and its instance
+        /// at the open row. `hd.test.step(N, ctx)` runs it in a step
+        /// instance after `hd.test.init`, with a context of the providers
+        /// of `cases[N]`'s row (`cli.test.durable`).
+        step: Option<(DefId, Hash128)>,
         /// Case items indexed once for entry-root membership queries.
         case_items: hd_base::HashSet<DefId>,
         /// Each unit's inits (a module cycle's), in run order: a unit

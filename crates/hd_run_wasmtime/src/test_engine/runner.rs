@@ -16,6 +16,78 @@ pub struct NativeBodyRunner {
     out: Shared,
     err: Shared,
     deadline: Option<(u32, Option<Instant>)>,
+    /// `hd test --durable` (`cli.test.durable`).
+    isolated: bool,
+}
+
+/// What a test case's step instances are made of under `hd test
+/// --durable` (`cli.test.durable`): the case's prepared program and its
+/// numbers. A step instance runs `hd.test.init(init)`, then
+/// `hd.test.step(case, ctx)`, as a durable run's runs `hd.init`, then
+/// `hd.step`.
+#[derive(Clone)]
+pub(crate) struct TestSteps {
+    pub(crate) prepared: PreparedTest,
+    pub(crate) init: u32,
+    pub(crate) case: u32,
+}
+
+impl TestSteps {
+    /// A step instance of the case on `host`.
+    pub(crate) fn instantiate(&self, host: Host) -> Result<WasmtimeInstance, String> {
+        let mut store = store(&self.prepared, host)?;
+        let instance = instantiate(&self.prepared, &mut store).map_err(|e| format!("{e:#}"))?;
+        let mut inst = WasmtimeInstance::from_test_export(
+            store,
+            Arc::clone(&self.prepared.engine.engine),
+            instance,
+            (self.init, self.case),
+            "hd.test.step",
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        inst.report.clone_from(&self.prepared.report);
+        Ok(inst)
+    }
+}
+
+/// A store of `prepared`'s engine for `host`, whose time limit the
+/// host enforces while it computes (`report_timeout`, `--time-limit`).
+fn store(prepared: &PreparedTest, host: Host) -> Result<wasmtime::Store<Host>, String> {
+    let mut store = crate::new_store(&prepared.engine.engine, host, true)
+        .map_err(|error| format!("{error:?}"))?;
+    // Dynamic report_timeout works even when no CLI limit was supplied.
+    store.epoch_deadline_callback(|cx| {
+        cx.data().check_deadline()?;
+        Ok(wasmtime::UpdateDeadline::Continue(1))
+    });
+    store.set_epoch_deadline(1);
+    Ok(store)
+}
+
+/// An instance of `prepared`'s program in `store`; a program that starts
+/// threads adds its heap, and its threads link as it does.
+fn instantiate(
+    prepared: &PreparedTest,
+    store: &mut wasmtime::Store<Host>,
+) -> wasmtime::Result<wasmtime::Instance> {
+    match &prepared.pre {
+        Pre::Shared(pre) => pre.instantiate(&mut *store),
+        Pre::Heap(linker, module, kind) => {
+            let engine = &prepared.engine;
+            store.data_mut().workers.spawn = Some(crate::workers::Spawn {
+                config: engine.config,
+                engine: Arc::clone(&engine.engine),
+                profile: kind.profile(),
+                module: Arc::clone(module),
+                package: None,
+                test: Some(*kind),
+            });
+            let mut linker = linker.clone();
+            crate::engine::link_heap(&mut linker, &mut *store, module)
+                .map_err(wasmtime::Error::msg)
+                .and_then(|()| linker.instantiate(&mut *store, module))
+        }
+    }
 }
 
 impl NativeBodyRunner {
@@ -35,7 +107,17 @@ impl NativeBodyRunner {
             out: Shared::default(),
             err: Shared::default(),
             deadline: None,
+            isolated: false,
         }
+    }
+
+    /// Runs each step of the case in a step instance of its own, as a
+    /// durable run does, with no journal (`hd test --durable`,
+    /// `cli.test.durable`).
+    #[must_use]
+    pub fn isolating_steps(mut self) -> Self {
+        self.isolated = true;
+        self
     }
 
     fn fresh(&self, state: State) -> Result<WasmtimeInstance, String> {
@@ -53,33 +135,13 @@ impl NativeBodyRunner {
         host.testing = Some(state);
         host.environment = Some(self.environment.clone());
         host.set_deadline(self.deadline.and_then(|(_, deadline)| deadline));
-        let mut store = crate::new_store(&self.prepared.engine.engine, host, true)
-            .map_err(|error| format!("{error:?}"))?;
-        // Dynamic report_timeout works even when no CLI limit was supplied.
-        store.epoch_deadline_callback(|cx| {
-            cx.data().check_deadline()?;
-            Ok(wasmtime::UpdateDeadline::Continue(1))
+        host.test_steps = self.isolated.then(|| TestSteps {
+            prepared: self.prepared.clone(),
+            init: self.case.init,
+            case: self.case.test,
         });
-        store.set_epoch_deadline(1);
-        let instance = match &self.prepared.pre {
-            Pre::Shared(pre) => pre.instantiate(&mut store),
-            Pre::Heap(linker, module, kind) => {
-                let engine = &self.prepared.engine;
-                store.data_mut().workers.spawn = Some(crate::workers::Spawn {
-                    config: engine.config,
-                    engine: Arc::clone(&engine.engine),
-                    profile: kind.profile(),
-                    module: Arc::clone(module),
-                    package: None,
-                    test: Some(*kind),
-                });
-                let mut linker = linker.clone();
-                crate::engine::link_heap(&mut linker, &mut store, module)
-                    .map_err(wasmtime::Error::msg)
-                    .and_then(|()| linker.instantiate(&mut store, module))
-            }
-        };
-        let instance = match instance {
+        let mut store = store(&self.prepared, host)?;
+        let instance = match instantiate(&self.prepared, &mut store) {
             Ok(instance) => instance,
             Err(error)
                 if crate::limits::is_heap_exhausted(&error)

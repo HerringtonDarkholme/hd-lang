@@ -63,6 +63,10 @@ const STEP_WITH_PROVIDER: &str = include_str!("programs/durable_runs/step_with_p
 /// provider, and prints `slept`.
 const STEP_OWN_PROVIDER: &str = include_str!("programs/durable_runs/step_own_provider.hd");
 
+/// Four test cases that hold when a step runs in place, one for each
+/// difference of a step instance (decision 10 of the durable design).
+const STEP_TESTS: &str = include_str!("programs/durable_runs/step_tests.hd");
+
 /// A package `shop` whose `src/main.hd` is `program`.
 fn package(name: &str, program: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("durable-{name}"));
@@ -598,4 +602,54 @@ fn a_step_under_the_runs_own_provider_runs() {
     let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "slept\n");
+}
+
+/// `hd test --durable` (`cli.test.durable`) runs each step of a test case
+/// in a step instance of its own, so each of the four differences from a
+/// step in place fails a case that `hd test` passes: a `$.with`
+/// provider, a global's change, a global the caller set, and a returned
+/// remote reference. Another engine is refused with status 101
+/// (`cli.test.durable.engine`).
+#[test]
+fn hd_test_durable_catches_each_difference_of_a_step_instance() {
+    let dir = work("test-durable", STEP_TESTS);
+    let in_place = run(&dir, &["test", "--engine", "wasmtime", "main.hd"]);
+    let shown = text(&in_place.stdout);
+    assert!(
+        in_place.status.success(),
+        "{shown}{}",
+        text(&in_place.stderr)
+    );
+    assert!(
+        shown.contains("test result: ok. 4 passed; 0 failed"),
+        "{shown}"
+    );
+    let durable = run(
+        &dir,
+        &["test", "--engine", "wasmtime", "--durable", "main.hd"],
+    );
+    let shown = text(&durable.stdout);
+    assert_eq!(
+        durable.status.code(),
+        Some(1),
+        "{shown}{}",
+        text(&durable.stderr)
+    );
+    for line in [
+        "panic: durable-unsupported: a step cannot use its caller's provider of `",
+        "panic: assertion-failed: the caller sees the change: actual 0, expected 1",
+        "panic: assertion-failed: the caller's value: actual 0, expected 5",
+        "panic: assertion-failed: the worker lives: actual \"unreachable\", expected \"ok 2\"",
+        "test result: FAILED. 0 passed; 4 failed",
+    ] {
+        assert!(shown.contains(line), "{line}: {shown}");
+    }
+    assert!(ids(dir.path()).is_empty(), "a test keeps no run");
+    let node = run(&dir, &["test", "--engine", "node", "--durable", "main.hd"]);
+    assert_eq!(node.status.code(), Some(101));
+    assert!(
+        text(&node.stderr).contains("add `--engine wasmtime`"),
+        "{}",
+        text(&node.stderr)
+    );
 }

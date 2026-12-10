@@ -67,6 +67,9 @@ impl TestPrograms {
 pub(crate) struct TestEnv<'a> {
     pub(crate) cwd: Option<&'a std::path::Path>,
     pub(crate) programs: Option<&'a TestPrograms>,
+    /// `hd test --durable` (`cli.test.durable`), which only Wasmtime runs.
+    #[cfg(feature = "wasmtime")]
+    pub(crate) durable: bool,
 }
 
 pub(crate) enum PreparedCases<'a> {

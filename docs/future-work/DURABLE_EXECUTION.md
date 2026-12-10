@@ -79,7 +79,7 @@ well as a whole function.
     - In place, the caller sees the step's changes to a provider or a global `box`. In a durable run, they stay in the step's instance.
     - In place, a step sees the globals its caller set, such as a logger configured in `main`. In a durable run, it starts from the program's initial globals, since a worker runs `hd.init` before it serves a frame ([`std-remote.workers.serve`](../../spec/std/remote.md#r-std-remote.workers.serve)).
     - In place, a worker the step started outlives it, so a returned remote reference works. In a durable run, calls through it return `CrossError`.
-11. `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in decision 10. It reuses the step instance and needs no journal.
+11. `hd test --durable` runs each step in its own instance, as a durable run does, so tests catch the four differences in decision 10. It reuses the step instance and needs no journal. Applied in [`cli.test.durable`](../../spec/cli/command-line.md#r-cli.test.durable).
 12. In a durable run, a step started inside a running step panics; in place it runs as plain code, and `hd test --durable` catches it. Nesting was the only way a retried step could rerun a finished step under its old identity with different work (it charged A, and the retry charges B under A's key). Temporal, DBOS, Vercel, Cloudflare, void and Inngest key a step by its position or name and compare no inputs; none nests steps.
 
 ## Problems It Solves

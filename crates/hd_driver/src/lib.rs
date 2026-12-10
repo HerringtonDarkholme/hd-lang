@@ -13130,6 +13130,7 @@ impl Run<'_> {
                     groups,
                 } => hd_wasm::Entry::Tests {
                     cases: cases.clone(),
+                    step: c.collected.step,
                     case_items: {
                         hd_wasm::work::entry_roots(cases.len());
                         cases.iter().map(|case| case.0).collect()

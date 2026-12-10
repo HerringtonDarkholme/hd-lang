@@ -1535,12 +1535,18 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
         } => (*init, *key, before.clone(), after.clone(), *report),
         Entry::Tests {
             cases,
+            step,
             units,
             graph,
             unit_offsets,
             runtime_inits,
             ..
         } => {
+            // As a program's entry: the keys are named and the roots
+            // record their providers before any root is made.
+            if step.is_some() {
+                m.step_keys = Some(program_keys(input));
+            }
             // The module under test is not an entry module
             // (`module.init.tests.no-entry`), so every init is forbidden.
             // One export each dispatches by number, `hd.test.init(j)` and
@@ -1573,6 +1579,23 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
             for (def, key, report) in cases {
                 polls.push(poll(input, m, (*def, *key), *report, Vec::new(), None)?);
                 bang |= m.frames.contains_key(key);
+            }
+            // A step instance of case N runs `hd.test.init` of its group,
+            // then `step_serve` under the providers of case N's row, as a
+            // program's runs it under `main`'s (`cli.test.durable`).
+            if let Some((serve, k)) = step {
+                let mut steps = Vec::with_capacity(cases.len());
+                for (def, ..) in cases {
+                    steps.push(poll(input, m, (*serve, *k), None, Vec::new(), Some(*def))?);
+                }
+                bang |= m.frames.contains_key(k);
+                m.export(
+                    "hd.test.step",
+                    Sym::Helper(Helper::TestPoll {
+                        polls: steps,
+                        reinit: reinit.clone(),
+                    }),
+                );
             }
             m.export("hd.test", Sym::Helper(Helper::TestPoll { polls, reinit }));
             if bang {

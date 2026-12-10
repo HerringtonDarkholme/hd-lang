@@ -1669,6 +1669,13 @@ A **step** of a durable run is a call of
 17. r[cli.durable.step.panic] A panic in the step instance is the program's panic at the step's call. The step instance writes the report, with the step's frames.
 18. r[cli.durable.step.failure] A step instance that cannot start, refuses its frame, or ends without a reply is a host failure.
 
+A test run can run its steps as a durable run does, so a test catches
+what changes when a step leaves its caller's instance.
+
+19. r[cli.test.durable] `hd test --durable` runs each step that a test case starts in a step instance of its own, as [`cli.durable.step`](#r-cli.durable.step) runs a durable run's, and records nothing. Without `--durable`, a test case's step runs in place.
+20. r[cli.test.durable.providers] The step instance runs the initializers that the test case's own instance runs, and its providers are the ones `hd test` binds for the test case's row.
+21. r[cli.test.durable.engine] `hd test --durable` runs on the Wasmtime engine. With another engine, it is an error with status 101, and no test case runs.
+
 ### Stopping And Resuming
 
 1. r[cli.durable.stopped] A run that `hd` ends before its program ends stays stopped. A signal, the [time limit](#r-cli.limit.time) or a host failure leaves a run stopped.

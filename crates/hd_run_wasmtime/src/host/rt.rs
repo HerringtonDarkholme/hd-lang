@@ -110,9 +110,15 @@ pub(super) fn rt(
                 })?;
             Ret::int(0)
         }
-        // A durable run runs each step in a step instance
-        // (`cli.durable.step`); any other run runs it in place.
-        Rt::StepIsolated => Ret::int(i64::from(caller.data().durable.is_some())),
+        // A durable run, and a test case under `hd test --durable`, run
+        // each step in a step instance (`cli.durable.step`,
+        // `cli.test.durable`); any other run runs it in place.
+        Rt::StepIsolated => {
+            let host = caller.data();
+            Ret::int(i64::from(
+                host.durable.is_some() || host.test_steps.is_some(),
+            ))
+        }
         Rt::Step { finish } => return crate::steps::call(finish, caller, params),
         // ruled out: the heap is a memory, never called (`link.rs`).
         Rt::Heap => return Err(Stop::Internal("the heap is not a function".into()).into()),

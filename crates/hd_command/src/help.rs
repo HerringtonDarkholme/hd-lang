@@ -168,7 +168,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "test",
         summary: "run the test cases of the package, or of FILE",
-        usage: "hd test [--release] [--engine NAME] [-p NAME] [--filter PATTERN] [--seed N] [--shrink-fresh] [--affected] [--update] [FILE]",
+        usage: "hd test [--release] [--engine NAME] [-p NAME] [--filter PATTERN] [--seed N] [--shrink-fresh] [--durable] [--affected] [--update] [FILE]",
         about: &[
             "Run the test cases of the package, or of FILE's module. Test builds are",
             "always checked; --release only selects the optimizing pipeline.",
@@ -185,6 +185,10 @@ const COMMANDS: &[Command] = &[
             (
                 "--shrink-fresh",
                 "run every shrink attempt in a fresh instance",
+            ),
+            (
+                "--durable",
+                "run each step in its own instance, as a durable run does; needs wasmtime",
             ),
             (
                 "--affected",

@@ -14,7 +14,7 @@
 //! its end; its answer finds no receiver. Cost: one thread and one
 //! instance per step; one copy of the frame in, one of the result out.
 
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 
 use tokio::sync::oneshot;
 use wasmtime::{Caller, Val};
@@ -59,11 +59,20 @@ pub(crate) fn call(
     let encoded = bytes(caller, int_arg(params, 0)?)?;
     let frame = Dec::new(&encoded).bytes()?.to_vec();
     let host = caller.data_mut();
-    let Some(spawn) = host.workers.spawn.as_ref() else {
-        return Err(Stop::Internal("a step instance has no module to start from".into()).into());
-    };
     let (done, ended) = oneshot::channel();
-    start(spawn, host.step_host(), frame, done)
+    // A test case's steps under `hd test --durable` start from the case's
+    // program (`cli.test.durable`); a durable run's from its module.
+    let source = match (&host.test_steps, &host.workers.spawn) {
+        (Some(steps), _) => Source::Test(steps.clone()),
+        (None, Some(spawn)) => Source::Run(spawn.instantiator()),
+        (None, None) => {
+            return Err(
+                Stop::Internal("a step instance has no module to start from".into()).into(),
+            );
+        }
+    };
+    let stack = source.stack();
+    start(source, stack, host.step_host(), frame, done)
         .map_err(|e| Stop::Internal(format!("a step instance's thread cannot start: {e}")))?;
     let wait = async move {
         Done::Step(
@@ -76,20 +85,41 @@ pub(crate) fn call(
     Ok(Ret::pair(1, h))
 }
 
-/// Starts the thread of a step instance of `spawn`'s module on `host`,
-/// which answers `done` once the instance ends.
+/// What a step instance is made of.
+enum Source {
+    /// A durable run's module, which `hd.init`, then `hd.step` run.
+    Run((crate::engine::WasmtimeEngine, crate::engine::Module)),
+    /// A test case's program under `hd test --durable`.
+    Test(crate::test_engine::TestSteps),
+}
+
+impl Source {
+    fn stack(&self) -> usize {
+        match self {
+            Source::Run((engine, _)) => crate::engine::thread_stack(&engine.config),
+            Source::Test(steps) => crate::engine::thread_stack(&steps.prepared.engine.config),
+        }
+    }
+
+    fn instantiate(&self, host: Host) -> Result<crate::instance::WasmtimeInstance, String> {
+        match self {
+            Source::Run((engine, module)) => engine
+                .instantiate_step(module, host)
+                .map_err(|e| format!("{e:?}")),
+            Source::Test(steps) => steps.instantiate(host),
+        }
+    }
+}
+
+/// Starts the thread of a step instance of `source` on `host`, which
+/// answers `done` once the instance ends.
 fn start(
-    spawn: &crate::workers::Spawn,
+    source: Source,
+    stack: usize,
     host: crate::host::StepHost,
     frame: Vec<u8>,
     done: oneshot::Sender<Stepped>,
 ) -> std::io::Result<()> {
-    let engine = crate::engine::WasmtimeEngine {
-        config: spawn.config,
-        engine: Arc::clone(&spawn.engine),
-        profile: spawn.profile,
-    };
-    let module = crate::engine::Module(Arc::clone(&spawn.module), None, spawn.package.clone());
     // The one frame `next` gives; after it, `next` gives `.None`.
     let (frames, port) = mpsc::channel();
     let (reply, replied) = oneshot::channel();
@@ -97,14 +127,14 @@ fn start(
     let _ = frames.send((frame, reply));
     std::thread::Builder::new()
         .name("hd-step".into())
-        .stack_size(crate::engine::thread_stack(&spawn.config))
+        .stack_size(stack)
         // cost: one OS thread per step a durable run starts
         .spawn(move || {
             let mut host = host.host();
             host.workers.port = Some((port, None));
-            let stepped = match engine.instantiate_step(&module, host) {
+            let stepped = match source.instantiate(host) {
                 Ok(mut inst) => run(&mut inst, replied),
-                Err(e) => Err(Ended::Failed(format!("cannot start: {e:?}"))),
+                Err(e) => Err(Ended::Failed(format!("cannot start: {e}"))),
             };
             // ruled out: a caller that stopped waiting drops the answer.
             let _ = done.send(stepped);

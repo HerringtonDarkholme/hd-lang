@@ -135,6 +135,10 @@ pub struct Host {
     /// Whether a durable resume replays its journal: the output is muted
     /// until the boundary, since it was shown when it first ran.
     pub(crate) durable_replay: bool,
+    /// A test case under `hd test --durable` (`cli.test.durable`): its
+    /// steps run in step instances of this case, as a durable run's do,
+    /// with no journal. A step instance's own host has none.
+    pub(crate) test_steps: Option<crate::test_engine::TestSteps>,
     /// The names a durable engine drew for the next `create_temp_dir`
     /// calls, in order (`hd_run::durable::TEMP_NAME`): each such call
     /// makes the first, so its intent could record it.
@@ -233,6 +237,7 @@ impl Host {
             durable: None,
             muted: false,
             durable_replay: false,
+            test_steps: None,
             temp_names: std::collections::VecDeque::new(),
             calls: 0,
             workers: crate::workers::State::default(),

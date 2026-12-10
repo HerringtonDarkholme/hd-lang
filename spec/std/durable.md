@@ -24,8 +24,8 @@ fn charge!(cents: u32) -> u32 $ Clock:
 ```
 
 1. r[std-durable.step-do] `std.durable` declares `pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R`, which runs `body` as one step named `name` and returns the value `body` returned.
-2. r[std-durable.step-do.in-place] Outside a durable run, `step_do!` calls `body` in the caller's instance, under the caller's providers, so `$.with` providers serve it and the caller sees what it changes.
-3. r[std-durable.step-do.isolated] In a durable run, `step_do!` runs `body` by [`step_run!`](remote.md#r-std-remote.steps.run), in a step instance that starts from the program's initial globals, as [`cli.durable.step`](../cli/command-line.md#r-cli.durable.step) says.
+2. r[std-durable.step-do.in-place] Outside a durable run and `hd test --durable`, `step_do!` calls `body` in the caller's instance, under the caller's providers, so `$.with` providers serve it and the caller sees what it changes.
+3. r[std-durable.step-do.isolated] In a durable run, `step_do!` runs `body` by [`step_run!`](remote.md#r-std-remote.steps.run), in a step instance that starts from the program's initial globals, as [`cli.durable.step`](../cli/command-line.md#r-cli.durable.step) says. Under `hd test --durable`, it runs `body` the same way, by [`cli.test.durable`](../cli/command-line.md#r-cli.test.durable).
 
 > **Why.** A test runs a step in place, with the fakes its `$.with`
 > installs, as Vercel's steps run outside a workflow.

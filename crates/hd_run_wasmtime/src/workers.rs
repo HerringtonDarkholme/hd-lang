@@ -26,6 +26,19 @@ type Job = (Vec<u8>, oneshot::Sender<Vec<u8>>);
 /// A worker's frames, and the reply of the one taken.
 pub type Port = (mpsc::Receiver<Job>, Option<oneshot::Sender<Vec<u8>>>);
 
+impl Spawn {
+    /// The engine and module a durable run's step instance starts from.
+    pub(crate) fn instantiator(&self) -> (crate::engine::WasmtimeEngine, crate::engine::Module) {
+        let engine = crate::engine::WasmtimeEngine {
+            config: self.config,
+            engine: Arc::clone(&self.engine),
+            profile: self.profile,
+        };
+        let module = crate::engine::Module(Arc::clone(&self.module), None, self.package.clone());
+        (engine, module)
+    }
+}
+
 /// What a worker is made of: the parent's engine and module.
 pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,

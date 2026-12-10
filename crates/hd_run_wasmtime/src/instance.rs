@@ -124,14 +124,26 @@ impl WasmtimeInstance {
     /// `hd.test.init(module)` and `poll` runs `hd.test(case, ctx)`, the
     /// two exports that dispatch by number (#1902).
     pub(crate) fn from_test(
-        mut store: Store<Host>,
+        store: Store<Host>,
         engine: Arc<wasmtime::Engine>,
         instance: wasmtime::Instance,
         module: u32,
         case: u32,
     ) -> Result<Self, StartError> {
+        Self::from_test_export(store, engine, instance, (module, case), "hd.test")
+    }
+
+    /// As [`Self::from_test`], with `poll` running `poll_name(case, ctx)`:
+    /// `hd.test`, or a step instance's `hd.test.step` (`cli.test.durable`).
+    pub(crate) fn from_test_export(
+        mut store: Store<Host>,
+        engine: Arc<wasmtime::Engine>,
+        instance: wasmtime::Instance,
+        (module, case): (u32, u32),
+        poll_name: &str,
+    ) -> Result<Self, StartError> {
         let init = required::<i32, ()>(&mut store, instance, "hd.test.init")?;
-        let poll = required::<(i32, i32), i32>(&mut store, instance, "hd.test")?;
+        let poll = required::<(i32, i32), i32>(&mut store, instance, poll_name)?;
         let mut this = Self::stopped(store, engine);
         this.attach(
             instance,

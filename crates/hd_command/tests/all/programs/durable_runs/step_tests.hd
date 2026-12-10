@@ -1,0 +1,54 @@
+# Each case holds in place, as `hd test` runs a step, and fails under
+# `hd test --durable`, which runs it in a step instance: decision 10's
+# four differences.
+use std.durable.step_do
+use std.remote.{Call, CrossError, action}
+
+trait Tag:
+    fn name(&self) -> string
+
+struct Fake: pass
+
+impl Tag for Fake:
+    fn name(&self) -> string:
+        "fake"
+
+struct Count:
+    n: i32
+
+counter := box(Count { n: 0 })
+
+fn tagged() -> string $ Tag:
+    $.use(Tag).name()
+
+fn show(result: Result[i32, string | CrossError]) -> string:
+    match result:
+        .Ok(n) => "ok ${n}"
+        .Err(._1(.Unreachable)) => "unreachable"
+        .Err(_) => "other"
+
+tests:
+    use std.testing.assert_equal
+
+    it("a step uses its caller's provider"):
+        got := $.with(Tag=box(Fake {})):
+            step_do!("tag", fn!() -> string: tagged())
+        assert_equal(got, "fake", reason="the caller's provider")
+
+    it("a step's change to a global stays"):
+        _ := step_do!("bump", fn!() -> i32:
+            counter.n = counter.n + 1
+            counter.n
+        )
+        assert_equal(counter.n, 1, reason="the caller sees the change")
+
+    it("a step sees a global its caller set"):
+        counter.n = 5
+        got := step_do!("read", fn!() -> i32: counter.n)
+        assert_equal(got, 5, reason="the caller's value")
+
+    it("a reference a step returns works"):
+        let mut made = step_do!("make", fn!() -> *mut dyn Call[i32, i32, string]:
+            action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg + 1))
+        )
+        assert_equal(show(made.call!(1)), "ok 2", reason="the worker lives")
