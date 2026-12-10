@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use crate::{cache_root, disk, fail};
 
 /// The entries of a cache directory that `hd` owns (`cli.clean.cache.link-entries`).
-const ENTRIES: &[&str] = &["pkg", "hash", "links", "obj", "native", "tmp"];
+const ENTRIES: &[&str] = &["pkg", "hash", "links", "lock", "obj", "native", "tmp"];
 
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
     let cache = match args {

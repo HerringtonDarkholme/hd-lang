@@ -2187,9 +2187,10 @@ HD_CACHE=/srv/hd hd fetch    # into /srv/hd/pkg/github.com/acme/json@2.1.0
 2. r[cli.cache.entry] A fetched version is stored once, in the directory `pkg/HOST_PATH@VERSION` of the cache directory, such as `~/.cache/hd/pkg/github.com/acme/json@2.1.0`.
 3. r[cli.cache.entry.tree] That directory holds the version's tree: its manifest, its source, and its other files.
 4. r[cli.cache.shared] Every package of the user shares the cache, so a version is fetched once per machine.
-5. r[cli.cache.read-only] `hd` makes an entry read-only once it is written, and never changes it afterwards.
-6. r[cli.cache.complete] An entry appears only once it is complete, so an interrupted fetch leaves no partial entry.
-7. r[cli.cache.hash] `hd` records an entry's tree hash when it writes the entry. A command that uses a cached entry compares that record with the `hd.sum` entry, by [`cli.dep.verify`](#r-cli.dep.verify).
+5. r[cli.cache.shared.concurrent] Commands that need one missing version at the same time fetch it once: one fetches it, and the others wait for its entry and use it.
+6. r[cli.cache.read-only] `hd` makes an entry read-only once it is written, and never changes it afterwards.
+7. r[cli.cache.complete] An entry appears only once it is complete, so an interrupted fetch leaves no partial entry.
+8. r[cli.cache.hash] `hd` records an entry's tree hash when it writes the entry. A command that uses a cached entry compares that record with the `hd.sum` entry, by [`cli.dep.verify`](#r-cli.dep.verify).
 
 > **Why.** Go's module cache works the same way. A read-only entry keeps
 > an editor's jump to a dependency from changing it in place, and one

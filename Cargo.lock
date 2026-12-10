@@ -794,6 +794,7 @@ name = "hd_deps"
 version = "0.0.11"
 dependencies = [
  "hd_base",
+ "hd_cache",
  "hd_diag",
  "hd_project",
  "hd_testkit",

@@ -431,9 +431,7 @@ impl<'a> Remote<'a> {
 impl Source for Remote<'_> {
     fn entry(&mut self, host: &HostPath, version: &Version) -> Result<Entry, Failure> {
         let key = tree_key(&host.path, version);
-        if let Some(entry) = self.cache.cached(&key).map_err(|e| (None, e))? {
-            return Ok(entry);
-        }
-        self.fetch(host, version, &key)
+        let cache = self.cache.clone();
+        cache.cached_or_fetch(&key, |e| (None, e), || self.fetch(host, version, &key))
     }
 }

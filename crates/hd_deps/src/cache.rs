@@ -5,7 +5,8 @@
 //! (`cli.cache.complete`). The tree hash computed when the entry was
 //! written is kept beside it, in `hash/HOST_PATH@VERSION`
 //! (`cli.cache.hash`), so a command compares `hd.sum` with that record
-//! instead of hashing the tree again.
+//! instead of hashing the tree again. Commands that miss one version at
+//! once fetch it once (`cli.cache.shared.concurrent`, [`Cache::cached_or_fetch`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -82,6 +83,48 @@ impl Cache {
         let hash = tree_hash(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         self.write_record(key, &hash)?;
         Ok(Some(Entry { dir, hash }))
+    }
+
+    /// The entry of `HOST_PATH@VERSION`, from the cache or else from
+    /// `fetch`, which stores it. Commands that miss one entry at once fetch
+    /// it once (`cli.cache.shared.concurrent`): a miss waits for the
+    /// version's exclusive lock file, `lock/HOST_PATH@VERSION`, and reads
+    /// the cache again under it, so the first command fetches and the
+    /// rest find its entry. The lock covers one key, so fetches of other
+    /// versions go on in parallel, and the OS releases it when its
+    /// process dies. `error` turns a cache error into the caller's.
+    pub fn cached_or_fetch<E>(
+        &self,
+        key: &str,
+        error: impl Fn(String) -> E,
+        fetch: impl FnOnce() -> Result<Entry, E>,
+    ) -> Result<Entry, E> {
+        if let Some(entry) = self.cached(key).map_err(&error)? {
+            return Ok(entry);
+        }
+        let _lock = self.lock_entry(key).map_err(&error)?;
+        if let Some(entry) = self.cached(key).map_err(&error)? {
+            return Ok(entry);
+        }
+        fetch()
+    }
+
+    fn lock_entry(&self, key: &str) -> Result<hd_cache::LockFile, String> {
+        let path = self.place("lock", key);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let file = hd_cache::LockFile::from(
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?,
+        );
+        file.lock()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(file)
     }
 
     /// A fresh scratch directory.
@@ -262,6 +305,52 @@ mod tests {
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             &format!("hd-deps-cache-{name}"),
         )
+    }
+
+    #[test]
+    fn concurrent_misses_of_one_version_fetch_it_once() {
+        // cli.cache.shared.concurrent
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let root = temp("concurrent");
+        let cache = Cache::new(root.to_path_buf());
+        let key = "github.com/acme/text@1.0.0";
+        let fetches = AtomicUsize::new(0);
+        let entries: Vec<super::Entry> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..8)
+                .map(|_| {
+                    // cost: eight threads, one test; no walk.
+                    scope.spawn(|| {
+                        // Each thread opens the lock file itself, as a process does.
+                        cache
+                            .cached_or_fetch(
+                                key,
+                                |e| e,
+                                || {
+                                    fetches.fetch_add(1, Ordering::SeqCst);
+                                    std::thread::sleep(std::time::Duration::from_millis(50));
+                                    let scratch = cache.scratch()?;
+                                    let tree = scratch.path.join("tree");
+                                    std::fs::create_dir_all(tree.join("src"))
+                                        .map_err(|e| e.to_string())?;
+                                    std::fs::write(
+                                        tree.join("src/lib.hd"),
+                                        "pub fn f() -> i32: 1\n",
+                                    )
+                                    .map_err(|e| e.to_string())?;
+                                    cache.store(key, &tree)
+                                },
+                            )
+                            .expect("entry")
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .map(|t| t.join().expect("thread"))
+                .collect()
+        });
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+        assert!(entries.iter().all(|e| *e == entries[0]));
     }
 
     #[test]
