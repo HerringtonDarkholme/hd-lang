@@ -1,0 +1,32 @@
+# @dump: wat
+# @build: dev | release
+# @helpers: app/main/wire app/main/send app/main/run_wire app/main/run_send
+# A trailing block is a closure literal written at the call
+# (`fn.trailing.closure`), so for a `Wire` crossing parameter it is
+# lifted as `fn(...)` is (`fn.crossing.lift`): `wire` moves its
+# captures into one tuple and passes the lifted code, as
+# a-wire-crossing-literal-is-passed-lifted does. For a `Send` parameter
+# the block's captures are made unique (`fn.crossing.mode.unique`):
+# `send` copies its shared `words` before the call, and the body takes
+# its captures on entry. Before the fix the `Wire` block was passed
+# unlifted and its call trapped.
+use std.meta.{Send, Wire}
+
+fn run_wire[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+    code()
+
+fn run_send[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+    code()
+
+fn wire(base: i32, words: List[string]) -> i32:
+    run_wire():
+        base + i32(words.len())
+
+fn send(words: List[string]) -> usize:
+    shared := words
+    count := run_send():
+        shared.len()
+    count + words.len()
+
+pub fn main() -> void $ Console:
+    println("${wire(40, ["a", "b"])} ${send(["c"])}")

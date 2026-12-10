@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: dev | release
+# @helpers: app/main/charge app/main/checkout
+# An `@step` function's body is checked as `step_do!(NAME): BODY`
+# (`annot.step.body`): `charge` calls `step_do` with its name, the
+# constant `app.main.charge`, and the lifted body, a closure of the tuple of
+# its parameters (`charge#1`, with its crossing frame `charge#2`), as a
+# trailing block for a `Wire` parameter is
+# (a-trailing-block-for-a-crossing-parameter-is-lifted). Its caller,
+# `checkout`, calls `charge` as any function: the definition changed,
+# not its calls, so a call through a function value runs the step too.
+use std.durable.step
+
+@step
+fn charge!(cents: i64) -> i64:
+    cents + 1
+
+fn checkout!() -> i64:
+    charge!(1999)
+
+pub fn main!() -> void $ Console:
+    println("${checkout!()}")
