@@ -37,7 +37,12 @@ fn rewrite(table: &Table, out: &mut List[i32]) -> void:
         for j in 0..3:
             out[j] = table.rows[i][j] + out[j]
 
-fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], width: usize) -> void:
+fn save(
+    table: &mut List[i32],
+    scratch: &mut List[i32],
+    marks: &mut List[i32],
+    width: usize,
+) -> void:
     for here in 0..marks.len():
         marks[here] = 1
         let slot: usize = 0
@@ -80,7 +85,11 @@ tests:
         let mut table = [+0, +0, +0, +0, +0, +0]
         let mut marks = [+0, +0, +0]
         save(&mut table, &mut scratch, &mut marks, 2)
-        assert_equal(table, [+5, +6, +6, +6, +7, +6], reason="each row copies the scratch as it was")
+        assert_equal(
+            table,
+            [+5, +6, +6, +6, +7, +6],
+            reason="each row copies the scratch as it was",
+        )
         assert_equal(scratch, [+8, +6], reason="the scratch changes only by its own writes")
         let mut shared = [+1, +2, +3, +4]
         let mut row = shared
