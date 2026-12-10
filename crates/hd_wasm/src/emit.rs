@@ -3520,11 +3520,24 @@ impl Em<'_, '_, '_> {
 
     fn call(&mut self, i: u32, a: u32, _bw: u32) -> StageResult<()> {
         let args = self.b.call_args(i as usize).to_vec();
+        let target = self.calls.get(&i).cloned();
         if self.string_slice_comparisons.contains_key(&i) {
-            // `string.slice(self, start, end)`.
-            return self.compared_str_slice(i, args[0], args[1], args[2]);
+            // `string.slice(self, start, end)`, taking its receiver as the
+            // instance's ABI does: its lend mask and parameter type. Mono
+            // resolves a call of the plain, never-suspending method to an
+            // instance; another target passes a declared string parameter
+            // by its type's own mode.
+            let (param, lends) = match &target {
+                Some(Target::Call(ct)) if matches!(ct.kind, TargetKind::Instance) => (
+                    callee_params(self.input, self.m, ct.key, ct.item, ct.args)[0],
+                    self.env().lends(ct.item, ct.args)
+                        | promote::promoted_params(self.input, self.m, ct.key),
+                ),
+                _ => (Ty::STRING, 0),
+            };
+            return self.str_slice_call(i, [args[0], args[1], args[2]], param, lends);
         }
-        match self.calls.get(&i).cloned() {
+        match target {
             Some(Target::MapKey { .. } | Target::MapInline(_)) => self.map_probe(i, &args),
             Some(Target::CrossingNumber { call, number }) => {
                 self.call_instance(i, &call, &args, Some(number))

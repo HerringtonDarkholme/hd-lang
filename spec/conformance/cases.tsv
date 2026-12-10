@@ -2914,6 +2914,7 @@ lang/modules/prelude/string-slice-past-end.hd	runtime	panic:index-out-of-bounds	
 lang/modules/prelude/string-slice-compare-past-end.hd	runtime	panic:index-out-of-bounds	lang/10-modules.md#r-module.string.slice.bad-offset
 lang/modules/prelude/string-slice-reversed.hd	runtime	panic:index-out-of-bounds	lang/10-modules.md#r-module.string.slice.reversed
 lang/modules/prelude/string-slice-compare-reversed.hd	runtime	panic:index-out-of-bounds	lang/10-modules.md#r-module.string.slice.reversed
+lang/modules/prelude/slicing-a-slice-shares-the-original-bytes.hd	runtime	accept	lang/10-modules.md#r-module.string.slice.shared
 lang/expressions/postfix-expressions/indexing/index-traits-builtin.hd	type	accept	lang/05-expressions.md#built-in-implementations
 lang/expressions/postfix-expressions/indexing/index-set-string.hd	type	reject:unsatisfied-trait-bound	lang/05-expressions.md#r-expr.index.std.string-no-index-set
 lang/expressions/postfix-expressions/indexing/index-traits-builtin-run.hd	runtime	accept	lang/05-expressions.md#r-expr.index.std.map.places

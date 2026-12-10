@@ -289,35 +289,64 @@ impl Em<'_, '_, '_> {
         self.f.set(lo);
         self.comp(end, 0)?;
         self.f.set(hi);
-        self.str_slice_offsets(i, text, lo, hi, false)
+        self.str_slice_check(text, lo, hi, false)?;
+        self.str_slice_view(i, text, lo, hi)
     }
 
-    /// A `string.slice` whose only consumer is string equality: the public
-    /// method's range and scalar-boundary checks, then the byte range itself.
-    pub(super) fn compared_str_slice(
+    /// A `string.slice(text, start, end)` call whose only consumer is
+    /// string equality, lowered in place: the public
+    /// method's range and scalar-boundary checks, then a view of the same
+    /// bytes. The view's count comes from the receiver as the instance's ABI
+    /// passes it (`param`, `lends`):
+    /// - a compared slice of a local's copy read lends, with no count
+    ///   (`own::boundary`'s slice loans);
+    /// - an owned receiver's count moves to the view, or is released when
+    ///   the view is the empty value;
+    /// - a lent receiver's view takes a count of its own.
+    ///
+    /// Both counts go through the page table. A view's address can point
+    /// into its buffer's middle (a slice of a slice) or into static data,
+    /// so no count here assumes a payload start; counting the result, not
+    /// the receiver, counts nothing for the empty value.
+    pub(super) fn str_slice_call(
         &mut self,
         i: u32,
-        text: u32,
-        start: u32,
-        end: u32,
+        [text, start, end]: [u32; 3],
+        param: Ty,
+        lends: u64,
     ) -> StageResult<()> {
         let borrowed = self.loans.contains(&i);
-        let moved = !borrowed && self.take(text);
-        if !borrowed && !moved {
-            self.comp(text, 0)?;
-            self.f.helper(Helper::RetainKnown);
-        }
+        // An owned receiver arrives as a call's would: moved in, or a copy
+        // with a count of its own.
+        let held = !borrowed && self.arg_src(i, 0, text, param, Some(lends))?.is_some();
         let [lo, hi] = self.f.locals([Val::I32, Val::I32]);
         self.comp(start, 0)?;
         self.f.set(lo);
         self.comp(end, 0)?;
         self.f.set(hi);
-        self.str_slice_offsets(i, text, lo, hi, true)
+        self.str_slice_check(text, lo, hi, true)?;
+        if held {
+            // An empty view keeps nothing of the receiver.
+            self.f.get(lo);
+            self.f.get(hi);
+            self.f.op(I::I32Eq);
+            self.f.op(I::If(BlockType::Empty));
+            self.comp(text, 0)?;
+            crate::rt::release_call(&mut self.f, crate::layout::Addr::Ref);
+            self.f.op(I::End);
+        }
+        self.str_slice_view(i, text, lo, hi)?;
+        if !borrowed && !held {
+            self.comp(i, 0)?;
+            crate::rt::retain_call(self.m)(&mut self.f, crate::layout::Addr::Ref);
+        }
+        Ok(())
     }
 
-    fn str_slice_offsets(
+    /// Panics unless `lo <= hi <= len`, and, with `scalar_boundaries`,
+    /// unless both offsets are UTF-8 scalar boundaries.
+    fn str_slice_check(
         &mut self,
-        i: u32,
         text: u32,
         lo: u32,
         hi: u32,
@@ -356,7 +385,12 @@ impl Em<'_, '_, '_> {
                 self.f.op(I::End);
             }
         }
-        // The address: the empty value's when `lo == hi`.
+        Ok(())
+    }
+
+    /// Stores the view of `text`'s bytes `lo..hi` as `i`'s value: the
+    /// empty value's address when `lo == hi`.
+    fn str_slice_view(&mut self, i: u32, text: u32, lo: u32, hi: u32) -> StageResult<()> {
         self.comp(text, 0)?;
         self.f.get(lo);
         self.f.op(I::I32Add);
