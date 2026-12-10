@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: wasmtime release
+# `ref.excl.params.disjoint`: `marks` and `counts` lend places apart from
+# `self`'s, so their checks and element stores leave `self.rows[column]`
+# and `self.rows[hit]` invariant. Each row is read once before its loop,
+# behind its bounds tests. `counts`'s check stays in the outer loop, as
+# only some iterations reach it; it replaces only `counts`'s header.
+struct Table:
+    rows: List[List[usize]]
+
+impl Table:
+    fn tally(&self, marks: &mut List[i32], counts: &mut List[i32], column: usize) -> void:
+        for r in 0..9:
+            hit := self.rows[column][r]
+            marks[hit] += 1
+            if marks[hit] != 1:
+                continue
+            for k in 0..4:
+                counts[self.rows[hit][k]] -= 1

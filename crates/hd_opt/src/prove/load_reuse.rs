@@ -121,8 +121,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let writes = b.tags[i] != Tag::Retain && lists.writes_memory(i);
         let destination = writes.then(|| store_key(&lists, &defs, i)).flatten();
         any[i + 1] = any[i] + u32::from(writes);
-        unscoped[i + 1] =
-            unscoped[i] + u32::from(writes && !destination.is_some_and(|(_, scoped)| scoped));
+        let scoped =
+            destination.is_some_and(|(_, scoped)| scoped) || check_scoped(&lists, &defs, i);
+        unscoped[i + 1] = unscoped[i] + u32::from(writes && !scoped);
         if let Some((Some(s), _)) = destination
             && let Some(class) = class_of(b, cx, &defs, s)
             && let Class::Apart(field) = class
@@ -391,7 +392,17 @@ pub(super) fn store_key(
     if b.tags[i] != Tag::Store {
         return None;
     }
-    let place = b.decode_place(b.data[i][0])?;
+    let mut place = b.decode_place(b.data[i][0])?;
+    // An element of the header a hoisted check returns is one of the
+    // checked place's buffer, which the check made that place's own.
+    if let PlaceRoot::Value(v) = place.root
+        && matches!(place.proj.first(), Some(Proj::Elem(_)))
+        && b.tags.get(v.0 as usize) == Some(&Tag::IsUnique)
+        && let Some(mut checked) = b.decode_place(b.data[v.0 as usize][0])
+    {
+        checked.proj.append(&mut place.proj);
+        place = checked;
+    }
     super::scans(place.proj.len());
     let uncounted = !lists.cx.tracked(stored_ty(b, i));
     if !uncounted && !matches!(place.root, PlaceRoot::Ptr(_)) {
@@ -428,6 +439,37 @@ pub(super) fn store_key(
                 && fixed(b, lists.sets, lists.cell, root)
         });
     Some((full, scoped))
+}
+
+/// Whether instruction `i` is an `IsUnique` of a place through a [`fixed`]
+/// mutable borrowed parameter and fields, `[*$p .f ..]`: it may replace
+/// that header and copy the buffer into fresh memory, so it writes only
+/// the parameter's own place, as a scoped store does
+/// (`ref.excl.params.disjoint`), and memory nothing reached before. The old
+/// buffer loses a count, a header word no place's byte holds.
+/// cost: O(the place's steps) per instruction, once per census.
+pub(super) fn check_scoped(lists: &super::Lists<'_>, defs: &Defs<'_>, i: usize) -> bool {
+    let b = lists.b;
+    if b.tags[i] != Tag::IsUnique {
+        return false;
+    }
+    let Some(place) = b.decode_place(b.data[i][0]) else {
+        return false;
+    };
+    super::scans(place.proj.len());
+    key(defs, &place, u32_of(i)).is_some_and(|k| mutable_param_place(lists, defs, k))
+}
+
+/// Whether `k` is a place through a [`fixed`] mutable borrowed parameter
+/// and fields only: `[*$p .f ..]`.
+pub(super) fn mutable_param_place(lists: &super::Lists<'_>, defs: &Defs<'_>, k: Key) -> bool {
+    let b = lists.b;
+    let root = defs.local(k) as usize;
+    let path = defs.proj(k);
+    path.first() == Some(&Proj::Deref)
+        && path[1..].iter().all(|p| matches!(p, Proj::Field(_)))
+        && lists.cx.mutable_ref(b.local_ty[root])
+        && fixed(b, lists.sets, lists.cell, root)
 }
 
 /// The key of place `p` that instruction `at` names, when no memory read

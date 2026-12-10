@@ -5455,6 +5455,7 @@ lang/annotations/typed-derivation/handles/facts-and-handles-build-once.hd	runtim
 lang/data/struct-declarations/wide-struct-argument-and-result.hd	runtime	accept	lang/08-data-and-enums.md#r-data.struct.value
 lang/references/writing-through-a-reference/wide-counted-struct-copies.hd	runtime	accept	lang/13-values-and-references.md#r-ref.deref.write
 lang/references/writing-through-a-reference/suspension-writes-through-two-references.hd	runtime	accept	lang/13-values-and-references.md#r-ref.write.seen
+lang/references/writing-through-a-reference/disjoint-parameters-keep-their-buffers-apart.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.params.disjoint
 lang/data/representation-and-garbage-collection/dropped-suspension-cycles.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.gc
 lang/traits/trait-declarations/associated-type-bound.hd	type	accept	lang/09-traits.md#r-trait.assoc.bound-use
 lang/traits/trait-declarations/assoc-bound-use-twenty-deep.hd	type	accept	lang/09-traits.md#r-trait.assoc.bound-use

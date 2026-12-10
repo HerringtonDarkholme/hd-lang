@@ -1,0 +1,67 @@
+# test: writes through one borrowed parameter never reach another's list
+# Spec 13 References: ref.excl.params.disjoint.
+# Spec 04 Collection Values: types.coll.value.
+# expect: test
+
+struct Table:
+    rows: List[List[i32]]
+
+struct Holder:
+    items: List[i32]
+
+impl Table:
+    fn tally(&self, marks: &mut List[i32], counts: &mut List[i32], row: usize) -> void:
+        for c in 0..2:
+            column := usize(self.rows[row][c])
+            for r in 0..3:
+                hit := usize(self.rows[column][r])
+                marks[hit] += 1
+                if marks[hit] != 1:
+                    continue
+                for k in 0..2:
+                    counts[usize(self.rows[hit][k])] += 10
+
+fn both(xs: &mut List[i32], ys: &mut List[i32]) -> void:
+    for i in 0..3:
+        for j in 0..3:
+            xs[j] += i32(i) + 1
+            ys[j] -= 1
+
+fn fields(a: &mut Holder, b: &mut Holder) -> void:
+    for i in 0..3:
+        a.items[i] = a.items[i] * 2
+        b.items.push(a.items[i])
+
+fn rewrite(table: &Table, out: &mut List[i32]) -> void:
+    for i in 0..3:
+        for j in 0..3:
+            out[j] = table.rows[i][j] + out[j]
+
+tests:
+    use std.testing.assert_equal
+
+    it("two lists sharing a buffer separate before either loop writes"):
+        let mut xs = [+0, +0, +0]
+        let mut ys = xs
+        both(&mut xs, &mut ys)
+        assert_equal(xs, [+6, +6, +6], reason="only the first list gains")
+        assert_equal(ys, [-3, -3, -3], reason="only the second list loses")
+
+    it("a list a shared parameter also holds keeps its elements"):
+        let mut marks = [+0, +0, +0]
+        let mut counts = [+0, +0, +0]
+        table := Table { rows: [[+1, +2, +0], [+2, +0, +1], [+0, +1, +2]] }
+        table.tally(&mut marks, &mut counts, 0)
+        assert_equal(marks, [+2, +2, +2], reason="each hit row is marked per column")
+        assert_equal(counts, [+20, +20, +20], reason="each first hit counts two columns")
+        let mut out = table.rows[2]
+        rewrite(&table, &mut out)
+        assert_equal(out, [+3, +4, +5], reason="the rows read are the table's own")
+        assert_equal(table.rows[2], [+0, +1, +2], reason="the table keeps its row")
+
+    it("fields of two borrowed records change apart"):
+        let mut a = Holder { items: [+1, +2, +3] }
+        let mut b = Holder { items: a.items }
+        fields(&mut a, &mut b)
+        assert_equal(a.items, [+2, +4, +6], reason="the doubled list is the first record's")
+        assert_equal(b.items, [+1, +2, +3, +2, +4, +6], reason="the grown list is the second's")

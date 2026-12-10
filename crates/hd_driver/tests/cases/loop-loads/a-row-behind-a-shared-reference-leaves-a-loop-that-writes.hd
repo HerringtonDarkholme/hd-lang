@@ -2,8 +2,10 @@
 # @build: wasmtime release
 # Borrowed formal parameters are disjoint, but raw/global/captured
 # writes and possible-finalizer operations do not share that scope.
-# `mark` and `mark_mut` keep row reads behind memory-writing checks,
-# preserving the original access's bounds test.
+# `mark` reads its row once before the loop: the check and the stores
+# go through `marks`, another parameter's place, and the read keeps the
+# original access's bounds test. `mark_mut` keeps its row reads in the
+# loop: only a shared parameter's place is proved unchanged that way.
 # `count` keeps shared header/length loads and its bounds check
 # inside the loop around the opaque `observe` call.
 # Plain scalar stores through another borrowed formal may be apart;

@@ -14,8 +14,10 @@
 //! call (a `dyn` or function value call included), any count or drop that
 //! may free, and any suspension point make the loop not read-only.
 //!
-//! A loop with only plain stores through mutable borrowed parameters
-//! may still give up loads through a shared borrowed parameter. The
+//! A loop with only plain stores through mutable borrowed parameters,
+//! and uniqueness checks of such a parameter's place, which replace only
+//! that header ([`super::load_reuse::check_scoped`]), may still give up
+//! loads through a shared borrowed parameter. The
 //! pairwise parameter guarantee (`ref.excl.params.disjoint`) separates
 //! those accesses. It does not exclude global, counted-pointer or
 //! captured writes: such writers, opaque calls and possible finalizers
@@ -231,7 +233,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let cell = |local: usize| stored(f.topo.sub[i], local);
             let lists = f.lists(b, cx, &cell);
             let scoped = kill
-                && super::load_reuse::store_key(&lists, &defs, i).is_some_and(|(_, scoped)| scoped);
+                && (super::load_reuse::store_key(&lists, &defs, i)
+                    .is_some_and(|(_, scoped)| scoped)
+                    || super::load_reuse::check_scoped(&lists, &defs, i));
             unscoped_kills[i + 1] = unscoped_kills[i] + u32::from(kill && !scoped);
             let (x, e) = (u32_of(i), f.nest.entry(u32_of(i)));
             if e == NONE {
@@ -300,7 +304,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             for (key, ty, loads) in facts.invariant_loads(&body, &mut claimed) {
                 if written
                     .as_ref()
-                    .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key)))
+                    .is_some_and(|w| w.iter().all(|&c| facts.parts(c, key)))
                 {
                     let place = (defs.local(key), defs.proj(key));
                     hoists.push((u32_of(l), at, place, ty, loads));
@@ -316,7 +320,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 let place = match base {
                     Base::Place(key) => (written
                         .as_ref()
-                        .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key))))
+                        .is_some_and(|w| w.iter().all(|&c| facts.parts(c, key))))
                     .then(|| Ok((defs.local(key), defs.proj(key)))),
                     Base::Value(v) => checks.is_empty().then_some(Err(v)),
                 };
@@ -760,6 +764,24 @@ impl LoopFacts<'_, '_> {
             }
         }
         out
+    }
+
+    /// Whether waiting check `c`'s place parts from `key`'s: at a field of
+    /// one local ([`Defs::apart`]), or as places through two distinct
+    /// [`super::load_reuse::fixed`] reference parameters, the check's
+    /// mutable, which never overlap (`ref.excl.params.disjoint`). A check
+    /// replaces only its own header.
+    fn parts(&self, c: Key, key: Key) -> bool {
+        let (lists, defs) = (self.lists, self.defs);
+        let b = lists.b;
+        let k = defs.local(key) as usize;
+        defs.apart(c, key)
+            || (defs.local(c) != defs.local(key)
+                && super::load_reuse::mutable_param_place(lists, defs, c)
+                && defs.derefs(key) == 1
+                && defs.proj(key).first() == Some(&Proj::Deref)
+                && (lists.cx.shared_ref(b.local_ty[k]) || lists.cx.mutable_ref(b.local_ty[k]))
+                && super::load_reuse::fixed(b, lists.sets, self.cell, k))
     }
 
     /// A shared parameter stable under this loop's scoped writers. Its

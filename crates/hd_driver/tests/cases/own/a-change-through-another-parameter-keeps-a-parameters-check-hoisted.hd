@@ -1,0 +1,35 @@
+# @dump: counts
+# @build: release
+# `ref.excl.params.disjoint`: a change through another borrowed parameter's
+# place never reaches `xs`, so `xs`'s check leaves both loops. Its element
+# stores, its own check and its push all stay in `ys`'s place. A change
+# through a global reference, which no parameter rule separates, keeps the
+# check in the loop. In `repeats`, `ys`'s checks run only on some
+# iterations: the loop decides once, and the second change in the block
+# repeats the first's check.
+let shared = &mut [+1, +2, +3]
+
+pub fn stores(xs: &mut List[i32], ys: &mut List[i32], n: usize) -> void:
+    for i in 0..n:
+        for j in 0..3:
+            xs[j] += 1
+            if xs[j] > 2:
+                ys[j] -= 1
+
+pub fn grows(xs: &mut List[i32], ys: &mut List[i32], n: usize) -> void:
+    for i in 0..n:
+        xs[0] += 1
+        ys.push(+1)
+
+pub fn global(xs: &mut List[i32], n: usize) -> void:
+    for i in 0..n:
+        xs[0] += 1
+        shared.push(+1)
+
+pub fn repeats(xs: &mut List[i32], ys: &mut List[i32], n: usize) -> void:
+    for i in 0..n:
+        xs[i % 3] -= 1
+        if xs[i % 3] != 0:
+            continue
+        ys[0] += 1
+        ys[1] += 1

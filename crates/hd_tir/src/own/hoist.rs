@@ -47,7 +47,11 @@
 //!    in the loop may write through a dereference or into a list's buffer
 //!    unless its place is `p` or below it (through a loop local whose
 //!    every store is such an element reference counts as below), or
-//!    change, copy or pin another collection.
+//!    change, copy or pin another collection. A change in another `&T` or
+//!    `&mut T` parameter's place, through its one leading dereference and
+//!    no other, is apart when `p` is behind such a parameter too: the two
+//!    places never overlap (`ref.excl.params.disjoint`), and the check
+//!    before the loop leaves `p`'s buffer owned by `p` alone;
 //!
 //! `p` is the place the `IsUnique`'s header read reads (`%h = Read
 //! [*$0]` makes `IsUnique [%h]` one of `[*$0]`), rooted at a local that
@@ -289,6 +293,11 @@ pub(crate) struct Tables {
     /// Per local: its parameter index when an exclusive copy could rely on
     /// nothing else reaching what it refers to, else `NONE`.
     excl: Vec<u32>,
+    /// Per local: a `&T` or `&mut T` parameter the body never stores
+    /// over. Two such parameters lend places that never overlap when
+    /// either is `&mut` (`ref.excl.params.disjoint`), so a change in one's
+    /// place, short of a further dereference, never reaches the other's.
+    disjoint: Vec<bool>,
     /// The parameters a hoist relied on or, in a plain body, would have
     /// ([`crate::own::OwnScratch::relies`]).
     pub(crate) relies: u64,
@@ -636,16 +645,34 @@ pub(crate) fn exclusive_place(b: &Body, cx: &dyn OwnCx, l: u32, s: &[u32]) -> bo
 
 /// Fills `t.excl` for the body: in release (a probe in a plain body), each
 /// parameter whose reference the body never stores over.
+/// Also fills `t.disjoint`, in every body.
 fn exclusive_params(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     fill(&mut t.excl, b.local_ty.len(), NONE);
-    if !is_exclusive(b) && !cx.summarizes() {
-        return;
-    }
+    fill(&mut t.disjoint, b.local_ty.len(), false);
+    let excl = is_exclusive(b) || cx.summarizes();
     for (k, &l) in super::params(b).iter().enumerate() {
         if t.stores[l as usize] == 0 && exclusive_place(b, cx, l, &[DEREF]) {
-            t.excl[l as usize] = u32_of(k);
+            t.disjoint[l as usize] = true;
+            if excl {
+                t.excl[l as usize] = u32_of(k);
+            }
         }
     }
+}
+
+/// Whether a change at local `l` with `steps` stays in another parameter's
+/// place than candidate `c`'s, both [`Tables::disjoint`]: one leading
+/// dereference and none after it, since a reference or pointer stored in
+/// that place may lead anywhere. LLVM's `noalias` arguments and Rust's
+/// `&mut` give the same scoped guarantee. cost: O(steps), within the
+/// candidate scan [`check`] already makes over them.
+fn apart_param(t: &Tables, c: &Cand, l: u32, steps: &[u32]) -> bool {
+    l != c.local
+        && t.disjoint.get(l as usize) == Some(&true)
+        && t.disjoint.get(c.local as usize) == Some(&true)
+        && t.cand_steps(c).first() == Some(&DEREF)
+        && steps.first() == Some(&DEREF)
+        && !steps[1..].contains(&DEREF)
 }
 
 /// The users of each value, in compressed rows built in one pass over the
@@ -1751,6 +1778,20 @@ fn hoist_loop(
                     break 'hoist (None, false);
                 }
             }
+            // A deferred decision whose checks all stand in inner loops
+            // would test its flag on each of their iterations and keep
+            // their buffer out of locals; each inner loop hoists its own
+            // check instead, once per entry, as LLVM's LICM hoists to the
+            // innermost preheader a guard allows. cost: one pass over the
+            // loop's hits per candidate, as the edits below make.
+            if c.hoist
+                && !c.eager
+                && (t.hits.iter())
+                    .filter(|&&(kk, _)| kk as usize == k)
+                    .all(|&(_, x)| topo.loop_of[x as usize] != l)
+            {
+                break 'hoist (None, false);
+            }
             let stable = c.used && !c.pushes && ((c.hoist && c.eager) || !c.unique);
             if !c.hoist && !stable {
                 break 'hoist (None, false);
@@ -1783,8 +1824,18 @@ fn hoist_loop(
                     if c.eager {
                         edits.remove(x);
                     } else {
-                        // All covered writes share the loop's deferred decision.
-                        b.data[x as usize] = [word, unique_word::DEFERRED];
+                        // All covered writes share the loop's deferred
+                        // decision. A repeat keeps following the check
+                        // before it in its block, which stays.
+                        let repeat = b.data[x as usize][1] == unique_word::REPEAT;
+                        b.data[x as usize] = [
+                            word,
+                            if repeat {
+                                unique_word::REPEAT
+                            } else {
+                                unique_word::DEFERRED
+                            },
+                        ];
                     }
                 }
             }
@@ -2177,6 +2228,7 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
             let memory = raw.iter().any(|&s| s == ELEM || s == DEREF);
             for k in ks {
                 let c = t.cands[k];
+                let apart = apart_param(t, &c, l, &steps);
                 let mine = l == c.local;
                 // Through an element reference local: into the buffer.
                 let through = steps.first() == Some(&DEREF) && t.elems.contains(&(l, u32_of(k)));
@@ -2200,11 +2252,14 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
                         !t.kept(b, x)
                             || (!covers
                                 && (mine
+                                    || apart
                                     || !c.external
                                     || !memory
                                     || !cx.holds_coll(b.ty[x as usize])))
                     }
-                    Tag::Store | Tag::Drop => temp || (!covers && (mine || !c.external || !memory)),
+                    Tag::Store | Tag::Drop => {
+                        temp || (!covers && (mine || apart || !c.external || !memory))
+                    }
                     Tag::Ref => {
                         let elem = below && next_elem;
                         let lent = elem && lent_elem_ref(t, x, w, lp);
@@ -2231,7 +2286,7 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
                             t.hits.push((u32_of(k), x));
                             t.cands[k].unique = true;
                         }
-                        mine || !c.external
+                        mine || apart || !c.external
                     }
                 };
                 if !ok {
@@ -2254,7 +2309,9 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
                     (NONE, false)
                 }
             };
-            for c in &mut t.cands[ks] {
+            for k in ks {
+                let apart = apart_param(t, &t.cands[k], l, &steps);
+                let c = &mut t.cands[k];
                 let cs = &t.csteps[c.start as usize..(c.start + c.len) as usize];
                 let mine = l == c.local && prefix(cs, &steps);
                 let exact = mine && steps.len() == cs.len();
@@ -2264,7 +2321,7 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
                 if exact && op == Some(IntrinsicOp::ListLen) {
                     c.used = true;
                 }
-                if c.external && !mine && changes(op) {
+                if c.external && !mine && !apart && changes(op) {
                     c.ok = false;
                 }
             }

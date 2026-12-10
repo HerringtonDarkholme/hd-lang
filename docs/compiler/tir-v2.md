@@ -784,7 +784,11 @@ loop's entry test so an empty loop copies nothing, when:
 3. no call in the loop may write, unless `p`'s root is a local that no
    closure captures and no reference reaches while the loop runs, or the body is an exclusive copy and `p`
    is behind a reference parameter the loop hands to nothing: its callers
-   leave nothing else able to reach `p` during the call.
+   leave nothing else able to reach `p` during the call. A change in
+   another reference parameter's place (stores, its own checks, pushes)
+   never reaches `p` behind a reference parameter: the two places never
+   overlap (`ref.excl.params.disjoint`). A change through a second
+   dereference may leave that place, so it still counts.
 
 A `break`, `continue` or `return` before a check can skip it. Such a
 check is deferred to the first reached write instead of running before
@@ -793,6 +797,10 @@ been made unique; later covered writes use that decision without another
 uniqueness operation. The same non-sharing proof (rules 2 and 3) keeps
 that decision valid. A loop that exits before its first write copies
 nothing. An eager check remains before the loop when no exit can skip it.
+A deferred decision whose checks all stand in inner loops is left to
+those loops: each hoists its own check before it, once per entry, and
+keeps its buffer in locals, where the outer flag would be tested on every
+inner iteration. A same-block repeat of a deferred check stays a repeat.
 
 A deferred decision does not mark its place stable from loop entry:
 the first write can replace the buffer. When no operation in the loop can
