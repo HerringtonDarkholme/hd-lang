@@ -1,0 +1,9 @@
+# test: function value calls reject overlapping top-level arguments
+# Spec 13 Writes While Borrowed: ref.excl.args.
+fn read(xs: &List[i32], alias: &mut List[i32]) -> void:
+    _ := xs.len()
+    _ := alias.pop()
+
+let mut VALUE = [+1]
+callee := read
+callee(&VALUE, &mut VALUE) # diagnostic: conflicting-access

@@ -1,10 +1,10 @@
-# test: another reference parameter may shrink the indexed list
-# Spec 05 List Indexing: expr.index.list.panic.
+# test: a shared and mutable argument cannot borrow one top-level list
+# Spec 13 Writes While Borrowed: ref.excl.args.
 fn read(xs: &List[i32], alias: &mut List[i32]) -> void:
     n := xs.len()
     for i in 0..n:
         _ := alias.pop()
-        _ := xs[i] # panic: index-out-of-bounds
+        _ := xs[i]
 
 let mut xs = [+1, 2]
-read(&xs, &mut xs)
+read(&xs, &mut xs) # diagnostic: conflicting-access

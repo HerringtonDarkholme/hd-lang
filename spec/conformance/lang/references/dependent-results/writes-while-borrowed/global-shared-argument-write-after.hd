@@ -1,0 +1,7 @@
+# test: an argument cannot write a top-level place after a shared argument
+# Spec 13 Writes While Borrowed: ref.excl.args.shared.
+fn read(xs: &List[i32], last: Option[i32]) -> void:
+    _ := xs.len()
+
+let mut VALUES = [+1, 2]
+read(&VALUES, VALUES.pop()) # diagnostic: conflicting-access

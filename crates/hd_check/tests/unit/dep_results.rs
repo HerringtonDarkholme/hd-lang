@@ -393,3 +393,204 @@ mod call_proof_cache_tests {
         });
     }
 }
+
+mod exclusive_path_tests {
+    use hd_base::{DefId, NodeIdx, Symbol};
+    use hd_check::testing::{exclusive_paths, exclusive_terminal_bases};
+    use hd_tir::ir::{
+        Body, BodyKind, Coercion, NONE, Place, PlaceRoot, Proj, ReadMode, Ref, Tag, TirBuilder,
+        local_flags,
+    };
+    use hd_types::{Ty, TyList};
+
+    const AT: NodeIdx = NodeIdx::NONE;
+    const NODE: Ty = Ty(29_000);
+
+    fn builder() -> TirBuilder {
+        TirBuilder::new(DefId::from_raw(1), BodyKind::Fn)
+    }
+    fn read(b: &mut TirBuilder, root: PlaceRoot, proj: Vec<Proj>) -> Ref {
+        let word = b.place(&Place { root, proj });
+        b.emit(Tag::Read, word, ReadMode::Use as u32, NODE, AT)
+    }
+    fn finish(b: TirBuilder, root: Ref) -> Body {
+        b.finish_tolerating(root, &[], &[22])
+            .expect("structural path test")
+    }
+
+    #[test]
+    fn fragments_preserve_local_and_global_roots_and_projection_order() {
+        for global in [false, true] {
+            let mut b = builder();
+            let block = b.open_block();
+            let local = b.local(NODE, Symbol::NONE, local_flags::PARAM, AT);
+            let root = if global {
+                PlaceRoot::Global(DefId::from_raw(8), NODE)
+            } else {
+                PlaceRoot::Local(local)
+            };
+            let first = read(&mut b, root, vec![Proj::Deref, Proj::Field(0)]);
+            let transparent = b.coerce(Coercion::Identity, NONE, first, NODE, AT);
+            let next = read(
+                &mut b,
+                PlaceRoot::Value(transparent),
+                vec![Proj::Deref, Proj::Field(1)],
+            );
+            let word = b.place(&Place {
+                root: PlaceRoot::Value(next),
+                proj: vec![Proj::Deref, Proj::Field(2)],
+            });
+            let end = b.close_block(block, None, Ty::VOID, AT);
+            let b = finish(b, end);
+            assert_eq!(
+                exclusive_paths(&b, &[word]),
+                vec![Some(Place {
+                    root,
+                    proj: vec![
+                        Proj::Deref,
+                        Proj::Field(0),
+                        Proj::Deref,
+                        Proj::Field(1),
+                        Proj::Deref,
+                        Proj::Field(2)
+                    ],
+                })]
+            );
+        }
+    }
+
+    #[test]
+    fn row_adaptation_and_non_place_values_are_barriers() {
+        let mut b = builder();
+        let block = b.open_block();
+        let local = b.local(NODE, Symbol::NONE, local_flags::PARAM, AT);
+        let value = read(&mut b, PlaceRoot::Local(local), vec![]);
+        let adapted = b.coerce(Coercion::RowAdapt, TyList::EMPTY.0, value, NODE, AT);
+        let constant = b.const_value(Ty::I32, 7);
+        let opaque = b.prim(0, &[], NODE, AT);
+        let words = [adapted, constant, opaque].map(|v| {
+            b.place(&Place {
+                root: PlaceRoot::Value(v),
+                proj: vec![],
+            })
+        });
+        let end = b.close_block(block, None, Ty::VOID, AT);
+        let b = finish(b, end);
+        assert_eq!(exclusive_paths(&b, &words), vec![None, None, None]);
+    }
+
+    #[test]
+    fn terminal_accesses_mark_shared_coercion_tails_once() {
+        for depth in [20, 20_000] {
+            for width in [100, 1_000] {
+                let mut b = builder();
+                let block = b.open_block();
+                let local = b.local(NODE, Symbol::NONE, local_flags::PARAM, AT);
+                let mut tail = read(&mut b, PlaceRoot::Local(local), vec![]);
+                for _ in 0..depth {
+                    tail = b.coerce(Coercion::Identity, NONE, tail, NODE, AT);
+                }
+                let ends: Vec<_> = (0..width)
+                    .map(|_| read(&mut b, PlaceRoot::Value(tail), vec![Proj::Field(0)]))
+                    .collect();
+                let end = b.close_block(block, None, Ty::VOID, AT);
+                let b = finish(b, end);
+                let (bases, scans) =
+                    hd_check::work::count_scan_work(|| exclusive_terminal_bases(&b));
+                assert!(ends.iter().all(|i| !bases[i.0 as usize]));
+                assert!(bases[tail.0 as usize]);
+                assert_eq!(
+                    scans,
+                    (b.len() + depth) as u64,
+                    "one census and each shared coercion once"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shared_transparent_tails_are_indexed_once_in_width_and_depth() {
+        for depth in [2, 20, 20_000] {
+            for width in [100, 1_000] {
+                let mut b = builder();
+                let block = b.open_block();
+                let local = b.local(NODE, Symbol::NONE, local_flags::PARAM, AT);
+                let mut tail = read(&mut b, PlaceRoot::Local(local), vec![]);
+                for _ in 0..depth {
+                    tail = read(&mut b, PlaceRoot::Value(tail), vec![]);
+                    tail = b.coerce(Coercion::Identity, NONE, tail, NODE, AT);
+                }
+                let words: Vec<_> = (0..width)
+                    .map(|_| {
+                        b.place(&Place {
+                            root: PlaceRoot::Value(tail),
+                            proj: vec![Proj::Deref, Proj::Field(1)],
+                        })
+                    })
+                    .collect();
+                let end = b.close_block(block, None, Ty::VOID, AT);
+                let b = finish(b, end);
+                let (paths, scans) =
+                    hd_check::work::count_scan_work(|| exclusive_paths(&b, &words));
+                assert!(paths.iter().all(|p| p.as_ref()
+                    == Some(&Place {
+                        root: PlaceRoot::Local(local),
+                        proj: vec![Proj::Deref, Proj::Field(1)]
+                    })));
+                assert_eq!(
+                    scans,
+                    (b.len() + 4 * width) as u64,
+                    "one body index plus one query and its returned projections"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shared_projected_invalid_tails_stop_at_the_cached_barrier() {
+        let mut b = builder();
+        let block = b.open_block();
+        let mut tail = b.prim(0, &[], NODE, AT);
+        for field in 0..20 {
+            tail = read(&mut b, PlaceRoot::Value(tail), vec![Proj::Field(field)]);
+        }
+        let width = 1_000;
+        let word = b.place(&Place {
+            root: PlaceRoot::Value(tail),
+            proj: (0..20_000).map(Proj::Field).collect(),
+        });
+        let words = vec![word; width];
+        let end = b.close_block(block, None, Ty::VOID, AT);
+        let b = finish(b, end);
+        let (paths, scans) = hd_check::work::count_scan_work(|| exclusive_paths(&b, &words));
+        assert!(paths.iter().all(Option::is_none));
+        assert_eq!(scans, (b.len() + width) as u64);
+    }
+
+    #[test]
+    fn projected_chains_charge_only_the_returned_projection_words() {
+        let mut b = builder();
+        let block = b.open_block();
+        let local = b.local(NODE, Symbol::NONE, local_flags::PARAM, AT);
+        let mut tail = read(&mut b, PlaceRoot::Local(local), vec![]);
+        let depth = 20;
+        for field in 0..depth {
+            tail = read(&mut b, PlaceRoot::Value(tail), vec![Proj::Field(field)]);
+        }
+        let word = b.place(&Place {
+            root: PlaceRoot::Value(tail),
+            proj: vec![],
+        });
+        let end = b.close_block(block, None, Ty::VOID, AT);
+        let b = finish(b, end);
+        let (paths, scans) = hd_check::work::count_scan_work(|| exclusive_paths(&b, &[word]));
+        assert_eq!(
+            paths,
+            vec![Some(Place {
+                root: PlaceRoot::Local(local),
+                proj: (0..depth).map(Proj::Field).collect()
+            })]
+        );
+        assert_eq!(scans, (b.len() + 2 * depth as usize + 2) as u64);
+    }
+}

@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A call now rejects overlapping top-level arguments when one is borrowed
+  as `&mut`, with `conflicting-access`, just as it rejects local arguments.
+  For example, `copy_to(&G, &mut G)` no longer compiles. Copy a value into
+  a local before the call, or pass disjoint fields; two `&` arguments may
+  still refer to the same place.
+
 - Durable runs are new: `hd --durable FILE`, `hd run --durable [NAME]`
   and `hd resume [ID]`, with `--list` and `--cancel ID`. Two outputs
   change for existing consumers:

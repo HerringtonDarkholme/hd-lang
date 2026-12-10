@@ -625,3 +625,15 @@ pub fn result_cycle_work(width: u32, depth: u32, nested: bool) -> (usize, u64, u
 #[path = "../tests/support/persistent_maps.rs"]
 mod persistent_maps;
 pub use persistent_maps::persistent_method_map_history;
+
+/// Exclusivity paths and their shared transparent-chain index.
+#[must_use]
+pub fn exclusive_paths(b: &hd_tir::ir::Body, words: &[u32]) -> Vec<Option<hd_tir::ir::Place>> {
+    crate::dep_results::testing_paths(b, words)
+}
+
+/// The terminal-access census used before exclusivity projection queries.
+#[must_use]
+pub fn exclusive_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {
+    crate::dep_results::testing_terminal_bases(b)
+}

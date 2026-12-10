@@ -53,8 +53,10 @@ Sharing is written where it happens. `&T` reads a value where it lives for
 one call, `&mut T` also writes it, and `box(T { ... })` makes a new object
 that every holder of the reference sees change. `let mut` marks a variable whose value
 changes in place, and a method that changes its receiver says `&mut self`.
-A `&mut` reference is not exclusive, so it expresses permission to write,
-not ownership or uniqueness.
+A call cannot lend overlapping places to two `&` or `&mut` parameters when
+either is mutable; this also applies to top-level bindings. Other aliases
+reached through globals, counted pointers or closure-shared variables are
+checked at run time.
 
 ### Requirements, providers, and suspension
 

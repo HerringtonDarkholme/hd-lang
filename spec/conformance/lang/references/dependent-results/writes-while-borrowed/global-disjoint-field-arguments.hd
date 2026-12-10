@@ -1,0 +1,14 @@
+# expect-stdout: 1 0
+# test: separate fields of one top-level binding may be lent together
+# Spec 13 Writes While Borrowed: ref.excl.args.storage.
+struct Pair:
+    left: List[i32]
+    right: List[i32]
+
+fn read(xs: &List[i32], alias: &mut List[i32]) -> void:
+    _ := xs.len()
+    _ := alias.pop()
+
+let mut PAIR = Pair { left: [+1], right: [+2] }
+read(&PAIR.left, &mut PAIR.right)
+println("${PAIR.left.len()} ${PAIR.right.len()}")

@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release std
-# expected: an unchanged field read through a reference loads once, not
-# per read or per iteration (issue: a loop reloads an unchanged struct
-# field read through a reference on every iteration)
-# The header is `&mut`: a shared `&Header` is unchanged whatever the
-# loop writes, so its reads load once before the loop (#1706).
-# Conservative header proofs never cache across an unknown raw source.
-# The pointer in `holder`, a shared reference, loads once before the loop.
+# expected: unknown raw stores can reach either borrowed referent.
+# The two borrowed formal parameters are disjoint from each other,
+# but `raw` is a Ptr value, outside that guarantee.
+# Do not cache `holder.ptr` or `header.length` across its writes.
+# Each field stays behind the raw-store barrier inside the loop.
+# Ordinary scoped scalar stores may still preserve disjoint loads.
+# The pointer access is not a second borrowed formal parameter.
 use std.rt.bytes.panic_with
 use std.rt.memory.Ptr
 

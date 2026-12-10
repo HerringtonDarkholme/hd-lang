@@ -8,31 +8,21 @@
 //! summary says they write nothing their caller reaches
 //! ([`super::Cx::call_writes`], #2374). Writes from elsewhere are what alias
 //! analysis must rule out in LLVM's LICM (`promoteLoopAccessesToScalars`)
-//! and Cranelift's alias-analysis load elimination. Here the place a live
-//! reference refers to has no writer outside the loop either: while a
-//! `&p` is live, a write to `p` or an overlapping place is an error
-//! (`ref.excl.shared`), and through a counted pointer a run-time loan
-//! panics instead (`ref.excl.alias.conflict`); a `&mut p` excludes every
-//! other use (`ref.excl.mut`). So no other task or thread writes it while
-//! the loop runs, and the only possible writers are the loop's own
-//! instructions. Raw writes (`Ptr.write`, a `mem_store_*`, a `Store` into a
-//! `ptr` place) take no loan, so any of them, any other call (a `dyn` or
-//! function value call included), any count or drop that may free, and
-//! any suspension point make the loop not read-only, and nothing in it is
-//! hoisted.
+//! and Cranelift's alias-analysis load elimination. The complete loop's
+//! writer census includes inlined code and reachable callbacks. Raw writes
+//! (`Ptr.write`, a `mem_store_*`, a `Store` into a `ptr` place), any other
+//! call (a `dyn` or function value call included), any count or drop that
+//! may free, and any suspension point make the loop not read-only.
 //!
-//! A loop that may write still gives up its loads of frozen places
-//! (#2944): the referent of a `&T` parameter the body never stores, then
-//! fields and elements, as [`super::load_reuse`]'s frozen class. The
-//! loan rules above keep every write away from such a place for the
-//! whole call, a raw one included: std writes no byte of a live `&T`
-//! referent (`module.rt.ptr.write.shared`,
-//! `module.rt.memory.store.shared`). So its loads, its element prefixes
-//! and a guard whose bound is its length leave any loop with no
-//! suspension point. rustc states the same of a `&T` argument with no
-//! interior mutability as LLVM's `noalias readonly`, which lets LICM
-//! hoist its loads past stores through other pointers. A guard needs an induction no reference reaches there, since a write
-//! through one could change it.
+//! A loop with only plain stores through mutable borrowed parameters
+//! may still give up loads through a shared borrowed parameter. The
+//! pairwise parameter guarantee (`ref.excl.params.disjoint`) separates
+//! those accesses. It does not exclude global, counted-pointer or
+//! captured writes: such writers, opaque calls and possible finalizers
+//! invalidate the read. This is LLVM `ScopedNoAliasAA`'s scoped model,
+//! rather than a whole-call no-write promise for every shared reference.
+//! Bounds loaded before the loop also require no intervening unknown
+//! writer. An induction must still be unreachable by a reference.
 //!
 //! A load's key names its place from a local that keeps its value: the
 //! root its definitions reach ([`super::places`]) is not stored, nor
@@ -93,6 +83,8 @@
 //! is an induction's, as `Lists::loop_accesses` does: O(n + Σ marked
 //! members per loop), not every instruction of a nest per enclosing loop.
 //! Each definition a key follows is computed once ([`super::places`]).
+//! The scoped-writer census adds O(n) storage and at most two destination queries
+//! per store; prefix counts answer intervening writes without rescanning.
 //! A marked read costs one walk of its place's words; the rows an element
 //! prefix adds are linear in its steps and its accesses, and they are
 //! spliced in by one renumbering.
@@ -190,6 +182,8 @@ struct LoopFacts<'a, 'b> {
     defs: &'a Defs<'b>,
     /// Instructions that may write memory, before each index.
     kills: &'a [u32],
+    /// Writers not scoped to a distinct mutable borrowed parameter.
+    unscoped_kills: &'a [u32],
     /// The loop.
     l: u32,
     /// The loop's first instruction.
@@ -197,6 +191,9 @@ struct LoopFacts<'a, 'b> {
     /// Whether nothing in the loop may write memory. Otherwise only frozen
     /// places leave it ([`Self::frozen`]).
     read_only: bool,
+    /// Whether every writer in the loop is a plain store through a
+    /// distinct mutable borrowed parameter, or there are no writers.
+    parameter_stable: bool,
     /// Whether a local lives in a cell or slot of the loop's sub-body.
     cell: &'a dyn Fn(usize) -> bool,
 }
@@ -214,6 +211,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored);
     // `kills[i]`: how many instructions before `i` may write memory.
     let mut kills = vec![0u32; b.len() + 1];
+    let mut unscoped_kills = vec![0u32; b.len() + 1];
     let mut decided = Vec::new();
     let mut hoists: Vec<Hoist> = Vec::new();
     let mut elems: Vec<ElemHoist> = Vec::new();
@@ -225,19 +223,26 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         };
         // Each pairs an instruction with its preorder number, sorted.
         let (mut writers, mut loads, mut guards) = (Vec::new(), Vec::new(), Vec::new());
+        let mut unscoped = Vec::new();
         let mut accesses = Vec::new();
         for i in 0..b.len() {
             let kill = !plain(i);
             kills[i + 1] = kills[i] + u32::from(kill);
+            let cell = |local: usize| stored(f.topo.sub[i], local);
+            let lists = f.lists(b, cx, &cell);
+            let scoped = kill
+                && super::load_reuse::store_key(&lists, &defs, i).is_some_and(|(_, scoped)| scoped);
+            unscoped_kills[i + 1] = unscoped_kills[i] + u32::from(kill && !scoped);
             let (x, e) = (u32_of(i), f.nest.entry(u32_of(i)));
             if e == NONE {
                 continue;
             }
-            let cell = |local: usize| stored(f.topo.sub[i], local);
-            let lists = f.lists(b, cx, &cell);
             let in_loop = f.topo.loop_of[i] != NONE;
             if kill {
                 writers.push((e, x));
+                if !scoped {
+                    unscoped.push((e, x));
+                }
             } else if in_loop && load_through_ref(&lists, &defs, x) {
                 loads.push((e, x));
             } else if in_loop && guard_shape(&lists, x).is_some() {
@@ -251,6 +256,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             }
         }
         writers.sort_stable();
+        unscoped.sort_stable();
         loads.sort_stable();
         guards.sort_stable();
         accesses.sort_stable();
@@ -268,14 +274,17 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 continue;
             };
             let read_only = !f.nest.loop_holds(u32_of(l), &writers);
+            let parameter_stable = !f.nest.loop_holds(u32_of(l), &unscoped);
             let body = lists.loop_members(u32_of(l), &loads);
             let facts = LoopFacts {
                 lists: &lists,
                 defs: &defs,
                 kills: &kills,
+                unscoped_kills: &unscoped_kills,
                 l: u32_of(l),
                 first,
                 read_only,
+                parameter_stable,
                 cell: &cell,
             };
             decided.extend(facts.guards(&guards));
@@ -289,10 +298,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 .map(|&u| facts.place_key(b.data[u as usize][0], u, from))
                 .collect();
             for (key, ty, loads) in facts.invariant_loads(&body, &mut claimed) {
-                if facts.frozen(key)
-                    || written
-                        .as_ref()
-                        .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key)))
+                if written
+                    .as_ref()
+                    .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key)))
                 {
                     let place = (defs.local(key), defs.proj(key));
                     hoists.push((u32_of(l), at, place, ty, loads));
@@ -306,10 +314,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let members = lists.loop_members(u32_of(l), &accesses);
             for (base, mut h) in facts.invariant_elems(&members, &mut claimed) {
                 let place = match base {
-                    Base::Place(key) => (facts.frozen(key)
-                        || written
-                            .as_ref()
-                            .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key))))
+                    Base::Place(key) => (written
+                        .as_ref()
+                        .is_some_and(|w| w.iter().all(|&c| defs.apart(c, key))))
                     .then(|| Ok((defs.local(key), defs.proj(key)))),
                     Base::Value(v) => checks.is_empty().then_some(Err(v)),
                 };
@@ -755,17 +762,13 @@ impl LoopFacts<'_, '_> {
         out
     }
 
-    /// Whether `key` is frozen (#2944): the referent of a `&T` parameter
-    /// the body never stores, then fields and elements, reached with no
-    /// read of memory on the way ([`super::load_reuse`]'s frozen class).
-    /// While the reference is live, the whole call, no place overlapping
-    /// its referent is written (`ref.excl.shared`), and a write through a
-    /// `*mut` to it panics first (`ref.excl.alias.conflict`), so no
-    /// instruction of the loop, a call included, changes what it names.
+    /// A shared parameter stable under this loop's scoped writers. Its
+    /// identity alone does not exclude global, pointer or captured writes.
     fn frozen(&self, key: Key) -> bool {
         let b = self.lists.b;
         let k = self.defs.local(key) as usize;
-        self.defs.derefs(key) == 1
+        self.parameter_stable
+            && self.defs.derefs(key) == 1
             && self.defs.proj(key).first() == Some(&Proj::Deref)
             && self.lists.cx.shared_ref(b.local_ty[k])
             && super::load_reuse::fixed(b, self.lists.sets, self.cell, k)
@@ -952,8 +955,9 @@ impl LoopFacts<'_, '_> {
             let (lo, hi) = (len.min(self.first), len.max(self.first));
             let key = self.load_key(ind.len, lo)?;
             (self.read_only && self.kills[lo as usize] == self.kills[hi as usize + 1]
-                || self.frozen(key))
-            .then_some(key)
+                || self.frozen(key)
+                    && self.unscoped_kills[lo as usize] == self.unscoped_kills[hi as usize + 1])
+                .then_some(key)
         });
         // A loop that writes memory decides only by a frozen bound, and
         // only for an induction no reference reaches, which no write

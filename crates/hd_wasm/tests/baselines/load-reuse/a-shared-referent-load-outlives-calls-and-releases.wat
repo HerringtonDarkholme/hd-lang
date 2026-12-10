@@ -11,21 +11,21 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $method (param $h i32) (result i64) (local $t0 i64) (local $x i64) (local $t1 i64)
+  (func $method (param $h i32) (result i64) (local $x i64) (local $t0 i64)
     ;; 41 |     x := h.a
     local.get $h
     i64.load $heap
-    local.tee $t0
     local.set $x
     ;; 42 |     n := h.share()
     local.get $h
     call $"impl Held.share"
-    local.set $t1
+    local.set $t0
     ;; 43 |     h.a + x + n
-    local.get $t0
+    local.get $h
+    i64.load $heap
     local.get $x
     i64.add
-    local.get $t1
+    local.get $t0
     i64.add
   )
   (func $direct (param $h i32) (result i64) (local $t0 i64) (local $t1 i64)
@@ -122,112 +122,114 @@
     ;; 55 |     s
     local.get $s
   )
-  (func $nested (param $b i32) (result i64) (local $t0 i32) (local $x i64) (local $t1 i64) (local $t2 i32) (local $t3 i32)
+  (func $nested (param $b i32) (result i64) (local $x i64) (local $t0 i64) (local $t1 i32) (local $t2 i32)
     ;; 68 |     x := b.n
     local.get $b
     i32.load $heap
-    local.tee $t0
     i64.load $heap
     local.tee $x
     ;; 69 |     b.items.push(x)
-    local.set $t1
+    local.set $t0
     local.get $b
     i32.load $heap
-    local.tee $t2
+    local.tee $t1
     i32.load $heap offset=8
     call $rt:list_unique
-    local.set $t3
+    local.set $t2
+    local.get $t1
     local.get $t2
-    local.get $t3
     i32.store $heap offset=8
-    local.get $t3
+    local.get $t2
     i32.load $heap offset=4
-    local.tee $t2
-    local.get $t3
+    local.tee $t1
+    local.get $t2
     i32.load $heap
     i32.eq
     if
-      local.get $t3
+      local.get $t2
       i32.const 1
       call_indirect $table0 (param i32) (result i32)
-      local.set $t3
+      local.set $t2
       local.get $b
       i32.load $heap
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
     end
-    local.get $t3
     local.get $t2
+    local.get $t1
     i32.const 8
     i32.mul
     i32.add
-    local.get $t1
+    local.get $t0
     i64.store $heap offset=16
-    local.get $t3
     local.get $t2
+    local.get $t1
     i32.const 1
     i32.add
     i32.store $heap offset=4
     ;; 70 |     b.items.push(b.n + b.n)
-    local.get $t0
-    i64.load $heap
-    local.get $t0
-    i64.load $heap
-    i64.add
-    local.set $t1
     local.get $b
     i32.load $heap
-    local.tee $t2
+    local.tee $t1
+    i64.load $heap
+    local.get $t1
+    i64.load $heap
+    i64.add
+    local.set $t0
+    local.get $b
+    i32.load $heap
+    local.tee $t1
     i32.load $heap offset=8
     call $rt:list_unique
-    local.set $t3
+    local.set $t2
+    local.get $t1
     local.get $t2
-    local.get $t3
     i32.store $heap offset=8
-    local.get $t3
+    local.get $t2
     i32.load $heap offset=4
-    local.tee $t2
-    local.get $t3
+    local.tee $t1
+    local.get $t2
     i32.load $heap
     i32.eq
     if
-      local.get $t3
+      local.get $t2
       i32.const 1
       call_indirect $table0 (param i32) (result i32)
-      local.set $t3
+      local.set $t2
       local.get $b
       i32.load $heap
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
     end
-    local.get $t3
     local.get $t2
+    local.get $t1
     i32.const 8
     i32.mul
     i32.add
-    local.get $t1
+    local.get $t0
     i64.store $heap offset=16
-    local.get $t3
     local.get $t2
+    local.get $t1
     i32.const 1
     i32.add
     i32.store $heap offset=4
     ;; 71 |     b.n + x + i64(b.items.len())
-    local.get $t0
+    local.get $b
+    i32.load $heap
+    local.tee $b
     i64.load $heap
     local.get $x
     i64.add
-    local.get $t0
+    local.get $b
     i32.load $heap offset=8
     i32.load $heap offset=4
     i64.extend_i32_u
     i64.add
   )
-  (func $released (param $h i32) (result i64) (local $t0 i64) (local $x i64)
+  (func $released (param $h i32) (result i64) (local $x i64)
     ;; 58 |     x := h.a
     local.get $h
     i64.load $heap
-    local.tee $t0
     local.set $x
     ;; 59 |     c := h.count.clone()
     local.get $h
@@ -236,7 +238,8 @@
     call $"impl[T < ?Copy] Arc[T].clone[i64]"
     call $rt:release_spilled
     ;; 61 |     h.a + x
-    local.get $t0
+    local.get $h
+    i64.load $heap
     local.get $x
     i64.add
   )

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# expected: distinct reference parameters may alias; the read reloads the buffer and length after the push.
-fn read_after_resize(read: &List[usize], write: &mut List[usize]) -> usize:
+# expected: a counted-pointer value is outside the borrowed-parameter guarantee; keep header reloads and element checks after its writes.
+fn read_after_resize(read: &List[usize], write: *mut List[usize]) -> usize:
     let total = 0
     # subject
     for i in 0..3:

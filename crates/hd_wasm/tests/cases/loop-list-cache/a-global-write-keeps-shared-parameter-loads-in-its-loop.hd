@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: v8 release
+# expected: a global write may reach the shared parameter; keep header reloads and bounds checks in the loop.
+let mut GLOBAL = [0, 1, 2]
+
+fn read_after_global_resize(read: &List[usize]) -> usize:
+    let total = 0
+    # subject
+    for i in 0..3:
+        GLOBAL.push(i)
+        total += read[3 + i]
+    total

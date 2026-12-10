@@ -5142,10 +5142,55 @@ fn scope_questions_climb_each_node_once() {
         let zero = work(0);
         let small = work(14) - zero;
         let large = work(140) - zero;
+        eprintln!("scope path work14/140: {small}/{large}");
         assert!(
             small > 0 && large <= 12 * small,
             "scan work over depth 0 at depth 14 and 140: {small} and {large}"
         );
+    });
+}
+
+// An unrelated exclusive loan stays live across the projected reads, so
+// filtering all-shared bodies alone cannot make this test linear. Storage
+// identity and lifetime candidates must be checked before copying paths.
+#[test]
+fn unrelated_exclusive_loans_do_not_materialize_other_roots_paths() {
+    on_test_stack(|| {
+        // Each pair grows tenfold; the looped shape leaves room for source nesting.
+        for (depth, smaller, larger) in [(0, 14, 140), (20, 10, 100)] {
+            let work = |n: usize| {
+                let mut source = String::from(
+                    "pub fn main() -> void $ Console:\n    let mut guard = +0\n    let exclusive = &mut guard\n",
+                );
+                for level in 0..depth {
+                    let _ = writeln!(
+                        source,
+                        "{}for tick{level} in 0..1:",
+                        "    ".repeat(level + 1)
+                    );
+                }
+                let indent = "    ".repeat(depth);
+                for line in referenced_pattern_nest(n).lines().skip(1) {
+                    if line.starts_with("    println") {
+                        let _ = writeln!(source, "{indent}    *exclusive += 1");
+                    }
+                    let _ = writeln!(source, "{indent}{line}");
+                }
+                let (out, work) =
+                    hd_check::work::count_scan_work(|| compile(&source, &Goal::Analyze));
+                assert!(!out.diags.has_errors(), "{depth}/{n}: {}", out.render());
+                work
+            };
+            work(0);
+            let zero = work(0);
+            let small = work(smaller) - zero;
+            let large = work(larger) - zero;
+            eprintln!("mixed-root path work depth{depth} at{smaller}/{larger}: {small}/{large}");
+            assert!(
+                small > 0 && large <= 12 * small,
+                "mixed-root scan work over depth 0 at loop-depth {depth}, pattern{smaller}/{larger}: {small}/{large}"
+            );
+        }
     });
 }
 

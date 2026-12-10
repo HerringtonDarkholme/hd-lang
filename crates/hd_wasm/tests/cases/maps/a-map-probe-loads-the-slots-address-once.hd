@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
 # @helper: std/collections.uniq_map/impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].find_index
-# expected: an unchanged field read through a reference loads once, not
-# per read or per iteration (issue: a loop reloads an unchanged struct
-# field read through a reference on every iteration)
-# `find_index` takes the map as `&self`, a shared reference: the probe
-# loop's calls change nothing the reference reaches (#1706), so the slots'
-# address loads once, before the loop, not per matching entry.
+# expected: a shared receiver is not frozen across unscoped effects.
+# Keep the probe's key-match and table-probing control flow.
+# Do not lift a slots-address read across preceding unknown memory
+# effects solely because `find_index` receives `&self`.
+# The read stays at its safe position in the matching-entry path.
+# No check is removed using the old whole-call frozen premise.
 use std.collections.UniqMap
 
 fn run(m: &UniqMap[u32, u32], k: u32) -> bool:

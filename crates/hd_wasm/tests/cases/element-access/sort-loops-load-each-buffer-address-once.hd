@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: v8 release
 # @helpers: std/collections.sort/drift_partition std/collections.sort/drift_merge
-# expected: an unchanged field read through a reference loads once, not
-# per read or per iteration (issue: a loop reloads an unchanged struct
-# field read through a reference on every iteration)
-# The element range has a non-owning storage header; scratch and pivot buffers
-# are shared `&Buffer[T]` references whose headers nothing writes while
-# the call runs, even with Ptr stores into their rooms (#1706). The
-# loops should load each scratch/pivot address once, before the loop.
+# expected: raw stores are unscoped effects for borrowed headers.
+# Scratch/pivot buffers reached through `&Buffer` are not frozen against
+# an independent Ptr store merely because parameter identity is fixed.
+# Keep each required buffer-address reload behind those writes.
+# Ordinary borrowed formals remain disjoint from each other, which may
+# preserve reuse across proved plain scalar formal stores.
+# This fixture pins the conservative raw-pointer boundary in sort loops.
 fn run(xs: &mut List[u32]) -> void:
     xs.sort()

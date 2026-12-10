@@ -1,14 +1,14 @@
 # @dump: wat
 # @build: v8 release
-# A field of a `&T` parameter's referent loads once across any call or
-# release: no store, `copy`, `fill` or atomic call std makes writes it
-# (`module.rt.memory.store.shared`). `grow` reaches std's allocator and
-# `share` clones and drops an `Arc`, so both run atomics, and still `h.a`
-# loads once in `direct`, `method`, `inlined` and `released`. In `looped`
-# its one load moves before the loop, which calls `grow` each round.
-# Through a nested reference, `&*mut Bag`, `nested` reads `*b` once for
-# all its `b.n` loads, while each push's uniqueness check and list operand
-# read `b.items` from `b` itself (invariant 23).
+# A shared borrowed parameter is apart from other borrowed formals,
+# not from raw/global/captured writes or callbacks and finalizers.
+# `grow`, `share` and releases are unknown barriers here; later field
+# reads reload, and looped reads stay behind the calls.
+# A nested counted reference `&*mut Bag` is no promise about its Bag:
+# pushes may run allocation or release side effects.
+# Its pointer loads stay with the accesses after those effects.
+# Plain uncounted stores through a distinct borrowed mutable formal
+# may still preserve reuse under ref.excl.params.disjoint.
 use std.meta.inline
 use std.sync.Arc
 

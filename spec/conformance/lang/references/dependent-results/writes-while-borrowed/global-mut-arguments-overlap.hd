@@ -1,0 +1,8 @@
+# test: two mutable arguments of one top-level place conflict
+# Spec 13 Writes While Borrowed: ref.excl.args.
+fn write(a: &mut List[i32], b: &mut List[i32]) -> void:
+    a.push(1)
+    b.push(1)
+
+let mut VALUE = [+1]
+write(&mut VALUE, &mut VALUE) # diagnostic: conflicting-access
