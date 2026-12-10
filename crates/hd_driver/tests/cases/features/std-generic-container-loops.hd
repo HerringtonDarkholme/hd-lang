@@ -56,3 +56,6 @@ pub fn pairs(a: i64, b: i64) -> i64:
     saved := q
     q.settle(0, (a, 2))
     q.items[0]._0 + saved.items[0]._0
+
+# expected: the eager shared element argument checks larger before the copy;
+# release reuses that same bound for the following element copy in each instance.

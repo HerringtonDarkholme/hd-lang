@@ -522,16 +522,6 @@
     i32.store $heap offset=16
     local.get $rows
     i32.load $heap
-    local.set $rows
-    local.get $row
-    local.get $rows
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $rows
     local.get $row
     i32.const 4
     i32.mul

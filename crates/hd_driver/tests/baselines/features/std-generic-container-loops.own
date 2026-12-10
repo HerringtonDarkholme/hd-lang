@@ -306,3 +306,6 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   %29 = Prim Add [%25 %27] : i64
 >   storage sub 0: $2 slot
 >   summary kept [] writes
+
+# expected: the eager shared element argument checks larger before the copy;
+# release reuses that same bound for the following element copy in each instance.

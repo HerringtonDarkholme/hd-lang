@@ -91,3 +91,6 @@ pub fn pairs(a: i64, b: i64) -> i64:
     q.items[0]._0 + saved.items[0]._0
 >   release app.main.Queue[(i64, usize)] (last use)
 >   release app.main.Queue[(i64, usize)] (last use)
+
+# expected: the eager shared element argument checks larger before the copy;
+# release reuses that same bound for the following element copy in each instance.

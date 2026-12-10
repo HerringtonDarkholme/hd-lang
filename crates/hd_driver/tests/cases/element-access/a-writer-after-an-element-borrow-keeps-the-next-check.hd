@@ -1,0 +1,31 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: a caller-visible writer invalidates the successful borrow's bound.
+# The second access checks again and panics if the writer emptied the list.
+use std.meta.inline
+
+struct Pair:
+    left: i64
+    right: i64
+
+@inline(.Never)
+fn inspect(value: &Pair) -> i64:
+    value.left + value.right
+
+@inline(.Never)
+fn shorten(items: &mut List[Pair]) -> void:
+    _ := items.pop()
+
+@inline(.Never)
+# subject
+fn store_after_writer(values: List[Pair], at: usize) -> i64:
+    let mut items = values
+    before := inspect(&items[at])
+    shorten(&mut items)
+    items[at] = Pair { left: 7, right: 9 }
+    before
+
+pub fn main() -> void $ Console:
+    println(store_after_writer([Pair { left: 1, right: 2 }, Pair { left: 4, right: 5 }], 0))
+    println("before invalid second access")
+    println(store_after_writer([Pair { left: 1, right: 2 }], 0))

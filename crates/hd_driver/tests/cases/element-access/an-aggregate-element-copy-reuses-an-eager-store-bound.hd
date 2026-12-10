@@ -1,0 +1,27 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: an eager element borrow or aggregate copy establishes a bound.
+# Later copy/store accesses may reuse it without changing values or counts.
+# Reference followers still use their own existing check path.
+use std.meta.inline
+
+struct Pair:
+    left: i64
+    right: i64
+
+@inline(.Never)
+fn inspect(value: &Pair) -> i64:
+    value.left + value.right
+
+@inline(.Never)
+# subject
+fn copy_after_element_store(values: List[Pair], at: usize) -> i64:
+    let mut items = values
+    items[at].left = 11
+    copied := items[at]
+    inspect(&copied)
+
+pub fn main() -> void $ Console:
+    values := [Pair { left: 1, right: 2 }]
+    println(copy_after_element_store(values, 0))
+    println(inspect(&values[0]))

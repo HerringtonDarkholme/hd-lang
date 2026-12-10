@@ -1,0 +1,26 @@
+# @dump: stdout wat
+# @build: dev | checked | release | wasmtime release
+# expected: the first eager borrow checks the element before the write.
+# An invalid index panics there, preserving the preceding output.
+use std.meta.inline
+
+struct Pair:
+    left: i64
+    right: i64
+
+@inline(.Never)
+fn inspect(value: &Pair) -> i64:
+    value.left + value.right
+
+@inline(.Never)
+# subject
+fn reference_then_store(values: List[Pair], at: usize) -> i64:
+    let mut items = values
+    before := inspect(&items[at])
+    items[at] = Pair { left: 7, right: 9 }
+    before
+
+pub fn main() -> void $ Console:
+    println(reference_then_store([Pair { left: 1, right: 2 }], 0))
+    println("before invalid first access")
+    println(reference_then_store([], 0))

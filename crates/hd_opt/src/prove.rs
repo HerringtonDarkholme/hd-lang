@@ -396,7 +396,7 @@ impl ListRoot {
 
 /// Each local's stores and empties, the locals a `Ref` names, and the
 /// element accesses by the local their index reads (built on first use).
-/// One pass over the body. Cost: O(instructions).
+/// One pass over the body; reference shapes walk each distinct place once.
 struct Sets {
     /// Each local's stores, with the value of a store into all of it
     /// (`NONE` for a field's).
@@ -421,6 +421,7 @@ impl Sets {
         let mut empties = vec![Vec::new(); locals];
         let mut referenced = vec![false; locals];
         let mut breaks = vec![0; b.len()];
+        let mut shapes = hd_base::HashMap::default();
         for i in 0..b.len() {
             if b.tags[i] == Tag::Break
                 && let Some(&blk) = b.label_inst.get(b.data[i][0] as usize)
@@ -433,12 +434,22 @@ impl Sets {
             if empties_place && let Some(l) = b.view(b.data[i][0]).local() {
                 empties[l as usize].push(hd_tir::ir::u32_of(i));
             }
-            if b.tags[i] == Tag::Ref
-                && let Some(p) = b.decode_place(b.data[i][0])
-                && let PlaceRoot::Local(l) = p.root
-                && p.proj.iter().all(|s| matches!(s, Proj::Field(_)))
-            {
-                referenced[l.idx()] = true;
+            if b.tags[i] == Tag::Ref {
+                scans(1);
+                let word = b.data[i][0];
+                let view = b.view(word);
+                let local = if view.whole() {
+                    view.local()
+                } else {
+                    *shapes.entry(word).or_insert_with(|| {
+                        scans((view.to - view.from) as usize);
+                        view.local()
+                            .filter(|_| view.steps(b).all(|s| matches!(s, Proj::Field(_))))
+                    })
+                };
+                if let Some(l) = local {
+                    referenced[l as usize] = true;
+                }
             }
         }
         Sets {

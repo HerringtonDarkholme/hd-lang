@@ -52,6 +52,9 @@ pub fn main() -> void $ Console:
 >   %12 = Drop [$0] : ()
 >   %13 = Call std/console/println[i32] (%11) : ()
 >   storage sub 0: $0 slot
+
+# expected: release reuses the eager outer rows[row] check for the store;
+# the inner buffer and inner index still follow the existing checked path.
 == @build: release
 # @dump: own wat
 # @build: dev | release
@@ -123,3 +126,6 @@ pub fn main() -> void $ Console:
 >   %29 = Drop [$0] : ()
 >   %30 = Call std/console/println[i32] (%28) tail : ()
 >   summary kept [] writes
+
+# expected: release reuses the eager outer rows[row] check for the store;
+# the inner buffer and inner index still follow the existing checked path.
