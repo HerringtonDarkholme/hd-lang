@@ -101,7 +101,7 @@ impl Ck<'_, '_> {
         let replacement = |text: String| if short { format!("${{{text}}}") } else { text };
         if self.suggestion_trait(inner, self.cx.names.known.display) {
             self.guess_fix(
-                "format the present value, or empty text when absent",
+                r#"format it, or "" when absent"#,
                 &[(
                     at,
                     replacement(format!(
@@ -110,7 +110,7 @@ impl Ck<'_, '_> {
                 )],
             );
             self.guess_fix(
-                "expect a present value before formatting",
+                "expect a present value",
                 &[(
                     at,
                     // ruled out: this is optional hd repair text, explicitly marked as a guess.
@@ -122,7 +122,7 @@ impl Ck<'_, '_> {
             && self.suggestion_trait(ty, self.cx.names.known.debug)
         {
             self.guess_fix(
-                "format the optional with `debug`",
+                "format with `debug`",
                 &[(at, replacement(format!("debug({value})")))],
             );
         }
