@@ -96,6 +96,12 @@ pub const RULES: &[Rule] = &[
         syntax::mixed_script,
     ),
     Rule::new(
+        Code::NestedStep,
+        Level::Warn,
+        Events::NESTED_STEP,
+        nested_step,
+    ),
+    Rule::new(
         Code::PrivateMain,
         Level::Warn,
         Events::MAIN_SITE,
@@ -948,6 +954,46 @@ fn unreachable(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
         Severity::Warning,
         cx.src.span(*statement),
         "this statement is unreachable",
+        None,
+    );
+}
+
+/// `cli.lint.nested-step`: a step started inside a step panics in a
+/// durable run (`std-durable.step-do`), so a call written in a step's own
+/// body is flagged before any run. The span is the callee as written.
+fn nested_step(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
+    let Event::NestedStep(call) = event else {
+        return;
+    };
+    let call = call
+        .children()
+        .find(|c| c.kind() == SyntaxKind::CallExpr)
+        .unwrap_or(*call);
+    let mut callee = match call.kind() {
+        SyntaxKind::CallExpr => call.children().next().unwrap_or(call),
+        _ => call,
+    };
+    // `name!` is a suspension of `name`.
+    if callee.kind() == SyntaxKind::SuspendExpr {
+        callee = callee.children().next().unwrap_or(callee);
+    }
+    // A method call's span is its name, not its receiver's expression.
+    let span = if callee.kind() == SyntaxKind::FieldExpr {
+        let tokens = &cx.src.parse.tokens;
+        let (first, last) = (cx.src.first(callee).raw(), cx.src.last(callee).raw());
+        (first..=last)
+            .rev()
+            .map(hd_base::TokenIdx::from_raw)
+            .find(|t| tokens.kind(*t) == TokenKind::Ident)
+            .map_or_else(|| cx.src.span(callee), |t| cx.src.token_span(t))
+    } else {
+        cx.src.span(callee)
+    };
+    out.push(
+        Code::NestedStep,
+        Severity::Warning,
+        span,
+        "this call starts a step inside a step, which panics in a durable run; call it from outside the step",
         None,
     );
 }

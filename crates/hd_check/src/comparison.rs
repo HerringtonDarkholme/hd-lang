@@ -96,11 +96,14 @@ pub struct SourceFacts {
     pub unreachable: Vec<NodeIdx>,
     pub parameter_writes: Vec<ParameterWrite>,
     pub discarded: Vec<DiscardedExpression>,
+    /// The calls, by name, of a step function or `step_do!` written in a
+    /// step's own body (`cli.lint.nested-step`).
+    pub nested_steps: Vec<NodeIdx>,
 }
 
 /// The lengths of each fact column at a trial's start.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FactsMark([usize; 6]);
+pub(crate) struct FactsMark([usize; 7]);
 
 impl SourceFacts {
     pub(crate) const fn mark(&self) -> FactsMark {
@@ -111,6 +114,7 @@ impl SourceFacts {
             self.unreachable.len(),
             self.parameter_writes.len(),
             self.discarded.len(),
+            self.nested_steps.len(),
         ])
     }
 
@@ -122,6 +126,7 @@ impl SourceFacts {
         self.unreachable.truncate(mark[3]);
         self.parameter_writes.truncate(mark[4]);
         self.discarded.truncate(mark[5]);
+        self.nested_steps.truncate(mark[6]);
     }
 
     pub fn extend(&mut self, other: Self) {
@@ -131,5 +136,6 @@ impl SourceFacts {
         self.unreachable.extend(other.unreachable);
         self.parameter_writes.extend(other.parameter_writes);
         self.discarded.extend(other.discarded);
+        self.nested_steps.extend(other.nested_steps);
     }
 }

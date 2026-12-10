@@ -733,6 +733,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// are its parameters: those are checked `Wire` at the parameters
     /// themselves, every one (`annot.step.wire`), not as captures.
     pub step_block: Option<hd_base::NodeIdx>,
+    /// How many `step_do!` arguments, a step function's body among them,
+    /// enclose the expression being checked (`cli.lint.nested-step`).
+    pub step_depth: u32,
     /// The tail expression of the function body block, when it is an `if`
     /// without `else`: that `if` is `missing-return-value`, not a value
     /// `if` (`flow.if.value.else` reports every other value position).
@@ -1080,6 +1083,7 @@ pub(crate) fn new_ck<'a, 'c>(
         crossing_literals: Vec::new(),
         wire_lifted: None,
         step_block: None,
+        step_depth: 0,
         fn_body_tail: None,
         written_row: None,
         let_view: None,

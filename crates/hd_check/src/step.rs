@@ -69,6 +69,18 @@ impl Ck<'_, '_> {
         })
     }
 
+    /// Whether a call of `def` starts a step: `step_do!` or a step
+    /// function (`std-durable.step.call`).
+    pub(crate) fn starts_step(&self, def: DefId) -> bool {
+        def == self.cx.names.known.step_do
+            || self
+                .cx
+                .lookup
+                .item(def)
+                .and_then(hd_resolve::Item::call)
+                .is_some_and(|c| c.step)
+    }
+
     /// `annot.step.wire`: each parameter of the step function `node`, its
     /// receiver included, is `Wire`, used or not, since the step's frame
     /// may carry it. Each is a bound goal on the parameter's type, reported

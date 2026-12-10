@@ -290,6 +290,14 @@ impl<'v> CheckedView<'v> {
             .map(move |binding| BindingView { binding, src })
     }
 
+    /// The calls of a step written in a step's own body: each call node.
+    pub fn nested_steps(self) -> impl Iterator<Item = NodeRef<'v>> + 'v {
+        let tree = &self.src.parse.tree;
+        self.all(|f| &f.nested_steps)
+            .iter()
+            .map(move |&node: &NodeIdx| tree.node(node))
+    }
+
     /// The statements no execution reaches.
     pub fn unreachable(self) -> impl Iterator<Item = NodeRef<'v>> + 'v {
         let tree = &self.src.parse.tree;

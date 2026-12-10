@@ -1,0 +1,36 @@
+# A step called by name in a step's own body: a step function's, a
+# `step_do!` body's and a closure's in either. A call through a function
+# value, and steps called from outside any step, are not flagged.
+use std.durable.{step, step_do}
+
+@step
+fn inner!(n: i32) -> i32:
+    n + 1
+
+struct Cart:
+    total: i32
+
+impl Cart:
+    @step
+    fn checkout!(self) -> i32:
+        self.total
+
+@step
+fn outer!(n: i32) -> i32:
+    a := inner!(n)
+    b := step_do!("b"):
+        inner!(a)
+    c := Cart { total: b }.checkout!()
+    plain := fn!() -> i32: inner!(c)
+    plain!()
+
+fn by_value!(n: i32) -> i32:
+    step_do!("value"):
+        f := inner
+        f!(n)
+
+pub fn main!() -> void $ Console:
+    first := inner!(1)
+    second := step_do!("top"):
+        first + 1
+    println("${outer!(second)} ${by_value!(3)}")

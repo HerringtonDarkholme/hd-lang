@@ -31,13 +31,15 @@ impl Events {
     pub const MAIN_SITE: Self = Self(1 << 8);
     pub const FETCHED_DEBUG: Self = Self(1 << 9);
     pub const PARAMETER_WRITE: Self = Self(1 << 10);
+    pub const NESTED_STEP: Self = Self(1 << 11);
     const CHECKED: Self = Self(
         Self::COMPARISON.0
             | Self::BINDING.0
             | Self::STATEMENT.0
             | Self::PATTERN.0
             | Self::DISCARD.0
-            | Self::PARAMETER_WRITE.0,
+            | Self::PARAMETER_WRITE.0
+            | Self::NESTED_STEP.0,
     );
 
     #[must_use]
@@ -106,6 +108,8 @@ pub enum Event<'v> {
     ParameterWrite(crate::ParameterWriteEvent<'v>),
     Pattern(PatternView<'v>),
     Discard(CallView<'v>),
+    /// A call that starts a step, written in a step's own body.
+    NestedStep(NodeRef<'v>),
     Derivations(Derivations<'v>),
     MainSite(MainSite),
     /// The first cached `dbg` reference found in one fetched package.
@@ -127,6 +131,7 @@ impl Event<'_> {
             Self::ParameterWrite(_) => Events::PARAMETER_WRITE,
             Self::Pattern(_) => Events::PATTERN,
             Self::Discard(_) => Events::DISCARD,
+            Self::NestedStep(_) => Events::NESTED_STEP,
             Self::Derivations(_) => Events::DERIVATIONS,
             Self::MainSite(_) => Events::MAIN_SITE,
             Self::FetchedDebug { .. } => Events::FETCHED_DEBUG,
@@ -275,6 +280,14 @@ pub fn walk<'v>(
             finish: false,
             family: 4,
             event: Event::Discard(call),
+        }));
+    }
+    if interests.contains(Events::NESTED_STEP) {
+        pending.extend(checked.nested_steps().map(|call| Pending {
+            at: at(call),
+            finish: false,
+            family: 4,
+            event: Event::NestedStep(call),
         }));
     }
     if interests.contains(Events::DERIVATIONS)

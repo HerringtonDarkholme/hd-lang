@@ -3828,7 +3828,13 @@ impl Ck<'_, '_> {
                     destination: ArgumentDestination::Call,
                     crossing: &sig.crossing,
                 };
-                let refs = self.check_args(&formals, 0, args, n, &name)?;
+                // `step_do!`'s body is a step's own code, a step
+                // function's body among them (`annot.step.body`).
+                let step = u32::from(def == self.cx.names.known.step_do);
+                self.step_depth += step;
+                let refs = self.check_args(&formals, 0, args, n, &name);
+                self.step_depth -= step;
+                let refs = refs?;
                 self.finish_result_hint(ret, want);
                 // A rejected argument makes the call an error value, so
                 // its context reports nothing more.
@@ -4410,6 +4416,9 @@ impl Ck<'_, '_> {
         // (`names.init.transitive`, `names.exec.methods`).
         if let Callee::Item { def, .. } = c {
             self.note_call(*def);
+            if self.step_depth > 0 && self.cx.source_facts.is_some() && self.starts_step(*def) {
+                self.tool_facts.nested_steps.push(n.index());
+            }
             // `Ptr[T]`'s `read` and `write` (lib/std/rt/memory.hd) are a
             // read and a store of the place at the pointer's target.
             let key = self

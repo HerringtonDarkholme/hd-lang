@@ -305,7 +305,8 @@ pub fn step_key() -> string?
   the direct case before a run: an `@step` function or `step_do!` body
   that calls an `@step` function or `step_do!` by name. A call through a
   function value is left to the run-time check. The lint is a second,
-  small compiler change, and needs approval too.
+  small compiler change; the owner approved it. Applied as
+  [`cli.lint.nested-step`](../../spec/cli/command-line.md#r-cli.lint.nested-step).
 - **Identity and attempts.** The identity is the run id, the name (an
   `@step` function's path), and the count of earlier same-named steps in
   the run. The attempt number is not part of it, so a retried step keeps
