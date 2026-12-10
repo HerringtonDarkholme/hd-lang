@@ -1,0 +1,11 @@
+use std.durable.step
+
+@step
+fn fill!(n: usize) -> usize:
+    let mut bytes: List[u8] = []
+    bytes.reserve(n)
+    bytes.capacity()
+
+pub fn main!() -> void $ Console:
+    println("before")
+    println("after ${fill!(0xffff_0000)}")

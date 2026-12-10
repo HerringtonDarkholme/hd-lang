@@ -1,0 +1,14 @@
+use std.durable.step
+
+fn deep(n: i64) -> i64:
+    if n == 0:
+        return 0
+    1 + deep(n - 1)
+
+@step
+fn descend!(n: i64) -> i64:
+    deep(n)
+
+pub fn main!() -> void $ Console:
+    println("before")
+    println("after ${descend!(100_000_000)}")

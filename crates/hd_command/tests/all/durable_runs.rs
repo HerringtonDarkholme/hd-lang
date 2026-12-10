@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use hd_base::SliceSort as _;
+use hd_run::durable::{End, Event, StepOutcome};
 use hd_testkit::Scratch;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -77,6 +78,14 @@ const STEP_KEY: &str = include_str!("programs/durable_runs/step_key.hd");
 /// key and argument; `confirm!` waits 1.5 s and returns its argument
 /// confirmed. `main!` prints `charged` between them, then the result.
 const STEP_FUNCTION: &str = include_str!("programs/durable_runs/step_function.hd");
+
+/// Prints `before`, then runs an `@step` function whose recursion never
+/// ends.
+const STEP_STACK: &str = include_str!("programs/durable_runs/step_stack.hd");
+
+/// Prints `before`, then runs an `@step` function that reserves more
+/// bytes than the address space has room for.
+const STEP_HEAP: &str = include_str!("programs/durable_runs/step_heap.hd");
 
 /// Five test cases that hold when a step runs in place: one for each
 /// difference of a step instance (decision 10 of the durable design),
@@ -530,6 +539,54 @@ fn a_steps_panic_is_the_runs_panic() {
         (&rows[0]["status"], &rows[0]["panic"]),
         (&"finished".into(), &"explicit-panic".into())
     );
+}
+
+/// `cli.durable.step.end`, `cli.durable.finished`: a step that exhausts
+/// its stack or its heap panics with that category. The step's attempt
+/// ends with the panic, the run ends with it, and the run is finished.
+#[test]
+fn a_steps_stack_or_heap_exhaustion_is_its_end_and_the_runs() {
+    for (name, program, category) in [
+        ("step-stack", STEP_STACK, "stack-exhausted"),
+        ("step-heap", STEP_HEAP, "heap-exhausted"),
+    ] {
+        let dir = work(name, program);
+        let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{name}: {stderr}");
+        assert_eq!(text(&out.stdout), "before\n", "{name}");
+        assert_eq!(
+            stderr.matches(&format!("panic: {category}: ")).count(),
+            1,
+            "{name}, reported once: {stderr}"
+        );
+        let rows = listed(&dir);
+        assert_eq!(
+            (&rows[0]["status"], &rows[0]["panic"]),
+            (&"finished".into(), &category.into()),
+            "{name}"
+        );
+        let id = announced(&stderr);
+        let path = dir.join(".hd/runs").join(&id).join("journal");
+        let journal = hd_run::durable::read(
+            &std::fs::read(path).expect("journal"),
+            hd_run::runs::parse_id(&id).expect("id"),
+        )
+        .expect("a whole journal");
+        let ends: Vec<_> = journal
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                Event::StepEnd {
+                    outcome: StepOutcome::Panic(p),
+                    ..
+                }
+                | Event::End(End::Panic(p)) => Some(p.category.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ends, [category, category], "{name}: {:?}", journal.events());
+    }
 }
 
 /// `cli.resume.step.again`: a step stopped while
