@@ -201,12 +201,12 @@ impl Job {
     /// opened for writing, or the error as `write_bytes` reports it;
     /// `None` once the deadline passed.
     fn opened(&self, deadline: Option<Instant>) -> Option<Result<std::fs::File, Enc>> {
-        let creates = self.method == "create"
+        let may_create = self.method == "create"
             || self
                 .options
                 .as_ref()
                 .is_some_and(|o| o.create_file || o.create_new_file);
-        let created = self.durable && creates && super::durable::absent(&self.place);
+        let created = self.durable && may_create && super::durable::absent(&self.place);
         let opened = if let Some(options) = &self.options {
             check_deadline(deadline).and_then(|()| {
                 let file = self.place.open_configured(options).map_err(|error| {

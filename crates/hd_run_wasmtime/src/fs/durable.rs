@@ -22,7 +22,7 @@
 //!
 //! Reference: the rule that a new or renamed entry is durable only once
 //! its directory is synced is ALICE's (Pillai et al., OSDI 2014, "All
-//! File Systems Are Not Created Equal"); SQLite and LevelDB sync the
+//! File Systems Are Not Created Equal"); SQLite and `LevelDB` sync the
 //! directory after creating a journal or renaming a manifest. On macOS
 //! `File::sync_all` is `F_FULLFSYNC`, which flushes the disk's cache.
 //!
@@ -40,21 +40,21 @@ use super::sandbox::Place;
 /// Syncs `file`, which a call wrote at `path`.
 pub(crate) fn file(file: &std::fs::File, path: Option<&Path>) -> Result<(), Failure> {
     file.sync_all().map_err(|e| Failure::new("fsync", e))?;
-    note(Synced::File(path.map(Path::to_owned).unwrap_or_default()));
+    note(|| Synced::File(path.map_or_default(Path::to_owned)));
     Ok(())
 }
 
 /// Syncs an open file at `path` that a write through its handle changed.
 pub(crate) fn handle(file: &std::fs::File, path: &str) -> io::Result<()> {
     file.sync_all()?;
-    note(Synced::File(PathBuf::from(path)));
+    note(|| Synced::File(PathBuf::from(path)));
     Ok(())
 }
 
 /// Syncs the directory that holds `place`'s entry.
 pub(crate) fn holder(place: &Place) -> Result<(), Failure> {
     let dir = place.sync_holder().map_err(|e| Failure::new("fsync", e))?;
-    note(Synced::Dir(dir));
+    note(|| Synced::Dir(dir));
     Ok(())
 }
 
@@ -102,14 +102,16 @@ thread_local! {
     static TRACE: std::cell::RefCell<Option<Trace>> = const { std::cell::RefCell::new(None) };
 }
 
-fn note(synced: Synced) {
+/// Notes the sync `synced` gives in this thread's trace; it is not built
+/// outside tests.
+fn note(synced: impl FnOnce() -> Synced) {
     #[cfg(feature = "testing")]
     TRACE.with(|t| {
         if let Some(trace) = t.borrow().as_ref() {
             trace
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(synced);
+                .push(synced());
         }
     });
     #[cfg(not(feature = "testing"))]
@@ -148,5 +150,5 @@ pub fn trace<T>(f: impl FnOnce() -> T) -> (T, Vec<Synced>) {
 /// Notes that a test's journal synced its first `len` bytes.
 #[cfg(feature = "testing")]
 pub fn mark(len: usize) {
-    note(Synced::Journal(len));
+    note(|| Synced::Journal(len));
 }

@@ -31,12 +31,6 @@ use hd_run::{Grants, Limit};
 
 use crate::abi::EntryKind;
 
-/// Syncs an open directory: its entries, as `fsync(2)` on a directory
-/// does.
-fn sync_directory(dir: std::fs::File) -> io::Result<()> {
-    dir.sync_all()
-}
-
 /// What `cap-std` reports for a path that would leave its directory, and
 /// what this module reports for a symbolic link the sandbox will not follow.
 const ESCAPE: &str = "a path led outside of the filesystem";
@@ -672,7 +666,7 @@ impl Place {
         match self {
             Place::Ambient(path) => {
                 let dir = holder(path);
-                sync_directory(std::fs::File::open(&dir)?)?;
+                std::fs::File::open(&dir)?.sync_all()?;
                 Ok(dir)
             }
             Place::Under {
@@ -682,7 +676,7 @@ impl Place {
                     Some(parent) => dir.open_dir(parent)?,
                     None => dir.try_clone()?,
                 };
-                sync_directory(opened.into_std_file())?;
+                opened.into_std_file().sync_all()?;
                 Ok(holder(target))
             }
             Place::Unreachable(error) => Err(again(error)),

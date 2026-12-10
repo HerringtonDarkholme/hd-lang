@@ -8,7 +8,7 @@
 //! call's effect is durable in that model when its syncs come after its
 //! intent row and before its result row.
 //!
-//! Reference: CrashMonkey (Mohan et al., OSDI 2018) checks crash
+//! Reference: `CrashMonkey` (Mohan et al., OSDI 2018) checks crash
 //! consistency from a recorded block order the same way, at the points
 //! where a persistence operation returns.
 
@@ -26,7 +26,7 @@ use super::{RUN, build, fresh, row_ends, run};
 fn effects_source(root: &std::path::Path, drop: impl Fn(&str) -> bool) -> String {
     include_str!("effects.hd")
         .lines()
-        .filter(|line| !drop(line) && !(cfg!(windows) && line.contains("symlink!")))
+        .filter(|line| !(drop(line) || cfg!(windows) && line.contains("symlink!")))
         .collect::<Vec<_>>()
         .join("\n")
         .replace("DIR", &root.to_string_lossy().replace('\\', "/"))
@@ -92,7 +92,7 @@ fn a_durable_file_call_syncs_its_effect_after_its_intent_and_before_its_result()
         ("FileWriter.write", vec![file("out/h")]),
     ];
     expected.retain(|(method, _)| !(cfg!(windows) && *method == "symlink"));
-    assert_eq!(segments.len(), expected.len(), "{segments:#?} {:?}", before);
+    assert_eq!(segments.len(), expected.len(), "{segments:#?} {before:?}");
     for ((before, files, after), (method, want)) in segments.iter().zip(&expected) {
         // The intent is the row synced just before the syncs, and the
         // call's result the row just after them.
@@ -141,7 +141,7 @@ fn tree(root: &std::path::Path) -> Vec<(String, String)> {
             found.push((shown, what));
         }
     }
-    found.sort();
+    hd_base::SliceSort::sort_stable(&mut found[..]);
     found
 }
 
@@ -196,7 +196,7 @@ fn temps(prefix: &str) -> Vec<String> {
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|name| name.starts_with(prefix))
         .collect();
-    found.sort();
+    hd_base::SliceSort::sort_stable(&mut found[..]);
     found
 }
 
