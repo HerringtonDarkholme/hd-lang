@@ -378,14 +378,6 @@
     local.get $self
     local.get $t0
     i32.store $heap
-    local.get $at
-    local.get $t0
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
     local.get $t0
     local.get $at
     i32.const 8

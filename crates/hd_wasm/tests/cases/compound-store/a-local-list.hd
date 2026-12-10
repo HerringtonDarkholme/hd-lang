@@ -1,0 +1,14 @@
+# @dump: own wat
+# @build: dev | release
+# @helpers: app/main/add
+# expected: the uniqueness check stands before the element's read, and the
+# store keeps no bounds check of its own. Still emitted: the slot's address
+# twice and the buffer stored back after every check, which measured no win
+# on .cwasm (#2979).
+fn add(cells: List[i32], at: usize, amount: i32) -> List[i32]:
+    let mut cells = cells
+    cells[at] += amount
+    cells
+
+pub fn main() -> void $ Console:
+    println(add([1, 2], 1, 3)[1])

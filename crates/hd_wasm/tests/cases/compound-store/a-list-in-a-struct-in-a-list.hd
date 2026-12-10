@@ -1,0 +1,16 @@
+# @dump: own wat
+# @build: dev | release
+# @helpers: app/main/add
+# expected: the read goes through a borrowed temporary of the inner list,
+# so both uniqueness checks stay before the store, and the store checks the
+# inner index again (#2979 left this form).
+struct Row:
+    cells: List[i32] = [0, 0]
+
+fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
+    rows[row].cells[at] += amount
+
+pub fn main() -> void $ Console:
+    let mut rows = [Row {}, Row {}]
+    add(&mut rows, 1, 1, 3)
+    println(rows[1].cells[1])

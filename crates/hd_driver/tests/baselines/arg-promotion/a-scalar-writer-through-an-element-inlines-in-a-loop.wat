@@ -65,16 +65,6 @@
         local.set $t1
         local.get $tape
         i32.load $heap
-        local.set $t2
-        local.get $i
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t2
         local.get $i
         i32.const 4
         i32.mul
@@ -177,16 +167,6 @@
     local.set $n
     local.get $self
     i32.load $heap
-    local.set $self
-    local.get $t0
-    local.get $self
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $self
     local.get $t0
     i32.const 4
     i32.mul

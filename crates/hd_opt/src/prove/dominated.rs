@@ -8,9 +8,11 @@
 //! generation it was found in is current.
 //!
 //! An access is a scalar `Read copy` or a `Store` whose place starts with
-//! an element of a local list, `[$xs [%j] ..]`, or of a value that stands
-//! for a list, as the hoisting pass's header `[%h [%j] ..]`, which is
-//! never stored again: the backend checks both
+//! an element of a local list, `[$xs [%j] ..]`, of a list a local reaches
+//! through fields and at most one leading dereference, `[$t .cells [%j]
+//! ..]` or `[*$p .cells [%j] ..]`, or of a value that stands for a list,
+//! as the hoisting pass's header `[%h [%j] ..]`, which is never stored
+//! again: the backend checks both
 //! where they stand, and neither is deferred to a use. The index is a value
 //! (`%j`), or a read of a scalar local, which names the local, so two reads
 //! of an unchanged `j` give the same index. A closure's captures are left
@@ -30,8 +32,14 @@
 //!   version, which each fact's key holds for its list and its index: a
 //!   reassigned list or a changed index finds no fact. A store of a
 //!   counted value may run a drop, so it starts a generation too;
-//! - a store of a scalar into an element keeps the list's length, and the
+//! - a store of a scalar into an element, or into a field through a
+//!   reference, keeps every list's length and every local, and the
 //!   ownership pass's `IsUnique` only copies the buffer.
+//!
+//! A list reached through a parameter reference, `[*$p .cells [%j]]`, is
+//! keyed by its field path, so `self.cells[self.position] += 1` checks its
+//! index once: the read checks it, and the store after it, with only the
+//! `IsUnique` and the sum between, is covered.
 //!
 //! Each key keeps a stack of the accesses that found it, innermost on
 //! top: one that no longer dominates the current instruction never will
@@ -63,7 +71,31 @@ enum List {
     Local(u32),
     /// The list a reference local refers to, `*$r`.
     Referent(u32),
+    /// A list a local reaches through fields, after a dereference or not:
+    /// `[$t .cells]`, `[*$p .tape .cells]`, by its path's number in
+    /// [`Paths`]. Its key holds the local's version, as a whole local's
+    /// does: a store to the local, which may replace the list, changes
+    /// it. A write through a dereference starts a generation, as every
+    /// write of memory does, but a scalar into an element, which keeps
+    /// every list's length (the ownership pass's `IsUnique` before
+    /// `place[i] op= v`, which only copies the buffer, included).
+    Path(u32),
     Value(u32),
+}
+
+/// The field paths [`List::Path`] numbers: the root local, whether a
+/// dereference leads, and the field indices.
+#[derive(Default)]
+struct Paths(HashMap<(u32, bool, Vec<u32>), u32>);
+
+impl Paths {
+    fn number(&mut self, local: u32, deref: bool, fields: &[u32]) -> u32 {
+        let next = hd_tir::ir::u32_of(self.0.len());
+        *self
+            .0
+            .entry((local, deref, fields.to_vec()))
+            .or_insert(next)
+    }
 }
 
 /// A fact's key: the list at a version, and the index.
@@ -96,44 +128,64 @@ fn index(b: &Body, blocked: &[bool], version: &[u32], ix: u32) -> Index {
     }
 }
 
-/// The list and index value of access `i`: a scalar `Read copy` or a
-/// `Store` whose place starts with an element of a local (`[$xs [%j]
-/// ..]`) or of a value (`[%h [%j] ..]`).
-fn access(b: &Body, captured: &[bool], i: usize) -> Option<(List, u32)> {
+/// The list, its root local if any, and the index value of access `i`:
+/// a scalar `Read copy` or a `Store` whose place starts with an element
+/// of a local (`[$xs [%j] ..]`), of a list a local reaches through fields
+/// after at most one dereference (`[*$p .f [%j] ..]`), or of a value
+/// (`[%h [%j] ..]`).
+fn access(
+    b: &Body,
+    captured: &[bool],
+    paths: &mut Paths,
+    i: usize,
+) -> Option<(List, Option<u32>, u32)> {
     match b.tags[i] {
         Tag::Read if b.data[i][1] == ReadMode::Copy as u32 && scalar(b.ty[i]) => {}
         Tag::Store => {}
         _ => return None,
     }
     let p = b.decode_place(b.data[i][0])?;
-    let (list, ix) = match (p.root, p.proj.as_slice()) {
-        (PlaceRoot::Local(l), [Proj::Elem(ix), ..]) if !captured[l.idx()] => {
-            (List::Local(l.raw()), ix)
-        }
-        (PlaceRoot::Local(l), [Proj::Deref, Proj::Elem(ix), ..]) if !captured[l.idx()] => {
-            (List::Referent(l.raw()), ix)
+    let (list, root, ix) = match (p.root, p.proj.as_slice()) {
+        (PlaceRoot::Local(l), proj) if !captured[l.idx()] => {
+            let deref = proj.first() == Some(&Proj::Deref);
+            let rest = &proj[usize::from(deref)..];
+            let fields = rest
+                .iter()
+                .take_while(|s| matches!(s, Proj::Field(_)))
+                .count();
+            let Some(Proj::Elem(ix)) = rest.get(fields) else {
+                return None;
+            };
+            let path: Vec<u32> = rest[..fields]
+                .iter()
+                .map(|s| match s {
+                    Proj::Field(k) => *k,
+                    _ => unreachable!("ruled out: the fields counted above"),
+                })
+                .collect();
+            let list = match (deref, path.is_empty()) {
+                (false, true) => List::Local(l.raw()),
+                (true, true) => List::Referent(l.raw()),
+                _ => List::Path(paths.number(l.raw(), deref, &path)),
+            };
+            (list, Some(l.raw()), ix)
         }
         (PlaceRoot::Value(v), [Proj::Elem(ix), ..]) if v.as_inst().is_some() => {
-            (List::Value(v.0), ix)
+            (List::Value(v.0), None, ix)
         }
         _ => return None,
     };
-    (b.value_ty(ix.0) == Some(Ty::prim(hd_types::Prim::Usize))).then_some((list, ix.0))
+    (b.value_ty(ix.0) == Some(Ty::prim(hd_types::Prim::Usize))).then_some((list, root, ix.0))
 }
 
 /// Whether `b` has two accesses ([`access`]) of one list, the least for
 /// a proof here.
 pub(super) fn candidates(b: &Body) -> bool {
     let captured = captured(b);
-    let mut seen = vec![false; b.local_ty.len()];
-    let mut values = hd_base::HashSet::default();
-    (0..b.len()).any(|i| match access(b, &captured, i) {
-        Some((List::Local(l) | List::Referent(l), _)) => {
-            std::mem::replace(&mut seen[l as usize], true)
-        }
-        Some((List::Value(v), _)) => !values.insert(v),
-        None => false,
-    })
+    let mut paths = Paths::default();
+    let mut seen = hd_base::HashSet::default();
+    (0..b.len())
+        .any(|i| access(b, &captured, &mut paths, i).is_some_and(|(list, _, _)| !seen.insert(list)))
 }
 
 /// The accesses whose first element step an identical dominating check
@@ -147,6 +199,7 @@ pub(super) fn proofs(
     call_writes: &dyn Fn(usize) -> bool,
 ) -> Vec<usize> {
     let captured = captured(b);
+    let mut paths = Paths::default();
     let mut version = vec![0u32; b.local_ty.len()];
     let mut generation = 0u32;
     let mut facts: HashMap<Key, Vec<(u32, u32)>> = HashMap::default();
@@ -157,12 +210,9 @@ pub(super) fn proofs(
         if awaits[topo.sub[i] as usize] {
             continue;
         }
-        if let Some((l, ix)) = access(b, &captured, i) {
+        if let Some((l, root, ix)) = access(b, &captured, &mut paths, i) {
             let index = index(b, &captured, &version, ix);
-            let at = match l {
-                List::Local(l) | List::Referent(l) => version[l as usize],
-                List::Value(_) => 0,
-            };
+            let at = root.map_or(0, |r| version[r as usize]);
             let stack = facts.entry((l, at, index)).or_default();
             while stack
                 .last()
@@ -198,8 +248,17 @@ pub(super) fn proofs(
                     !matches!(p.root, PlaceRoot::Ptr(_))
                         && p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
                 });
+                // A scalar into a field through a reference, `[*$p .g]`:
+                // the field is no list header and no scalar local, which
+                // has no fields, as struct-path TBAA keeps two fields of
+                // different types apart.
+                let in_field = p.as_ref().is_some_and(|p| {
+                    !matches!(p.root, PlaceRoot::Ptr(_))
+                        && matches!(p.proj.last(), Some(Proj::Field(_)))
+                });
                 match local {
                     _ if dropless && in_elem => {}
+                    None if dropless && in_field => {}
                     Some(l) => {
                         version[l.idx()] += 1;
                         if !dropless {
@@ -387,6 +446,58 @@ mod tests {
         let f = BodyFacts::new(&c.body);
         let found = proofs(&c.body, &f.topo, &f.nest, &f.awaits, &|_| false);
         assert_eq!(found, c.accesses[1..].to_vec());
+    }
+
+    /// `c := p.cells[j]`, a store to `[*$p .field]` of a scalar or of a
+    /// list as `list` says, then `p.cells[j] = 0`: the accesses.
+    fn through_reference(between: Option<bool>) -> (Body, Vec<usize>) {
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let root = b.open_block();
+        let p = b.local(Ty(9001), Symbol::NONE, local_flags::PARAM, AT);
+        let j = b.local(usize_ty(), Symbol::NONE, local_flags::PARAM, AT);
+        let xs = b.local(LIST, Symbol::NONE, local_flags::PARAM, AT);
+        let access = |b: &mut TirBuilder, store: bool| {
+            let index = b.get(j, usize_ty(), AT);
+            let word = b.place(&Place {
+                root: PlaceRoot::Local(p),
+                proj: vec![Proj::Deref, Proj::Field(1), Proj::Elem(index)],
+            });
+            let at = if store {
+                let value = b.const_value(Ty::I32, 0);
+                b.emit(Tag::Store, word, value.0, Ty::VOID, AT)
+            } else {
+                b.emit(Tag::Read, word, ReadMode::Copy as u32, Ty::I32, AT)
+            };
+            at.as_inst().expect("an instruction").0 as usize
+        };
+        let first = access(&mut b, false);
+        if let Some(list) = between {
+            let (field, value) = if list {
+                (1, b.get(xs, LIST, AT))
+            } else {
+                (0, b.const_value(Ty::I32, 7))
+            };
+            let word = b.place(&Place {
+                root: PlaceRoot::Local(p),
+                proj: vec![Proj::Deref, Proj::Field(field)],
+            });
+            b.emit(Tag::Store, word, value.0, Ty::VOID, AT);
+        }
+        let second = access(&mut b, true);
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let body = b
+            .finish_tolerating(root, &[], &[22])
+            .expect("structural TIR");
+        (body, vec![first, second])
+    }
+
+    #[test]
+    fn a_list_field_through_a_reference_is_checked_once_until_a_list_store() {
+        for (between, kept) in [(None, true), (Some(false), true), (Some(true), false)] {
+            let (body, accesses) = through_reference(between);
+            let want = if kept { vec![accesses[1]] } else { Vec::new() };
+            assert_eq!(proven(&body), want, "{between:?}");
+        }
     }
 
     /// Each access costs a lookup: twice the accesses, at most twice the
