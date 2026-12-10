@@ -66,6 +66,18 @@ pub fn micro_package!(
         .map_err(fn(error): ToolError.Host("$error"))?
     if !as_test:
         return .Ok({ "hd.toml": manifest("bench"), "src/main.hd": text })
+    micro_test_package!(catalog, root, name, 30)
+
+## The bench case `name` as a test package whose one test case runs the
+## case's `main` `repeat` times.
+pub fn micro_test_package!(
+    catalog: &mut Catalog,
+    root: Path,
+    name: string,
+    repeat: i64,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    text := read_text!(root.join("bench/programs/$name/main.hd"))
+        .map_err(fn(error): ToolError.Host("$error"))?
     needle := "pub fn main() -> void:"
     let .Some(at) = text.find(needle) else:
         return .Err(.Host("not a micro case program"))
@@ -76,7 +88,7 @@ pub fn micro_package!(
     )
     source := catalog.render!(
         "dev-speed/case-test.hd.tmpl",
-        { "case": Value.Text(catalog.trim_end(changed)), "repeat": .Number(30.0) },
+        { "case": Value.Text(catalog.trim_end(changed)), "repeat": .Number(f64(repeat)) },
     )?
     .Ok({ "hd.toml": manifest("case"), "src/main.hd": source })
 
