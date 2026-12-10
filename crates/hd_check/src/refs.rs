@@ -507,14 +507,20 @@ impl Ck<'_, '_> {
                 p
             }
             Operand::Value(v, t) => {
-                if matches!(self.infer.resolve(pool, t), Ty::POISON | Ty::NEVER) || v.0 == NONE {
+                let resolved = self.infer.resolve(pool, t);
+                // `()` has no value word (`tuple_expr`), but `&()` still
+                // refers to a new object holding it (`ref.expr.allocate`):
+                // a `void` local, as `value := ()` binds one.
+                if matches!(resolved, Ty::POISON | Ty::NEVER)
+                    || (v.0 == NONE && resolved != Ty::VOID)
+                {
                     return Ok(self.poison(n));
                 }
                 // `ref.static.literal`: `&` of a constant literal refers to
                 // the constant, which the backend places in static data
                 // once per distinct value, as rustc promotes `&2`. No local
                 // holds it, so the reference is static wherever it goes.
-                if !mutable && is_literal(e) && self.b.const_of(v).is_some() {
+                if !mutable && v.0 != NONE && is_literal(e) && self.b.const_of(v).is_some() {
                     let inner = self.resolved(self.infer.resolve(pool, t));
                     let rt = self.ref_ty(inner, false, false);
                     let word = self.b.place(&TirPlace {

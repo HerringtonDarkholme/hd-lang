@@ -1,0 +1,19 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# expected: `&()` refers to a new `void` object (`ref.expr.allocate`), as a
+# named unit does; every build runs it.
+use std.collections.Set
+
+fn consume(value: &void) -> string:
+    "consumed"
+
+fn consume_mut(value: &mut void) -> string:
+    "changed"
+
+pub fn main() -> void $ Console:
+    println(consume(&()))
+    println(consume_mut(&mut ()))
+    named := ()
+    println(consume(&named))
+    let units: Set[void] = Set.new()
+    println("${units.contains(&())}")
