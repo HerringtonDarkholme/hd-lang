@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: app/main/derive Eq for P.eq
+# #3007: each field's `get` calls through its handle's `hd_get`, a field
+# of a record the handle factory builds once. The load folds to the
+# getter, which is copied in, so the derived `eq` reads each field in
+# place, with no handle call left, and is copied into `same`.
+@derive(Eq)
+struct P:
+    x: f64
+    y: i64
+    name: string
+
+fn same(a: &P, b: &P) -> bool:
+    a == b

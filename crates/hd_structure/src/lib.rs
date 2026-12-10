@@ -388,6 +388,18 @@ pub enum GeneratedHandle {
     Choices,
 }
 
+/// Whether field `name` of the `std.meta` handle record `record` holds a
+/// closure the generator builds only from reads of the target, its tag
+/// tests and the `structure-variant-mismatch` panic: a field handle's
+/// `hd_get` (`new_field_handle`) and a variant handle's `hd_holds`
+/// (`new_variant_handle`). A call through one writes no memory. A member's
+/// `hd_default` runs its declared default, user code, so it is not one.
+#[must_use]
+pub fn quiet_handle_field(names: &Names<'_>, record: DefId, name: &str) -> bool {
+    let meta = |declared: &str| names.item(hd_resolve::known::META_MODULE, declared) == record;
+    (name == "hd_get" && meta("FieldRecord")) || (name == "hd_holds" && meta("VariantRecord"))
+}
+
 /// The metadata for a compiler-generated traversal or handle body.
 #[must_use]
 pub fn generated_body(names: &Names<'_>, def: DefId) -> Option<GeneratedBody> {

@@ -194,6 +194,14 @@ pub trait InlineEnv: ProgramEnv {
     /// locals are its captures (`hd_tir::inline::function_body`), and the
     /// checked body's hash; `None` for any other instance.
     fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)>;
+    /// The instance body of `def` at `args` when a call of it always
+    /// returns the same read-only reference to data it built once, a
+    /// body of kind `Handle` (`annot.handle.constants`), with its hash;
+    /// `None` for any other item (`crate::static_data`).
+    fn once_body(&self, def: DefId, args: TyList) -> Option<(std::sync::Arc<Body>, Hash128)> {
+        let _ = (def, args);
+        None
+    }
     /// The code of the closure of own type `closure`, a non-generic
     /// item's literal whose captures are all by value, as a body of its
     /// own whose first locals are its captures
@@ -594,6 +602,24 @@ impl dyn InlineEnv + '_ {
         // What the body's derived copies may add, together, over all rounds.
         let derived_left = Cell::new(DERIVED_INLINE_LIMIT);
         for _ in 0..MAX_ROUNDS {
+            // Reads of built-once data, and calls through its closures
+            // (`crate::static_data`), before the literals and calls they
+            // expose are judged.
+            let used = if release {
+                self.fold_static(body)
+            } else {
+                Vec::new()
+            };
+            let statics = !used.is_empty();
+            if statics {
+                let mut k = StableHasher::new("static-data");
+                k.hash(hash);
+                for h in used {
+                    k.hash(h);
+                }
+                hash = k.finish();
+                self.direct_item_calls(body);
+            }
             let literals = release
                 && hd_tir::inline::inline_local_closures(
                     body,
@@ -634,7 +660,7 @@ impl dyn InlineEnv + '_ {
             let (h, copied, writer) = self
                 .inline_round(body, hash, stack, loops_only, &derived_left)
                 .await;
-            let copied = copied || literals;
+            let copied = copied || literals || statics;
             if copied {
                 let pool = self.pool();
                 // An item's or literal's copy opens its opaque result types,
@@ -662,7 +688,7 @@ impl dyn InlineEnv + '_ {
             // A default exposes its enclosing call; a scalar writer may
             // expose the reader/constructor around its local state. Both
             // use the existing four-round budget.
-            loops_only = !(defaults || direct || writer || literals);
+            loops_only = !(defaults || direct || writer || literals || statics);
         }
         hash
     }
@@ -741,6 +767,9 @@ impl dyn InlineEnv + '_ {
             made.as_deref().unwrap_or_default()
         };
         let mut caller_effects = None;
+        // Built-once data the caller reads, for forwarders' loans.
+        let loan_statics = OnceCell::new();
+        let once = |def, args| self.once_body(def, args);
         let sets =
             (self.memo().is_some() && body.tags.contains(&Tag::Closure)).then(|| value_sets(body));
         let args = stack.args();
@@ -928,6 +957,15 @@ impl dyn InlineEnv + '_ {
                     } else if borrowed_writer {
                         // Ordinary owning bindings retain admission/activation;
                         // explicit provenance removes only their own interference.
+                        0
+                    } else if let Some((refs, needs)) = self.forwarded_refs(&copy) {
+                        let statics = loan_statics.get_or_init(|| {
+                            RefCell::new(crate::static_data::Statics::new(self.pool(), &once, body))
+                        });
+                        if needs & !self.loan_free(body, c, &mut statics.borrow_mut()) != 0 {
+                            continue;
+                        }
+                        by_ref = refs;
                         0
                     } else if !in_loop {
                         continue;
@@ -1496,6 +1534,10 @@ impl dyn InlineEnv + '_ {
                         && self.fits_size(copy, AUTO_INLINE_LIMIT))
                     || (release
                         && self.takes_reference(result, copy)
+                        && self.fits_size(copy, INLINE_LIMIT)
+                        && self.forwarded_refs(copy).is_some())
+                    || (release
+                        && self.takes_reference(result, copy)
                         && (self.borrowed_void(copy)
                             || (self.only_local_references(copy)
                                 && self.local_readers()
@@ -1767,6 +1809,170 @@ impl dyn InlineEnv + '_ {
         Some((copy, hash))
     }
 
+    /// Folds what `body` reads of built-once data (`crate::static_data`):
+    /// a constant field becomes the constant; an item's function becomes
+    /// its reference, which [`Self::direct_item_calls`] calls directly;
+    /// and a call through a closure field becomes a copy of the closure's
+    /// code, where it fits as a literal closure's copy does in
+    /// [`Self::inline_into`], taking each reference argument itself when
+    /// it only reads through it. The read a copied call no longer needs
+    /// goes ([`drop_dead_reads`]). Returns a hash per source datum used;
+    /// empty when nothing changed.
+    ///
+    /// cost: one pass over the instructions; each source's closure code is
+    /// extracted once per body, and all copies splice in one rebuild.
+    fn fold_static(&self, body: &mut Body) -> Vec<Hash128> {
+        use crate::static_data::{Leaf, Statics};
+        if !body.tags.contains(&Tag::Call) {
+            return Vec::new();
+        }
+        let n = body.len();
+        let once = |def, args| self.once_body(def, args);
+        let mut statics = Statics::new(self.pool(), &once, body);
+        // The call each value is the callee of.
+        let mut callee_of = vec![hd_tir::ir::NONE; n];
+        for (i, &tag) in body.tags.iter().enumerate() {
+            if tag == Tag::CallValue
+                && body.call_providers(i) == hd_tir::ir::Providers::None
+                && let Some(v) = Ref(body.data[i][0]).as_inst()
+            {
+                callee_of[v.0 as usize] = index_word(i);
+            }
+        }
+        let mut used: Vec<(usize, u32)> = Vec::new();
+        let mut codes = Vec::new();
+        for i in 0..n {
+            if body.tags[i] != Tag::Read
+                || body.data[i][1] == hd_tir::ir::ReadMode::Move as u32
+                || body.data[i][0] & place::BARE_LOCAL != 0
+            {
+                continue;
+            }
+            let Some(place) = body.decode_place(body.data[i][0]) else {
+                continue;
+            };
+            let leaf = statics.leaf(body, &place);
+            let Some(leaf) = leaf else {
+                continue;
+            };
+            match leaf {
+                Leaf::Const { source, ty, bits } if ty == body.ty[i] => {
+                    let Ok(k) = u32::try_from(body.consts.len()) else {
+                        continue;
+                    };
+                    body.consts.push((ty, bits));
+                    let identity = body
+                        .push_record(&[hd_tir::ir::Coercion::Identity as u32, hd_tir::ir::NONE]);
+                    body.tags[i] = Tag::Coerce;
+                    body.data[i] = [Ref::konst(k).0, identity];
+                    used.push((source, index_word(i)));
+                }
+                Leaf::Item { source, row } => {
+                    let from = &statics.sources[source].body;
+                    let r = row as usize;
+                    if from.ty[r] != body.ty[i] {
+                        continue;
+                    }
+                    let [a, w] = from.data[r];
+                    let (a, w) = (from.record(a).to_vec(), from.record(w).to_vec());
+                    let (a, w) = (body.push_record(&a), body.push_record(&w));
+                    body.tags[i] = Tag::ItemRef;
+                    body.data[i] = [a, w];
+                    used.push((source, row));
+                }
+                Leaf::Code { source, sub } if callee_of[i] != hd_tir::ir::NONE => {
+                    codes.push((callee_of[i] as usize, i, source, sub));
+                }
+                Leaf::Const { .. } | Leaf::Code { .. } => {}
+            }
+        }
+        let mut made: HashMap<(usize, u32), Option<Body>> = HashMap::default();
+        let mut sites = Vec::new();
+        let mut dead = Vec::new();
+        for (call, read, source, sub) in codes {
+            let code = made.entry((source, sub)).or_insert_with(|| {
+                let from = &statics.sources[source].body;
+                let budget = AUTO_INLINE_LIMIT.saturating_mul(16);
+                let mut code = hd_tir::inline::function_body(from, sub as usize, budget)?;
+                code.kind = hd_tir::ir::BodyKind::Fn;
+                let generic = (0..code.len())
+                    .any(|i| code.tags[i] == Tag::Closure && code.is_instantiation(i));
+                (!generic && hd_tir::inline::inlinable(&code, INLINE_LIMIT)).then_some(code)
+            });
+            let Some(mut copy) = code.clone() else {
+                continue;
+            };
+            let params = hd_tir::own::params(&copy);
+            if params
+                .iter()
+                .any(|&local| self.is_open(copy.local_ty[local as usize]))
+            {
+                continue;
+            }
+            let references: Vec<_> = params
+                .iter()
+                .enumerate()
+                .filter_map(|(k, &local)| {
+                    self.reference(copy.local_ty[local as usize])
+                        .then_some((k, copy.local_ty[local as usize]))
+                })
+                .collect();
+            // The copy takes each reference argument itself where its
+            // loans keep their extent ([`Self::reference_extents`]), as a
+            // reader's copy does where it only reads through them.
+            let mask = references.iter().fold(0u64, |mask, &(k, _)| mask | 1 << k);
+            let extents = (!references.is_empty())
+                .then(|| self.reference_extents(&copy, false))
+                .flatten();
+            let substituted = references.is_empty()
+                || extents.is_some_and(|(_, needs)| {
+                    needs == 0 || needs & !self.loan_free(body, call, &mut statics) == 0
+                })
+                || self.read_only_reference_inputs(&references, &copy, self.site_lends(body, call));
+            if !substituted || !self.fits_call(body, call, &mut copy) {
+                continue;
+            }
+            sites.push(Site {
+                call,
+                copy,
+                by_value: 0,
+                by_ref: mask,
+                callee: false,
+            });
+            dead.push(body.data[read][0]);
+            used.push((source, sub));
+        }
+        if !sites.is_empty() {
+            sites.sort_stable_by_key(|site| std::cmp::Reverse(site.call));
+            let copied = hd_tir::inline::inline_calls(body, sites).unwrap_or_default();
+            if copied.contains(&true) {
+                drop_dead_reads(body, &dead);
+            }
+        }
+        if used.is_empty() {
+            return Vec::new();
+        }
+        // A built-once body's call whose record nothing reads any more
+        // goes, where building it runs no code (`crate::unused`).
+        statics.refresh(body);
+        let (inert, asked) = statics.inert_calls(body);
+        if inert.contains(&true)
+            && crate::unused::drop_unused(body, &|_, i| inert.get(i) == Some(&true))
+        {
+            used.extend(asked.into_iter().map(|source| (source, u32::MAX)));
+        }
+        used.sort_stable();
+        used.dedup();
+        used.iter()
+            .map(|&(source, at)| {
+                let mut h = StableHasher::new("static-datum");
+                h.hash(statics.sources[source].hash);
+                h.u32(at);
+                h.finish()
+            })
+            .collect()
+    }
+
     fn copy_metadata_fits(&self, def: DefId, body: &Body) -> bool {
         self.inline_hint(def) != InlineHint::Default || copy_metadata_fits(body)
     }
@@ -1962,6 +2168,224 @@ impl dyn InlineEnv + '_ {
                 _ => false,
             }
         })
+    }
+
+    /// A release forwarder's shared reference parameters, which its copy
+    /// takes as the call's own arguments (`Site::by_ref`), and those whose
+    /// arguments must take no loan ([`Self::reference_extents`]). A
+    /// forwarder makes one call, through a function value it reads
+    /// through a reference parameter, and only reads through each
+    /// reference parameter or passes it whole to that call, as a method
+    /// over a record of functions does (`(self.f)(x)`). `None` for any
+    /// other copy.
+    fn forwarded_refs(&self, copy: &Body) -> Option<(u64, u64)> {
+        self.reference_extents(copy, true)
+    }
+
+    /// The shared reference parameters of `copy` (bit k: parameter k),
+    /// and those whose arguments must take no loan for the copy to take
+    /// each argument itself (`Site::by_ref`). A call lends an argument
+    /// until it returns; a copy lends it until the last use of the last
+    /// value derived from it: a whole read of it, a reference into its
+    /// referent, a same-value coercion, or a block or decision whose value
+    /// one is. One that flows out of the copy lives on in the caller. So
+    /// where a write (a call that may write among them) follows the last
+    /// use, the argument must take no loan at the site
+    /// (`Self::loan_free`). A use of another kind ends nowhere the copy
+    /// can see, so any write asks the same. With `forwarder`, every use
+    /// must be a read through the parameter, or a whole read passed once
+    /// as a call's argument. `None` for a release copy with a loop, a
+    /// mutable reference parameter, a dev build, or, with `forwarder`, a
+    /// use of another kind.
+    ///
+    /// cost: one pass over the copy's instructions and their operand
+    /// slots, and one over its write effects.
+    fn reference_extents(&self, copy: &Body, forwarder: bool) -> Option<(u64, u64)> {
+        use hd_tir::ir::{Role, Word};
+        if self.memo().is_none() || copy.tags.contains(&Tag::Loop) {
+            return None;
+        }
+        // A forwarder makes one call.
+        let calls = copy.tags.iter().filter(|t| {
+            matches!(
+                t,
+                Tag::Call
+                    | Tag::CallValue
+                    | Tag::DefaultCall
+                    | Tag::Await
+                    | Tag::AwaitValue
+                    | Tag::AwaitAll
+            )
+        });
+        if forwarder && calls.count() != 1 {
+            return None;
+        }
+        let refs = self.reference_params(copy, true)?;
+        let shared = |ty| matches!(self.pool().get(ty), TyData::Ref { mutable: false, .. });
+        if refs.is_empty() || refs.iter().any(|&(k, ty)| k >= 64 || !shared(ty)) {
+            return None;
+        }
+        let params = hd_tir::own::params(copy);
+        let mut ordinal = vec![None; copy.local_ty.len()];
+        for &(k, _) in &refs {
+            ordinal[*params.get(k)? as usize] = Some(k);
+        }
+        let n = copy.len();
+        // A forwarder's call is through a function value read through a
+        // reference parameter, which a caller that knows the referent may
+        // make direct, as LLVM's inline cost analysis credits a callee's
+        // indirect call that the call site's constant arguments make
+        // direct (`CallAnalyzer::visitCallBase`'s indirect call bonus).
+        if forwarder {
+            let call = (0..n).find(|&i| copy.tags[i] == Tag::CallValue)?;
+            let callee = Ref(copy.data[call][0]).as_inst()?.0 as usize;
+            if copy.tags[callee] != Tag::Read {
+                return None;
+            }
+            let view = copy.view(copy.data[callee][0]);
+            let hd_tir::ir::Root::Local(l) = view.root else {
+                return None;
+            };
+            if ordinal[l as usize].is_none() || view.steps(copy).next() != Some(Proj::Deref) {
+                return None;
+            }
+        }
+        let root = *copy.sub_root.first()? as usize;
+        // Per row, the parameter its value derives from.
+        let mut derived: Vec<Option<usize>> = vec![None; n];
+        // Per parameter, the last row a derived value is used at, `n`
+        // when one flows out, and whether a use ends nowhere visible.
+        let mut last = [0usize; 64];
+        let mut unknown = 0u64;
+        let mut uses = vec![0u32; n];
+        if forwarder {
+            for i in 0..n {
+                hd_tir::ir::slots(copy, i, |_, v, w| {
+                    if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
+                        && let Some(v) = Ref(v).as_inst()
+                        && let Some(u) = uses.get_mut(v.0 as usize)
+                    {
+                        *u += 1;
+                    }
+                });
+            }
+        }
+        for i in 0..n {
+            let tag = copy.tags[i];
+            // Places rooted at a parameter or a derived value.
+            let (a, b) = tag.operands();
+            for (x, op) in [a, b].into_iter().enumerate() {
+                if op != hd_tir::ir::Op::Place {
+                    continue;
+                }
+                let view = copy.view(copy.data[i][x]);
+                let k = match view.root {
+                    hd_tir::ir::Root::Local(l) => ordinal[l as usize],
+                    hd_tir::ir::Root::Value(v) => {
+                        Ref(v).as_inst().and_then(|v| derived[v.0 as usize])
+                    }
+                    _ => None,
+                };
+                let Some(k) = k else {
+                    continue;
+                };
+                last[k] = last[k].max(i);
+                let whole = view.whole();
+                let through = view.steps(copy).next() == Some(Proj::Deref);
+                match tag {
+                    Tag::Read if whole => {
+                        if copy.data[i][1] == hd_tir::ir::ReadMode::Move as u32 {
+                            return None;
+                        }
+                        derived[i] = Some(k);
+                    }
+                    Tag::Read if through => {}
+                    Tag::Ref if !forwarder && !whole => derived[i] = Some(k),
+                    _ if forwarder => return None,
+                    _ => unknown |= 1 << k,
+                }
+            }
+            // Derived values used as values.
+            let mut fail = false;
+            hd_tir::ir::slots(copy, i, |_, v, w| {
+                if matches!(w, Word::Block | Word::Inst) {
+                    return;
+                }
+                let Some(k) = Ref(v)
+                    .as_inst()
+                    .and_then(|v| derived.get(v.0 as usize).copied().flatten())
+                else {
+                    return;
+                };
+                match w {
+                    Word::Value(Role::Arg(_)) if matches!(tag, Tag::Call | Tag::CallValue) => {
+                        last[k] = last[k].max(i);
+                    }
+                    _ if forwarder => fail = true,
+                    Word::Value(Role::Tail) if i == root => last[k] = n,
+                    Word::Value(Role::Tail) => {
+                        last[k] = last[k].max(i);
+                        derived[i] = Some(k);
+                    }
+                    Word::Value(_) if copy.same_value_coercion(i) => {
+                        last[k] = last[k].max(i);
+                        derived[i] = Some(k);
+                    }
+                    Word::Value(_) if matches!(tag, Tag::Break | Tag::Return) => {
+                        last[k] = n;
+                    }
+                    // A place root, counted above.
+                    Word::Value(Role::Lend) if matches!(tag, Tag::Read | Tag::Ref) => {}
+                    _ => unknown |= 1 << k,
+                }
+            });
+            if fail {
+                return None;
+            }
+            // A decision takes the value of the blocks it runs.
+            if matches!(tag, Tag::If | Tag::Match | Tag::Scope | Tag::Guard) {
+                hd_tir::ir::slots(copy, i, |_, v, w| {
+                    if w == Word::Block
+                        && let Some(k) = derived.get(v as usize).copied().flatten()
+                    {
+                        derived[i] = Some(k);
+                    }
+                });
+            }
+            if forwarder && copy.tags[i] == Tag::Read && derived[i].is_some() && uses[i] != 1 {
+                return None;
+            }
+        }
+        let may_write = |c: &Callee| self.call_may_write(c);
+        let effects = hd_tir::own::WriteEffects::new(copy);
+        let written = (0..n)
+            .rev()
+            .find(|&i| effects.in_range(i..i + 1, &may_write));
+        let (mut mask, mut needs) = (0, 0);
+        for &(k, _) in &refs {
+            mask |= 1 << k;
+            if written.is_some_and(|w| unknown & (1 << k) != 0 || w > last[k]) {
+                needs |= 1 << k;
+            }
+        }
+        Some((mask, needs))
+    }
+
+    /// The arguments of call `call` in `body` that take no loan (bit k:
+    /// argument k): a local place no counted pointer leads to
+    /// ([`Self::uncounted_lends`]), or data built once that no write ever
+    /// reaches (`crate::static_data`).
+    fn loan_free(
+        &self,
+        body: &Body,
+        call: usize,
+        statics: &mut crate::static_data::Statics<'_>,
+    ) -> u64 {
+        let built =
+            hd_tir::own::promote::arg_mask(hd_tir::inline::arguments(body, call), |_, arg| {
+                statics.built_once(body, arg)
+            });
+        self.uncounted_lends(body, call) | built
     }
 
     /// Promote an independent scalar reader even when another parameter
@@ -2189,7 +2613,7 @@ impl dyn InlineEnv + '_ {
 /// Per local of `body`: the value of its one whole store
 /// ([`LocalStores::unique`]), but none for a parameter or a local a `Ref`
 /// takes.
-fn value_sets(body: &Body) -> Vec<Option<u32>> {
+pub(crate) fn value_sets(body: &Body) -> Vec<Option<u32>> {
     let stores = LocalStores::new(body);
     let mut sets: Vec<_> = (0..body.local_ty.len()).map(|l| stores.unique(l)).collect();
     for i in 0..body.len() {
@@ -2207,26 +2631,152 @@ fn value_sets(body: &Body) -> Vec<Option<u32>> {
     sets
 }
 
+/// How many links [`stored_value`] follows; a longer chain of copies
+/// stays a call through the value.
+const STORED_LINKS: usize = 16;
+
 /// The row that makes the function `CallValue` `i` calls when the body
 /// knows it statically, an `ItemRef` or a `Closure`: its callee, or the
-/// value of a local stored once with it (`sets`, [`value_sets`]).
+/// value of a local stored once with it (`sets`, [`value_sets`]), or of a
+/// field, at any depth, of a struct literal such a local holds. A local
+/// stored once whole that nothing lends is never written in part, so the
+/// field holds the literal's member (store-to-load forwarding, as LLVM's
+/// `GVN` forwards a load from an aggregate store).
 fn known_value(body: &Body, sets: &[Option<u32>], i: usize) -> Option<u32> {
     if body.tags[i] != Tag::CallValue {
         return None;
     }
-    let v = body.data[i][0];
-    let made = match body.tags.get(v as usize)? {
-        Tag::Read => match body.view(body.data[v as usize][0]) {
-            p if p.whole() => p.local().and_then(|l| sets[l as usize])?,
-            _ => return None,
-        },
-        _ => v,
-    };
+    let mut made = body.data[i][0];
+    if body.tags.get(made as usize)? == &Tag::Read {
+        let place = body.decode_place(body.data[made as usize][0])?;
+        let hd_tir::ir::PlaceRoot::Local(l) = place.root else {
+            return None;
+        };
+        made = sets[l.idx()]?;
+        for p in place.proj {
+            let Proj::Field(k) = p else {
+                return None;
+            };
+            made = stored_value(body, sets, made)?;
+            let at = Ref(made).as_inst()?.0 as usize;
+            if body.tags[at] != Tag::NewStruct {
+                return None;
+            }
+            made = *body.record(body.data[at][1]).get(k as usize)?;
+        }
+        made = stored_value(body, sets, made)?;
+    }
     matches!(
         body.tags.get(made as usize),
         Some(Tag::ItemRef | Tag::Closure)
     )
     .then_some(made)
+}
+
+/// The value `v` stands for through whole reads of locals stored once
+/// (`sets`) and same-value coercions, at most [`STORED_LINKS`] links, so
+/// each callee costs a constant.
+fn stored_value(body: &Body, sets: &[Option<u32>], mut v: u32) -> Option<u32> {
+    for _ in 0..STORED_LINKS {
+        let i = Ref(v).as_inst()?.0 as usize;
+        v = match body.tags[i] {
+            Tag::Read if body.local_read(i).is_some() => sets[body.local_read(i)?.idx()]?,
+            Tag::Coerce if body.same_value_coercion(i) => body.data[i][0],
+            _ => return Some(v),
+        };
+    }
+    None
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Rows [`drop_dead_reads`] visited on this thread, for the counted
+    /// tests.
+    static DEAD_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Deletes the reads at place words `words` that no instruction uses any
+/// more, a devirtualized call's callee (`fold_static`), and then each
+/// value only they used, transitively: reads that move nothing,
+/// references to places and same-value coercions, and the loans those
+/// began. Each goes as `crate::structure_specialize`'s unused records
+/// do, into an empty block. The reference is LLVM's dead-code
+/// elimination of a load with no use (`isInstructionTriviallyDead`).
+///
+/// cost: one pass counting each value's uses, then a worklist in which
+/// each row enters once.
+fn drop_dead_reads(body: &mut Body, words: &[u32]) {
+    use hd_tir::ir::{Word, slots};
+    let n = body.len();
+    let mut uses = vec![0u32; n];
+    for i in 0..n {
+        #[cfg(test)]
+        DEAD_WORK.with(|w| w.set(w.get() + 1));
+        slots(body, i, |_, v, w| {
+            if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
+                && let Some(v) = Ref(v).as_inst()
+                && let Some(u) = uses.get_mut(v.0 as usize)
+            {
+                *u += 1;
+            }
+        });
+    }
+    let words: HashSet<u32> = words.iter().copied().collect();
+    let pure = |b: &Body, i: usize| match b.tags[i] {
+        Tag::Read => {
+            b.data[i][1] != hd_tir::ir::ReadMode::Move as u32
+                && b.decode_place(b.data[i][0]).is_some_and(|p| {
+                    matches!(
+                        p.root,
+                        hd_tir::ir::PlaceRoot::Value(_) | hd_tir::ir::PlaceRoot::Local(_)
+                    ) && !p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
+                })
+        }
+        Tag::Ref => b
+            .decode_place(b.data[i][0])
+            .is_some_and(|p| !p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))),
+        Tag::Coerce => b.same_value_coercion(i),
+        _ => false,
+    };
+    let mut work: Vec<usize> = (0..n)
+        .filter(|&i| body.tags[i] == Tag::Read && uses[i] == 0 && words.contains(&body.data[i][0]))
+        .collect();
+    let mut gone = vec![false; n];
+    while let Some(i) = work.pop() {
+        #[cfg(test)]
+        DEAD_WORK.with(|w| w.set(w.get() + 1));
+        if gone[i] || uses[i] != 0 || !pure(body, i) {
+            continue;
+        }
+        gone[i] = true;
+        slots(body, i, |_, v, w| {
+            if matches!(w, Word::Value(_))
+                && let Some(v) = Ref(v).as_inst()
+                && let Some(u) = uses.get_mut(v.0 as usize)
+            {
+                *u -= 1;
+                if *u == 0 {
+                    work.push(v.0 as usize);
+                }
+            }
+        });
+    }
+    for i in 0..n {
+        let named = body.data[i][0] as usize;
+        if matches!(body.tags[i], Tag::LoanBegin | Tag::LoanClose) && gone.get(named) == Some(&true)
+        {
+            gone[i] = true;
+        }
+    }
+    if !gone.contains(&true) {
+        return;
+    }
+    let empty = body.push_record(&[]);
+    for i in (0..n).filter(|&i| gone[i]) {
+        body.tags[i] = Tag::Block;
+        body.data[i] = [empty, hd_tir::ir::NONE];
+        body.ty[i] = Ty::VOID;
+    }
 }
 
 /// The type of `copy`'s root, its result.
@@ -3555,5 +4105,125 @@ mod tests {
             (order.len(), order[0], order[200_000]),
             (200_001, 200_000, 0)
         );
+    }
+
+    /// `width` chains of a read through a reference parameter, `depth`
+    /// same-value coercions of it, and a read of a field through the
+    /// last, which nothing uses; the place words of those last reads.
+    fn dead_chains(width: usize, depth: usize) -> (Body, Vec<u32>) {
+        use hd_tir::ir::{Coercion, Place, PlaceRoot, Proj, TirBuilder};
+        let at = hd_base::NodeIdx::NONE;
+        let pool = InternPool::default();
+        let reference = pool.intern_ty(&TyData::Ref {
+            inner: Ty::STRING,
+            mutable: false,
+            counted: false,
+        });
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let root = b.open_block();
+        let x = b.local(
+            reference,
+            hd_base::Symbol::from_raw(0),
+            local_flags::PARAM | local_flags::READ,
+            at,
+        );
+        let mut words = Vec::new();
+        for _ in 0..width {
+            let whole = b.place(&Place::local(x));
+            let mut v = b.emit(Tag::Read, whole, ReadMode::Use as u32, reference, at);
+            for _ in 0..depth {
+                v = b.coerce(Coercion::Identity, hd_tir::ir::NONE, v, reference, at);
+            }
+            let field = b.place(&Place {
+                root: PlaceRoot::Value(v),
+                proj: vec![Proj::Deref, Proj::Field(0)],
+            });
+            b.emit(Tag::Read, field, ReadMode::Use as u32, Ty::I32, at);
+            words.push(field);
+        }
+        let root = b.close_block(root, None, Ty::VOID, at);
+        // ruled out: each value precedes its use.
+        (b.finish(root, &[]).expect("the chains build"), words)
+    }
+
+    fn dropped(width: usize, depth: usize) -> (usize, usize) {
+        let (mut body, words) = dead_chains(width, depth);
+        super::DEAD_WORK.with(|w| w.set(0));
+        super::drop_dead_reads(&mut body, &words);
+        let work = super::DEAD_WORK.with(std::cell::Cell::get);
+        let left = body
+            .tags
+            .iter()
+            .filter(|&&t| matches!(t, Tag::Read | Tag::Coerce))
+            .count();
+        (left, work)
+    }
+
+    #[test]
+    fn a_dead_read_takes_the_values_only_it_used() {
+        assert_eq!(dropped(3, 4).0, 0);
+        // A read no word names stays, with its operands.
+        let (mut body, words) = dead_chains(1, 2);
+        super::drop_dead_reads(&mut body, &words[..0]);
+        assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Coerce).count(), 2);
+    }
+
+    /// The work per row stays flat from 1,000 chains to 10,000 and from
+    /// depth 2 to depth 20: one counting pass, each row enters once.
+    #[test]
+    fn dead_reads_cost_linear_work_at_width_10000_and_depth_20() {
+        for depth in [2, 20] {
+            let (_, small) = dropped(1000, depth);
+            let (left, large) = dropped(10_000, depth);
+            assert_eq!(left, 0);
+            assert!(
+                large <= 10 * small + 16,
+                "depth {depth}: {small} then {large}"
+            );
+            assert!(large <= 3 * 10_000 * (depth + 3), "depth {depth}: {large}");
+        }
+    }
+
+    /// A call through member `0` of a struct literal a local holds, for
+    /// `width` records, each nested `depth` literals deep.
+    #[test]
+    fn a_call_through_a_record_member_knows_its_item() {
+        use hd_tir::ir::{Place, PlaceRoot, Proj, Providers, Ref, TirBuilder};
+        let at = hd_base::NodeIdx::NONE;
+        for depth in [1, 3] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let root = b.open_block();
+            let mut calls = Vec::new();
+            for _ in 0..4 {
+                let def = b.refs_record(&[Ref(7)]);
+                let targs = b.refs_record(&[Ref(hd_types::TyList::EMPTY.0)]);
+                let mut v = b.emit(Tag::ItemRef, def, targs, Ty::BOOL, at);
+                for _ in 0..depth {
+                    let members = b.refs_record(&[v]);
+                    v = b.emit(Tag::NewStruct, hd_tir::ir::NONE, members, Ty::STRING, at);
+                }
+                let r = b.local(
+                    Ty::STRING,
+                    hd_base::Symbol::from_raw(0),
+                    local_flags::ASSIGNED,
+                    at,
+                );
+                b.set(r, v, at);
+                let member = b.place(&Place {
+                    root: PlaceRoot::Local(r),
+                    proj: vec![Proj::Field(0); depth],
+                });
+                let callee = b.emit(Tag::Read, member, ReadMode::Use as u32, Ty::BOOL, at);
+                let args = b.call_args_record(&[], Providers::None);
+                calls.push(b.emit(Tag::CallValue, callee.0, args, Ty::I32, at));
+            }
+            let root = b.close_block(root, None, Ty::VOID, at);
+            let body = b.finish(root, &[]).expect("records");
+            let sets = super::value_sets(&body);
+            for call in calls {
+                let made = super::known_value(&body, &sets, call.0 as usize);
+                assert_eq!(made.map(|m| body.tags[m as usize]), Some(Tag::ItemRef));
+            }
+        }
     }
 }

@@ -91,10 +91,6 @@ impl<'a, 'e> View<'a, 'e> {
             .insert(callee.clone(), value.clone());
         value
     }
-    fn word_ty(&self, body: &Body, word: u32) -> Ty {
-        let ty = body.value_ty(word).unwrap_or(Ty::POISON);
-        self.ty(ty)
-    }
 }
 
 // Only the structural effect index reads this view. The ownership passes
@@ -175,6 +171,73 @@ fn requirement(origin: HandleOrigin) -> Writes {
     }
 }
 
+/// Whether `def`'s body only makes one call, through a function value it
+/// reads from a field of the record its first parameter refers to, a
+/// field the generator fills with a quiet closure
+/// (`hd_structure::quiet_handle_field`), and otherwise writes only its
+/// own locals: a handle record's accessor, `(self.f)(x)`. Given a
+/// generated handle, a call of it writes nothing. One pass over the body.
+fn quiet_forwarder(env: &Env<'_>, def: DefId) -> bool {
+    use hd_tir::ir::{Proj, Root, place};
+    let Some((body, _)) = InlineEnv::checked_body(env, def) else {
+        return false;
+    };
+    let Some(&first) = hd_tir::own::params(body).first() else {
+        return false;
+    };
+    let mut call = None;
+    for (i, &tag) in body.tags.iter().enumerate() {
+        let local_store = tag == hd_tir::Tag::Store && body.data[i][0] & place::BARE_LOCAL != 0;
+        if tag == hd_tir::Tag::CallValue && call.is_none() {
+            call = Some(i);
+        } else if !local_store
+            && matches!(
+                tag,
+                hd_tir::Tag::Call
+                    | hd_tir::Tag::CallValue
+                    | hd_tir::Tag::DefaultCall
+                    | hd_tir::Tag::Intrinsic
+                    | hd_tir::Tag::Await
+                    | hd_tir::Tag::AwaitValue
+                    | hd_tir::Tag::AwaitAll
+                    | hd_tir::Tag::Store
+            )
+        {
+            return false;
+        }
+    }
+    let Some(callee) = call.and_then(|c| Ref(body.data[c][0]).as_inst()) else {
+        return false;
+    };
+    let callee = callee.0 as usize;
+    if body.tags[callee] != hd_tir::Tag::Read {
+        return false;
+    }
+    let view = body.view(body.data[callee][0]);
+    let mut steps = view.steps(body);
+    let (Root::Local(l), Some(Proj::Deref), Some(Proj::Field(k)), None) =
+        (view.root, steps.next(), steps.next(), steps.next())
+    else {
+        return false;
+    };
+    let pool = &env.run.pool;
+    let TyData::Ref { inner, .. } = pool.get(body.local_ty[first as usize]) else {
+        return false;
+    };
+    let TyData::Adt(hd_types::AdtId::Declared(record), _) = pool.get(inner) else {
+        return false;
+    };
+    let names = env.run.names();
+    let Some(hd_resolve::ItemData::Struct(fields, _)) = env.p.items.get(record).map(|i| &i.data)
+    else {
+        return false;
+    };
+    l == first
+        && fields
+            .get(k as usize)
+            .is_some_and(|f| hd_structure::quiet_handle_field(&names, record, names.text(f.name)))
+}
+
 fn value(facts: &[HandleOrigin], word: u32) -> HandleOrigin {
     Ref(word)
         .as_inst()
@@ -206,9 +269,12 @@ fn equation(
                 .map_or(HandleOrigin::Unknown, |_| HandleOrigin::Trusted),
         };
     }
+    // A call of a handle record's accessor writes nothing when its handle
+    // is a generated one; one forwarded from a parameter makes the
+    // caller's own write conditional on its argument (`Writes::handle`).
     let mut quiet = vec![false; body.len()];
-    let mut known = vec![None; body.len()];
     let mut required = Writes::default();
+    let mut forwarders = HashMap::<DefId, bool>::default();
     for i in 0..body.len() {
         if body.tags[i] == hd_tir::Tag::Await {
             continue;
@@ -219,33 +285,21 @@ fn equation(
         let Some(node) = env.callee_node(&view.callee(&callee)) else {
             continue;
         };
-        let args = hd_tir::inline::arguments(body, i);
-        let [handle, target, ..] = args else { continue };
-        let origin = value(&handles, *handle);
-        if origin == HandleOrigin::Unknown {
+        let Some(&handle) = hd_tir::inline::arguments(body, i).first() else {
+            continue;
+        };
+        let origin = value(&handles, handle);
+        if origin == HandleOrigin::Unknown
+            || !*forwarders
+                .entry(node.0)
+                .or_insert_with(|| quiet_forwarder(env, node.0))
+        {
             continue;
         }
-        let TyData::Ref { inner, .. } = env.run.pool.get(view.word_ty(body, *target)) else {
-            continue;
-        };
-        let Some(proof) =
-            hd_opt::structure_specialize::generated_accessor_proof(env, node.0, inner)
-        else {
-            continue;
-        };
         quiet[i] = true;
         required.join(requirement(origin));
-        if proof == hd_opt::structure_specialize::AccessorProof::True {
-            known[i] = Some(hd_mono::defaults::Value::Scalar(1));
-        }
     }
-    let active = if known.iter().any(Option::is_some) {
-        hd_mono::defaults::reachable_given(body, &|i| known[i])
-    } else {
-        Vec::new()
-    };
-    let mut out =
-        hd_tir::own::WriteEffects::indexed(body, index).equation_in(&view, &active, &quiet);
+    let mut out = hd_tir::own::WriteEffects::indexed(body, index).equation_in(&view, &[], &quiet);
     out.direct.join(required);
     for call in &mut out.calls {
         call.callee = view.callee(&call.callee);

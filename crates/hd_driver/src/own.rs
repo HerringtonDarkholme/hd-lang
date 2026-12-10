@@ -2676,6 +2676,31 @@ impl InlineEnv for Env<'_> {
         Some((hd_tir::inline::function_body(&body, sub, budget)?, *hash))
     }
 
+    fn once_body(&self, def: DefId, args: TyList) -> Option<(std::sync::Arc<Body>, Hash128)> {
+        // A tuple's or union's handle is a member of its supplied family,
+        // built at its closed target; another target's is its own
+        // generated body, instantiated.
+        if let Some((family, at)) = self.supplied_member((def, args)) {
+            let body = family.bodies.get(at)?;
+            return (body.kind == hd_tir::BodyKind::Handle)
+                .then(|| (std::sync::Arc::new(body.clone()), family.hash));
+        }
+        let (checked, hash) = InlineEnv::checked_body(self, def)?;
+        if checked.kind != hd_tir::BodyKind::Handle {
+            return None;
+        }
+        let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let body = hd_mono::instantiate(
+            &self.run.pool,
+            self,
+            def,
+            args,
+            Cow::Borrowed(checked),
+            &choose,
+        );
+        Some((std::sync::Arc::new(body), *hash))
+    }
+
     fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
         let TyData::Closure {
             item,
@@ -3156,88 +3181,6 @@ impl StructureEnv for Env<'_> {
                 )
         });
         Some((!runs, hash))
-    }
-
-    fn field_getter(&self, def: DefId, args: TyList) -> Option<(Body, Hash128)> {
-        let Some(GeneratedHandle::Field { .. }) = self.generated_structure_handle(def) else {
-            return None;
-        };
-        // The factory at `args`: a tuple's or union's from its supplied
-        // family, built at its closed target; another target's from its
-        // own generated body, instantiated.
-        let supplied = self.supplied_member((def, args));
-        let (factory, hash) = if let Some((family, at)) = &supplied {
-            (Cow::Borrowed(family.bodies.get(*at)?), family.hash)
-        } else {
-            let (checked, hash) = InlineEnv::checked_body(self, def)?;
-            let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
-            let body = hd_mono::instantiate(
-                &self.run.pool,
-                self,
-                def,
-                args,
-                Cow::Borrowed(checked),
-                &choose,
-            );
-            (Cow::Owned(body), *hash)
-        };
-        let names = self.run.names();
-        let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(self.run.known.field)?.data
-        else {
-            return None;
-        };
-        let at = fields.iter().position(|f| names.text(f.name) == "hd_get")?;
-        // The root's one `FieldRecord` literal names the getter closure in
-        // its `hd_get` field (`hd_structure`'s `new_field_handle`).
-        let topo = hd_tir::ir::Topology::new(&factory);
-        let record = (0..factory.len()).find(|&i| {
-            topo.sub[i] == 0
-                && factory.tags[i] == Tag::NewStruct
-                && matches!(
-                    self.run.pool.get(factory.ty[i]),
-                    TyData::Adt(AdtId::Declared(d), _) if d == self.run.known.field
-                )
-        })?;
-        let closure = *factory.record(factory.data[record][1]).get(at)? as usize;
-        if factory.tags.get(closure) != Some(&Tag::Closure) || factory.is_instantiation(closure) {
-            return None;
-        }
-        // A capture would need the closure's environment bound; the
-        // generator's getter captures nothing.
-        if factory.record(factory.data[closure][1]).get(1) != Some(&0) {
-            return None;
-        }
-        let sub = factory.data[closure][0] as usize;
-        let budget = hd_opt::inline::AUTO_INLINE_LIMIT.saturating_mul(16);
-        let copy = hd_tir::inline::function_body(&factory, sub, budget)?;
-        let mut h = StableHasher::new("structure-field-getter");
-        h.hash(hash);
-        h.u32(u32::try_from(sub).ok()?);
-        Some((copy, h.finish()))
-    }
-
-    fn field_get(&self) -> DefId {
-        self.run.known.field_get
-    }
-
-    fn variant_holds(&self) -> DefId {
-        self.run.known.variant_holds
-    }
-
-    fn variant_index_fields(&self) -> Option<[u32; 2]> {
-        let names = self.run.names();
-        let field = |record: &str, name: &str| {
-            let def = names.item(hd_resolve::known::META_MODULE, record);
-            let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(def)?.data else {
-                return None;
-            };
-            let at = fields.iter().position(|f| names.text(f.name) == name)?;
-            u32::try_from(at).ok()
-        };
-        Some([
-            field("VariantRecord", "info")?,
-            field("VariantInfo", "index")?,
-        ])
     }
 }
 

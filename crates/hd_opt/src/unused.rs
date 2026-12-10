@@ -40,7 +40,7 @@ std::thread_local! {
 /// Deletes every quiet call (`quiet`) no remaining instruction uses, the
 /// reads, stores and coercions that only carry its result, and the loans
 /// of those reads. Returns whether it deleted anything.
-pub(super) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool) -> bool {
+pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool) -> bool {
     let n = body.len();
     let locals = body.local_ty.len();
     // A local is a carrier when the body only reads and stores all of it,

@@ -8,7 +8,7 @@ use hd_base::{HashMap, HashSet, Range32, SliceSort as _, SubId};
 use hd_types::Ty;
 
 use crate::ir::{
-    Body, BodyKind, INLINED, Loc, NONE, Op, Ref, Remap, SideRows, Tag, copy_rows, grow,
+    Body, BodyKind, INLINED, Loc, NONE, Op, Proj, Ref, Remap, SideRows, Tag, copy_rows, grow,
     local_flags, local_words, place, push_frame, slots, u32_of,
 };
 
@@ -491,6 +491,9 @@ struct Flow {
     locals: Vec<u32>,
     calls: Vec<Vec<usize>>,
     escapes: Vec<bool>,
+    /// A literal a struct literal holds as a member, which only field
+    /// reads take apart: its calls may be copies, but it stays.
+    held: Vec<bool>,
 }
 
 impl Flow {
@@ -518,14 +521,149 @@ impl Flow {
                 edges[value.0 as usize].push(to);
             }
         };
-        for (local, &(count, value)) in stores.iter().enumerate() {
-            work!(1);
-            if count == 1
+        let fixed = |local: usize| {
+            stores[local].0 == 1
                 && body.local_flags[local]
                     & (local_flags::PARAM | local_flags::MUTATED | local_flags::CAPTURED_ASSIGNED)
                     == 0
-            {
+        };
+        for (local, &(_, value)) in stores.iter().enumerate() {
+            work!(1);
+            if fixed(local) {
                 link(value, n + local);
+            }
+        }
+        // A field read of a local stored once, whole, with a struct
+        // literal reads the literal's member: store-to-load forwarding
+        // through the record, as LLVM's `SROA` splits an aggregate whose
+        // address only feeds loads. The literal holds its members only for
+        // such reads, so a member does not escape through it: no read takes
+        // the local whole, and each reference to it is a shared one (`&`,
+        // `ref_word::MUT` clear) that only roots field reads (`*r.k`).
+        let flags = local_flags::PARAM | local_flags::MUTATED | local_flags::CAPTURED_ASSIGNED;
+        let mut writes = vec![0u32; stores.len()];
+        let mut whole = vec![false; stores.len()];
+        let mut shared = vec![NONE; n];
+        let mut uses = vec![0u32; n];
+        // The local each value is stored to whole, and the local each
+        // local is a copy of: its one store is a whole read of it.
+        let mut stored_to = vec![NONE; n];
+        let mut copy_of = vec![NONE; stores.len()];
+        for i in 0..n {
+            if let Some((local, true)) = body.stored_local(i)
+                && let Some(v) = Ref(body.data[i][1]).as_inst()
+            {
+                stored_to[v.0 as usize] = local.raw();
+            }
+        }
+        for i in 0..n {
+            work!(1);
+            if let Some((local, _)) = body.stored_local(i) {
+                writes[local.idx()] += 1;
+            }
+            if let Some(local) = body.local_read(i) {
+                match stored_to[i] {
+                    NONE => whole[local.idx()] = true,
+                    to => copy_of[to as usize] = local.raw(),
+                }
+            }
+            if body.tags[i] == Tag::Ref
+                && let Some(local) = body.local_in_place(body.data[i][0])
+            {
+                let view = body.view(body.data[i][0]);
+                if view.whole() && body.data[i][1] & crate::ir::ref_word::MUT == 0 {
+                    shared[i] = local.raw();
+                } else {
+                    whole[local.idx()] = true;
+                }
+            }
+            slots(body, i, |_, value, kind| {
+                if matches!(kind, Word::Value(_))
+                    && let Some(v) = Ref(value).as_inst()
+                {
+                    uses[v.0 as usize] += 1;
+                }
+            });
+        }
+        // Each field read, with the local it reads and the field.
+        let mut reads = Vec::new();
+        for i in 0..n {
+            work!(1);
+            if body.tags[i] != Tag::Read || body.data[i][1] == ReadMode::Move as u32 {
+                continue;
+            }
+            let view = body.view(body.data[i][0]);
+            let mut steps = view.steps(body);
+            let (local, field) = match (view.root, steps.next(), steps.next(), steps.next()) {
+                (crate::ir::Root::Local(l), Some(Proj::Field(k)), None, None) => (l, k),
+                (crate::ir::Root::Value(r), Some(Proj::Deref), Some(Proj::Field(k)), None)
+                    if shared.get(r as usize).is_some_and(|&l| l != NONE) =>
+                {
+                    // One use of the reference is this read's root.
+                    uses[r as usize] -= 1;
+                    (shared[r as usize], k)
+                }
+                _ => continue,
+            };
+            reads.push((i, local, field));
+        }
+        // A reference with a use besides a field read's root gives the
+        // record away.
+        for (r, &local) in shared.iter().enumerate() {
+            if local != NONE && uses[r] != 0 {
+                whole[local as usize] = true;
+            }
+        }
+        // A copy that changes, is stored more than once or gives the
+        // record away gives away the local it copies, up the chain; each
+        // local is marked once.
+        let changes = |local: usize| writes[local] != 1 || body.local_flags[local] & flags != 0;
+        for local in 0..stores.len() {
+            work!(1);
+            let mut at = local;
+            if !(whole[at] || changes(at)) {
+                continue;
+            }
+            while copy_of[at] != NONE {
+                let up = copy_of[at] as usize;
+                copy_of[at] = NONE;
+                if whole[up] {
+                    break;
+                }
+                whole[up] = true;
+                at = up;
+            }
+        }
+        let mut records = vec![false; n];
+        // The struct literal a local holds: its own store's, or that of the
+        // local it copies, at most a fixed number of copies up.
+        let record_of = |local: usize| {
+            let mut at = local;
+            for _ in 0..16 {
+                if whole[at] || changes(at) {
+                    return None;
+                }
+                match copy_of[at] {
+                    NONE => break,
+                    up => at = up as usize,
+                }
+            }
+            let (_, value) = stores[at];
+            Ref(value)
+                .as_inst()
+                .map(|v| v.0 as usize)
+                .filter(|&v| copy_of[at] == NONE && body.tags[v] == Tag::NewStruct)
+        };
+        for local in 0..stores.len() {
+            if let Some(v) = record_of(local) {
+                records[v] = true;
+            }
+        }
+        for &(i, local, k) in &reads {
+            if let Some(v) = record_of(local as usize)
+                && let Some(&member) = body.record(body.data[v][1]).get(k as usize)
+            {
+                link(member, i);
             }
         }
         for (i, origin) in origins.iter_mut().enumerate().take(n) {
@@ -566,6 +704,7 @@ impl Flow {
             locals,
             calls: vec![Vec::new(); n],
             escapes: vec![false; n],
+            held: vec![false; n],
         };
         let subs = body.inst_subs();
         for i in 0..n {
@@ -589,10 +728,15 @@ impl Flow {
                 let called = body.tags[i] == Tag::CallValue
                     && matches!(loc, Loc::Data(0))
                     && subs[i] == subs[made as usize];
+                // A member of a record only field reads take apart.
+                let member = records[i];
                 if called {
                     out.calls[made as usize].push(i);
                 }
-                if !(alias || binding_used || called) {
+                if member {
+                    out.held[made as usize] = true;
+                }
+                if !(alias || binding_used || called || member) {
                     out.escapes[made as usize] = true;
                 }
             });
@@ -916,6 +1060,7 @@ fn remove_unused(
         made != NONE
             && chosen(body, made)
             && !flow.escapes[made as usize]
+            && !flow.held[made as usize]
             && flow.calls[made as usize].is_empty()
     };
     let mut definitions = HashSet::default();
@@ -1210,6 +1355,99 @@ mod tests {
             "width={width} aliases={aliases} frames={frames}: input={input} output={output} work={work}"
         );
         (work, output)
+    }
+
+    /// Per record, a capture-free literal held as member 0 of a struct
+    /// literal in a local, and a call of that member read through the
+    /// local (`[$r .0]`) or through a shared reference to it
+    /// (`[*%ref .0]`), `calls` times each; with `whole`, the local is
+    /// also read whole, which gives the record away.
+    fn records(width: usize, calls: usize, through: bool, whole: bool) -> Body {
+        use crate::ir::{Place, PlaceRoot, Proj, Providers, ref_word};
+        let n = NodeIdx::from_raw(1);
+        let fn_ty = Ty(1_000_000);
+        let record = Ty::STRING;
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let block = b.open_block();
+        for _ in 0..width {
+            let sub = b.open_sub(&[]);
+            let inner = b.open_block();
+            let one = b.const_value(Ty::I32, 1);
+            let root = b.close_block(inner, Some(one), Ty::I32, n);
+            let literal = b.close_sub(sub, root, fn_ty, n);
+            let members = b.refs_record(&[literal]);
+            let made = b.emit(Tag::NewStruct, NONE, members, record, n);
+            let r = b.local(record, Symbol::from_raw(0), local_flags::ASSIGNED, n);
+            b.set(r, made, n);
+            let place = b.place(&Place::local(r));
+            let shared = b.emit(Tag::Ref, place, ref_word::LOCAL, Ty::BOOL, n);
+            for _ in 0..calls {
+                let member = if through {
+                    Place {
+                        root: PlaceRoot::Value(shared),
+                        proj: vec![Proj::Deref, Proj::Field(0)],
+                    }
+                } else {
+                    Place {
+                        root: PlaceRoot::Local(r),
+                        proj: vec![Proj::Field(0)],
+                    }
+                };
+                let at = b.place(&member);
+                let callee = b.emit(Tag::Read, at, 0, fn_ty, n);
+                let args = b.call_args_record(&[], Providers::None);
+                b.emit(Tag::CallValue, callee.0, args, Ty::I32, n);
+            }
+            if whole {
+                b.get(r, record, n);
+            }
+        }
+        let root = b.close_block(block, None, Ty::VOID, n);
+        b.finish(root, &[]).expect("generated TIR")
+    }
+
+    #[test]
+    fn a_literal_a_record_holds_is_copied_at_each_member_call() {
+        for through in [false, true] {
+            let mut body = records(3, 2, through, false);
+            assert_eq!(
+                inline_local_closures(&mut body, 16, &|_, _, _| true),
+                Ok(true)
+            );
+            assert!(!body.tags.contains(&Tag::CallValue));
+            // The record still holds the literal.
+            assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Closure).count(), 3);
+            let errors = verify_structure(&body);
+            assert!(errors.is_empty(), "{errors:?}");
+        }
+        // A whole read gives the record, and so the literal, away.
+        let mut body = records(3, 2, true, true);
+        assert_eq!(
+            inline_local_closures(&mut body, 16, &|_, _, _| true),
+            Ok(false)
+        );
+    }
+
+    /// The work per row stays flat from 1,000 records to 10,000 and from
+    /// 2 calls each to 20.
+    #[test]
+    fn record_members_cost_linear_work_at_width_10000_and_20_calls() {
+        for calls in [2, 20] {
+            let mut costs = Vec::new();
+            for width in [1000, 10_000] {
+                let mut body = records(width, calls, true, false);
+                let input = size(&body);
+                measurements::reset();
+                assert_eq!(
+                    inline_local_closures(&mut body, 16, &|_, _, _| true),
+                    Ok(true)
+                );
+                let work = measurements::total();
+                assert!(work < 80 * (input + size(&body)), "work={work}");
+                costs.push(work);
+            }
+            assert!(costs[1] <= 11 * costs[0], "{calls} calls: {costs:?}");
+        }
     }
 
     #[test]

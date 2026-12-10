@@ -1788,7 +1788,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 32 funcref))
+  (import "fixture" "table0" (table $table0 31 funcref))
   (func $charge#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i64) (local $t1 i64)
     ;; 16 |     cents + 1
     local.get $env
@@ -2333,7 +2333,7 @@
             i32.const -2147450878
             call $rt:new/class-2
             local.tee $t7
-            i32.const 19
+            i32.const 18
             i32.store $heap
             local.get $t7
             local.get $t1
@@ -2376,7 +2376,7 @@
                 local.set $t7
               end
               local.get $t7
-              i32.const 1992 ;; &"app.main.charge"
+              i32.const 1980 ;; &"app.main.charge"
               i32.const 15
               local.get $t1
               i32.load $heap offset=12

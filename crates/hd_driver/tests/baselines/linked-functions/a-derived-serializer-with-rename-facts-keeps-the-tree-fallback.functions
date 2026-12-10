@@ -30,7 +30,6 @@ std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
-std/encoding.serde/lowercase_first#0
 std/encoding.json/push_quoted#0
 std/encoding.json/impl JsonWriter.key_path#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
@@ -84,7 +83,6 @@ std/rt.bytes/impl TextRoom.take_text#0
 std/option/impl[T < ?Copy] T?.as_ref#0 [List[std.encoding.json.WriteEnd]]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
-std/encoding.serde/lowercase_name#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/encoding.serde/impl[S < ?Copy, W < ?Copy & Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Pair, std.encoding.json.TextWriter[std.encoding.json.TrustedText], i64]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encoding.json.TrustedText]
@@ -103,12 +101,10 @@ std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.alloc/unlink#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.JsonWriter]
-std/encoding.serde/variant_name#0
 std/encoding.json/JsonWriter.error#0
 std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Skip]
 std/rt.alloc/retain#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_data#0 [std.encoding.json.ObservedText]
-std/encoding.serde/wire_variant#0
 std/float_text_internal/display#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].close#0 [std.encoding.json.ObservedText]
 std/float_text_internal/pow5_divides#0
@@ -120,7 +116,6 @@ std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].name_next#0 [std.encoding.json.TrustedText]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.JsonWriteError]
-std/encoding.serde/variant_case_name#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.Json]
 std/encoding.json/impl Serializer for JsonWriter.inline_keys#0
 std/rt.hash/hash_string#0
@@ -167,7 +162,6 @@ std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.
 std/hash/key_equal#0 [(usize, usize?)]
 std/encoding.serde/uppercase_name#0
 std/float_text_internal/mul_shift#0
-std/encoding.serde/separated_variant_name#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 app/main/Pair.structure handle 0 1#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
@@ -222,7 +216,6 @@ std/rt.bytes/impl TextBuffer.new#0
 std/float_text_internal/put_digits#0
 std/rt.cycle/mark#0
 std/float_text_internal/put_zeros#0
-std/meta/Structure.structure tuple.structure handle 0#0 [(usize, usize?)]
 std/meta/impl Facts.find#0 [std.encoding.serde.Flatten]
 std/encoding.json/key_print#0
 std/encoding.json/impl Serializer for JsonWriter.invalid#0
@@ -261,7 +254,6 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry?]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]
-std/rt.alloc/release_value#0 [std.meta.VariantInfo]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging?]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]

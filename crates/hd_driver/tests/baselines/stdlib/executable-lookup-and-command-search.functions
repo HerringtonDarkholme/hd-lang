@@ -591,7 +591,6 @@ std/format/dbg_nested#0 [&std.path.Path?]
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/format/impl DebugWriter.tuple_close#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
-std/format/impl DebugTuple.part#0 [&i32?]
 std/rt.alloc/block_of#0
 std/format/impl DebugStruct.part#0 [&string]
 app/main/main#0
@@ -634,7 +633,6 @@ std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].member#0 [std.proc
 std/format/dbg_nested#adapter
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
-std/format/impl DebugTuple.field#0 [&i32?]
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [i32]
 std/rt.checked/release_known#0
 std/format/impl DebugTuple.part#0 [&string]
@@ -723,7 +721,6 @@ std/rt.checked/retain_known#0
 std/process/derive Debug for ProcessOutput.debug#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/format/impl DebugTuple.field#0 [&std.process.ProcessOutput]
 std/process/ProcessOutput.structure handle 0 4#1
 std/rt.checked/release#0
 std/format/impl DebugTuple.named_part#0 [&i32]
@@ -756,7 +753,6 @@ std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 std/process/ProcessError.structure handle 1 0#0
 std/format/impl DebugWriter.named_item#0
-std/format/impl DebugTuple.part#0 [&std.process.ProcessOutput]
 std/text/bytes_match#0
 std/rt.checked/init.init#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.path.Path?]

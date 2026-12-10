@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: wasmtime release
+# #3007: `ops` holds a struct literal of an item and a closure literal
+# with no captures, and `apply`, copied into `run`, calls through both
+# fields. A read of a field of a local stored once with a literal is the
+# literal's member, so `plus` is called directly and the closure's code
+# is copied in: `run` adds and negates, with no `call_indirect`.
+struct Ops:
+    add: fn(i64, i64) -> i64
+    neg: fn(i64) -> i64
+
+fn plus(a: i64, b: i64) -> i64:
+    a + b
+
+fn apply(ops: &Ops, a: i64, b: i64) -> i64:
+    (ops.neg)((ops.add)(a, b))
+
+fn run(a: i64, b: i64) -> i64:
+    ops := Ops { add: plus, neg: fn(x): -x }
+    apply(&ops, a, b)

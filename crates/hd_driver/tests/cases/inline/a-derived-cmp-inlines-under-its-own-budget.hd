@@ -2,14 +2,19 @@
 # @build: wasmtime release | v8 release
 # Release: a derived method takes `.Auto` under its own budget, judged
 # once its walk is copied and cleaned up. On wasmtime
-# (`derived_inline`) `Point.cmp`, two integers, is copied into the loop,
-# while `Entry.cmp`, three strings and an integer, is over the budget
-# and stays a call. V8 ran a copied validator slower, so its build keeps
-# both calls.
+# (`derived_inline`) the derived `Ordering.eq` of `== .Less`, whose tag
+# tests come from its copied `holds` calls, is a leaf and is copied
+# first, the last site first. `Point.cmp`, two integers, then is over
+# what the body's budget has left and stays a call, as does `Entry.cmp`,
+# three strings and an integer. V8 ran a copied validator slower, so its
+# build keeps every call.
+# expected: `Point.cmp` copied into the loop, and the copied
+# `Ordering.eq` comparing the tag with `.Less`'s constant 0 instead of
+# loading it from the stack slot `.Less` was stored to (#3007).
 # The probe's `v.info.index` folds to the handle's own index, so no
-# handle record is built. `extremes` compares twice per element: both
-# copies would pass the budget one body's derived copies share, so the
-# last is copied and the first stays a call.
+# handle record is built. `extremes` compares twice per element: its
+# two `Ordering.eq` copies take the budget one body's derived copies
+# share, and both `Point.cmp` calls stay calls.
 @derive(Eq, PartialOrd, Ord)
 struct Point:
     x: i32

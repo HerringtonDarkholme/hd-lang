@@ -11,7 +11,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $"impl Fast for Tree.regular" (result i32) (local $seen i32) (local $step i32) (local $f i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32)
     ;; 39 |         let mut seen: Map[Key, i32] = {}
     global.get $"impl Fast for Tree.regular#evaluating"
@@ -52,7 +52,7 @@
     call $rt:new/class-1
     local.tee $f
     ;; 42 |         bump := fn(n: i32) -> i32:
-    i32.const 2
+    i32.const 1
     ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     i32.store $heap
     local.get $f

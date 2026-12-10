@@ -157,12 +157,6 @@ pub struct KnownItems {
     pub fact_find: DefId,
     /// `FieldRecord`, which a `Field` handle refers to.
     pub field: DefId,
-    /// `FieldRecord.get`, whose generated handle call a closed Structure walk
-    /// may replace with a direct projection.
-    pub field_get: DefId,
-    /// `VariantRecord.holds`, whose generated handle call a closed data walk
-    /// may replace with the known result.
-    pub variant_holds: DefId,
     pub walker: DefId,
     /// The data-only `Walker` hooks, whose defaults bridge to the ordinary
     /// variant/member protocol.
@@ -575,16 +569,6 @@ impl KnownItems {
             facts: item(META_MODULE, "Facts"),
             fact_find: inherent_method(META_MODULE, "impl Facts", "find"),
             field: item(META_MODULE, "FieldRecord"),
-            field_get: inherent_method(
-                META_MODULE,
-                "impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF]",
-                "get",
-            ),
-            variant_holds: inherent_method(
-                META_MODULE,
-                "impl[HdS < ?Copy] VariantRecord[HdS]",
-                "holds",
-            ),
             walker,
             walker_data_variant: trait_method(walker, "data_variant"),
             walker_data_member: trait_method(walker, "data_member"),

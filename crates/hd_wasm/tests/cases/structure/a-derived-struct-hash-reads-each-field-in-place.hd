@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: app/main/derive Hash for P.hash
+# #3007: as derived equality, the derived `hash` reads each field through
+# its handle's getter, copied in, so no handle factory call or call
+# through a function value is left.
+use std.hash.hash_of
+
+@derive(Eq, Hash)
+struct P:
+    x: i32
+    y: i64
+
+fn h(a: P) -> u64:
+    hash_of(a)

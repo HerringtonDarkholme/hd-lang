@@ -9,7 +9,7 @@
   (import "fixture" "crossing_frame[(u32, Image)]" (func $"crossing_frame[(u32, Image)]" (param i64 i32 i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32)
     ;; 26 |     println(demo(Image { width: 4, pixels: [1, 2, 3] }, 64))
     i32.const 3
@@ -45,17 +45,17 @@
   (func $demo (param $photo.width i32) (param $photo.pixels i32) (param $side i32) (result i32) (local $t0 i64) (local $code i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
     i64.const 0
-    i32.const 844 ;; &vtable[demo#1]
+    i32.const 768 ;; &vtable[demo#1]
     call $"crossing_number[fn((u32, Image)) -> Image]"
     local.set $t0
     i32.const 32
     i32.const -2147450874
     call $rt:new/class-3
     local.tee $code
-    i32.const 17
+    i32.const 16
     i32.store $heap
     local.get $code
-    i32.const 844 ;; &vtable[demo#1]
+    i32.const 768 ;; &vtable[demo#1]
     i32.store $heap offset=4
     local.get $code
     local.get $side
