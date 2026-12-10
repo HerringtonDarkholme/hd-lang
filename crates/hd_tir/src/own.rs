@@ -221,9 +221,6 @@ pub trait OwnCx {
     fn declares_binding(&self, _init: hd_base::DefId, _global: hd_base::DefId) -> bool {
         false
     }
-    fn string_slice(&self, _callee: &Callee) -> bool {
-        false
-    }
     /// A resolvable internal name for an owner introduced after checking.
     fn temporary_owner_name(&self) -> hd_base::Symbol;
 

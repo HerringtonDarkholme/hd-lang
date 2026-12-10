@@ -289,69 +289,12 @@ impl Em<'_, '_, '_> {
         self.f.set(lo);
         self.comp(end, 0)?;
         self.f.set(hi);
-        self.str_slice_check(text, lo, hi, false)?;
+        self.str_slice_check(text, lo, hi)?;
         self.str_slice_view(i, text, lo, hi)
     }
 
-    /// A `string.slice(text, start, end)` call whose only consumer is
-    /// string equality, lowered in place: the public
-    /// method's range and scalar-boundary checks, then a view of the same
-    /// bytes. The view's count comes from the receiver as the instance's ABI
-    /// passes it (`param`, `lends`):
-    /// - a compared slice of a local's copy read lends, with no count
-    ///   (`own::boundary`'s slice loans);
-    /// - an owned receiver's count moves to the view, or is released when
-    ///   the view is the empty value;
-    /// - a lent receiver's view takes a count of its own.
-    ///
-    /// Both counts go through the page table. A view's address can point
-    /// into its buffer's middle (a slice of a slice) or into static data,
-    /// so no count here assumes a payload start; counting the result, not
-    /// the receiver, counts nothing for the empty value.
-    pub(super) fn str_slice_call(
-        &mut self,
-        i: u32,
-        [text, start, end]: [u32; 3],
-        param: Ty,
-        lends: u64,
-    ) -> StageResult<()> {
-        let borrowed = self.loans.contains(&i);
-        // An owned receiver arrives as a call's would: moved in, or a copy
-        // with a count of its own.
-        let held = !borrowed && self.arg_src(i, 0, text, param, Some(lends))?.is_some();
-        let [lo, hi] = self.f.locals([Val::I32, Val::I32]);
-        self.comp(start, 0)?;
-        self.f.set(lo);
-        self.comp(end, 0)?;
-        self.f.set(hi);
-        self.str_slice_check(text, lo, hi, true)?;
-        if held {
-            // An empty view keeps nothing of the receiver.
-            self.f.get(lo);
-            self.f.get(hi);
-            self.f.op(I::I32Eq);
-            self.f.op(I::If(BlockType::Empty));
-            self.comp(text, 0)?;
-            crate::rt::release_call(&mut self.f, crate::layout::Addr::Ref);
-            self.f.op(I::End);
-        }
-        self.str_slice_view(i, text, lo, hi)?;
-        if !borrowed && !held {
-            self.comp(i, 0)?;
-            crate::rt::retain_call(self.m)(&mut self.f, crate::layout::Addr::Ref);
-        }
-        Ok(())
-    }
-
-    /// Panics unless `lo <= hi <= len`, and, with `scalar_boundaries`,
-    /// unless both offsets are UTF-8 scalar boundaries.
-    fn str_slice_check(
-        &mut self,
-        text: u32,
-        lo: u32,
-        hi: u32,
-        scalar_boundaries: bool,
-    ) -> StageResult<()> {
+    /// Panics unless `lo <= hi <= len`.
+    fn str_slice_check(&mut self, text: u32, lo: u32, hi: u32) -> StageResult<()> {
         self.f.get(lo);
         self.f.get(hi);
         self.f.op(I::I32GtU);
@@ -360,31 +303,6 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32GtU);
         self.f.op(I::I32Or);
         self.trap_if("index-out-of-bounds: string slice out of bounds");
-        if scalar_boundaries {
-            for offset in [lo, hi] {
-                // The bounds check makes `offset <= len`; only a UTF-8
-                // continuation byte at a smaller offset is not a boundary.
-                self.f.get(offset);
-                self.comp(text, 1)?;
-                self.f.op(I::I32Ne);
-                self.f.op(I::If(BlockType::Empty));
-                self.comp(text, 0)?;
-                self.f.get(offset);
-                self.f.op(I::I32Add);
-                self.f.op(I::I32Load8U(mem(HEAP, 0, 0)));
-                let byte = self.f.local(Val::I32);
-                self.f.set(byte);
-                self.f.get(byte);
-                self.f.i32(128);
-                self.f.op(I::I32GeU);
-                self.f.get(byte);
-                self.f.i32(192);
-                self.f.op(I::I32LtU);
-                self.f.op(I::I32And);
-                self.trap_if("index-out-of-bounds: string slice offset is inside a character");
-                self.f.op(I::End);
-            }
-        }
         Ok(())
     }
 
@@ -510,26 +428,6 @@ impl Em<'_, '_, '_> {
         }
         self.store(i)?;
         Ok(true)
-    }
-
-    /// Equality of two byte ranges, with no whole-string helper call.
-    pub(super) fn str_range_eq(&mut self, i: u32, left: u32, right: u32) -> StageResult<()> {
-        self.comp(left, 1)?;
-        self.comp(right, 1)?;
-        self.f.op(I::I32Eq);
-        self.f
-            .op(I::If(BlockType::Result(wasm_encoder::ValType::I32)));
-        self.comp(left, 0)?;
-        self.comp(left, 1)?;
-        self.comp(right, 0)?;
-        self.comp(right, 1)?;
-        self.f.helper(Helper::BytesMismatch);
-        self.comp(left, 1)?;
-        self.f.op(I::I32Eq);
-        self.f.op(I::Else);
-        self.f.i32(0);
-        self.f.op(I::End);
-        self.store(i)
     }
 
     /// `char_from_scalar(point)`: `.Some(point)` when `point` is a scalar

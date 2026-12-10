@@ -660,14 +660,6 @@ impl OwnCx for Env<'_> {
     fn cold_parameter_transfers(&self, item: DefId, ty: Ty) -> bool {
         self.cold_transfers_declared(item, ty)
     }
-    fn string_slice(&self, callee: &Callee) -> bool {
-        let chosen = self.chosen(callee);
-        let target = match chosen {
-            Callee::Item { def, .. } => Some(def),
-            Callee::TraitMethod { .. } => self.impl_target(&chosen).map(|x| x.0),
-        };
-        target.is_some_and(|def| self.run.names().path(def) == "std/text/impl string.slice")
-    }
 
     fn parameter_mode(&self, ty: Ty, function: bool) -> hd_tir::own::ParameterMode {
         self.parameter_mode(ty, function)

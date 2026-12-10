@@ -257,8 +257,6 @@ impl Em<'_, '_, '_> {
         // The TIR boundary pass decided what lends (`own::boundary`).
         let boundary = std::sync::Arc::clone(&self.boundary);
         let rows = &boundary.subs[usize::from(self.sub_id)];
-        self.string_slice_comparisons
-            .extend(rows.slices.iter().copied());
         self.loans.extend(rows.loans.iter().copied());
         for x in std::sync::Arc::clone(&self.rows).iter().copied() {
             let i = x as usize;
@@ -301,7 +299,6 @@ impl Em<'_, '_, '_> {
                 }
             }
         }
-        self.loans.extend(rows.slice_loans.iter().copied());
         Ok(())
     }
 
@@ -786,7 +783,7 @@ impl Em<'_, '_, '_> {
         let row = &self.boundary.subs[usize::from(self.sub_id)];
         ledger!(if self.owned_refs.contains(&x) => "drop-value/owned_refs"
             else if !self.loans.contains(&x) => "drop-value/release"
-            else if row.loans.contains(&x) || row.slice_loans.contains(&x)
+            else if row.loans.contains(&x)
                 || row.short.iter().any(|m| m.values.contains(&x)) => "drop-value/lent-row"
             else "drop-value/skipped-loan");
         ledger!(if transferred.is_some() => "drop-value/input-transferred-flag");

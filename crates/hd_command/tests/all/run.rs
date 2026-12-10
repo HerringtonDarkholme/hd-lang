@@ -283,7 +283,7 @@ fn run_alone_runs_the_one_executable_from_below_the_package() {
 /// are the `std-text` stage cases of `hd_driver` (`a-slice-*`, `a-reversed-slice-*`).
 #[test]
 #[cfg(feature = "wasmtime")]
-fn string_slice_messages_distinguish_boundaries_from_bounds() {
+fn slice_messages_distinguish_boundaries_from_bounds() {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-run-str-slice-cause");
     let file = dir.join("bad.hd");
     let cached = cache("hd-cache-str-slice-cause");

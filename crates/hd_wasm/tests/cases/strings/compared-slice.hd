@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: dev | release | wasmtime release
-# expected: a compared slice of a local borrows its text; one of a field or of another slice counts its text through the page table, never the payload-start retain.
+# Slicing follows the ordinary method call and ownership path before equality.
 struct Holder:
     text: string
 

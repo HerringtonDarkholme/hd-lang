@@ -192,8 +192,6 @@ pub struct Boundary {
 pub struct SubBoundary {
     pub borrowed: Vec<usize>,
     pub loans: Vec<u32>,
-    pub slices: Vec<(u32, u32)>,
-    pub slice_loans: Vec<u32>,
     /// Each promoted argument with the referent type it is read as.
     pub promoted: Vec<(u32, Ty)>,
     /// The short loans the link decides (`short::mark_indexed`).
@@ -221,7 +219,7 @@ pub fn plan(
     work: &mut impl FnMut(usize),
 ) -> Boundary {
     use super::ParameterMode;
-    use crate::ir::{IntrinsicOp, NONE};
+    use crate::ir::NONE;
     let mut uses = ParameterUses::default();
     let mut consumers = Vec::new();
     super::consumers(b, topo, cx, &mut consumers);
@@ -260,27 +258,6 @@ pub fn plan(
             rows.promoted.push((x, target));
             if cx.counted(target) && b.data[i][1] & ref_word::TAKES == 0 {
                 rows.loans.push(x);
-            }
-        }
-        if b.tags[i] == Tag::Intrinsic
-            && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::StrEq)
-        {
-            for &slice in b.record(b.data[i][1]) {
-                let s = slice as usize;
-                if b.tags.get(s) != Some(&Tag::Call)
-                    || !b.callee(s).is_some_and(|c| cx.string_slice(&c))
-                {
-                    continue;
-                }
-                let rows = &mut out.subs[topo.sub[i] as usize];
-                rows.slices.push((slice, crate::ir::u32_of(i)));
-                if let Some(&text) = b.call_args(s).first()
-                    && crate::ir::Ref(text).as_inst().is_some()
-                    && b.local_read(text as usize).is_some()
-                    && b.data[text as usize][1] != ReadMode::Move as u32
-                {
-                    rows.slice_loans.extend([text, slice]);
-                }
             }
         }
     }

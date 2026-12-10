@@ -1302,9 +1302,6 @@ struct Em<'i, 'a, 'm> {
     /// reference owns. The direct drop can release the known table without
     /// resolving the interior address through the page table.
     map_probe_refs: HashMap<u32, (u32, bool)>,
-    /// Each direct `string.slice` call consumed by string equality, with
-    /// that equality instruction (`count.rs`).
-    string_slice_comparisons: HashMap<u32, u32>,
     /// The short-loan origins (`emit/loan.rs`).
     short_origins: hd_base::HashSet<u32>,
     /// The `IsUnique`s a shared element reference's short loan
@@ -1631,7 +1628,6 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             input_transferred: HashMap::default(),
             map_probes: HashMap::default(),
             map_probe_refs: HashMap::default(),
-            string_slice_comparisons: HashMap::default(),
             short_origins: hd_base::HashSet::default(),
             short_skips: hd_base::HashSet::default(),
             short_holders: hd_base::HashSet::default(),
@@ -2973,11 +2969,7 @@ impl Em<'_, '_, '_> {
                     IntrinsicOp::StrConcat => self.concat(i, &args)?,
                     IntrinsicOp::StrIndex => self.str_at(i, args[0], args[1])?,
                     IntrinsicOp::StrEq => {
-                        if self.string_slice_comparisons.get(&args[0]) == Some(&i)
-                            || self.string_slice_comparisons.get(&args[1]) == Some(&i)
-                        {
-                            self.str_range_eq(i, args[0], args[1])?;
-                        } else if !self.short_literal_eq(i, args[0], args[1])? {
+                        if !self.short_literal_eq(i, args[0], args[1])? {
                             self.push(args[0])?;
                             self.push(args[1])?;
                             self.f.helper(Helper::StrEq);
@@ -3521,22 +3513,6 @@ impl Em<'_, '_, '_> {
     fn call(&mut self, i: u32, a: u32, _bw: u32) -> StageResult<()> {
         let args = self.b.call_args(i as usize).to_vec();
         let target = self.calls.get(&i).cloned();
-        if self.string_slice_comparisons.contains_key(&i) {
-            // `string.slice(self, start, end)`, taking its receiver as the
-            // instance's ABI does: its lend mask and parameter type. Mono
-            // resolves a call of the plain, never-suspending method to an
-            // instance; another target passes a declared string parameter
-            // by its type's own mode.
-            let (param, lends) = match &target {
-                Some(Target::Call(ct)) if matches!(ct.kind, TargetKind::Instance) => (
-                    callee_params(self.input, self.m, ct.key, ct.item, ct.args)[0],
-                    self.env().lends(ct.item, ct.args)
-                        | promote::promoted_params(self.input, self.m, ct.key),
-                ),
-                _ => (Ty::STRING, 0),
-            };
-            return self.str_slice_call(i, [args[0], args[1], args[2]], param, lends);
-        }
         match target {
             Some(Target::MapKey { .. } | Target::MapInline(_)) => self.map_probe(i, &args),
             Some(Target::CrossingNumber { call, number }) => {

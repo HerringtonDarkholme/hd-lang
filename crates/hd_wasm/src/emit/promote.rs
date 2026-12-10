@@ -249,7 +249,7 @@ pub(super) fn short_loans(
         let cells = b.storage.iter().filter(|r| r.0.idx() == sub);
         let facts = hd_tir::own::short::Facts {
             cx: input.own_cx,
-            loans: row.loans.iter().chain(&row.slice_loans).copied().collect(),
+            loans: row.loans.iter().copied().collect(),
             cells: cells.map(|r| r.1.idx()).collect(),
             retyped: row.promoted.iter().copied().collect(),
         };
