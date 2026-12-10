@@ -1,0 +1,12 @@
+use std.durable.{step_do, step_key}
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    println("outside ${step_key().is_some()}")
+    first := step_do!("charge", fn!() -> string: step_key().unwrap_or("none"))
+    second := step_do!("charge", fn!() -> string:
+        sleep!(ms(1500))
+        step_key().unwrap_or("none")
+    )
+    println(first)
+    println(second)

@@ -1174,7 +1174,7 @@ fn args_area(
     Ok((area, crate::rt::HostCounts { borrowed, owned }))
 }
 
-/// `std.remote.step_send(frame)`'s cold frame (`std-remote.steps.run`): a
+/// `std.remote.step_send(frame)`'s cold frame (`std-remote.steps.run.named`): a
 /// host leaf of `hd:rt` `step`, whose host runs `frame`, the `List[u8]`
 /// `bytes`, in a new step instance and completes with its answer's bytes.
 /// An intrinsic's argument is lent, so the leaf keeps a count of its own

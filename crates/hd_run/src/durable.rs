@@ -122,7 +122,7 @@ pub use decide::{
     Decision, Probe, TEMP_NAME, Unsettled, decide, idempotent, lost_reply, made_handle, probes,
     sleep_remaining,
 };
-pub use engine::{Before, Call, Engine, Part, Ticket, Tier1};
+pub use engine::{Before, Call, Engine, InStep, Part, StepRow, Ticket, Tier1};
 pub use replay::{Diverged, Repair, Repairs, Waited};
 pub use time::{Clocks, SystemClocks};
 
@@ -312,8 +312,13 @@ enum Status {
     },
     Done,
     Aborted,
-    /// A step whose attempt `0` runs or ran with no end.
-    Step(u32),
+    /// A step whose attempt `attempt` runs or ran with no end, and the
+    /// handle its `.start` is pending on in the main instance, once its
+    /// `Pending` row is written.
+    Step {
+        attempt: u32,
+        handle: Option<u32>,
+    },
     StepEnded,
 }
 
@@ -379,7 +384,7 @@ impl State {
         match scope {
             Scope::Main => Ok(false),
             Scope::Step { step, attempt } => match self.slot(step) {
-                Some((_, Status::Step(a))) if a == attempt => Ok(true),
+                Some((_, Status::Step { attempt: a, .. })) if a == attempt => Ok(true),
                 _ => Err("it names a step attempt that is not running"),
             },
         }
@@ -425,31 +430,58 @@ impl State {
                 }
                 plan.row = Status::Started { step };
             }
+            // A step instance's handles are its own: only the main
+            // instance's name an op in `handles`.
             Shape::Result(op) => match self.slot(op) {
                 Some((i, Status::Started { .. })) => plan.target = Some((i, Status::Done)),
-                Some((i, Status::Pending { handle, .. })) => {
+                Some((i, Status::Pending { handle, step })) => {
                     plan.target = Some((i, Status::Done));
-                    plan.handle = Some((handle, None));
+                    plan.handle = (!step).then_some((handle, None));
                 }
                 _ => return Err("it answers no call that waits for its result"),
             },
             Shape::Pending(op, handle) => match self.slot(op) {
-                Some((i, Status::Started { step })) if !self.handles.contains_key(&handle) => {
-                    plan.target = Some((i, Status::Pending { step, handle }));
+                Some((i, Status::Started { step: true })) => {
+                    plan.target = Some((i, Status::Pending { step: true, handle }));
+                }
+                _ if self.handles.contains_key(&handle) => {
+                    return Err("its handle is another live call's");
+                }
+                Some((i, Status::Started { step: false })) => {
+                    plan.target = Some((
+                        i,
+                        Status::Pending {
+                            step: false,
+                            handle,
+                        },
+                    ));
                     plan.handle = Some((handle, Some(op)));
                 }
-                Some((_, Status::Started { .. })) => {
-                    return Err("its handle is another live call's");
+                // A step's `.start`, pending in the main instance.
+                Some((
+                    i,
+                    Status::Step {
+                        attempt,
+                        handle: None,
+                    },
+                )) => {
+                    let handle = Some(handle);
+                    plan.target = Some((i, Status::Step { attempt, handle }));
+                    plan.handle = handle.map(|h| (h, Some(op)));
                 }
                 _ => return Err("it is the pending reply of no started call"),
             },
             Shape::Abort(op) => match self.slot(op) {
-                Some((i, Status::Started { .. } | Status::Done | Status::Step(_))) => {
+                Some((i, Status::Started { .. } | Status::Done)) => {
                     plan.target = Some((i, Status::Aborted));
                 }
-                Some((i, Status::Pending { handle, .. })) => {
+                Some((i, Status::Pending { handle, step })) => {
                     plan.target = Some((i, Status::Aborted));
-                    plan.handle = Some((handle, None));
+                    plan.handle = (!step).then_some((handle, None));
+                }
+                Some((i, Status::Step { handle, .. })) => {
+                    plan.target = Some((i, Status::Aborted));
+                    plan.handle = handle.map(|h| (h, None));
                 }
                 _ => return Err("it aborts no live operation"),
             },
@@ -457,17 +489,23 @@ impl State {
                 if step.0 != self.next() {
                     return Err("a first attempt is not its own step");
                 }
-                plan.row = Status::Step(0);
+                plan.row = Status::Step {
+                    attempt: 0,
+                    handle: None,
+                };
             }
             Shape::StepBegin { step, attempt } => match self.slot(step) {
-                Some((i, Status::Step(a))) if a.checked_add(1) == Some(attempt) => {
-                    plan.target = Some((i, Status::Step(attempt)));
+                Some((i, Status::Step { attempt: a, handle }))
+                    if a.checked_add(1) == Some(attempt) =>
+                {
+                    plan.target = Some((i, Status::Step { attempt, handle }));
                 }
                 _ => return Err("it retries no unfinished step, or skips an attempt"),
             },
             Shape::StepEnd { step, attempt } => match self.slot(step) {
-                Some((i, Status::Step(a))) if a == attempt => {
+                Some((i, Status::Step { attempt: a, handle })) if a == attempt => {
                     plan.target = Some((i, Status::StepEnded));
+                    plan.handle = handle.map(|h| (h, None));
                 }
                 _ => return Err("it ends no running step attempt"),
             },
@@ -610,7 +648,11 @@ impl Journal {
     #[must_use]
     pub fn pending_handle(&self, op: Op) -> Option<u32> {
         match self.state.slot(op)?.1 {
-            Status::Pending { handle, .. } => Some(handle),
+            Status::Pending { handle, .. }
+            | Status::Step {
+                handle: Some(handle),
+                ..
+            } => Some(handle),
             _ => None,
         }
     }
@@ -641,7 +683,7 @@ impl Journal {
                     Status::Started { step: false } | Status::Pending { step: false, .. } => {
                         Some(Unfinished::Intent(op))
                     }
-                    Status::Step(attempt) => Some(Unfinished::Step { step: op, attempt }),
+                    Status::Step { attempt, .. } => Some(Unfinished::Step { step: op, attempt }),
                     _ => None,
                 }
             })
@@ -934,6 +976,7 @@ impl Sink for std::fs::File {
 #[derive(Debug)]
 pub struct Writer<S: Sink> {
     sink: S,
+    run: u128,
     seed: u32,
     state: State,
     /// Per call site of the engine, its import number plus one; 0 until
@@ -980,6 +1023,7 @@ impl<S: Sink> Writer<S> {
     fn with(sink: S, run: u128, state: State) -> Writer<S> {
         Writer {
             sink,
+            run,
             seed: seed(run),
             state,
             sites: Vec::new(),
@@ -992,6 +1036,20 @@ impl<S: Sink> Writer<S> {
     /// The sink, as written so far.
     pub fn sink(&self) -> &S {
         &self.sink
+    }
+
+    /// The run's id.
+    #[must_use]
+    pub fn run(&self) -> u128 {
+        self.run
+    }
+
+    /// Whether `scope` may write a row: the main instance, or a step
+    /// attempt that is still running. A step's instance that goes on
+    /// after its step was aborted writes nothing more.
+    #[must_use]
+    pub fn running(&self, scope: Scope) -> bool {
+        self.state.scope(scope).is_ok()
     }
 
     /// One past the largest handle a `Pending` row named.

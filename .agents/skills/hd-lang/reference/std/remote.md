@@ -21,8 +21,9 @@ Execution boundaries: homes, served functions, workers, and the HTTP adapters.
 - [`WorkerPort`](#WorkerPort): A worker instance's side of its host: the frames its parent sends, and their replies.
 - [`worker_serve`](#worker_serve): A worker instance's root, which its host runs from the export `hd.worker`: answers each frame its parent sends, in order.
 - [`LoopbackWorkers`](#LoopbackWorkers): Workers that answer in this instance, for tests: each crossing still encodes its captures, finds its closure by number and decodes its result.
-- [`step_run`](#step_run): Runs `code` in a new step instance, another instance of this program that the host starts for it, and returns its result.
+- [`step_run`](#step_run): Runs `code`, the step named `name`, in a new step instance, another instance of this program that the host starts for it, and returns its result.
 - [`step_serve`](#step_serve): A step instance's root, which its host runs from the export `hd.step` after `hd.init`: runs the frame `next` gives, and replies with an encoded `Reply` that holds the closure's encoded result, as `worker_answer` does.
+- [`step_running_key`](#step_running_key): The key of the step this instance runs, as its host gave it: empty outside a step instance, or where the host gives none.
 - [`remote`](#remote): Returns the root object at the far end of `transport`, as a stub of the remote trait `T`.
 - [`handle_call`](#handle_call): Answers one call frame for a home whose root type is `S`, and returns an encoded `Reply`.
 
@@ -355,15 +356,16 @@ See [std-remote.workers.loopback](spec/std/remote.md#r-std-remote.workers.loopba
 ## `step_run`
 
 ```hd
-pub fn step_run![T < ?Copy & Wire, $ R](code: fn!() -> T + Wire $ R) -> T $ R
+pub fn step_run![T < ?Copy & Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R
 ```
 
-Runs `code` in a new step instance, another instance of this program
-that the host starts for it, and returns its result. The captures
+Runs `code`, the step named `name`, in a new step instance, another
+instance of this program that the host starts for it, and returns its
+result. The captures
 cross as a worker crossing's do, the instance's host providers serve
 its row, and it may suspend. `std.durable.step_do!` calls it where the
 host runs steps in step instances.
-See [std-remote.steps.run](spec/std/remote.md#r-std-remote.steps.run).
+See [std-remote.steps.run.named](spec/std/remote.md#r-std-remote.steps.run.named).
 
 <a id="step_serve"></a>
 ## `step_serve`
@@ -378,6 +380,18 @@ encoded `Reply` that holds the closure's encoded result, as
 `worker_answer` does. The host's providers of the entry point's row
 serve `R`.
 See [std-remote.steps.serve](spec/std/remote.md#r-std-remote.steps.serve).
+
+<a id="step_running_key"></a>
+## `step_running_key`
+
+```hd
+pub fn step_running_key() -> string
+```
+
+The key of the step this instance runs, as its host gave it: empty
+outside a step instance, or where the host gives none.
+`std.durable.step_key` reads it.
+See [std-remote.steps.key](spec/std/remote.md#r-std-remote.steps.key).
 
 <a id="remote"></a>
 ## `remote`

@@ -1663,11 +1663,15 @@ worker, or listens as a server, cannot be recorded call by call.
 A **step** of a durable run is a call of
 [`std.durable.step_do!`](../std/durable.md#steps).
 
-14. r[cli.durable.step] A step runs in a step instance of its own ([`std-remote.steps.run`](../std/remote.md#r-std-remote.steps.run)), on a thread of its own, while the rest of the program goes on.
+14. r[cli.durable.step] A step runs in a step instance of its own ([`std-remote.steps.run.named`](../std/remote.md#r-std-remote.steps.run.named)), on a thread of its own, while the rest of the program goes on.
 15. r[cli.durable.step.host] The step instance has the run's grant, arguments, working directory, time limit and package host providers. Its standard output and error are the run's, and its standard input is closed.
-16. r[cli.durable.step.record] A step is recorded as one host call, whose result is the value the step returned. The host calls inside the step are not recorded, and none is refused by [`cli.durable.unsupported`](#r-cli.durable.unsupported).
-17. r[cli.durable.step.panic] A panic in the step instance is the program's panic at the step's call. The step instance writes the report, with the step's frames.
-18. r[cli.durable.step.failure] A step instance that cannot start, refuses its frame, or ends without a reply is a host failure.
+16. r[cli.durable.step.begin] A step's call is recorded, with the step's name and captures, before its step instance starts.
+17. r[cli.durable.step.end] When the step instance replies, the value the step returned, or its panic, is recorded as the step's result, before the program receives it.
+18. r[cli.durable.step.calls] The host calls inside a step are recorded as [`cli.durable.record`](#r-cli.durable.record) says, each marked with its step. None is refused by [`cli.durable.unsupported`](#r-cli.durable.unsupported).
+19. r[cli.durable.step.abandoned] Once the program drops a step's call, the step instance records nothing more.
+20. r[cli.durable.step.stopped] A step that the time limit, a signal or a host failure stops records no result.
+21. r[cli.durable.step.panic] A panic in the step instance is the program's panic at the step's call. The step instance writes the report, with the step's frames.
+22. r[cli.durable.step.failure] A step instance that cannot start, refuses its frame, or ends without a reply is a host failure.
 
 A test run can run its steps as a durable run does, so a test catches
 what changes when a step leaves its caller's instance.
@@ -1695,6 +1699,15 @@ what changes when a step leaves its caller's instance.
 15. r[cli.resume.time.monotonic.base] A resume sets the run's time once, when it starts: the later of the last recorded reading and the wall-clock time since the run started. A later change of the wall clock does not move it.
 16. r[cli.resume.cap] `hd resume` with `--cap` is refused, since a run keeps the grant it started with.
 17. r[cli.resume.exit] A resume exits with the program's status, by [`cli.exit.program`](#r-cli.exit.program).
+18. r[cli.resume.step.replay] A step with a recorded result returns that value, or panics with that panic, at the step's call. Its step instance does not start.
+19. r[cli.resume.step.inner] A call recorded inside a step never returns its result to the program.
+20. r[cli.resume.step.again] A step recorded without its result runs again from its start, in a new step instance, under the same key ([`std-durable.step-key`](../std/durable.md#r-std-durable.step-key)). The calls inside it are made again, and the records of its earlier runs are kept.
+
+> **Why.** A step's calls are recorded for inspection, but a resume
+> cannot return them: a step instance that runs again starts from the
+> program's initial globals, so its calls may differ. A call that must
+> not repeat sends a key built from `step_key()`, which a provider that
+> deduplicates requests checks, as Stripe's idempotency keys are.
 
 ### Refused Runs
 

@@ -1499,3 +1499,4 @@ std/time.md	20	complete	std/time/offset-conversion/to-offset.hd
 std/time.md	21	complete	std/time/calendar-arithmetic/add-and-until.hd
 std/time.md	22	complete	std/time/date-helpers/ordinal-weekday-iso-week.hd
 std/durable.md	1	complete	-
+std/durable.md	2	complete	-

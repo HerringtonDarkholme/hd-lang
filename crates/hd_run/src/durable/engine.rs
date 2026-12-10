@@ -27,6 +27,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hd_base::{HashMap, leb};
@@ -34,8 +35,8 @@ use hd_base::{HashMap, leb};
 use super::replay::{self, Diverged, Replay, Served};
 use super::time::{self, Clocks, SystemClocks, Timeline};
 use super::{
-    Decision, End, Event, Journal, Op, Probe, Repair, Repairs, Scope, Sink, Unsettled, Waited,
-    Writer,
+    Decision, End, Event, Journal, Op, Panic, Probe, Repair, Repairs, Scope, Sink, StepOutcome,
+    Unsettled, Waited, Writer,
 };
 
 /// How a call uses its import.
@@ -96,6 +97,9 @@ pub enum Before {
     /// message says. The run stops with no more rows: it stays as the
     /// journal has it.
     Diverged(String),
+    /// Do not dispatch it: the step it finishes panicked, as its
+    /// `StepEnd` row says, and the program panics with it at the call.
+    Panicked(Panic),
 }
 
 /// A durable engine. Every method that writes returns only once its row
@@ -167,6 +171,81 @@ pub trait Engine: Send {
     fn ended_early(&mut self, _how: &str) -> Option<Diverged> {
         None
     }
+
+    /// The step that the call dispatched with `ticket` starts: the scope
+    /// its instance's rows carry, and its key (`std.durable.step_key`).
+    fn step(&self, _ticket: Ticket) -> Option<(Scope, String)> {
+        None
+    }
+
+    /// The call dispatched with `ticket` raised the guest panic `panic`:
+    /// a step's `.finish` records it as the step's end.
+    ///
+    /// # Errors
+    /// The journal could not be written.
+    fn panicked(&mut self, _call: &Call<'_>, _ticket: Ticket, _panic: &Panic) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// A row of a step's instance, under `scope`: `None` when the step is
+    /// no longer running, so the row is not written.
+    ///
+    /// # Errors
+    /// The journal could not be written.
+    fn step_row(&mut self, _scope: Scope, _row: StepRow<'_>) -> io::Result<Option<Op>> {
+        Ok(None)
+    }
+}
+
+/// A row a step's instance writes ([`Engine::step_row`]).
+#[derive(Clone, Copy, Debug)]
+pub enum StepRow<'a> {
+    Intent(&'a Call<'a>),
+    Result(Op, &'a [u8]),
+    Pending(Op, u32),
+    Abort(Op),
+    Wake(u64, &'a [u32]),
+    Cancel(u64),
+}
+
+/// A step's request to its host: the exchange bytes, a uleb length and
+/// that many bytes, which hold the step's name (a uleb length, then
+/// UTF-8) and then the frame of its captures (`std.remote.step_run`).
+fn step_request(request: &[u8]) -> Option<(&str, &[u8])> {
+    let mut at = 0;
+    let n = usize::try_from(leb::get(request, &mut at, 64)?).ok()?;
+    let body = request.get(at..at.checked_add(n)?)?;
+    let mut at = 0;
+    let len = usize::try_from(leb::get(body, &mut at, 64)?).ok()?;
+    let end = at.checked_add(len)?;
+    let name = std::str::from_utf8(body.get(at..end)?).ok()?;
+    Some((name, &body[end..]))
+}
+
+/// The request [`step_request`] reads.
+fn step_request_of(name: &str, captures: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(name.len() + captures.len() + 10);
+    leb::put(&mut body, name.len() as u64);
+    body.extend_from_slice(name.as_bytes());
+    body.extend_from_slice(captures);
+    let mut request = Vec::with_capacity(body.len() + 5);
+    leb::put(&mut request, body.len() as u64);
+    request.extend(body);
+    request
+}
+
+fn is_step_start(call: &Call<'_>) -> bool {
+    call.part == Part::Start && call.module == "hd:rt" && call.name == "step.start"
+}
+
+/// A step of the run: its name, the count of earlier steps of that name
+/// in the run, its latest attempt and its captures' frame.
+#[derive(Debug)]
+struct StepRun {
+    name: String,
+    count: u32,
+    attempt: u32,
+    captures: Vec<u8>,
 }
 
 /// Tier 1's engine while a run goes forward. Each call that is an
@@ -203,6 +282,10 @@ pub struct Tier1<S: Sink> {
     diverged: Option<String>,
     /// The clocks durable time reads (`time.rs`).
     clocks: Box<dyn Clocks>,
+    /// The run's steps, by op.
+    steps: HashMap<Op, StepRun>,
+    /// The count of steps of each name so far.
+    names: HashMap<String, u32>,
     /// The run's monotonic timeline in this process.
     timeline: Timeline,
 }
@@ -215,6 +298,9 @@ enum Class {
     Record,
     /// Starts a runtime structure, which only a step may do.
     Refuse(&'static str),
+    /// A step: its `StepBegin` is its intent, and its `StepEnd` its
+    /// result.
+    Step,
 }
 
 fn class(module: &str, name: &str) -> Class {
@@ -232,6 +318,7 @@ fn class(module: &str, name: &str) -> Class {
             // A fact of the run: a durable run's host runs steps in step
             // instances.
             | "step_mode" => Class::Skip,
+            "step.start" | "step.finish" => Class::Step,
             _ => Class::Record,
         },
         // Console output; whether it is a terminal is a fact of the run.
@@ -276,7 +363,35 @@ impl<S: Sink> Tier1<S> {
             diverged: None,
             clocks,
             timeline,
+            steps: HashMap::default(),
+            names: HashMap::default(),
         }
+    }
+
+    /// Notes the step `op`, attempt 0, named `name` with `captures`.
+    fn begun(&mut self, op: Op, name: &str, captures: &[u8]) {
+        let count = self.names.entry(name.to_owned()).or_default();
+        self.steps.insert(
+            op,
+            StepRun {
+                name: name.to_owned(),
+                count: *count,
+                attempt: 0,
+                captures: captures.to_vec(),
+            },
+        );
+        *count += 1;
+    }
+
+    /// The next attempt of the unfinished step `op`, whose `StepBegin` is
+    /// durable when this returns.
+    fn retry(&mut self, op: Op) -> io::Result<()> {
+        let run = self
+            .steps
+            .get_mut(&op)
+            .ok_or_else(|| io::Error::other(format!("op {} is no step of the run", op.0)))?;
+        run.attempt += 1;
+        self.journal.step_retry(op, run.attempt, &run.captures)
     }
 
     /// The engine of a resume of `journal`, which `writer` continues
@@ -285,8 +400,8 @@ impl<S: Sink> Tier1<S> {
     /// monotonic time continues from.
     ///
     /// # Errors
-    /// The journal holds what this engine cannot resume: a step, or a
-    /// call with no reply that rows follow.
+    /// The journal holds what this engine cannot resume: a call with no
+    /// reply that rows follow.
     pub fn resume(
         journal: &Journal,
         writer: Writer<S>,
@@ -307,36 +422,64 @@ impl<S: Sink> Tier1<S> {
         origin: SystemTime,
         clocks: Box<dyn Clocks>,
     ) -> io::Result<Tier1<S>> {
-        let (pending, inline) = replay::in_flight(journal).map_err(io::Error::other)?;
-        let flight = |op: Op, handle: Option<u32>, woken: bool| {
-            let Some(Event::Intent {
+        let flying = replay::in_flight(journal).map_err(io::Error::other)?;
+        let timeline = Timeline::start(&*clocks, time::last_reading(journal), Some(origin));
+        let mut engine = Tier1::timed(writer, clocks);
+        engine.timeline = timeline;
+        // The run's steps, in row order, so each count is as the run
+        // made it.
+        for (i, event) in journal.events().iter().enumerate() {
+            match event {
+                Event::StepBegin {
+                    attempt: 0,
+                    name: Some(name),
+                    captures,
+                    ..
+                } => engine.begun(Op(i as u64), name, captures),
+                Event::StepBegin { step, attempt, .. } => {
+                    if let Some(run) = engine.steps.get_mut(step) {
+                        run.attempt = *attempt;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let flight = |f: replay::Flying| match journal.event(f.op) {
+            Some(Event::Intent {
                 import,
                 request,
                 probes,
                 ..
-            }) = journal.event(op)
-            else {
-                unreachable!("ruled out: an unfinished op is an intent")
-            };
-            let (module, name) = journal.import(*import).unwrap_or_default();
-            Flight {
-                op,
-                module: module.to_owned(),
-                name: name.to_owned(),
-                request: request.clone(),
-                probes: probes.clone(),
-                handle,
-                woken,
+            }) => {
+                let (module, name) = journal.import(*import).unwrap_or_default();
+                Flight {
+                    op: f.op,
+                    module: module.to_owned(),
+                    name: name.to_owned(),
+                    request: request.clone(),
+                    probes: probes.clone(),
+                    handle: f.handle,
+                    woken: f.woken,
+                    step: false,
+                }
             }
+            Some(Event::StepBegin {
+                name: Some(name),
+                captures,
+                ..
+            }) => Flight {
+                op: f.op,
+                module: "hd:rt".into(),
+                name: "step.start".into(),
+                request: step_request_of(name, captures),
+                probes: None,
+                handle: f.handle,
+                woken: f.woken,
+                step: true,
+            },
+            _ => unreachable!("ruled out: an unfinished op is an intent or a step"),
         };
-        let timeline = Timeline::start(&*clocks, time::last_reading(journal), Some(origin));
-        let mut engine = Tier1::timed(writer, clocks);
-        engine.timeline = timeline;
-        engine.in_flight = pending
-            .into_iter()
-            .map(|(op, h, woken)| flight(op, Some(h), woken))
-            .chain(inline.map(|op| flight(op, None, false)))
-            .collect();
+        engine.in_flight = flying.into_iter().map(flight).collect();
         engine.lost = replay::made(journal);
         let replay = Replay::new(journal);
         engine.replay = (!replay.done()).then_some(replay);
@@ -376,6 +519,26 @@ impl<S: Sink> Tier1<S> {
         };
         let served = match call.part {
             Part::Release => return Ok(Before::Pass),
+            Part::Start if is_step_start(call) => {
+                let Some((name, captures)) = step_request(call.request) else {
+                    return Err(io::Error::other("a step's request does not decode"));
+                };
+                match cursor.step(name, captures) {
+                    Ok(Served::Pending(op, handle)) => {
+                        self.pending.insert(handle, op);
+                        Before::Serve(replay::pending_reply(handle))
+                    }
+                    // Its `.start` has no answer: the program starts the
+                    // step again here, as a new attempt.
+                    Ok(Served::Unfinished(op)) => {
+                        self.replay = None;
+                        self.retry(op)?;
+                        return Ok(Before::Dispatch(Ticket(op.0)));
+                    }
+                    Ok(Served::Reply(_)) => unreachable!("ruled out: a step's start has no reply"),
+                    Err(d) => return Ok(self.diverge(d)),
+                }
+            }
             Part::Call | Part::Start => match cursor.call(call.module, call.name, call.request) {
                 Ok(Served::Reply(reply)) => Before::Serve(reply),
                 Ok(Served::Pending(op, handle)) => {
@@ -398,7 +561,10 @@ impl<S: Sink> Tier1<S> {
                     return Ok(self.diverge(d));
                 };
                 let served = if finish {
-                    cursor.finish(op, handle).map(Before::Serve)
+                    cursor.finish(op, handle).map(|served| match served {
+                        Ok(reply) => Before::Serve(reply),
+                        Err(panic) => Before::Panicked(panic),
+                    })
                 } else {
                     cursor.abort(op, handle).map(|()| Before::Serve(Vec::new()))
                 };
@@ -473,6 +639,8 @@ struct Flight {
     probes: Option<Vec<u8>>,
     handle: Option<u32>,
     woken: bool,
+    /// A step's `.start`, which a resume starts again as a new attempt.
+    step: bool,
 }
 
 /// A sleep's request for `left` nanoseconds.
@@ -522,7 +690,7 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                     call.module, call.name
                 )));
             }
-            Class::Record => {}
+            Class::Record | Class::Step => {}
         }
         // A resend the host makes before the program starts again: the
         // `.start` goes out under its op, with no new intent.
@@ -556,6 +724,14 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                 Some(op) => Before::Dispatch(Ticket(op.0)),
                 None => Before::Pass,
             },
+            Part::Start if is_step_start(call) => {
+                let Some((name, captures)) = step_request(call.request) else {
+                    return Err(io::Error::other("a step's request does not decode"));
+                };
+                let op = self.journal.step_begin(name, captures)?;
+                self.begun(op, name, captures);
+                Before::Dispatch(Ticket(op.0))
+            }
             // The run's time, not the process's (`time.rs`).
             Part::Call if time::is_monotonic(call.module, call.name) => {
                 let reply = time::reply(self.timeline.reading(&*self.clocks));
@@ -619,6 +795,13 @@ impl<S: Sink + Send> Engine for Tier1<S> {
             self.pending.insert(handle, op);
             return Ok(());
         }
+        if let Some(run) = self.steps.get(&op) {
+            if call.part == Part::Start {
+                return Err(io::Error::other("a step's start was answered at once"));
+            }
+            let outcome = StepOutcome::Returned(reply.to_vec());
+            return self.journal.step_end(op, run.attempt, &outcome);
+        }
         self.journal.result(op, reply)
     }
 
@@ -668,10 +851,25 @@ impl<S: Sink + Send> Engine for Tier1<S> {
             repairs: Vec::new(),
             lost: std::mem::take(&mut self.lost),
         };
+        let mut retried = Vec::new();
         for flight in &self.in_flight {
             let Some(handle) = flight.handle else {
                 continue;
             };
+            // An unfinished step starts again from its start, as a new
+            // attempt under the same op and handle.
+            if flight.step {
+                retried.push(flight.op);
+                self.resends
+                    .push_back((flight.op, handle, flight.request.clone()));
+                repairs.repairs.push(Repair::Resend {
+                    module: flight.module.clone(),
+                    name: flight.name.clone(),
+                    handle,
+                    woken: flight.woken,
+                });
+                continue;
+            }
             let unsettled = Unsettled {
                 module: &flight.module,
                 name: &flight.name,
@@ -703,11 +901,60 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                 woken,
             });
         }
+        for op in retried {
+            self.retry(op)?;
+        }
         Ok(repairs)
     }
 
     fn replaying(&self) -> bool {
         self.replay.is_some()
+    }
+
+    fn step(&self, ticket: Ticket) -> Option<(Scope, String)> {
+        let op = Op(ticket.0);
+        let run = self.steps.get(&op)?;
+        let scope = Scope::Step {
+            step: op,
+            attempt: run.attempt,
+        };
+        let run_id = crate::runs::id_text(self.journal.run());
+        Some((scope, format!("{run_id}/{}/{}", run.name, run.count)))
+    }
+
+    fn panicked(&mut self, call: &Call<'_>, ticket: Ticket, panic: &Panic) -> io::Result<()> {
+        let op = Op(ticket.0);
+        // A step past the time limit has no end: a resume may give it
+        // more time (`cli.durable.step.stopped`).
+        match self.steps.get(&op) {
+            Some(run)
+                if matches!(call.part, Part::Finish { .. }) && panic.category != "time-limit" =>
+            {
+                let outcome = StepOutcome::Panic(panic.clone());
+                self.journal.step_end(op, run.attempt, &outcome)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn step_row(&mut self, scope: Scope, row: StepRow<'_>) -> io::Result<Option<Op>> {
+        if !self.journal.running(scope) {
+            return Ok(None);
+        }
+        match row {
+            StepRow::Intent(call) => {
+                let (module, name) = (call.module, call.name);
+                return (self.journal)
+                    .intent(call.import, (module, name), scope, call.request, None)
+                    .map(Some);
+            }
+            StepRow::Result(op, reply) => self.journal.result(op, reply)?,
+            StepRow::Pending(op, handle) => self.journal.pending(op, handle)?,
+            StepRow::Abort(op) => self.journal.abort(op)?,
+            StepRow::Wake(poll, handles) => self.journal.wake(scope, poll, handles)?,
+            StepRow::Cancel(poll) => self.journal.cancel(scope, poll)?,
+        }
+        Ok(None)
     }
 
     fn waited(&mut self) -> Result<Waited, Diverged> {
@@ -729,6 +976,105 @@ impl<S: Sink + Send> Engine for Tier1<S> {
                 Err(Diverged(message))
             }
         }
+    }
+}
+
+/// The engine of a step's instance in a durable run: it writes that
+/// instance's rows into the run's journal under the step attempt's
+/// scope, through the main engine, and never serves one. A resume
+/// starts an unfinished step again from its start, so none is replayed
+/// (`cli.durable.step.calls`). What starts a runtime structure, which
+/// a step may hold, is not an operation here, and neither is the
+/// instance's own port, which carries its frame and reply.
+///
+/// Cost: per call, the main engine's lock and the row's write; per
+/// pending call, one map entry until it ends.
+pub struct InStep {
+    main: Arc<Mutex<dyn Engine>>,
+    scope: Scope,
+    pending: HashMap<u32, Op>,
+    polls: u64,
+}
+
+impl InStep {
+    /// The engine of the instance that runs `scope`'s step attempt.
+    #[must_use]
+    pub fn new(main: Arc<Mutex<dyn Engine>>, scope: Scope) -> InStep {
+        InStep {
+            main,
+            scope,
+            pending: HashMap::default(),
+            polls: 0,
+        }
+    }
+
+    fn row(&self, row: StepRow<'_>) -> io::Result<Option<Op>> {
+        self.main
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .step_row(self.scope, row)
+    }
+}
+
+impl Engine for InStep {
+    fn before(&mut self, call: &Call<'_>, _probe: &mut dyn Probe) -> io::Result<Before> {
+        match class(call.module, call.name) {
+            Class::Skip | Class::Refuse(_) | Class::Step => return Ok(Before::Pass),
+            Class::Record if call.module == "hd:WorkerPort" => return Ok(Before::Pass),
+            Class::Record => {}
+        }
+        Ok(match call.part {
+            Part::Release => Before::Pass,
+            Part::Wait => Before::Dispatch(WAIT),
+            Part::Abort { handle } => {
+                if let Some(op) = self.pending.remove(&handle) {
+                    self.row(StepRow::Abort(op))?;
+                }
+                Before::Pass
+            }
+            Part::Finish { handle } => match self.pending.remove(&handle) {
+                Some(op) => Before::Dispatch(Ticket(op.0)),
+                None => Before::Pass,
+            },
+            Part::Call | Part::Start => match self.row(StepRow::Intent(call))? {
+                Some(op) => Before::Dispatch(Ticket(op.0)),
+                None => Before::Pass,
+            },
+        })
+    }
+
+    fn after(&mut self, call: &Call<'_>, ticket: Ticket, reply: &[u8]) -> io::Result<()> {
+        if call.part == Part::Wait {
+            let handles = ready_handles(reply)
+                .ok_or_else(|| io::Error::other("a wait's reply is not a handle batch"))?;
+            return self.row(StepRow::Wake(self.polls, &handles)).map(drop);
+        }
+        let op = Op(ticket.0);
+        if call.part == Part::Start
+            && let Some(handle) = pending_handle(reply)
+        {
+            self.row(StepRow::Pending(op, handle))?;
+            self.pending.insert(handle, op);
+            return Ok(());
+        }
+        self.row(StepRow::Result(op, reply)).map(drop)
+    }
+
+    fn wake(&mut self, handles: &[u32]) -> io::Result<()> {
+        self.row(StepRow::Wake(self.polls, handles)).map(drop)
+    }
+
+    fn cancel(&mut self) -> io::Result<()> {
+        self.row(StepRow::Cancel(self.polls)).map(drop)
+    }
+
+    fn poll(&mut self) {
+        self.polls += 1;
+    }
+
+    /// The step's end is its caller's to write.
+    fn end(&mut self, _end: &End) -> io::Result<()> {
+        Ok(())
     }
 }
 

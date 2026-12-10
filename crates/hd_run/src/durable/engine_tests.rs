@@ -466,3 +466,300 @@ fn a_resume_loses_every_handle_a_completed_call_made() {
         [("File", 5), ("TcpStream", 2), ("ChildOutput", 9)]
     );
 }
+
+/// A step's `.start` and `.finish` calls, on handle `handle`.
+fn step_calls(request: &[u8], handle: u32) -> (Call<'_>, Call<'_>) {
+    (
+        call(5, "hd:rt", "step.start", Part::Start, request),
+        call(6, "hd:rt", "step.finish", Part::Finish { handle }, b""),
+    )
+}
+
+/// The main engine, shared as a host shares it with a step's engine.
+fn shared() -> Arc<Mutex<Tier1<Vec<u8>>>> {
+    Arc::new(Mutex::new(engine()))
+}
+
+fn shared_events(e: &Arc<Mutex<Tier1<Vec<u8>>>>) -> Vec<Event> {
+    events(&e.lock().unwrap())
+}
+
+#[test]
+fn a_step_is_a_step_begin_its_pending_row_and_a_step_end_with_its_value() {
+    let main = shared();
+    let request = step_request_of("charge", b"cap");
+    let (start, finish) = step_calls(&request, 3);
+    let t = ticket(main.lock().unwrap().before(&start, &mut NoProbe).unwrap());
+    // Its identity: the attempt's scope, and the key the step reads.
+    let (scope, key) = main.lock().unwrap().step(t).unwrap();
+    assert_eq!(
+        scope,
+        Scope::Step {
+            step: Op(1),
+            attempt: 0
+        }
+    );
+    assert_eq!(key, format!("{RUN:032x}/charge/0"));
+    main.lock()
+        .unwrap()
+        .after(&start, t, &reply(&[1, 3], b""))
+        .unwrap();
+    // The step's instance records its own calls under its scope.
+    let wrapped: Arc<Mutex<dyn Engine>> = main.clone();
+    let mut inner = InStep::new(wrapped, scope);
+    let get = call(0, "hd:pkg:cell", "get", Part::Call, b"k");
+    let ti = ticket(inner.before(&get, &mut NoProbe).unwrap());
+    inner.after(&get, ti, &reply(&[2], b"v")).unwrap();
+    // Not served, and not the main instance's: its port passes.
+    let port = call(1, "hd:WorkerPort", "send", Part::Call, b"x");
+    assert_eq!(inner.before(&port, &mut NoProbe).unwrap(), Before::Pass);
+    let tf = ticket(main.lock().unwrap().before(&finish, &mut NoProbe).unwrap());
+    assert_eq!(tf, t, "the finish settles the step's op");
+    main.lock()
+        .unwrap()
+        .after(&finish, tf, b"\x05value")
+        .unwrap();
+    assert_eq!(
+        shared_events(&main),
+        [
+            Event::StepBegin {
+                step: Op(1),
+                attempt: 0,
+                name: Some("charge".into()),
+                captures: b"cap".to_vec(),
+            },
+            Event::Pending {
+                op: Op(1),
+                handle: 3
+            },
+            Event::Intent {
+                scope,
+                import: 0,
+                request: b"k".to_vec(),
+                probes: None,
+            },
+            Event::Result {
+                op: Op(3),
+                reply: reply(&[2], b"v"),
+            },
+            Event::StepEnd {
+                step: Op(1),
+                attempt: 0,
+                outcome: StepOutcome::Returned(b"\x05value".to_vec()),
+            },
+        ]
+    );
+    // A second step of that name counts on.
+    let t = ticket(main.lock().unwrap().before(&start, &mut NoProbe).unwrap());
+    let (_, key) = main.lock().unwrap().step(t).unwrap();
+    assert_eq!(key, format!("{RUN:032x}/charge/1"));
+    let journal = read(main.lock().unwrap().journal().sink(), RUN).unwrap();
+    assert_eq!(journal.handle_end(), 4);
+}
+
+#[test]
+fn a_steps_panic_is_its_end_and_a_time_limit_writes_nothing() {
+    let mut e = engine();
+    let request = step_request_of("pay", b"");
+    let (start, finish) = step_calls(&request, 2);
+    let t = ticket(e.before(&start, &mut NoProbe).unwrap());
+    e.after(&start, t, &reply(&[1, 2], b"")).unwrap();
+    let limit = Panic {
+        category: "time-limit".into(),
+        message: "the run passed its time limit".into(),
+    };
+    e.panicked(&finish, t, &limit).unwrap();
+    assert_eq!(events(&e).len(), 2, "a stopped step stays unfinished");
+    let gone = Panic {
+        category: "explicit-panic".into(),
+        message: "the card is gone".into(),
+    };
+    e.panicked(&finish, t, &gone).unwrap();
+    assert_eq!(
+        events(&e)[2],
+        Event::StepEnd {
+            step: Op(1),
+            attempt: 0,
+            outcome: StepOutcome::Panic(gone),
+        }
+    );
+}
+
+#[test]
+fn a_resume_runs_an_unfinished_step_again_as_its_next_attempt_with_its_key() {
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    let op = w.step_begin("charge", b"cap").unwrap();
+    w.pending(op, 3).unwrap();
+    let old = Scope::Step {
+        step: op,
+        attempt: 0,
+    };
+    w.intent(0, ("hd:pkg:cell", "set"), old, b"k=v", None)
+        .unwrap();
+    let (mut e, _) = resumed(&w);
+    let repairs = e.resume(&mut NoProbe).unwrap();
+    assert_eq!(
+        repairs.repairs,
+        [Repair::Resend {
+            module: "hd:rt".into(),
+            name: "step.start".into(),
+            handle: 3,
+            woken: false,
+        }]
+    );
+    let request = step_request_of("charge", b"cap");
+    let (start, finish) = step_calls(&request, 3);
+    // The host sends the step again from its request, as attempt 1.
+    assert_eq!(
+        e.before(&start, &mut NoProbe).unwrap(),
+        Before::Resend(Ticket(op.0), request.clone())
+    );
+    let (scope, key) = e.step(Ticket(op.0)).unwrap();
+    assert_eq!(
+        scope,
+        Scope::Step {
+            step: op,
+            attempt: 1
+        }
+    );
+    assert_eq!(key, format!("{RUN:032x}/charge/0"), "a retry keeps its key");
+    e.after(&start, Ticket(op.0), &reply(&[1, 3], b"")).unwrap();
+    // The first attempt's instance writes nothing more.
+    let call = call(0, "hd:pkg:cell", "set", Part::Call, b"k=w");
+    assert_eq!(e.step_row(old, StepRow::Intent(&call)).unwrap(), None);
+    // The program starts the step again; the replay passes over the old
+    // attempt's rows, and its `.finish` is live.
+    assert_eq!(
+        e.before(&start, &mut NoProbe).unwrap(),
+        Before::Serve(reply(&[1, 3], b""))
+    );
+    assert!(!e.replaying());
+    let t = ticket(e.before(&finish, &mut NoProbe).unwrap());
+    e.after(&finish, t, b"done").unwrap();
+    assert_eq!(
+        events(&e)[3..],
+        [
+            Event::StepBegin {
+                step: op,
+                attempt: 1,
+                name: None,
+                captures: b"cap".to_vec(),
+            },
+            Event::StepEnd {
+                step: op,
+                attempt: 1,
+                outcome: StepOutcome::Returned(b"done".to_vec()),
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_finished_step_is_served_its_value_and_never_runs_again() {
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    let op = w.step_begin("quick", b"").unwrap();
+    w.pending(op, 1).unwrap();
+    let scope = Scope::Step {
+        step: op,
+        attempt: 0,
+    };
+    let inner = w
+        .intent(0, ("hd:pkg:cell", "get"), scope, b"k", None)
+        .unwrap();
+    w.result(inner, b"v").unwrap();
+    w.step_end(op, 0, &StepOutcome::Returned(b"40".to_vec()))
+        .unwrap();
+    let (mut e, _) = resumed(&w);
+    assert!(e.resume(&mut NoProbe).unwrap().repairs.is_empty());
+    let request = step_request_of("quick", b"");
+    let (start, finish) = step_calls(&request, 1);
+    assert_eq!(
+        e.before(&start, &mut NoProbe).unwrap(),
+        Before::Serve(reply(&[1, 1], b""))
+    );
+    assert_eq!(
+        e.before(&finish, &mut NoProbe).unwrap(),
+        Before::Serve(b"40".to_vec())
+    );
+    assert!(!e.replaying());
+    // Another name or captures diverges.
+    let (mut e, _) = resumed(&w);
+    e.resume(&mut NoProbe).unwrap();
+    let other = step_request_of("quick", b"\x01");
+    let (start, _) = step_calls(&other, 1);
+    assert!(matches!(
+        e.before(&start, &mut NoProbe).unwrap(),
+        Before::Diverged(_)
+    ));
+}
+
+#[test]
+fn a_step_whose_start_has_no_answer_starts_again_at_its_call() {
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    let op = w.step_begin("slow", b"").unwrap();
+    let (mut e, _) = resumed(&w);
+    assert!(e.resume(&mut NoProbe).unwrap().repairs.is_empty());
+    let request = step_request_of("slow", b"");
+    let (start, _) = step_calls(&request, 1);
+    assert_eq!(
+        e.before(&start, &mut NoProbe).unwrap(),
+        Before::Dispatch(Ticket(op.0))
+    );
+    assert_eq!(
+        e.step(Ticket(op.0)).unwrap().0,
+        Scope::Step {
+            step: op,
+            attempt: 1
+        }
+    );
+    e.after(&start, Ticket(op.0), &reply(&[1, 1], b"")).unwrap();
+    assert_eq!(events(&e)[2], Event::Pending { op, handle: 1 });
+}
+
+#[test]
+fn an_aborted_steps_instance_writes_nothing_more() {
+    let main = shared();
+    let request = step_request_of("pay", b"");
+    let (start, _) = step_calls(&request, 4);
+    let t = ticket(main.lock().unwrap().before(&start, &mut NoProbe).unwrap());
+    main.lock()
+        .unwrap()
+        .after(&start, t, &reply(&[1, 4], b""))
+        .unwrap();
+    let (scope, _) = main.lock().unwrap().step(t).unwrap();
+    let abort = call(2, "hd:rt", "abort", Part::Abort { handle: 4 }, b"\x04");
+    assert_eq!(
+        main.lock().unwrap().before(&abort, &mut NoProbe).unwrap(),
+        Before::Pass
+    );
+    let wrapped: Arc<Mutex<dyn Engine>> = main.clone();
+    let mut inner = InStep::new(wrapped, scope);
+    let get = call(0, "hd:pkg:cell", "get", Part::Call, b"k");
+    assert_eq!(inner.before(&get, &mut NoProbe).unwrap(), Before::Pass);
+    assert_eq!(shared_events(&main)[2], Event::Abort { op: Op(1) });
+    assert_eq!(shared_events(&main).len(), 3);
+    let journal = read(main.lock().unwrap().journal().sink(), RUN).unwrap();
+    assert_eq!(journal.unfinished().count(), 0);
+}
+
+#[test]
+fn a_panicked_step_replays_its_panic_at_its_finish() {
+    let mut w = Writer::create(Vec::new(), RUN).unwrap();
+    let op = w.step_begin("pay", b"").unwrap();
+    w.pending(op, 1).unwrap();
+    let gone = Panic {
+        category: "explicit-panic".into(),
+        message: "the card is gone".into(),
+    };
+    w.step_end(op, 0, &StepOutcome::Panic(gone.clone()))
+        .unwrap();
+    let (mut e, _) = resumed(&w);
+    e.resume(&mut NoProbe).unwrap();
+    let request = step_request_of("pay", b"");
+    let (start, finish) = step_calls(&request, 1);
+    e.before(&start, &mut NoProbe).unwrap();
+    assert_eq!(
+        e.before(&finish, &mut NoProbe).unwrap(),
+        Before::Panicked(gone)
+    );
+}

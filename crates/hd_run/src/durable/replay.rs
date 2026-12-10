@@ -37,6 +37,12 @@
 //! entries the handler re-reaches, and goes on live at the first entry
 //! it has no completion for.
 //!
+//! A step's rows are the main instance's `StepBegin`, `Pending` and
+//! `StepEnd`, which the cursor serves as a call's. The rows a step's
+//! instance wrote, and a later attempt's `StepBegin`, interleave with
+//! them, and are never served: the cursor passes over them. A finished
+//! step's instance never starts again.
+//!
 //! Cost: the replay serves each row once, O(rows); the plan is one pass
 //! over the rows, plus one `decide` per call in flight; the lost handles
 //! are another, O(rows).
@@ -45,7 +51,7 @@ use std::fmt::Write as _;
 
 use hd_base::{HashMap, HashSet, leb};
 
-use super::{Event, Journal, Op, Scope};
+use super::{Event, Journal, Op, Panic, Scope, StepOutcome};
 
 /// A program's request where the journal has another: the stop of a
 /// resume.
@@ -59,6 +65,9 @@ pub(super) struct Replay {
     imports: Vec<(String, String)>,
     /// The next row to serve.
     at: usize,
+    /// The ops of the calls a step's instance made, which the cursor
+    /// passes over.
+    in_steps: HashSet<Op>,
 }
 
 /// What the cursor served a call.
@@ -121,10 +130,52 @@ impl Replay {
             .map_while(|i| journal.import(i))
             .map(|(m, n)| (m.to_owned(), n.to_owned()))
             .collect();
-        Replay {
+        let mut replay = Replay {
             events: journal.events().to_vec(),
             imports,
             at: 1,
+            in_steps: HashSet::default(),
+        };
+        replay.pass();
+        replay
+    }
+
+    /// Moves past the next row, and the rows after it that no call of
+    /// the main instance is served.
+    fn advance(&mut self) {
+        self.at += 1;
+        self.pass();
+    }
+
+    /// Passes over the rows a step's instance wrote and a step's retries.
+    fn pass(&mut self) {
+        while let Some(event) = self.events.get(self.at) {
+            let theirs = match event {
+                Event::Intent {
+                    scope: Scope::Step { .. },
+                    ..
+                } => {
+                    self.in_steps.insert(Op(self.at as u64));
+                    true
+                }
+                Event::Result { op, .. } | Event::Pending { op, .. } | Event::Abort { op } => {
+                    self.in_steps.contains(op)
+                }
+                Event::Wake {
+                    scope: Scope::Step { .. },
+                    ..
+                }
+                | Event::Cancel {
+                    scope: Scope::Step { .. },
+                    ..
+                } => true,
+                Event::StepBegin { attempt, .. } => *attempt > 0,
+                _ => false,
+            };
+            if !theirs {
+                return;
+            }
+            self.at += 1;
         }
     }
 
@@ -207,16 +258,22 @@ impl Replay {
             )));
         }
         let op = Op(self.at as u64);
-        self.at += 1;
+        self.advance();
+        self.served(op, true)
+    }
+
+    /// What follows the row of `op`, a call's or a step's: its reply,
+    /// when `reply` allows one, or its pending handle; none at the end.
+    fn served(&mut self, op: Op, reply: bool) -> Result<Served, Diverged> {
         Ok(match self.next() {
             None => Served::Unfinished(op),
-            Some(Event::Result { op: o, reply }) if *o == op => {
-                let reply = reply.clone();
-                self.at += 1;
-                Served::Reply(reply)
+            Some(Event::Result { op: o, reply: r }) if reply && *o == op => {
+                let r = r.clone();
+                self.advance();
+                Served::Reply(r)
             }
             Some(&Event::Pending { op: o, handle }) if o == op => {
-                self.at += 1;
+                self.advance();
                 Served::Pending(op, handle)
             }
             Some(_) => {
@@ -230,23 +287,57 @@ impl Replay {
         })
     }
 
-    /// The `.finish` of `op`: the next row must be its result.
-    pub(super) fn finish(&mut self, op: Op, handle: u32) -> Result<Vec<u8>, Diverged> {
-        match self.next() {
-            Some(Event::Result { op: o, reply }) if *o == op => {
-                let reply = reply.clone();
-                self.at += 1;
-                Ok(reply)
-            }
-            _ => Err(self.unexpected(&format!("finished the call on handle {handle}"))),
+    /// A step named `name` with `captures`: the next row must be its
+    /// first `StepBegin`, with the same name and captures. Its `.start`
+    /// is pending, or, at the journal's end, the resume starts it again.
+    pub(super) fn step(&mut self, name: &str, captures: &[u8]) -> Result<Served, Diverged> {
+        let Some(Event::StepBegin {
+            step,
+            attempt: 0,
+            name: Some(recorded),
+            captures: sent,
+        }) = self.next()
+        else {
+            return Err(self.unexpected(&format!("started the step `{name}`")));
+        };
+        if recorded != name || sent != captures {
+            return Err(Diverged(format!(
+                "diverged at row {}: the program started the step `{name}` with {}, but the \
+                 journal has the step `{recorded}` with {}",
+                self.at,
+                shown(captures),
+                shown(sent)
+            )));
         }
+        let op = *step;
+        self.advance();
+        self.served(op, false)
+    }
+
+    /// The `.finish` of `op`: the next row must be its result, or, for a
+    /// step, its `StepEnd`, which holds its value or its panic.
+    pub(super) fn finish(
+        &mut self,
+        op: Op,
+        handle: u32,
+    ) -> Result<Result<Vec<u8>, Panic>, Diverged> {
+        let served = match self.next() {
+            Some(Event::Result { op: o, reply }) if *o == op => Ok(reply.clone()),
+            Some(Event::StepEnd { step, outcome, .. }) if *step == op => match outcome {
+                StepOutcome::Returned(value) => Ok(value.clone()),
+                StepOutcome::Panic(panic) => Err(panic.clone()),
+            },
+            _ => return Err(self.unexpected(&format!("finished the call on handle {handle}"))),
+        };
+        self.advance();
+        Ok(served)
     }
 
     /// The abort of `op`: the next row must be it.
     pub(super) fn abort(&mut self, op: Op, handle: u32) -> Result<(), Diverged> {
         match self.next() {
             Some(Event::Abort { op: o }) if *o == op => {
-                self.at += 1;
+                self.advance();
                 Ok(())
             }
             _ => Err(self.unexpected(&format!("aborted the call on handle {handle}"))),
@@ -268,7 +359,7 @@ impl Replay {
             }) if cancel && *poll == polls => Waited::Cancel,
             _ => return Err(self.unexpected(&format!("waited after {polls} polls"))),
         };
-        self.at += 1;
+        self.advance();
         Ok(waited)
     }
 }
@@ -329,7 +420,13 @@ pub(super) fn made(journal: &Journal) -> Vec<(&'static str, u64)> {
             Event::Result { op, reply } => (*op, reply),
             _ => continue,
         };
-        let Some(Event::Intent { import, .. }) = journal.event(op) else {
+        // A step instance's handles are not the main instance's.
+        let Some(Event::Intent {
+            scope: Scope::Main,
+            import,
+            ..
+        }) = journal.event(op)
+        else {
             continue;
         };
         let Some((module, name)) = journal.import(*import) else {
@@ -354,20 +451,43 @@ pub(super) fn made(journal: &Journal) -> Vec<(&'static str, u64)> {
     made
 }
 
-/// Each op pending on a handle, with whether a wake named it; and an
-/// intent with no reply.
-pub(super) type InFlight = (Vec<(Op, u32, bool)>, Option<Op>);
+/// A main-instance call or step in flight at a resume: its op, the
+/// handle its `.start` is pending on, with whether a wake named it, and,
+/// for a step, its latest attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Flying {
+    pub op: Op,
+    pub handle: Option<u32>,
+    pub woken: bool,
+    pub step: Option<u32>,
+}
 
-/// The calls in flight in `journal`: each op pending on a handle with no
-/// result or abort, with whether a wake named it; and the op of an
-/// intent with no reply at all, which must be the last row. A main
-/// scope's step rows are refused: steps are not built yet.
-pub(super) fn in_flight(journal: &Journal) -> Result<InFlight, String> {
+/// The calls and steps in flight in `journal`, in row order: each op
+/// pending on a handle with no result, abort or `StepEnd`, with whether a
+/// wake named it. With no handle, a call is the main instance's last
+/// row, which the program makes again at the boundary, and a step's
+/// `.start` was not answered, so the program starts it again there. Rows
+/// a step's instance wrote may follow either.
+pub(super) fn in_flight(journal: &Journal) -> Result<Vec<Flying>, String> {
     let mut woken: HashSet<Op> = HashSet::default();
     let mut live: HashMap<u32, Op> = HashMap::default();
-    for event in journal.events() {
+    let main = |op: &Op| {
+        matches!(
+            journal.event(*op),
+            Some(
+                Event::Intent {
+                    scope: Scope::Main,
+                    ..
+                } | Event::StepBegin { .. }
+            )
+        )
+    };
+    // The main instance's last row, past the rows of steps' instances.
+    let mut last = None;
+    for (i, event) in journal.events().iter().enumerate() {
+        let op = Op(i as u64);
         match event {
-            Event::Pending { op, handle } => {
+            Event::Pending { op, handle } if main(op) => {
                 live.insert(*handle, *op);
             }
             Event::Wake {
@@ -375,28 +495,39 @@ pub(super) fn in_flight(journal: &Journal) -> Result<InFlight, String> {
                 handles,
                 ..
             } => woken.extend(handles.iter().filter_map(|h| live.get(h))),
-            Event::StepBegin { .. } | Event::StepEnd { .. } => {
-                return Err("the run has steps, which this hd cannot resume yet".into());
-            }
             _ => {}
         }
-    }
-    let mut pending = Vec::new();
-    let mut inline = None;
-    for unfinished in journal.unfinished() {
-        let super::Unfinished::Intent(op) = unfinished else {
-            return Err("the run has steps, which this hd cannot resume yet".into());
+        let theirs = match event {
+            Event::Intent { scope, .. }
+            | Event::Wake { scope, .. }
+            | Event::Cancel { scope, .. } => *scope != Scope::Main,
+            Event::Result { op, .. } | Event::Pending { op, .. } | Event::Abort { op } => !main(op),
+            Event::StepBegin { attempt, .. } => *attempt > 0,
+            _ => false,
         };
-        match journal.pending_handle(op) {
-            Some(h) => pending.push((op, h, woken.contains(&op))),
-            None if op.0 + 1 == journal.events().len() as u64 => inline = Some(op),
-            None => {
-                return Err(format!(
-                    "row {} is a call with no reply, and rows follow it",
-                    op.0
-                ));
-            }
+        if !theirs {
+            last = Some(op);
         }
     }
-    Ok((pending, inline))
+    let mut flying = Vec::new();
+    for unfinished in journal.unfinished() {
+        let (op, step) = match unfinished {
+            super::Unfinished::Intent(op) => (op, None),
+            super::Unfinished::Step { step, attempt } => (step, Some(attempt)),
+        };
+        let handle = journal.pending_handle(op);
+        if handle.is_none() && step.is_none() && last != Some(op) {
+            return Err(format!(
+                "row {} is a call with no reply, and rows follow it",
+                op.0
+            ));
+        }
+        flying.push(Flying {
+            op,
+            handle,
+            woken: woken.contains(&op),
+            step,
+        });
+    }
+    Ok(flying)
 }

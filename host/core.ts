@@ -672,7 +672,7 @@ function rtImports({
     // Reuse the layer's immutable path separator; the platform-neutral web
     // host has the existing POSIX dialect. No environment or Sys provider.
     path_is_windows: () => Number(pathIsWindows()),
-    // A step runs in place on this host (spec/std/remote.md#r-std-remote.steps.run),
+    // A step runs in place on this host (spec/std/remote.md#r-std-remote.steps.run.named),
     // so the program never starts one.
     step_mode: () => 0,
     "step.start": (): never => {

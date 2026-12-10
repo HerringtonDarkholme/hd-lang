@@ -31,7 +31,7 @@
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 62 funcref))
+  (import "fixture" "table0" (table $table0 68 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     local.get $env
@@ -199,7 +199,7 @@
             call $rt:new/class-2
             local.set $provider0.vtable
             local.get $provider0.vtable
-            i32.const 41
+            i32.const 47
             i32.store $heap
             local.get $provider0.vtable
             local.get $t1
@@ -314,7 +314,7 @@
                 local.set $provider0.vtable
               end
               local.get $provider0.vtable
-              i32.const 2572 ;; &"based"
+              i32.const 2644 ;; &"based"
               i32.const 5
               local.get $t1
               i32.load $heap offset=12
@@ -897,7 +897,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 2532 ;; &vtable[]
+      i32.const 2604 ;; &vtable[]
       call $"host_provider[Probe]"
       local.set $t0
       local.set $t1
@@ -1036,7 +1036,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 2520 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 2592 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 840
@@ -1055,7 +1055,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 2532 ;; &vtable[]
+      i32.const 2604 ;; &vtable[]
       call $"host_provider[Probe]"
       local.set $t0
       local.set $t1

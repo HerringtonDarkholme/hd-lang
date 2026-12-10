@@ -142,6 +142,9 @@ pub struct Host {
     /// A step instance's host, which starts no step of its own
     /// (`std-durable.step-do.nested`).
     pub(crate) in_step: bool,
+    /// The durable engine's ticket of the call being dispatched, which a
+    /// step's `.start` takes to ask for its identity.
+    pub(crate) dispatching: Option<hd_run::durable::Ticket>,
     /// The names a durable engine drew for the next `create_temp_dir`
     /// calls, in order (`hd_run::durable::TEMP_NAME`): each such call
     /// makes the first, so its intent could record it.
@@ -157,8 +160,8 @@ pub struct Host {
 /// The host of a step instance, before its thread builds it: the run's
 /// arguments, program, grants, C libraries, deadline, stop flag, working
 /// directory and test environment, and writers on its standard streams.
-/// Its input is closed, and no durable engine wraps it: the step is one
-/// operation of the run (`cli.durable.step.record`).
+/// Its input is closed. In a durable run, the step's engine wraps it
+/// (`cli.durable.step.calls`).
 pub(crate) struct StepHost {
     output: super::output::Output,
     args: Vec<String>,
@@ -170,6 +173,10 @@ pub(crate) struct StepHost {
     process_cwd: Option<std::path::PathBuf>,
     environment: Option<crate::test_engine::TestEnvironment>,
     env_overlay: crate::process::environment::Environment,
+    /// In a durable run, the engine and the scope of the step attempt
+    /// the instance runs, whose rows go in the run's journal
+    /// (`cli.durable.step.calls`).
+    pub(crate) step: Option<(super::Wrapped, hd_run::durable::Scope)>,
 }
 
 impl StepHost {
@@ -189,6 +196,12 @@ impl StepHost {
         host.environment = self.environment;
         host.env_overlay = self.env_overlay;
         host.in_step = true;
+        if let Some((main, scope)) = self.step {
+            let engine: super::Wrapped = std::sync::Arc::new(std::sync::Mutex::new(
+                hd_run::durable::InStep::new(main, scope),
+            ));
+            host.durable = Some(engine);
+        }
         host
     }
 }
@@ -243,6 +256,7 @@ impl Host {
             durable_replay: false,
             test_steps: None,
             in_step: false,
+            dispatching: None,
             temp_names: std::collections::VecDeque::new(),
             calls: 0,
             workers: crate::workers::State::default(),
@@ -365,6 +379,7 @@ impl Host {
             process_cwd: self.process_cwd.clone(),
             environment: self.environment.clone(),
             env_overlay: self.env_overlay.clone(),
+            step: None,
         }
     }
 

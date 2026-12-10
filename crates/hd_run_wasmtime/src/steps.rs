@@ -57,8 +57,31 @@ pub(crate) fn call(
         };
     }
     let encoded = bytes(caller, int_arg(params, 0)?)?;
-    let frame = Dec::new(&encoded).bytes()?.to_vec();
+    let sent = Dec::new(&encoded).bytes()?.to_vec();
+    // The step's name, then its frame (`std.remote.step_run`).
+    let mut dec = Dec::new(&sent);
+    dec.bytes()?;
+    let frame = sent[sent.len() - dec.rest()..].to_vec();
     let host = caller.data_mut();
+    // In a durable run, the step's identity: its key, which the step
+    // instance's frame carries first, and its attempt's scope.
+    let ticket = host.dispatching.take();
+    let identity = (host.durable.clone())
+        .zip(ticket)
+        .and_then(|(engine, ticket)| {
+            let (scope, key) = (engine.lock())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .step(ticket)?;
+            Some((engine, scope, key))
+        });
+    let mut framed = Vec::with_capacity(frame.len() + 16);
+    let key = identity.as_ref().map_or("", |(_, _, key)| key.as_str());
+    hd_base::leb::put(&mut framed, key.len() as u64);
+    framed.extend_from_slice(key.as_bytes());
+    framed.extend(frame);
+    let frame = framed;
+    let mut step_host = host.step_host();
+    step_host.step = identity.map(|(engine, scope, _)| (engine, scope));
     let (done, ended) = oneshot::channel();
     // A test case's steps under `hd test --durable` start from the case's
     // program (`cli.test.durable`); a durable run's from its module.
@@ -72,7 +95,7 @@ pub(crate) fn call(
         }
     };
     let stack = source.stack();
-    start(source, stack, host.step_host(), frame, done)
+    start(source, stack, step_host, frame, done)
         .map_err(|e| Stop::Internal(format!("a step instance's thread cannot start: {e}")))?;
     let wait = async move {
         Done::Step(

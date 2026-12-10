@@ -228,6 +228,12 @@ impl Site {
             }
             Before::Refuse(message) => Err(Stop::Unsupported(message).into()),
             Before::Diverged(message) => Err(Stop::Resume(message).into()),
+            // A replayed step's panic, which its instance reported when it
+            // ran (`cli.durable.step.panic`).
+            Before::Panicked(panic) => {
+                let report = format!("{}: {}\n", panic.category, panic.message);
+                Err(Stop::Step(report, Vec::new()).into())
+            }
             Before::Serve(reply) => {
                 // A served `.finish` ends its call: a resume's settled one
                 // holds a placeholder.
@@ -309,7 +315,27 @@ impl Site {
     where
         D: Fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> wasmtime::Result<Delivery>,
     {
-        let delivery = dispatch(caller, params, out)?;
+        // A step's `.start` asks the engine for its identity by this.
+        caller.data_mut().dispatching = Some(ticket);
+        let delivery = match dispatch(caller, params, out) {
+            Ok(delivery) => delivery,
+            Err(error) => {
+                // A guest panic the call raised: a step's ends the step
+                // (`cli.durable.step.panic`). A host failure writes nothing.
+                if let Some(Stop::Step(report, _)) = error.downcast_ref::<Stop>() {
+                    let first = report.lines().next().unwrap_or_default();
+                    let (category, message) = first.split_once(": ").unwrap_or((first, ""));
+                    let panic = hd_run::durable::Panic {
+                        category: category.to_owned(),
+                        message: message.to_owned(),
+                    };
+                    lock(engine)
+                        .panicked(call, ticket, &panic)
+                        .map_err(|e| journal_error(&e))?;
+                }
+                return Err(error);
+            }
+        };
         let mut reply = Vec::new();
         put_scalars(&mut reply, out);
         match &self.data {

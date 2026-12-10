@@ -4249,7 +4249,7 @@ impl Em<'_, '_, '_> {
                 self.f.helper(crate::task::thread_watch());
                 self.store(i)
             }
-            // `std-remote.steps.run`: a host leaf frame whose `hd:rt`
+            // `std-remote.steps.run.named`: a host leaf frame whose `hd:rt`
             // `step` runs the frame in a new step instance.
             "task_step_frame" => {
                 let leaf = crate::boundary::step_leaf(self.input, self.m, self.ty_of(args[0]))?;

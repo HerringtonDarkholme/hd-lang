@@ -66,6 +66,9 @@ const STEP_OWN_PROVIDER: &str = include_str!("programs/durable_runs/step_own_pro
 /// Prints `before`, then runs a step that starts another step.
 const STEP_NESTED: &str = include_str!("programs/durable_runs/step_nested.hd");
 
+/// Two steps of one name, the second slow, that return their keys.
+const STEP_KEY: &str = include_str!("programs/durable_runs/step_key.hd");
+
 /// Five test cases that hold when a step runs in place: one for each
 /// difference of a step instance (decision 10 of the durable design),
 /// and a nested step (decision 12).
@@ -488,7 +491,7 @@ fn a_steps_panic_is_the_runs_panic() {
     );
 }
 
-/// `cli.durable.step.record`, `cli.resume.resend`: a step stopped while
+/// `cli.resume.step.again`: a step stopped while
 /// it runs runs again, from its start, on a resume.
 #[test]
 fn a_step_stopped_while_it_runs_runs_again_on_a_resume() {
@@ -506,7 +509,7 @@ fn a_step_stopped_while_it_runs_runs_again_on_a_resume() {
     assert_eq!(resumed.status.code(), Some(0));
 }
 
-/// `cli.durable.step.record`, `cli.resume.replay`: a finished step's value
+/// `cli.resume.step.replay`: a finished step's value
 /// is replayed on a resume, and the step does not run again.
 #[test]
 fn a_finished_step_is_replayed_on_a_resume() {
@@ -589,6 +592,33 @@ fn a_nested_step_panics_and_ends_the_run() {
         "{}",
         text(&out.stderr)
     );
+}
+
+/// `std-durable.step-key`: a step's key is the run's id, its name and
+/// the count of earlier steps of that name, and a step run again on a
+/// resume keeps it. Outside a durable run's step there is none.
+#[test]
+fn a_steps_key_names_its_run_and_count_and_survives_a_resume() {
+    let dir = work("step-key", STEP_KEY);
+    // `outside`'s two rows, the first step's three, the second's start.
+    let (child, id) = start_in(
+        &dir,
+        &dir,
+        &["--engine", "wasmtime", "--durable", "main.hd"],
+        ("outside false", 6),
+    );
+    interrupt(child);
+    let resumed = run(&dir, &["resume", &id]);
+    assert_eq!(
+        text(&resumed.stdout),
+        format!("{id}/charge/0\n{id}/charge/1\n"),
+        "{}",
+        text(&resumed.stderr)
+    );
+    assert_eq!(resumed.status.code(), Some(0));
+    let dir = work("step-key-in-place", STEP_KEY);
+    let out = run(&dir, &["--engine", "wasmtime", "main.hd"]);
+    assert_eq!(text(&out.stdout), "outside false\nnone\nnone\n");
 }
 
 /// `std-remote.steps.run.captures`: a step whose captures hold a remote

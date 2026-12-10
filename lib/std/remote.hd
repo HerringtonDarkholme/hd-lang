@@ -254,13 +254,20 @@ impl Workers for LoopbackWorkers:
 fn crossing_sent[T < ?Copy](code: fn() -> T + Wire) -> List[u8]:
     panic("intrinsic")
 
-## Runs `code` in a new step instance, another instance of this program
-## that the host starts for it, and returns its result. The captures
+# The key of the step this instance runs; empty in any other instance.
+struct RunningStep:
+    key: string
+
+running := box(RunningStep { key: "" })
+
+## Runs `code`, the step named `name`, in a new step instance, another
+## instance of this program that the host starts for it, and returns its
+## result. The captures
 ## cross as a worker crossing's do, the instance's host providers serve
 ## its row, and it may suspend. `std.durable.step_do!` calls it where the
 ## host runs steps in step instances.
-## See [std-remote.steps.run](../../spec/std/remote.md#r-std-remote.steps.run).
-pub fn step_run![T < ?Copy & Wire, $ R](code: fn!() -> T + Wire $ R) -> T $ R:
+## See [std-remote.steps.run.named](../../spec/std/remote.md#r-std-remote.steps.run.named).
+pub fn step_run![T < ?Copy & Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R:
     # Before the step starts: the step instance has only the run's host
     # providers (std-remote.steps.run.providers), and no transport back
     # to this instance (std-remote.steps.run.captures).
@@ -270,7 +277,9 @@ pub fn step_run![T < ?Copy & Wire, $ R](code: fn!() -> T + Wire $ R) -> T $ R:
     frame := step_sent(code)
     if frame.is_empty():
         panic_with("durable-unsupported", "a step's captures hold a remote reference")
+    # The step's name, which its identity holds, then its frame.
     let mut out = WireOut { bytes: [] }
+    wire_put_string(&name, &mut out)
     out.leb(build_id())
     out.bytes.extend(frame)
     # The host answers with the bytes of the reply's `Ran`, and stops
@@ -296,6 +305,8 @@ pub fn step_serve![$ R]() -> void $ WorkerPort + R:
         .Some(frame) => frame
         .None => return
     let mut input = WireIn { bytes: frame, at: 0 }
+    # The step's key, which the host gives first (std-remote.steps.key).
+    running.key = wire_take_string(&mut input).unwrap_or("")
     reply := match (input.leb(), input.leb()):
         (.Some(build), .Some(number)) =>
             if build != build_id():
@@ -310,6 +321,13 @@ pub fn step_serve![$ R]() -> void $ WorkerPort + R:
                     .None => serve_wrong_home()
         _ => serve_wrong_home()
     $.use(WorkerPort).reply(reply)
+
+## The key of the step this instance runs, as its host gave it: empty
+## outside a step instance, or where the host gives none.
+## `std.durable.step_key` reads it.
+## See [std-remote.steps.key](../../spec/std/remote.md#r-std-remote.steps.key).
+pub fn step_running_key() -> string:
+    running.key
 
 # The transport of a step instance that has ended: a remote reference
 # its result held fails every call (`std-remote.steps.run.reference`).
