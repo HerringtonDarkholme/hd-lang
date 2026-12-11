@@ -1,5 +1,5 @@
 //! The property engine's instance (`std.testing.engine`,
-//! `docs/future-work/HEGEL_PORT.md` option (c)): one per worker, in a store
+//! docs/compiler/engines-and-test-runner.md §19.4): one per worker, in a store
 //! of its own outside the test pool, so a case's epoch deadline or trap
 //! never reaches it. The host drives it one `step` at a time: it stores
 //! the input, polls the engine's one case entry, and takes the answer

@@ -395,6 +395,13 @@ grants, arguments, seed, snapshot paths and temporary directory.
   The write runs after the guest finishes, outside the body's deadline, as
   a new file renamed over the old one.
 
+**Not doing.** Owner choices for the engine:
+- No caught panics: a caught panic leaves loan flags, tasks, scopes and half-changed objects with no recovery contract. In-instance reuse after a failure is parked with #2562.
+- No serialized engine continuation per attempt, and no rebuilding a dead engine from a host-side log after a Node timeout; shrinking stops instead.
+- No migration of old regression files; an entry without a version header is ignored with a notice.
+- No BigInt or two-half integer encoding: one `u64` index covers every range. No single length draw per collection, since it blocks element deletion.
+- No drops on unwind, no region reset in `std.rt.alloc`, no memory snapshot restore on Node, and no libhegel or host-side engine: the engine is hd.
+
 **`expect_panic`.** The panic's category is read from the instance's
 globals, and a matching category passes the case. Implementation
 differs: the emitter exports no category or message globals. A panic
