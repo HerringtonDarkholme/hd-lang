@@ -1,8 +1,9 @@
 # Q9 and Q10: a discard returns and keeps the instance, and a panic after
 # it is still a discard; a generator that uses exactly the draw limit runs
-# the body, and one that draws past it never does, each such case counted
-# against the discard limit (std-testing.runner.discard-returns,
-# std-testing.limit, std-testing.prop.discard-limit).
+# the body, and one that draws past it never does. Draw overruns have their
+# own generation health window; ordinary discards keep their discard limit
+# (std-testing.runner.discard-returns, std-testing.limit,
+# std-testing.prop.discard-limit, std-testing.prop.draw-overrun-health).
 run: hd test --seed 1
 exit: 1
 stdout: FAIL src/lib.hd:39: a panic after a discard is a discard
@@ -17,7 +18,7 @@ stdout:     src/lib.hd:50 test "at the limit the body runs"
 stdout:     input: 1
 stdout:     shrink: attempts 0, improvements 0, cache hits 0, validation runs 0
 stdout:     repro: hd test src/lib.hd --filter "at the limit the body runs" --seed 1
-stdout: FAIL src/lib.hd:51: past the limit the body never runs
-stdout:     the property discarded 21 cases, more than 10 times its 2 cases
+stdout: FAIL src/lib.hd:51: past the limit the body never runs (20 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes)
+stdout:     the property exceeded the draw limits (256 draws or 16,384 draw-buffer bytes) in 20 cases after 0 valid cases; raise the draw limit or draw less per case
 stdout:     repro: hd test src/lib.hd --filter "past the limit the body never runs" --seed 1
 stdout: test result: FAILED. 1 passed; 3 failed; 0 ignored
