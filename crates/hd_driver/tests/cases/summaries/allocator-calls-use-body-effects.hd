@@ -1,0 +1,78 @@
+# @dump: own
+# @build: v8 release std | wasmtime release std
+# Ordinary allocator calls and ordinary wrappers get body-derived write
+# summaries. Their spelling cannot prove a fresh return or private writes.
+# A header read after the call is reloaded unless IR effects prove it safe.
+use std.meta.inline
+use std.rt.alloc.{alloc, free_block}
+use std.rt.memory.{room, copy, new_string, string_bytes}
+use std.rt.cycle.hold_room
+
+struct Header:
+    size: usize
+
+@inline(.Never)
+fn allocate(n: usize) -> usize:
+    alloc(n)
+@inline(.Never)
+fn reserve(n: usize) -> usize:
+    room(n, 1)
+@inline(.Never)
+fn release(p: usize) -> void:
+    free_block(p)
+@inline(.Never)
+fn defer_release(p: usize) -> bool:
+    hold_room(p)
+
+fn direct_alloc(h: &Header, n: usize) -> usize:
+    before := h.size
+    p := alloc(n)
+    before + h.size + p
+
+fn wrapped_alloc(h: &Header, n: usize) -> usize:
+    before := h.size
+    p := allocate(n)
+    before + h.size + p
+
+fn direct_room(h: &Header, n: usize) -> usize:
+    before := h.size
+    p := room(n, 1)
+    before + h.size + p
+
+fn wrapped_room(h: &Header, n: usize) -> usize:
+    before := h.size
+    p := reserve(n)
+    before + h.size + p
+
+fn direct_free(h: &Header, p: usize) -> usize:
+    before := h.size
+    free_block(p)
+    before + h.size
+
+fn wrapped_free(h: &Header, p: usize) -> usize:
+    before := h.size
+    release(p)
+    before + h.size
+
+fn direct_hold(h: &Header, p: usize) -> usize:
+    before := h.size
+    _ := hold_room(p)
+    before + h.size
+
+fn wrapped_hold(h: &Header, p: usize) -> usize:
+    before := h.size
+    _ := defer_release(p)
+    before + h.size
+
+fn intrinsic_fresh(from: usize, n: usize) -> string:
+    text := new_string(n)
+    copy(string_bytes(text).address, from, n)
+    text
+
+fn parameter_write(address: usize, from: usize, n: usize) -> void:
+    copy(address, from, n)
+
+fn unknown_call(h: &Header, callback: fn() -> void) -> usize:
+    before := h.size
+    callback()
+    before + h.size
