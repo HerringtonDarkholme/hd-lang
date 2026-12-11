@@ -1,0 +1,26 @@
+# @dump: own counts
+# Carried uniqueness (#2919): two update loops of one list in sequence.
+# The first loop's hoisted check makes `*xs` unique, and nothing between
+# the loops can add an owner, so the second loop's check is carried
+# (`IsUnique carried`): it runs where it stands, only if the first did
+# not (a zero-trip first loop), and its loop keeps no check. In `update`
+# (plb2-sudoku's shape) the second loop's decision for `*sc` was deferred
+# behind a `continue`; it is carried too, and its in-loop check goes.
+fn advance(xs: &mut List[f64], dt: f64) -> void:
+    n := xs.len()
+    for i in 0..n:
+        for j in i + 1..n:
+            xs[i] = xs[i] - dt * xs[j]
+            xs[j] = xs[j] + dt * xs[i]
+    for i in 0..n:
+        xs[i] = xs[i] + dt
+
+fn update(sr: &mut List[i32], sc: &mut List[i32], cols: &List[usize]) -> void:
+    for c in 0..4:
+        sc[cols[c]] |= 1 << 7
+    for c in 0..4:
+        r := cols[c]
+        sr[r] += 1
+        if sr[r] != 1:
+            continue
+        sc[r] -= 1

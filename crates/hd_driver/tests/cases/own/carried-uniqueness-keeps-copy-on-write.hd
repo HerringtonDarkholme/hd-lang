@@ -1,0 +1,81 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Carried uniqueness (#2919) never removes copy-on-write. Each function
+# updates a list in two loops, so the second loop's check is carried
+# from the first's, or kept where something between may add an owner.
+# The copies the caller still holds keep their values: a copy taken
+# between the loops (`copy_between`), a caller's list that shares its
+# buffer (`shared_arg`), a zero-trip first loop whose check never ran
+# (`zero_trip`), and an outer loop whose second round skips the first
+# loop after its first round shared the list (`rounds`). `Grid.spread`
+# is plb2-sudoku's `update_rev`: the proofs put a conditional between
+# its carried check and its loop, which the checked builds' verifier
+# accepts; the caller's copy `sc0` keeps its values.
+struct Grid:
+    columns: List[List[usize]]
+
+impl Grid:
+    fn spread(&self, sr: &mut List[i32], sc: &mut List[i32], row: usize) -> void:
+        for c in 0..2:
+            sc[self.columns[row][c]] &= 0x7f
+        for c in 0..2:
+            column := self.columns[row][c]
+            for r in 0..2:
+                rr := self.columns[column][r]
+                sr[rr] -= 1
+                if sr[rr] != 0:
+                    continue
+                p := self.columns[rr]
+                sc[p[0]] += 1
+                sc[p[1]] += 1
+
+fn copy_between(xs: &mut List[i32]) -> List[i32]:
+    n := xs.len()
+    for i in 0..n:
+        xs[i] = xs[i] + 1
+    ys := *xs
+    for i in 0..n:
+        xs[i] = xs[i] * 10
+    ys
+
+fn twice(xs: &mut List[i32], m: usize) -> void:
+    n := xs.len()
+    for i in 0..m:
+        xs[i] = xs[i] + 1
+    for i in 0..n:
+        xs[i] = xs[i] * 10
+
+fn rounds(xs: &mut List[i32]) -> List[List[i32]]:
+    let mut snaps: List[List[i32]] = []
+    n := xs.len()
+    for round in 0..3:
+        m := if round == 1: 0 else: n
+        for i in 0..m:
+            xs[i] = xs[i] + 1
+        for i in 0..n:
+            xs[i] = xs[i] * 2
+        snaps.push(*xs)
+    snaps
+
+pub fn main() -> void $ Console:
+    let mut a = [+1, +2, +3]
+    b := copy_between(&mut a)
+    println("copy_between ${debug(a)} ${debug(b)}")
+    c := [+1, +2, +3]
+    let mut d = c
+    k := d.len()
+    twice(&mut d, k)
+    println("shared_arg ${debug(c)} ${debug(d)}")
+    e := [+1, +2, +3]
+    let mut f = e
+    twice(&mut f, 0)
+    println("zero_trip ${debug(e)} ${debug(f)}")
+    let mut g = [+1, +2, +3]
+    snaps := rounds(&mut g)
+    println("rounds ${debug(g)} ${debug(snaps)}")
+    grid := Grid { columns: [[1, 2], [0, 2], [0, 1]] }
+    let mut sr = [+1, +1, +2]
+    sc0 := [+129, +130, +131]
+    let mut sc = sc0
+    grid.spread(&mut sr, &mut sc, 0)
+    println("spread ${debug(sr)} ${debug(sc0)} ${debug(sc)}")

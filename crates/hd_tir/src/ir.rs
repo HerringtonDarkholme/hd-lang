@@ -1217,6 +1217,14 @@ pub mod unique_word {
     /// (`own::hoist::repeats`): no check runs. This decision precedes
     /// hoisting, which may later move its earlier check out of the loop.
     pub const REPEAT: u32 = 4;
+    /// Hoisted out of the loop that follows it, where an earlier hoisted
+    /// (or carried) check of the same place word in its block already
+    /// made the buffer unique if its loop's entry test let it run, with
+    /// nothing between that can add an owner (`own::hoist::carries`). It
+    /// runs where it stands, and only when that earlier check did not:
+    /// the backend keeps one flag per place word, cleared before each
+    /// hoisted check's guard and set by every check that runs.
+    pub const CARRIED: u32 = 8;
 }
 
 /// A `Drop`'s data word b: its reason (`own::Reason::from_word`) and flags.

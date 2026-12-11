@@ -834,7 +834,13 @@ shims of the parts that have their own. A heap object's release glue
   dereference reads the reference as its referent's address
   (`place_header`); the `COVERED` ones in the loop run no check. A
   hoisted `IsUnique` with a value (`hd_opt::prove`) stores the header
-  its check leaves there, for the loop's element accesses. The checker
+  its check leaves there, for the loop's element accesses. A carried one
+  ("Carried uniqueness") runs where it stands, under `if !flag`, and
+  sets the flag; a hoisted check whose place word a carried check names
+  sets that flag to its guard's condition (`local.tee`), or to 1 with no
+  guard (`Em::carried_flag`, one `i32` local per word). A value rather
+  than a store on each arm: Cranelift then sees the flag as the guard's
+  test, keeps the guard's layout, and needs no join for it. The checker
   writes element
   references as plain `Ref`s, and element reads as
   plain `Read`s (docs/compiler/tir-v2.md, "What the checker emits"); TIR has

@@ -1,0 +1,64 @@
+# @dump: own
+# Carried uniqueness (#2919) stops at what may add an owner of the list
+# between two update loops. A copy of it (`copied`) or a call that
+# takes it (`kept`) keeps a check at each change: hoisting refuses a
+# place whose header the body copies or lends to a call. Any other call
+# (`called`) and a suspension point (`waited!`) between two hoisted
+# checks keep the second `hoisted`, not `carried`: the pass asks
+# nothing of a call. In `zero_trip` the first loop may run no round, so its
+# check may not run: the second is carried, which the backend runs
+# unless the first one did.
+use std.meta.inline
+use std.time.{Clock, ms, sleep}
+
+@inline(.Never)
+fn total(xs: &List[i32]) -> i32:
+    let t = +0
+    for x in xs:
+        t = t + x
+    t
+
+fn copied(xs: &mut List[i32]) -> List[i32]:
+    n := xs.len()
+    for i in 0..n:
+        xs[i] = +1
+    ys := *xs
+    for i in 0..n:
+        xs[i] = +2
+    ys
+
+fn kept(xs: &mut List[i32]) -> i32:
+    n := xs.len()
+    for i in 0..n:
+        xs[i] = +1
+    t := total(xs)
+    for i in 0..n:
+        xs[i] = +2
+    t
+
+@inline(.Never)
+fn tick(n: usize) -> usize:
+    n + 1
+
+fn called(xs: &mut List[i32]) -> usize:
+    n := xs.len()
+    for i in 0..n:
+        xs[i] = +1
+    m := tick(n)
+    for i in 0..n:
+        xs[i] = +2
+    m
+
+fn waited!(xs: &mut List[i32]) -> void $ Clock:
+    n := xs.len()
+    for i in 0..n:
+        xs[i] = +1
+    sleep!(1ms)
+    for i in 0..n:
+        xs[i] = +2
+
+fn zero_trip(xs: &mut List[i32], m: usize) -> void:
+    for i in 0..m:
+        xs[i] = +1
+    for i in 0..xs.len():
+        xs[i] = +2

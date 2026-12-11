@@ -93,7 +93,12 @@ pub fn reason(b: &Body, i: usize) -> Option<Reason> {
             Reason::from_word(crate::ir::count::Info::read(b, i)?.reason)
         }
         Tag::Drop => Reason::from_word(w & !crate::ir::drop_word::FRESH),
-        Tag::IsUnique if matches!(w, 0 | unique_word::HOISTED | unique_word::DEFERRED) => {
+        Tag::IsUnique
+            if matches!(
+                w,
+                0 | unique_word::HOISTED | unique_word::DEFERRED | unique_word::CARRIED
+            ) =>
+        {
             Reason::MayBeShared
         }
         Tag::Read if w == ReadMode::Copy as u32 => Reason::Conservative("copy read"),

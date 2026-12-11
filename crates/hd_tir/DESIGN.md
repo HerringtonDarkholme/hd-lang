@@ -813,8 +813,10 @@ owned section, below). Each has a place in a and
 nothing in b but `IsUnique`. Its b is 0 for a plain check,
 `unique_word::HOISTED` before a loop, `DEFERRED_INIT` for a loop decision
 initialized without copying, `DEFERRED_CACHE` for an initialized decision
-that can also cache a stable header, `DEFERRED` for covered writes, or `FRESH`
-or `REPEAT` when an existing fact already proves uniqueness. The type is `void`.
+that can also cache a stable header, `DEFERRED` for covered writes, `FRESH`
+or `REPEAT` when an existing fact already proves uniqueness, or `CARRIED`
+for a later loop's check that runs only when its block's earlier hoisted
+check of the same place word did not ("Carried uniqueness"). The type is `void`.
 
 | Tag | Meaning |
 | --- | --- |

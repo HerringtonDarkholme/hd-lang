@@ -6520,6 +6520,50 @@ fn repeated_checks_behind_a_reference_cost_linear_hoist_scans() {
     });
 }
 
+// Ownership: #2919, carried uniqueness walks each block's statements
+// between two loops that hoist a check once, so a block of `width`
+// sequential update loops, `depth` branches deep, costs work linear in
+// the loops, each later loop's check carried from the one before.
+/// `width` loops in sequence, each changing every element of `*xs`,
+/// under `depth` nested `if`s.
+fn sequential_update_loops(width: usize, depth: usize) -> String {
+    let mut s = String::from("fn run(xs: &mut List[i32], k: usize, c: bool) -> void:\n");
+    for d in 0..depth {
+        let _ = writeln!(s, "{}if c:", "    ".repeat(d + 1));
+    }
+    let pad = "    ".repeat(depth + 1);
+    for w in 0..width {
+        let _ = writeln!(s, "{pad}for i in 0..k:\n{pad}    xs[i] = xs[i] + {}", w % 7);
+    }
+    s.push_str(
+        "\npub fn main() -> void $ Console:\n    let mut xs = [+1, +2, +3]\n    run(&mut xs, 3, true)\n    println(xs[0])\n",
+    );
+    s
+}
+
+#[test]
+fn carried_uniqueness_costs_linear_hoist_scans() {
+    on_test_stack(|| {
+        let mut base = 0;
+        for width in [100, 1000] {
+            let (out, work) = hd_tir::work::count_hoist_scan_work(|| {
+                build_at(
+                    &sequential_update_loops(width, 20),
+                    hd_driver::OptLevel::Optimized,
+                )
+            });
+            assert!(!out.diags.has_errors(), "{width}: {}", out.render());
+            if width == 100 {
+                base = work;
+            }
+            assert!(
+                base > 0 && work <= 10 * base + 100,
+                "hoist scan work for 100 and {width} loops: {base}, {work}"
+            );
+        }
+    });
+}
+
 // Checker: #2623, a call cycle's inferred row settles by a worklist, so each
 // edge is revisited only when its callee's row grew.
 /// The issue's `gen.py N fwd`, with `fan` calls per function: a cycle of `n`

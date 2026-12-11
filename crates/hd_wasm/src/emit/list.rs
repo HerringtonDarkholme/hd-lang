@@ -173,6 +173,19 @@ impl Em<'_, '_, '_> {
             })
             .filter(|_| self.susp.is_none())
             .and_then(|l| hd_tir::own::entry_test(self.b, &self.topo, l).map(|e| (l, e)));
+        // A carried check later in the block reads whether one of these
+        // ran: the flag takes the guard's condition (`local.tee`), or 1
+        // when no guard stands over the checks. A value, not a store on
+        // each arm, so the code generator keeps the guard's fall-through
+        // layout and needs no join for the flag.
+        let mut flags = Vec::new();
+        for &i in &uniques {
+            if self.b.data[i as usize][1] == hd_tir::ir::unique_word::HOISTED
+                && let Some(flag) = self.carried_flag(self.b.data[i as usize][0])
+            {
+                flags.push(flag);
+            }
+        }
         if let Some((l, e)) = test {
             let prefix: Vec<u32> = hd_tir::own::loop_statements(self.b, l)
                 .take(e.prefix)
@@ -214,7 +227,15 @@ impl Em<'_, '_, '_> {
             if e.leaves_on_true {
                 self.f.op(I::I32Eqz);
             }
+            for &flag in &flags {
+                self.f.op(I::LocalTee(flag));
+            }
             self.f.op(I::If(BlockType::Empty));
+        } else {
+            for &flag in &flags {
+                self.f.i32(1);
+                self.f.set(flag);
+            }
         }
         let was = self.f.reason;
         for i in uniques {
@@ -244,6 +265,25 @@ impl Em<'_, '_, '_> {
             self.f.op(I::End);
         }
         Ok(())
+    }
+
+    /// The flag of place word `word` that carried checks read
+    /// (`unique_word::CARRIED`), a local made on first use; `None` when no
+    /// carried check names the word. The words are gathered on the first
+    /// question, one pass over the body's instructions.
+    pub(super) fn carried_flag(&mut self, word: u32) -> Option<u32> {
+        let b = self.b;
+        let words = self.carried.get_or_insert_with(|| {
+            (0..b.len())
+                .filter(|&x| {
+                    b.tags[x] == hd_tir::ir::Tag::IsUnique
+                        && b.data[x][1] == hd_tir::ir::unique_word::CARRIED
+                })
+                .map(|x| (b.data[x][0], None))
+                .collect()
+        });
+        let slot = words.get_mut(&word)?;
+        Some(*slot.get_or_insert_with(|| self.f.local(Val::I32)))
     }
 
     /// The element type of list type `t`.
