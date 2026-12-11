@@ -50,8 +50,7 @@
         br 0
       end
     end
-    local.get $t0
-    i32.load $heap
+    local.get $t3
     local.get $t2
     i32.add
     i32.load8_u $heap

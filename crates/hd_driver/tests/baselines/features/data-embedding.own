@@ -16,15 +16,13 @@ impl Stamp:
 >   local $0 self: &Stamp [param read]
 >   local $1 self: string [read]
 >   %0 = Read borrow [*$0 .by] : string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Store [$1] %0 : ()
->   %3 = Read borrow [$1] : string
->   %4 = Call std/core/bytes_len[] (%3) tail : usize
->   %5 = Break L0 %4 : never
->   %6 = Block - : usize
->   %7 = Scope %6 [] : usize
->   %8 = LoanClose %1 : ()
->   %9 = Block %7 : usize
+>   %1 = Store [$1] %0 : ()
+>   %2 = Read borrow [$1] : string
+>   %3 = Call std/core/bytes_len[] (%2) tail : usize
+>   %4 = Break L0 %3 : never
+>   %5 = Block - : usize
+>   %6 = Scope %5 [] : usize
+>   %7 = Block %6 : usize
 >   summary kept []
 
 struct Post:
@@ -66,32 +64,30 @@ fn promoted(p: Post) -> usize:
 >   %7 = Read borrow [$0 .Stamp] : Stamp
 >   %8 = Store [$3] %7 : ()
 >   %9 = Read borrow [$3 .by] : string
->   %10 = LoanBegin %9 #0 : ()
->   %11 = Store [$4] %9 : ()
->   %12 = Read borrow [$4] : string
->   %13 = Call std/core/bytes_len[] (%12) : usize
->   %14 = Break L1 %13 : never
->   %15 = Block - : usize
->   %16 = Scope %15 [] : usize
->   %17 = LoanClose %10 : ()
->   %18 = Break L2 %16 : never
->   %19 = Block - : usize
->   %20 = Scope %19 [] : usize
->   %21 = Prim Add [%6 %20] : usize
->   %22 = Read borrow [$0 .title] : string
->   %23 = Store [$2] %22 : ()
->   %24 = Read borrow [$2] : string
->   %25 = Call std/core/bytes_len[] (%24) : usize
->   %26 = Break L0 %25 : never
->   %27 = Block - : usize
->   %28 = Scope %27 [] : usize
->   %29 = Prim Add [%21 %28] : usize
->   %30 = Intrinsic ParamOwned [0:i32] : bool
->   %31 = Drop [$0] : ()
->   %32 = Block - : ()
->   %33 = If %30 [%32 -] : ()
->   %34 = Release %35 Exit local $0 #2 : ()
->   %35 = Block %29 : usize
+>   %10 = Store [$4] %9 : ()
+>   %11 = Read borrow [$4] : string
+>   %12 = Call std/core/bytes_len[] (%11) : usize
+>   %13 = Break L1 %12 : never
+>   %14 = Block - : usize
+>   %15 = Scope %14 [] : usize
+>   %16 = Break L2 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Prim Add [%6 %18] : usize
+>   %20 = Read borrow [$0 .title] : string
+>   %21 = Store [$2] %20 : ()
+>   %22 = Read borrow [$2] : string
+>   %23 = Call std/core/bytes_len[] (%22) : usize
+>   %24 = Break L0 %23 : never
+>   %25 = Block - : usize
+>   %26 = Scope %25 [] : usize
+>   %27 = Prim Add [%19 %26] : usize
+>   %28 = Intrinsic ParamOwned [0:i32] : bool
+>   %29 = Drop [$0] : ()
+>   %30 = Block - : ()
+>   %31 = If %28 [%30 -] : ()
+>   %32 = Release %33 Exit local $0 #2 : ()
+>   %33 = Block %27 : usize
 >   summary kept [] borrows [$0]
 
 fn stamp_of(p: &Post) -> Stamp:

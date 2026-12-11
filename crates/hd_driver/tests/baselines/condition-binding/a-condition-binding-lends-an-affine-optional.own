@@ -3,52 +3,52 @@
 app/main/main
   local $0 tokens: UniqList[Token] [read assigned captured captured-assigned]
   local $1 owned: Token? [:= read assigned captured]
-  %44 = Ref mut local [$0] : &mut UniqList[Token]
-  %45 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].pop[Token] (%44) : Token?
-  %46 = LoanEnd [%44] : ()
-  %47 = Drop [$0] : ()
-  %49 = Store [$1] %45 : ()
-  %50 = Ref local [$1] : &(Token?)
-  %51 = Call std/option/impl[T < ?Copy] T?.is_some[Token] (%50) : bool
-  %52 = LoanEnd [%50] : ()
-  %53 = Read move [$1] : Token?
-  %54 = Intrinsic Empty [] : ()
-  %55 = Call std/option/impl[T < ?Copy] T?.expect[Token] (%53, "token") : Token
-  %56 = Await app/main/consume[] (%55) : ()
-  %57 = Release %56 Operation child #2 : ()
-  %58 = Block - : ()
-  %59 = If %51 [%58 -] : ()
-  %60 = Drop [$1] : ()
-  %62 = Drop [$1] : ()
-  %63 = Return - #2 : never
+  %40 = Ref mut local [$0] : &mut UniqList[Token]
+  %41 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].pop[Token] (%40) : Token?
+  %42 = LoanEnd [%40] : ()
+  %43 = Drop [$0] : ()
+  %45 = Store [$1] %41 : ()
+  %46 = Ref local [$1] : &(Token?)
+  %47 = Call std/option/impl[T < ?Copy] T?.is_some[Token] (%46) : bool
+  %48 = LoanEnd [%46] : ()
+  %49 = Read move [$1] : Token?
+  %50 = Intrinsic Empty [] : ()
+  %51 = Call std/option/impl[T < ?Copy] T?.expect[Token] (%49, "token") : Token
+  %52 = Await app/main/consume[] (%51) : ()
+  %53 = Release %52 Operation child #2 : ()
+  %54 = Block - : ()
+  %55 = If %47 [%54 -] : ()
+  %56 = Drop [$1] : ()
+  %58 = Drop [$1] : ()
+  %59 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $0 cell, $1 cell
-  cancel %56 releases [%2147483649 %4294967295]
+  cancel %52 releases [%2147483649 %4294967295]
 == @build: checked
 app/main/main
   local $0 tokens: UniqList[Token] [read assigned captured captured-assigned]
   local $1 owned: Token? [:= read assigned captured]
-  %44 = Ref mut local [$0] : &mut UniqList[Token]
-  %45 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].pop[Token] (%44) : Token?
-  %46 = LoanEnd [%44] : ()
-  %47 = Drop [$0] : ()
-  %49 = Store [$1] %45 : ()
-  %50 = Ref local [$1] : &(Token?)
-  %51 = Call std/option/impl[T < ?Copy] T?.is_some[Token] (%50) : bool
-  %52 = LoanEnd [%50] : ()
-  %53 = Read move [$1] : Token?
-  %54 = Intrinsic Empty [] : ()
-  %55 = Call std/option/impl[T < ?Copy] T?.expect[Token] (%53, "token") : Token
-  %56 = Await app/main/consume[] (%55) : ()
-  %57 = Release %56 Operation child #2 : ()
-  %58 = Block - : ()
-  %59 = If %51 [%58 -] : ()
-  %60 = Drop [$1] : ()
-  %62 = Drop [$1] : ()
-  %63 = Return - #2 : never
+  %40 = Ref mut local [$0] : &mut UniqList[Token]
+  %41 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].pop[Token] (%40) : Token?
+  %42 = LoanEnd [%40] : ()
+  %43 = Drop [$0] : ()
+  %45 = Store [$1] %41 : ()
+  %46 = Ref local [$1] : &(Token?)
+  %47 = Call std/option/impl[T < ?Copy] T?.is_some[Token] (%46) : bool
+  %48 = LoanEnd [%46] : ()
+  %49 = Read move [$1] : Token?
+  %50 = Intrinsic Empty [] : ()
+  %51 = Call std/option/impl[T < ?Copy] T?.expect[Token] (%49, "token") : Token
+  %52 = Await app/main/consume[] (%51) : ()
+  %53 = Release %52 Operation child #2 : ()
+  %54 = Block - : ()
+  %55 = If %47 [%54 -] : ()
+  %56 = Drop [$1] : ()
+  %58 = Drop [$1] : ()
+  %59 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $0 cell, $1 cell
-  cancel %56 releases [%2147483649 %4294967295]
+  cancel %52 releases [%2147483649 %4294967295]
 == @build: release
 app/main/main
   local $0 tokens: UniqList[Token] [read assigned captured captured-assigned]

@@ -30,15 +30,13 @@ impl Describe for Service by Logger
 >   local $0 self: &Service [param]
 >   local $1 self: Logger [read]
 >   %0 = Read borrow [*$0 .Logger] : Logger
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Store [$1] %0 : ()
->   %3 = Read copy [$1 .name] : string
->   %4 = Retain %3 Value #0 : ()
->   %5 = Break L0 %3 : never
->   %6 = Block - : string
->   %7 = Scope %6 [] : string
->   %8 = LoanClose %1 : ()
->   %9 = Block %7 : string
+>   %1 = Store [$1] %0 : ()
+>   %2 = Read copy [$1 .name] : string
+>   %3 = Retain %2 Value #0 : ()
+>   %4 = Break L0 %2 : never
+>   %5 = Block - : string
+>   %6 = Scope %5 [] : string
+>   %7 = Block %6 : string
 >   summary kept []
 
 fn delegated(s: Service) -> usize:
@@ -48,28 +46,26 @@ fn delegated(s: Service) -> usize:
 >   local $1 $ref: string [read assigned mutated]
 >   local $4 self: Logger [read]
 >   %0 = Read borrow [$0 .Logger] : Logger
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Store [$4] %0 : ()
->   %3 = Read borrow [$4 .name] : string
->   %4 = Break L1 %3 : never
->   %5 = Block - : string
->   %6 = Scope %5 [] : string
->   %7 = LoanClose %1 : ()
->   %8 = Break L2 %6 : never
->   %9 = Block - : string
->   %10 = Scope %9 [] : string
->   %11 = Store [$1] %10 : ()
->   %12 = Read borrow [$1] : string
->   %13 = Call std/core/bytes_len[] (%12) tail : usize
->   %14 = Break L0 %13 : never
->   %15 = Block - : usize
->   %16 = Scope %15 [] : usize
->   %17 = Intrinsic ParamOwned [0:i32] : bool
->   %18 = Drop [$0] : ()
->   %19 = Block - : ()
->   %20 = If %17 [%19 -] : ()
->   %21 = Release %22 Exit local $0 #2 : ()
->   %22 = Block %16 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read borrow [$4 .name] : string
+>   %3 = Break L1 %2 : never
+>   %4 = Block - : string
+>   %5 = Scope %4 [] : string
+>   %6 = Break L2 %5 : never
+>   %7 = Block - : string
+>   %8 = Scope %7 [] : string
+>   %9 = Store [$1] %8 : ()
+>   %10 = Read borrow [$1] : string
+>   %11 = Call std/core/bytes_len[] (%10) tail : usize
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Intrinsic ParamOwned [0:i32] : bool
+>   %16 = Drop [$0] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $0 #2 : ()
+>   %20 = Block %14 : usize
 >   summary kept [] borrows [$0]
 
 fn explicit(s: Service) -> usize:

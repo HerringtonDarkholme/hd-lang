@@ -140,10 +140,11 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.set $t13
+            local.tee $t13
+            local.set $t14
             local.get $t0
             i32.load $heap
-            local.get $t13
+            local.get $t14
             i32.const 16
             i32.mul
             i32.add

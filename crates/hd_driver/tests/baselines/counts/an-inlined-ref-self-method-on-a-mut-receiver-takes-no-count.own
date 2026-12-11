@@ -29,11 +29,9 @@ impl Bag:
 > app/main/impl Bag.items_ref
 >   local $0 self: &Bag [param read]
 >   %0 = Ref local [*$0 .items] : &List[i32]
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Call app/main/first[] (%0) tail : usize
->   %3 = LoanClose %1 : ()
->   %4 = LoanEnd [%0] : ()
->   %5 = Block %2 : usize
+>   %1 = Call app/main/first[] (%0) tail : usize
+>   %2 = LoanEnd [%0] : ()
+>   %3 = Block %1 : usize
 >   summary kept []
 
     fn add(&mut self) -> usize:
@@ -52,18 +50,16 @@ impl Bag:
 >   %9 = Block - : ()
 >   %10 = Block - : ()
 >   %11 = Ref local [*$0 .items] : &List[i32]
->   %12 = LoanBegin %11 #0 : ()
->   %13 = Call app/main/first[] (%11) : usize
->   %14 = LoanClose %12 : ()
->   %15 = LoanEnd [%11] : ()
->   %16 = Break L0 %13 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = Prim Add [%8 %18] : usize
->   %20 = Store [*$0 .n] %19 : ()
->   %22 = Block %21 : usize
+>   %12 = Call app/main/first[] (%11) : usize
+>   %13 = LoanEnd [%11] : ()
+>   %14 = Break L0 %12 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Prim Add [%8 %16] : usize
+>   %18 = Store [*$0 .n] %17 : ()
+>   %20 = Block %19 : usize
         self.n
->   %21 = Read copy [*$0 .n] : usize
+>   %19 = Read copy [*$0 .n] : usize
 >   summary kept [] writes
 
 @inline(.Never)

@@ -4,13 +4,8 @@ app/main/walk
   local $1 score: &dyn Score [param read]
   local $2 sink: &mut dyn Sink [param read]
   %0 = Read borrow [*$2] : Sink
-  %1 = LoanBegin %0 #0 : ()
-  %2 = Read borrow [*$1] : Score
-  %3 = LoanBegin %2 #0 : ()
-  %4 = Read copy [*$0 .value] : i64
-  %5 = Call app/main/Score.value for Score [] via TraitValue (%2, %4) : i64
-  %6 = LoanClose %3 : ()
-  %7 = LoanBegin %0 #2 : ()
-  %8 = Call app/main/Sink.emit for Sink [] via TraitValue (%0, %5) : ()
-  %9 = LoanClose %1 : ()
+  %1 = Read borrow [*$1] : Score
+  %2 = Read copy [*$0 .value] : i64
+  %3 = Call app/main/Score.value for Score [] via TraitValue (%1, %2) : i64
+  %4 = Call app/main/Sink.emit for Sink [] via TraitValue (%0, %3) : ()
   summary kept [] writes relies [$0] recursive

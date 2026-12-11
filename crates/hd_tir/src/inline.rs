@@ -877,11 +877,13 @@ fn stable_read(body: &Body, i: usize) -> Option<LocalId> {
 /// starts at the call: a whole read of an unchanged parameter of a local
 /// reference type (`local_ref`; [`stable_local`]) or its weakening
 /// (`&mut T` to `&T`), whose places then name that parameter; or a `Ref`
-/// of a local no closure captures, then fields, which the copy then names
-/// itself. Neither root changes while the copy runs, and a field step
-/// moves nothing, so the address holds. A `Ref` through a dereference, an
-/// element or a payload, or of a variable a closure shares, may cross a
-/// pointer or move: the checker made it a run-time loan site (`sites`,
+/// of a local no closure captures, or through such an unchanged reference
+/// parameter (`&mut self.items`), then fields, which the copy then names
+/// itself. Neither root changes while the copy runs, the parameter's
+/// referent stays put while it borrows it, and a field step moves nothing,
+/// so the address holds. A `Ref` through another dereference, an element
+/// or a payload, or of a variable a closure shares, may cross a pointer or
+/// move: the checker made it a run-time loan site (`sites`,
 /// [`loan_sites`]), and it keeps its loan and its binding. Asked of the
 /// caller before its renumbering.
 ///
@@ -910,10 +912,21 @@ fn plain_target(
                 return None;
             };
             let captured = local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED;
+            let flags = body.local_flags[l.idx()];
             work!(1 + place.proj.len());
-            (place.proj.iter().all(|s| matches!(s, Proj::Field(_)))
-                && body.local_flags[l.idx()] & captured == 0)
-                .then_some(Target::Place(place))
+            let fields = |steps: &[Proj]| steps.iter().all(|s| matches!(s, Proj::Field(_)));
+            let named = match place.proj.split_first() {
+                // Through an unchanged reference parameter, whose referent
+                // holds still while the parameter borrows it.
+                Some((Proj::Deref, rest)) => {
+                    flags & local_flags::PARAM != 0
+                        && flags & (local_flags::ASSIGNED | captured) == 0
+                        && local_ref(body.local_ty[l.idx()])
+                        && fields(rest)
+                }
+                _ => flags & captured == 0 && fields(&place.proj),
+            };
+            named.then_some(Target::Place(place))
         }
         _ => None,
     }
@@ -1718,6 +1731,9 @@ mod tests {
         /// A `Ref` of a local `i32` with these flags and steps, under a
         /// `LoanBegin` with `site`.
         Local(u16, Vec<Proj>, bool),
+        /// A `Ref` through its own parameter of this type and these flags:
+        /// a dereference, then these steps (`&mut self.items`).
+        Through(Ty, u16, Vec<Proj>),
     }
 
     /// A caller of `put` passing `arg` and `1`, and the call.
@@ -1748,6 +1764,19 @@ mod tests {
                     b.emit(Tag::LoanBegin, made.0, 0, Ty::VOID, N);
                 }
                 made
+            }
+            Arg::Through(outer, flags, rest) => {
+                let p = b.local(outer, Symbol::from_raw(2), local_flags::PARAM | flags, N);
+                // `%0`, which an element step may index by.
+                b.get(p, outer, N);
+                let mut proj = vec![Proj::Deref];
+                proj.extend(rest);
+                let place = b.place(&Place {
+                    root: PlaceRoot::Local(p),
+                    proj,
+                });
+                let word = crate::ir::ref_word::LOCAL | crate::ir::ref_word::MUT;
+                b.emit(Tag::Ref, place, word, reference, N)
             }
         };
         let one = b.const_value(Ty::I32, 1);
@@ -1807,6 +1836,24 @@ mod tests {
         assert_eq!(named(&pool, &put, reference, elem), 0);
         let deref = Arg::Local(0, vec![Proj::Deref], false);
         assert_eq!(named(&pool, &put, reference, deref), 0);
+        // Through an unchanged reference parameter (`&mut self.items`):
+        // its referent holds still while the parameter borrows it.
+        let through = |flags, rest| Arg::Through(reference, flags, rest);
+        assert_eq!(named(&pool, &put, reference, through(0, vec![])), 1);
+        // Reassigned or shared, the parameter may name another referent;
+        // past an element or a second dereference the place may move or
+        // cross a pointer.
+        for (flags, rest) in [
+            (local_flags::ASSIGNED, vec![]),
+            (local_flags::CAPTURED, vec![]),
+            (0, vec![Proj::Elem(Ref(0))]),
+            (0, vec![Proj::Deref]),
+        ] {
+            assert_eq!(named(&pool, &put, reference, through(flags, rest)), 0);
+        }
+        // Through a `*mut` parameter the `Ref` crosses its object.
+        let pointer = Arg::Through(mutable(&pool, true), 0, vec![]);
+        assert_eq!(named(&pool, &put, reference, pointer), 0);
         // A counted reference (`*mut T`) takes a run-time loan.
         let counted = mutable(&pool, true);
         let put_counted = writer(counted, Whole::No, 0, 1);
@@ -1838,6 +1885,8 @@ mod tests {
             (Arg::Param(0), vec![Proj::Deref], 1),
             // `x`'s own initialization, then the copy's write.
             (Arg::Local(0, Vec::new(), false), vec![], 2),
+            // The place through the parameter, then the copy's steps.
+            (Arg::Through(reference, 0, Vec::new()), vec![Proj::Deref], 1),
         ] {
             let (mut body, call) = writer_caller(reference, arg);
             let put = writer(reference, Whole::No, 0, 1);
@@ -1880,21 +1929,29 @@ mod tests {
     fn place_params_cost_linear_work_at_width_10000() {
         let pool = hd_types::InternPool::default();
         let reference = mutable(&pool, false);
-        let mut costs = Vec::new();
-        for rows in [1000, 10_000] {
-            let put = writer(reference, Whole::Unused, 0, rows);
-            let (caller, call) = writer_caller(reference, Arg::Param(0));
-            crate::measurements::reset();
-            let sites = super::loan_sites(&caller);
-            let places = super::place_params(&caller, call, &put, &local_ref(&pool), &sites);
-            let work = crate::measurements::total();
-            assert_eq!(places, 1);
-            assert!(
-                work <= 4 * (put.len() + caller.len() + put.local_ty.len()),
-                "work={work}"
-            );
-            costs.push(work);
+        // The argument a parameter, or a `Ref` through one.
+        for through in [false, true] {
+            let mut costs = Vec::new();
+            for rows in [1000, 10_000] {
+                let put = writer(reference, Whole::Unused, 0, rows);
+                let arg = if through {
+                    Arg::Through(reference, 0, Vec::new())
+                } else {
+                    Arg::Param(0)
+                };
+                let (caller, call) = writer_caller(reference, arg);
+                crate::measurements::reset();
+                let sites = super::loan_sites(&caller);
+                let places = super::place_params(&caller, call, &put, &local_ref(&pool), &sites);
+                let work = crate::measurements::total();
+                assert_eq!(places, 1);
+                assert!(
+                    work <= 4 * (put.len() + caller.len() + put.local_ty.len()),
+                    "work={work}"
+                );
+                costs.push(work);
+            }
+            assert!(costs[1] <= 11 * costs[0], "{costs:?}");
         }
-        assert!(costs[1] <= 11 * costs[0], "{costs:?}");
     }
 }

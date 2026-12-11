@@ -32,25 +32,21 @@ fn left_or_right(pair: &Pair, left: bool) -> &User:
 >   local $2 o: &User? [read assigned]
 >   %0 = Read copy [$1] : bool
 >   %1 = Ref local [*$0 .left] : &User
->   %2 = LoanBegin %1 #0 : ()
->   %3 = NewVariant #1 [%1] : &User?
->   %4 = Block %3 : &User?
->   %5 = NewVariant #0 [] : &User?
->   %6 = Block %5 : &User?
->   %7 = If %0 [%4 %6] : &User?
->   %8 = Store [$2] %7 : ()
->   %19 = Block %13 : &User
+>   %2 = NewVariant #1 [%1] : &User?
+>   %3 = Block %2 : &User?
+>   %4 = NewVariant #0 [] : &User?
+>   %5 = Block %4 : &User?
+>   %6 = If %0 [%3 %5] : &User?
+>   %7 = Store [$2] %6 : ()
+>   %15 = Block %11 : &User
     o.unwrap_or(&pair.right)
->   %9 = Read move [$2] : &User?
->   %10 = Intrinsic Empty [] : ()
->   %11 = Ref local [*$0 .right] : &User
->   %12 = LoanBegin %11 #0 : ()
->   %13 = Call std/option/impl[T < ?Copy] T?.unwrap_or[&User] (%9, %11) tail : &User
->   %14 = Retain %13 Operation operand 0 #0 : ()
->   %15 = LoanClose %2 : ()
->   %16 = LoanClose %12 : ()
->   %17 = LoanEnd [%11] : ()
->   %18 = LoanEnd [%9] : ()
+>   %8 = Read move [$2] : &User?
+>   %9 = Intrinsic Empty [] : ()
+>   %10 = Ref local [*$0 .right] : &User
+>   %11 = Call std/option/impl[T < ?Copy] T?.unwrap_or[&User] (%8, %10) tail : &User
+>   %12 = Retain %11 Operation operand 0 #0 : ()
+>   %13 = LoanEnd [%10] : ()
+>   %14 = LoanEnd [%8] : ()
 >   summary kept []
 
 fn demo(u: &User) -> usize:
@@ -59,18 +55,16 @@ fn demo(u: &User) -> usize:
 >   local $0 u: &User [param read]
 >   local $1 n: &string [:= read assigned]
 >   %0 = Ref local [*$0 .name] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Call app/main/id[&string] (%0) : &string
->   %3 = Retain %2 Value #0 : ()
->   %4 = LoanEnd [%0] : ()
->   %5 = Store [$1] %2 : ()
->   %11 = Block %8 : usize
+>   %1 = Call app/main/id[&string] (%0) : &string
+>   %2 = Retain %1 Value #0 : ()
+>   %3 = LoanEnd [%0] : ()
+>   %4 = Store [$1] %1 : ()
+>   %9 = Block %7 : usize
     n.len()
->   %6 = Read move [$1] : &string
->   %7 = Intrinsic Empty [] : ()
->   %8 = Call std/text/impl string.len[] (%6) : usize
->   %9 = LoanClose %1 : ()
->   %10 = Drop [%6] : ()
+>   %5 = Read move [$1] : &string
+>   %6 = Intrinsic Empty [] : ()
+>   %7 = Call std/text/impl string.len[] (%5) : usize
+>   %8 = Drop [%5] : ()
 >   summary kept []
 
 fn keep[T < 'static](value: T) -> *mut T:

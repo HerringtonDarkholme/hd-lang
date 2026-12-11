@@ -60,14 +60,12 @@ impl Slots:
 >   %3 = Prim Lt [%0 %2] : bool
 >   %4 = Read copy [$1] : usize
 >   %5 = Ref local [*$0 .items [%4]] : &string
->   %6 = LoanBegin %5 #0 : ()
->   %7 = NewVariant #1 [%5] : &string?
->   %8 = Block %7 : &string?
->   %9 = NewVariant #0 [] : &string?
->   %10 = Block %9 : &string?
->   %11 = If %3 [%8 %10] : &string?
->   %12 = LoanClose %6 : ()
->   %13 = Block %11 : &string?
+>   %6 = NewVariant #1 [%5] : &string?
+>   %7 = Block %6 : &string?
+>   %8 = NewVariant #0 [] : &string?
+>   %9 = Block %8 : &string?
+>   %10 = If %3 [%7 %9] : &string?
+>   %11 = Block %10 : &string?
 
     fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
         if index < self.items.len(): .Some(&mut self.items[index]) else: .None
@@ -81,14 +79,12 @@ impl Slots:
 >   %4 = Read copy [$1] : usize
 >   %5 = IsUnique [*$0 .items] : ()
 >   %6 = Ref mut local [*$0 .items [%4]] : &mut string
->   %7 = LoanBegin %6 #1 : ()
->   %8 = NewVariant #1 [%6] : &mut string?
->   %9 = Block %8 : &mut string?
->   %10 = NewVariant #0 [] : &mut string?
->   %11 = Block %10 : &mut string?
->   %12 = If %3 [%9 %11] : &mut string?
->   %13 = LoanClose %7 : ()
->   %14 = Block %12 : &mut string?
+>   %7 = NewVariant #1 [%6] : &mut string?
+>   %8 = Block %7 : &mut string?
+>   %9 = NewVariant #0 [] : &mut string?
+>   %10 = Block %9 : &mut string?
+>   %11 = If %3 [%8 %10] : &mut string?
+>   %12 = Block %11 : &mut string?
 
     fn push(&mut self, value: string) -> void:
 > app/main/impl Slots.push
@@ -110,13 +106,10 @@ impl Slots:
 >   local $0 self: &mut Slots [param read]
 >   local $1 index: usize [param read]
 >   %0 = Ref mut local [*$0 .items] : &mut List[string]
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Read copy [$1] : usize
->   %3 = LoanBegin %0 #2 : ()
->   %4 = Call std/collections.list/impl[T] List[T].remove[string] (%0, %2) : string
->   %5 = LoanClose %1 : ()
->   %6 = LoanEnd [%0] : ()
->   %7 = Block %4 : string
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].remove[string] (%0, %1) : string
+>   %3 = LoanEnd [%0] : ()
+>   %4 = Block %2 : string
 
     fn swap(&mut self, left: usize, right: usize) -> void:
         self.items.swap(left, right)
@@ -125,14 +118,11 @@ impl Slots:
 >   local $1 left: usize [param read]
 >   local $2 right: usize [param read]
 >   %0 = Ref mut local [*$0 .items] : &mut List[string]
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Read copy [$1] : usize
->   %3 = Read copy [$2] : usize
->   %4 = LoanBegin %0 #2 : ()
->   %5 = Call std/collections.list/impl[T] List[T].swap[string] (%0, %2, %3) : ()
->   %6 = LoanClose %1 : ()
->   %7 = LoanEnd [%0] : ()
->   %8 = Block - : ()
+>   %1 = Read copy [$1] : usize
+>   %2 = Read copy [$2] : usize
+>   %3 = Call std/collections.list/impl[T] List[T].swap[string] (%0, %1, %2) : ()
+>   %4 = LoanEnd [%0] : ()
+>   %5 = Block - : ()
 
 struct Outer:
     items: Slots

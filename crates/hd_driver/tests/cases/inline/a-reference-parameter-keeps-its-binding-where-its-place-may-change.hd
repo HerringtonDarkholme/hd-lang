@@ -3,11 +3,18 @@
 # A copied reference parameter keeps its binding, a local stored from the
 # argument, wherever naming the argument's place again could find
 # another one (#3018): the caller reassigns the reference it passes
-# (`reassigned`), a closure shares the local it lends (`shared_local`),
-# the place is an element whose buffer may move (`element`), or the copy
-# uses the reference whole: it passes it on (`passed_on`) or returns it
-# (`returned`). No closure can capture it (`local-reference-escapes`).
+# (`reassigned`, and one whose field it lends in `reassigned_field`), a
+# closure shares the local it lends (`shared_local`) or the struct whose
+# field it lends (`shared_struct`), the place is an element whose buffer
+# may move (`element`), or the copy uses the reference whole: it passes
+# it on (`passed_on`) or returns it (`returned`). No closure can capture
+# it (`local-reference-escapes`). A field through a `*mut`
+# (`through_pointer`) also keeps its run-time loan.
 use std.meta.inline
+
+struct Bag:
+    items: List[f64]
+    n: usize
 
 @inline(.Always)
 fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
@@ -50,3 +57,18 @@ fn passed_on(buf: &mut List[f64]) -> void:
 
 fn returned(buf: &mut List[f64]) -> void:
     forward(buf)[0] = 1.0
+
+fn reassigned_field(xs: &mut Bag, ys: &mut Bag, f: bool) -> void:
+    let mut r = xs
+    if f:
+        r = ys
+    put(&mut r.items, 0, 1.0)
+
+fn shared_struct() -> f64:
+    let mut bag = Bag { items: [1.0, 2.0], n: 2 }
+    let get = fn() -> f64: bag.items[0]
+    put(&mut bag.items, 0, 3.0)
+    run(get)
+
+fn through_pointer(p: *mut Bag) -> void:
+    put(&mut p.items, 0, 1.0)

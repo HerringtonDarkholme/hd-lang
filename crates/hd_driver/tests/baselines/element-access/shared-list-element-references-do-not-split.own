@@ -10,9 +10,7 @@ fn direct(values: &List[string]) -> &string:
 > app/main/direct
 >   local $0 values: &List[string] [param read]
 >   %0 = Ref local [*$0 [0:usize]] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = LoanClose %1 : ()
->   %3 = Block %0 : &string
+>   %1 = Block %0 : &string
 >   summary kept [] writes
 
 fn nested(values: &List[List[string]]) -> &string:
@@ -20,9 +18,7 @@ fn nested(values: &List[List[string]]) -> &string:
 > app/main/nested
 >   local $0 values: &List[List[string]] [param read]
 >   %0 = Ref local [*$0 [0:usize] [0:usize]] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = LoanClose %1 : ()
->   %3 = Block %0 : &string
+>   %1 = Block %0 : &string
 >   summary kept [] writes
 
 fn field(holder: &Holder) -> &string:
@@ -30,9 +26,7 @@ fn field(holder: &Holder) -> &string:
 > app/main/field
 >   local $0 holder: &Holder [param read]
 >   %0 = Ref local [*$0 .values [0:usize]] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = LoanClose %1 : ()
->   %3 = Block %0 : &string
+>   %1 = Block %0 : &string
 >   summary kept [] writes
 
 fn exclusive(values: &mut List[string]) -> &string:
@@ -41,9 +35,7 @@ fn exclusive(values: &mut List[string]) -> &string:
 >   local $0 values: &mut List[string] [param read]
 >   %0 = IsUnique [*$0] : ()
 >   %1 = Ref local [*$0 [0:usize]] : &string
->   %2 = LoanBegin %1 #0 : ()
->   %3 = LoanClose %2 : ()
->   %4 = Block %1 : &string
+>   %2 = Block %1 : &string
 >   summary kept [] writes
 
 fn helper_base(values: &List[List[string]], i: usize) -> &string:
@@ -54,16 +46,13 @@ fn helper_base(values: &List[List[string]], i: usize) -> &string:
 >   local $2 base: &List[string] [read assigned]
 >   %0 = Read copy [$1] : usize
 >   %1 = Ref local [*$0 [%0]] : &List[string]
->   %2 = LoanBegin %1 #0 : ()
->   %3 = Store [$2] %1 : ()
->   %10 = Block %5 : &string
+>   %2 = Store [$2] %1 : ()
+>   %7 = Block %3 : &string
     &base[0]
->   %4 = LoanClose %2 : ()
->   %5 = Ref local [*$2 [0:usize]] : &string
->   %6 = LoanEnd [$2] : ()
->   %7 = LoanBegin %5 #0 : ()
->   %8 = LoanClose %2 : ()
->   %9 = LoanClose %7 : ()
+>   %3 = Ref local [*$2 [0:usize]] : &string
+>   %4 = LoanEnd [$2] : ()
+>   %5 = LoanBegin %3 #0 : ()
+>   %6 = LoanClose %5 : ()
 >   summary kept [] writes
 
 struct PointerHolder:

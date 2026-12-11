@@ -1,0 +1,71 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A field through a reference parameter that a copied writer names in
+# place (#3018) holds what the calls wrote, in every build: through
+# `&mut self` (`fill`), a nested field (`fill_nested`), and next to a
+# field of a local a closure shares. A write through another name of the
+# receiver's pointer while the loop runs still panics `borrow-conflict`:
+# the receiver's call loan holds the object for the whole call.
+use std.meta.inline
+
+struct Bag:
+    items: List[f64]
+    n: usize
+
+struct Pack:
+    bag: Bag
+
+@inline(.Always)
+fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
+    buf[i] = v
+
+@inline(.Never)
+fn run(f: fn() -> f64) -> f64:
+    f()
+
+impl Bag:
+    fn fill(&mut self, v: f64) -> void:
+        let mut i = 0
+        while i < self.n:
+            put(&mut self.items, i, v + f64(i))
+            i += 1
+
+    fn fill_alias(&mut self, alias: *mut Bag) -> void:
+        let mut i = 0
+        while i < self.n:
+            put(&mut self.items, i, 1.0)
+            alias.items[i] = 2.0
+            i += 1
+
+impl Pack:
+    fn fill_nested(&mut self) -> void:
+        let mut i = 0
+        while i < self.bag.n:
+            put(&mut self.bag.items, i, 7.0)
+            i += 1
+
+fn poke(p: *mut Bag, alias: *mut Bag) -> void:
+    p.fill_alias(alias)
+
+pub fn main() -> void $ Console:
+    let mut bag = Bag { items: [0.0, 0.0, 0.0], n: 3 }
+    let copy = bag.items
+    bag.fill(0.5)
+    println("${debug(bag.items)} ${debug(copy)}")
+    let mut pack = Pack { bag: Bag { items: [0.0, 0.0], n: 2 } }
+    pack.fill_nested()
+    println(debug(pack.bag.items))
+    let mut shared = Bag { items: [1.0, 2.0], n: 2 }
+    let get = fn() -> f64: shared.items[1]
+    let mut i = 0
+    while i < shared.n:
+        put(&mut shared.items, i, 4.0)
+        i += 1
+    println("${run(get)} ${debug(shared.items)}")
+    p := box(Bag { items: [0.0, 0.0], n: 2 })
+    other := box(Bag { items: [0.0, 0.0], n: 2 })
+    poke(p, other)
+    println("${debug(p.items)} ${debug(other.items)}")
+    alias := p
+    poke(p, alias)
+    println("not reached")

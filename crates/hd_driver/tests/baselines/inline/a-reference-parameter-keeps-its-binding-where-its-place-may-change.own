@@ -4,11 +4,18 @@
 # A copied reference parameter keeps its binding, a local stored from the
 # argument, wherever naming the argument's place again could find
 # another one (#3018): the caller reassigns the reference it passes
-# (`reassigned`), a closure shares the local it lends (`shared_local`),
-# the place is an element whose buffer may move (`element`), or the copy
-# uses the reference whole: it passes it on (`passed_on`) or returns it
-# (`returned`). No closure can capture it (`local-reference-escapes`).
+# (`reassigned`, and one whose field it lends in `reassigned_field`), a
+# closure shares the local it lends (`shared_local`) or the struct whose
+# field it lends (`shared_struct`), the place is an element whose buffer
+# may move (`element`), or the copy uses the reference whole: it passes
+# it on (`passed_on`) or returns it (`returned`). No closure can capture
+# it (`local-reference-escapes`). A field through a `*mut`
+# (`through_pointer`) also keeps its run-time loan.
 use std.meta.inline
+
+struct Bag:
+    items: List[f64]
+    n: usize
 
 @inline(.Always)
 fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
@@ -178,20 +185,18 @@ fn element(rows: &mut List[List[f64]]) -> void:
 >   local $3 v: f64 [read]
 >   %0 = IsUnique [*$0] : ()
 >   %1 = Ref mut local [*$0 [0:usize]] : &mut List[f64]
->   %2 = LoanBegin %1 #1 : ()
->   %3 = Store [$1] %1 : ()
->   %4 = Store [$2] 0:usize : ()
->   %5 = Store [$3] 1.0:f64 : ()
->   %6 = Read copy [$2] : usize
->   %7 = Read copy [$3] : f64
->   %8 = IsUnique [*$1] : ()
->   %9 = Store [*$1 [%6]] %7 : ()
->   %10 = Break L0 - : never
->   %11 = Block - : ()
->   %12 = Scope %11 [] : ()
->   %13 = LoanClose %2 : ()
->   %14 = LoanEnd [$1] : ()
->   %15 = Block - : ()
+>   %2 = Store [$1] %1 : ()
+>   %3 = Store [$2] 0:usize : ()
+>   %4 = Store [$3] 1.0:f64 : ()
+>   %5 = Read copy [$2] : usize
+>   %6 = Read copy [$3] : f64
+>   %7 = IsUnique [*$1] : ()
+>   %8 = Store [*$1 [%5]] %6 : ()
+>   %9 = Break L0 - : never
+>   %10 = Block - : ()
+>   %11 = Scope %10 [] : ()
+>   %12 = LoanEnd [$1] : ()
+>   %13 = Block - : ()
 >   summary kept [] writes
 
 fn passed_on(buf: &mut List[f64]) -> void:
@@ -234,3 +239,126 @@ fn returned(buf: &mut List[f64]) -> void:
 >   %9 = Drop [%6] : ()
 >   %10 = Block - : ()
 >   summary kept [] writes
+
+fn reassigned_field(xs: &mut Bag, ys: &mut Bag, f: bool) -> void:
+    let mut r = xs
+> app/main/reassigned_field
+>   local $0 xs: &mut Bag [param read]
+>   local $1 ys: &mut Bag [param read]
+>   local $2 f: bool [param read]
+>   local $3 r: &mut Bag [read assigned mutated]
+>   local $4 buf: &mut List[f64] [read]
+>   local $5 i: usize [read]
+>   local $6 v: f64 [read]
+>   %0 = Read copy [$0] : &mut Bag
+>   %1 = Retain %0 Value #0 : ()
+>   %2 = Store [$3] %0 : ()
+>   %25 = Block - : ()
+    if f:
+>   %3 = Read copy [$2] : bool
+>   %9 = If %3 [%8 -] : ()
+        r = ys
+>   %4 = Read copy [$1] : &mut Bag
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = Store [$3] %4 : ()
+>   %7 = Release %6 Operation #3 : ()
+>   %8 = Block - : ()
+    put(&mut r.items, 0, 1.0)
+>   %10 = Ref mut local [*$3 .items] : &mut List[f64]
+>   %11 = LoanBegin %10 #1 : ()
+>   %12 = Store [$4] %10 : ()
+>   %13 = Store [$5] 0:usize : ()
+>   %14 = Store [$6] 1.0:f64 : ()
+>   %15 = Read copy [$5] : usize
+>   %16 = Read copy [$6] : f64
+>   %17 = IsUnique [*$4] : ()
+>   %18 = Store [*$4 [%15]] %16 : ()
+>   %19 = Break L0 - : never
+>   %20 = Block - : ()
+>   %21 = Scope %20 [] : ()
+>   %22 = LoanClose %11 : ()
+>   %23 = LoanEnd [$4] : ()
+>   %24 = Drop [$3] : ()
+>   summary kept [$0 $1] writes
+
+fn shared_struct() -> f64:
+    let mut bag = Bag { items: [1.0, 2.0], n: 2 }
+> app/main/shared_struct
+>   local $0 bag: Bag [read assigned captured captured-assigned]
+>     frame cell [$0]
+>   local $1 get: closure fn() -> f64 [read assigned]
+>   local $2 buf: &mut List[f64] [read]
+>   local $3 i: usize [read]
+>   local $4 v: f64 [read]
+>   %0 = NewList - [1.0:f64 2.0:f64] : List[f64]
+>   %1 = NewStruct [%0 2:usize] : Bag
+>   %2 = Box #0 #0 : ()
+>   %3 = Store [$0] %1 : ()
+>   %33 = Drop [$0] : ()
+>   %34 = Block %29 : f64
+    let get = fn() -> f64: bag.items[0]
+>   %4 = Retain %8 Entry captures #0 : ()
+>   %5 = Read copy [$0 .items [0:usize]] : f64
+>   %6 = Drop [$0] : ()
+>   %7 = Drop [$0] : ()
+>   %8 = Block %5 : f64
+>   %9 = Closure #1 : closure fn() -> f64
+>   %10 = Retain %9 Operation captures #0 : ()
+>   %11 = Store [$1] %9 : ()
+    put(&mut bag.items, 0, 3.0)
+>   %12 = Ref mut local [$0 .items] : &mut List[f64]
+>   %13 = LoanBegin %12 #1 : ()
+>   %14 = Store [$2] %12 : ()
+>   %15 = Store [$3] 0:usize : ()
+>   %16 = Store [$4] 3.0:f64 : ()
+>   %17 = Read copy [$3] : usize
+>   %18 = Read copy [$4] : f64
+>   %19 = IsUnique [*$2] : ()
+>   %20 = Store [*$2 [%17]] %18 : ()
+>   %21 = Break L0 - : never
+>   %22 = Block - : ()
+>   %23 = Scope %22 [] : ()
+>   %24 = LoanClose %13 : ()
+>   %25 = Drop [$2] : ()
+    run(get)
+>   %26 = Read move [$1] : closure fn() -> f64
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Coerce %26 [ClosureToFn -] : fn() -> f64
+>   %29 = Call app/main/run[] (%28) : f64
+>   %30 = Retain %29 Operation operand 0 #0 : ()
+>   %31 = Drop [%28] : ()
+>   %32 = Drop [$0] : ()
+>   exit sub 0 drops [$0]
+>   exit sub 1 drops [$0]
+>   storage sub 0: $0 slot
+>   storage sub 1: $0 cell
+>   summary kept [] writes
+
+fn through_pointer(p: *mut Bag) -> void:
+    put(&mut p.items, 0, 1.0)
+> app/main/through_pointer
+>   local $0 p: *mut Bag [param read]
+>   local $1 buf: &mut List[f64] [read]
+>   local $2 i: usize [read]
+>   local $3 v: f64 [read]
+>   %0 = Ref mut local [*$0 .items] : &mut List[f64]
+>   %1 = LoanBegin %0 #1 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = Store [$2] 0:usize : ()
+>   %4 = Store [$3] 1.0:f64 : ()
+>   %5 = Read copy [$2] : usize
+>   %6 = Read copy [$3] : f64
+>   %7 = IsUnique [*$1] : ()
+>   %8 = Store [*$1 [%5]] %6 : ()
+>   %9 = Break L0 - : never
+>   %10 = Block - : ()
+>   %11 = Scope %10 [] : ()
+>   %12 = LoanClose %1 : ()
+>   %13 = LoanEnd [$1] : ()
+>   %14 = Intrinsic ParamOwned [0:i32] : bool
+>   %15 = Drop [$0] : ()
+>   %16 = Block - : ()
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Release %19 Exit local $0 #2 : ()
+>   %19 = Block - : ()
+>   summary kept [] borrows [$0] writes

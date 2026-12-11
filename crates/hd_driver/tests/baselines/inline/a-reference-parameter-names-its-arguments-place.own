@@ -4,17 +4,21 @@
 # A copied `&` or `&mut` parameter whose argument names a place that holds
 # still names that place itself (#3018): an unchanged parameter (`sum`,
 # `shared`, through a weakening in `weakened`), a field of a local no
-# closure captures (`fill_local`), through a nested copy (`nested`) and
-# at a generic copy's instance (`generic`). Each loop checks uniqueness
-# once and keeps its length, as written out. A field through a reference
-# parameter (`fill_field`) is a run-time loan site, since the method may
-# be copied with a `*mut Bag` receiver, so its copy keeps a binding.
-# expected: `fill_field`'s loop hoists like `fill_local`'s
+# closure captures (`fill_local`), a field through an unchanged reference
+# parameter (`fill_field`, `fill_nested`), through a nested copy
+# (`nested`) and at a generic copy's instance (`generic`). Each loop
+# checks uniqueness once and keeps its length, as written out. A field
+# through a reference parameter takes no loan of its own: the receiver's
+# argument holds one for the whole call, and a write through another
+# name of its pointer (`fill_alias`) keeps its own run-time check.
 use std.meta.inline
 
 struct Bag:
     items: List[f64]
     n: usize
+
+struct Pack:
+    bag: Bag
 
 @inline(.Always)
 fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
@@ -400,39 +404,121 @@ impl Bag:
 > app/main/impl Bag.fill_field
 >   local $0 self: &mut Bag [param read]
 >   local $1 i: usize [read assigned mutated]
->   local $2 buf: &mut List[f64] [read]
 >   local $3 i: usize [read]
 >   local $4 v: f64 [read]
 >   %0 = Store [$1] 0:usize : ()
->   %28 = Block - : ()
+>   %24 = Block - : ()
         while i < self.n:
->   %1 = Read copy [$1] : usize
+>   %1 = IsUnique hoisted [*$0 .items] : ()
+>   %2 = Read copy [$1] : usize
+>   %3 = Read copy [*$0 .n] : usize
+>   %4 = Prim Lt [%2 %3] : bool
+>   %19 = Break L0 - : never
+>   %20 = Block - : ()
+>   %21 = If %4 [%18 %20] : ()
+>   %22 = Block - : ()
+>   %23 = Loop %22 - : ()
+            put(&mut self.items, i, 1.0)
+>   %5 = Block - : ()
+>   %6 = Read copy [$1] : usize
+>   %7 = Store [$3] %6 : ()
+>   %8 = Store [$4] 1.0:f64 : ()
+>   %9 = Read copy [$3] : usize
+>   %10 = Read copy [$4] : f64
+>   %11 = Store [*$0 .items [%9]] %10 : ()
+>   %12 = Break L1 - : never
+>   %13 = Block - : ()
+>   %14 = Scope %13 [] : ()
+>   %18 = Block - : ()
+            i += 1
+>   %15 = Read copy [$1] : usize
+>   %16 = Prim Add [%15 1:usize] : usize
+>   %17 = Store [$1] %16 : ()
+>   summary kept [] writes
+>   loop %23 keeps [*$0 .items] (-..-)
+
+    fn fill_alias(&mut self, alias: *mut Bag) -> void:
+        let mut i = 0
+> app/main/impl Bag.fill_alias
+>   local $0 self: &mut Bag [param read]
+>   local $1 alias: *mut Bag [param read]
+>   local $2 i: usize [read assigned mutated]
+>   local $4 i: usize [read]
+>   local $5 v: f64 [read]
+>   %0 = Store [$2] 0:usize : ()
+>   %27 = Intrinsic ParamOwned [1:i32] : bool
+>   %28 = Drop [$1] : ()
+>   %29 = Block - : ()
+>   %30 = If %27 [%29 -] : ()
+>   %31 = Release %32 Exit local $1 #2 : ()
+>   %32 = Block - : ()
+        while i < self.n:
+>   %1 = Read copy [$2] : usize
 >   %2 = Read copy [*$0 .n] : usize
 >   %3 = Prim Lt [%1 %2] : bool
->   %23 = Break L0 - : never
->   %24 = Block - : ()
->   %25 = If %3 [%22 %24] : ()
->   %26 = Block - : ()
->   %27 = Loop %26 - : ()
+>   %22 = Break L0 - : never
+>   %23 = Block - : ()
+>   %24 = If %3 [%21 %23] : ()
+>   %25 = Block - : ()
+>   %26 = Loop %25 - : ()
             put(&mut self.items, i, 1.0)
->   %4 = Ref mut local [*$0 .items] : &mut List[f64]
->   %5 = LoanBegin %4 #1 : ()
->   %6 = Read copy [$1] : usize
->   %7 = Store [$2] %4 : ()
->   %8 = Store [$3] %6 : ()
->   %9 = Store [$4] 1.0:f64 : ()
->   %10 = Read copy [$3] : usize
->   %11 = Read copy [$4] : f64
->   %12 = IsUnique [*$2] : ()
->   %13 = Store [*$2 [%10]] %11 : ()
->   %14 = Break L1 - : never
->   %15 = Block - : ()
->   %16 = Scope %15 [] : ()
->   %17 = LoanClose %5 : ()
->   %18 = LoanEnd [$2] : ()
->   %22 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Read copy [$2] : usize
+>   %6 = Store [$4] %5 : ()
+>   %7 = Store [$5] 1.0:f64 : ()
+>   %8 = Read copy [$4] : usize
+>   %9 = Read copy [$5] : f64
+>   %10 = IsUnique [*$0 .items] : ()
+>   %11 = Store [*$0 .items [%8]] %9 : ()
+>   %12 = Break L1 - : never
+>   %13 = Block - : ()
+>   %14 = Scope %13 [] : ()
+>   %21 = Block - : ()
+            alias.items[i] = 2.0
+>   %15 = Read copy [$2] : usize
+>   %16 = IsUnique [*$1 .items] : ()
+>   %17 = Store [*$1 .items [%15]] 2.0:f64 : ()
             i += 1
->   %19 = Read copy [$1] : usize
->   %20 = Prim Add [%19 1:usize] : usize
->   %21 = Store [$1] %20 : ()
+>   %18 = Read copy [$2] : usize
+>   %19 = Prim Add [%18 1:usize] : usize
+>   %20 = Store [$2] %19 : ()
+>   summary kept [] borrows [$1] writes
+
+impl Pack:
+    fn fill_nested(&mut self) -> void:
+        let mut i = 0
+> app/main/impl Pack.fill_nested
+>   local $0 self: &mut Pack [param read]
+>   local $1 i: usize [read assigned mutated]
+>   local $3 i: usize [read]
+>   local $4 v: f64 [read]
+>   %0 = Store [$1] 0:usize : ()
+>   %24 = Block - : ()
+        while i < self.bag.n:
+>   %1 = IsUnique hoisted [*$0 .bag .items] : ()
+>   %2 = Read copy [$1] : usize
+>   %3 = Read copy [*$0 .bag .n] : usize
+>   %4 = Prim Lt [%2 %3] : bool
+>   %19 = Break L0 - : never
+>   %20 = Block - : ()
+>   %21 = If %4 [%18 %20] : ()
+>   %22 = Block - : ()
+>   %23 = Loop %22 - : ()
+            put(&mut self.bag.items, i, 2.0)
+>   %5 = Block - : ()
+>   %6 = Read copy [$1] : usize
+>   %7 = Store [$3] %6 : ()
+>   %8 = Store [$4] 2.0:f64 : ()
+>   %9 = Read copy [$3] : usize
+>   %10 = Read copy [$4] : f64
+>   %11 = Store [*$0 .bag .items [%9]] %10 : ()
+>   %12 = Break L1 - : never
+>   %13 = Block - : ()
+>   %14 = Scope %13 [] : ()
+>   %18 = Block - : ()
+            i += 1
+>   %15 = Read copy [$1] : usize
+>   %16 = Prim Add [%15 1:usize] : usize
+>   %17 = Store [$1] %16 : ()
 >   summary kept [] writes
+>   loop %23 keeps [*$0 .bag .items] (-..-)

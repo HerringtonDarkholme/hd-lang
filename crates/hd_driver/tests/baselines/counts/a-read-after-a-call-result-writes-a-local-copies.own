@@ -22,9 +22,7 @@ impl Bag:
 >   %0 = Read copy [$1] : usize
 >   %1 = IsUnique [*$0 .items] : ()
 >   %2 = Ref mut local [*$0 .items [%0]] : &mut Item
->   %3 = LoanBegin %2 #1 : ()
->   %4 = LoanClose %3 : ()
->   %5 = Block %2 : &mut Item
+>   %3 = Block %2 : &mut Item
 
 fn change_then_read(name: string) -> usize:
 > std/rt_tests.stage_case/change_then_read

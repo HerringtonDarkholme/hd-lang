@@ -12,9 +12,7 @@ impl Slots:
 >   local $1 index: usize [param read]
 >   %0 = Read [$1] : usize
 >   %1 = Ref local [*$0 .items [%0]] : &string
->   %2 = LoanBegin %1 #0 : ()
->   %3 = LoanClose %2 : ()
->   %4 = Block %1 : &string
+>   %2 = Block %1 : &string
 
 fn pick(p: *mut Slots, q: *mut Slots) -> string:
     first := (p.at(0), q.at(0))._0

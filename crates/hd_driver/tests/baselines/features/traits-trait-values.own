@@ -17,18 +17,16 @@ impl dyn Greet:
 >   local $0 self: &dyn Greet [param read]
 >   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [*$0] : Greet
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Call app/main/Greet.greet for Greet [] via TraitValue (%0) : string
->   %3 = LoanClose %1 : ()
->   %4 = Store [$1] %2 : ()
->   %5 = Read borrow [$1] : string
->   %6 = Call std/core/bytes_len[] (%5) : usize
->   %7 = Break L0 %6 : never
->   %8 = Block - : usize
->   %9 = Scope %8 [] : usize
->   %10 = Drop [$1] : ()
->   %11 = Prim Mul [%9 2:usize] : usize
->   %12 = Block %11 : usize
+>   %1 = Call app/main/Greet.greet for Greet [] via TraitValue (%0) : string
+>   %2 = Store [$1] %1 : ()
+>   %3 = Read borrow [$1] : string
+>   %4 = Call std/core/bytes_len[] (%3) : usize
+>   %5 = Break L0 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Drop [$1] : ()
+>   %9 = Prim Mul [%7 2:usize] : usize
+>   %10 = Block %9 : usize
 >   summary kept [] writes
 
 struct User:
@@ -89,21 +87,18 @@ fn through_mut(g: &mut dyn Greet, n: string) -> usize:
 >   local $0 g: &mut dyn Greet [param read]
 >   local $1 n: string [param read]
 >   %0 = Read borrow [*$0] : Greet
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Read borrow [$1] : string
->   %3 = LoanBegin %0 #2 : ()
->   %4 = Call app/main/Greet.rename for Greet [] via TraitValue (%0, %2) : ()
->   %5 = LoanClose %1 : ()
->   %9 = Intrinsic ParamOwned [1:i32] : bool
->   %10 = Drop [$1] : ()
->   %11 = Block - : ()
->   %12 = If %9 [%11 -] : ()
->   %13 = Release %14 Exit local $1 #2 : ()
->   %14 = Block %8 : usize
+>   %1 = Read borrow [$1] : string
+>   %2 = Call app/main/Greet.rename for Greet [] via TraitValue (%0, %1) : ()
+>   %6 = Intrinsic ParamOwned [1:i32] : bool
+>   %7 = Drop [$1] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $1 #2 : ()
+>   %11 = Block %5 : usize
     g.twice()
->   %6 = Read borrow [$0] : &mut dyn Greet
->   %7 = Coerce %6 [Weaken -] : &dyn Greet
->   %8 = Call app/main/impl dyn Greet.twice[] (%7) tail : usize
+>   %3 = Read borrow [$0] : &mut dyn Greet
+>   %4 = Coerce %3 [Weaken -] : &dyn Greet
+>   %5 = Call app/main/impl dyn Greet.twice[] (%4) tail : usize
 >   summary kept [] borrows [$1] writes
 
 fn local_mut(u: User, n: string) -> usize:
