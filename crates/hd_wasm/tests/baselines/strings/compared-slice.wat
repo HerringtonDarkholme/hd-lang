@@ -5,8 +5,8 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "continuation_byte" (func $continuation_byte (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32) (local $t0 i32)
@@ -143,8 +143,6 @@
           i32.sub
           local.set $text.1
           local.set $start
-          local.get $start
-          call $retain
           br 0
         end
       end
@@ -153,27 +151,25 @@
       i32.const 415 ;; &"a"
       i32.const 1
       drop
+      local.set $start
       local.set $text.1
       local.set $end
-      local.set $t0
-      local.get $end
+      local.get $text.1
       i32.const 1
       i32.eq
+      local.set $text.1
+      local.get $end
+      local.get $start
+      local.get $text.1
+      select
       local.set $end
-      local.get $t0
       local.get $text.1
       local.get $end
-      select
-      local.set $t0
-      local.get $end
-      local.get $t0
       i32.load8_u $heap
       i32.const 97
       i32.eq
       i32.and
       local.set $end
-      local.get $start
-      call $rt:release_ref
       i32.const 0
       local.set $start
       i32.const 0
@@ -317,8 +313,6 @@
           i32.sub
           local.set $text.1
           local.set $start
-          local.get $start
-          call $retain
           br 0
         end
       end
@@ -451,8 +445,6 @@
           br 0
         end
       end
-      local.get $start
-      call $rt:release_ref
       i32.const 0
       local.set $start
       i32.const 0
@@ -632,8 +624,6 @@
           i32.sub
           local.set $holder
           local.set $start
-          local.get $start
-          call $retain
           br 0
         end
       end
@@ -642,27 +632,25 @@
       i32.const 415 ;; &"a"
       i32.const 1
       drop
+      local.set $start
       local.set $holder
       local.set $self.0
-      local.set $end
-      local.get $self.0
+      local.get $holder
       i32.const 1
       i32.eq
+      local.set $holder
+      local.get $self.0
+      local.get $start
+      local.get $holder
+      select
       local.set $self.0
-      local.get $end
       local.get $holder
       local.get $self.0
-      select
-      local.set $end
-      local.get $self.0
-      local.get $end
       i32.load8_u $heap
       i32.const 97
       i32.eq
       i32.and
       local.set $self.0
-      local.get $start
-      call $rt:release_ref
       i32.const 0
       local.set $start
       i32.const 0
@@ -750,11 +738,7 @@
     local.get $start
     i32.sub
     local.set $text.0
-    local.tee $text.1
-    if
-      local.get $text.1
-      call $retain
-    end
+    local.set $text.1
     local.get $text.0
     i32.const 1
     i32.eq
@@ -767,11 +751,6 @@
     i32.const 97
     i32.eq
     i32.and
-    local.get $text.1
-    if
-      local.get $text.1
-      call $rt:release_ref
-    end
   )
   (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
     ;; 14 |     text.slice(start, start + 6).slice(1, 2) == "a"
@@ -846,11 +825,7 @@
     local.get $start
     i32.sub
     local.set $text.0
-    local.tee $text.1
-    if
-      local.get $text.1
-      call $retain
-    end
+    local.set $text.1
     i32.const 2
     local.get $text.0
     i32.gt_u
@@ -903,11 +878,6 @@
     if
       local.get $text.0
       call $retain
-    end
-    local.get $text.1
-    if
-      local.get $text.1
-      call $rt:release_ref
     end
     i32.const 1
     local.get $text.0
@@ -1003,11 +973,7 @@
     local.get $start
     i32.sub
     local.set $holder
-    local.tee $start
-    if
-      local.get $start
-      call $retain
-    end
+    local.set $start
     local.get $holder
     i32.const 1
     i32.eq
@@ -1020,11 +986,6 @@
     i32.const 97
     i32.eq
     i32.and
-    local.get $start
-    if
-      local.get $start
-      call $rt:release_ref
-    end
   )
 )
 == @build: wasmtime release
@@ -1106,11 +1067,7 @@
     local.get $start
     i32.sub
     local.set $text.0
-    local.tee $text.1
-    if
-      local.get $text.1
-      call $retain
-    end
+    local.set $text.1
     local.get $text.0
     i32.const 1
     i32.eq
@@ -1123,11 +1080,6 @@
     i32.const 97
     i32.eq
     i32.and
-    local.get $text.1
-    if
-      local.get $text.1
-      call $rt:release_ref
-    end
   )
   (func $nested (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
     ;; 14 |     text.slice(start, start + 6).slice(1, 2) == "a"
@@ -1202,11 +1154,7 @@
     local.get $start
     i32.sub
     local.set $text.0
-    local.tee $text.1
-    if
-      local.get $text.1
-      call $retain
-    end
+    local.set $text.1
     i32.const 2
     local.get $text.0
     i32.gt_u
@@ -1259,11 +1207,6 @@
     if
       local.get $text.0
       call $retain
-    end
-    local.get $text.1
-    if
-      local.get $text.1
-      call $rt:release_ref
     end
     i32.const 1
     local.get $text.0
@@ -1359,11 +1302,7 @@
     local.get $start
     i32.sub
     local.set $holder
-    local.tee $start
-    if
-      local.get $start
-      call $retain
-    end
+    local.set $start
     local.get $holder
     i32.const 1
     i32.eq
@@ -1376,10 +1315,5 @@
     i32.const 97
     i32.eq
     i32.and
-    local.get $start
-    if
-      local.get $start
-      call $rt:release_ref
-    end
   )
 )

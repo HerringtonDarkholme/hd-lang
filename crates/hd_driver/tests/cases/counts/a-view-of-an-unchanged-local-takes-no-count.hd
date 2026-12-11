@@ -1,0 +1,74 @@
+# @dump: own counts stdout
+# @build: release
+# expected: a value that shares the storage of a live, unchanged local, a
+# string slice or a returned loan of a user type, used as a temporary or bound
+# to a local of the loop body, takes no count. A view that escapes, or whose
+# base changes while it lives, keeps its count.
+use std.meta.cold
+
+struct Cell:
+    value: i64
+
+@cold
+fn forward(cell: *Cell) -> *Cell:
+    cell
+
+@cold
+fn make(n: i64) -> *Cell:
+    box(Cell { value: n })
+
+@cold
+fn make_text(n: usize) -> string:
+    "prefix:tiny $n:suffix"
+
+@cold
+fn shared_cell(n: i64) -> i64:
+    cell := make(n)
+    let total: i64 = 0
+    let i: i64 = 0
+    while i < 3:
+        view := forward(cell)
+        total += view.value
+        i += 1
+    total
+
+@cold
+fn shared_slice(n: usize) -> usize:
+    text := make_text(n)
+    let equal: usize = 0
+    let i: usize = 0
+    while i < 3:
+        if text.slice(7, 11) == "tiny":
+            equal += 1
+        i += 1
+    equal
+
+@cold
+fn bound_slice(n: usize) -> usize:
+    text := make_text(n)
+    let total: usize = 0
+    let i: usize = 0
+    while i < 3:
+        view := text.slice(7, 11)
+        total += view.len()
+        i += 1
+    total
+
+@cold
+fn escaping_slice(n: usize) -> string:
+    text := make_text(n)
+    text.slice(7, 11)
+
+@cold
+fn changed_base(n: usize) -> usize:
+    let text = make_text(n)
+    view := text.slice(0, 6)
+    text = "other"
+    view.len() + text.len()
+
+pub fn main() -> void $ Console:
+    println(shared_cell(4))
+    println(shared_slice(1))
+    println(bound_slice(1))
+    println(escaping_slice(2))
+    println(changed_base(3))

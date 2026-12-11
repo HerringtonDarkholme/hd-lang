@@ -175,10 +175,19 @@ pub(super) fn anchor(b: &mut Body) {
     }
 }
 
-/// Cancel a read-only returned loan only when its whole source parameter
-/// stays unchanged and unaddressed for the entire frame. Index local and
+/// Cancel the count of a result that shares an argument's storage
+/// ([`OwnCx::shared_argument`]) when that storage stays held for the
+/// result's whole life: the argument is a borrow of a local that stays
+/// unchanged and unaddressed, as Perceus and Lean infer a borrow and as
+/// Swift's OSSA keeps a borrowed projection within its base's borrow scope.
+/// A parameter is held for the entire frame. Any other local is held
+/// from its one store until a drop of its own, so every such drop must
+/// come after the result's end, which is its drop as a temporary, through
+/// wrapper scopes, or the drop of the one local it fills. Index local and
 /// SSA uses once: O(instructions + locals + operand edges), with no body
-/// scan or lifetime search per call. Other sources take an explicit count.
+/// scan or lifetime search per call, plus, for a source that is no
+/// parameter, one walk up the blocks from each of its drops. Other sources
+/// take an explicit count.
 pub(crate) fn returned_ends(
     b: &Body,
     cx: &dyn OwnCx,
@@ -193,15 +202,21 @@ pub(crate) fn returned_ends(
         ends: usize,
         end: Option<u32>,
         source: Option<u32>,
+        /// Its drops, kept for a local that is no parameter.
+        drops: Vec<u32>,
     }
     let mut candidates = Vec::new();
     for (i, &tag) in b.tags.iter().enumerate() {
         super::flow::charge(1);
         if tag == Tag::Call
             && let Some(callee) = b.callee(i)
-            && let Some(k) = cx.returned_loan(&callee)
+            && let Some(k) = cx.shared_argument(&callee)
         {
-            candidates.push((i, usize::from(k)));
+            // Only a returned loan always holds its argument's block, so
+            // only it can take the argument's count; a view may be the
+            // empty value, which holds no block.
+            let carries = cx.returned_loan(&callee).is_some();
+            candidates.push((i, usize::from(k), carries));
         }
     }
     let mut answer = vec![None; b.len()];
@@ -216,6 +231,16 @@ pub(crate) fn returned_ends(
     let mut invalid = vec![false; b.len()];
     let mut ends = vec![None; b.len()];
     let mut stores = vec![None; b.len()];
+    // The wrapper `Scope` whose value a value becomes through its block's
+    // one `Break` ([`Body::wrapper_value`]), by the wrapped block.
+    let mut wrapper_of = HashMap::default();
+    for s in 0..b.len() {
+        super::flow::charge(1);
+        if b.wrapper_value(s).is_some() {
+            wrapper_of.insert(b.data[s][0], u32_of(s));
+        }
+    }
+    let mut forward: Vec<Option<u32>> = vec![None; b.len()];
     let mut ops = Vec::new();
     let mut heap_changed = false;
     let mut breaks = vec![0usize; b.label_inst.len()];
@@ -265,6 +290,7 @@ pub(crate) fn returned_ends(
                     t if t == end && p.whole() => {
                         info.ends += 1;
                         info.end = Some(u32_of(i));
+                        info.drops.push(u32_of(i));
                     }
                     _ => {
                         info.invalid = true;
@@ -289,6 +315,15 @@ pub(crate) fn returned_ends(
                 if local.is_none() || stores[v].replace(local).is_some() {
                     invalid[v] = true;
                 }
+            } else if tag == Tag::Break
+                && b.data[i][1] == op.value
+                && let Some(&blk) = b.label_inst.get(b.data[i][0] as usize)
+                && let Some(&s) = wrapper_of.get(&blk)
+                && b.wrapper_value(s as usize) == Some(op.value)
+            {
+                if forward[v].replace(s).is_some() {
+                    invalid[v] = true;
+                }
             } else if (tag != Tag::Retain && !returned_lending_use(b, cx, i, op))
                 || matches!(tag, Tag::Ref | Tag::Closure)
             {
@@ -296,7 +331,7 @@ pub(crate) fn returned_ends(
             }
         }
     }
-    for &(i, k) in &candidates {
+    for &(i, k, _) in &candidates {
         super::flow::charge(1);
         let Some(&arg) = b.call_args(i).get(k) else {
             continue;
@@ -316,24 +351,41 @@ pub(crate) fn returned_ends(
             continue;
         }
         let info = &locals[l as usize];
-        if b.local_flags[l as usize] & local_flags::PARAM == 0
-            || info.invalid
-            || info.stores != 0
-            || info.ends != 0
-            || invalid[i]
-        {
+        let param = b.local_flags[l as usize] & local_flags::PARAM != 0;
+        let held = if param {
+            info.stores == 0 && info.ends == 0
+        } else {
+            info.stores == 1
+        };
+        if info.invalid || !held || invalid[i] {
             continue;
         }
-        answer[i] = match stores[i] {
-            Some(Some(l)) if ends[i].is_none() => {
+        // The result's value through its wrapper scopes: each takes it
+        // from the one `Break` that ends its block.
+        let mut w = i;
+        while let Some(s) = forward[w] {
+            super::flow::charge(1);
+            if invalid[w] || ends[w].is_some() || stores[w].is_some() {
+                break;
+            }
+            w = s as usize;
+        }
+        if forward[w].is_some() || invalid[w] {
+            continue;
+        }
+        let last = match stores[w] {
+            Some(Some(l)) if ends[w].is_none() => {
                 let info = &locals[l as usize];
                 (!info.invalid && info.stores == 1 && info.ends == 1)
                     .then_some(info.end)
                     .flatten()
             }
-            None => ends[i],
+            None => ends[w],
             _ => None,
         };
+        // A source held only from its store: each of its drops comes
+        // after the result's end, so none runs while the result lives.
+        answer[i] = last.filter(|&e| param || info.drops.iter().all(|&d| runs_after(topo, d, e)));
     }
     // A temporary's existing count can become the result's. Calls are in
     // SSA definition order, so an earlier returned call either owns its
@@ -343,7 +395,7 @@ pub(crate) fn returned_ends(
         .iter()
         .map(|&t| t == Tag::Call || t == Tag::CallValue)
         .collect();
-    for (i, k) in candidates {
+    for (i, k, carries) in candidates {
         super::flow::charge(1);
         if answer[i].is_some() {
             owned[i] = false;
@@ -355,6 +407,11 @@ pub(crate) fn returned_ends(
         {
             answer[i] = Some(next);
             owned[i] = false;
+            continue;
+        }
+        // The argument's count becomes the result's only when the result
+        // holds the argument's block.
+        if !carries {
             continue;
         }
         let Some(&arg) = b.call_args(i).get(k) else {
@@ -443,6 +500,34 @@ pub(crate) fn returned_ends(
         }
     }
     answer
+}
+
+/// Whether `d` comes after `e` in the body's order: in the deepest block
+/// around both, the statement that holds `d` is later than the one that
+/// holds `e`. Statements of one owner, as an `If`'s two branches, are not
+/// ordered. Cost: the depth of each, with one map of `e`'s blocks.
+fn runs_after(topo: &Topology, d: u32, e: u32) -> bool {
+    let up = |x: u32| {
+        std::iter::successors(Some(x), |&x| {
+            let b = topo.blk[x as usize];
+            (b != NONE && !topo.is_root[x as usize]).then_some(b)
+        })
+    };
+    let at: HashMap<u32, u32> = up(e)
+        .filter(|&x| topo.blk[x as usize] != NONE)
+        .map(|x| (topo.blk[x as usize], topo.pos[x as usize]))
+        .collect();
+    for x in up(d) {
+        super::flow::charge(1);
+        let blk = topo.blk[x as usize];
+        if blk == NONE {
+            break;
+        }
+        if let Some(&p) = at.get(&blk) {
+            return topo.pos[x as usize] > p;
+        }
+    }
+    false
 }
 
 // Constant work per operand, including calls with many arguments. An
@@ -765,8 +850,52 @@ mod tests {
             fn returned_loan(&self, c: &Callee) -> Option<u8> {
                 matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(8)).then_some(0)
             }
+            fn shared_argument(&self, c: &Callee) -> Option<u8> {
+                matches!(c, Callee::Item { def, .. } if matches!(def.raw(), 8 | 10)).then_some(0)
+            }
         }
     );
+
+    /// A temporary dropped right after a call that shares it gives the
+    /// result its count only when the call returns a loan, which always
+    /// holds the temporary's block. A view (`10`) may be the empty value,
+    /// which holds none: the count stays with the temporary.
+    #[test]
+    fn only_a_returned_loan_takes_over_its_temporary_count() -> Result<(), String> {
+        for (def, takes) in [(8, true), (10, false)] {
+            let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let node = NodeIdx::from_raw(1);
+            let sink = Callee::Item {
+                def: DefId::from_raw(9),
+                targs: TyList::EMPTY,
+            };
+            let block = builder.open_block();
+            let fresh = builder.call(&sink, &[], Providers::None, Ty::STRING, node);
+            let call = builder.call(
+                &Callee::Item {
+                    def: DefId::from_raw(def),
+                    targs: TyList::EMPTY,
+                },
+                &[fresh],
+                Providers::None,
+                Ty::STRING,
+                node,
+            );
+            let place = builder.place(&crate::ir::Place {
+                root: crate::ir::PlaceRoot::Value(fresh),
+                proj: vec![],
+            });
+            let drop = builder.call(&sink, &[fresh], Providers::None, Ty::VOID, node);
+            builder.call(&sink, &[call], Providers::None, Ty::VOID, node);
+            let root = builder.close_block(block, None, Ty::VOID, node);
+            let mut b = builder.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            b.tags[drop.0 as usize] = Tag::Drop;
+            b.data[drop.0 as usize] = [place, NONE];
+            let answer = returned_ends(&b, &Facts, &Topology::new(&b), Tag::Drop);
+            assert_eq!(answer[call.0 as usize], takes.then_some(drop.0));
+        }
+        Ok(())
+    }
 
     #[test]
     fn returned_loan_cancellation_requires_a_stable_whole_parameter() -> Result<(), String> {
@@ -836,6 +965,62 @@ mod tests {
         Ok(())
     }
 
+    /// A source that is no parameter holds the shared result while its
+    /// one store's value lives: the result's count cancels when the
+    /// local's drop comes after the result's, and not when it comes first.
+    #[test]
+    fn a_held_local_lends_a_shared_result_until_its_own_drop() -> Result<(), String> {
+        for local_first in [false, true] {
+            let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let node = NodeIdx::from_raw(1);
+            let sink = Callee::Item {
+                def: DefId::from_raw(9),
+                targs: TyList::EMPTY,
+            };
+            let block = builder.open_block();
+            let local = builder.local(Ty::STRING, hd_base::Symbol::NONE, 0, node);
+            let fresh = builder.call(&sink, &[], Providers::None, Ty::STRING, node);
+            builder.set(local, fresh, node);
+            let value = builder.get(local, Ty::STRING, node);
+            let call = builder.call(
+                &Callee::Item {
+                    def: DefId::from_raw(8),
+                    targs: TyList::EMPTY,
+                },
+                &[value],
+                Providers::None,
+                Ty::STRING,
+                node,
+            );
+            builder.call(&sink, &[call], Providers::None, Ty::VOID, node);
+            let first = builder.call(&sink, &[call], Providers::None, Ty::VOID, node);
+            let second = builder.call(&sink, &[call], Providers::None, Ty::VOID, node);
+            let of_value = builder.place(&crate::ir::Place {
+                root: crate::ir::PlaceRoot::Value(call),
+                proj: vec![],
+            });
+            let of_local = builder.place(&crate::ir::Place::local(local));
+            let root = builder.close_block(block, None, Ty::VOID, node);
+            let mut b = builder.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            let (result_drop, local_drop) = if local_first {
+                (second, first)
+            } else {
+                (first, second)
+            };
+            b.tags[result_drop.0 as usize] = Tag::Drop;
+            b.data[result_drop.0 as usize] = [of_value, NONE];
+            b.tags[local_drop.0 as usize] = Tag::Drop;
+            b.data[local_drop.0 as usize] = [of_local, NONE];
+            b.data[value.0 as usize][1] = ReadMode::Borrow as u32;
+            let answer = returned_ends(&b, &Facts, &Topology::new(&b), Tag::Drop);
+            assert_eq!(
+                answer[call.0 as usize],
+                (!local_first).then_some(result_drop.0)
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn returned_loan_handoff_work_is_bounded_at_width_1000_depth_20() -> Result<(), String> {
         for width in [1, 1000] {
@@ -886,11 +1071,11 @@ mod tests {
                 for (call, drop, _) in cases {
                     assert_eq!(answer[call as usize], (depth < 16).then_some(drop));
                 }
-                // Two visits per instruction, depth+3 operand edges per
+                // Three visits per instruction, depth+3 operand edges per
                 // chain, two candidate visits and at most 16 donor steps.
                 assert_eq!(
                     work,
-                    2 * b.len() + (depth + 5 + (depth + 1).min(16)) * width
+                    3 * b.len() + (depth + 5 + (depth + 1).min(16)) * width
                 );
             }
         }
