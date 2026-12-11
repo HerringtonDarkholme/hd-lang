@@ -285,6 +285,13 @@ pub trait OwnCx {
     fn retains_result(&self, _callee: &Callee) -> bool {
         false
     }
+    /// The argument whose storage this call's counted result shares: a
+    /// returned loan, or a view of the argument's block that the callee
+    /// takes no count for. Its retain is stated after the call
+    /// ([`Self::retains_result`]).
+    fn shared_argument(&self, callee: &Callee) -> Option<u8> {
+        self.returned_loan(callee)
+    }
     /// Whether this compiler-known call only reads storage: no allocation,
     /// COW reuse, callbacks or writes. Unknown source calls are conservative.
     fn call_reads_storage_only(&self, _callee: &Callee) -> bool {
