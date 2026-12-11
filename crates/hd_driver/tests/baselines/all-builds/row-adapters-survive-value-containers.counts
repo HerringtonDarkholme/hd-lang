@@ -122,7 +122,8 @@ pub fn main() -> void $ Console:
 >   retain string (stored)
 >   release string (last use)
     let converted: fn() -> i32 $ Named = closure
->   retain app.main.main#closure4 [1.0] (stored)
+>   retain app.main.main#closure4 [1.0] (conservative: copy read)
+>   release app.main.main#closure4 [1.0] (last use)
     saved := returned()
     let optional: Callback? = .Some(original)
     let pair: (Callback, i32) = (original, +0)
@@ -346,7 +347,8 @@ pub fn main() -> void $ Console:
 >   retain string (stored)
 >   release string (last use)
     let converted: fn() -> i32 $ Named = closure
->   retain app.main.main#closure4 [1.0] (stored)
+>   retain app.main.main#closure4 [1.0] (conservative: copy read)
+>   release app.main.main#closure4 [1.0] (last use)
     saved := returned()
     let optional: Callback? = .Some(original)
     let pair: (Callback, i32) = (original, +0)

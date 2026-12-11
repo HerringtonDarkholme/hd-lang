@@ -486,7 +486,14 @@ cannot move under one.
   code's table slot at offset 0 and the captures inline after it, or the
   code's static object (count 0) when nothing is captured; each closure
   literal's object layout has its own descriptor, whose
-  release and trace know the captures.
+  release and trace know the captures. A closure whose value never
+  outlives its maker's frame (`sub_flags::FRAME_ENV`, or a
+  `ClosureToFn` with `CLOSURE_IN_FRAME` evidence; `own::frame` rule 8)
+  is the same object in a slot of that frame, with count and descriptor
+  words zero, so every retain and release of it skips it as a static
+  object's; its captures are stored with no count, and the ownership
+  passes keep the captured locals alive over every use of it (#2918,
+  as Swift's `partial_apply [on_stack]`).
 - **A `dyn Trait` value** is `(data, vtable)`. The data is always one
   counted address (the value itself, or a box of it, §23.19), so dropping
   a `dyn` releases its data with no knowledge of the type: the release

@@ -956,6 +956,21 @@ impl Em<'_, '_, '_> {
         // ruled out: own::insert writes only [ROOT_VALUE, instruction] records
         // for non-local Drops; moves leave that whole root Drop in place.
         let value = self.b.record(word)[1];
+        // A frame environment's value counts nothing: its zero count word
+        // makes the release a test that never passes (`sub_flags::FRAME_ENV`).
+        let v = value as usize;
+        let frame_object = match self.b.tags.get(v) {
+            Some(Tag::Closure) => self
+                .b
+                .sub_flags
+                .get(self.b.data[v][0] as usize)
+                .is_some_and(|f| f & hd_tir::ir::sub_flags::FRAME_ENV != 0),
+            Some(Tag::Coerce) => self.frame_object_made(v),
+            _ => false,
+        };
+        if frame_object {
+            return Ok(());
+        }
         if self.counting && self.own_drop_rest(i, value)? {
             return Ok(());
         }

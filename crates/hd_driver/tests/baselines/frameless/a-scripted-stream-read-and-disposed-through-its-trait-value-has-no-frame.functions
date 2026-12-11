@@ -225,6 +225,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.loan/find#0
 std/rt.hash/hash_bytes_long#0

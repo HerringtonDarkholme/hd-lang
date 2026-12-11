@@ -155,6 +155,7 @@ app/main/main#1.poll
 app/main/main#1.cancel
 app/main/main#1.drop
 app/main/main#1
+std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0

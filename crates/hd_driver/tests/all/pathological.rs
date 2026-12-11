@@ -7064,3 +7064,50 @@ fn user_file_is_lexed_once_per_run() {
         "bytes lexed grow once per source byte"
     );
 }
+
+/// A call chain `n` levels deep whose every level passes a new closure,
+/// capturing the level's `fn` parameter and a counted string, to the
+/// level below, which only calls it: each closure's environment may live
+/// in its maker's frame (#2918).
+fn closure_env_chain(n: usize) -> String {
+    let mut s = String::from(
+        "use std.meta.inline\n\n@inline(.Never)\nfn level0(f: fn(i64) -> i64, label: string) -> i64:\n    f(i64(label.len()))\n",
+    );
+    for i in 1..=n {
+        let _ = write!(
+            s,
+            "\n@inline(.Never)\nfn level{i}(f: fn(i64) -> i64, label: string) -> i64:\n    level{}(fn(y: i64) -> i64: f(y) + i64(label.len()), label) + 1\n",
+            i - 1
+        );
+    }
+    let _ = write!(
+        s,
+        "\npub fn main() -> void $ Console:\n    label := [\"a\", \"b\"].join(\"\")\n    println(level{n}(fn(x: i64) -> i64: x + 1, label))\n"
+    );
+    s
+}
+
+// Ownership: #2918, a closure whose value only reaches calls that keep
+// nothing keeps its environment in the frame. The plan reads each body's
+// instructions a fixed number of times and solves at most 64 origins by
+// a worklist, and the callees' summaries it asks are the ones the passes
+// already compute bottom-up, so the work grows with the call graph.
+#[test]
+fn frame_environments_are_planned_in_work_linear_in_the_call_chain() {
+    on_test_stack(|| {
+        let work = |n: usize| {
+            let (out, work) = hd_tir::work::count_frame_env_work(|| {
+                build_at(&closure_env_chain(n), hd_driver::OptLevel::Optimized)
+            });
+            assert!(!out.diags.has_errors(), "chain {n}: {}", out.render());
+            work
+        };
+        work(1);
+        let base = work(2);
+        let (small, large) = (work(10) - base, work(90) - base);
+        assert!(
+            small > 0 && large <= 11 * small,
+            "frame environment work at 8 and 88 levels over 2: {small} and {large}"
+        );
+    });
+}

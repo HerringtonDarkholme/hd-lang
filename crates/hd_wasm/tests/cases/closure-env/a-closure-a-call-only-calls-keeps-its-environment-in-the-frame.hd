@@ -1,0 +1,31 @@
+# @dump: wat
+# @build: v8 release
+# A capturing closure passed for a `fn` parameter that its callee only
+# calls, or hands on to another such parameter, keeps its environment in
+# the caller's frame (#2918): a zero count word, the code's table slot and
+# the captures stored with no count, and no allocation or retain, also
+# when another closure copies the same captured local.
+use std.meta.inline
+
+@inline(.Never)
+fn apply(f: fn(i64) -> i64, x: i64) -> i64:
+    f(x)
+
+@inline(.Never)
+fn forward(f: fn(i64) -> i64, x: i64) -> i64:
+    apply(f, x) + 1
+
+fn literal(label: string, k: i64) -> i64:
+    forward(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
+
+fn in_a_loop(label: string, n: i64) -> i64:
+    let mut total: i64 = 0
+    let mut i: i64 = 0
+    while i < n:
+        total += apply(fn(x: i64) -> i64: x + i + i64(label.len()), total)
+        i += 1
+    total
+
+fn beside_a_copy(label: string, k: i64) -> i64:
+    later := fn(x: i64) -> i64: x * i64(label.len())
+    apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3) + later(k)

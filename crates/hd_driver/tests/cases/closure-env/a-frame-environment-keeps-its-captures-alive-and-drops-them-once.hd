@@ -1,0 +1,76 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Closures that capture counted values (strings, a list) and are passed
+# for `fn` parameters their callees only call or hand on keep their
+# environments in the caller's frame in release (#2918). The captured
+# locals stay alive over every call, a local moved after the call still
+# holds its value, an early return inside the loop releases what it
+# captured, and the checked builds find no leak or double release. A
+# named closure passed for such a parameter makes its object in the
+# frame; one a list keeps, made in a loop round, keeps a heap object of
+# its own. A closure that copies the same string as a frame environment
+# leaves it alive for that environment.
+use std.meta.inline
+
+@inline(.Never)
+fn apply(f: fn(string) -> string, x: string) -> string:
+    f(x)
+
+@inline(.Never)
+fn forward(f: fn(string) -> string, x: string) -> string:
+    apply(f, x + "!")
+
+@inline(.Never)
+fn each(xs: &List[string], f: fn(string) -> void) -> void:
+    for x in xs:
+        f(x)
+
+@inline(.Never)
+fn call_all(fs: &List[fn(string) -> string]) -> string:
+    let mut out = ""
+    for f in fs:
+        out += f(".")
+    out
+
+fn named_in_loop(n: usize) -> string:
+    let mut out = ""
+    let mut kept: List[fn(string) -> string] = []
+    let mut i: usize = 0
+    while i < n:
+        word := "y".repeat(i)
+        add := fn(x: string) -> string: x + word
+        out += apply(add, "|")
+        if i % 2 == 1:
+            kept.push(add)
+        i += 1
+    out + call_all(&kept)
+
+fn both(label: string) -> string:
+    keep := fn(x: string) -> string: x + label
+    apply(fn(x: string) -> string: label + x, keep("<"))
+
+fn take(words: List[string]) -> usize:
+    words.len()
+
+fn first_long(words: List[string], limit: usize) -> string:
+    let mut i: usize = 0
+    while i < words.len():
+        prefix := "<" + words[i] + ">"
+        tagged := apply(fn(x: string) -> string: prefix + x, words[i])
+        if tagged.len() > limit:
+            return tagged
+        i += 1
+    "none"
+
+pub fn main() -> void $ Console:
+    words := ["alpha", "beta", "gamma"]
+    suffix := "-" + words[0]
+    println(forward(fn(x: string) -> string: x + suffix + "${words.len()}", "w"))
+    let mut total: usize = 0
+    each(&words, fn(x: string) -> void: total += x.len() + suffix.len())
+    println(total)
+    println(take(words))
+    println(first_long(["a", "bb", "cccc"], 9))
+    println(named_in_loop(5))
+    println(both("=" + "b"))
+    println(suffix)

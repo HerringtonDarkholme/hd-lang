@@ -161,11 +161,26 @@ fn known_payload(address: usize) -> void:
     if block != 0 && block + 8 != address:
         fail("known payload ${address} is not at the block start ${block + 8}")
 
+# A known payload whose count word is zero is a static object or one in a
+# frame slot (a closure environment, crates/hd_wasm/DESIGN.md), which the
+# fast path leaves alone too. A frame slot may lie inside a thread's stack
+# block, so neither the block-start audit nor that block's count applies.
+fn zero_count(address: usize) -> bool:
+    if address != 0 && load_u32(address - 8) == 0:
+        no_op_calls = no_op_calls + 1
+        true
+    else:
+        false
+
 pub fn retain_known(address: usize) -> void:
+    if zero_count(address):
+        return
     known_payload(address)
     retain(address)
 
 pub fn release_known(address: usize) -> usize:
+    if zero_count(address):
+        return 0
     known_payload(address)
     release(address)
 
@@ -184,6 +199,8 @@ pub fn release_acyclic(address: usize) -> usize:
     0
 
 pub fn release_known_acyclic(address: usize) -> usize:
+    if zero_count(address):
+        return 0
     known_payload(address)
     release_acyclic(address)
 

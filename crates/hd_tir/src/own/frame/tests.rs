@@ -292,3 +292,157 @@ fn immutable_frame_queries_match_marking_at_width_and_depth() {
     }
     assert!(work[1] <= 11 * work[0], "tenfold width: {work:?}");
 }
+
+/// A function value type whose `Closure` makes an object (rule 8).
+const FUNCTION: Ty = Ty(103);
+
+#[derive(Default)]
+struct EnvCx {
+    transfers: Cell<usize>,
+}
+
+crate::own::test_cx::own_cx!(
+    EnvCx,
+    [temporary_owner_name, parts, received],
+    lent = [pass, pass_value, may_write, holds_coll],
+    {
+        fn counted(&self, ty: Ty) -> bool {
+            ty == Ty::STRING || ty == FUNCTION
+        }
+        fn keeps(&self, _: &Callee, _: usize, _: usize) -> bool {
+            false
+        }
+        fn suspending(&self, _: DefId) -> bool {
+            false
+        }
+        fn holds_ref(&self, ty: Ty) -> bool {
+            self.transfers.set(self.transfers.get() + 1);
+            ty == FUNCTION
+        }
+        fn closure_object(&self, ty: Ty) -> bool {
+            ty == FUNCTION
+        }
+    }
+);
+
+/// `width` closures, each copying a string and reaching a call that keeps
+/// nothing through `depth` locals stored in reverse order, so the origin
+/// solve must carry each closure's bit one local at a time; with `escape`,
+/// the last closure is also returned.
+fn closure_chains(width: usize, depth: usize, escape: bool) -> Body {
+    let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+    let root = b.open_block();
+    let mut last = None;
+    for _ in 0..width {
+        let s = b.local(Ty::STRING, Symbol::NONE, 0, NodeIdx::NONE);
+        let initial = call(&mut b, &[], Ty::STRING);
+        b.set(s, initial, NodeIdx::NONE);
+        let sub = b.open_sub(&[]);
+        let inner = b.open_block();
+        let body = b.close_block(inner, None, Ty::VOID, NodeIdx::NONE);
+        b.capture(sub, s);
+        let closure = b.close_sub(sub, body, FUNCTION, NodeIdx::NONE);
+        let locals: Vec<_> = (0..=depth)
+            .map(|_| b.local(FUNCTION, Symbol::NONE, 0, NodeIdx::NONE))
+            .collect();
+        for i in (1..=depth).rev() {
+            let p = b.place(&Place::local(locals[i - 1]));
+            let value = b.emit(Tag::Read, p, 0, FUNCTION, NodeIdx::NONE);
+            b.set(locals[i], value, NodeIdx::NONE);
+        }
+        b.set(locals[0], closure, NodeIdx::NONE);
+        let p = b.place(&Place::local(locals[depth]));
+        let value = b.emit(Tag::Read, p, 0, FUNCTION, NodeIdx::NONE);
+        call(&mut b, &[value], Ty::VOID);
+        last = Some(locals[depth]);
+    }
+    let tail = match last.filter(|_| escape) {
+        Some(l) => {
+            let p = b.place(&Place::local(l));
+            Some(b.emit(Tag::Read, p, 0, FUNCTION, NodeIdx::NONE))
+        }
+        None => None,
+    };
+    let ty = if tail.is_some() { FUNCTION } else { Ty::VOID };
+    let root = b.close_block(root, tail, ty, NodeIdx::NONE);
+    // ruled out: every block is closed and every value typed above.
+    b.finish(root, &vec![crate::ir::CaptureMode::Copy; width])
+        .expect("valid closure chains")
+}
+
+/// Rule 8's planning moves a closure's environment to the frame when its
+/// value only reaches a call that keeps nothing, at most 64 a body, and
+/// its work is linear in the body: tenfold width or fiftyfold depth
+/// multiplies the transfers at most so.
+#[test]
+fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
+    let flagged = |body: &Body| {
+        body.sub_flags
+            .iter()
+            .filter(|&&f| f & crate::ir::sub_flags::FRAME_ENV != 0)
+            .count()
+    };
+    let mut work = Vec::new();
+    for (width, depth) in [(20, 20), (200, 20), (20, 1000)] {
+        let mut body = closure_chains(width, depth, false);
+        let topo = Topology::new(&body);
+        let cx = EnvCx::default();
+        let mut copied = hd_base::HashSet::default();
+        plan(
+            &mut body,
+            &topo,
+            &cx,
+            &mut Tables::default(),
+            |_, l, frame, _| {
+                if frame {
+                    copied.insert(l);
+                }
+            },
+        );
+        assert_eq!(
+            flagged(&body),
+            width.min(64),
+            "width {width}, depth {depth}"
+        );
+        assert_eq!(copied.len(), width.min(64));
+        assert!(
+            cx.transfers.get() < 64 * body.len(),
+            "linear at width {width}, depth {depth}: {} transfers for {} instructions",
+            cx.transfers.get(),
+            body.len()
+        );
+        work.push((cx.transfers.get(), body.len()));
+    }
+    // Instructions grow tenfold and fiftyfold; the work grows with them.
+    assert!(work[1].0 <= 11 * work[0].0, "tenfold width: {work:?}");
+    assert!(work[2].0 <= 51 * work[0].0, "fiftyfold depth: {work:?}");
+    // A returned closure leaves the frame; a later run marks nothing new.
+    let mut body = closure_chains(3, 2, true);
+    let topo = Topology::new(&body);
+    plan(
+        &mut body,
+        &topo,
+        &EnvCx::default(),
+        &mut Tables::default(),
+        |_, _, _, _| {},
+    );
+    assert_eq!(
+        flagged(&body),
+        2,
+        "the returned closure keeps its heap environment"
+    );
+    let mut again = closure_chains(3, 2, false);
+    let topo = Topology::new(&again);
+    run(
+        &mut again,
+        &topo,
+        &EnvCx::default(),
+        &mut Tables::default(),
+        |_, _, _, _| {},
+    );
+    assert_eq!(
+        flagged(&again),
+        0,
+        "only insertion's plan moves an environment"
+    );
+}

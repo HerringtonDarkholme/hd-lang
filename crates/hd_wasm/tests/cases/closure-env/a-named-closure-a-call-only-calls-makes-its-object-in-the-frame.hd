@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: v8 release
+# A closure bound to a name has its own type; passing it for a `fn`
+# parameter its callee only calls makes its function object in the
+# caller's frame (#2918): the closure's value is copied there behind a
+# zero count word, and the binding keeps the captures until the call ends.
+use std.meta.inline
+
+@inline(.Never)
+fn apply(f: fn(i64) -> i64, x: i64) -> i64:
+    f(x)
+
+fn named(label: string, k: i64) -> i64:
+    add := fn(x: i64) -> i64: x + k + i64(label.len())
+    apply(add, 3) + apply(add, 4)

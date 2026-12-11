@@ -396,6 +396,7 @@ std/rt.checked/retained#0
 std/rt.scan/utf8_vector_start#5
 std/encoding.json/push_quoted#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
+std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
 std/io/read_exact#0 [std.fs.File]

@@ -67,13 +67,13 @@ fn lent(xs: List[string]) -> usize:
 >   local $2 x: string [param read]
 >   %0 = Box #1 #0 : ()
 >   %1 = Store [$1] 0:usize : ()
->   %26 = Drop [$1] : ()
->   %27 = Intrinsic ParamOwned [0:i32] : bool
->   %28 = Drop [$0] : ()
->   %29 = Block - : ()
->   %30 = If %27 [%29 -] : ()
->   %31 = Release %32 Exit local $0 #2 : ()
->   %32 = Block %24 : usize
+>   %25 = Drop [$1] : ()
+>   %26 = Intrinsic ParamOwned [0:i32] : bool
+>   %27 = Drop [$0] : ()
+>   %28 = Block - : ()
+>   %29 = If %26 [%28 -] : ()
+>   %30 = Release %31 Exit local $0 #2 : ()
+>   %31 = Block %23 : usize
     each(xs, fn(x: string) -> void: n += x.len())
 >   %2 = Read borrow [$0] : List[string]
 >   %3 = Retain %17 Entry captures #0 : ()
@@ -92,14 +92,13 @@ fn lent(xs: List[string]) -> usize:
 >   %16 = Drop [$1] : ()
 >   %17 = Block - : ()
 >   %18 = Closure #1 : fn(string) -> ()
->   %19 = Retain %18 Operation captures #0 : ()
->   %20 = Call app/main/each[] (%2, %18) : ()
->   %21 = Retain %20 Operation operand 0 #0 : ()
->   %22 = Retain %20 Operation operand 1 #0 : ()
->   %23 = Drop [%18] : ()
+>   %19 = Call app/main/each[] (%2, %18) : ()
+>   %20 = Retain %19 Operation operand 0 #0 : ()
+>   %21 = Retain %19 Operation operand 1 #0 : ()
+>   %22 = Drop [%18] : ()
     n
->   %24 = Read copy [$1] : usize
->   %25 = Drop [$1] : ()
+>   %23 = Read copy [$1] : usize
+>   %24 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1 $2]
 >   storage sub 0: $1 slot

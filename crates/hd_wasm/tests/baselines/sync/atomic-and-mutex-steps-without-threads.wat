@@ -6,9 +6,11 @@
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
     ;; 24 |     println("${bump()} ${add(2)}")
@@ -78,23 +80,37 @@
     i64.const 0
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $body i32)
+  (func $add (param $n i64) (result i64) (local $t0 i32)
     ;; 18 |     TOTAL.lock(fn(t: &mut u64) -> u64:
-    i32.const 16
-    i32.const 0
-    call $rt:new/class-2
-    local.tee $body
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24 ;; &TOTAL
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24 ;; &TOTAL
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     i32.const 3
-    i32.store $heap
-    local.get $body
+    i32.store $heap offset=8
+    local.get $t0
     local.get $n
-    i64.store $heap offset=8
+    i64.store $heap offset=16
     i32.const 32
     i32.load $heap
     if
-      i32.const 465 ;; &"borrow-conflict"
+      i32.const 541 ;; &"borrow-conflict"
       i32.const 15
-      i32.const 480 ;; &"the thread that holds this Mutex locks it again"
+      i32.const 556 ;; &"the thread that holds this Mutex locks it again"
       i32.const 47
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -103,7 +119,9 @@
     i32.const 32
     i32.const 1
     i32.store $heap
-    local.get $body
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 24 ;; &TOTAL
     i32.const 0
     call $add#1
@@ -111,18 +129,19 @@
     i32.const 0
     i32.store $heap
     local.set $n
-    local.get $body
+    local.get $t0
+    i32.load $heap
     if
-      local.get $body
+      local.get $t0
       i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $body
-        call $rt:release_ref'2
-      end
+      i32.add
+      call $rt:release_ref'2
     end
     local.get $n
+    local.get $t0
+    i32.const 24 ;; &TOTAL
+    i32.add
+    global.set $stack
   )
   (func $add#1 (param $env i32) (param $t i32) (param $ctx i32) (result i64) (local $n i64)
     ;; 18 |     TOTAL.lock(fn(t: &mut u64) -> u64:

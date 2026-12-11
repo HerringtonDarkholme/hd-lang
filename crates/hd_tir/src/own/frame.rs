@@ -68,6 +68,25 @@
 //!    never makes a read of the local a copy (the move and derivation
 //!    passes skip it). A local moved out before such a use has no drop,
 //!    and one still owned there drops after it.
+//! 8. **Frame environments** (#2918, [`plan_cells`]). A closure of the
+//!    root that makes a function object, whose value never leaves the
+//!    frame by rule 6's escapes and that no aggregate holds (a release
+//!    through an aggregate finds the count by the block that holds the
+//!    address, and a thread's stack is a block), keeps its environment in a slot of the
+//!    frame (`sub_flags::FRAME_ENV`): a zero count word, then its captures
+//!    with no count. Each local it copies is planned as a frame cell is,
+//!    so a call that may keep the value (the callee's summary keeps that
+//!    parameter: it stores, returns, captures or suspends with it) lets it
+//!    escape, and every use of what may point into the closure is that
+//!    local's use, so its drop, or a move of it, follows the closure's
+//!    last use. The environment's slot is the closure's, so a holder must
+//!    not outlive the closure's loop round. Only insertion's run decides
+//!    ([`plan`]); the move pass moves no capture of such a closure, and
+//!    the count packets state no copy of its captures. This is Swift's
+//!    `partial_apply [on_stack]` of a non-escaping closure
+//!    (`ClosureLifetimeFixup`), whose context borrows its captures and is
+//!    freed by `dealloc_stack` after the last use; hd decides it from the
+//!    value's uses and the callee summaries, not from a `@noescape` type.
 
 use hd_base::SliceSort as _;
 
@@ -86,6 +105,11 @@ use crate::ir::{
 enum Mark {
     Reference(usize),
     Capture(usize),
+    /// A sub-body whose one `Closure` keeps its environment in the frame
+    /// (rule 8).
+    Env(usize),
+    /// A `ClosureToFn` coercion that makes its object in the frame (rule 8).
+    Coerce(usize),
 }
 
 /// How an instruction uses a local through what may point into it.
@@ -156,6 +180,16 @@ pub(crate) struct Tables {
     /// Frame cells only, per local: its first store, or `NONE` for a
     /// parameter, which holds a value from before any loop.
     decl: Vec<u32>,
+    /// Frame cells only: the closures whose environment may live in the
+    /// frame (rule 8), then those that do.
+    envs: Vec<u32>,
+    /// Frame cells only: each `ClosureToFn` coercion whose object may live
+    /// in the frame and the local whose value it reads (rule 8), then
+    /// those whose object does.
+    coerces: Vec<(u32, u32)>,
+    /// Frame cells only, per instruction: the local a rule 8 coercion
+    /// reads, or `NONE`.
+    coerce_src: Vec<u32>,
 }
 
 impl Tables {
@@ -383,6 +417,32 @@ pub(crate) fn run(
     t: &mut Tables,
     uses: impl FnMut(u32, u32, bool, UseKind),
 ) {
+    run_marking(b, topo, cx, t, uses, false);
+}
+
+/// [`run`] as insertion runs it, before any drop exists: it also moves
+/// each frame environment's closure there (rule 8,
+/// `sub_flags::FRAME_ENV`). Only insertion decides that, since it places
+/// the drops that keep the copied locals alive; a later run reads the
+/// flag and never adds one.
+pub(crate) fn plan(
+    b: &mut Body,
+    topo: &Topology,
+    cx: &dyn OwnCx,
+    t: &mut Tables,
+    uses: impl FnMut(u32, u32, bool, UseKind),
+) {
+    run_marking(b, topo, cx, t, uses, true);
+}
+
+fn run_marking(
+    b: &mut Body,
+    topo: &Topology,
+    cx: &dyn OwnCx,
+    t: &mut Tables,
+    uses: impl FnMut(u32, u32, bool, UseKind),
+    envs: bool,
+) {
     let mut marks = std::mem::take(&mut t.marks);
     marks.clear();
     analyze(b, topo, cx, t, uses, &mut |mark| marks.push(mark));
@@ -390,6 +450,16 @@ pub(crate) fn run(
         match mark {
             Mark::Reference(i) => b.data[i][1] |= crate::ir::ref_word::FRAME,
             Mark::Capture(c) => b.cap_mode[c] = crate::ir::CaptureMode::Frame,
+            Mark::Env(sub) => {
+                if envs {
+                    b.sub_flags[sub] |= crate::ir::sub_flags::FRAME_ENV;
+                }
+            }
+            Mark::Coerce(i) => {
+                if envs && !b.closure_to_frame_fn(i) {
+                    b.set_closure_in_frame(i);
+                }
+            }
         }
     }
     t.marks = marks;
@@ -553,6 +623,22 @@ fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
 /// `Intrinsic` or host call reads it, or another closure captures it. A
 /// local some closure copies or moves, one a closure outside the root
 /// shares, or one with a `Ref` that rule 1 rules out, is none.
+///
+/// Frame environments (rule 8) take bits here too: each local a closure
+/// of [`env_closures`] copies is a candidate its value points into, so
+/// that value escapes as a frame cell's does. The environment's slot is
+/// the closure's, so the round a holder must not outlive is the
+/// closure's loop round. Another root closure may copy such a local too,
+/// as any read does. A local two such closures in different rounds copy,
+/// or one some closure both copies and shares, is none. The
+/// closures whose every capture stays in the frame are left in
+/// `t.envs`, and the bits returned are the frame cells' and their
+/// locals'.
+///
+/// Cost: one pass to number at most 64 candidates, then a worklist over
+/// the body's transfers: a fact only grows, by at most 64 bits, and each
+/// growth schedules only the transfers that read it, so the work is
+/// O(64 * (instructions + fact reads)), whatever the loop nesting.
 fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Origins {
     let (n, locals) = (b.len(), b.local_ty.len());
     t.cells = true;
@@ -563,6 +649,29 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     fill(&mut t.bit, locals, Origins::default());
     fill(&mut t.bad, locals, false);
     rounds(b, topo, t);
+    env_closures(b, topo, cx, &mut t.envs);
+    closure_coercions(b, topo, &mut t.coerces);
+    crate::work::frame_env_work(3 * n);
+    fill(&mut t.coerce_src, n, NONE);
+    for &(i, l) in &t.coerces {
+        t.coerce_src[i as usize] = l;
+    }
+    // Per local a rule 8 closure copies, or whose value a rule 8 coercion
+    // reads: the round of that closure or coercion, or `None` for one no
+    // such closure or coercion copies.
+    let mut lent: Vec<Option<(u32, u32)>> = vec![None; locals];
+    let mut shared = vec![false; locals];
+    // Per local a root closure outside rule 8 copies: a copy of its value
+    // is no frame cell's, but leaves a value a rule 8 closure lends.
+    let mut plain = vec![false; locals];
+    for &(i, l) in &t.coerces {
+        let round = loop_round(topo, i as usize);
+        if lent[l as usize].is_some_and(|r| r != round) {
+            t.bad[l as usize] = true;
+        }
+        lent[l as usize] = Some(round);
+    }
+    let mut env = t.envs.iter().copied().peekable();
     for i in 0..n {
         match b.tags[i] {
             Tag::Ref => {
@@ -573,13 +682,30 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
                 }
             }
             Tag::Closure => {
+                let is_env = env.next_if_eq(&u32_of(i)).is_some();
+                let round = loop_round(topo, i);
                 for (l, m) in closure_caps(b, i) {
-                    if topo.sub[i] != 0 || !m.shares() {
+                    let copied = is_env && *m == crate::ir::CaptureMode::Copy;
+                    if topo.sub[i] == 0 && !copied && *m == crate::ir::CaptureMode::Copy {
+                        plain[l.idx()] = true;
+                    } else if topo.sub[i] != 0 || !(m.shares() || copied) {
                         t.bad[l.idx()] = true;
+                    } else if copied {
+                        if lent[l.idx()].is_some_and(|r| r != round) {
+                            t.bad[l.idx()] = true;
+                        }
+                        lent[l.idx()] = Some(round);
+                    } else {
+                        shared[l.idx()] = true;
                     }
                 }
             }
             _ => {}
+        }
+    }
+    for l in 0..locals {
+        if (shared[l] && lent[l].is_some()) || (plain[l] && lent[l].is_none()) {
+            t.bad[l] = true;
         }
     }
     for &(sub, capture) in &b.inlined.shared {
@@ -587,23 +713,51 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
             t.bad[b.cap_local[capture as usize].idx()] = true;
         }
     }
-    for i in (0..n).filter(|&i| b.tags[i] == Tag::Closure && topo.sub[i] == 0) {
-        for (l, _) in closure_caps(b, i) {
-            if !t.bad[l.idx()] && t.bit[l.idx()] == 0 && t.cands.len() < 64 {
-                t.bit[l.idx()] = Origins::bit(t.cands.len());
-                t.cands.push(l.raw());
+    // Shared locals first, so frame cells keep their bits; then the
+    // locals rule 8's closures copy.
+    for copies in [false, true] {
+        for i in (0..n).filter(|&i| b.tags[i] == Tag::Closure && topo.sub[i] == 0) {
+            for (l, _) in closure_caps(b, i) {
+                if lent[l.idx()].is_some() == copies
+                    && !t.bad[l.idx()]
+                    && t.bit[l.idx()] == 0
+                    && t.cands.len() < 64
+                {
+                    t.bit[l.idx()] = Origins::bit(t.cands.len());
+                    t.cands.push(l.raw());
+                }
+            }
+        }
+        if copies {
+            for &(_, l) in &t.coerces {
+                let l = l as usize;
+                if !t.bad[l] && t.bit[l] == 0 && t.cands.len() < 64 {
+                    t.bit[l] = Origins::bit(t.cands.len());
+                    t.cands.push(u32_of(l));
+                }
+            }
+        } else {
+            for &(sub, capture) in &b.inlined.shared {
+                let l = b.cap_local[capture as usize];
+                if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 && t.cands.len() < 64 {
+                    t.bit[l.idx()] = Origins::bit(t.cands.len());
+                    t.cands.push(l.raw());
+                }
             }
         }
     }
-    for &(sub, capture) in &b.inlined.shared {
-        let l = b.cap_local[capture as usize];
-        if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 && t.cands.len() < 64 {
-            t.bit[l.idx()] = Origins::bit(t.cands.len());
-            t.cands.push(l.raw());
-        }
-    }
     if t.cands.is_empty() {
+        t.envs.clear();
+        t.coerces.clear();
         return Origins::default();
+    }
+    // A copied local's slot is its closure's environment.
+    let mut lent_bits = Origins::default();
+    for &l in &t.cands {
+        if let Some(round) = lent[l as usize] {
+            t.round[l as usize] = round;
+            lent_bits |= t.bit[l as usize].clone();
+        }
     }
     fill(&mut t.val, n, Origins::default());
     fill(&mut t.held, locals, Origins::default());
@@ -611,23 +765,184 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     fill(&mut t.ldep, locals, Origins::default());
     addresses(b, cx, t);
     let mut ops = std::mem::take(&mut t.ops);
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for i in 0..n {
-            changed |= step(b, cx, t, &mut ops, i);
-        }
+    t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
+    loop {
+        let next = t.work.as_mut().and_then(|work| work.get_mut().next());
+        let Some(i) = next else {
+            break;
+        };
+        crate::work::frame_env_work(1);
+        step(b, cx, t, &mut ops, i);
     }
+    t.work = None;
     escape_exits(b, t);
     t.ops = ops;
-    t.frame = Origins::Small(u64::MAX >> (64 - t.cands.len())).without(&t.out);
+    let kept = Origins::Small(u64::MAX >> (64 - t.cands.len())).without(&t.out);
+    // A frame environment is a function value only locals and calls hold:
+    // an aggregate's release finds its count through the block that holds
+    // it, and a thread's stack is such a block.
+    let in_aggregates = aggregated(b, t);
+    let kept_env = kept.without(&in_aggregates);
+    // A closure keeps its environment in the frame when every local it
+    // captures stays there; one a pass already moved there stays.
+    let mut envs = std::mem::take(&mut t.envs);
+    envs.retain(|&i| {
+        let sub = b.data[i as usize][0] as usize;
+        b.sub_flags[sub] & crate::ir::sub_flags::FRAME_ENV != 0
+            || closure_caps(b, i as usize)
+                .all(|(l, _)| t.bit[l.idx()].clone() & kept_env.clone() != 0)
+    });
+    let mut staying = Origins::default();
+    for &i in &envs {
+        for (l, _) in closure_caps(b, i as usize) {
+            if lent[l.idx()].is_some() {
+                staying |= t.bit[l.idx()].clone();
+            }
+        }
+    }
+    t.envs = envs;
+    // A coercion's object stays in the frame with the local it reads.
+    let mut coerces = std::mem::take(&mut t.coerces);
+    coerces.retain(|&(i, l)| {
+        b.closure_to_frame_fn(i as usize) || t.bit[l as usize].clone() & kept_env.clone() != 0
+    });
+    for &(_, l) in &coerces {
+        staying |= t.bit[l as usize].clone();
+    }
+    t.coerces = coerces;
+    t.frame = kept.without(&lent_bits) | staying;
     t.frame.clone()
 }
 
-/// Rule 6 in a body with no suspension point in its root: each frame
-/// cell's captures become `CaptureMode::Frame`, and `uses` gets each
-/// instruction that uses a value or a local that may point into one, as
-/// (instruction, local, true, how), so its drop follows the closure's last use.
+/// Rule 8's candidates, in instruction order: each `Closure` of the root
+/// that makes a closure object ([`OwnCx::closure_object`]) with at least
+/// one capture, of a plain sub-body (not generic, not run once), whose
+/// function does not suspend, that is the one `Closure` reading its
+/// capture range, captures no name of its own (a recursive local
+/// function), and captures nothing by move. Its environment may live in
+/// the frame when its value never leaves the frame; one a pass already
+/// moved there (`sub_flags::FRAME_ENV`) is always one. Cost: one pass.
+fn env_closures(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) {
+    out.clear();
+    let mut readers = vec![0u32; b.cap_local.len()];
+    let closures = || (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure);
+    for i in closures() {
+        if let [start, len, ..] = *b.record(b.data[i][1])
+            && len != 0
+            && let Some(r) = readers.get_mut(start as usize)
+        {
+            *r += 1;
+        }
+    }
+    let recursive = super::RecursiveBindings::new(b);
+    for i in closures() {
+        let sub = b.data[i][0] as usize;
+        let flags = b.sub_flags.get(sub).copied().unwrap_or_default();
+        let [start, len] = b.record(b.data[i][1])[..] else {
+            continue;
+        };
+        let plain = crate::ir::sub_flags::GENERIC | crate::ir::sub_flags::ONCE;
+        if flags & crate::ir::sub_flags::FRAME_ENV != 0
+            || (topo.sub[i] == 0
+                && sub != 0
+                && len != 0
+                && flags & plain == 0
+                && readers[start as usize] == 1
+                && recursive.self_local(i).is_none()
+                && cx.closure_object(b.ty[i])
+                && !cx.function_suspends(b.ty[i])
+                && closure_caps(b, i).all(|(_, m)| *m != crate::ir::CaptureMode::Move))
+        {
+            out.push(u32_of(i));
+        }
+    }
+}
+
+/// The origins of every value an aggregate holds: an operand of a
+/// constructor, or the value a `Store` writes into a part of a place or
+/// through a reference. Cost: one pass over the operands.
+fn aggregated(b: &Body, t: &Tables) -> Origins {
+    let mut held = Origins::default();
+    let mut ops = Vec::new();
+    for i in 0..b.len() {
+        let into = match b.tags[i] {
+            Tag::NewStruct
+            | Tag::CopyStruct
+            | Tag::NewVariant
+            | Tag::NewTuple
+            | Tag::NewList
+            | Tag::NewMap => true,
+            Tag::Store => {
+                let p = b.view(b.data[i][0]);
+                !p.whole() || p.local().is_none()
+            }
+            _ => false,
+        };
+        if into {
+            super::operands(b, i, &mut ops);
+            crate::work::frame_env_work(1 + ops.len());
+            for op in &ops {
+                held |= t.of(op.value);
+            }
+        }
+    }
+    held
+}
+
+/// Rule 8's coercions: each `ClosureToFn` of the root whose operand is a
+/// whole read of a local that one `Store` declares and nothing else
+/// writes, as (coercion, local). Its object copies the local's value; the
+/// local, which keeps the value's counts, lives over every use of the
+/// object, so it must not change under it. One already made in the
+/// frame (`Body::closure_to_frame_fn`) is always one. Cost: two passes.
+fn closure_coercions(b: &Body, topo: &Topology, out: &mut Vec<(u32, u32)>) {
+    out.clear();
+    let source = |i: usize| {
+        let v = Ref(b.data[i][0]).as_inst()?.0 as usize;
+        if b.tags[v] != Tag::Read {
+            return None;
+        }
+        let p = b.view(b.data[v][0]);
+        p.whole().then_some(p.local()?)
+    };
+    let mut stores = vec![0u32; b.local_ty.len()];
+    for i in 0..b.len() {
+        if matches!(b.tags[i], Tag::Store | Tag::Ref)
+            && let Some(l) = b.local_in_place(b.data[i][0])
+        {
+            // A loan bound to the local owns no count of what it holds.
+            let loan = b.tags[i] == Tag::Store && b.loan_value(b.data[i][1]).is_some();
+            stores[l.idx()] += if loan || b.tags[i] == Tag::Ref { 2 } else { 1 };
+        }
+    }
+    for i in 0..b.len() {
+        let made = b.closure_to_frame_fn(i);
+        if (made || (topo.sub[i] == 0 && b.closure_to_fn(i)))
+            && let Some(l) = source(i)
+            && (made || stores[l as usize] == 1)
+        {
+            out.push((u32_of(i), l));
+        }
+    }
+}
+
+/// The innermost loop of `i`'s sub-body around it, as [`Tables::round`]
+/// records one: its first instruction and the loop's, or `NONE`.
+fn loop_round(topo: &Topology, i: usize) -> (u32, u32) {
+    let lp = topo.loop_of[i];
+    if lp != NONE && topo.sub[lp as usize] == topo.sub[i] {
+        (topo.first[lp as usize], lp)
+    } else {
+        (NONE, NONE)
+    }
+}
+
+/// Rules 6 and 8 in a body with no suspension point in its root: each
+/// frame cell's captures become `CaptureMode::Frame`, each frame
+/// environment's sub-body gets `sub_flags::FRAME_ENV`, and `uses` gets
+/// each instruction that uses a value or a local that may point into a
+/// frame cell or a local a frame environment copies, as (instruction,
+/// local, true, how), so its drop follows the closure's last use.
 fn cell_uses(
     b: &Body,
     topo: &Topology,
@@ -635,7 +950,7 @@ fn cell_uses(
     uses: &mut impl FnMut(u32, u32, bool, UseKind),
     marks: &mut impl FnMut(Mark),
 ) {
-    if !b.cap_mode.iter().any(|m| m.shares()) {
+    if b.cap_local.is_empty() {
         return;
     }
     let mut t = Tables::default();
@@ -666,6 +981,12 @@ fn cell_uses(
         if t.bit[b.cap_local[c].idx()].clone() & frame.clone() != 0 {
             marks(Mark::Capture(c));
         }
+    }
+    for &i in &t.envs {
+        marks(Mark::Env(b.data[i as usize][0] as usize));
+    }
+    for &(i, _) in &t.coerces {
+        marks(Mark::Coerce(i as usize));
     }
 }
 
@@ -1397,8 +1718,13 @@ fn step_val(
             });
             return t.grow_fact(Column::Value, i, m);
         }
-        Tag::Coerce if super::lending_coercion(b, cx, i) => {
-            let m = lent_from(b, cx, t, i) | t.of(a);
+        Tag::Coerce if super::lending_coercion(b, cx, i) || (t.cells && b.closure_to_fn(i)) => {
+            // A closure's object points into the local whose value it
+            // copies (rule 8): only a coercion's source has a bit.
+            let mut m = lent_from(b, cx, t, i) | t.of(a);
+            if let Some(&l) = t.coerce_src.get(i).filter(|&&l| t.cells && l != NONE) {
+                m |= t.bit[l as usize].clone();
+            }
             return t.grow_fact(Column::Value, i, m);
         }
         Tag::Read if holds(cx, b.ty[i]) => {
@@ -1428,11 +1754,11 @@ fn step_val(
             if t.cells {
                 // A frame cell's closure captured by another escapes; the
                 // closure points into the cells it shares.
+                // A frame environment's closure points into the locals
+                // it copies too (rule 8): only theirs have bits.
                 let mut cells = Origins::default();
-                for (l, mode) in closure_caps(b, i) {
-                    if mode.shares() {
-                        cells |= t.bit[l.idx()].clone();
-                    }
+                for (l, _) in closure_caps(b, i) {
+                    cells |= t.bit[l.idx()].clone();
                 }
                 return grow(&mut t.out, m) | t.grow_fact(Column::Value, i, cells);
             }

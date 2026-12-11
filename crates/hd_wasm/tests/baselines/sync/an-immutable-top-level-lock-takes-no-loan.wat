@@ -11,7 +11,6 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < ?Copy & Send & Sync] Mutex[T].new[u64]" (func $"impl[T < ?Copy & Send & Sync] Mutex[T].new[u64]" (param i64) (result i32 i64)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < ?Copy & Send] Handle[T].join[u64]" (func $"impl[T < ?Copy & Send] Handle[T].join[u64]" (param i32) (result i64)))
@@ -161,20 +160,37 @@
     local.get $t0
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $self i32) (local $t0 i64) (local $body i32) (local $t1 i32) (local $at i32)
+  (func $add (param $n i64) (result i64) (local $self i32) (local $t1 i64) (local $t0 i32) (local $body i32) (local $t2 i32) (local $at i32)
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
     block
       i32.const 16 ;; &TOTAL
       i32.load $heap offset=8
       i32.const 16 ;; &TOTAL
       i64.load $heap
-      local.set $t0
+      local.set $t1
       local.set $self
       i32.const 16 ;; &TOTAL
       local.set $self
-      i32.const 16 ;; &TOTAL
-      i32.const 0
-      call $rt:new/class-2
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      i32.const 8
+      i32.add
       local.set $body
       local.get $body
       i32.const 7
@@ -187,29 +203,29 @@
           local.get $self
           i32.const 8
           i32.add
-          local.set $t1
-          local.get $t1
+          local.set $t2
+          local.get $t2
           local.set $at
           i32.const 0
-          local.set $t1
+          local.set $t2
           i32.const 1
-          local.set $t1
-          local.get $t1
+          local.set $t2
+          local.get $t2
           i32.eqz
-          local.set $t1
-          local.get $t1
+          local.set $t2
+          local.get $t2
           if
           else
             local.get $at
             i32.const 0
             i32.const 1
             i32.atomic.rmw.cmpxchg
-            local.set $t1
-            local.get $t1
+            local.set $t2
+            local.get $t2
             i32.const 0
             i32.ne
-            local.set $t1
-            local.get $t1
+            local.set $t2
+            local.get $t2
             if
               local.get $at
               i32.const 8
@@ -221,18 +237,18 @@
             global.set $held_locks
           end
           local.get $self
-          local.set $t1
+          local.set $t2
           i32.const 0
           local.set $self
           local.get $body
-          local.get $t1
+          local.get $t2
           i32.const 0
           local.get $body
           i32.load $heap
           call_indirect $table0 (param i32 i32 i32) (result i64)
           local.set $n
           i32.const 0
-          local.set $t1
+          local.set $t2
           block
             block
               i32.const 1
@@ -277,6 +293,10 @@
       local.set $self
     end
     local.get $n
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
   )
   (func $add#1 (param $env i32) (param $t i32) (param $ctx i32) (result i64) (local $n i64) (local $t0 i64)
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:

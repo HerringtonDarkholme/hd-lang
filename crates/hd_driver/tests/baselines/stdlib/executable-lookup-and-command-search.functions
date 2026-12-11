@@ -60,6 +60,7 @@ std/encoding.json/push_quoted#0
 std/format/dbg_nested#0 [&std.process.ProcessError]
 std/process/impl Command.stderr#0
 std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
+std/rt.checked/zero_count#0
 std/process/ProcessError.structure handle 4 0#2
 std/text/impl StringBuilder.value_at#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].uint#0 [std.encoding.json.TrustedText]

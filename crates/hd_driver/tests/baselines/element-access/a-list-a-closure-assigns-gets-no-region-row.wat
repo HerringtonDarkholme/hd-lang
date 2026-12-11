@@ -5,7 +5,6 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -22,14 +21,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -114,30 +113,21 @@
       end
     end
     ;; 20 |     run(reset)
-    i32.const 8
-    i32.const 0
-    call $rt:new/class-1
-    local.tee $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
     i32.const 2
-    i32.store $heap
-    local.get $t3
+    i32.store $heap offset=24
+    local.get $t0
     local.get $t0
     i32.const 8
     i32.add
-    i32.store $heap offset=4
-    local.get $t3
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 24
+    i32.add
     call $run
-    local.get $t3
-    if
-      local.get $t3
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t3
-        call $rt:release_ref'1
-      end
-    end
     ;; 21 |     println("$s ${xs.len()}")
     local.get $s
     local.tee $value
@@ -224,7 +214,7 @@
       call $rt:release_ref'2
     end
     local.get $t0
-    i32.const 16
+    i32.const 32
     i32.add
     global.set $stack
   )
