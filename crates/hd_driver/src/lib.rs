@@ -13489,6 +13489,7 @@ impl Run<'_> {
                 body: &body,
                 boundary: &boundary,
                 float_ops,
+                result: self.known.result,
                 entry,
                 release: self.build_profile == BuildProfile::Release,
                 optimized: self.level == OptLevel::Optimized,

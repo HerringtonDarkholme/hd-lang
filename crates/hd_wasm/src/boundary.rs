@@ -2928,9 +2928,7 @@ fn package_data(
     let (pool, env) = (input.pool, input.env);
     Ok(
         if let Some(variants) = hd_mono::layout::enum_variants(pool, env, def, args) {
-            if def
-                .get()
-                .is_some_and(|d| (input.path)(d).replace('/', ".") == "std.core.Result")
+            if def.get() == Some(input.result)
                 && variants.len() == 2
                 && variants.iter().all(|v| v.len() == 1)
             {

@@ -257,6 +257,9 @@ pub struct Input<'a> {
     /// The private `std.num` implementations of floating power and
     /// remainder, which Wasm has no native instructions for.
     pub float_ops: FloatOps,
+    /// The known `std.core.Result` declaration, whose package host values
+    /// cross as a result (`hd_host_abi::schema::Value::Result`).
+    pub result: DefId,
     pub entry: Entry,
     /// The release profile: integer arithmetic wraps and shift counts are
     /// masked (`types.arith.release`).
@@ -849,6 +852,7 @@ fn link(
         body: &body,
         boundary: &boundary,
         float_ops: input.float_ops,
+        result: input.result,
         entry: input.entry.clone(),
         release: input.release,
         optimized: input.optimized,
