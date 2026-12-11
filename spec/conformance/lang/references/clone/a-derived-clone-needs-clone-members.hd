@@ -1,0 +1,10 @@
+# test: deriving Clone over a member type that does not implement Clone is an error
+# Spec lang/13 ref.clone.derive.member.
+struct Part:
+    name: string
+
+impl !Copy for Part
+
+@derive(Clone) # diagnostic: member-not-derivable
+struct Whole:
+    part: Part

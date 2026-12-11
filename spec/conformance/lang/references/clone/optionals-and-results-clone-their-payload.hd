@@ -1,0 +1,25 @@
+# expect-stdout: o 1
+# expect-stdout: e 2
+# test: an optional and a result implement Clone when their payload types do
+# Spec lang/13 ref.clone.std.
+struct Part:
+    name: string
+    clones: *mut i32
+
+impl !Copy for Part
+
+impl Clone for Part:
+    fn clone(&self) -> Part:
+        *self.clones = *self.clones + 1
+        Part { name: self.name, clones: self.clones }
+
+pub fn main() -> void $ Console:
+    clones := box(0)
+    let some: Part? = .Some(Part { name: "o", clones: clones })
+    match some.clone():
+        .Some(part) => println("${part.name} ${*clones}")
+        .None => println("none")
+    let failed: Result[i32, Part] = .Err(Part { name: "e", clones: clones })
+    match failed.clone():
+        .Ok(n) => println("$n")
+        .Err(part) => println("${part.name} ${*clones}")

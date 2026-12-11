@@ -1674,7 +1674,7 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
         else:
             F::deserialize_field(&mut *self.input, h.info.facts)
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         if h.fact::[Skip]().is_none():
             panic("std.encoding: the source names every unskipped member")
         match h.default():
@@ -2122,7 +2122,7 @@ impl[S < ?Copy] Source[S] for MapKeySource[S]:
     fn member[F < MapKeyPayload](&mut self, h: Field[S, F], previous: F?) -> Result[F, bool]:
         .Err(false)
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, bool]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, bool]:
         .Err(false)
 
 fn canonical_integer_key(text: string, signed: bool) -> bool:
@@ -2467,7 +2467,7 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for TupleReader[S, R, 'a]:
         else:
             F::deserialize_field(&mut *self.input, h.info.facts)
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         panic("std.encoding: the source names every member")
 
 tests:

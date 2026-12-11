@@ -90,12 +90,6 @@ impl[T < ?Copy] Arc[T]:
         Ptr::[T] { address: block + VALUE }.write(value)
         Arc::[T] { block: block }
 
-    ## Another `Arc` that owns the same value.
-    ## See [std-sync.arc.clone](../../spec/std/sync.md#r-std-sync.arc.clone).
-    pub fn clone(&self) -> Arc[T]:
-        _ := atomic_add_u32(self.block, 1)
-        Arc::[T] { block: self.block }
-
     ## The value, lent for as long as this `Arc` is.
     ## See [std-sync.arc.get](../../spec/std/sync.md#r-std-sync.arc.get).
     pub fn get(&self) -> &T:
@@ -158,6 +152,13 @@ impl[T < ?Copy] Arc[T]:
         release_weak(block)
         .Ok(value)
 
+impl[T < ?Copy] Clone for Arc[T]:
+    ## Another `Arc` that owns the same value.
+    ## See [std-sync.arc.clone](../../spec/std/sync.md#r-std-sync.arc.clone).
+    fn clone(&self) -> Arc[T]:
+        _ := atomic_add_u32(self.block, 1)
+        Arc::[T] { block: self.block }
+
 impl[T < ?Copy] Drop for Arc[T]:
     fn drop(&mut self) -> void:
         # A handle `try_unwrap` emptied owns nothing.
@@ -181,9 +182,10 @@ impl[T < ?Copy] Weak[T]:
                 return .Some(Arc::[T] { block: self.block })
         .None
 
+impl[T < ?Copy] Clone for Weak[T]:
     ## Another `Weak` to the same value.
     ## See [std-sync.weak.clone](../../spec/std/sync.md#r-std-sync.weak.clone).
-    pub fn clone(&self) -> Weak[T]:
+    fn clone(&self) -> Weak[T]:
         _ := atomic_add_u32(self.block + WEAK, 1)
         Weak::[T] { block: self.block }
 

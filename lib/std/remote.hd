@@ -1008,7 +1008,7 @@ impl['a, S < ?Copy] Source[S] for WireTake[S, 'a]:
             .Some(value) => .Ok(value)
             .None => .Err(())
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, void]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, void]:
         .Err(())
 
 # The codec's round trips over every `Wire` type form, its bytes against

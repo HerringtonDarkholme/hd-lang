@@ -3,6 +3,7 @@
 The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name.
 
 - [`Copy`](#Copy): Marks a type whose values copy.
+- [`Clone`](#Clone): A type whose values `clone` duplicates.
 - [`Eq`](#Eq): The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
 - [`Hasher`](#Hasher): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
 - [`Hash`](#Hash): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
@@ -20,6 +21,27 @@ pub trait Copy
 
 Marks a type whose values copy. The compiler answers it from the type's structure: every type is `Copy` but a `&mut T`, a type declared `impl !Copy`, a type parameter declared `?Copy`, and a type that holds one by value. A type parameter is `Copy` unless it is declared `?Copy`. No code implements it.
 See [ref.copy.marker](../../../spec/lang/13-values-and-references.md#r-ref.copy.marker).
+
+<a id="Clone"></a>
+## `Clone`
+
+```hd
+pub trait Clone < ?Copy:
+    fn clone(&self) -> Self
+```
+
+A type whose values `clone` duplicates. Every `Copy` type is `Clone`: one with no implementation of its own clones by copying. `@derive(Clone)` clones each member.
+See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone.trait).
+
+<a id="Clone.clone"></a>
+### `Clone.clone`
+
+```hd
+fn clone(&self) -> Self
+```
+
+Returns a value equal to this one that owns its own parts.
+See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone.trait).
 
 <a id="Eq"></a>
 ## `Eq`

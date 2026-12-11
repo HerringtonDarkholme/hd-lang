@@ -808,7 +808,7 @@ every module has:
 | `std.console` | `Console`, `ConsoleError`, `println` |
 | `std.testing` | `it`, `assert`, `assert_equal` |
 | `std.task` | `Suspend` |
-| `std.ops` | `Copy` |
+| `std.ops` | `Copy`, `Clone` |
 
 1. r[module.prelude.iterator-trait] The prelude name `Iterator` names the cursor trait `std.iter.Iterator[T]`.
 
@@ -1708,8 +1708,8 @@ where snapshot files live.
 `std.core` holds the primitives and the declarations that the standard
 library builds on. Its imports follow the ordinary module rules.
 
-1. r[module.core.traits] `std.core` declares `Copy`, `Eq`, `Hash`, and `Hasher`, the traits that `List[T]` and `Map[K, V]` name in their bounds.
-2. r[module.core.re-exports] `std.ops` re-exports `Copy`, `std.cmp` re-exports `Eq`, and `std.hash` re-exports `Hash` and `Hasher`, so `use std.hash.Hasher` names the declaration in `std.core`.
+1. r[module.core.traits] `std.core` declares `Copy`, `Clone`, `Eq`, `Hash`, and `Hasher`. `List[T]` and `Map[K, V]` name `Copy`, `Eq`, and `Hash` in their bounds.
+2. r[module.core.re-exports] `std.ops` re-exports `Copy` and `Clone`, `std.cmp` re-exports `Eq`, and `std.hash` re-exports `Hash` and `Hasher`, so `use std.hash.Hasher` names the declaration in `std.core`.
 3. r[module.core.prelude] `std.core` sees only its own prelude names, the `std.core` row of the [prelude](#prelude).
 4. r[module.core.hint] An import hint for a name that `std.core` declares and another std module re-exports names the re-exporting module.
 

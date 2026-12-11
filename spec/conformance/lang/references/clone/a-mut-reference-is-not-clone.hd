@@ -1,0 +1,7 @@
+# test: a &mut reference is not Copy and does not implement Clone
+# Spec lang/13 ref.clone.mut-reference.
+fn keep[T < ?Copy & Clone](value: &T) -> T:
+    value.clone()
+
+fn edit(target: &mut i32) -> void:
+    other := keep(&target) # diagnostic: unsatisfied-trait-bound

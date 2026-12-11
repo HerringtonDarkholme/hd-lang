@@ -17,4 +17,5 @@ The prelude: the names every module has without a `use`.
 - [`ConsoleError`](spec/std/console.md): re-export of `std.console.ConsoleError`
 - [`println`](spec/std/console.md): re-export of `std.console.println`
 - `Copy`: re-export of `std.core.Copy`
+- `Clone`: re-export of `std.core.Clone`
 

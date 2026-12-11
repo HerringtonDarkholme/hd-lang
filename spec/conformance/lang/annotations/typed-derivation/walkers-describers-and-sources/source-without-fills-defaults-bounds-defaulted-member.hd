@@ -35,7 +35,7 @@ impl[S] Source[S] for Zeroes[S]:
     fn member[F < Zero](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::zero())
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("zeroes name every member")
 
 struct Label:

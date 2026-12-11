@@ -35,6 +35,20 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   discard a value explicitly, or `--allow unused-expression` to suppress
   the warning.
 
+- `Clone` is a new prelude name (`ref.clone.trait`). A module that declares
+  its own `Clone`, or binds the name another way, now reports
+  `prelude-name-shadow`; rename it. `Arc.clone` and `Weak.clone` are now
+  their `Clone` implementations, with the same behaviour.
+- `std.meta.Source`'s member hooks take `F < ?Copy`, so a derived `build`
+  can supply members that move. An implementation's `missing` must now be
+  written `fn missing[F < ?Copy](...)`; its `member` may keep a stronger
+  bound.
+
+  ```text
+  fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]           # before
+  fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]  # after
+  ```
+
 - `for` and comprehensions now advance through `Iterator.next`, as the
   iteration protocol specifies, even when the cursor has an inherent `next`
   method. Such loops can yield different values from older builds. Call the

@@ -666,9 +666,9 @@ pub trait Source[S < ?Copy] < ?Copy:
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], Self::Error]
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+    fn data_member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
 ```
 
 The protocol that builds a value: it chooses a variant and supplies each member.

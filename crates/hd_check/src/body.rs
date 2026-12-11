@@ -4059,7 +4059,12 @@ impl Ck<'_, '_> {
     pub(crate) fn supplied_holds(&mut self, tref: TraitRef) -> StageResult<Option<Evidence>> {
         let pool = self.pool();
         let self_ty = self.resolved(tref.self_ty);
-        if !self.cx.names.known.sealed().supplies(tref.trait_)
+        if !self
+            .cx
+            .names
+            .known
+            .sealed()
+            .answers_without_rows(tref.trait_)
             && !matches!(pool.get(self_ty), TyData::TraitValue { .. })
         {
             return Ok(None);

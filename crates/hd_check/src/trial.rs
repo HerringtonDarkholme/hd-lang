@@ -755,7 +755,7 @@ impl Ck<'_, '_> {
         let known = self.cx.names.known;
         let decls = self.cx.decls(&mut self.inline);
         let sealed = known.sealed();
-        if sealed.supplies(tr)
+        if sealed.answers_without_rows(tr)
             || tr == known.fn_trait
             || tr == known.fn_mut_trait
             || sealed.is_marker(&decls, pool, tr)

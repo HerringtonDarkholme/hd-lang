@@ -116,7 +116,6 @@ covers many causes, so match on the middle column.
 | `unknown-name` | `sleep!(1ms)` with no import | `use std.time.{Clock, ms, sleep}` |
 | `unknown-trait` | `$ Console + Clock` with no import | `use std.time.Clock`; only `Console` needs no import |
 | `unknown-trait` | `@derive(Cli)` with no import | `use std.cli.Cli`; each derive outside the prelude imports its trait |
-| `unknown-trait` | `@derive(Clone)` | nothing: values copy |
 | `unknown-trait` | `Fn() -> T` in a bound with no import | `use std.ops.Fn` |
 | `unknown-trait` | `impl Add for Money` with no import | `use std.ops.Add` |
 | `unknown-type` | `isize`, `int`, `float` | `i64` or `usize`; `i32`; `f64` |

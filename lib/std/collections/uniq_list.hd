@@ -706,6 +706,18 @@ impl[T < ?Copy] FromIterator[T] for UniqList[T]:
                 .None => break
         out
 
+impl[T < ?Copy & Clone] Clone for UniqList[T]:
+    ## Returns a list of the same length with each element cloned, in order.
+    ## See [std-collections.uniq-list.clone](../../../spec/std/collections.md#r-std-collections.uniq-list.clone).
+    fn clone(&self) -> UniqList[T]:
+        let mut out = UniqList::[T].with_capacity(self.len)
+        let index: usize = 0
+        while index < self.len:
+            out.buffer.at(index).write(self.buffer.at(index).as_ref().clone())
+            index += 1
+            out.len = index
+        out
+
 impl[T < ?Copy & Eq] Eq for UniqList[T]:
     fn eq(&self, other: &UniqList[T]) -> bool:
         if self.len() != other.len():

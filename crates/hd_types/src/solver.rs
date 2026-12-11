@@ -1745,6 +1745,9 @@ pub enum BuiltinImpl {
     Copy,
     /// A marker (`module.marker.structural`), from the type's parts.
     Marker,
+    /// `Clone` of a `Copy` type that no impl head matches
+    /// (`ref.clone.copy`): `std.core.copy_clone` is its `clone`.
+    Clone,
 }
 
 /// What a `Holds` answer carries (§8.1).
@@ -3269,6 +3272,20 @@ impl<'s, 'a> Search<'s, 'a> {
             }
             self.read(&reads);
             let (o, h) = self.supplied(key, cg, tref.trait_, row, depth, root)?;
+            return Ok((o, h.saturating_add(heads)));
+        }
+        // `Clone` of a type that no impl head matches holds when the type
+        // is `Copy` (`ref.clone.copy`), as rustc's builtin `Clone`
+        // candidates answer the types no impl can name. The one sub-goal
+        // is `Copy` itself, so a parameter's environment answers it.
+        if yes.is_empty()
+            && maybes == 0
+            && tref.trait_ == sealed.clone
+            && sealed.clone != DefId::NONE
+            && !pool.has_infer(self_ty)
+        {
+            let row = Row::Holds(BuiltinImpl::Clone, vec![self_ty]);
+            let (o, h) = self.supplied(key, cg, sealed.copy, row, depth, root)?;
             return Ok((o, h.saturating_add(heads)));
         }
         if yes.is_empty() && maybes == 0 && !pool.has_infer(self_ty) {

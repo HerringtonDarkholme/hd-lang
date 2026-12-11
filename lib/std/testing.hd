@@ -968,7 +968,7 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
             .Some(tuned) => tuned.gen
         .Ok(arbitrary_member(&mut *self.c, recursive, gen))
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, NoFiniteValue]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, NoFiniteValue]:
         panic("an arbitrary source names every member")
 
 # `std` implements `Arbitrary` for the primitives, `string`, `List`, `Map`,

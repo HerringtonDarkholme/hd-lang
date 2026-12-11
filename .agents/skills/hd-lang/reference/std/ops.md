@@ -46,6 +46,7 @@ Operators: the operator and index traits, and the range types.
 - [`FnMut`](#FnMut): The static-dispatch trait implemented by every function value, for a callee that may change its captures.
 - [`Fn`](#Fn): The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
 - [`Copy`](spec/std/ops.md): re-export of `std.core.Copy`
+- [`Clone`](spec/std/ops.md): re-export of `std.core.Clone`
 
 <a id="NumSuffix"></a>
 ## `NumSuffix`
