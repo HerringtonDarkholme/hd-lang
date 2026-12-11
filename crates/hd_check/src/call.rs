@@ -7501,10 +7501,18 @@ impl Ck<'_, '_> {
         let (trait_, args, assoc) = self
             .assoc_decl(trait_, st, args, &name)
             .unwrap_or((trait_, args, assoc));
-        let bound = |bs: &[(DefId, Ty)], me: &Self| {
+        let by_name = |bs: &[(DefId, Ty)], me: &Self| {
             bs.iter()
                 .find(|(d, _)| me.assoc_name(*d) == name)
                 .map(|(_, b)| *b)
+        };
+        // A clause's binding of this projection: by name, on a clause
+        // that reaches it at the projection's arguments.
+        let bound = |i: u32, me: &Self| {
+            by_name(&me.env.clause_bindings()[i as usize], me).filter(|_| {
+                let cx = (me.cx.lookup, &me.cx.names, me.pool());
+                crate::body::clause_fixes(cx, &me.env, i, (trait_, args), &name)
+            })
         };
         // A trait value's binding, behind a reference or not
         // (`trait.dyn.bound.reference-projection`).
@@ -7513,7 +7521,7 @@ impl Ck<'_, '_> {
             _ => st,
         };
         if let TyData::TraitValue { bindings, .. } = pool.get(value) {
-            return match bound(&bindings, self) {
+            return match by_name(&bindings, self) {
                 Some(binding) => self.normalized(t, binding),
                 None => Ok(t),
             };
@@ -7524,11 +7532,7 @@ impl Ck<'_, '_> {
         // still runs, as the projection's self type may be open.
         if let TyData::Assoc { .. } = pool.get(st) {
             self.add_projection_clauses(st);
-            let found = self
-                .env
-                .clauses_of(st)
-                .iter()
-                .find_map(|&i| bound(&self.env.clause_bindings()[i as usize], self));
+            let found = self.env.clauses_of(st).iter().find_map(|&i| bound(i, self));
             if let Some(b) = found {
                 return self.normalized(t, b);
             }
@@ -7536,11 +7540,7 @@ impl Ck<'_, '_> {
         if matches!(pool.get(st), TyData::Param(_) | TyData::Opaque { .. }) {
             // A binding on the parameter's bound or on a supertrait
             // clause it reaches (`trait.binding.inside`).
-            let found = self
-                .env
-                .clauses_of(st)
-                .iter()
-                .find_map(|&i| bound(&self.env.clause_bindings()[i as usize], self));
+            let found = self.env.clauses_of(st).iter().find_map(|&i| bound(i, self));
             if let Some(b) = found {
                 return self.normalized(t, b);
             }

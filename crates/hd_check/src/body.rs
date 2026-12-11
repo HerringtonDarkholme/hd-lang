@@ -1275,6 +1275,51 @@ pub(crate) fn walk_supertraits<R>(
     None
 }
 
+/// Whether clause `i`'s binding of the associated type `name` fixes the
+/// projection `trait_[args]::name` on the clause's self type: both reach
+/// the trait that declares `name` at the same arguments
+/// (`trait.binding.once`), so `Add[T]::Out` and `Add[Complex[T]]::Out` on
+/// one parameter are two projections, each with its own binding. A
+/// projection whose declaring arguments are implicit (`Self::Out` inside
+/// its trait), or a clause or projection whose arguments are still open
+/// (an opaque result's `impl Add[T]` with `T` a literal), takes the
+/// binding as the inference may make the two equal. Cost: a
+/// supertrait walk from the projection's trait and one from the clause's.
+pub(crate) fn clause_fixes(
+    (lookup, names, pool): (&Lookup<'_>, &Names<'_>, hd_types::Types<'_>),
+    env: &ParamEnv,
+    i: u32,
+    (trait_, args): (DefId, TyList),
+    name: &str,
+) -> bool {
+    let i = i as usize;
+    let self_ty = env.clause_self()[i];
+    let declaring = |root: (DefId, TyList)| {
+        walk_supertraits(
+            lookup,
+            pool,
+            root,
+            Fill::Args(Some(self_ty)),
+            |def, a, t| {
+                t.assoc
+                    .iter()
+                    .any(|(s, _)| names.text(*s) == name)
+                    .then_some((def, a))
+            },
+        )
+    };
+    let Some((def, wanted)) = declaring((trait_, args)) else {
+        return true;
+    };
+    let arity = lookup.item(def).map_or(0, |it| it.generics.len());
+    let open = |a: TyList| pool.list_items(a).iter().any(|&t| pool.has_infer(t));
+    if pool.list_items(wanted).len() < arity || open(wanted) {
+        return true;
+    }
+    let clause = (env.clause_trait()[i], env.clause_args()[i]);
+    declaring(clause).is_none_or(|found| found == (def, wanted) || open(found.1))
+}
+
 /// Whether trait `a` has `b` among its transitive supertraits.
 pub(crate) fn trait_extends(
     lookup: &Lookup<'_>,

@@ -1,0 +1,23 @@
+# test: bindings of Out through Add[T] and Add[Complex[T]] fix two projections, so both hold
+# Spec 09 Binding Names: trait.binding.once; Spec 09 Supertrait Bindings: trait.binding.super.conflict.bound.
+# expect-stdout: 4.0 3.0
+use std.num.Float
+use std.ops.Add
+
+struct Complex[T]:
+    re: T
+    im: T
+
+impl Add[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn add(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self + other.re, im: other.im }
+
+fn both[T < Float & Add[Complex[T], Out = Complex[T]]](x: T, z: Complex[T]) -> Complex[T]:
+    let twice: T = x + x
+    let shifted: Complex[T] = Add::[Complex[T]]::add(x, z)
+    Complex { re: twice, im: shifted.im }
+
+pub fn main() -> void $ Console:
+    c := both(2.0, Complex { re: 1.0, im: 3.0 })
+    println("${c.re} ${c.im}")

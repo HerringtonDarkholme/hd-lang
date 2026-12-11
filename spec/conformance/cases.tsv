@@ -2688,6 +2688,7 @@ lang/expressions/unary-and-binary-operators/operator-traits/operator-generic-pri
 lang/expressions/unary-and-binary-operators/operator-traits/operator-generic-primitive-run.hd	runtime	accept	lang/05-expressions.md#r-expr.op.std.intrinsic-method
 lang/expressions/unary-and-binary-operators/operator-traits/operator-left-primitive-a-literal-right-operand-selects-the-fitting-instantiation.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch
 lang/expressions/unary-and-binary-operators/operator-traits/operator-bound-literal-right-operand-takes-the-clause-type.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch
+lang/expressions/unary-and-binary-operators/operator-traits/a-float-bounded-left-operand-takes-its-bound-with-another-right-type.hd	runtime	accept	lang/05-expressions.md#r-expr.op.generic
 lang/expressions/unary-and-binary-operators/operator-traits/operator-bound-tie-without-a-default-clause-is-an-error.hd	type	reject:type-mismatch	lang/09-traits.md#r-trait.resolve.literal-arg.no-apply
 lang/expressions/unary-and-binary-operators/operator-traits/operator-left-primitive-bare-literal-fits-the-default-width-implementation.hd	runtime	accept	lang/04-type-system.md#r-types.literal.local.default
 lang/expressions/unary-and-binary-operators/operator-traits/operator-left-primitive-converted-left-operand-selects-the-left-types-implementation.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch
@@ -4716,6 +4717,7 @@ lang/grammar/expressions/trailing-block-ineligible.hd	type	reject:trailing-block
 lang/traits/generic-bounds-and-static-dispatch/binding-name-not-reached-through-supertrait.hd	type	reject:unknown-associated-type	lang/09-traits.md#r-trait.binding.name-reach
 lang/traits/generic-bounds-and-static-dispatch/duplicate-associated-binding-same-type.hd	type	reject:duplicate-associated-binding	lang/09-traits.md#r-trait.binding.once.error
 lang/traits/generic-bounds-and-static-dispatch/duplicate-associated-binding-repeated-trait.hd	type	reject:duplicate-associated-binding	lang/09-traits.md#r-trait.binding.once.error
+lang/traits/generic-bounds-and-static-dispatch/two-instantiations-of-a-trait-each-bind-their-own-associated-type.hd	runtime	accept	lang/09-traits.md#r-trait.binding.once
 lang/functions/generic-functions/row-slot-bare-explicit-key.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.generic.explicit.row-dollar
 lang/functions/generic-functions/row-slot-bare-explicit-alias.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.generic.explicit.row-dollar
 lang/functions/closures/closure-argument-before-solving-argument.hd	runtime	accept	lang/07-functions.md#r-fn.closure.annotations-omitted
