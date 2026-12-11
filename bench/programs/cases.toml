@@ -16,17 +16,6 @@ mbt = "bench/programs/binary-trees/main.mbt"
 expected = "bench/programs/binary-trees/expected.out"
 
 [[cases]]
-name = "closure-env"
-audit = true
-tags = ["dispatch", "kernel", "micro"]
-quickInput = "fixed source literals: 20000000, 7"
-fullInput = "fixed source literals: 20000000, 7"
-quick = []
-full = []
-hd = "bench/programs/closure-env/main.hd"
-expected = "bench/programs/closure-env/expected.out"
-
-[[cases]]
 name = "closures"
 audit = true
 tags = ["default", "dispatch", "kernel"]

@@ -492,7 +492,7 @@ hd = "bench/programs/fixed/main.hd"
         let paths = super::benchmark_paths(&root)?;
         assert_eq!(
             paths.len(),
-            45,
+            44,
             "include the migration scope and explicit curated ownership inputs"
         );
         assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
@@ -502,13 +502,7 @@ hd = "bench/programs/fixed/main.hd"
                 .all(|path| path.file_name().is_some_and(|name| name == "main.hd"))
         );
         // cost: O(k log n) membership checks for k new workloads in n sorted roots.
-        for name in [
-            "awfy-json",
-            "brainfuck",
-            "closure-env",
-            "kostya-base64",
-            "kostya-matmul",
-        ] {
+        for name in ["awfy-json", "brainfuck", "kostya-base64", "kostya-matmul"] {
             assert!(
                 paths
                     .binary_search(&root.join(format!("bench/programs/{name}/main.hd")))
