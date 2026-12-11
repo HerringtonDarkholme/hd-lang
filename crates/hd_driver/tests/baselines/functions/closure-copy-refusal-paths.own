@@ -3,22 +3,27 @@ app/main/written
   local $0 seed: usize [param read]
   local $1 counter: Counter [read assigned mutated]
   local $2 value: &mut Counter [param read]
+  local $3 local: closure fn(&mut Counter) -> () [:= read assigned]
   %0 = Read copy [$0] : usize
   %1 = NewStruct [%0] : Counter
   %2 = Store [$1] %1 : ()
-  %6 = Retain %8 Entry local $2 #0 : ()
+  %3 = Retain %8 Entry local $2 #0 : ()
+  %4 = Read copy [*$2 .value] : usize
+  %5 = Prim Add [%4 1:usize] : usize
+  %6 = Store [*$2 .value] %5 : ()
   %7 = Drop [$2] : ()
   %8 = Block - : ()
-  %9 = Block - : ()
-  %10 = Block - : ()
-  %11 = Block - : ()
-  %12 = Read copy [$1 .value] : usize
-  %13 = Prim Add [%12 1:usize] : usize
-  %14 = Store [$1 .value] %13 : ()
-  %15 = Break L0 - : never
-  %16 = Block - : ()
-  %17 = Scope %16 [] : ()
-  %18 = Read copy [$1 .value] : usize
-  %19 = Block %18 : usize
+  %9 = Closure #1 : closure fn(&mut Counter) -> ()
+  %10 = Store [$3] %9 : ()
+  %11 = Drop [$3] : ()
+  %12 = Block - : ()
+  %13 = Read copy [$1 .value] : usize
+  %14 = Prim Add [%13 1:usize] : usize
+  %15 = Store [$1 .value] %14 : ()
+  %16 = Break L0 - : never
+  %17 = Block - : ()
+  %18 = Scope %17 [] : ()
+  %19 = Read copy [$1 .value] : usize
+  %20 = Block %19 : usize
   exit sub 1 drops [$2]
-  summary kept []
+  summary kept [] writes

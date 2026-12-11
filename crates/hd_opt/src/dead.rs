@@ -25,34 +25,14 @@
 //!   whose block runs only reads, constructors, coercions, blocks and
 //!   `Break`s to blocks inside it has no effect, and goes whole when its
 //!   value is unused.
-//! - An allocation nothing reads goes with the stores that only carry it
-//!   (#3022): a list literal, a struct update, and a closure, whose
-//!   environment is an allocation too. This is LLVM `InstCombine`'s removal
-//!   of an allocation whose only users are stores and frees
-//!   (`isAllocSiteRemovable`), and Swift's `DeadObjectElimination`,
-//!   which also asks that the object's destructor have no side effect
-//!   (`doesDestructorHaveSideEffects`) and, in OSSA, destroys each stored
-//!   value where the store was, shortening its life. hd runs before the
-//!   ownership passes, so there are no counts or frees to delete: a
-//!   closure's captured values are simply never moved into it, and the
-//!   ownership passes drop them as any unmoved local. That shortens a
-//!   captured value's life as Swift's does, so a closure that captures a
-//!   local of a type that may hold a `Drop` stays, as Swift's object with
-//!   a destructor that has an effect stays. A closure's sub-body goes
-//!   with the last `Closure` that makes it, nested closures with it. A
-//!   local function's defining `Closure`, a statement that makes no
-//!   value, and a generic local function and its instantiations, whose
-//!   code collection emits on its own, stay.
 //!
-//! cost: one pass counting uses, local reads and stores, loans, and the
-//! `Closure`s making each sub-body; one forward pass deciding which
-//! blocks have no effect (blocks come after their members in TIR order);
-//! a worklist in which each row is deleted once and each operand released
-//! once, a closure's sub-body pushed once when its last maker goes; one
-//! pass over the row tables. O(instructions + operand words + locals +
-//! sub-bodies + capture rows).
+//! cost: one pass counting uses, local reads and stores, and loans; one
+//! forward pass deciding which blocks have no effect (blocks come after
+//! their members in TIR order); a worklist in which each row is deleted
+//! once and each operand released once. O(instructions + operand words +
+//! locals).
 
-use hd_base::{HashMap, LocalId};
+use hd_base::HashMap;
 use hd_tir::ir::{Body, NONE, Op, PlaceRoot, Proj, ReadMode, Ref, Tag, Word, slots, u32_of};
 use hd_types::Ty;
 
@@ -66,24 +46,15 @@ thread_local! {
 }
 
 fn charge() {
-    charge_n(1);
-}
-
-/// `k` work units.
-fn charge_n(k: usize) {
     #[cfg(test)]
-    WORK.with(|w| w.set(w.get() + k));
-    #[cfg(not(test))]
-    let _ = k;
+    WORK.with(|w| w.set(w.get() + 1));
 }
 
 /// Whether row `i` computes a value with no effect, whatever uses it, and
 /// ends no `Drop` value's life by going (`drops` says whether a type may
 /// hold one): a read or reference through fields, dereferences and
 /// variant payloads (an element's index may fail its bounds check), a
-/// same-value coercion, a constructor, a closure whose captured locals
-/// hold no `Drop` value, or an item's function value. A map literal
-/// hashes its keys, which may run any code, so it is no such value.
+/// same-value coercion, a constructor or an item's function value.
 fn inert_value(b: &Body, i: usize, drops: &dyn Fn(Ty) -> bool) -> bool {
     match b.tags[i] {
         Tag::Read | Tag::Ref => {
@@ -99,43 +70,10 @@ fn inert_value(b: &Body, i: usize, drops: &dyn Fn(Ty) -> bool) -> bool {
                 })
         }
         Tag::Coerce => b.same_value_coercion(i) && !drops(b.ty[i]),
-        Tag::NewStruct | Tag::NewVariant | Tag::NewTuple | Tag::NewList | Tag::CopyStruct => {
-            !drops(b.ty[i])
-        }
-        // A generic local function's code is its own instance's, which
-        // collection reaches through each `Closure` instantiating it.
-        Tag::Closure => {
-            !b.is_instantiation(i)
-                && !b.sub_is_generic(b.data[i][0] as usize)
-                && captured(b, i)
-                    .iter()
-                    .all(|l| b.local_ty.get(l.idx()).is_some_and(|&t| !drops(t)))
-        }
+        Tag::NewStruct | Tag::NewVariant | Tag::NewTuple => !drops(b.ty[i]),
         Tag::ItemRef => true,
         _ => false,
     }
-}
-
-/// The locals `Closure` row `i` captures.
-fn captured(b: &Body, i: usize) -> &[LocalId] {
-    let cap = b.record(b.data[i][1]);
-    let start = cap.first().copied().unwrap_or(0) as usize;
-    let len = cap.get(1).copied().unwrap_or(0) as usize;
-    b.cap_local.get(start..start + len).unwrap_or(&[])
-}
-
-/// What [`delete`] updates as rows go.
-struct Sweep {
-    gone: Vec<bool>,
-    uses: Vec<u32>,
-    reads: Vec<u32>,
-    /// Per sub-body, the `Closure` rows that make it and remain.
-    makers: Vec<u32>,
-    /// Per value: the loans begun on it; per loan: its closes.
-    loans: HashMap<u32, Vec<u32>>,
-    closes: HashMap<u32, Vec<u32>>,
-    work: Vec<u32>,
-    unread: Vec<u32>,
 }
 
 /// Deletes the dead code of `b` ([`self`]); `quiet` says whether a call
@@ -145,21 +83,16 @@ struct Sweep {
 pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty) -> bool) -> bool {
     let n = b.len();
     let locals = b.local_ty.len();
-    let mut d = Sweep {
-        gone: vec![false; n],
-        uses: vec![0u32; n],
-        // Per local: the places that read it (any but a store into it).
-        reads: vec![0u32; locals],
-        makers: vec![0u32; b.sub_root.len()],
-        loans: HashMap::default(),
-        closes: HashMap::default(),
-        work: Vec::new(),
-        unread: Vec::new(),
-    };
-    // Per local: its stores.
+    let mut uses = vec![0u32; n];
+    // Per local: the places that read it (any but a store into it), and
+    // its stores.
+    let mut reads = vec![0u32; locals];
     let mut stores: HashMap<u32, Vec<u32>> = HashMap::default();
+    // Per value: the loans begun on it; per loan: its closes.
+    let mut loans: HashMap<u32, Vec<u32>> = HashMap::default();
+    let mut closes: HashMap<u32, Vec<u32>> = HashMap::default();
     for &l in &b.cap_local {
-        d.reads[l.idx()] = u32::MAX;
+        reads[l.idx()] = u32::MAX;
     }
     for i in 0..n {
         charge();
@@ -167,22 +100,17 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
         if b.tags[i] == Tag::LoanBegin
             && let Some(v) = Ref(b.data[i][0]).as_inst()
         {
-            d.loans.entry(v.0).or_default().push(u32_of(i));
+            loans.entry(v.0).or_default().push(u32_of(i));
             continue;
         }
         if b.tags[i] == Tag::LoanClose {
-            d.closes.entry(b.data[i][0]).or_default().push(u32_of(i));
+            closes.entry(b.data[i][0]).or_default().push(u32_of(i));
             continue;
-        }
-        if b.tags[i] == Tag::Closure
-            && let Some(m) = d.makers.get_mut(b.data[i][0] as usize)
-        {
-            *m += 1;
         }
         slots(b, i, |_, v, w| {
             if matches!(w, Word::Value(_) | Word::Provider | Word::ProviderRef)
                 && let Some(v) = Ref(v).as_inst()
-                && let Some(u) = d.uses.get_mut(v.0 as usize)
+                && let Some(u) = uses.get_mut(v.0 as usize)
             {
                 *u += 1;
             }
@@ -199,7 +127,7 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
         };
         if b.tags[i] == Tag::Store && !p.proj.contains(&Proj::Deref) {
             stores.entry(l.raw()).or_default().push(u32_of(i));
-        } else if let Some(r) = d.reads.get_mut(l.idx()) {
+        } else if let Some(r) = reads.get_mut(l.idx()) {
             *r = r.saturating_add(1);
         }
     }
@@ -235,15 +163,6 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
                     .copied()
                     .unwrap_or(u32::MAX);
             }
-            // A `Closure` no row uses is a statement: a local function's
-            // defining `Closure`, which makes no value and from which the
-            // backend reads the type and captures of the function it emits
-            // on its own. It stays; a closure value goes when the last row
-            // using it does.
-            Tag::Closure => {
-                charge_n(captured(b, i).len());
-                inert[i] = d.uses[i] > 0 && inert_value(b, i, drops);
-            }
             _ => inert[i] = inert_value(b, i, drops),
         }
     }
@@ -262,43 +181,40 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     // place (`ref.excl.alias.call-loan`); it goes with its value only when
     // no other name reaches the place: a local no closure captures, with
     // no dereference on its path.
-    let mut shared = vec![false; locals];
+    let mut captured = vec![false; locals];
     for l in &b.cap_local {
-        if let Some(c) = shared.get_mut(l.idx()) {
+        if let Some(c) = captured.get_mut(l.idx()) {
             *c = true;
         }
     }
     let unshared = |b: &Body, i: usize| {
         b.decode_place(b.data[i][0]).is_some_and(|p| {
-            matches!(p.root, PlaceRoot::Local(l) if !shared.get(l.idx()).copied().unwrap_or(true))
+            matches!(p.root, PlaceRoot::Local(l) if !captured.get(l.idx()).copied().unwrap_or(true))
                 && !p.proj.contains(&Proj::Deref)
         })
     };
-    let checked = |b: &Body, d: &Sweep, i: usize| {
-        d.loans.contains_key(&u32_of(i)) && !(b.tags[i] == Tag::Ref && unshared(b, i))
+    let checked = |b: &Body, i: usize| {
+        loans.contains_key(&u32_of(i)) && !(b.tags[i] == Tag::Ref && unshared(b, i))
     };
-    // `inert` holds `inert_value` for every row but a block, a `Scope`
-    // and a `Break`.
-    let deletable = |b: &Body, d: &Sweep, i: usize| {
+    let deletable = |b: &Body, i: usize| {
         !root[i]
-            && !checked(b, d, i)
-            && ((!matches!(b.tags[i], Tag::Block | Tag::Scope | Tag::Break) && inert[i])
-                || sealed(i)
-                || (b.tags[i] == Tag::Call && quiet(b, i)))
+            && !checked(b, i)
+            && (inert_value(b, i, drops) || sealed(i) || (b.tags[i] == Tag::Call && quiet(b, i)))
     };
-    d.work = (0..n)
-        .filter(|&i| d.uses[i] == 0 && b.tags[i] != Tag::Block && deletable(b, &d, i))
+    let mut gone = vec![false; n];
+    let mut work: Vec<u32> = (0..n)
+        .filter(|&i| uses[i] == 0 && b.tags[i] != Tag::Block && deletable(b, i))
         .map(u32_of)
         .collect();
     // Locals no place reads: each store goes with its value.
-    d.unread = (0..locals)
-        .filter(|&l| d.reads[l] == 0 && stores.contains_key(&u32_of(l)))
+    let mut dead_locals: Vec<u32> = (0..locals)
+        .filter(|&l| reads[l] == 0 && stores.contains_key(&u32_of(l)))
         .map(u32_of)
         .collect();
     let mut changed = false;
     loop {
         charge();
-        if let Some(l) = d.unread.pop() {
+        if let Some(l) = dead_locals.pop() {
             for &s in stores.get(&l).map_or(&[][..], Vec::as_slice) {
                 let s = s as usize;
                 let v = b.data[s][1];
@@ -306,20 +222,43 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
                     None => true,
                     Some(v) => {
                         let v = v.0 as usize;
-                        d.uses[v] == 1 && !d.gone[v] && deletable(b, &d, v)
+                        uses[v] == 1 && !gone[v] && deletable(b, v)
                     }
                 };
-                if goes && !d.gone[s] {
-                    delete(b, s, &mut d);
+                if goes && !gone[s] {
+                    delete(
+                        b,
+                        s,
+                        &mut gone,
+                        &mut uses,
+                        &mut reads,
+                        &mut work,
+                        &mut dead_locals,
+                    );
                     changed = true;
                 }
             }
-        } else if let Some(i) = d.work.pop() {
+        } else if let Some(i) = work.pop() {
             let i = i as usize;
-            if d.gone[i] || d.uses[i] != 0 || !deletable(b, &d, i) {
+            if gone[i] || uses[i] != 0 || !deletable(b, i) {
                 continue;
             }
-            delete(b, i, &mut d);
+            // A loan of the value guards nothing once it goes.
+            for &loan in loans.get(&u32_of(i)).map_or(&[][..], Vec::as_slice) {
+                gone[loan as usize] = true;
+                for &c in closes.get(&loan).map_or(&[][..], Vec::as_slice) {
+                    gone[c as usize] = true;
+                }
+            }
+            delete(
+                b,
+                i,
+                &mut gone,
+                &mut uses,
+                &mut reads,
+                &mut work,
+                &mut dead_locals,
+            );
             changed = true;
         } else {
             break;
@@ -328,66 +267,47 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     if !changed {
         return false;
     }
-    let gone = d.gone;
     let empty = b.push_record(&[]);
     for i in (0..n).filter(|&i| gone[i]) {
         b.tags[i] = Tag::Block;
         b.data[i] = [empty, NONE];
         b.ty[i] = Ty::VOID;
     }
-    // The row tables keep only rows that stay, as the folder's sweep
-    // keeps only reached ones (`hd_mono::defaults::fold`).
-    let live = |r: u32| !gone.get(r as usize).copied().unwrap_or(false);
-    b.fallback.retain(|f| live(f[0]));
-    b.held_args.retain(|r| live(r.0) && live(r.1));
-    b.loan_slots.retain(|r| live(r.call) && live(r.value));
-    b.stable_lists.retain(|r| live(r[0]));
     true
 }
 
-/// Deletes row `i`, with a `Scope` every row its block runs, and with the
-/// last `Closure` making a sub-body every row of that sub-body, releasing
-/// each operand and each local place it read. A deleted value's loans
-/// guard nothing, and go with it. An explicit stack: no native recursion.
-fn delete(b: &Body, i: usize, d: &mut Sweep) {
+/// Deletes row `i`, and with a `Scope` every row its block runs,
+/// releasing each operand and each local place it read. An explicit
+/// stack: no native recursion.
+fn delete(
+    b: &Body,
+    i: usize,
+    gone: &mut [bool],
+    uses: &mut [u32],
+    reads: &mut [u32],
+    work: &mut Vec<u32>,
+    dead_locals: &mut Vec<u32>,
+) {
     let mut stack = vec![i];
     while let Some(i) = stack.pop() {
         charge();
-        if std::mem::replace(&mut d.gone[i], true) {
+        if std::mem::replace(&mut gone[i], true) {
             continue;
-        }
-        for &loan in d.loans.get(&u32_of(i)).map_or(&[][..], Vec::as_slice) {
-            d.gone[loan as usize] = true;
-            for &c in d.closes.get(&loan).map_or(&[][..], Vec::as_slice) {
-                d.gone[c as usize] = true;
-            }
-        }
-        // What a closure runs goes with the last `Closure` that makes it.
-        if b.tags[i] == Tag::Closure
-            && let Some(m) = d.makers.get_mut(b.data[i][0] as usize)
-        {
-            *m -= 1;
-            if *m == 0
-                && let Some(&r) = b.sub_root.get(b.data[i][0] as usize)
-                && (r as usize) < d.gone.len()
-            {
-                stack.push(r as usize);
-            }
         }
         slots(b, i, |_, v, w| match w {
             Word::Value(_) | Word::Provider | Word::ProviderRef => {
                 if let Some(v) = Ref(v).as_inst()
-                    && let Some(u) = d.uses.get_mut(v.0 as usize)
+                    && let Some(u) = uses.get_mut(v.0 as usize)
                 {
                     *u -= 1;
                     if *u == 0 {
-                        d.work.push(v.0);
+                        work.push(v.0);
                     }
                 }
             }
             // What a deleted `Scope` or block runs goes with it.
             Word::Block | Word::Inst => {
-                if (v as usize) < d.gone.len() {
+                if (v as usize) < gone.len() {
                     stack.push(v as usize);
                 }
             }
@@ -397,12 +317,12 @@ fn delete(b: &Body, i: usize, d: &mut Sweep) {
             && b.tags[i] != Tag::Store
             && let Some(p) = b.decode_place(b.data[i][0])
             && let PlaceRoot::Local(l) = p.root
-            && let Some(r) = d.reads.get_mut(l.idx())
+            && let Some(r) = reads.get_mut(l.idx())
             && *r != u32::MAX
         {
             *r -= 1;
             if *r == 0 {
-                d.unread.push(l.raw());
+                dead_locals.push(l.raw());
             }
         }
     }

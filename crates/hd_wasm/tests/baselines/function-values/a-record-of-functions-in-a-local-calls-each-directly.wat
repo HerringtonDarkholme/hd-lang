@@ -85,4 +85,10 @@
     local.get $b
     i64.add
   )
+  (func $run#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
+    ;; 19 |     ops := Ops { add: plus, neg: fn(x): -x }
+    i64.const 0
+    local.get $x
+    i64.sub
+  )
 )
