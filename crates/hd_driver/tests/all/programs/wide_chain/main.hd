@@ -1,0 +1,9 @@
+# Probes at both ends of each `br_table` window (#2912). The test appends
+# the arms of `wide`, then `run` (the generated literal match), each of
+# 65,520 or 65,521 cases.
+pub fn main() -> void $ Console:
+    for a in [-1, 0, 65519, 65520, 65521]:
+        println("${run(a)} ${wide(i64(a) - 5)}")
+
+fn wide(a: i64) -> i64:
+    match a:
