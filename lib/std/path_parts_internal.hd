@@ -274,7 +274,7 @@ pub enum GlobPiece:
 
 # A pattern piece over items `T`: a star matches any run of items, the
 # empty run included, and every other piece matches exactly one item.
-trait WildcardPiece[T]:
+trait WildcardPiece[T] < ?Copy:
     fn is_star(&self) -> bool
     fn accepts(&self, item: &T) -> bool
 

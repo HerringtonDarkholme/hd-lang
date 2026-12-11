@@ -481,7 +481,7 @@ impl Debug for ArgKind:
 
 ## A type read from command-line declarations and parsed values.
 ## See [std-cli.typed.trait](../../spec/std/cli.md#r-std-cli.typed.trait).
-pub trait Cli:
+pub trait Cli < ?Copy:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void
     fn read(parsed: Parsed, arg: Arg) -> Result[Self, CliError]
 
@@ -911,7 +911,7 @@ impl Cli for Duration:
 # they change no existing item ID.
 ## The host capability to read the process's arguments.
 ## See [std-cli.args.decl](../../spec/std/cli.md#r-std-cli.args.decl).
-pub trait Args:
+pub trait Args < ?Copy:
     fn program(self) -> string
     fn list(self) -> List[string]
 

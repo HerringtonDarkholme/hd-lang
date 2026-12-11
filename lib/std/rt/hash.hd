@@ -1,6 +1,6 @@
 # Shared foldhash implementation and compiler-selected bucket entry points.
 # Only std may import this runtime module (module.rt.std-only).
-use std.core.{Hash, Hasher}
+use std.core.{Copy, Hash, Hasher}
 use std.rt.hint.inline
 use std.rt.bytes.{bytes_len, bytes_at}
 use std.rt.memory.{load_u32, load_u64, string_bytes}
@@ -76,7 +76,7 @@ fn add_wrapping(left: u64, right: u64) -> u64:
 # Both concrete inputs are read in place. The generic stream writer has
 # two static instances: strings use unaligned word loads; byte lists index
 # their existing buffer. No conversion or copied input buffer is needed.
-trait HashBytes:
+trait HashBytes < ?Copy:
     fn size(&self) -> usize
     fn byte(&self, at: usize) -> u64
     fn word4(&self, at: usize) -> u64

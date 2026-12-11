@@ -511,7 +511,7 @@ pub fn url_ipv4(text: &string) -> bool:
             return false
     true
 
-pub trait UrlWire:
+pub trait UrlWire < ?Copy:
     fn escaped_path(&self) -> string
     fn form_error(&self) -> FormError?
     fn has_user_info(&self) -> bool

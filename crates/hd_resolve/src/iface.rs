@@ -1030,6 +1030,7 @@ impl Item {
                 .collect(),
             // A newtype holds its base by value (`types.newtype.holds`).
             ItemData::Newtype(base, _) => vec![*base],
+            ItemData::Builtin(a) if a.not_copy => return CopyDecl::NotCopy(vec![]),
             _ => return CopyDecl::Copies,
         };
         match self.type_attrs().or(match &self.data {

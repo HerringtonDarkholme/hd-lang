@@ -2110,7 +2110,7 @@ fn pem_labels(text: &string) -> List[string]?:
 # The host capability to send a request (r-std-http.trait.decl-borrowed-request).
 ## The host capability to send an HTTP request and complete with the whole response.
 ## See [std-http.trait.decl-borrowed-request](../../spec/std/http.md#r-std-http.trait.decl-borrowed-request).
-pub trait Http:
+pub trait Http < ?Copy:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]
 
     ## A new provider that resolves host names with these DNS servers.
@@ -2620,7 +2620,7 @@ pub trait HttpServer:
 
 ## The context of the request being handled, which `serve!` provides to each handler call.
 ## See [std-http.request-info.decl](../../spec/std/http.md#r-std-http.request-info.decl).
-pub trait RequestInfo:
+pub trait RequestInfo < ?Copy:
     ## The peer's IP address as text, or `.None` when the host does not expose it.
     fn client_address(&self) -> string?
 

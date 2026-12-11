@@ -361,7 +361,7 @@ pub struct DeepVisits:
 
 ## Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
 ## See [std-cmp.deep-equal.trait-ref](../../spec/std/cmp.md#r-std-cmp.deep-equal.trait-ref).
-pub trait DeepEq:
+pub trait DeepEq < ?Copy:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 
 ## Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.

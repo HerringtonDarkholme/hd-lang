@@ -78,7 +78,7 @@ fn signal_wait_frame(cell: *mut WaitCell) -> Suspend[void]:
 
 ## The host capability to read the process's environment variables.
 ## See [std-host.env.decl](../../spec/std/host.md#r-std-host.env.decl).
-pub trait Env:
+pub trait Env < ?Copy:
     fn get(self, name: string) -> string?
     fn names(self) -> List[string]
 
@@ -297,7 +297,7 @@ impl Env for ScriptedEnv:
 
 ## The host capability to read system facts and instance locations.
 ## See [std-host.sys.absolute-decl](../../spec/std/host.md#r-std-host.sys.absolute-decl).
-pub trait Sys:
+pub trait Sys < ?Copy:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]

@@ -316,7 +316,7 @@ pub trait Serialize < ?Copy:
 # (r-annot.serde.definition).
 ## A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
 ## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
-pub trait Deserialize:
+pub trait Deserialize < ?Copy:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
 
     fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[Self, R::Error]:
@@ -460,7 +460,7 @@ pub enum ValueKind:
 # (r-std-serde.read.one-value).
 ## The format side of reading: it offers a value's parts, or fails with an error of its own type.
 ## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
-pub trait Deserializer:
+pub trait Deserializer < ?Copy:
     type Error
     fn peek(&mut self) -> Result[ValueKind, Self::Error]
     fn is_null(&mut self) -> Result[bool, Self::Error]

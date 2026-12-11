@@ -182,7 +182,7 @@ pub struct Command:
 
 ## The host capability to start a program, and wait for it to exit.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
-pub trait Process:
+pub trait Process < ?Copy:
     ## The current process id, or the id supplied by a deterministic provider.
     ## See [std-process.current-id.method](../../spec/std/process.md#r-std-process.current-id.method).
     fn id(&self) -> u32
@@ -224,7 +224,7 @@ pub trait ChildProcess:
 
 ## A child's standard input pipe: a `Write` sink; `close` ends the child's input.
 ## See [std-process.pipe.stdin](../../spec/std/process.md#r-std-process.pipe.stdin).
-pub trait ChildStdin < Write:
+pub trait ChildStdin < ?Copy & Write:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
     ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
     fn host_handle(&self) -> u64?:
@@ -234,7 +234,7 @@ pub trait ChildStdin < Write:
 
 ## A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
 ## See [std-process.pipe.output](../../spec/std/process.md#r-std-process.pipe.output).
-pub trait ChildOutput < Read:
+pub trait ChildOutput < ?Copy & Read:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
     ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
     fn host_handle(&self) -> u64?:

@@ -884,7 +884,7 @@ impl Choices:
 # A type's default generator (spec/std/testing.md#property-tests).
 ## A type's default generator, which `it_prop` and `Choices.draw` use.
 ## See [std-testing.arbitrary](../../spec/std/testing.md#r-std-testing.arbitrary).
-pub trait Arbitrary:
+pub trait Arbitrary < ?Copy:
     fn arbitrary(c: &mut Choices) -> Self
 
 # Derived `Arbitrary` (spec/std/testing.md#derived-arbitrary). The template
