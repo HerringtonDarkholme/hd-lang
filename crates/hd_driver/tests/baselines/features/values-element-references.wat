@@ -90,20 +90,10 @@
     local.get $t0
     i32.store $heap offset=8
     ;; 20 |     out[best].score += 1
-    local.get $best
     local.get $players
     call $rt:list_unique
-    local.set $players
-    local.tee $player
-    local.get $players
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $players
-    local.get $player
+    local.tee $players
+    local.get $best
     i32.const 12
     i32.mul
     i32.add

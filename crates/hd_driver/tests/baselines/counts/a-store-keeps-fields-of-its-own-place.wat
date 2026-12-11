@@ -57,14 +57,6 @@
     local.get $items
     local.get $t3
     i32.store $heap
-    local.get $i
-    local.get $t3
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t3
     local.get $i
     i32.const 12
@@ -616,14 +608,6 @@
     local.get $items
     local.get $t0
     i32.store $heap
-    local.get $i
-    local.get $t0
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
     local.get $t0
     local.get $i
     i32.const 12

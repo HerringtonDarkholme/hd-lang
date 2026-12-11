@@ -1103,16 +1103,6 @@
     ;; 31 |             self.items[parent] = self.items[larger]
         local.get $self
         i32.load $heap
-        local.set $left
-        local.get $larger
-        local.get $left
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $left
         local.get $larger
         i32.const 8
         i32.mul
