@@ -1039,10 +1039,10 @@ slot. A counted carrier would check the slot's zero count word on each read
 and hold no loan on what the place does cross.
 
 The build profile also selects which ordinary bodies are candidates:
-a dev build copies std callees and user functions marked
-`@inline(.Auto)` or `@inline(.Always)` only, so other user code stays as
-written for stepping, stack traces and `dbg`; a release build copies
-every user function the rules admit. The budget of 16 lets
+a dev build copies only functions marked `@inline(.Auto)` or
+`@inline(.Always)` and derived walks, in std and user code alike, so
+other code stays as written for stepping, stack traces and `dbg`; a
+release build copies every function the rules admit. The budget of 16 lets
 spectral_norm's `a(i, j)` (15 raw rows) be no call in a hot loop; the
 operation estimate admits small matches without discounting
 call-boundary work. A function marked

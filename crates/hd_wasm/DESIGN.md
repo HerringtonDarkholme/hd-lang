@@ -2962,12 +2962,12 @@ dev builds keep the address at a call; the inliner's by-value binding
   a counted referent's read is theirs to decide: a temporary's count
   moves into the copy, and a local that stays unchanged lends its value.
   `Display for i64.to_string(&self)` copies this way, and so does
-  `build(n).len()` for a `len(&self)` on `string`. A dev build, which
-  copies only std callees, so copies std's `&self` readers as it copies
-  its `self` ones. Once no `Ref` of the caller's local is left,
-  the copy clears the local's `CAPTURED` flag
-  (`hd_tir::inline::still_reached`), so the passes and the list emitter
-  treat it as a local only its instructions change.
+  `build(n).len()` for a `len(&self)` on `string`. A dev build copies
+  hinted `&self` readers as it copies hinted `self` ones. Once no
+  capture, `Ref` or run-time loan of the caller's local is left, the
+  copy clears its captured flags (`hd_tir::inline::settle_captures`), so
+  the passes and the list emitter treat it as a local only its
+  instructions change.
   For a referent with counted parts the argument may also be a `Ref` of
   an element of a list a local holds, or of a place behind a reference
   (`inline_args`): `xs[i].len()`, `self.s.len()` in a `&self`
