@@ -1,0 +1,58 @@
+# @dump: stdout
+# @build: dev | checked | release
+# Written and aliased calls keep method selection, effects and snapshots.
+use std.text.StringBuilder
+
+let custom_calls = +0
+let custom_writes = +0
+let evaluations = +0
+
+struct Tag:
+    value: i32
+
+impl Display for Tag:
+    fn to_string(&self) -> string:
+        custom_calls += 1
+        "custom:${self.value}"
+
+    fn write(&self, out: &mut StringBuilder) -> void:
+        custom_writes += 1
+        out.push("write:${self.value}")
+
+fn next() -> i32:
+    evaluations += 1
+    evaluations
+
+fn change(number: &mut i32, text: &mut string) -> string:
+    *number = +9
+    *text = "new"
+    "changed"
+
+fn bump(number: *mut i32) -> i32:
+    *number += 1
+    *number
+
+pub fn main() -> void $ Console:
+    n := +7
+    s := "text"
+    tag := Tag { value: +3 }
+    println("direct:${n.to_string()}|${s.to_string()}|${tag.to_string()}")
+    let alias: fn(&i32) -> string = Display::to_string
+    println("aliased:${alias(&n)}|${Display::to_string(&s)}|${Tag::to_string(&tag)}")
+    let mut builder = StringBuilder::new()
+    builder.push(n.to_string())
+    builder.push("|")
+    builder.push(s.to_string())
+    builder.push("|")
+    builder.push(tag.to_string())
+    println(builder.build())
+    println("spec:[${n.to_string():>4}]")
+    println("evaluated:${next().to_string()}|${next().to_string()}")
+    let mut number = +7
+    let mut text = "old"
+    println("snapshot:${number.to_string()}|${text.to_string()}|${change(&mut number, &mut text)}")
+    println("after:$number|$text")
+    pointer := box(+11)
+    println("pointer:${pointer.to_string()}|${bump(pointer)}")
+    println("$tag")
+    println("calls:$custom_calls writes:$custom_writes evaluations:$evaluations")

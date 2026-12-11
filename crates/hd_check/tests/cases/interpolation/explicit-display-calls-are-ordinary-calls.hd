@@ -1,0 +1,10 @@
+# @dump: tir
+# Explicit method and function-value calls produce their string before
+# interpolation; only the result is passed to the text builder.
+
+fn direct(n: i32, s: string) -> string:
+    "${n.to_string()}|${s.to_string()}"
+
+fn aliases(n: i32, s: string) -> string:
+    let alias: fn(&i32) -> string = Display::to_string
+    "${alias(&n)}|${Display::to_string(&s)}"

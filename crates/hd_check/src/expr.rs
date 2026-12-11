@@ -630,7 +630,7 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// `b.push("...")` of an interpolated literal, or `b.push(x.to_string())`
+    /// `b.push("...")` of an interpolated literal
     /// (`expr.interp.builder.push`): the text is written to `b` itself,
     /// with no string of its own. Like `push`, the result is void.
     ///
@@ -673,9 +673,6 @@ impl Ck<'_, '_> {
         {
             return Ok(None);
         }
-        if self.is_to_string_call(*arg) {
-            return self.push_to_string(recv, *arg, n).map(Some);
-        }
         if !self.has_values(*arg) {
             return Ok(None);
         }
@@ -691,64 +688,12 @@ impl Ck<'_, '_> {
         Ok(Some((Ref(NONE), Ty::VOID)))
     }
 
-    /// `b.push(x.to_string())`: when `x` displays as a std primitive or a
-    /// `string`, its text is written to `b` with no string of its own,
-    /// as `b.push("$x")` writes it; otherwise the string is pushed.
-    fn push_to_string(
-        &mut self,
-        recv: Ref,
-        arg: NodeRef<'_>,
-        n: NodeRef<'_>,
-    ) -> StageResult<(Ref, Ty)> {
-        let ((r, t), written) = self.display_sink_expr(arg, Some(Ty::STRING))?;
-        if written {
-            let mut out = Interpolation {
-                push: Some(PushTarget {
-                    receiver: recv,
-                    last: None,
-                }),
-                ..Interpolation::default()
-            };
-            self.interpolate_value(&mut out, (r, t, false), arg)?;
-            self.push_measured(&mut out, recv, n)?;
-            return Ok((Ref(NONE), Ty::VOID));
-        }
-        let r = self.coerce_argument(r, t, Ty::STRING, arg, "argument");
-        self.builder_call("push", &[recv, r], n)
-    }
-
-    /// Checks `e`, an interpolated value or a pushed `x.to_string()`, so
-    /// that a `to_string` call `e` makes on a std primitive or a `string`
-    /// gives its receiver's value instead: `true` when it did. Its text is
-    /// that call's result, and writing it makes no string
-    /// (`expr.interp.to-string`).
-    pub(crate) fn display_sink_expr(
-        &mut self,
-        e: NodeRef<'_>,
-        want: Option<Ty>,
-    ) -> StageResult<((Ref, Ty), bool)> {
-        let saved = self.display_sink.replace(e.index());
-        let v = self.expr(e, want);
-        let written = self.display_sink.is_none();
-        self.display_sink = saved;
-        Ok((v?, written))
-    }
-
     /// Whether `t` is `&mut std.text.StringBuilder`.
     fn is_builder(&self, t: Ty) -> bool {
         let pool = self.pool();
         let sb = self.cx.names.known.string_builder;
         matches!(pool.get(self.resolved(t)), TyData::Ref { inner, mutable: true, .. }
             if matches!(pool.get(inner), TyData::Adt(AdtId::Declared(def), _) if def == sb))
-    }
-
-    /// Whether `e` is the call `x.to_string()`, with no arguments.
-    fn is_to_string_call(&self, e: NodeRef<'_>) -> bool {
-        e.kind() == SyntaxKind::CallExpr
-            && matches!(e.kids().as_slice(), &[callee, al]
-                if callee.kind() == SyntaxKind::FieldExpr
-                    && self.cx.src.text(self.cx.src.last(callee)) == "to_string"
-                    && al.children().next().is_none())
     }
 
     /// Whether `n` is an unprefixed string literal with at least one
@@ -808,16 +753,8 @@ impl Ck<'_, '_> {
                 let (r, ty, held) = if self.display_place(e) {
                     let (r, ty) = self.index_place_receiver(e)?;
                     (r, ty, true)
-                } else if ip
-                    .direct_tokens()
-                    .any(|t| self.cx.src.tkind(t) == Some(TokenKind::FormatSpec))
-                {
-                    // A spec formats by the value's type: `x.to_string()`
-                    // pads as text.
-                    let (r, ty) = self.expr(e, None)?;
-                    (r, ty, false)
                 } else {
-                    let ((r, ty), _) = self.display_sink_expr(e, None)?;
+                    let (r, ty) = self.expr(e, None)?;
                     (r, ty, false)
                 };
                 // A pushed literal's last value that may run code is
