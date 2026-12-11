@@ -66,8 +66,11 @@
 //! generation is new only when an alternative that finishes, or the
 //! decision, may kill; a loop that may kill starts a new generation for
 //! its body, for its back edge. A fact keeps the generations of the first
-//! read it rests on, and holds where they are still current; a pair's
-//! operand no write changes rests on no read.
+//! read it rests on, and holds where they are still current. A pair's
+//! fact rests on a read per generation ([`Since`]): the earliest read of
+//! an operand that depends on it, so an operand no write changes rests on
+//! none, and a length read through a reference before a loop needs only
+//! memory to be unchanged when the loop stores its index (#3015).
 //!
 //! A test decided to one target keeps only that target, as its default.
 //! An arm of a `match` no decision reaches any more holds an
@@ -429,6 +432,25 @@ struct Gen {
     loc: u32,
 }
 
+/// The reads a fact rests on, one per generation: the earliest whose
+/// local generation must still be current (`loc`), and the earliest whose
+/// memory generation must (`mem`); `NONE` for no read. A pair's operands
+/// rest on their own reads: `i < n`, with `n` a length read before a loop
+/// that stores `i`, needs `i`'s read for the local generation and `n`'s
+/// only for memory.
+#[derive(Clone, Copy)]
+struct Since {
+    loc: u32,
+    mem: u32,
+}
+
+impl Since {
+    /// Both generations as of read `r`.
+    const fn at(r: u32) -> Self {
+        Self { loc: r, mem: r }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Fact {
     set: Set,
@@ -477,7 +499,7 @@ struct Walk<'a> {
     stamps: Vec<Gen>,
     facts: HashMap<u32, Vec<Fact>>,
     frames: Vec<Frame>,
-    truths: Vec<(u32, u32, Set)>,
+    truths: Vec<(u32, Since, Set)>,
     cases: HashMap<u32, Option<Set>>,
     matches: HashMap<u32, MatchInfo>,
     arm_sets: Vec<Option<Set>>,
@@ -1205,6 +1227,16 @@ impl<'a> Walk<'a> {
         (!n.loc || at.loc == self.now.loc) && (!n.mem || at.mem == self.now.mem)
     }
 
+    /// Whether the reads a fact on `node` rests on are still current.
+    fn current(&self, node: u32, since: Since) -> bool {
+        let n = &self.keys.nodes[node as usize];
+        let stamp = |r: u32| self.stamps.get(r as usize).copied();
+        (!n.loc || since.loc == NONE || stamp(since.loc).is_some_and(|g| g.loc == self.now.loc))
+            && (!n.mem
+                || since.mem == NONE
+                || stamp(since.mem).is_some_and(|g| g.mem == self.now.mem))
+    }
+
     /// The fact on `node` that holds at preorder number `p`.
     fn lookup(&mut self, node: u32, p: u32) -> Option<Set> {
         let stack = self.facts.get_mut(&node)?;
@@ -1219,8 +1251,8 @@ impl<'a> Walk<'a> {
 
     /// Records that `node` holds a variant of `set` through preorder
     /// number `hi`, as read at `since`, where the walk is at `p`.
-    fn push(&mut self, (node, since): (u32, u32), set: Set, p: u32, hi: u32) {
-        if hi < p || !self.valid(node, self.stamps[since as usize]) {
+    fn push(&mut self, (node, since): (u32, Since), set: Set, p: u32, hi: u32) {
+        if hi < p || !self.current(node, since) {
             return;
         }
         self.put(node, set, p, hi);
@@ -1379,7 +1411,7 @@ impl<'a> Walk<'a> {
             if let Some(&key) = self.tested.get(&b.data[o][0])
                 && let Some(&Some(set)) = self.cases.get(&x)
             {
-                self.push(key, set, p, hi);
+                self.push((key.0, Since::at(key.1)), set, p, hi);
             }
         } else if tag == Tag::SwitchInt {
             self.now = before;
@@ -1411,7 +1443,7 @@ impl<'a> Walk<'a> {
                 && let Some(info) = self.matches.get(&m).copied()
                 && let Some(&Some(set)) = self.arm_sets.get(info.arms + k as usize)
             {
-                self.push(info.key, set, p, hi);
+                self.push((info.key.0, Since::at(info.key.1)), set, p, hi);
             }
         }
     }
@@ -1499,7 +1531,7 @@ impl<'a> Walk<'a> {
                         && known
                         && let Some(set) = set
                     {
-                        self.push(info.key, set, p, hi);
+                        self.push((info.key.0, Since::at(info.key.1)), set, p, hi);
                     }
                 }
             }
@@ -1542,7 +1574,7 @@ impl<'a> Walk<'a> {
                     && let Some(set) = set
                     && let Some(&key) = self.tested.get(&b.data[i][0])
                 {
-                    self.push(key, set, p, hi);
+                    self.push((key.0, Since::at(key.1)), set, p, hi);
                 }
             }
             _ => {
@@ -1834,7 +1866,7 @@ impl<'a> Walk<'a> {
             set = Some(set.map_or(s, |u| u.join(s)));
         }
         if let Some(set) = set {
-            self.truths.push((info.key.0, info.key.1, set));
+            self.truths.push((info.key.0, Since::at(info.key.1), set));
         }
     }
 }

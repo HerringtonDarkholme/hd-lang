@@ -1,6 +1,9 @@
 use hd_base::{DefId, LocalId, NodeIdx, Symbol};
-use hd_tir::ir::{Body, BodyKind, NONE, PrimOp, Ref, Tag, TirBuilder, local_flags};
-use hd_types::{Prim, Ty};
+use hd_tir::ir::{
+    Body, BodyKind, Callee, NONE, Place, PlaceRoot, PrimOp, Proj, Providers, ReadMode, Ref, Tag,
+    TirBuilder, local_flags,
+};
+use hd_types::{Prim, Ty, TyList};
 
 use super::super::{WORK, run};
 
@@ -163,6 +166,59 @@ fn each_term_of_a_chain_after_the_first_folds() {
     assert_eq!(chains(3, 5).0, 3 * 4);
 }
 
+/// `width` times: `n := *r`, `a = 0`, a call that may write when `call`,
+/// then `if a < n: (if a >= n: total = 1)`. `n` is a length held before a
+/// loop that stores its index: the fact rests on `a`'s read for the local
+/// generation and on `*r`'s, before the store, for memory alone.
+fn held(width: usize, call: bool) -> (usize, usize, usize) {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let param = local_flags::PARAM | local_flags::READ;
+    let assigned = local_flags::ASSIGNED | local_flags::READ;
+    let r = b.local(I64, Symbol::from_raw(0), param, N);
+    let a = b.local(I64, Symbol::from_raw(1), assigned, N);
+    let total = b.local(I64, Symbol::from_raw(2), local_flags::ASSIGNED, N);
+    for k in 0..width {
+        // ruled out: a test body has a few thousand locals.
+        let name = Symbol::from_raw(u32::try_from(k + 3).expect("few locals"));
+        let n = b.local(I64, name, assigned, N);
+        let at = b.place(&Place {
+            root: PlaceRoot::Local(r),
+            proj: vec![Proj::Deref],
+        });
+        let v = b.emit(Tag::Read, at, ReadMode::Use as u32, I64, N);
+        b.set(n, v, N);
+        let zero = b.const_value(I64, 0);
+        b.set(a, zero, N);
+        if call {
+            let callee = Callee::Item {
+                def: DefId::from_raw(7),
+                targs: TyList::EMPTY,
+            };
+            b.call(&callee, &[], Providers::None, Ty::VOID, N);
+        }
+        let cond = compare(&mut b, PrimOp::Lt, a, n);
+        when(&mut b, cond, |b| {
+            let inner = compare(b, PrimOp::Ge, a, n);
+            when(b, inner, |b| {
+                let one = b.const_value(I64, 1);
+                b.set(total, one, N);
+            });
+        });
+    }
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: every local is a parameter or stored before it is read.
+    folded(b.finish(root, &[]).expect("the tests build"))
+}
+
+#[test]
+fn a_value_read_through_a_reference_before_a_store_to_the_index_still_decides() {
+    // `a = 0` changes `a` alone: `*r`'s read stands for memory (#3015).
+    assert_eq!(held(3, false).0, 3);
+    // A call that may write memory after the read kills the fact.
+    assert_eq!(held(3, true).0, 0);
+}
+
 /// The work per instruction stays flat from width 100 to width 1000,
 /// from depth 2 to depth 20, and from a chain of 2 terms to one of 20:
 /// one walk, each fact pushed and popped once, each condition followed
@@ -186,6 +242,12 @@ fn dominated_comparisons_cost_linear_work_at_width_1000_and_depth_20() {
     let long = chains(500, 20);
     assert_eq!(chains(1000, 20).0, 1000 * 19);
     let ((_, sw, sl), (_, lw, ll)) = (short, long);
+    let ((_, hw, hl), (_, kw, kl)) = (held(100, false), held(1000, false));
+    assert_eq!(held(1000, false).0, 1000);
+    assert!(
+        kw * hl * 10 <= hw * kl * 11,
+        "work {hw}/{hl} then {kw}/{kl} for held values"
+    );
     assert!(
         lw * sl * 10 <= sw * ll * 15,
         "work {sw}/{sl} then {lw}/{ll} for a chain of 20"
