@@ -55,6 +55,7 @@ pub(crate) use dyn_value::slot_call;
 mod excl;
 pub(crate) use excl::collect_loans;
 mod indirect;
+mod int_switch;
 pub(crate) use indirect::Params as IndirectParams;
 mod iter;
 pub(crate) mod list;
@@ -1334,6 +1335,14 @@ struct Em<'i, 'a, 'm> {
     ctl: control::Stack,
     /// The `Match` instructions whose decision trees are being emitted.
     deciding: Vec<u32>,
+    /// The tests an equality chain's walk has visited, each walked once
+    /// (`int_switch`).
+    int_walked: hd_base::HashSet<u32>,
+    /// The statement runs on one integer, each by its first test, and
+    /// the later tests' instructions, which the run's branch replaces.
+    int_runs: HashMap<u32, int_switch::Chain>,
+    /// The later tests of those runs, and their reads and compares.
+    int_skip: hd_base::HashSet<u32>,
     /// How many `Loop`s the instruction being emitted is inside.
     loops: u32,
     /// Whether the function counts, so that a return goes through its
@@ -1643,6 +1652,9 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             open_base: 0,
             ctl: control::Stack::default(),
             deciding: Vec::new(),
+            int_walked: hd_base::HashSet::default(),
+            int_runs: HashMap::default(),
+            int_skip: hd_base::HashSet::default(),
             loops: 0,
             counting: false,
             ret: Vec::new(),
