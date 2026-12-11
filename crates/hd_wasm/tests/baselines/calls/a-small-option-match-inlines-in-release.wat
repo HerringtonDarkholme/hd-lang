@@ -118,36 +118,30 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t3
-        local.get $t3
-        i32.const 1
-        i32.add
-        local.set $t3
     ;; 31 |         total += xs.get(i).unwrap_or(0.0)
-        local.tee $index
-        local.get $t1
-        i32.ge_u
-        if (result i32)
-          i32.const 0
-          f64.const 0x0p+0
-          local.set $value
-        else
-          i32.const 1
-          local.get $t2
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          f64.load $heap
-          local.set $value
-        end
-        local.set $index
         block
           block
             block
-              local.get $index
-              i32.eqz
+    ;; 30 |     for i in 0..xs.len():
+              local.get $t3
+              local.get $t3
+              i32.const 1
+              i32.add
+              local.set $t3
+    ;; 31 |         total += xs.get(i).unwrap_or(0.0)
+              local.tee $index
+              local.get $t1
+              i32.ge_u
               br_if 1
+              i32.const 1
+              local.get $t2
+              local.get $index
+              i32.const 8
+              i32.mul
+              i32.add
+              f64.load $heap
+              local.set $value
+              drop
               br 0
               unreachable
             end
@@ -209,36 +203,30 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
     ;; 23 |         total += xs.get(i).unwrap_or(0.0)
-        local.tee $index
-        local.get $t0
-        i32.ge_u
-        if (result i32)
-          i32.const 0
-          f64.const 0x0p+0
-          local.set $value
-        else
-          i32.const 1
-          local.get $xs
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          f64.load $heap
-          local.set $value
-        end
-        local.set $index
         block
           block
             block
-              local.get $index
-              i32.eqz
+    ;; 22 |     for i in 0..xs.len():
+              local.get $t2
+              local.get $t2
+              i32.const 1
+              i32.add
+              local.set $t2
+    ;; 23 |         total += xs.get(i).unwrap_or(0.0)
+              local.tee $index
+              local.get $t0
+              i32.ge_u
               br_if 1
+              i32.const 1
+              local.get $xs
+              local.get $index
+              i32.const 8
+              i32.mul
+              i32.add
+              f64.load $heap
+              local.set $value
+              drop
               br 0
               unreachable
             end
@@ -315,38 +303,36 @@
     end
     f64.const 0x0p+0
   )
-  (func $map_value (param $values i32) (param $key i32) (result f64) (local $t0 i32) (local $value f64)
+  (func $map_value (param $values i32) (param $key i32) (result f64) (local $value f64)
     ;; 35 |     values.get(key).unwrap_or(0.0)
     local.get $values
     i32.load $heap
-    local.tee $values
-    i32.const 0
-    local.get $key
-    call $rt:map_lookup
-    local.tee $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      f64.load $heap offset=32
-      local.set $value
-      local.set $t0
-    end
+    local.set $values
     block
       block
-        local.get $t0
+        local.get $values
+        i32.const 0
+        local.get $key
+        call $rt:map_lookup
+        local.tee $key
+        i32.const 0
+        i32.ge_s
         i32.eqz
         br_if 1
+        i32.const 1
+        local.get $values
+        local.get $values
+        i32.load $heap offset=12
+        i32.const 14
+        i32.mul
+        i32.add
+        local.get $key
+        i32.const 16
+        i32.mul
+        i32.add
+        f64.load $heap offset=32
+        local.set $value
+        drop
         br 0
         unreachable
       end

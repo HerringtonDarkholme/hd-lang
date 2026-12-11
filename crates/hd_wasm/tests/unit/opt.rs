@@ -4,6 +4,7 @@ mod byte_search;
 mod constant;
 mod empty_loops;
 mod live_set;
+mod threads;
 
 mod origin_tests {
     use hd_wasm::testing::opt::live_set::Sets;

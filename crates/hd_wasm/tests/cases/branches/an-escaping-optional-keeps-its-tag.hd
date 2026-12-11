@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: wasmtime release
+# An optional that leaves the function, is stored, or is passed to a
+# call that is not inlined keeps its tag: no branch tests it here, so
+# the probe's tag is set as before (#2926).
+use std.meta.inline
+
+struct Slot:
+    found: i32?
+
+@inline(.Never)
+fn keep(value: i32?) -> i32:
+    value.unwrap_or(+0)
+
+fn returned(values: &Map[i32, i32], key: i32) -> i32?:
+    values.get(key)
+
+fn stored(values: &Map[i32, i32], key: i32) -> Slot:
+    Slot { found: values.get(key) }
+
+fn passed(values: &Map[i32, i32], key: i32) -> i32:
+    keep(values.get(key))

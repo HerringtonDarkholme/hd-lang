@@ -199,6 +199,9 @@ pub mod opt {
     pub mod byte_search {
         pub use crate::opt::byte_search::{rewrite, run};
     }
+    pub mod threads {
+        pub use crate::opt::threads::{SHARED, run};
+    }
     pub mod live_set {
         pub use crate::opt::live_set::{Set, Sets, hash_probes};
     }

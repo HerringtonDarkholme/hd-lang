@@ -1,0 +1,60 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A consumer that only tests an optional's tag branches on the condition
+# that set it (#2926): map probes and checked list reads, with counted and
+# plain payloads, give the same output and counts in every build.
+struct Holder:
+    found: string?
+
+fn sum_default(values: &Map[i32, i32], n: i32) -> i32:
+    let total = +0
+    for i in 0..n:
+        total += values.get(i).unwrap_or(+100)
+    total
+
+fn sum_match(values: &Map[i32, i32], n: i32) -> i32:
+    let total = +0
+    for i in 0..n:
+        total += match values.get(i):
+            .Some(v) => v * 2
+            .None => -1
+    total
+
+fn sum_let_else(values: &Map[i32, i32], n: i32) -> i32:
+    let total = +0
+    for i in 0..n:
+        let .Some(v) = values.get(i) else:
+            continue
+        total += v
+    total
+
+fn names(words: &Map[string, string], keys: &List[string]) -> string:
+    let out = ""
+    for key in keys:
+        out += words.get(key).unwrap_or("?")
+        out += match words.get(key):
+            .Some(w) => "<$w>"
+            .None => "."
+    out
+
+fn picks(xs: &List[f64], n: usize) -> f64:
+    let total = 0.0
+    for i in 0..n:
+        total += xs.get(i).unwrap_or(0.25)
+    total
+
+fn kept(words: &Map[string, string], key: string) -> Holder:
+    Holder { found: words.get(key) }
+
+pub fn main() -> void $ Console:
+    let mut values: Map[i32, i32] = {}
+    for k in 0..10:
+        values[k * 3] = k
+    println(sum_default(&values, 30))
+    println(sum_match(&values, 30))
+    println(sum_let_else(&values, 30))
+    words := { "a": "x", "c": "zz" }
+    println(names(&words, &["a", "b", "c", "d"]))
+    println(picks(&[1.0, 2.0], 5))
+    println(kept(&words, "c").found.unwrap_or("none"))
+    println(kept(&words, "q").found.unwrap_or("none"))

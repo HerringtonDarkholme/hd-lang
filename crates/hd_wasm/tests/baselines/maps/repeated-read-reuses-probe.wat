@@ -14,43 +14,39 @@
   (import "fixture" "rt:map_lookup'5" (func $rt:map_lookup'5 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $update_after_reads (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i64) (local $value'1 i64) (local $t6 i32) (local $t5 i64) (local $value'2 i64)
+  (func $update_after_reads (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i64) (local $value'2 i64) (local $t3 i64)
     ;; 31 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'1
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t4
+          local.get $t0
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'1
+          local.set $t1
+          local.tee $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -60,34 +56,29 @@
     ;; 32 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.set $t4
-    local.get $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t4
-      local.get $t4
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t5
-      local.set $t6
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t6
+          local.get $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t5
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -104,9 +95,9 @@
     local.get $values
     i32.load $heap
     call $rt:map_unique
-    local.set $t4
+    local.set $t0
     local.get $values
-    local.get $t4
+    local.get $t0
     i32.store $heap
     local.get $key.0
     if
@@ -114,7 +105,7 @@
       call $retain
     end
     local.get $values
-    local.get $t4
+    local.get $t0
     local.get $t1
     local.get $t2
     local.get $key.0
@@ -127,42 +118,38 @@
     local.get $value'2
     i64.add
   )
-  (func $text (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'1 i64) (local $t4 i32) (local $t3 i64) (local $value'2 i64)
+  (func $text (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 13 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'2
-    local.tee $key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t1
-      local.set $t2
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t2
+          local.get $t0
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'2
+          local.tee $key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -173,33 +160,28 @@
     local.get $values
     i32.load $heap
     local.set $values
-    local.get $key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
     block
       block
         block
-          local.get $t4
+          local.get $key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -213,41 +195,37 @@
     ;; 15 |     first + second
     i64.add
   )
-  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $value'1 i64) (local $t5 i32) (local $t4 i64) (local $value'2 i64)
+  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $t0 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 18 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key
-    call $rt:map_lookup'3
-    local.tee $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t2
-      local.set $t3
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t3
+          local.get $t0
+          i32.const 0
+          local.get $key
+          call $rt:map_lookup'3
+          local.tee $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t2
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -258,33 +236,28 @@
     local.get $values
     i32.load $heap
     local.set $values
-    local.get $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t4
-      local.set $t5
-    end
     block
       block
         block
-          local.get $t5
+          local.get $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t4
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -298,44 +271,40 @@
     ;; 20 |     first + second
     i64.add
   )
-  (func $changed_key (param $values i32) (param $first_key.0 i32) (param $first_key.1 i32) (param $second_key.0 i32) (param $second_key.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'1 i64) (local $t4 i32) (local $t3 i64) (local $value'2 i64)
+  (func $changed_key (param $values i32) (param $first_key.0 i32) (param $first_key.1 i32) (param $second_key.0 i32) (param $second_key.1 i32) (result i64) (local $t0 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 44 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    ;; 43 |     let key = first_key
-    local.get $first_key.0
-    local.get $first_key.1
-    ;; 44 |     first := values.get(key).unwrap_or(0)
-    call $rt:map_lookup'2
-    local.tee $first_key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $first_key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t1
-      local.set $t2
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t2
+          local.get $t0
+          i32.const 0
+    ;; 43 |     let key = first_key
+          local.get $first_key.0
+          local.get $first_key.1
+    ;; 44 |     first := values.get(key).unwrap_or(0)
+          call $rt:map_lookup'2
+          local.tee $first_key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $first_key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -345,40 +314,36 @@
     ;; 46 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $values
-    i32.const 0
-    ;; 45 |     key = second_key
-    local.get $second_key.0
-    local.get $second_key.1
-    ;; 46 |     second := values.get(key).unwrap_or(0)
-    call $rt:map_lookup'2
-    local.tee $first_key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $first_key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $values
     block
       block
         block
-          local.get $t4
+          local.get $values
+          i32.const 0
+    ;; 45 |     key = second_key
+          local.get $second_key.0
+          local.get $second_key.1
+    ;; 46 |     second := values.get(key).unwrap_or(0)
+          call $rt:map_lookup'2
+          local.tee $first_key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $first_key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -392,44 +357,42 @@
     ;; 47 |     first + second
     i64.add
   )
-  (func $custom (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $value'1 i64) (local $t5 i32) (local $t4 i64) (local $value'2 i64)
+  (func $custom (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 54 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
+    local.set $t0
     local.get $key
     local.get $t0
     i64.load $heap offset=24
     call $rt:map_hash
-    local.get $key
-    call $rt:map_find
-    local.tee $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t2
-      local.set $t3
-    end
+    local.set $t1
     block
       block
         block
-          local.get $t3
+          local.get $t0
+          local.get $t1
+          local.get $key
+          call $rt:map_find
+          local.tee $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t2
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -439,40 +402,38 @@
     ;; 55 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $values
+    local.set $values
     local.get $key
     local.get $values
     i64.load $heap offset=24
     call $rt:map_hash
-    local.get $key
-    call $rt:map_find
-    local.tee $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t4
-      local.set $t5
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t5
+          local.get $values
+          local.get $t0
+          local.get $key
+          call $rt:map_find
+          local.tee $key
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t4
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -544,41 +505,37 @@
     ;; 23 |     first := values.get(key)
     local.get $t1
   )
-  (func $integer (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'1 i64) (local $t4 i32) (local $t3 i64) (local $value'2 i64)
+  (func $integer (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 8 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key
-    call $rt:map_lookup'5
-    local.tee $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t1
-      local.set $t2
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t2
+          local.get $t0
+          i32.const 0
+          local.get $key
+          call $rt:map_lookup'5
+          local.tee $key
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -589,33 +546,28 @@
     local.get $values
     i32.load $heap
     local.set $values
-    local.get $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t3
-      local.set $t4
-    end
     block
       block
         block
-          local.get $t4
+          local.get $key
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -629,43 +581,39 @@
     ;; 10 |     first + second
     i64.add
   )
-  (func $changed (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i64) (local $value'1 i64) (local $t6 i32) (local $t5 i64) (local $value'2 i64)
+  (func $changed (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i64) (local $t3 i64) (local $value'2 i64)
     ;; 37 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'1
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t4
+          local.get $t0
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'1
+          local.set $t1
+          local.tee $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -680,9 +628,9 @@
     local.get $values
     i32.load $heap
     call $rt:map_unique
-    local.set $t4
+    local.set $t0
     local.get $values
-    local.get $t4
+    local.get $t0
     i32.store $heap
     local.get $key.0
     if
@@ -690,7 +638,7 @@
       call $retain
     end
     local.get $values
-    local.get $t4
+    local.get $t0
     local.get $t1
     local.get $t2
     local.get $key.0
@@ -701,38 +649,34 @@
     ;; 39 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $values
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'2
-    local.tee $key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t5
-      local.set $t6
-    end
+    local.set $values
     block
       block
         block
-          local.get $t6
+          local.get $values
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'2
+          local.tee $key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t5
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -812,43 +756,39 @@
   (import "fixture" "rt:map_lookup'5" (func $rt:map_lookup'5 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $update_after_reads (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i64) (local $value'1 i64) (local $t6 i32) (local $t5 i64) (local $value'2 i64)
+  (func $update_after_reads (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i64) (local $value'2 i64) (local $t3 i64)
     ;; 31 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'1
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t4
+          local.get $t0
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'1
+          local.set $t1
+          local.tee $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -858,34 +798,29 @@
     ;; 32 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.set $t4
-    local.get $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t4
-      local.get $t4
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t5
-      local.set $t6
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t6
+          local.get $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t5
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -901,21 +836,21 @@
     local.set $t3
     local.get $values
     i32.load $heap
-    local.tee $t4
+    local.tee $t0
     i32.const 8
     i32.sub
     i32.load $heap
     i32.const 1
     i32.eq
     if (result i32)
-      local.get $t4
+      local.get $t0
     else
-      local.get $t4
+      local.get $t0
       call $rt:map_unique
     end
-    local.set $t4
+    local.set $t0
     local.get $values
-    local.get $t4
+    local.get $t0
     i32.store $heap
     local.get $key.0
     if
@@ -923,7 +858,7 @@
       call $retain
     end
     local.get $values
-    local.get $t4
+    local.get $t0
     local.get $t1
     local.get $t2
     local.get $key.0
@@ -936,42 +871,38 @@
     local.get $value'2
     i64.add
   )
-  (func $text (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'1 i64) (local $t4 i32) (local $t3 i64) (local $value'2 i64)
+  (func $text (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 13 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'2
-    local.tee $key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t1
-      local.set $t2
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t2
+          local.get $t0
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'2
+          local.tee $key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -982,33 +913,28 @@
     local.get $values
     i32.load $heap
     local.set $values
-    local.get $key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
     block
       block
         block
-          local.get $t4
+          local.get $key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -1022,41 +948,37 @@
     ;; 15 |     first + second
     i64.add
   )
-  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $value'1 i64) (local $t5 i32) (local $t4 i64) (local $value'2 i64)
+  (func $wide_key (param $values i32) (param $key i64) (result i64) (local $t0 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 18 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key
-    call $rt:map_lookup'3
-    local.tee $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t2
-      local.set $t3
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t3
+          local.get $t0
+          i32.const 0
+          local.get $key
+          call $rt:map_lookup'3
+          local.tee $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t2
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -1067,33 +989,28 @@
     local.get $values
     i32.load $heap
     local.set $values
-    local.get $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t4
-      local.set $t5
-    end
     block
       block
         block
-          local.get $t5
+          local.get $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t4
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -1107,44 +1024,40 @@
     ;; 20 |     first + second
     i64.add
   )
-  (func $changed_key (param $values i32) (param $first_key.0 i32) (param $first_key.1 i32) (param $second_key.0 i32) (param $second_key.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'1 i64) (local $t4 i32) (local $t3 i64) (local $value'2 i64)
+  (func $changed_key (param $values i32) (param $first_key.0 i32) (param $first_key.1 i32) (param $second_key.0 i32) (param $second_key.1 i32) (result i64) (local $t0 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 44 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    ;; 43 |     let key = first_key
-    local.get $first_key.0
-    local.get $first_key.1
-    ;; 44 |     first := values.get(key).unwrap_or(0)
-    call $rt:map_lookup'2
-    local.tee $first_key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $first_key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t1
-      local.set $t2
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t2
+          local.get $t0
+          i32.const 0
+    ;; 43 |     let key = first_key
+          local.get $first_key.0
+          local.get $first_key.1
+    ;; 44 |     first := values.get(key).unwrap_or(0)
+          call $rt:map_lookup'2
+          local.tee $first_key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $first_key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -1154,40 +1067,36 @@
     ;; 46 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $values
-    i32.const 0
-    ;; 45 |     key = second_key
-    local.get $second_key.0
-    local.get $second_key.1
-    ;; 46 |     second := values.get(key).unwrap_or(0)
-    call $rt:map_lookup'2
-    local.tee $first_key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $first_key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $values
     block
       block
         block
-          local.get $t4
+          local.get $values
+          i32.const 0
+    ;; 45 |     key = second_key
+          local.get $second_key.0
+          local.get $second_key.1
+    ;; 46 |     second := values.get(key).unwrap_or(0)
+          call $rt:map_lookup'2
+          local.tee $first_key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $first_key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -1201,44 +1110,42 @@
     ;; 47 |     first + second
     i64.add
   )
-  (func $custom (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $value'1 i64) (local $t5 i32) (local $t4 i64) (local $value'2 i64)
+  (func $custom (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 54 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
+    local.set $t0
     local.get $key
     local.get $t0
     i64.load $heap offset=24
     call $rt:map_hash
-    local.get $key
-    call $rt:map_find
-    local.tee $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t2
-      local.set $t3
-    end
+    local.set $t1
     block
       block
         block
-          local.get $t3
+          local.get $t0
+          local.get $t1
+          local.get $key
+          call $rt:map_find
+          local.tee $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t2
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -1248,40 +1155,38 @@
     ;; 55 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $values
+    local.set $values
     local.get $key
     local.get $values
     i64.load $heap offset=24
     call $rt:map_hash
-    local.get $key
-    call $rt:map_find
-    local.tee $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t4
-      local.set $t5
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t5
+          local.get $values
+          local.get $t0
+          local.get $key
+          call $rt:map_find
+          local.tee $key
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t4
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -1353,41 +1258,37 @@
     ;; 23 |     first := values.get(key)
     local.get $t1
   )
-  (func $integer (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'1 i64) (local $t4 i32) (local $t3 i64) (local $value'2 i64)
+  (func $integer (param $values i32) (param $key i32) (result i64) (local $t0 i32) (local $value'1 i64) (local $value'2 i64)
     ;; 8 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key
-    call $rt:map_lookup'5
-    local.tee $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t1
-      local.set $t2
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t2
+          local.get $t0
+          i32.const 0
+          local.get $key
+          call $rt:map_lookup'5
+          local.tee $key
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -1398,33 +1299,28 @@
     local.get $values
     i32.load $heap
     local.set $values
-    local.get $key
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=32
-      local.set $t3
-      local.set $t4
-    end
     block
       block
         block
-          local.get $t4
+          local.get $key
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=32
           local.set $value'2
+          drop
           br 0
           unreachable
         end
@@ -1438,43 +1334,39 @@
     ;; 10 |     first + second
     i64.add
   )
-  (func $changed (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i64) (local $value'1 i64) (local $t6 i32) (local $t5 i64) (local $value'2 i64)
+  (func $changed (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i64) (local $t3 i64) (local $value'2 i64)
     ;; 37 |     first := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'1
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t4
+          local.get $t0
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'1
+          local.set $t1
+          local.tee $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'1
+          drop
           br 0
           unreachable
         end
@@ -1488,21 +1380,21 @@
     local.set $t3
     local.get $values
     i32.load $heap
-    local.tee $t4
+    local.tee $t0
     i32.const 8
     i32.sub
     i32.load $heap
     i32.const 1
     i32.eq
     if (result i32)
-      local.get $t4
+      local.get $t0
     else
-      local.get $t4
+      local.get $t0
       call $rt:map_unique
     end
-    local.set $t4
+    local.set $t0
     local.get $values
-    local.get $t4
+    local.get $t0
     i32.store $heap
     local.get $key.0
     if
@@ -1510,7 +1402,7 @@
       call $retain
     end
     local.get $values
-    local.get $t4
+    local.get $t0
     local.get $t1
     local.get $t2
     local.get $key.0
@@ -1521,38 +1413,34 @@
     ;; 39 |     second := values.get(key).unwrap_or(0)
     local.get $values
     i32.load $heap
-    local.tee $values
-    i32.const 0
-    local.get $key.0
-    local.get $key.1
-    call $rt:map_lookup'2
-    local.tee $key.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $values
-      local.get $values
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $key.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t5
-      local.set $t6
-    end
+    local.set $values
     block
       block
         block
-          local.get $t6
+          local.get $values
+          i32.const 0
+          local.get $key.0
+          local.get $key.1
+          call $rt:map_lookup'2
+          local.tee $key.0
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t5
+          i32.const 1
+          local.get $values
+          local.get $values
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $key.0
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value'2
+          drop
           br 0
           unreachable
         end

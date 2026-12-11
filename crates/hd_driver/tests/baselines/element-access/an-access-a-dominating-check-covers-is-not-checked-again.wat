@@ -158,33 +158,28 @@
     end
     i64.add
   )
-  (func $get_index (param $xs i32) (param $j i32) (result i64) (local $t1 i32) (local $t0 i64) (local $value i64)
+  (func $get_index (param $xs i32) (param $j i32) (result i64) (local $value i64) (local $t0 i32)
     ;; 44 |     v := ys.get(j).unwrap_or(0)
-    local.get $j
-    local.get $xs
-    i32.load $heap offset=4
-    i32.ge_u
-    if (result i32)
-      i32.const 0
-    else
-      i32.const 1
-      local.get $xs
-      local.get $j
-      i32.const 8
-      i32.mul
-      i32.add
-      i64.load $heap offset=16
-      local.set $t0
-    end
-    local.set $t1
     block
       block
         block
-          local.get $t1
-          i32.eqz
-          br_if 1
-          local.get $t0
-          local.set $value
+          local.get $j
+          local.get $xs
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            br 2
+          else
+            i32.const 1
+            local.get $xs
+            local.get $j
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap offset=16
+            local.set $value
+            drop
+          end
           br 0
           unreachable
         end
@@ -241,17 +236,17 @@
       i32.sub
       local.tee $j
       i32.load $heap
-      local.tee $t1
+      local.tee $t0
       i32.const 1
       i32.gt_u
       if
         local.get $j
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t1
+        local.get $t0
         if
           local.get $xs
           call $rt:release_ref

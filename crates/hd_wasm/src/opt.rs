@@ -95,7 +95,15 @@
 //!     from the index to the access ([`bases`]);
 //! 23. an innermost loop that only steps an index over bytes until one is
 //!     in a constant set or equals an invariant byte skips ahead 16 bytes
-//!     at a time in SIMD128 before its backedge ([`byte_search`]).
+//!     at a time in SIMD128 before its backedge ([`byte_search`]);
+//! 24. `T; if A else B end; R; block*; local.get x; i32.eqz*; br_if`
+//!     (or `br_table`), where each arm leaves `x` a constant (or, for an
+//!     `if (result i32)` that `R` sets into `x`, its value), `x` changes
+//!     nowhere else and `R` is a straight-line run of at most
+//!     [`threads::SHARED`] instructions, is `block*; T; if A R [br] else
+//!     B R [br] end`: each arm branches where its constant sent the
+//!     test, which goes, as an optional's tag that a map probe sets and
+//!     a `match` tests ([`threads`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -107,6 +115,7 @@ pub(crate) mod byte_search;
 mod chains;
 mod frame;
 mod narrow;
+pub(crate) mod threads;
 
 /// Rule 22: an innermost loop's invariant element base, the header's
 /// offset folded in, in a local of its own ([`bases`]).
@@ -4592,10 +4601,11 @@ pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool
     true
 }
 
-/// Rules 5, 6 and 19: rewrites each `if` of those shapes. Each round reads
-/// the body's `if`s once and rewrites every site of one rule in one
-/// rebuild: rule 5's branch-only arms, then rule 6, then rule 19
-/// ([`chains::run`]). A rewrite can make a new site (the inner `&&` of `a
+/// Rules 5, 6, 19 and 24: rewrites each `if` of those shapes. Each round
+/// reads the body's `if`s once and rewrites every site of one rule in one
+/// rebuild: rule 5's branch-only arms, then rule 24 ([`threads::run`]),
+/// before rule 6 joins a tag's two writes into a value, then rule 6, then
+/// rule 19 ([`chains::run`]). A rewrite can make a new site (the inner `&&` of `a
 /// && b && c` feeds the branch once the outer one does), so rounds repeat
 /// until none rewrites.
 ///
@@ -4608,6 +4618,7 @@ pub fn shapes(f: &mut Func, np: u32, arity: &Arity) -> bool {
     loop {
         let sites = ifs(f);
         if branch_shapes::run(f, &sites)
+            || threads::run(f, &sites, arity)
             || branch_shapes::value_arms(f, np, &sites)
             || chains::run(f, &sites, arity)
         {

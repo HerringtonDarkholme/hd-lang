@@ -38,9 +38,9 @@ use hd_base::SliceSort as _;
 use wasm_encoder::{BlockType, ValType};
 
 /// The function's own label, past every instruction's name.
-const FUNC: u32 = u32::MAX;
+pub(super) const FUNC: u32 = u32::MAX;
 /// No label: an instruction that opens none and branches nowhere.
-const NONE: u32 = u32::MAX - 1;
+pub(super) const NONE: u32 = u32::MAX - 1;
 
 /// What a rewrite does with a site `(s, e, n)` and its test at `c`.
 #[derive(Clone, Copy)]
@@ -93,15 +93,15 @@ impl Plan {
 /// `br_if`'s target, a `br_table`'s index into `tables` (its targets and
 /// its default); `NONE` for any
 /// other.
-struct Names {
-    of: Vec<u32>,
+pub(super) struct Names {
+    pub(super) of: Vec<u32>,
     /// Whether a branch to each opener's label carries stack values: a
     /// loop's takes its parameters, a block's or an `if`'s its results.
     values: Vec<bool>,
-    tables: Vec<(Vec<u32>, u32)>,
+    pub(super) tables: Vec<(Vec<u32>, u32)>,
 }
 
-fn names(f: &Func) -> Names {
+pub(super) fn names(f: &Func) -> Names {
     let n = f.body.len();
     let mut of = vec![NONE; n];
     let mut tables = Vec::new();
@@ -143,7 +143,7 @@ fn names(f: &Func) -> Names {
 }
 
 /// Index `i` as a word.
-fn word(i: usize) -> u32 {
+pub(super) fn word(i: usize) -> u32 {
     // ruled out: a function's instructions, its sites and its branch
     // tables are each fewer than its body's length, which the module
     // encodes in 32 bits.
@@ -151,7 +151,7 @@ fn word(i: usize) -> u32 {
 }
 
 /// Whether a branch to label `name` carries stack values.
-fn takes_values(f: &Func, names: &Names, name: u32) -> bool {
+pub(super) fn takes_values(f: &Func, names: &Names, name: u32) -> bool {
     if name == FUNC {
         !f.results.is_empty()
     } else {
@@ -229,18 +229,18 @@ fn plan(
 }
 
 /// The rebuilt body, each instruction with its label name.
-struct Out<'a> {
+pub(super) struct Out<'a> {
     body: &'a [Ins],
     names: &'a Names,
     ins: Vec<Ins>,
     name: Vec<u32>,
     tables: Vec<(Vec<u32>, u32)>,
-    origins: Remap,
+    pub(super) origins: Remap,
 }
 
 impl Out<'_> {
     /// Copies instructions `from..to` with their names.
-    fn copy(&mut self, from: usize, to: usize) {
+    pub(super) fn copy(&mut self, from: usize, to: usize) {
         for at in from..to {
             crate::work::control(1);
             let ins = self.body[at];
@@ -259,7 +259,7 @@ impl Out<'_> {
     }
 
     /// A new instruction named `name`, from `origin`.
-    fn add(&mut self, i: I, name: u32, origin: Option<u32>) {
+    pub(super) fn add(&mut self, i: I, name: u32, origin: Option<u32>) {
         crate::work::control(1);
         self.ins.push(Ins::Op(i));
         self.name.push(name);
@@ -399,14 +399,7 @@ pub(super) fn run(
         }
     }
     let body = std::mem::take(&mut f.body);
-    let mut out = Out {
-        body: &body,
-        names: &names,
-        ins: Vec::with_capacity(body.len() + 4 * taken.len()),
-        name: Vec::with_capacity(body.len() + 4 * taken.len()),
-        tables: Vec::new(),
-        origins: Remap::new(f.origins.as_deref()),
-    };
+    let mut out = Out::new(&body, &names, f, 4 * taken.len());
     let mut at = 0;
     for p in taken {
         let (a, z) = p.span();
@@ -415,48 +408,68 @@ pub(super) fn run(
         at = z + 1;
     }
     out.copy(at, body.len());
-    let Out {
-        mut ins,
-        name,
-        tables,
-        origins,
-        ..
-    } = out;
-    // Each name back to a depth, from the height its label opened at.
-    let mut open = 0u32;
-    let mut heights = vec![0u32; body.len()];
-    let depth = |name: u32, open: u32, heights: &[u32]| {
-        if name == FUNC {
-            open
-        } else {
-            open - 1 - heights[name as usize]
-        }
-    };
-    for (i, nm) in ins.iter_mut().zip(name) {
-        crate::work::control(1);
-        // Other instructions name no label.
-        if let Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) = i {
-            // A new `if` no branch names has no slot.
-            if let Some(h) = heights.get_mut(nm as usize) {
-                *h = open;
-            }
-            open += 1;
-        } else if let Ins::Op(I::End) = i {
-            open = open.saturating_sub(1);
-        } else if let Ins::Op(I::Br(d) | I::BrIf(d)) = i {
-            *d = depth(nm, open, &heights);
-        } else if let Ins::Op(I::BrTable(table, default)) = i {
-            let (targets, otherwise) = &tables[nm as usize];
-            let list: Vec<u32> = targets.iter().map(|&t| depth(t, open, &heights)).collect();
-            *default = depth(*otherwise, open, &heights);
-            *table = if list == f.label_list(*table) {
-                *table
-            } else {
-                f.intern_labels(list)
-            };
+    out.settle(f);
+    true
+}
+
+impl<'a> Out<'a> {
+    /// An empty rebuild of `body`, with room for `extra` added instructions.
+    pub(super) fn new(body: &'a [Ins], names: &'a Names, f: &Func, extra: usize) -> Self {
+        Out {
+            body,
+            names,
+            ins: Vec::with_capacity(body.len() + extra),
+            name: Vec::with_capacity(body.len() + extra),
+            tables: Vec::new(),
+            origins: Remap::new(f.origins.as_deref()),
         }
     }
-    f.body = ins;
-    origins.finish(f);
-    true
+
+    /// The rebuilt body into `f`, each label name turned back into a
+    /// depth from the height its label opened at: one pass.
+    pub(super) fn settle(self, f: &mut Func) {
+        let Out {
+            body,
+            mut ins,
+            name,
+            tables,
+            origins,
+            ..
+        } = self;
+        let mut open = 0u32;
+        let mut heights = vec![0u32; body.len()];
+        let depth = |name: u32, open: u32, heights: &[u32]| {
+            if name == FUNC {
+                open
+            } else {
+                open - 1 - heights[name as usize]
+            }
+        };
+        for (i, nm) in ins.iter_mut().zip(name) {
+            crate::work::control(1);
+            // Other instructions name no label.
+            if let Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) = i {
+                // A new `if` no branch names has no slot.
+                if let Some(h) = heights.get_mut(nm as usize) {
+                    *h = open;
+                }
+                open += 1;
+            } else if let Ins::Op(I::End) = i {
+                open = open.saturating_sub(1);
+            } else if let Ins::Op(I::Br(d) | I::BrIf(d)) = i {
+                *d = depth(nm, open, &heights);
+            } else if let Ins::Op(I::BrTable(table, default)) = i {
+                let (targets, otherwise) = &tables[nm as usize];
+                let list: Vec<u32> = targets.iter().map(|&t| depth(t, open, &heights)).collect();
+                *default = depth(*otherwise, open, &heights);
+                *table = if list == f.label_list(*table) {
+                    *table
+                } else {
+                    f.intern_labels(list)
+                };
+            }
+        }
+        f.body = ins;
+        origins.finish(f);
+    }
 }

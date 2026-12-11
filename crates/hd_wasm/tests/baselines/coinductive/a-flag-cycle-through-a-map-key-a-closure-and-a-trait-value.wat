@@ -15,7 +15,7 @@
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $seen i32) (local $step i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $value i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $seen i32) (local $step i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 39 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
@@ -82,51 +82,62 @@
     ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     i32.store $heap offset=12
     local.get $seen
-    local.tee $step
+    local.set $step
     i32.const 1
     local.get $step
     i64.load $heap offset=24
     call $rt:map_hash
-    i32.const 1
-    call $rt:map_find
-    local.tee $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $step
-      local.get $step
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 8
-      i32.mul
-      i32.add
-      i32.load $heap offset=36
-      local.set $t2
-      local.set $t3
-    end
-    local.get $seen
-    if
-      local.get $seen
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $seen
-        call $rt:release_ref'1
-      end
-    end
+    local.set $t1
     block
       block
         block
-          local.get $t3
-          i32.eqz
-          br_if 1
-          local.get $t2
-          local.set $value
+          local.get $step
+          local.get $t1
+          i32.const 1
+          call $rt:map_find
+          local.tee $t1
+          i32.const 0
+          i32.ge_s
+          if
+            i32.const 1
+            local.get $step
+            local.get $step
+            i32.load $heap offset=12
+            i32.const 14
+            i32.mul
+            i32.add
+            local.get $t1
+            i32.const 8
+            i32.mul
+            i32.add
+            i32.load $heap offset=36
+            local.set $value
+            drop
+            local.get $seen
+            if
+              local.get $seen
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              if
+                local.get $seen
+                call $rt:release_ref'1
+              end
+            end
+          else
+            local.get $seen
+            if
+              local.get $seen
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              if
+                local.get $seen
+                call $rt:release_ref'1
+              end
+            end
+            br 2
+          end
           br 0
           unreachable
         end
@@ -141,7 +152,7 @@
     local.get $t0
     i32.load $heap offset=8
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.set $t3
+    local.set $value
     local.get $t0
     i32.load $heap
     if
@@ -153,31 +164,31 @@
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $t2
+    local.tee $seen
     i32.const 1
     i32.store $heap
-    local.get $t2
-    local.tee $value
+    local.get $seen
+    local.tee $step
     if
-      local.get $value
+      local.get $step
       call $retain
     end
-    local.get $t2
+    local.get $seen
     if
-      local.get $t2
+      local.get $seen
       call $rt:release_ref'2
     end
-    local.get $value
+    local.get $step
     i32.const 0
     call_indirect $table0 (param i32) (result i32)
-    local.set $t2
-    local.get $value
+    local.set $seen
+    local.get $step
     if
-      local.get $value
+      local.get $step
       call $rt:release_ref'2
     end
-    local.get $t3
-    local.get $t2
+    local.get $value
+    local.get $seen
     i32.add
     i32.const 0
     i32.gt_s

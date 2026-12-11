@@ -168,47 +168,46 @@
     end
     i32.const 0
   )
-  (func $tuple_key (param $m i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $value i32)
+  (func $tuple_key (param $m i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 26 |     m.get((s, 1)).unwrap_or(0)
-    local.get $m
     local.get $s.0
     local.get $s.1
     i32.const 1
     local.get $m
     i64.load $heap offset=24
     call $rt:map_hash'2
-    local.get $s.0
-    local.get $s.1
-    i32.const 1
-    call $rt:map_find'2
-    local.tee $s.0
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $m
-      local.get $m
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $s.0
-      i32.const 16
-      i32.mul
-      i32.add
-      i32.load $heap offset=44
-      local.set $value
-      local.set $t0
-    end
+    local.set $t0
     block
       block
+        local.get $m
         local.get $t0
+        local.get $s.0
+        local.get $s.1
+        i32.const 1
+        call $rt:map_find'2
+        local.tee $s.0
+        i32.const 0
+        i32.ge_s
         i32.eqz
         br_if 1
+        i32.const 1
+        local.get $m
+        local.get $m
+        i32.load $heap offset=12
+        i32.const 14
+        i32.mul
+        i32.add
+        local.get $s.0
+        i32.const 16
+        i32.mul
+        i32.add
+        i32.load $heap offset=44
+        local.set $m
+        drop
         br 0
         unreachable
       end
-      local.get $value
+      local.get $m
       return
     end
     i32.const 0

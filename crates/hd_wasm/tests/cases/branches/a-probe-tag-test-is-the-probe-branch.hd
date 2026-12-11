@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: wasmtime release
+# A map probe or a checked list read sets an optional's tag from its
+# condition, and a consumer that only tests the tag branches on that
+# condition instead (#2926): one branch, no tag local, no second test.
+fn by_default(values: &Map[i32, i32], key: i32) -> i32:
+    values.get(key).unwrap_or(+1)
+
+fn by_match(values: &Map[i32, i32], key: i32) -> i32:
+    match values.get(key):
+        .Some(v) => v + 2
+        .None => +3
+
+fn by_let_else(values: &Map[i32, i32], key: i32) -> i32:
+    let .Some(v) = values.get(key) else: return +4
+    v
+
+fn by_index(xs: &List[f64], i: usize) -> f64:
+    xs.get(i).unwrap_or(0.5)

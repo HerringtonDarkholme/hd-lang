@@ -221,42 +221,38 @@
     local.get $t1
     i32.store $heap offset=12
   )
-  (func $changed_between (param $counts i32) (param $word.0 i32) (param $word.1 i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $value i64)
+  (func $changed_between (param $counts i32) (param $word.0 i32) (param $word.1 i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $t1 i32) (local $value i64) (local $t2 i32)
     ;; 17 |     seen := counts.get(word).unwrap_or(0)
     local.get $counts
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $word.0
-    local.get $word.1
-    call $rt:map_lookup'1
-    local.tee $t1
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t1
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t2
-      local.set $t3
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t3
+          local.get $t0
+          i32.const 0
+          local.get $word.0
+          local.get $word.1
+          call $rt:map_lookup'1
+          local.tee $t1
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t2
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value
+          drop
           br 0
           unreachable
         end
@@ -267,44 +263,44 @@
     local.get $counts
     i32.load $heap
     call $rt:map_unique'1
-    local.set $t3
+    local.set $t0
     local.get $counts
-    local.get $t3
+    local.get $t0
     i32.store $heap
     local.get $other.0
     local.get $other.1
-    local.get $t3
+    local.get $t0
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $t0
-    local.get $t3
+    local.set $t1
     local.get $t0
+    local.get $t1
     local.get $other.0
     local.get $other.1
     call $rt:map_find
-    local.set $t1
+    local.set $t2
     local.get $other.0
     if
       local.get $other.0
       call $retain
     end
-    local.get $t3
     local.get $t0
     local.get $t1
+    local.get $t2
     local.get $other.0
     local.get $other.1
     i64.const 0
     call $rt:map_put
-    local.set $t3
+    local.set $t0
     local.get $counts
-    local.get $t3
+    local.get $t0
     i32.store $heap
     ;; 17 |     seen := counts.get(word).unwrap_or(0)
     local.get $value
     ;; 19 |     counts[word] = seen + 1
     i64.const 1
     i64.add
-    local.set $t2
+    local.set $value
     local.get $counts
     i32.load $heap
     local.set $other.0
@@ -319,7 +315,7 @@
     local.get $word.0
     local.get $word.1
     call $rt:map_find
-    local.set $t3
+    local.set $t0
     local.get $word.0
     if
       local.get $word.0
@@ -327,52 +323,50 @@
     end
     local.get $other.0
     local.get $other.1
-    local.get $t3
+    local.get $t0
     local.get $word.0
     local.get $word.1
-    local.get $t2
+    local.get $value
     call $rt:map_put
     local.set $other.0
     local.get $counts
     local.get $other.0
     i32.store $heap
   )
-  (func $tally_match (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $seen i64)
+  (func $tally_match (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $seen i64)
     ;; 9 |     counts[word] = match counts.get(word):
     local.get $counts
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $word.0
-    local.get $word.1
-    call $rt:map_lookup'2
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $seen
-      local.set $t3
-    end
+    local.set $t0
     block
       block
         block
-    ;; 10 |         .Some(seen) => seen + 1
-          local.get $t3
+          local.get $t0
+          i32.const 0
+          local.get $word.0
+          local.get $word.1
+          call $rt:map_lookup'2
+          local.set $t1
+          local.tee $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
+          local.set $seen
+          drop
+    ;; 10 |         .Some(seen) => seen + 1
           br 0
     ;; 9 |     counts[word] = match counts.get(word):
           unreachable
@@ -391,9 +385,9 @@
     local.get $counts
     i32.load $heap
     call $rt:map_unique'1
-    local.set $t3
+    local.set $t0
     local.get $counts
-    local.get $t3
+    local.get $t0
     i32.store $heap
     local.get $word.0
     if
@@ -401,7 +395,7 @@
       call $retain
     end
     local.get $counts
-    local.get $t3
+    local.get $t0
     local.get $t1
     local.get $t2
     local.get $word.0
@@ -460,43 +454,39 @@
     local.get $t1
     i64.store $heap offset=40
   )
-  (func $tally (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i64) (local $value i64)
+  (func $tally (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i64)
     ;; 6 |     counts[word] = counts.get(word).unwrap_or(0) + 1
     local.get $counts
     i32.load $heap
-    local.tee $t0
-    i32.const 0
-    local.get $word.0
-    local.get $word.1
-    call $rt:map_lookup'2
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    i32.ge_s
-    if
-      i32.const 1
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      local.get $t2
-      i32.const 16
-      i32.mul
-      i32.add
-      i64.load $heap offset=40
-      local.set $t3
-      local.set $t4
-    end
+    local.set $t0
     block
       block
         block
-          local.get $t4
+          local.get $t0
+          i32.const 0
+          local.get $word.0
+          local.get $word.1
+          call $rt:map_lookup'2
+          local.set $t1
+          local.tee $t2
+          i32.const 0
+          i32.ge_s
           i32.eqz
           br_if 1
-          local.get $t3
+          i32.const 1
+          local.get $t0
+          local.get $t0
+          i32.load $heap offset=12
+          i32.const 14
+          i32.mul
+          i32.add
+          local.get $t2
+          i32.const 16
+          i32.mul
+          i32.add
+          i64.load $heap offset=40
           local.set $value
+          drop
           br 0
           unreachable
         end
@@ -506,13 +496,13 @@
     local.get $value
     i64.const 1
     i64.add
-    local.set $t3
+    local.set $value
     local.get $counts
     i32.load $heap
     call $rt:map_unique'1
-    local.set $t4
+    local.set $t0
     local.get $counts
-    local.get $t4
+    local.get $t0
     i32.store $heap
     local.get $word.0
     if
@@ -520,12 +510,12 @@
       call $retain
     end
     local.get $counts
-    local.get $t4
+    local.get $t0
     local.get $t1
     local.get $t2
     local.get $word.0
     local.get $word.1
-    local.get $t3
+    local.get $value
     call $rt:map_put
     i32.store $heap
   )
