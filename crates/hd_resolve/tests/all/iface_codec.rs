@@ -449,3 +449,51 @@ fn generic_and_impl_metadata_survive_interface_roundtrip() -> Result<(), &'stati
     }
     Ok(())
 }
+
+#[test]
+fn builtin_operations_survive_eager_and_lazy_interfaces() -> Result<(), &'static str> {
+    use hd_base::BuiltinOp;
+    let run = Run::new();
+    let names = run.names();
+    let fresh = Run::new();
+    let operations = [
+        BuiltinOp::Add,
+        BuiltinOp::Sub,
+        BuiltinOp::Mul,
+        BuiltinOp::Div,
+        BuiltinOp::Rem,
+        BuiltinOp::Neg,
+        BuiltinOp::BitAnd,
+        BuiltinOp::BitOr,
+        BuiltinOp::BitXor,
+        BuiltinOp::Not,
+        BuiltinOp::Shl,
+        BuiltinOp::Shr,
+        BuiltinOp::Eq,
+        BuiltinOp::Cmp,
+        BuiltinOp::PartialCmp,
+        BuiltinOp::Abs,
+        BuiltinOp::Trunc,
+        BuiltinOp::Floor,
+        BuiltinOp::Ceil,
+        BuiltinOp::RoundTiesEven,
+        BuiltinOp::Sqrt,
+        BuiltinOp::Copysign,
+        BuiltinOp::RuntimeType,
+    ];
+    for op in operations {
+        assert_eq!(BuiltinOp::from_byte(op as u8), Some(op));
+        let mut items = run.items();
+        let attrs = items[1].call_mut().ok_or("function attributes")?;
+        attrs.builtin = Some(op);
+        let bytes = encode_items(&names, &items, &[]).map_err(|_| "encode intrinsic operation")?;
+        let (decoded, _) = decode_items(&fresh.names(), &bytes).ok_or("decode operation")?;
+        assert_eq!(decoded[1].builtin(), Some(op));
+        let (lazy, _) = decode_lazy(&fresh.names(), Arc::from(bytes)).ok_or("lazy operation")?;
+        assert_eq!(lazy.get(1).and_then(Item::builtin), Some(op));
+    }
+    for invalid in (BuiltinOp::RuntimeType as u8 + 1)..=u8::MAX {
+        assert_eq!(BuiltinOp::from_byte(invalid), None);
+    }
+    Ok(())
+}

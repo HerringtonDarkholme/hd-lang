@@ -1,0 +1,96 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+# test: user method effects come from bodies; virtual calls remain conservative.
+use std.meta.inline
+
+let writes = +0
+
+trait Quiet:
+    fn eq(&self) -> i32
+    fn cmp(&self) -> i32
+    fn partial_cmp(&self) -> i32
+    fn sqrt(&self) -> i32
+
+impl Quiet for i32:
+    @inline(.Never)
+    fn eq(&self) -> i32:
+        *self
+
+    @inline(.Never)
+    fn cmp(&self) -> i32:
+        *self
+
+    @inline(.Never)
+    fn partial_cmp(&self) -> i32:
+        *self
+
+    @inline(.Never)
+    fn sqrt(&self) -> i32:
+        *self
+
+trait Loud:
+    fn eq(&self) -> i32
+    fn cmp(&self) -> i32
+    fn partial_cmp(&self) -> i32
+    fn sqrt(&self) -> i32
+
+impl Loud for i32:
+    @inline(.Never)
+    fn eq(&self) -> i32:
+        writes += 1
+        *self
+
+    @inline(.Never)
+    fn cmp(&self) -> i32:
+        writes += 1
+        *self
+
+    @inline(.Never)
+    fn partial_cmp(&self) -> i32:
+        writes += 1
+        *self
+
+    @inline(.Never)
+    fn sqrt(&self) -> i32:
+        writes += 1
+        *self
+
+@inline(.Never)
+fn probe_quiet_static(x: i32) -> i32:
+    Quiet::eq(&x) + Quiet::cmp(&x) + Quiet::partial_cmp(&x) + Quiet::sqrt(&x)
+
+@inline(.Never)
+fn probe_loud_static(x: i32) -> i32:
+    Loud::eq(&x) + Loud::cmp(&x) + Loud::partial_cmp(&x) + Loud::sqrt(&x)
+
+@inline(.Never)
+fn probe_quiet_generic[T < Quiet](x: T) -> i32:
+    Quiet::eq(&x) + Quiet::cmp(&x) + Quiet::partial_cmp(&x) + Quiet::sqrt(&x)
+
+@inline(.Never)
+fn probe_loud_generic[T < Loud](x: T) -> i32:
+    Loud::eq(&x) + Loud::cmp(&x) + Loud::partial_cmp(&x) + Loud::sqrt(&x)
+
+@inline(.Never)
+fn probe_quiet_dynamic(x: &dyn Quiet) -> i32:
+    x.eq() + x.cmp() + x.partial_cmp() + x.sqrt()
+
+@inline(.Never)
+fn probe_loud_dynamic(x: &dyn Loud) -> i32:
+    x.eq() + x.cmp() + x.partial_cmp() + x.sqrt()
+
+@inline(.Never)
+# subject
+fn probe_builtin(x: f64) -> f64:
+    x.sqrt() + x.abs() + x.floor() + x.ceil() + x.trunc() + x.round_ties_even() + x.copysign(1.0)
+
+pub fn main() -> void $ Console:
+    let x = +2
+    println(probe_quiet_static(x))
+    println(probe_loud_static(x))
+    println(probe_quiet_generic(x))
+    println(probe_loud_generic(x))
+    println(probe_quiet_dynamic(&x))
+    println(probe_loud_dynamic(&x))
+    println(writes)
+    println(probe_builtin(4.0))

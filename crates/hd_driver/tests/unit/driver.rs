@@ -1585,3 +1585,66 @@ mod native_release_metadata_tests {
         }
     }
 }
+
+#[test]
+fn user_method_effects_ignore_builtin_spelling() {
+    let mut sources = MemorySources::default();
+    sources.insert(
+        "main.hd",
+        include_str!("../cases/ownership/resolved-call-effects.hd"),
+    );
+    let store = warm_std_store();
+    let host = hd_testkit::serial_host(&sources, &store);
+    arm_call_effects();
+    let out = build_packages(
+        &host,
+        "effects",
+        &Packages {
+            level: OptLevel::Optimized,
+            build_profile: BuildProfile::Release,
+            ..Packages::default()
+        },
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
+    let calls = take_call_effects();
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert!(out.wasm.is_some());
+    for kind in ["static", "generic", "dynamic"] {
+        for trait_ in ["quiet", "loud"] {
+            let caller = format!("probe_{trait_}_{kind}");
+            for name in ["eq", "cmp", "partial_cmp", "sqrt"] {
+                let selected: Vec<_> = calls
+                    .iter()
+                    .filter(|c| {
+                        c.caller.ends_with(&caller)
+                            && c.method.rsplit(['.', '/']).next() == Some(name)
+                    })
+                    .collect();
+                assert!(!selected.is_empty(), "missing {caller}.{name}: {calls:?}");
+                for c in selected {
+                    assert!(c.declared, "a user method has no builtin purity: {c:?}");
+                    let writes = trait_ == "loud" || kind == "dynamic";
+                    assert_eq!(c.owned, writes, "ownership: {c:?}");
+                    assert!(
+                        c.inliner,
+                        "inliner declaration policy stays conservative: {c:?}"
+                    );
+                }
+            }
+        }
+    }
+    let builtin: Vec<_> = calls
+        .iter()
+        .filter(|c| c.caller.ends_with("probe_builtin"))
+        .collect();
+    assert_eq!(builtin.len(), 7, "{builtin:?}");
+    for c in builtin {
+        assert!(c.operation.is_some(), "bare intrinsic metadata: {c:?}");
+        assert!(
+            !c.declared && !c.owned && !c.inliner,
+            "scalar purity: {c:?}"
+        );
+    }
+}

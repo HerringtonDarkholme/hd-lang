@@ -5880,8 +5880,13 @@ impl Lower<'_, '_, '_> {
                     let def = self.names.member(owner, PathKind::Member, &text);
                     self.result_required(f, result_required || self.src.is_pub(f));
                     let sig = self.sig(f, def, gn);
+                    let (intrinsic, builtin) = self.checked_intrinsic(f, &sig);
                     let call = CallAttrs {
-                        intrinsic: self.checked_intrinsic(f, &sig),
+                        intrinsic,
+                        builtin: builtin.or_else(|| {
+                            (owner == self.names.known.inspectable)
+                                .then_some(crate::iface::BuiltinOp::RuntimeType)
+                        }),
                         inline: self.inline_hint(f),
                         configured: false,
                         step: self.step_function(f),
@@ -6045,14 +6050,31 @@ impl Lower<'_, '_, '_> {
     /// intrinsic table (`trait.impl.intrinsic.shape`). An unknown key or a
     /// signature of none of the key's shapes is reported on the decorator,
     /// once, while the interface is built.
-    fn checked_intrinsic(&mut self, n: NodeRef<'_>, sig: &FnSig) -> Option<Symbol> {
-        let (d, key) = n
+    fn checked_intrinsic(
+        &mut self,
+        n: NodeRef<'_>,
+        sig: &FnSig,
+    ) -> (Option<Symbol>, Option<crate::iface::BuiltinOp>) {
+        let Some((d, key)) = n
             .children()
             .filter(|c| c.kind() == SyntaxKind::Decorator)
             .find_map(|d| match decorator_line(&self.src, d) {
-                Some((name, args)) if name == "intrinsic" => Some((d, args.into_iter().next()?)),
+                Some((name, args)) if name == "intrinsic" => Some((d, args.into_iter().next())),
                 _ => None,
-            })?;
+            })
+        else {
+            return (None, None);
+        };
+        let Some(key) = key else {
+            let op = self
+                .in_std()
+                .then(|| {
+                    n.name(&self.src.parse.tokens)
+                        .and_then(|t| crate::iface::BuiltinOp::from_name(self.src.text(t)))
+                })
+                .flatten();
+            return (None, op);
+        };
         // Outside std, `@intrinsic` names no binding
         // (`trait.impl.intrinsic.std-only`), which decorator checking reports.
         if self.in_std() && self.r.frozen.is_none() {
@@ -6070,7 +6092,7 @@ impl Lower<'_, '_, '_> {
                     .error(Code::InvalidIntrinsic, self.src.span(d), &msg);
             }
         }
-        Some(self.sym(&key))
+        (Some(self.sym(&key)), None)
     }
 
     /// Reports a user `impl` of the sealed trait `trait_`, on the `impl`
@@ -7264,9 +7286,11 @@ impl Lower<'_, '_, '_> {
             HeadKind::Fn => {
                 self.result_required(n, h.public);
                 let sig = self.sig(n, h.def, &mut Gen::default());
+                let (intrinsic, builtin) = self.checked_intrinsic(n, &sig);
                 let attrs = FnAttrs {
                     call: CallAttrs {
-                        intrinsic: self.checked_intrinsic(n, &sig),
+                        intrinsic,
+                        builtin,
                         inline: self.inline_hint(n),
                         configured: false,
                         step: self.step_function(n),

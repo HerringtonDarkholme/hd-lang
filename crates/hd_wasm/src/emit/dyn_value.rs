@@ -191,8 +191,10 @@ impl Em<'_, '_, '_> {
             };
             // The vtable's `runtime_type` answers the type the vtable is
             // built at (trait.inspect.dynamic).
-            if let TargetKind::Builtin { self_ty, .. } = t.kind
-                && (self.input.path)(*m).rsplit(['.', '/']).next() == Some("runtime_type")
+            if let TargetKind::Builtin {
+                self_ty,
+                op: Some(hd_base::BuiltinOp::RuntimeType),
+            } = t.kind
             {
                 let recorded = match self.pool().get(self_ty) {
                     TyData::Ref { inner, .. } => inner,

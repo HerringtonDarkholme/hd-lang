@@ -12,13 +12,12 @@ sloppy-expect	hd_check	4
 sloppy-expect	hd_driver	2
 sloppy-expect	hd_layout	2
 sloppy-expect	hd_mono	2
-sloppy-expect	hd_opt	1
 sloppy-expect	hd_resolve	10
 sloppy-expect	hd_syntax	5
-sloppy-expect	hd_tir	51
+sloppy-expect	hd_tir	50
 sloppy-expect	hd_types	8
 sloppy-expect	hd_wasm	107
-sloppy-std-path	hd_wasm	7
+sloppy-std-path	hd_wasm	6
 sloppy-unreachable	hd_check	1
 sloppy-unreachable	hd_tir	1
 sloppy-unreachable	hd_types	2

@@ -14,8 +14,8 @@
 //!   bodies are accepted and rejected as they should be
 //!   ([`arm_metadata_checks`]).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use hd_mono::ProgramEnv;
 use hd_tir::ir::Body;
@@ -26,6 +26,8 @@ use super::{ProgramTables, Run, lock};
 #[derive(Default)]
 pub(crate) struct Armed {
     verify_stored: AtomicBool,
+    call_effects: AtomicBool,
+    calls: Mutex<Vec<CallEffect>>,
     #[cfg(not(target_arch = "wasm32"))]
     metadata: metadata::State,
 }
@@ -917,4 +919,68 @@ pub mod metadata {
             )
         })
     }
+}
+
+/// A real call's declaration fallback, ownership answer and inliner answer.
+#[derive(Debug)]
+pub struct CallEffect {
+    pub caller: String,
+    pub method: String,
+    pub operation: Option<hd_base::BuiltinOp>,
+    pub declared: bool,
+    pub owned: bool,
+    pub inliner: bool,
+}
+
+/// Record calls in the test program's `probe_` functions.
+pub fn arm_call_effects() {
+    ARMED.with(|a| {
+        lock(&a.calls).clear();
+        a.call_effects.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the observation and take its results before making assertions.
+#[must_use]
+pub fn take_call_effects() -> Vec<CallEffect> {
+    ARMED.with(|a| {
+        a.call_effects.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.calls))
+    })
+}
+
+pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
+    let armed = &env.run.armed;
+    if !armed.call_effects.load(Ordering::Relaxed) {
+        return;
+    }
+    let origin = env.run.names().path(body.item);
+    if !origin
+        .rsplit(['.', '/'])
+        .next()
+        .is_some_and(|s| s.starts_with("probe_"))
+    {
+        return;
+    }
+    // Collect outside the observation lock: effect queries can request bodies.
+    let calls: Vec<_> = (0..body.len())
+        .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
+        .filter_map(|i| body.callee(i))
+        .map(|callee| {
+            let callee = env.chosen(&callee);
+            let def = match callee {
+                hd_tir::ir::Callee::Item { def, .. } => def,
+                hd_tir::ir::Callee::TraitMethod { method, .. } => method,
+            };
+            CallEffect {
+                caller: origin.clone(),
+                method: env.run.names().path(def),
+                operation: env.builtin(def),
+                declared: env.declared_may_write(&callee),
+                owned: hd_tir::own::OwnCx::call_writes(env, &callee).any(),
+                inliner: hd_opt::inline::InlineEnv::call_may_write(env, &callee),
+            }
+        })
+        .collect();
+    lock(&armed.calls).extend(calls);
 }

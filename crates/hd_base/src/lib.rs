@@ -9,6 +9,7 @@
 
 pub mod append;
 pub mod bitset;
+mod builtin;
 pub mod hash;
 pub mod json;
 pub mod leb;
@@ -26,6 +27,7 @@ pub mod wire;
 pub mod work;
 
 pub use append::{AppendVec, Range32};
+pub use builtin::BuiltinOp;
 pub use hash::{FixedState, HashMap, HashSet, set_hash_seed};
 pub use sort::{SliceSort, btree_map, btree_set};
 pub use stable::{StableHash, StableHasher};

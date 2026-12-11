@@ -480,8 +480,9 @@ fn call_target_hash(
             h.u8(1);
             h.str(name);
         }
-        hd_mono::TargetKind::Builtin { self_ty } => {
+        hd_mono::TargetKind::Builtin { self_ty, op } => {
             h.u8(2);
+            h.u8(op.map_or(u8::MAX, |op| op as u8));
             h.hash(canon(*self_ty));
         }
     }
