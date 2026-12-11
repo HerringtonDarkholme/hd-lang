@@ -4,12 +4,12 @@ std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
 std/rt.cycle/push#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_variant#0 [std.encoding.json.TrustedText]
-std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].give_up#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/encode_pretty#0 [List[app.main.Row]]
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
 std/encoding.serde/member_name_nonempty#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/init_classes#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
@@ -18,45 +18,56 @@ std/rt.alloc/block_bytes#0
 app/main/Row.structure handle 0#0
 std/encoding.json/push_quoted#0
 std/rt.alloc/release_known#0
+app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/rt.cycle/takes_part#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.json.TrustedText]
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].open#0 [std.encoding.json.TrustedText]
 app/main/Row.structure handle 0 1#1
 app/main/Row.structure handle 0#1
+std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/text/replace_text#0
 app/main/Row.structure handle 0 0#2
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.alloc/block_of#0
 app/main/Row.structure handle 0 0#0
 app/main/main#0
+std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
+std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/full#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].spaced_key#0 [std.encoding.json.TrustedText]
 std/encoding.json/encode#0 [List[app.main.Row]]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/encoding.json/encode_pretty.indent#0 [List[app.main.Row]]
+std/encoding.serde/impl Serialize for string.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/rt.bytes/impl TextRoom.take_text#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encoding.json.TrustedText]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/text/impl string.repeat#0
 std/rt.alloc/unlink#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_list#0 [std.encoding.json.TrustedText]
 std/rt.alloc/retain#0
 app/main/Row.structure handle 0 1#2
 std/rt.cycle/sweep#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].new#0 [std.encoding.json.TrustedText]
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].name_next#0 [std.encoding.json.TrustedText]
+std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].member#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_data#0 [std.encoding.json.TrustedText]
-std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
+std/encoding.json/impl TextLayout for PrettyLayout.line_break#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].spaced_key#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.entry/host_provider#0 [Console]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0
@@ -65,36 +76,39 @@ std/encoding.serde/uppercase_name#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].int#0 [std.encoding.json.TrustedText]
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].close#0 [std.encoding.json.TrustedText]
-std/encoding.serde/impl Serialize for string.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 app/main/Row.structure handle 0 0#1
 std/encoding.serde/case_name#0
 std/rt.alloc/init.init#0
-std/encoding.json/line_break#0
 std/rt.bytes/concat_all#0
 std/encoding.serde/joined_name#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/collection_due#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 app/main/Row.structure facts#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].member#0 [std.encoding.json.TrustedText]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].name_next#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/text/search_from#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.cycle/mark#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]
+std/encoding.json/line_break#0 [std.encoding.json.PrettyLayout]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
+app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/rt.cycle/visit#0
 std/result/expect_failed#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_list#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/text/pair_windows#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_list#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].begin_list#0 [std.encoding.json.TrustedText]
+std/encoding.serde/impl Serialize for string.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
-std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
+std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
