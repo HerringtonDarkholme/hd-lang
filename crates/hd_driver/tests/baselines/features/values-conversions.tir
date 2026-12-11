@@ -20,10 +20,8 @@ fn view(p: &Point) -> usize:
     p.name.len()
 > app/main/view
 >   %0 = Ref local [*$0 .name] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Call std/text/impl string.len[] (%0) : usize
->   %3 = LoanClose %1 : ()
->   %4 = Block %2 : usize
+>   %1 = Call std/text/impl string.len[] (%0) : usize
+>   %2 = Block %1 : usize
 
 fn bump(p: &mut Point) -> void:
     q := p

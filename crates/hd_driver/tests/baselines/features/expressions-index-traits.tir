@@ -17,9 +17,7 @@ impl Index[usize] for Names:
 >   local $1 key: usize [param read]
 >   %0 = Read [$1] : usize
 >   %1 = Ref local [*$0 .items [%0]] : &string
->   %2 = LoanBegin %1 #0 : ()
->   %3 = LoanClose %2 : ()
->   %4 = Block %1 : &string
+>   %2 = Block %1 : &string
 
 impl IndexSet[usize, string] for Names:
     fn index_set(&mut self, key: usize, value: string) -> void:

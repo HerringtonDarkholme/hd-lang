@@ -637,3 +637,10 @@ pub fn exclusive_paths(b: &hd_tir::ir::Body, words: &[u32]) -> Vec<Option<hd_tir
 pub fn exclusive_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {
     crate::dep_results::testing_terminal_bases(b)
 }
+
+/// Per instruction of `b`, whether it may take a run-time loan
+/// (`ref.excl.alias.loan`).
+#[must_use]
+pub fn runtime_sites(b: &hd_tir::ir::Body, pool: hd_types::Types<'_>) -> Vec<bool> {
+    crate::dep_results::runtime_sites(b, pool)
+}

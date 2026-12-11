@@ -18,9 +18,7 @@ impl Index[usize] for Names:
 >   local $1 key: usize [param read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Ref local [*$0 .items [%0]] : &string
->   %2 = LoanBegin %1 #0 : ()
->   %3 = LoanClose %2 : ()
->   %4 = Block %1 : &string
+>   %2 = Block %1 : &string
 >   summary kept [] writes
 
 impl IndexSet[usize, string] for Names:
@@ -56,29 +54,27 @@ fn read_len(n: Names, i: usize) -> usize:
 >   %4 = Store [$4] %2 : ()
 >   %5 = Read copy [$4] : usize
 >   %6 = Ref local [*$3 .items [%5]] : &string
->   %7 = LoanBegin %6 #0 : ()
->   %8 = LoanClose %7 : ()
->   %9 = Break L1 %6 : never
->   %10 = Block - : &string
->   %11 = Scope %10 [] : &string
->   %12 = Ref local [*%11] : &string
->   %13 = LoanEnd [%11] : ()
->   %14 = LoanBegin %12 #0 : ()
->   %15 = Store [$2] %12 : ()
->   %16 = Read borrow [*$2] : string
->   %17 = Call std/core/bytes_len[] (%16) : usize
->   %18 = Break L0 %17 : never
->   %19 = Block - : usize
->   %20 = Scope %19 [] : usize
->   %21 = LoanClose %14 : ()
->   %22 = Drop [$2] : ()
->   %23 = LoanEnd [$3] : ()
->   %24 = Intrinsic ParamOwned [0:i32] : bool
->   %25 = Drop [$0] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $0 #2 : ()
->   %29 = Block %20 : usize
+>   %7 = Break L1 %6 : never
+>   %8 = Block - : &string
+>   %9 = Scope %8 [] : &string
+>   %10 = Ref local [*%9] : &string
+>   %11 = LoanEnd [%9] : ()
+>   %12 = LoanBegin %10 #0 : ()
+>   %13 = Store [$2] %10 : ()
+>   %14 = Read borrow [*$2] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = LoanClose %12 : ()
+>   %20 = Drop [$2] : ()
+>   %21 = LoanEnd [$3] : ()
+>   %22 = Intrinsic ParamOwned [0:i32] : bool
+>   %23 = Drop [$0] : ()
+>   %24 = Block - : ()
+>   %25 = If %22 [%24 -] : ()
+>   %26 = Release %27 Exit local $0 #2 : ()
+>   %27 = Block %18 : usize
 >   storage sub 0: $0 slot
 >   summary kept [] borrows [$0]
 
@@ -142,28 +138,26 @@ fn generic_first(xs: List[string]) -> usize:
 >   %5 = Store [$5] 0:usize : ()
 >   %6 = Read copy [$5] : usize
 >   %7 = Ref local [*$4 [%6]] : &string
->   %8 = LoanBegin %7 #0 : ()
->   %9 = LoanClose %8 : ()
->   %10 = Break L1 %7 : never
->   %11 = Block - : &string
->   %12 = Scope %11 [] : &string
->   %13 = Read borrow [*%12] : string
->   %14 = LoanEnd [%12] : ()
->   %15 = LoanEnd [$4] : ()
->   %16 = Break L2 %13 : never
->   %17 = Block - : string
->   %18 = Scope %17 [] : string
->   %19 = Store [$1] %18 : ()
->   %20 = Read borrow [$1] : string
->   %21 = Call std/core/bytes_len[] (%20) tail : usize
->   %22 = Break L0 %21 : never
->   %23 = Block - : usize
->   %24 = Scope %23 [] : usize
->   %25 = Intrinsic ParamOwned [0:i32] : bool
->   %26 = Drop [$0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Release %30 Exit local $0 #2 : ()
->   %30 = Block %24 : usize
+>   %8 = Break L1 %7 : never
+>   %9 = Block - : &string
+>   %10 = Scope %9 [] : &string
+>   %11 = Read borrow [*%10] : string
+>   %12 = LoanEnd [%10] : ()
+>   %13 = LoanEnd [$4] : ()
+>   %14 = Break L2 %11 : never
+>   %15 = Block - : string
+>   %16 = Scope %15 [] : string
+>   %17 = Store [$1] %16 : ()
+>   %18 = Read borrow [$1] : string
+>   %19 = Call std/core/bytes_len[] (%18) tail : usize
+>   %20 = Break L0 %19 : never
+>   %21 = Block - : usize
+>   %22 = Scope %21 [] : usize
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $0 #2 : ()
+>   %28 = Block %22 : usize
 >   storage sub 0: $3 slot
 >   summary kept [] borrows [$0]

@@ -2312,15 +2312,17 @@ pub(crate) type RunLoans = (
 /// or a top-level binding's slot holds: a dereference on its path or on the
 /// path of the read its root value is, a global root, or a captured local's
 /// root. A dereference of a known local Ref reuses that address's crossing
-/// fact; it does not introduce another object. Unknown references and later
-/// dereferences remain conservative. The backend takes loans of counted
-/// crossings. Cost: O(instructions + place projections + captures), one
-/// forward pass, as a root comes before the place on it.
+/// fact; it does not introduce another object. Nor does the first
+/// dereference of a lent parameter ([`lent_params`]). Unknown references and
+/// later dereferences remain conservative. The backend takes loans of
+/// counted crossings. Cost: O(instructions + place projections +
+/// captures), one forward pass, as a root comes before the place on it.
 pub(crate) fn runtime_sites(b: &Body, pool: Types<'_>) -> Vec<bool> {
     let mut captured = vec![false; b.local_ty.len()];
     for l in &b.cap_local {
         captured[l.idx()] = true;
     }
+    let lent = lent_params(b, pool);
     let mut crosses = vec![false; b.len()];
     let mut sites = vec![false; b.len()];
     for i in 0..b.len() {
@@ -2348,10 +2350,22 @@ pub(crate) fn runtime_sites(b: &Body, pool: Types<'_>) -> Vec<bool> {
             }
             _ => None,
         };
+        // A lent parameter's own dereference, of the parameter or of a
+        // whole read of it, reaches what its argument's loan holds for the
+        // whole call; only later ones may cross.
+        let param = match p.root {
+            hd_tir::ir::Root::Local(l) => Some(l as usize),
+            hd_tir::ir::Root::Value(r) if (r as usize) < i => b
+                .local_read(r as usize)
+                .filter(|l| b.ty[r as usize] == b.local_ty[l.idx()])
+                .map(hd_base::LocalId::idx),
+            _ => None,
+        };
+        let skip = usize::from(param.is_some_and(|l| lent[l]) && p.first(b) == Some(Proj::Deref));
         crosses[i] = match known {
             Some(r) => crosses[r] || steps.any(|s| matches!(s, Proj::Deref)),
             None => {
-                p.steps(b).any(|s| matches!(s, Proj::Deref))
+                p.steps(b).skip(skip).any(|s| matches!(s, Proj::Deref))
                     || match p.root {
                         hd_tir::ir::Root::Global(..) => true,
                         // A whole read of a captured local reference takes
@@ -2380,6 +2394,33 @@ pub(crate) fn runtime_sites(b: &Body, pool: Types<'_>) -> Vec<bool> {
                 && matches!(pool.get(b.ty[i]), TyData::Ref { counted: true, .. });
     }
     sites
+}
+
+/// Per local, whether it is a **lent parameter**: a parameter of a local
+/// reference type (`&T` or `&mut T`, never a `*T`) that the body never
+/// assigns and no closure captures. It holds its argument throughout, and
+/// that argument's run-time loan, if it crossed any object, lasts until the
+/// call returns (`ref.excl.alias.call-loan`, `ref.excl.alias.await`;
+/// exclusive from the call's start for `&mut`). So a place starting with
+/// its dereference passes through no `*T` of its own
+/// (`ref.excl.alias.untracked-path`): `&mut self.items` takes no loan, as
+/// rustc's reborrow `&mut (*self).items` of a `&mut` parameter takes no new
+/// `RefCell` flag, and as LLVM's `noalias` on such a parameter rests on the
+/// caller. A copy inlined where the argument is a `*T` still runs inside
+/// the call's loan, which the inliner keeps around it. Cost: one pass over
+/// the locals.
+fn lent_params(b: &Body, pool: Types<'_>) -> Vec<bool> {
+    use hd_tir::ir::local_flags::{ASSIGNED, CAPTURED, CAPTURED_ASSIGNED, PARAM};
+    b.local_flags
+        .iter()
+        .zip(&b.local_ty)
+        .map(|(&flags, &ty)| {
+            crate::work::scan_work(1);
+            flags & PARAM != 0
+                && flags & (ASSIGNED | CAPTURED | CAPTURED_ASSIGNED) == 0
+                && matches!(pool.get(ty), TyData::Ref { counted: false, .. })
+        })
+        .collect()
 }
 
 /// Whether instruction `i`, through same-value coercions (`*mut T` as

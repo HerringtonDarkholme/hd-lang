@@ -13,14 +13,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -87,14 +87,6 @@
         local.get $i
     ;; 32 |     for i in 1..points.len():
         i32.store8 $heap offset=8
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
-        i32.const 0
-    ;; 32 |     for i in 1..points.len():
-        i32.store8 $heap offset=24
     ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
         block
           block
@@ -160,7 +152,7 @@
     local.get $n
     ;; 31 |     let mut n = 0
     local.get $t0
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -169,14 +161,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -243,14 +235,6 @@
         local.get $t3
     ;; 46 |     for i in 1..points.len():
         i32.store8 $heap offset=8
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
-        i32.const 0
-    ;; 46 |     for i in 1..points.len():
-        i32.store8 $heap offset=24
     ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
         block
           block
@@ -340,20 +324,12 @@
     ;; 46 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
-        i64.store $heap offset=32
+        i64.store $heap offset=16
         local.get $t0
     ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $i
     ;; 46 |     for i in 1..points.len():
-        i32.store8 $heap offset=40
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=48
-        local.get $t0
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
-        i32.const 2
-    ;; 46 |     for i in 1..points.len():
-        i32.store8 $heap offset=56
+        i32.store8 $heap offset=24
     ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
         block
           block
@@ -364,7 +340,7 @@
                     block
                       block
                         local.get $t0
-                        i32.load8_u $heap offset=40
+                        i32.load8_u $heap offset=24
                         br_table 0 1 2 2
                         unreachable
                       end
@@ -419,7 +395,7 @@
     local.get $n
     ;; 45 |     let mut n = 0
     local.get $t0
-    i32.const 64
+    i32.const 32
     i32.add
     global.set $stack
   )
@@ -428,14 +404,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -502,14 +478,6 @@
         local.get $i
     ;; 39 |     for i in 1..entries.len():
         i32.store8 $heap offset=8
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        i32.const 0
-    ;; 39 |     for i in 1..entries.len():
-        i32.store8 $heap offset=24
     ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         block
           block
@@ -575,7 +543,7 @@
     local.get $n
     ;; 38 |     let mut n = 0
     local.get $t0
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )

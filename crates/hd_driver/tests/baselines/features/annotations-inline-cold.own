@@ -144,20 +144,18 @@ fn first_len(xs: &List[string]) -> usize:
 >   %1 = Intrinsic ListLen [%0] : usize
 >   %2 = Prim Eq [%1 0:usize] : bool
 >   %5 = If %2 [%4 -] : ()
->   %15 = Block %13 : usize
+>   %13 = Block %12 : usize
         return 0
 >   %3 = Return 0:usize : never
 >   %4 = Block - : never
     xs[0].len()
 >   %6 = Read borrow [*$0 [0:usize]] : string
->   %7 = LoanBegin %6 #0 : ()
->   %8 = Store [$1] %6 : ()
->   %9 = Read borrow [$1] : string
->   %10 = Call std/core/bytes_len[] (%9) tail : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = LoanClose %7 : ()
+>   %7 = Store [$1] %6 : ()
+>   %8 = Read borrow [$1] : string
+>   %9 = Call std/core/bytes_len[] (%8) tail : usize
+>   %10 = Break L0 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
 >   summary kept []
 
 fn use_first(xs: List[string]) -> usize:
@@ -173,27 +171,25 @@ fn use_first(xs: List[string]) -> usize:
 >   %5 = Block - : never
 >   %6 = If %3 [%5 -] : ()
 >   %7 = Read borrow [$0 [0:usize]] : string
->   %8 = LoanBegin %7 #0 : ()
->   %9 = Store [$2] %7 : ()
->   %10 = Read borrow [$2] : string
->   %11 = Call std/core/bytes_len[] (%10) : usize
->   %12 = Break L0 %11 : never
->   %13 = Block - : usize
->   %14 = Scope %13 [] : usize
->   %15 = LoanClose %8 : ()
->   %16 = Break L1 %14 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = Ref local frame promoted [$0] : &List[string]
->   %20 = Call app/main/checksum[] (%19) : usize
->   %21 = LoanEnd [%19] : ()
->   %22 = Prim Add [%18 %20] : usize
->   %23 = Intrinsic ParamOwned [0:i32] : bool
->   %24 = Drop [$0] : ()
->   %25 = Block - : ()
->   %26 = If %23 [%25 -] : ()
->   %27 = Release %28 Exit local $0 #2 : ()
->   %28 = Block %22 : usize
+>   %8 = Store [$2] %7 : ()
+>   %9 = Read borrow [$2] : string
+>   %10 = Call std/core/bytes_len[] (%9) : usize
+>   %11 = Break L0 %10 : never
+>   %12 = Block - : usize
+>   %13 = Scope %12 [] : usize
+>   %14 = Break L1 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Ref local frame promoted [$0] : &List[string]
+>   %18 = Call app/main/checksum[] (%17) : usize
+>   %19 = LoanEnd [%17] : ()
+>   %20 = Prim Add [%16 %18] : usize
+>   %21 = Intrinsic ParamOwned [0:i32] : bool
+>   %22 = Drop [$0] : ()
+>   %23 = Block - : ()
+>   %24 = If %21 [%23 -] : ()
+>   %25 = Release %26 Exit local $0 #2 : ()
+>   %26 = Block %20 : usize
 >   summary kept [] borrows [$0]
 
 fn check(xs: List[string], at: usize) -> string:

@@ -7,16 +7,16 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl ExactSizeIterator[usize] for Cursor.len" (param $self i32) (result i32)
-    ;; 21 |         0
+    ;; 20 |         0
     i32.const 0
   )
   (func $"impl Iterator[usize] for Cursor.next" (param $self i32) (result i32 i32)
-    ;; 12 |         .None
+    ;; 11 |         .None
     i32.const 0
     i32.const 0
   )
-  (func $exhausted (param $calls i32) (local $t0 i32)
-    ;; 29 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
+  (func $exhausted (param $calls i32) (local $t0 i32) (local $left i32) (local $right i32)
+    ;; 28 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -51,15 +51,73 @@
     local.get $t0
     local.get $calls
     i32.store $heap offset=12
-    ;; 30 |     _ := pairs.next_back()
+    ;; 29 |     _ := pairs.next_back()
+    block
+      loop
+        local.get $left
+        i32.eqz
+        br_if 1
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
+        drop
+        drop
+        local.get $left
+        i32.const 1
+        i32.sub
+        local.set $left
+        br 0
+      end
+    end
+    block
+      loop
+        local.get $right
+        local.get $left
+        i32.gt_u
+        i32.eqz
+        br_if 1
+        local.get $t0
+        i32.const 12
+        i32.add
+        call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
+        drop
+        drop
+        local.get $right
+        i32.const 1
+        i32.sub
+        local.set $right
+        br 0
+      end
+    end
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U, IntoIter = R], R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J].next_back[Cursor, usize, usize, Cursor, Cursor]"
+    call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
+    local.get $t0
+    i32.const 12
+    i32.add
+    call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
     drop
+    local.set $calls
     drop
-    drop
-    ;; 29 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
+    local.set $left
+    block
+      block
+        block
+          local.get $left
+          i32.eqz
+          br_if 1
+          local.get $calls
+          i32.eqz
+          br_if 1
+          br 0
+          unreachable
+        end
+        br 1
+      end
+    end
+    ;; 28 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -71,7 +129,7 @@
     global.set $stack
   )
   (func $"impl DoubleEndedIterator[usize] for Cursor.next_back" (param $self i32) (result i32 i32) (local $t0 i32)
-    ;; 16 |         *self.calls += 1
+    ;; 15 |         *self.calls += 1
     local.get $self
     i32.load $heap
     local.tee $self
@@ -85,76 +143,8 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U, IntoIter = R], R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J].next_back[Cursor, usize, usize, Cursor, Cursor]" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
-    block
-      loop
-    ;; (no span)
-        local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $t1
-        call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
-        drop
-        drop
-        local.get $t0
-        i32.const 1
-        i32.sub
-        local.set $t0
-        br 0
-      end
-    end
-    block
-      loop
-        local.get $t2
-        local.get $t0
-        i32.gt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        i32.const 4
-        i32.add
-        call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
-        drop
-        drop
-        local.get $t2
-        i32.const 1
-        i32.sub
-        local.set $t2
-        br 0
-      end
-    end
-    local.get $t1
-    call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
-    local.get $t1
-    i32.const 4
-    i32.add
-    call $"impl DoubleEndedIterator[usize] for Cursor.next_back"
-    local.set $t1
-    local.set $t0
-    local.set $t2
-    local.set $t3
-    block
-      block
-        local.get $t3
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.eqz
-        br_if 1
-        br 0
-        unreachable
-      end
-      i32.const 1
-      local.get $t2
-      local.get $t1
-      return
-    end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-  )
   (func $"impl Iterable[usize] for Cursor.iter" (param $self i32) (result i32)
-    ;; 26 |         self
+    ;; 25 |         self
     local.get $self
   )
 )

@@ -1,6 +1,5 @@
 # @dump: wat
 # @build: v8 release
-# @helper: std/iter/impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U, IntoIter = R], R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J].next_back
 # expected: the shared counter increases twice even though both aligned cursors return None
 use std.iter.{DoubleEndedIterator, ExactSizeIterator}
 

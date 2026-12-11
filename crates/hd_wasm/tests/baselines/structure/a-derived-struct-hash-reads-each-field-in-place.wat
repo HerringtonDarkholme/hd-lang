@@ -141,20 +141,21 @@
     local.set $t0
     block
       block
+        local.get $state
         local.get $t0
         i32.load $heap
         i64.extend_i32_u
         local.set $t1
-        local.get $state
+        local.tee $t0
         i64.load $heap
-        local.get $state
+        local.get $t0
         i64.load $heap offset=8
-        local.get $state
+        local.get $t0
         i64.load $heap offset=16
-        local.set $t2
-        local.get $state
+        local.get $t0
         i32.load $heap offset=24
         local.set $t0
+        local.set $t2
         local.set $t3
         local.set $t4
         local.get $t0
@@ -300,19 +301,20 @@
       end
     end
     block
+      local.get $state
       local.get $self
       i64.load $heap
       local.set $t1
-      local.get $state
+      local.tee $self
       i64.load $heap
-      local.get $state
+      local.get $self
       i64.load $heap offset=8
-      local.get $state
+      local.get $self
       i64.load $heap offset=16
-      local.set $t2
-      local.get $state
+      local.get $self
       i32.load $heap offset=24
       local.set $self
+      local.set $t2
       local.set $t3
       local.set $t4
       local.get $self

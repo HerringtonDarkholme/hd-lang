@@ -20,19 +20,16 @@ impl Bytes:
 >   local $1 size: usize [:= read assigned]
 >   %0 = Read copy [*$0 .size] : usize
 >   %1 = Store [$1] %0 : ()
->   %12 = Block %11 : string
+>   %9 = Block %8 : string
         self.size = 0
 >   %2 = Coerce 0:usize [Weaken -] : usize
 >   %3 = Store [*$0 .size] %2 : ()
         string_from_buffer(self.room.take(), size)
 >   %4 = Ref mut local [*$0 .room] : &mut Buffer[u8]
->   %5 = LoanBegin %4 #0 : ()
->   %6 = LoanBegin %4 #2 : ()
->   %7 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].take[u8] (%4) : Buffer[u8]
->   %8 = LoanClose %5 : ()
->   %9 = LoanEnd [%4] : ()
->   %10 = Read copy [$1] : usize
->   %11 = Call std/rt.bytes/string_from_buffer[] (%7, %10) : string
+>   %5 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].take[u8] (%4) : Buffer[u8]
+>   %6 = LoanEnd [%4] : ()
+>   %7 = Read copy [$1] : usize
+>   %8 = Call std/rt.bytes/string_from_buffer[] (%5, %7) : string
 == @build: std release
 # @dump: own
 # @build: std checked | std release
@@ -57,40 +54,37 @@ impl Bytes:
 >   local $5 $temporary_owner: bool [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
 >   %1 = Store [$1] %0 : ()
->   %35 = Block %29 : string
+>   %32 = Block %26 : string
         self.size = 0
 >   %2 = Coerce 0:usize [Weaken -] : usize
 >   %3 = Store [*$0 .size] %2 : ()
         string_from_buffer(self.room.take(), size)
 >   %4 = Ref mut local [*$0 .room] : &mut Buffer[u8]
->   %5 = LoanBegin %4 #0 : ()
->   %6 = LoanBegin %4 #2 : ()
->   %7 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].take[u8] (%4) : Buffer[u8]
->   %8 = LoanClose %5 : ()
->   %9 = LoanEnd [%4] : ()
->   %10 = Read copy [$1] : usize
->   %11 = Store [$2] %7 : ()
->   %12 = FlagSet [$2] #5 : ()
->   %13 = Store [$3] %10 : ()
->   %14 = Read copy [$2 .capacity] : usize
->   %15 = Break L0 %14 : never
->   %16 = Block - : usize
->   %17 = Scope %16 [] : usize
->   %18 = Prim Eq [%17 0:usize] : bool
->   %19 = Block "" : string
->   %20 = Read move [$2] : Buffer[u8]
->   %21 = Intrinsic Empty [] : ()
->   %22 = FlagClear [$2] #5 : ()
->   %23 = Read copy [$3] : usize
->   %24 = Call std/rt.bytes/take_buffer_text[] (%20, %23) : string
->   %25 = Block %24 : string
->   %26 = If %18 [%19 %25] : string
->   %27 = Break L1 %26 : never
->   %28 = Block - : string
->   %29 = Scope %28 [] : string
->   %30 = Read copy [$5] : bool
->   %31 = Drop [$2] : ()
->   %32 = Block - : ()
->   %33 = If %30 [%32 -] : ()
->   %34 = FlagClear [$2] #5 : ()
+>   %5 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].take[u8] (%4) : Buffer[u8]
+>   %6 = LoanEnd [%4] : ()
+>   %7 = Read copy [$1] : usize
+>   %8 = Store [$2] %5 : ()
+>   %9 = FlagSet [$2] #5 : ()
+>   %10 = Store [$3] %7 : ()
+>   %11 = Read copy [$2 .capacity] : usize
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Prim Eq [%14 0:usize] : bool
+>   %16 = Block "" : string
+>   %17 = Read move [$2] : Buffer[u8]
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = FlagClear [$2] #5 : ()
+>   %20 = Read copy [$3] : usize
+>   %21 = Call std/rt.bytes/take_buffer_text[] (%17, %20) : string
+>   %22 = Block %21 : string
+>   %23 = If %15 [%16 %22] : string
+>   %24 = Break L1 %23 : never
+>   %25 = Block - : string
+>   %26 = Scope %25 [] : string
+>   %27 = Read copy [$5] : bool
+>   %28 = Drop [$2] : ()
+>   %29 = Block - : ()
+>   %30 = If %27 [%29 -] : ()
+>   %31 = FlagClear [$2] #5 : ()
 >   summary kept [] writes

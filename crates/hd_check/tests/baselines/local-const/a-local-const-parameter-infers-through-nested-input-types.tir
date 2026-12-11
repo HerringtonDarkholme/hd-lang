@@ -51,16 +51,14 @@ fn through_trait_value(value: &dyn Get[4]) -> i32:
     fn inner[N < const usize](value: &dyn Get[N]) -> i32:
 > app/main/through_trait_value
 >   local $0 value: &dyn Get[4] [param read]
->   %4 = Block %2 : i32
->   %5 = Closure #1 : fn(&dyn Get[N]) -> i32
->   %10 = Block %9 : i32
+>   %2 = Block %1 : i32
+>   %3 = Closure #1 : fn(&dyn Get[N]) -> i32
+>   %8 = Block %7 : i32
         value.get()
 >   %0 = Read [*$1] : Get[N]
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Call app/main/Get.get for Get[N] [N] via TraitValue (%0) : i32
->   %3 = LoanClose %1 : ()
+>   %1 = Call app/main/Get.get for Get[N] [N] via TraitValue (%0) : i32
     inner(value)
->   %6 = Closure #1 : fn(&dyn Get[4]) -> i32
->   %7 = Read [$0] : &dyn Get[4]
->   %8 = Coerce %7 [Weaken -] : &dyn Get[4]
->   %9 = CallValue %6 [%8] : i32
+>   %4 = Closure #1 : fn(&dyn Get[4]) -> i32
+>   %5 = Read [$0] : &dyn Get[4]
+>   %6 = Coerce %5 [Weaken -] : &dyn Get[4]
+>   %7 = CallValue %4 [%6] : i32

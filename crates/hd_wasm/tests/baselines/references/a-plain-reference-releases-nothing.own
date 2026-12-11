@@ -22,43 +22,40 @@ fn set(xs: &mut UniqList[i32], i: usize, v: i32) -> void:
 >   %5 = Prim Ge [%3 %4] : bool
 >   %6 = Break L3 - : never
 >   %7 = Block - : never
->   %8 = Ref local [*$0 .buffer] : &Buffer[i32]
->   %9 = LoanBegin %8 #0 : ()
->   %10 = Read copy [$5] : usize
->   %11 = Store [$7] %10 : ()
->   %12 = Read copy [*%8 .ptr] : Ptr[i32]
->   %13 = Read copy [$7] : usize
->   %14 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[i32] (%12, %13) : Ptr[i32]
->   %15 = Break L0 %14 : never
->   %16 = Block - : Ptr[i32]
->   %17 = Scope %16 [] : Ptr[i32]
->   %18 = LoanClose %9 : ()
->   %19 = LoanEnd [%8] : ()
->   %20 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].as_mut[i32] (%17) : &mut i32
->   %22 = Break L2 - : never
->   %23 = Block - : never
->   %24 = If %5 [%7 %23] : never
->   %25 = Block - : never
->   %26 = Scope %25 [] : never
->   %27 = Block - : ()
->   %28 = Scope %27 [] : ()
->   %32 = Scope %31 [] : ()
->   %33 = LoanEnd [$3] : ()
->   %34 = Break L4 - : never
->   %35 = Block - : ()
->   %36 = Scope %35 [] : ()
->   %39 = Scope %38 [] : never
->   %40 = Block - : ()
->   %41 = Scope %40 [] : ()
->   %42 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Read copy [$5] : usize
+>   %10 = Store [$7] %9 : ()
+>   %11 = Read copy [*$0 .buffer .ptr] : Ptr[i32]
+>   %12 = Read copy [$7] : usize
+>   %13 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[i32] (%11, %12) : Ptr[i32]
+>   %14 = Break L0 %13 : never
+>   %15 = Block - : Ptr[i32]
+>   %16 = Scope %15 [] : Ptr[i32]
+>   %17 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].as_mut[i32] (%16) : &mut i32
+>   %19 = Break L2 - : never
+>   %20 = Block - : never
+>   %21 = If %5 [%7 %20] : never
+>   %22 = Block - : never
+>   %23 = Scope %22 [] : never
+>   %24 = Block - : ()
+>   %25 = Scope %24 [] : ()
+>   %29 = Scope %28 [] : ()
+>   %30 = LoanEnd [$3] : ()
+>   %31 = Break L4 - : never
+>   %32 = Block - : ()
+>   %33 = Scope %32 [] : ()
+>   %36 = Scope %35 [] : never
+>   %37 = Block - : ()
+>   %38 = Scope %37 [] : ()
+>   %39 = Block - : ()
         .Some(r) => *r = v
->   %21 = Store [$3] %20 : ()
->   %29 = Read copy [$2] : i32
->   %30 = Store [*$3] %29 : ()
->   %31 = Block - : ()
+>   %18 = Store [$3] %17 : ()
+>   %26 = Read copy [$2] : i32
+>   %27 = Store [*$3] %26 : ()
+>   %28 = Block - : ()
         .None => panic("index")
->   %37 = Call std/core/panic[] ("index") : never
->   %38 = Block - : never
+>   %34 = Call std/core/panic[] ("index") : never
+>   %35 = Block - : never
 >   summary kept [] writes
 
 fn first(xs: &List[string]) -> usize:
@@ -67,15 +64,13 @@ fn first(xs: &List[string]) -> usize:
 >   local $0 xs: &List[string] [param read]
 >   local $1 a: &string [:= read assigned]
 >   %0 = Ref local [*$0 [0:usize]] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Store [$1] %0 : ()
->   %8 = Block %5 : usize
+>   %1 = Store [$1] %0 : ()
+>   %6 = Block %4 : usize
     a.len()
->   %3 = Read move [$1] : &string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/text/impl string.len[] (%3) tail : usize
->   %6 = LoanClose %1 : ()
->   %7 = LoanEnd [%3] : ()
+>   %2 = Read move [$1] : &string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call std/text/impl string.len[] (%2) tail : usize
+>   %5 = LoanEnd [%2] : ()
 >   summary kept [] writes
 
 fn slot() -> i32:

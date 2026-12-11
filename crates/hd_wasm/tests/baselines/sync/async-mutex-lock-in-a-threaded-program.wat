@@ -111,17 +111,15 @@
                     end
                     br_table 1 2 0
                   end
-                  local.get $t1
-                  i32.load $heap
-                  local.set $t4
                   block
-                    local.get $t4
+                    local.get $t1
+                    i32.load $heap
                     i32.const 0
                     i32.const 1
                     i32.atomic.rmw.cmpxchg
                     if
                       i32.const 0
-                      local.set $t4
+                      local.set $t3
                       br 1
                     end
                     global.get $held_locks
@@ -129,10 +127,10 @@
                     i32.add
                     global.set $held_locks
                     i32.const 1
-                    local.set $t4
+                    local.set $t3
                     br 0
                   end
-                  local.get $t4
+                  local.get $t3
                   i32.eqz
                   local.set $t3
                   local.get $t1

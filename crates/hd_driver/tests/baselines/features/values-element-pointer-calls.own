@@ -23,49 +23,43 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   local $3 $pos: usize [assigned]
 >   local $4 child: &*Node [read assigned]
 >   %0 = Read borrow [*$1] : Sink
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Read copy [*$0 .value] : i64
->   %3 = LoanBegin %0 #2 : ()
->   %4 = Call app/main/Sink.emit for Sink [] via TraitValue (%0, %2) : ()
->   %5 = LoanClose %1 : ()
->   %42 = Block - : ()
-    for child in &node.children:
->   %6 = Read copy [*$0 .children] : List[*Node]
->   %7 = Retain %6 Value #0 : ()
->   %8 = Intrinsic ListLen [%6] : usize
->   %9 = Store [$2] %8 : ()
->   %10 = Store [$3] 0:usize : ()
->   %11 = Read copy [$3] : usize
->   %12 = Read copy [$2] : usize
->   %13 = Prim Lt [%11 %12] : bool
->   %14 = Read copy [$3] : usize
->   %15 = Read copy [$3] : usize
->   %16 = Prim Add [%15 1:usize] : usize
->   %17 = Store [$3] %16 : ()
->   %18 = Ref local pins [%6 [%14]] : &*Node
->   %19 = LoanBegin %18 #0 : ()
->   %26 = Block - : ()
->   %27 = Read borrow [%18] : &*Node
->   %28 = Store [$4] %27 : ()
->   %30 = Block - : never
->   %31 = Match %18 [%30 %26] : ()
->   %32 = LoanEnd [%18] : ()
->   %33 = Block - : ()
->   %34 = LoanClose %19 : ()
->   %35 = Break L0 - : never
+>   %1 = Read copy [*$0 .value] : i64
+>   %2 = Call app/main/Sink.emit for Sink [] via TraitValue (%0, %1) : ()
 >   %36 = Block - : ()
->   %37 = If %13 [%33 %36] : ()
->   %38 = Block - : ()
->   %39 = Loop %38 - : ()
->   %40 = LoanClose %19 : ()
->   %41 = Drop [%6] : ()
+    for child in &node.children:
+>   %3 = Read copy [*$0 .children] : List[*Node]
+>   %4 = Retain %3 Value #0 : ()
+>   %5 = Intrinsic ListLen [%3] : usize
+>   %6 = Store [$2] %5 : ()
+>   %7 = Store [$3] 0:usize : ()
+>   %8 = Read copy [$3] : usize
+>   %9 = Read copy [$2] : usize
+>   %10 = Prim Lt [%8 %9] : bool
+>   %11 = Read copy [$3] : usize
+>   %12 = Read copy [$3] : usize
+>   %13 = Prim Add [%12 1:usize] : usize
+>   %14 = Store [$3] %13 : ()
+>   %15 = Ref local pins [%3 [%11]] : &*Node
+>   %22 = Block - : ()
+>   %23 = Read borrow [%15] : &*Node
+>   %24 = Store [$4] %23 : ()
+>   %26 = Block - : never
+>   %27 = Match %15 [%26 %22] : ()
+>   %28 = LoanEnd [%15] : ()
+>   %29 = Block - : ()
+>   %30 = Break L0 - : never
+>   %31 = Block - : ()
+>   %32 = If %10 [%29 %31] : ()
+>   %33 = Block - : ()
+>   %34 = Loop %33 - : ()
+>   %35 = Drop [%3] : ()
         walk(*child, sink)
->   %20 = Ref local [**$4] : &Node
->   %21 = LoanBegin %20 #0 : ()
->   %22 = Read borrow [$1] : &mut dyn Sink
->   %23 = Call app/main/walk[] (%20, %22) : ()
->   %24 = LoanClose %21 : ()
->   %25 = LoanEnd [%20] : ()
+>   %16 = Ref local [**$4] : &Node
+>   %17 = LoanBegin %16 #0 : ()
+>   %18 = Read borrow [$1] : &mut dyn Sink
+>   %19 = Call app/main/walk[] (%16, %18) : ()
+>   %20 = LoanClose %17 : ()
+>   %21 = LoanEnd [%16] : ()
 >   summary kept [] writes relies [$0] recursive
 
 struct Total:
@@ -123,30 +117,27 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %10 = Prim Add [%9 1:usize] : usize
 >   %11 = Store [$3] %10 : ()
 >   %12 = Ref local pins [%0 [%8]] : &*Node
->   %13 = LoanBegin %12 #0 : ()
->   %18 = Block - : ()
->   %19 = Read copy [%12] : &*Node
->   %20 = Retain %19 Value #0 : ()
->   %21 = Store [$4] %19 : ()
->   %23 = Block - : never
->   %24 = Match %12 [%23 %18] : ()
->   %25 = LoanEnd [$4] : ()
->   %26 = LoanEnd [%12] : ()
->   %27 = Block - : ()
->   %28 = LoanClose %13 : ()
->   %29 = Break L0 - : never
+>   %17 = Block - : ()
+>   %18 = Read copy [%12] : &*Node
+>   %19 = Retain %18 Value #0 : ()
+>   %20 = Store [$4] %18 : ()
+>   %22 = Block - : never
+>   %23 = Match %12 [%22 %17] : ()
+>   %24 = LoanEnd [$4] : ()
+>   %25 = LoanEnd [%12] : ()
+>   %26 = Block - : ()
+>   %27 = Break L0 - : never
+>   %28 = Block - : ()
+>   %29 = If %7 [%26 %28] : ()
 >   %30 = Block - : ()
->   %31 = If %7 [%27 %30] : ()
->   %32 = Block - : ()
->   %33 = Loop %32 - : ()
->   %34 = LoanClose %13 : ()
->   %35 = Drop [%0] : ()
->   %36 = Block - : ()
+>   %31 = Loop %30 - : ()
+>   %32 = Drop [%0] : ()
+>   %33 = Block - : ()
         keep(*e, k)
->   %14 = Read copy [*$4] : *Node
->   %15 = Retain %14 Value #0 : ()
->   %16 = Read borrow [$1] : &mut Keeper
->   %17 = Call app/main/keep[] (%14, %16) : ()
+>   %13 = Read copy [*$4] : *Node
+>   %14 = Retain %13 Value #0 : ()
+>   %15 = Read borrow [$1] : &mut Keeper
+>   %16 = Call app/main/keep[] (%13, %15) : ()
 >   summary kept [] writes relies [$0]
 
 pub fn run(root: *Node) -> i64:

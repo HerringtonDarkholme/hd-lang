@@ -24,15 +24,13 @@ fn view(p: &Point) -> usize:
 >   local $0 p: &Point [param read]
 >   local $1 self: string [read]
 >   %0 = Read borrow [*$0 .name] : string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = Store [$1] %0 : ()
->   %3 = Read borrow [$1] : string
->   %4 = Call std/core/bytes_len[] (%3) tail : usize
->   %5 = Break L0 %4 : never
->   %6 = Block - : usize
->   %7 = Scope %6 [] : usize
->   %8 = LoanClose %1 : ()
->   %9 = Block %7 : usize
+>   %1 = Store [$1] %0 : ()
+>   %2 = Read borrow [$1] : string
+>   %3 = Call std/core/bytes_len[] (%2) tail : usize
+>   %4 = Break L0 %3 : never
+>   %5 = Block - : usize
+>   %6 = Scope %5 [] : usize
+>   %7 = Block %6 : usize
 >   summary kept []
 
 fn bump(p: &mut Point) -> void:
@@ -76,12 +74,12 @@ fn lend(h: *mut Point) -> usize:
 >   %8 = Scope %7 [] : ()
 >   %9 = LoanClose %1 : ()
 >   %10 = LoanEnd [$6] : ()
->   %45 = Intrinsic ParamOwned [0:i32] : bool
->   %46 = Drop [$0] : ()
->   %47 = Block - : ()
->   %48 = If %45 [%47 -] : ()
->   %49 = Release %50 Exit local $0 #2 : ()
->   %50 = Block %43 : usize
+>   %43 = Intrinsic ParamOwned [0:i32] : bool
+>   %44 = Drop [$0] : ()
+>   %45 = Block - : ()
+>   %46 = If %43 [%45 -] : ()
+>   %47 = Release %48 Exit local $0 #2 : ()
+>   %48 = Block %41 : usize
     bump(h)
 >   %11 = Ref mut local [*$0] : &mut Point
 >   %12 = LoanBegin %11 #1 : ()
@@ -106,18 +104,16 @@ fn lend(h: *mut Point) -> usize:
 >   %30 = LoanBegin %29 #0 : ()
 >   %31 = Store [$1] %29 : ()
 >   %32 = Read borrow [$1 .name] : string
->   %33 = LoanBegin %32 #0 : ()
->   %34 = Store [$2] %32 : ()
->   %35 = Read borrow [$2] : string
->   %36 = Call std/core/bytes_len[] (%35) tail : usize
->   %37 = Break L0 %36 : never
->   %38 = Block - : usize
->   %39 = Scope %38 [] : usize
->   %40 = LoanClose %33 : ()
->   %41 = Break L1 %39 : never
->   %42 = Block - : usize
->   %43 = Scope %42 [] : usize
->   %44 = LoanClose %30 : ()
+>   %33 = Store [$2] %32 : ()
+>   %34 = Read borrow [$2] : string
+>   %35 = Call std/core/bytes_len[] (%34) tail : usize
+>   %36 = Break L0 %35 : never
+>   %37 = Block - : usize
+>   %38 = Scope %37 [] : usize
+>   %39 = Break L1 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = LoanClose %30 : ()
 >   summary kept [] borrows [$0] writes
 
 fn local(s: string) -> usize:
@@ -130,12 +126,12 @@ fn local(s: string) -> usize:
 >   %0 = Read borrow [$0] : string
 >   %1 = NewStruct [%0 0:i32] : Point
 >   %2 = Store [$1] %1 : ()
->   %32 = Intrinsic ParamOwned [0:i32] : bool
->   %33 = Drop [$0] : ()
->   %34 = Block - : ()
->   %35 = If %32 [%34 -] : ()
->   %36 = Release %37 Exit local $0 #2 : ()
->   %37 = Block %31 : usize
+>   %30 = Intrinsic ParamOwned [0:i32] : bool
+>   %31 = Drop [$0] : ()
+>   %32 = Block - : ()
+>   %33 = If %30 [%32 -] : ()
+>   %34 = Release %35 Exit local $0 #2 : ()
+>   %35 = Block %29 : usize
     nudge(&mut origin)
 >   %3 = Read copy [$1 .n] : i32
 >   %4 = Prim Add [%3 1:i32] : i32
@@ -158,17 +154,15 @@ fn local(s: string) -> usize:
 >   %18 = Read borrow [$1] : Point
 >   %19 = Store [$3] %18 : ()
 >   %20 = Read borrow [$3 .name] : string
->   %21 = LoanBegin %20 #0 : ()
->   %22 = Store [$4] %20 : ()
->   %23 = Read borrow [$4] : string
->   %24 = Call std/core/bytes_len[] (%23) tail : usize
->   %25 = Break L0 %24 : never
->   %26 = Block - : usize
->   %27 = Scope %26 [] : usize
->   %28 = LoanClose %21 : ()
->   %29 = Break L1 %27 : never
->   %30 = Block - : usize
->   %31 = Scope %30 [] : usize
+>   %21 = Store [$4] %20 : ()
+>   %22 = Read borrow [$4] : string
+>   %23 = Call std/core/bytes_len[] (%22) tail : usize
+>   %24 = Break L0 %23 : never
+>   %25 = Block - : usize
+>   %26 = Scope %25 [] : usize
+>   %27 = Break L1 %26 : never
+>   %28 = Block - : usize
+>   %29 = Scope %28 [] : usize
 >   summary kept [] borrows [$0]
 
 fn weaken(h: *mut Point) -> *Point:

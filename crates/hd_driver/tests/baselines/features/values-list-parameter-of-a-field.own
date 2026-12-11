@@ -54,17 +54,15 @@ impl Trail:
 >   local $0 self: &mut Trail [param read]
 >   local $1 step: i64 [param read]
 >   %0 = Ref mut local [*$0 .steps] : &mut List[i64]
->   %1 = LoanBegin %0 #1 : ()
->   %2 = Read copy [*$0 .depth] : usize
->   %3 = Read copy [$1] : i64
->   %4 = Call app/main/record_step[] (%0, %2, %3) : ()
->   %5 = LoanClose %1 : ()
->   %6 = LoanEnd [%0] : ()
->   %10 = Block - : ()
+>   %1 = Read copy [*$0 .depth] : usize
+>   %2 = Read copy [$1] : i64
+>   %3 = Call app/main/record_step[] (%0, %1, %2) : ()
+>   %4 = LoanEnd [%0] : ()
+>   %8 = Block - : ()
         self.depth = self.depth + 1
->   %7 = Read copy [*$0 .depth] : usize
->   %8 = Prim Add [%7 1:usize] : usize
->   %9 = Store [*$0 .depth] %8 : ()
+>   %5 = Read copy [*$0 .depth] : usize
+>   %6 = Prim Add [%5 1:usize] : usize
+>   %7 = Store [*$0 .depth] %6 : ()
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:

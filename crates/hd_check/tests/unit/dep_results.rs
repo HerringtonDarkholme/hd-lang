@@ -594,3 +594,112 @@ mod exclusive_path_tests {
         assert_eq!(scans, (b.len() + 2 * depth as usize + 2) as u64);
     }
 }
+
+mod runtime_site_tests {
+    use hd_base::{DefId, NodeIdx, Symbol};
+    use hd_check::testing::runtime_sites;
+    use hd_tir::ir::{
+        Body, BodyKind, Place, PlaceRoot, Proj, ReadMode, Ref, Tag, TirBuilder, local_flags,
+        ref_word,
+    };
+    use hd_types::{InternPool, Ty, TyData, Types};
+
+    const AT: NodeIdx = NodeIdx::NONE;
+
+    fn reference(pool: &InternPool, inner: Ty, counted: bool) -> Ty {
+        pool.intern_ty(&TyData::Ref {
+            inner,
+            mutable: true,
+            counted,
+        })
+    }
+
+    /// `&mut` of `root`'s place `proj`, of type `ty`.
+    fn lend(b: &mut TirBuilder, root: PlaceRoot, proj: Vec<Proj>, ty: Ty) -> Ref {
+        let word = b.place(&Place { root, proj });
+        b.emit(Tag::Ref, word, ref_word::LOCAL | ref_word::MUT, ty, AT)
+    }
+
+    fn finish(b: TirBuilder, root: Ref) -> Body {
+        b.finish_tolerating(root, &[], &[22])
+            .expect("runtime site test")
+    }
+
+    /// A reference parameter's own dereference crosses nothing of its own:
+    /// the argument's loan holds it for the call
+    /// (`ref.excl.alias.call-loan`, `ref.excl.alias.untracked-path`), so
+    /// `&mut self.items` takes no loan, through the parameter or a whole
+    /// read of it. A `*mut` parameter, one the body reassigns or a closure
+    /// captures, a local reference, and a second dereference keep theirs.
+    #[test]
+    fn a_reference_parameters_own_dereference_takes_no_loan() {
+        let pool = InternPool::default();
+        let thin = reference(&pool, Ty::I32, false);
+        let nested = reference(&pool, thin, false);
+        let counted = reference(&pool, Ty::I32, true);
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let block = b.open_block();
+        let param = |b: &mut TirBuilder, ty, flags| {
+            PlaceRoot::Local(b.local(ty, Symbol::NONE, local_flags::PARAM | flags, AT))
+        };
+        let lent = param(&mut b, thin, 0);
+        let through_pointer = param(&mut b, counted, 0);
+        let assigned = param(&mut b, thin, local_flags::ASSIGNED);
+        let captured = param(&mut b, thin, local_flags::CAPTURED);
+        let twice = param(&mut b, nested, 0);
+        let local = PlaceRoot::Local(b.local(thin, Symbol::NONE, 0, AT));
+        let field = vec![Proj::Deref, Proj::Field(0)];
+        let mut expect = Vec::new();
+        let mut check = |b: &mut TirBuilder, root, proj, site| {
+            expect.push((lend(b, root, proj, thin), site));
+        };
+        check(&mut b, lent, field.clone(), false);
+        check(&mut b, through_pointer, field.clone(), true);
+        check(&mut b, assigned, field.clone(), true);
+        check(&mut b, captured, field.clone(), true);
+        check(&mut b, local, field.clone(), true);
+        check(&mut b, twice, vec![Proj::Deref, Proj::Deref], true);
+        let whole = b.place(&Place {
+            root: lent,
+            proj: Vec::new(),
+        });
+        let read = b.emit(Tag::Read, whole, ReadMode::Use as u32, thin, AT);
+        check(&mut b, PlaceRoot::Value(read), field, false);
+        let end = b.close_block(block, None, Ty::VOID, AT);
+        let body = finish(b, end);
+        let sites = runtime_sites(&body, Types::of(&pool));
+        for (r, site) in expect {
+            assert_eq!(sites[r.0 as usize], site, "%{}", r.0);
+        }
+    }
+
+    /// One look per local and per instruction, plus each place's steps:
+    /// linear at 1,000 and 10,000 references through parameters.
+    #[test]
+    fn runtime_sites_cost_linear_work_at_width_10000() {
+        let pool = InternPool::default();
+        let thin = reference(&pool, Ty::I32, false);
+        let mut costs = Vec::new();
+        for width in [1000, 10_000] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let block = b.open_block();
+            for _ in 0..width {
+                let p = b.local(thin, Symbol::NONE, local_flags::PARAM, AT);
+                lend(
+                    &mut b,
+                    PlaceRoot::Local(p),
+                    vec![Proj::Deref, Proj::Field(0)],
+                    thin,
+                );
+            }
+            let end = b.close_block(block, None, Ty::VOID, AT);
+            let body = finish(b, end);
+            let (sites, work) =
+                hd_check::work::count_scan_work(|| runtime_sites(&body, Types::of(&pool)));
+            assert!(sites.iter().all(|s| !s));
+            assert_eq!(work, (body.local_ty.len() + body.len()) as u64);
+            costs.push(work);
+        }
+        assert!(costs[1] <= 11 * costs[0], "{costs:?}");
+    }
+}

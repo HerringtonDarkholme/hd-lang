@@ -783,7 +783,6 @@ std/format/impl DebugTuple.named_part#0 [&i32]
 std/process/ProcessError.structure handle 5#1
 std/rt.alloc/init.init#0
 std/format/dbg_nested#0 [&i32]
-std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].variant#0 [std.process.ProcessError]
 std/process/ProcessOutput.structure handle 0 4#0
 std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
@@ -822,7 +821,6 @@ std/format/impl DebugWriter.debug_tuple#0
 std/rt.entry/host_provider#0 [std.process.ChildProcess]
 std/format/impl Debug for string.debug#0
 std/rt.cycle/visit#0
-std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessOutput, i32]
 std/format/impl DebugWriter.struct_close#0
 std/process/ProcessError.structure handle 5 0#0
 std/result/expect_failed#0

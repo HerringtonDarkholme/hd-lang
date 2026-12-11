@@ -76,15 +76,13 @@ app/main/impl Probes.reborrow
   local $0 value: &string [param read]
   local $1 borrowed: &string [:= read assigned]
   %0 = Ref local [*$0] : &string
-  %1 = LoanBegin %0 #0 : ()
-  %2 = Store [$1] %0 : ()
-  %3 = Read move [$1] : &string
-  %4 = Intrinsic Empty [] : ()
-  %5 = Read borrow [$0] : &string
-  %6 = Call app/main/impl Probes.same[] (%3, %5) tail : bool
-  %7 = LoanClose %1 : ()
-  %8 = LoanEnd [%3] : ()
-  %9 = Block %6 : bool
+  %1 = Store [$1] %0 : ()
+  %2 = Read move [$1] : &string
+  %3 = Intrinsic Empty [] : ()
+  %4 = Read borrow [$0] : &string
+  %5 = Call app/main/impl Probes.same[] (%2, %4) tail : bool
+  %6 = LoanEnd [%2] : ()
+  %7 = Block %5 : bool
   summary kept []
 app/main/impl Probes.same
   local $0 a: &string [param read]
@@ -107,17 +105,15 @@ app/main/impl Probes.variant
   %6 = Intrinsic Empty [] : ()
   %7 = Call std/text/impl string.len[] (%5) : usize
   %8 = LoanClose %3 : ()
-  %9 = LoanClose %17 : ()
-  %10 = LoanEnd [%5] : ()
-  %11 = Drop [$1] : ()
-  %12 = Block %7 : usize
-  %13 = Read borrow [*$0] : Message
-  %15 = Block - : never
-  %16 = Ref local [*%0 as #1 .0] : &Payload
-  %17 = LoanBegin %16 #0 : ()
-  %18 = Store [$1] %16 : ()
-  %21 = SwitchTag %13 [#0 %15 %20] : never
-  %22 = Block - : never
-  %23 = Match %0 [%22 %1 %12] : usize
-  %24 = Block %23 : usize
+  %9 = LoanEnd [%5] : ()
+  %10 = Drop [$1] : ()
+  %11 = Block %7 : usize
+  %12 = Read borrow [*$0] : Message
+  %14 = Block - : never
+  %15 = Ref local [*%0 as #1 .0] : &Payload
+  %16 = Store [$1] %15 : ()
+  %19 = SwitchTag %12 [#0 %14 %18] : never
+  %20 = Block - : never
+  %21 = Match %0 [%20 %1 %11] : usize
+  %22 = Block %21 : usize
   summary kept []
