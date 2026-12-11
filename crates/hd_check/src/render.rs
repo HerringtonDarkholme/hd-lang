@@ -310,6 +310,7 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                     hd_tir::ir::unique_word::DEFERRED_CACHE => Some("deferred-cache".to_owned()),
                     hd_tir::ir::unique_word::FRESH => Some("fresh".to_owned()),
                     hd_tir::ir::unique_word::REPEAT => Some("repeat".to_owned()),
+                    hd_tir::ir::unique_word::CARRIED => Some("carried".to_owned()),
                     _ => None,
                 },
                 Tag::Ref => {

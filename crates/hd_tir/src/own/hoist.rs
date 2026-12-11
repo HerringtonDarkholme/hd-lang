@@ -88,6 +88,11 @@
 //! iteration enters that inner loop: one copy per entry at most, against
 //! a check per entry of the inner loop.
 //!
+//! The same argument holds past the loop: a later loop's hoisted check
+//! of the same place in the block, with nothing between that can add an
+//! owner, is **carried** ([`carry`], `unique_word::CARRIED`): it runs only
+//! when the earlier guarded check did not.
+//!
 //! Data layout: dense tables per instruction and local, reused; the uses
 //! of every value in compressed rows; one scan to gather a loop's
 //! candidates and one to check them, both over the loop's instruction
@@ -337,9 +342,33 @@ pub(crate) struct Tables {
     /// steps are in `rsteps` ([`regions`]).
     rkeys: Vec<Cand>,
     rsteps: Vec<u32>,
+    /// The hoisted checks, in loop order, inserted after [`carry`]; their
+    /// places' steps and their loops' original checks.
+    waits: Vec<Wait>,
+    wsteps: Vec<u32>,
+    whits: Vec<u32>,
+    /// [`carry`]'s available facts: (local, steps start, steps len, word,
+    /// first instruction of the loop whose check made it).
+    facts: Vec<(u32, u32, u32, u32, u32)>,
     steps: Vec<u32>,
     raw: Vec<u32>,
     ops: Vec<Operand>,
+}
+
+/// A hoisted `IsUnique` waiting for its insertion before loop `l`, at
+/// `at` (its block and position), of place `word` with `kind` its
+/// `unique_word`: candidate `local`'s place with steps `steps` (start, len
+/// in `Tables::wsteps`), and the loop's checks of it, `hits` (start, len
+/// in `Tables::whits`).
+#[derive(Clone, Copy)]
+struct Wait {
+    l: u32,
+    at: (u32, u32),
+    word: u32,
+    kind: u32,
+    local: u32,
+    steps: (u32, u32),
+    hits: (u32, u32),
 }
 
 impl Tables {
@@ -618,10 +647,14 @@ pub(crate) fn run(
     }
     t.rkeys.clear();
     t.rsteps.clear();
+    t.waits.clear();
+    t.wsteps.clear();
+    t.whits.clear();
     for k in 0..t.loops.len() {
         let l = t.loops[k].1;
         hoist_loop(b, topo, cx, t, edits, l);
     }
+    carry(b, topo, t, edits, &users);
     regions(b, cx, topo, t);
     b.stable_lists.sort_stable();
     b.stable_lists.dedup();
@@ -918,6 +951,330 @@ fn retained_between(topo: &Topology, blk: u32, start: usize, retained: &[u32]) -
             topo.blk[x] == blk && topo.pos[x] as usize > start
         })
     })
+}
+
+/// Whether instruction `x`, between a check that left the buffer of place
+/// `(pl, ts)` unique and a later check of it, adds no owner of that
+/// buffer (#2919): an operator, a construction, a coercion, a release, a
+/// drop flag, an `IsUnique` (which only makes a buffer unique), an
+/// intrinsic other than a std call's, a `Retain` of a value made at
+/// `from` or later (a value made before the first check may be the
+/// buffer, uncounted until then), or a read, store or drop that cannot
+/// reach the header as [`repeats_through`] reads them; a `borrow` read of
+/// the place passes when no use keeps it. A call, a suspension, a
+/// reference, a branch, a loop and anything else may, so it stops. It
+/// never copies a buffer, so the scans that call it pay one resolve each.
+fn leaves_unique(
+    b: &Body,
+    users: &Users,
+    x: usize,
+    (pl, ts): (u32, &[u32]),
+    from: u32,
+    (qs, raw): (&mut Vec<u32>, &mut Vec<u32>),
+) -> bool {
+    let tag = b.tags[x];
+    match tag {
+        Tag::Retain if value_retain(b, x) => {
+            return Ref(b.data[x][0]).as_inst().is_some_and(|v| v.0 >= from);
+        }
+        Tag::Retain => {
+            return crate::ir::count::Info::read(b, x)
+                .is_some_and(|c| c.at == crate::ir::count::At::Operation);
+        }
+        Tag::Release
+        | Tag::FlagSet
+        | Tag::FlagClear
+        | Tag::Prim
+        | Tag::NewStruct
+        | Tag::NewTuple
+        | Tag::NewVariant
+        | Tag::Coerce
+        | Tag::IsUnique => return true,
+        Tag::Intrinsic => {
+            return IntrinsicOp::from_u32(b.data[x][0]) != Some(IntrinsicOp::Item);
+        }
+        Tag::Read | Tag::Store | Tag::Drop => {}
+        _ => return false,
+    }
+    let (l, temp) = resolve(b, b.data[x][0], qs, raw);
+    let ours = l == pl;
+    let holds = ours && prefix(qs, ts);
+    if tag == Tag::Drop {
+        return !(holds && b.view(b.data[x][0]).local().is_some());
+    }
+    if tag == Tag::Read && b.data[x][1] == ReadMode::Borrow as u32 {
+        return !holds || (users.of(b, u32_of(x)).iter()).all(|&(u, role)| !keeps(b, u, role));
+    }
+    // A copy, a move or a store. `holds` is false only for nonempty steps.
+    if ours {
+        !holds && !qs[1..].contains(&DEREF)
+    } else if l == NONE {
+        temp || matches!(b.view(b.data[x][0]).root, Root::Const(_))
+    } else {
+        !qs.contains(&DEREF)
+    }
+}
+
+/// **Carried uniqueness** (#2919, `docs/compiler/tir-v2.md`, "Carried
+/// uniqueness"): a hoisted check of place `p` before loop `L2` repeats
+/// an earlier hoisted check of `p` before loop `L1` in the same block
+/// when nothing between them can add an owner of the buffer: `L1` itself
+/// keeps it unique (the rules that hoisted its check), and each statement
+/// after it passes [`leaves_unique`]. A loop between with its own check of
+/// `p` carries the fact through; any other loop, branch or call stops it.
+/// The first check runs only when `L1`'s entry test lets it, so the later
+/// one becomes `unique_word::CARRIED`: the backend runs it only when no
+/// check of its place word ran, as the last hoisted one's guard and any
+/// carried check since record in one flag. A deferred decision before
+/// `L2` becomes that carried check too, and its loop's checks go. Followed: LLVM's `EarlyCSE`, a scoped table of
+/// available facts walked in dominance order (here a block's statements,
+/// which run in order) and invalidated by what may write; Swift's
+/// `COWArrayOpts` hoists a `make_mutable` out of a loop by the same "no
+/// retain of the array in between" proof. Where hd differs: the first
+/// check is guarded, so a flag, not dominance alone, carries the fact.
+/// Cost: the waits sorted, then one walk over the statements between two
+/// waited loops of one block, each instruction asked once per fact
+/// (at most the places hoisted before one loop); a statement holding a
+/// stop is skipped whole by a prefix count. O(n + waits log waits + the
+/// region's instructions × facts).
+fn carry(b: &Body, topo: &Topology, t: &mut Tables, edits: &mut splice::Tables, users: &Users) {
+    let mut order: Vec<u32> = (0..u32_of(t.waits.len())).collect();
+    order.sort_stable_by_key(|&w| t.waits[w as usize].at);
+    let shared = order
+        .windows(2)
+        .any(|p| t.waits[p[0] as usize].at.0 == t.waits[p[1] as usize].at.0);
+    if shared {
+        crate::work::hoist_scan_work(b.len());
+        // Per instruction: how many before it stop every fact.
+        let mut stops = vec![0u32; b.len() + 1];
+        for x in 0..b.len() {
+            let quiet = matches!(
+                b.tags[x],
+                Tag::Retain
+                    | Tag::Release
+                    | Tag::FlagSet
+                    | Tag::FlagClear
+                    | Tag::Prim
+                    | Tag::NewStruct
+                    | Tag::NewTuple
+                    | Tag::NewVariant
+                    | Tag::Coerce
+                    | Tag::IsUnique
+                    | Tag::Read
+                    | Tag::Store
+                    | Tag::Drop
+            ) || (b.tags[x] == Tag::Intrinsic
+                && IntrinsicOp::from_u32(b.data[x][0]) != Some(IntrinsicOp::Item));
+            stops[x + 1] = stops[x] + u32::from(!quiet);
+        }
+        let (mut qs, mut raw) = (Vec::new(), Vec::new());
+        let mut k = 0;
+        while k < order.len() {
+            let blk = t.waits[order[k] as usize].at.0;
+            let list = b.record(b.data[blk as usize][0]);
+            t.facts.clear();
+            let mut prev: Option<u32> = None;
+            while k < order.len() && t.waits[order[k] as usize].at.0 == blk {
+                let (l, pos) = {
+                    let w = t.waits[order[k] as usize];
+                    (w.l, w.at.1)
+                };
+                // The statements since the last waited loop.
+                for &s in prev.map_or(&[][..], |q| &list[q as usize + 1..pos as usize]) {
+                    if t.facts.is_empty() {
+                        break;
+                    }
+                    let s = s as usize;
+                    crate::work::hoist_scan_work(1);
+                    if b.tags[s] == Tag::Block && topo.owner[s] != NONE {
+                        continue;
+                    }
+                    let lo = topo.first[s] as usize;
+                    if stops[s + 1] != stops[lo] {
+                        t.facts.clear();
+                        break;
+                    }
+                    for x in lo..=s {
+                        crate::work::hoist_scan_work(t.facts.len());
+                        let mut f = 0;
+                        while f < t.facts.len() {
+                            let (pl, st, len, _, from) = t.facts[f];
+                            let ts = &t.wsteps[st as usize..(st + len) as usize];
+                            if leaves_unique(b, users, x, (pl, ts), from, (&mut qs, &mut raw)) {
+                                f += 1;
+                            } else {
+                                t.facts.swap_remove(f);
+                            }
+                        }
+                    }
+                }
+                // This loop's checks: a fact of the same place carries
+                // each; the loop keeps only its own places' facts.
+                let mut next = Vec::new();
+                while k < order.len() && t.waits[order[k] as usize].l == l {
+                    let wi = order[k] as usize;
+                    k += 1;
+                    let w = t.waits[wi];
+                    let ws = &t.wsteps[w.steps.0 as usize..(w.steps.0 + w.steps.1) as usize];
+                    let same = t.facts.iter().copied().find(|&(pl, st, len, _, _)| {
+                        pl == w.local && &t.wsteps[st as usize..(st + len) as usize] == ws
+                    });
+                    match (same, w.kind) {
+                        (Some(f), _) => {
+                            t.waits[wi].kind = unique_word::CARRIED;
+                            t.waits[wi].word = f.3;
+                            if w.kind != unique_word::HOISTED {
+                                // The deferred decision's checks in the
+                                // loop go with it.
+                                for h in w.hits.0..w.hits.0 + w.hits.1 {
+                                    edits.remove(t.whits[h as usize]);
+                                }
+                            }
+                            next.push(f);
+                        }
+                        (None, unique_word::HOISTED) => {
+                            next.push((
+                                w.local,
+                                w.steps.0,
+                                w.steps.1,
+                                w.word,
+                                topo.first[l as usize],
+                            ));
+                        }
+                        (None, _) => {}
+                    }
+                }
+                t.facts.clear();
+                t.facts.extend(next);
+                prev = Some(pos);
+            }
+        }
+    }
+    // Inserted per loop, a carried check first: it runs where it stands,
+    // so the reads the proofs add before a loop's hoisted checks follow it.
+    let mut k = 0;
+    while k < t.waits.len() {
+        let l = t.waits[k].l;
+        let end = k + t.waits[k..].iter().take_while(|w| w.l == l).count();
+        for carried in [true, false] {
+            for w in &t.waits[k..end] {
+                if (w.kind == unique_word::CARRIED) == carried {
+                    edits.insert(
+                        w.at.0,
+                        w.at.1,
+                        Tag::IsUnique,
+                        [w.word, w.kind],
+                        Ty::VOID,
+                        b.syn[w.l as usize],
+                    );
+                }
+            }
+        }
+        k = end;
+    }
+}
+
+/// Whether `IsUnique` `i`, carried, repeats a hoisted or carried check of
+/// the same place word earlier in its block with nothing between that can
+/// add an owner ([`carry`]): back from it, each statement passes
+/// [`leaves_unique`] until a loop; the statements before that loop are
+/// those quiet ones and hoisted checks, among them one of the place word,
+/// which is that loop's own and keeps its buffer unique through it. A
+/// `Retain` between counts only a value made after that check. Read by
+/// the owned verifier on the final body. O(the statements between).
+pub(crate) fn carries(b: &Body, topo: &Topology, users: &Users, i: usize) -> bool {
+    use unique_word::{CARRIED, DEFERRED_CACHE, DEFERRED_INIT, HOISTED};
+    let word = b.data[i][0];
+    let (mut ts, mut qs, mut raw) = (Vec::new(), Vec::new(), Vec::new());
+    let (pl, _) = resolve(b, word, &mut ts, &mut raw);
+    let blk = topo.blk[i];
+    if pl == NONE || !hoistable(&ts) || blk == NONE {
+        return false;
+    }
+    let list = b.record(b.data[blk as usize][0]);
+    let mut crossed = false;
+    // The retains between, judged once the first check is found.
+    let mut retained = Vec::new();
+    for &s in list[..topo.pos[i] as usize].iter().rev() {
+        let s = s as usize;
+        let tag = b.tags[s];
+        if tag == Tag::IsUnique && matches!(b.data[s][1], HOISTED | CARRIED) && b.data[s][0] == word
+        {
+            let at = u32_of(s);
+            return crossed && retained.iter().all(|&v| v > at);
+        }
+        let skip = match tag {
+            Tag::Block => topo.owner[s] != NONE,
+            Tag::IsUnique => matches!(
+                b.data[s][1],
+                HOISTED | CARRIED | DEFERRED_INIT | DEFERRED_CACHE
+            ),
+            // Only the loop a check of the place waits for.
+            Tag::Loop if !crossed => {
+                crossed = true;
+                true
+            }
+            Tag::Loop => return false,
+            _ => false,
+        };
+        if skip {
+            continue;
+        }
+        for x in topo.first[s] as usize..=s {
+            if b.tags[x] == Tag::Retain && value_retain(b, x) {
+                if let Some(v) = Ref(b.data[x][0]).as_inst() {
+                    retained.push(v.0);
+                    continue;
+                }
+                return false;
+            }
+            if !leaves_unique(b, users, x, (pl, &ts), 0, (&mut qs, &mut raw)) {
+                return false;
+            }
+        }
+    }
+    false
+}
+
+/// The loop carried `IsUnique` `i` stands before: the next statement of
+/// its block that is a loop, past hoisted checks and statements that pass
+/// [`leaves_unique`] (the length reads the proofs add), whose rules the
+/// owned verifier then checks as a hoisted check's. O(those statements).
+pub(crate) fn carried_loop(b: &Body, topo: &Topology, users: &Users, i: usize) -> Option<u32> {
+    use unique_word::{CARRIED, DEFERRED_CACHE, DEFERRED_INIT, HOISTED};
+    let (mut ts, mut qs, mut raw) = (Vec::new(), Vec::new(), Vec::new());
+    let (pl, _) = resolve(b, b.data[i][0], &mut ts, &mut raw);
+    let blk = topo.blk[i];
+    if pl == NONE || blk == NONE {
+        return None;
+    }
+    let list = b.record(b.data[blk as usize][0]);
+    for &s in &list[topo.pos[i] as usize + 1..] {
+        let x = s as usize;
+        match b.tags[x] {
+            Tag::Loop => return Some(s),
+            Tag::Block if topo.owner[x] != NONE => {}
+            Tag::IsUnique
+                if matches!(
+                    b.data[x][1],
+                    HOISTED | CARRIED | DEFERRED_INIT | DEFERRED_CACHE
+                ) => {}
+            _ => {
+                // The proofs' header code for the loop stands here too
+                // (`hd_opt::prove` waits only on hoisted checks), a
+                // conditional among it: a branch adds no owner, so only
+                // what its arms run is judged.
+                let all = (topo.first[x] as usize..=x).all(|y| {
+                    matches!(b.tags[y], Tag::If | Tag::Block)
+                        || leaves_unique(b, users, y, (pl, &ts), NONE, (&mut qs, &mut raw))
+                });
+                if !all {
+                    return None;
+                }
+            }
+        }
+    }
+    None
 }
 
 /// [`fresh_buffers`]' levels: a buffer nothing else holds, maybe static
@@ -1827,23 +2184,31 @@ fn hoist_loop(
             }
             let word = place_word(b, t, &c);
             if c.hoist {
-                edits.insert(
-                    at.0,
-                    at.1,
-                    Tag::IsUnique,
-                    [
-                        word,
-                        if c.eager {
-                            unique_word::HOISTED
-                        } else if !c.pushes {
-                            unique_word::DEFERRED_CACHE
-                        } else {
-                            unique_word::DEFERRED_INIT
-                        },
-                    ],
-                    Ty::VOID,
-                    b.syn[l as usize],
+                // Inserted after [`carry`], which may carry it.
+                let hits = u32_of(t.whits.len());
+                t.whits.extend(
+                    (t.hits.iter())
+                        .filter(|&&(kk, _)| kk as usize == k)
+                        .map(|&(_, x)| x),
                 );
+                let start = u32_of(t.wsteps.len());
+                t.wsteps
+                    .extend_from_slice(&t.csteps[c.start as usize..(c.start + c.len) as usize]);
+                t.waits.push(Wait {
+                    l,
+                    at,
+                    word,
+                    kind: if c.eager {
+                        unique_word::HOISTED
+                    } else if !c.pushes {
+                        unique_word::DEFERRED_CACHE
+                    } else {
+                        unique_word::DEFERRED_INIT
+                    },
+                    local: c.local,
+                    steps: (start, c.len),
+                    hits: (hits, u32_of(t.whits.len()) - hits),
+                });
                 for h in 0..t.hits.len() {
                     let (kk, x) = t.hits[h];
                     if kk as usize != k {

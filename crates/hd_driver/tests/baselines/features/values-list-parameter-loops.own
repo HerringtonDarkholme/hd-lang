@@ -3,9 +3,11 @@
 # @build: v8 release
 # Feature: a `&mut List` parameter written by two loops in turn, called from a
 # caller's loop with its own fresh local (bench nbody advance).
-# Each loop makes the list unique once, before it runs
-# (`rt:list_unique` under `0 < n`), and no element write checks its
-# bounds: the rising proof clears the counted stores.
+# The first loop makes the list unique once, before it runs
+# (`rt:list_unique` under `0 < n`); the second's check is carried
+# (#2919): it runs only when the first did not, under that check's flag.
+# No element write checks its bounds: the rising proof clears the
+# counted stores.
 pub struct Body:
     pub x: f64
     pub v: f64
@@ -73,10 +75,10 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %40 = Store [$8] %39 : ()
 >   %41 = Read copy [%36 .inclusive] : bool
 >   %42 = Store [$9] %41 : ()
->   %43 = Read borrow [*$0] : List[Body]
->   %44 = Intrinsic ListLen [%43] : usize
->   %45 = Store [$12] %44 : ()
->   %46 = IsUnique hoisted [*$0] : List[Body]
+>   %43 = IsUnique carried [*$0] : ()
+>   %44 = Read borrow [*$0] : List[Body]
+>   %45 = Intrinsic ListLen [%44] : usize
+>   %46 = Store [$12] %45 : ()
 >   %47 = Read copy [$7] : usize
 >   %48 = Read copy [$8] : usize
 >   %49 = Prim Lt [%47 %48] : bool
@@ -94,13 +96,13 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
         bodies[i].x = bodies[i].x + dt * bodies[i].v
 >   %55 = Read copy [$10] : usize
 >   %56 = Read copy [$10] : usize
->   %57 = Read copy [%46 [%56] .x] : f64
+>   %57 = Read copy [%44 [%56] .x] : f64
 >   %58 = Read copy [$1] : f64
 >   %59 = Read copy [$10] : usize
->   %60 = Read copy [%46 [%59] .v] : f64
+>   %60 = Read copy [%44 [%59] .v] : f64
 >   %61 = Prim Mul [%58 %60] : f64
 >   %62 = Prim Add [%57 %61] : f64
->   %63 = Store [%46 [%55] .x] %62 : ()
+>   %63 = Store [%44 [%55] .x] %62 : ()
 >   summary kept [] writes
 >   loop %34 keeps [*$0] (-..-)
 >   loop %69 keeps [*$0] (-..-)

@@ -1519,6 +1519,11 @@ struct Em<'i, 'a, 'm> {
     hoisted: Vec<u32>,
     /// Deferred uniqueness flags, keyed by the pass's canonical place.
     deferred_uniques: HashMap<u32, (u32, bool)>,
+    /// Carried uniqueness flags (`unique_word::CARRIED`), keyed by place
+    /// word: set when a check of that word ran since the last hoisted
+    /// one's guard. `None` until a hoisted check asks which words a
+    /// carried check names ([`Em::carried_flag`]).
+    carried: Option<HashMap<u32, Option<u32>>>,
     /// The `Read` right after a plain `IsUnique` of its place, and the
     /// local holding the buffer the check left ([`Em::own_unique`]).
     walked: Option<(u32, u32)>,
@@ -1717,6 +1722,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             taken: HashMap::default(),
             hoisted: Vec::new(),
             deferred_uniques: HashMap::default(),
+            carried: None,
             walked: None,
             walked_store: None,
             walked_access: HashMap::default(),

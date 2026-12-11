@@ -257,6 +257,7 @@ impl Pass<'_> {
                         unique_word::HOISTED
                             | unique_word::DEFERRED_INIT
                             | unique_word::DEFERRED_CACHE
+                            | unique_word::CARRIED
                     ));
             if !ours {
                 break;

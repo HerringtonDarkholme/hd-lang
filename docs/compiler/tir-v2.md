@@ -833,6 +833,39 @@ Why it is sound: a buffer made unique before the loop stays unique,
 since nothing in the loop can make a second owner (rule 2) and nothing
 outside can reach the place while the loop runs (rule 3).
 
+**Carried uniqueness** (#2919). The same argument holds after the loop:
+its last round leaves the buffer as unique as its first found it. So a
+hoisted check of `p` before a later loop of the same block repeats one
+before an earlier loop when every statement between them adds no owner
+(operators, constructions, stores and reads that cannot reach `p`'s
+header, `borrow` reads of `p` that no use keeps, retains of values made
+after the first check). A call, a suspension, a `Ref`, a branch, a copy
+of `p` and any other loop stop the fact; a loop between that hoists its
+own check of `p` carries it, and that check is carried in turn. The
+earlier check runs only when its loop's entry test lets it, so a
+zero-trip first loop leaves the buffer unchecked. The later check is
+kept as `unique_word::CARRIED`: it runs where it stands, before any
+length read the proofs add for its loop, only when no check of its
+place word ran since the last hoisted one's guard. The backend keeps
+one flag local per place word: set to each hoisted check's guard
+condition, and by each carried check that runs. A deferred decision before the later
+loop becomes that carried check, and its loop's checks go.
+
+The rule was picked over proving that the later loop's entry test
+implies the earlier one's: the flag covers any pair of tests, while the
+implication needs a value numbering of both tests' replayed prefixes
+and holds only for equal or ordered bounds. A carried check costs a
+`local.tee` of the guard's condition and a test where a check was a
+guarded call; when both loops test the same bound, Cranelift folds the
+flag into that test. With a zero-trip
+first loop and a shared buffer it copies even when its own loop is
+empty too, a copy the guarded check would have skipped. Followed:
+LLVM's EarlyCSE (a scoped table of available facts, cleared by what
+may write) and Swift's `COWArrayOpts`, which hoists `make_mutable` by
+the same no-retain-between proof. The owned verifier proves each
+carried check again on the final body (`own::hoist::carries`), and its
+loop by rules 2 and 3 as a hoisted check's.
+
 In one block, a direct call receiving only scalar values and local
 mutable element references preserves the uniqueness of a private collection
 local. Its root is neither captured nor addressed as a whole. Making

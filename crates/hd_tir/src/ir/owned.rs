@@ -292,7 +292,13 @@ fn change_places(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
     // The places hoisted `IsUnique`s name, collected once: a change in
     // their loop reads its place there, away from any `IsUnique`.
     let hoisted: hd_base::HashSet<Place> = (0..n)
-        .filter(|&x| b.tags[x] == Tag::IsUnique && b.data[x][1] == super::unique_word::HOISTED)
+        .filter(|&x| {
+            b.tags[x] == Tag::IsUnique
+                && matches!(
+                    b.data[x][1],
+                    super::unique_word::HOISTED | super::unique_word::CARRIED
+                )
+        })
         .filter_map(|x| b.decode_place(b.data[x][0]))
         .collect();
     charge(n);
@@ -336,7 +342,9 @@ fn change_places(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
 /// Hoisting's `IsUnique`s (`docs/compiler/tir-v2.md`, "Hoisting"): what
 /// the pass relies on, which its edit-batch mates could break.
 fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
-    use super::unique_word::{DEFERRED, DEFERRED_CACHE, DEFERRED_INIT, FRESH, HOISTED, REPEAT};
+    use super::unique_word::{
+        CARRIED, DEFERRED, DEFERRED_CACHE, DEFERRED_INIT, FRESH, HOISTED, REPEAT,
+    };
     use crate::own::hoist;
     let n = b.len();
     // A fresh buffer's `IsUnique` is of a place that keeps it fresh, and one
@@ -363,8 +371,10 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
                     u32_of(i),
                     "a fresh `IsUnique` of a place that may share its buffer".into(),
                 );
-            } else if matches!(w, 0 | HOISTED | DEFERRED | DEFERRED_INIT | DEFERRED_CACHE)
-                && is_fresh
+            } else if matches!(
+                w,
+                0 | HOISTED | DEFERRED | DEFERRED_INIT | DEFERRED_CACHE | CARRIED
+            ) && is_fresh
             {
                 err(
                     errs,
@@ -451,9 +461,18 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
             );
             continue;
         }
+        if w == CARRIED && !hoist::carries(b, topo, &users, i) {
+            err(
+                errs,
+                u32_of(i),
+                "a carried `IsUnique` with no earlier check of its place a loop keeps unique"
+                    .into(),
+            );
+            continue;
+        }
         if !matches!(
             w,
-            0 | HOISTED | FRESH | REPEAT | DEFERRED_INIT | DEFERRED | DEFERRED_CACHE
+            0 | HOISTED | FRESH | REPEAT | DEFERRED_INIT | DEFERRED | DEFERRED_CACHE | CARRIED
         ) {
             err(
                 errs,
@@ -462,27 +481,31 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
             );
             continue;
         }
-        if !matches!(w, HOISTED | DEFERRED_INIT | DEFERRED_CACHE) {
+        if !matches!(w, HOISTED | DEFERRED_INIT | DEFERRED_CACHE | CARRIED) {
             continue;
         }
         let at = blk[i];
-        let next = (at != NONE)
-            .then(|| {
-                b.record(b.data[at as usize][0])[pos[i] as usize + 1..]
-                    .iter()
-                    .copied()
-                    .find(|&x| {
-                        let tag = b.tags[x as usize];
-                        // A block in the list is one a statement runs.
-                        tag != Tag::Block
-                            && !(tag == Tag::IsUnique
-                                && matches!(
-                                    b.data[x as usize][1],
-                                    HOISTED | DEFERRED_INIT | DEFERRED_CACHE
-                                ))
-                    })
-            })
-            .flatten();
+        let next = if w == CARRIED {
+            hoist::carried_loop(b, topo, &users, i)
+        } else {
+            (at != NONE)
+                .then(|| {
+                    b.record(b.data[at as usize][0])[pos[i] as usize + 1..]
+                        .iter()
+                        .copied()
+                        .find(|&x| {
+                            let tag = b.tags[x as usize];
+                            // A block in the list is one a statement runs.
+                            tag != Tag::Block
+                                && !(tag == Tag::IsUnique
+                                    && matches!(
+                                        b.data[x as usize][1],
+                                        HOISTED | DEFERRED_INIT | DEFERRED_CACHE
+                                    ))
+                        })
+                })
+                .flatten()
+        };
         let Some(l) = next.filter(|&x| b.tags[x as usize] == Tag::Loop) else {
             err(
                 errs,

@@ -1149,11 +1149,33 @@ impl Em<'_, '_, '_> {
     /// `IsUnique` `i`: the list's or map's buffer made the place's own
     /// (`rt:list_unique`, `rt:map_unique`), and stored there.
     pub(super) fn own_unique(&mut self, i: u32) -> StageResult<()> {
-        use hd_tir::ir::unique_word::{DEFERRED_CACHE, DEFERRED_INIT, FRESH, HOISTED, REPEAT};
+        use hd_tir::ir::unique_word::{
+            CARRIED, DEFERRED_CACHE, DEFERRED_INIT, FRESH, HOISTED, REPEAT,
+        };
         match self.b.data[i as usize][1] {
             // Of a buffer nothing else can hold, or one an earlier proof
             // left unique: no check.
             FRESH | REPEAT => return Ok(()),
+            // Where it stands, unless a check of its place word ran: the
+            // last hoisted one's guard set their flag, or a carried one.
+            CARRIED => {
+                let word = self.b.data[i as usize][0];
+                // ruled out: a carried check names its own word.
+                let flag = self
+                    .carried_flag(word)
+                    .unwrap_or_else(|| self.f.local(Val::I32));
+                self.f.get(flag);
+                self.f.op(I::I32Eqz);
+                self.f.op(I::If(BlockType::Empty));
+                let was = self.f.reason;
+                self.f.reason = hd_tir::own::reason(self.b, i as usize);
+                self.unique_at(i)?;
+                self.f.reason = was;
+                self.f.i32(1);
+                self.f.set(flag);
+                self.f.op(I::End);
+                return Ok(());
+            }
             // It runs at the loop that follows (`Em::hoisted_uniques`).
             HOISTED | DEFERRED_INIT | DEFERRED_CACHE => {
                 self.hoisted.push(i);
