@@ -26,117 +26,117 @@
         call $rt:list_unique'1
       end
       i32.store $heap
-    end
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.tee $k
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.tee $k
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
     ;; 8 |         total += rows[i][k]
-        local.get $rows
-        i32.load $heap
-        local.set $t0
-        local.get $i
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        local.get $i
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap offset=16
-        local.set $t0
-        local.tee $t2
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $total
-        local.get $t0
-        local.get $t2
-        i32.const 8
-        i32.mul
-        i32.add
-        f64.load $heap offset=16
-        f64.add
-        local.set $total
+          local.get $rows
+          i32.load $heap
+          local.set $t0
+          local.get $i
+          local.get $t0
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t0
+          local.get $i
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap offset=16
+          local.set $t0
+          local.tee $t2
+          local.get $t0
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $total
+          local.get $t0
+          local.get $t2
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap offset=16
+          f64.add
+          local.set $total
     ;; 9 |         rows[i][k] = total
-        local.get $i
-        local.get $rows
-        i32.load $heap
-        local.set $t0
-        local.tee $t2
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.tee $t2
-        i32.load $heap offset=16
-        local.tee $t0
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if (result i32)
+          local.get $i
+          local.get $rows
+          i32.load $heap
+          local.set $t0
+          local.tee $t2
           local.get $t0
-        else
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
           local.get $t0
-          call $rt:list_unique'2
-        end
-        local.set $t0
-        local.get $t2
-        local.get $t0
-        i32.store $heap offset=16
-        local.get $rows
-        i32.load $heap
-        local.get $i
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap offset=16
-        local.set $t0
-        local.get $k
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        local.get $k
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $total
-        f64.store $heap offset=16
+          local.get $t2
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $t2
+          i32.load $heap offset=16
+          local.tee $t0
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          i32.const 1
+          i32.eq
+          if (result i32)
+            local.get $t0
+          else
+            local.get $t0
+            call $rt:list_unique'2
+          end
+          local.set $t0
+          local.get $t2
+          local.get $t0
+          i32.store $heap offset=16
+          local.get $rows
+          i32.load $heap
+          local.get $i
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap offset=16
+          local.set $t0
+          local.get $k
+          local.get $t0
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t0
+          local.get $k
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $total
+          f64.store $heap offset=16
     ;; 7 |     for k in 0..n:
-        br 0
+          br 0
+        end
       end
     end
     ;; 10 |     total

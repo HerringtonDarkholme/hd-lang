@@ -17,65 +17,65 @@
       i32.load $heap
       call $rt:list_unique
       i32.store $heap
-    end
-    block
-      local.get $source
-      i32.const 16
-      i32.add
-      local.set $t1
-      loop
-        local.get $t2
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
+      block
+        local.get $source
+        i32.const 16
         i32.add
-        i32.load $heap
-        local.set $i
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
-        block
-          br 0
-          unreachable
-        end
+        local.set $t1
+        loop
+          local.get $t2
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t2
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $i
+          local.get $t2
+          i32.const 1
+          i32.add
+          local.set $t2
+          block
+            br 0
+            unreachable
+          end
     ;; 20 |         xs.push(i)
-        local.get $xs
-        i32.load $heap
-        local.tee $t3
-        i32.load $heap offset=4
-        local.tee $t4
-        local.get $t3
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t3
-          i32.const 0
-          call_indirect $table0 (param i32) (result i32)
-          local.set $t3
           local.get $xs
+          i32.load $heap
+          local.tee $t3
+          i32.load $heap offset=4
+          local.tee $t4
           local.get $t3
-          i32.store $heap
-        end
-        local.get $t3
-        local.get $t4
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $i
-        i32.store $heap offset=16
-        local.get $t3
-        local.get $t4
-        i32.const 1
-        i32.add
-        i32.store $heap offset=4
+          i32.load $heap
+          i32.eq
+          if
+            local.get $t3
+            i32.const 0
+            call_indirect $table0 (param i32) (result i32)
+            local.set $t3
+            local.get $xs
+            local.get $t3
+            i32.store $heap
+          end
+          local.get $t3
+          local.get $t4
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $i
+          i32.store $heap offset=16
+          local.get $t3
+          local.get $t4
+          i32.const 1
+          i32.add
+          i32.store $heap offset=4
     ;; 19 |     for i in source:
-        br 0
+          br 0
+        end
       end
     end
   )
@@ -166,52 +166,52 @@
       i32.load $heap
       call $rt:list_unique
       i32.store $heap
-    end
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+      block
+        loop
+          local.get $t0
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t0
+          local.get $t0
+          i32.const 1
+          i32.add
+          local.set $t0
     ;; 16 |         xs.push(i)
-        local.set $t1
-        local.get $xs
-        i32.load $heap
-        local.tee $t2
-        i32.load $heap offset=4
-        local.tee $t3
-        local.get $t2
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t2
-          i32.const 0
-          call_indirect $table0 (param i32) (result i32)
-          local.set $t2
+          local.set $t1
           local.get $xs
+          i32.load $heap
+          local.tee $t2
+          i32.load $heap offset=4
+          local.tee $t3
           local.get $t2
-          i32.store $heap
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $t1
-        i32.store $heap offset=16
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.add
-        i32.store $heap offset=4
+          i32.load $heap
+          i32.eq
+          if
+            local.get $t2
+            i32.const 0
+            call_indirect $table0 (param i32) (result i32)
+            local.set $t2
+            local.get $xs
+            local.get $t2
+            i32.store $heap
+          end
+          local.get $t2
+          local.get $t3
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.store $heap offset=16
+          local.get $t2
+          local.get $t3
+          i32.const 1
+          i32.add
+          i32.store $heap offset=4
     ;; 15 |     for i in 0..n:
-        br 0
+          br 0
+        end
       end
     end
   )

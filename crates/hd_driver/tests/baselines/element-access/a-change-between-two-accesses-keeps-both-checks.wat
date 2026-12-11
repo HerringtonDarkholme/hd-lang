@@ -721,66 +721,66 @@
         call $rt:list_unique
       end
       local.set $xs
-    end
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 60 |         s += ys[j]
-        local.get $j
-        local.get $xs
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $s
-        local.get $xs
-        local.get $j
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap offset=16
-        i64.add
-        local.tee $s
-    ;; 61 |         ys.push(s)
-        local.set $t1
-        local.get $xs
-        local.tee $t2
-        i32.load $heap offset=4
-        local.tee $t3
-        local.get $t2
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t2
+      block
+        loop
+          local.get $t0
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t0
           i32.const 1
-          call_indirect $table0 (param i32) (result i32)
+          i32.add
+          local.set $t0
+    ;; 60 |         s += ys[j]
+          local.get $j
+          local.get $xs
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic'1
+            unreachable
+          end
+          local.get $s
+          local.get $xs
+          local.get $j
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap offset=16
+          i64.add
+          local.tee $s
+    ;; 61 |         ys.push(s)
+          local.set $t1
+          local.get $xs
           local.tee $t2
-          local.set $xs
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $t1
-        i64.store $heap offset=16
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.add
-        i32.store $heap offset=4
+          i32.load $heap offset=4
+          local.tee $t3
+          local.get $t2
+          i32.load $heap
+          i32.eq
+          if
+            local.get $t2
+            i32.const 1
+            call_indirect $table0 (param i32) (result i32)
+            local.tee $t2
+            local.set $xs
+          end
+          local.get $t2
+          local.get $t3
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $t1
+          i64.store $heap offset=16
+          local.get $t2
+          local.get $t3
+          i32.const 1
+          i32.add
+          i32.store $heap offset=4
     ;; 59 |     for _ in 0..n:
-        br 0
+          br 0
+        end
       end
     end
     block

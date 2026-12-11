@@ -3,58 +3,61 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $sort (param $items i32) (local $t0 i32) (local $j i32) (local $t2 i32) (local $t1 i32)
     ;; ...
-    block
-      loop
-        ;; ...
+    if
+      ;; ...
+      block
+        loop
+          ;; ...
     ;; 11 |         while j > 0:
-        block
-          local.get $t0
-          i32.const 16
-          i32.add
-          local.set $t1
-          loop
-            local.get $j
-            i32.eqz
-            br_if 1
+          block
+            local.get $t0
+            i32.const 16
+            i32.add
+            local.set $t1
+            loop
+              local.get $j
+              i32.eqz
+              br_if 1
     ;; 12 |             if items[j - 1] <= key:
-            local.get $t1
-            local.get $j
-            i32.const 1
-            i32.sub
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.get $items
-            i32.le_s
-            br_if 1
+              local.get $t1
+              local.get $j
+              i32.const 1
+              i32.sub
+              i32.const 4
+              i32.mul
+              i32.add
+              i32.load $heap
+              local.get $items
+              i32.le_s
+              br_if 1
     ;; 14 |             items[j] = items[j - 1]
-            local.get $t1
-            local.get $j
-            i32.const 1
-            i32.sub
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.set $t2
-            local.get $t1
-            local.get $j
-            i32.const 4
-            i32.mul
-            i32.add
-            local.get $t2
-            i32.store $heap
+              local.get $t1
+              local.get $j
+              i32.const 1
+              i32.sub
+              i32.const 4
+              i32.mul
+              i32.add
+              i32.load $heap
+              local.set $t2
+              local.get $t1
+              local.get $j
+              i32.const 4
+              i32.mul
+              i32.add
+              local.get $t2
+              i32.store $heap
     ;; 15 |             j = j - 1
-            local.get $j
-            i32.const 1
-            i32.sub
-            local.set $j
+              local.get $j
+              i32.const 1
+              i32.sub
+              local.set $j
     ;; 11 |         while j > 0:
-            br 0
+              br 0
+            end
           end
+          ;; ...
         end
-        ;; ...
       end
     end
   )

@@ -18,55 +18,55 @@
       local.get $items
       local.get $t1
       i32.store $heap
-    end
-    block
-      local.get $t1
-      i32.const 16
-      i32.add
-      local.set $t2
-      loop
-        local.get $start
-        i32.eqz
-        br_if 1
+      block
+        local.get $t1
+        i32.const 16
+        i32.add
+        local.set $t2
+        loop
+          local.get $start
+          i32.eqz
+          br_if 1
     ;; 12 |         items[j] = items[j - 1]
-        local.get $start
-        i32.const 1
-        i32.sub
-        local.tee $items
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t2
-        local.get $items
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $items
-        local.get $start
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t2
-        local.get $start
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $items
-        i32.store $heap
+          local.get $start
+          i32.const 1
+          i32.sub
+          local.tee $items
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t2
+          local.get $items
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $items
+          local.get $start
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $t2
+          local.get $start
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $items
+          i32.store $heap
     ;; 13 |         j = j - 1
-        local.get $start
-        i32.const 1
-        i32.sub
-        local.set $start
+          local.get $start
+          i32.const 1
+          i32.sub
+          local.set $start
     ;; 11 |     while j > 0:
-        br 0
+          br 0
+        end
       end
     end
     ;; ...

@@ -1,0 +1,30 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A loop that returns a reference or a captured value keeps its original
+# exit path, including the value's loan and the capture's ownership.
+use std.testing.assert_equal
+
+fn reference_result['a](xs: &'a mut List[u64], bound: usize) -> &'a List[u64]:
+    while xs.len() < bound:
+        xs.push(2)
+    else:
+        xs
+
+fn captured_result(xs: &mut List[u64], bound: usize) -> fn() -> usize:
+    while xs.len() < bound:
+        xs.push(3)
+    else:
+        snapshot := *xs
+        fn(): snapshot.len()
+
+pub fn main() -> void $ Console:
+    let mut xs: List[u64] = []
+    empty := reference_result(&mut xs, 0)
+    assert_equal(empty.len(), 0, reason="an empty loop returns its reference")
+    filled := reference_result(&mut xs, 3)
+    assert_equal(filled.len(), 3, reason="a growing loop returns its reference")
+    first := captured_result(&mut xs, 3)
+    second := captured_result(&mut xs, 5)
+    assert_equal(first(), 3, reason="the earlier capture retains its snapshot")
+    assert_equal(second(), 5, reason="the later capture sees the grown value")
+    println("loop exit values preserved")

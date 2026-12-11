@@ -58,7 +58,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $bump_after_call (param $n i32) (param $others i32) (result i32) (local $t1 i32) (local $o i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $bump_after_call (param $n i32) (param $others i32) (result i32) (local $t1 i32) (local $t2 i32) (local $o i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32)
     ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
@@ -79,19 +79,19 @@
     i32.const -1
     call $rt:list_room
     local.tee $t1
-    local.tee $o
+    local.tee $t2
     i32.load $heap offset=4
-    local.set $t2
-    local.get $o
+    local.set $o
     local.get $t2
+    local.get $o
     i32.add
     i32.const 16
     i32.add
     i32.const 0
     local.get $n
     call $rt:memory_fill/0/0
-    local.get $o
     local.get $t2
+    local.get $o
     local.get $n
     i32.add
     i32.store $heap offset=4
@@ -139,179 +139,179 @@
     if
       local.get $t0
       i32.load $heap offset=8
-      local.tee $o
+      local.tee $t2
       i32.const 8
       i32.sub
       i32.load $heap
       i32.const 1
       i32.eq
       if (result i32)
-        local.get $o
+        local.get $t2
       else
-        local.get $o
+        local.get $t2
         call $rt:list_unique
       end
-      local.set $t3
+      local.set $t2
       local.get $t0
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
-    end
-    block
-      local.get $others
-      i32.const 16
-      i32.add
-      local.set $t4
-      local.get $t3
-      i32.const 16
-      i32.add
-      local.set $t5
-      loop
-        local.get $t6
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t4
-        local.get $t6
-        i32.const 4
-        i32.mul
+      block
+        local.get $others
+        i32.const 16
         i32.add
-        i32.load $heap
-        local.set $o
-        local.get $t6
-        i32.const 1
-        i32.add
-        local.set $t6
-        block
-          br 0
-          unreachable
-        end
-    ;; 25 |         c := counts[o]
-        local.get $o
-        local.get $t1
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t5
-        local.get $o
-        i32.add
-        i32.load8_u $heap
-    ;; 26 |         touch(&mut seen)
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $touch
-    ;; 27 |         counts[o] = c.wrapping_add(1)
-        i32.const 1
-        i32.add
-        local.set $t2
-        local.get $o
-        local.get $t1
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t5
-        local.get $o
-        i32.add
+        local.set $t3
         local.get $t2
-        i32.store8 $heap
+        i32.const 16
+        i32.add
+        local.set $t4
+        loop
+          local.get $t5
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t3
+          local.get $t5
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $o
+          local.get $t5
+          i32.const 1
+          i32.add
+          local.set $t5
+          block
+            br 0
+            unreachable
+          end
+    ;; 25 |         c := counts[o]
+          local.get $o
+          local.get $t1
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t4
+          local.get $o
+          i32.add
+          i32.load8_u $heap
+    ;; 26 |         touch(&mut seen)
+          local.get $t0
+          i32.const 24
+          i32.add
+          call $touch
+    ;; 27 |         counts[o] = c.wrapping_add(1)
+          i32.const 1
+          i32.add
+          local.set $t6
+          local.get $o
+          local.get $t1
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t4
+          local.get $o
+          i32.add
+          local.get $t6
+          i32.store8 $heap
     ;; 24 |     for o in others:
-        br 0
+          br 0
+        end
       end
     end
     ;; 28 |     counts[0] + seen[0]
     local.get $t0
     i32.load $heap offset=8
-    local.set $o
+    local.set $t2
     i32.const 0
-    local.get $o
+    local.get $t2
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $o
+    local.get $t2
     i32.load8_u $heap offset=16
     local.set $n
     local.get $t0
     i32.load $heap offset=8
-    local.set $o
+    local.set $t2
     block
-      local.get $o
+      local.get $t2
       i32.eqz
       br_if 0
-      local.get $o
+      local.get $t2
       i32.const 8
       i32.sub
       local.tee $others
       i32.load $heap
-      local.tee $t6
+      local.tee $t5
       i32.const 1
       i32.gt_u
       if
         local.get $others
-        local.get $t6
+        local.get $t5
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t6
+        local.get $t5
         if
-          local.get $o
+          local.get $t2
           call $rt:release_ref
         end
       end
     end
     local.get $t0
     i32.load $heap offset=24
-    local.set $o
+    local.set $t2
     i32.const 0
-    local.get $o
+    local.get $t2
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $o
+    local.get $t2
     i32.load8_u $heap offset=16
-    local.set $t3
+    local.set $t1
     local.get $t0
     i32.load $heap offset=24
-    local.set $o
+    local.set $t2
     block
-      local.get $o
+      local.get $t2
       i32.eqz
       br_if 0
-      local.get $o
+      local.get $t2
       i32.const 8
       i32.sub
       local.tee $others
       i32.load $heap
-      local.tee $t6
+      local.tee $t5
       i32.const 1
       i32.gt_u
       if
         local.get $others
-        local.get $t6
+        local.get $t5
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t6
+        local.get $t5
         if
-          local.get $o
+          local.get $t2
           call $rt:release_ref
         end
       end
     end
     local.get $n
-    local.get $t3
+    local.get $t1
     i32.add
     i32.const 255
     i32.and
@@ -321,7 +321,7 @@
     i32.add
     global.set $stack
   )
-  (func $bump (param $n i32) (param $others i32) (result i32) (local $t1 i32) (local $o i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $bump (param $n i32) (param $others i32) (result i32) (local $t1 i32) (local $t2 i32) (local $o i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t3 i32) (local $t4 i32)
     ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
@@ -342,19 +342,19 @@
     i32.const -1
     call $rt:list_room
     local.tee $t1
-    local.tee $o
+    local.tee $t2
     i32.load $heap offset=4
-    local.set $t2
-    local.get $o
+    local.set $o
     local.get $t2
+    local.get $o
     i32.add
     i32.const 16
     i32.add
     i32.const 0
     local.get $n
     call $rt:memory_fill/0/0
-    local.get $o
     local.get $t2
+    local.get $o
     local.get $n
     i32.add
     i32.store $heap offset=4
@@ -384,118 +384,118 @@
     if
       local.get $t0
       i32.load $heap offset=8
-      local.tee $o
+      local.tee $t2
       i32.const 8
       i32.sub
       i32.load $heap
       i32.const 1
       i32.eq
       if (result i32)
-        local.get $o
+        local.get $t2
       else
-        local.get $o
+        local.get $t2
         call $rt:list_unique
       end
-      local.set $t3
+      local.set $t2
       local.get $t0
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
-    end
-    block
-      local.get $others
-      i32.const 16
-      i32.add
-      local.set $t4
-      local.get $t3
-      i32.const 16
-      i32.add
-      local.set $t5
-      loop
-        local.get $t6
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t4
-        local.get $t6
-        i32.const 4
-        i32.mul
+      block
+        local.get $others
+        i32.const 16
         i32.add
-        i32.load $heap
-        local.set $o
-        local.get $t6
-        i32.const 1
-        i32.add
-        local.set $t6
-        block
-          br 0
-          unreachable
-        end
-    ;; 17 |         counts[o] = counts[o].wrapping_add(1)
-        local.get $o
-        local.get $t1
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t5
-        local.get $o
-        i32.add
-        i32.load8_u $heap
-        i32.const 1
-        i32.add
-        local.set $t2
-        local.get $t5
-        local.get $o
-        i32.add
+        local.set $t3
         local.get $t2
-        i32.store8 $heap
+        i32.const 16
+        i32.add
+        local.set $t4
+        loop
+          local.get $t5
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t3
+          local.get $t5
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $o
+          local.get $t5
+          i32.const 1
+          i32.add
+          local.set $t5
+          block
+            br 0
+            unreachable
+          end
+    ;; 17 |         counts[o] = counts[o].wrapping_add(1)
+          local.get $o
+          local.get $t1
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t4
+          local.get $o
+          i32.add
+          i32.load8_u $heap
+          i32.const 1
+          i32.add
+          local.set $t6
+          local.get $t4
+          local.get $o
+          i32.add
+          local.get $t6
+          i32.store8 $heap
     ;; 16 |     for o in others:
-        br 0
+          br 0
+        end
       end
     end
     ;; 18 |     counts[0]
     local.get $t0
     i32.load $heap offset=8
-    local.set $o
+    local.set $t2
     i32.const 0
-    local.get $o
+    local.get $t2
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $o
+    local.get $t2
     i32.load8_u $heap offset=16
     local.set $n
     ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i32.load $heap offset=8
-    local.set $o
+    local.set $t2
     block
-      local.get $o
+      local.get $t2
       i32.eqz
       br_if 0
-      local.get $o
+      local.get $t2
       i32.const 8
       i32.sub
       local.tee $others
       i32.load $heap
-      local.tee $t6
+      local.tee $t5
       i32.const 1
       i32.gt_u
       if
         local.get $others
-        local.get $t6
+        local.get $t5
         i32.const 1
         i32.sub
         i32.store $heap
       else
-        local.get $t6
+        local.get $t5
         if
-          local.get $o
+          local.get $t2
           call $rt:release_ref
         end
       end

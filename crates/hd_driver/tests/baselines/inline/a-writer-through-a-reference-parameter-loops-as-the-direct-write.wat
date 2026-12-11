@@ -20,44 +20,44 @@
       local.get $buf
       local.get $t1
       i32.store $heap
-    end
-    block
-      local.get $t1
-      i32.const 16
-      i32.add
-      local.set $t2
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      block
+        local.get $t1
+        i32.const 16
+        i32.add
+        local.set $t2
+        loop
+          local.get $i
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
     ;; 18 |         buf[i] = buf[i] * 0.5 + 1.0
-        local.get $t2
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        f64.load $heap
-        f64.const 0x1p-1
-        f64.mul
-        f64.const 0x1p+0
-        f64.add
-        local.set $t3
-        local.get $t2
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $t3
-        f64.store $heap
+          local.get $t2
+          local.get $i
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap
+          f64.const 0x1p-1
+          f64.mul
+          f64.const 0x1p+0
+          f64.add
+          local.set $t3
+          local.get $t2
+          local.get $i
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $t3
+          f64.store $heap
     ;; 19 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 1
+          i32.add
+          local.set $i
     ;; 17 |     while i < buf.len():
-        br 0
+          br 0
+        end
       end
     end
   )
@@ -78,44 +78,44 @@
       local.get $buf
       local.get $t1
       i32.store $heap
-    end
-    block
-      local.get $t1
-      i32.const 16
-      i32.add
-      local.set $t2
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      block
+        local.get $t1
+        i32.const 16
+        i32.add
+        local.set $t2
+        loop
+          local.get $i
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
     ;; 24 |         put(buf, i, buf[i] * 0.5 + 1.0)
-        local.get $t2
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        f64.load $heap
-        f64.const 0x1p-1
-        f64.mul
-        f64.const 0x1p+0
-        f64.add
-        local.set $v
-        local.get $t2
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $v
-        f64.store $heap
+          local.get $t2
+          local.get $i
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap
+          f64.const 0x1p-1
+          f64.mul
+          f64.const 0x1p+0
+          f64.add
+          local.set $v
+          local.get $t2
+          local.get $i
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $v
+          f64.store $heap
     ;; 25 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 1
+          i32.add
+          local.set $i
     ;; 23 |     while i < buf.len():
-        br 0
+          br 0
+        end
       end
     end
   )

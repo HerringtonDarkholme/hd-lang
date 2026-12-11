@@ -137,92 +137,92 @@
       local.get $items
       local.get $t1
       i32.store $heap
-    end
-    local.get $n
-    i64.extend_i32_u
-    i64.const 0
-    i64.mul
-    i64.const 1
-    i64.add
-    local.get $t0
-    i64.extend_i32_u
-    i64.lt_s
-    if
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+      local.get $n
+      i64.extend_i32_u
+      i64.const 0
+      i64.mul
+      i64.const 1
+      i64.add
+      local.get $t0
+      i64.extend_i32_u
+      i64.lt_s
+      if
+        block
+          loop
+            local.get $i
+            local.get $n
+            i32.lt_u
+            i32.eqz
+            br_if 1
     ;; 19 |             items[0] += Probes::step(i)
-          local.get $t1
-          local.get $t1
-          i32.load $heap offset=16
-          local.get $i
-          call $"impl Probes.step"
-          i32.add
-          i32.store $heap offset=16
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=16
+            local.get $i
+            call $"impl Probes.step"
+            i32.add
+            i32.store $heap offset=16
     ;; 20 |             items[1] += 1
-          local.get $t1
-          local.get $t1
-          i32.load $heap offset=20
-          i32.const 1
-          i32.add
-          i32.store $heap offset=20
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=20
+            i32.const 1
+            i32.add
+            i32.store $heap offset=20
     ;; 21 |             i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
+            local.get $i
+            i32.const 1
+            i32.add
+            local.set $i
     ;; 18 |         while i < n:
-          br 0
+            br 0
+          end
         end
-      end
-    else
-      block
-        loop
-          local.get $i
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
+      else
+        block
+          loop
+            local.get $i
+            local.get $n
+            i32.lt_u
+            i32.eqz
+            br_if 1
     ;; 19 |             items[0] += Probes::step(i)
-          i32.const 0
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t1
-          local.get $t1
-          i32.load $heap offset=16
-          local.get $i
-          call $"impl Probes.step"
-          i32.add
-          i32.store $heap offset=16
+            i32.const 0
+            local.get $t0
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=16
+            local.get $i
+            call $"impl Probes.step"
+            i32.add
+            i32.store $heap offset=16
     ;; 20 |             items[1] += 1
-          i32.const 1
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t1
-          local.get $t1
-          i32.load $heap offset=20
-          i32.const 1
-          i32.add
-          i32.store $heap offset=20
+            i32.const 1
+            local.get $t0
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t1
+            local.get $t1
+            i32.load $heap offset=20
+            i32.const 1
+            i32.add
+            i32.store $heap offset=20
     ;; 21 |             i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
+            local.get $i
+            i32.const 1
+            i32.add
+            local.set $i
     ;; 18 |         while i < n:
-          br 0
+            br 0
+          end
         end
       end
     end

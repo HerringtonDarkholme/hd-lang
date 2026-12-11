@@ -18,56 +18,56 @@
       i32.load $heap
       call $rt:list_unique
       i32.store $heap
-    end
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-        local.get $xs
-        i32.load $heap
-        local.set $x
-        local.tee $t2
-        local.get $x
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $x
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.const 16
-        i32.add
-        local.set $x
-        block
-          br 0
-          unreachable
-        end
+      block
+        loop
+          local.get $t1
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
+          local.get $xs
+          i32.load $heap
+          local.set $x
+          local.tee $t2
+          local.get $x
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $x
+          local.get $t2
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.const 16
+          i32.add
+          local.set $x
+          block
+            br 0
+            unreachable
+          end
     ;; 10 |         if *x > limit:
-        local.get $x
-        i32.load $heap
-        local.get $limit
-        i32.gt_s
-        if
-    ;; 11 |             return *x
           local.get $x
           i32.load $heap
-          return
+          local.get $limit
+          i32.gt_s
+          if
+    ;; 11 |             return *x
+            local.get $x
+            i32.load $heap
+            return
     ;; 10 |         if *x > limit:
-        end
+          end
     ;; 9 |     for x in &mut *xs:
-        br 0
+          br 0
+        end
       end
     end
     ;; ...

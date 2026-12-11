@@ -1,0 +1,21 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A suspending loop retains its existing guard/cancellation path, including
+# a shared argument and a reference held across the suspension point.
+use std.testing.assert_equal
+use std.time.{Clock, Duration, sleep}
+
+fn fill_async!(xs: &mut List[u64], bound: usize) -> void $ Clock:
+    while xs.len() < bound:
+        sleep!(Duration::milliseconds(0))
+        xs.push(4)
+
+pub fn main!() -> void $ Console + Clock:
+    let mut xs: List[u64] = [1]
+    before := xs
+    fill_async!(&mut xs, 0)
+    assert_equal(xs, [1], reason="an empty suspending loop preserves its value")
+    fill_async!(&mut xs, 3)
+    assert_equal(xs, [1, 4, 4], reason="the loop resumes and appends in order")
+    assert_equal(before, [1], reason="the earlier snapshot remains a value")
+    println("suspending loop exits preserved")

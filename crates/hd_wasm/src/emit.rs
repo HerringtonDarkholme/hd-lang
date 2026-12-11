@@ -2887,7 +2887,7 @@ impl Em<'_, '_, '_> {
             Tag::If => self.control(control::Task::If(i))?,
             Tag::Loop => {
                 self.slot(i)?;
-                self.hoisted_uniques(Some(i))?;
+                let guarded = self.hoisted_uniques(Some(i))?;
                 self.open(Ctl::Brk(i));
                 self.f.op(Instruction::Loop(BlockType::Empty));
                 self.ctl.push(Ctl::Cont(i));
@@ -2897,6 +2897,9 @@ impl Em<'_, '_, '_> {
                 self.f.op(Instruction::Br(0));
                 self.close();
                 self.close();
+                if guarded {
+                    self.close();
+                }
             }
             Tag::Break | Tag::Continue => {
                 // A `Label` operand is one of the body's labels.

@@ -22,78 +22,78 @@
       i32.load $heap offset=4
       call $rt:map_unique
       i32.store $heap offset=4
-    end
-    block
-      loop
-        local.get $frame
-        i32.load $heap
-        i32.load $heap offset=4
-        local.set $t0
-        local.get $index
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      block
+        loop
+          local.get $frame
+          i32.load $heap
+          i32.load $heap offset=4
+          local.set $t0
+          local.get $index
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
     ;; 12 |         frame.entries[frame.keys[index]] = index
-        local.get $frame
-        i32.load $heap
-        local.get $index
-        i32.const 8
-        i32.mul
-        i32.add
-        local.tee $t0
-        i32.load $heap offset=16
-        local.get $t0
-        i32.load $heap offset=20
-        local.set $t0
-        local.tee $t1
-        if
+          local.get $frame
+          i32.load $heap
+          local.get $index
+          i32.const 8
+          i32.mul
+          i32.add
+          local.tee $t0
+          i32.load $heap offset=16
+          local.get $t0
+          i32.load $heap offset=20
+          local.set $t0
+          local.tee $t1
+          if
+            local.get $t1
+            call $retain
+          end
+          local.get $frame
+          i32.load $heap offset=4
+          local.set $t2
           local.get $t1
-          call $retain
-        end
-        local.get $frame
-        i32.load $heap offset=4
-        local.set $t2
-        local.get $t1
-        local.get $t0
-        local.get $t2
-        i64.load $heap offset=24
-        call $rt:map_hash
-        local.set $t3
-        local.get $t2
-        local.get $t3
-        local.get $t1
-        local.get $t0
-        call $rt:map_find
-        local.set $t4
-        local.get $t1
-        if
+          local.get $t0
+          local.get $t2
+          i64.load $heap offset=24
+          call $rt:map_hash
+          local.set $t3
+          local.get $t2
+          local.get $t3
           local.get $t1
-          call $retain
-        end
-        local.get $t2
-        local.get $t3
-        local.get $t4
-        local.get $t1
-        local.get $t0
-        local.get $index
-        call $rt:map_put
-        local.set $t2
-        local.get $frame
-        local.get $t2
-        i32.store $heap offset=4
-        local.get $t1
-        if
+          local.get $t0
+          call $rt:map_find
+          local.set $t4
           local.get $t1
-          call $rt:release_ref
-        end
+          if
+            local.get $t1
+            call $retain
+          end
+          local.get $t2
+          local.get $t3
+          local.get $t4
+          local.get $t1
+          local.get $t0
+          local.get $index
+          call $rt:map_put
+          local.set $t2
+          local.get $frame
+          local.get $t2
+          i32.store $heap offset=4
+          local.get $t1
+          if
+            local.get $t1
+            call $rt:release_ref
+          end
     ;; 13 |         index += 1
-        local.get $index
-        i32.const 1
-        i32.add
-        local.set $index
+          local.get $index
+          i32.const 1
+          i32.add
+          local.set $index
     ;; 11 |     while index < frame.keys.len():
-        br 0
+          br 0
+        end
       end
     end
   )
