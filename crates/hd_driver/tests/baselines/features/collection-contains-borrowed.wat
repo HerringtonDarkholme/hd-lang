@@ -19,18 +19,6 @@
     call $rt:map_lookup
     i32.const 0
     i32.ge_s
-    local.set $items
-    block
-      block
-        local.get $items
-        br_if 0
-        br 1
-        unreachable
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
   )
   (func $"impl[T < Eq] List[T].contains[string]" (param $t0 i32) (param $t5 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)

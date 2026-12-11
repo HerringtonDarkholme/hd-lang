@@ -1,0 +1,77 @@
+# @dump: wat
+# @build: wasmtime release
+# A `match` on an enum whose arms are each a constant integer is its
+# value computed from the tag, with no branch (#3024), as LLVM's
+# `SimplifyCFG` folds a switch that only picks a constant: one variant
+# against the rest is its test (`less`), a run of variants one compare
+# of the tag (`cool`, `late`), other sets a bit of a mask (`warm`),
+# values on a line `c + tag * d` that line (`sign`,
+# `corners`, read through a reference), and other values a shift of a
+# bitmap holding each tag's value (`code`). A comparison's `Ordering`
+# keeps its relation bits and takes the test (`below`).
+enum Color:
+    Red
+    Green
+    Blue
+    Cyan
+    Magenta
+    Yellow
+
+enum Shape:
+    Dot
+    Line(i32)
+    Box(i32, i32)
+
+fn less(o: Ordering) -> bool:
+    match o:
+        .Less => true
+        _ => false
+
+fn sign(o: Ordering) -> i32:
+    match o:
+        .Less => -1
+        .Equal => 0
+        .Greater => 1
+
+fn warm(c: Color) -> bool:
+    match c:
+        .Red => true
+        .Green => false
+        .Blue => false
+        .Cyan => false
+        .Magenta => true
+        .Yellow => true
+
+fn cool(c: Color) -> bool:
+    match c:
+        .Green => true
+        .Blue => true
+        .Red => false
+        _ => true
+
+fn late(c: Color) -> i64:
+    match c:
+        .Red => 5
+        .Green => 5
+        .Blue => 5
+        _ => 11
+
+fn code(c: Color) -> u8:
+    match c:
+        .Red => 7
+        .Green => 3
+        .Blue => 9
+        .Cyan => 3
+        .Magenta => 200
+        .Yellow => 1
+
+fn corners(s: &Shape) -> i32:
+    match s:
+        .Dot => 0
+        .Line(_) => 2
+        .Box(_, _) => 4
+
+fn below(a: i64, b: i64) -> bool:
+    match a.cmp(&b):
+        .Less => true
+        _ => false

@@ -1,0 +1,46 @@
+# @dump: wat
+# @build: wasmtime release
+# A `match` keeps its branches when an arm does more than give a
+# constant (#3024): an arm that prints (`noisy`), one that reads a
+# parameter (`pick`), one that binds a payload (`width`), and constants
+# that neither lie on a line nor fit a 64-bit map of the tags
+# (`spread`, 32 bits for each of six variants), whose `br_table` stays.
+enum Color:
+    Red
+    Green
+    Blue
+    Cyan
+    Magenta
+    Yellow
+
+enum Shape:
+    Dot
+    Line(i32)
+    Box(i32, i32)
+
+fn noisy(c: Color) -> i32 $ Console:
+    match c:
+        .Red =>
+            println("red")
+            1
+        _ => 0
+
+fn pick(c: Color, k: i32) -> i32:
+    match c:
+        .Red => k
+        _ => 0
+
+fn width(s: Shape) -> i32:
+    match s:
+        .Dot => 0
+        .Line(n) => n
+        .Box(w, _) => w
+
+fn spread(c: Color) -> u32:
+    match c:
+        .Red => 1000000
+        .Green => 3
+        .Blue => 70000
+        .Cyan => 5
+        .Magenta => 123456789
+        .Yellow => 11

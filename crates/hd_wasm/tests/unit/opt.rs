@@ -1408,6 +1408,52 @@ mod origin_tests {
     }
 
     #[test]
+    fn a_negated_integer_comparison_is_its_inverse() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        let negated = |cmp: I| {
+            vec![
+                op(I::LocalGet(0)),
+                op(I::LocalGet(1)),
+                op(cmp),
+                op(I::If(BlockType::Result(wasm_encoder::ValType::I32))),
+                op(I::I32Const(0)),
+                op(I::Else),
+                op(I::I32Const(1)),
+                op(I::End),
+            ]
+        };
+        // `!(a < b)` of integers is `a >= b`, signed or not, at each width.
+        for (cmp, inverse) in [
+            (I::I32LtS, I::I32GeS),
+            (I::I32Eq, I::I32Ne),
+            (I::I64GtU, I::I64LeU),
+        ] {
+            let mut f = tracked(&symbols, 2, 0, negated(cmp));
+            assert!(fold(&mut f));
+            assert_eq!(f.body.len(), 3);
+            assert_eq!(format!("{:?}", f.body[2]), format!("{:?}", op(inverse)));
+        }
+        // A float comparison is false for NaN either way: it takes `eqz`.
+        let mut f = tracked(&symbols, 2, 0, negated(I::F64Lt));
+        assert!(fold(&mut f));
+        assert!(matches!(f.body[3], Ins::Op(I::I32Eqz)));
+        // A comparison's `!= 0` is the comparison.
+        let body = vec![
+            op(I::LocalGet(0)),
+            op(I::LocalGet(1)),
+            op(I::I32LtU),
+            op(I::I32Const(0)),
+            op(I::I32Ne),
+        ];
+        let mut f = tracked(&symbols, 2, 0, body);
+        assert!(fold(&mut f));
+        assert_eq!(f.body.len(), 3);
+        assert!(matches!(f.body[2], Ins::Op(I::I32LtU)));
+        assert!(!fold(&mut f));
+    }
+
+    #[test]
     fn origins_follow_folds_and_both_control_shapes() {
         let symbols = Symbols::default();
         let op = Ins::Op;

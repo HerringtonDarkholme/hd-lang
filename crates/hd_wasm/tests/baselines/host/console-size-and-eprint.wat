@@ -27,7 +27,7 @@
     local.get $provider0.vtable
     return_call $"eprint[string]"
   )
-  (func $"eprint[string]" (param $t2 i32) (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
+  (func $"eprint[string]" (param $t2 i32) (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -111,23 +111,8 @@
     end
     drop
     drop
-    local.set $t2
-    block
-      block
-        block
-          local.get $t2
-          i32.const 3
-          i32.eq
-          br_if 0
-          br 1
-          unreachable
-        end
-        br 1
-      end
-      i32.const 1
-      local.set $t4
-    end
-    local.get $t4
+    i32.const 3
+    i32.ne
     if
       i32.const 189 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
       i32.const 52
@@ -169,7 +154,7 @@
     local.get $provider0.vtable
     return_call $"eprint[string]"
   )
-  (func $"eprint[string]" (param $t2 i32) (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
+  (func $"eprint[string]" (param $t2 i32) (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -253,23 +238,8 @@
     end
     drop
     drop
-    local.set $t2
-    block
-      block
-        block
-          local.get $t2
-          i32.const 3
-          i32.eq
-          br_if 0
-          br 1
-          unreachable
-        end
-        br 1
-      end
-      i32.const 1
-      local.set $t4
-    end
-    local.get $t4
+    i32.const 3
+    i32.ne
     if
       i32.const 189 ;; &"eprint: write_error_sync returned .Err(ConsoleError)"
       i32.const 52

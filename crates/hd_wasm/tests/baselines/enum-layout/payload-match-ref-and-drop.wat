@@ -147,24 +147,13 @@
   (func $is_some (param $v i32) (result i32)
     ;; 43 |     match v:
     block
-      block
-        block
-          block
-    ;; 44 |         .Some(_) => true
-            local.get $v
-            br_if 0
-            br 1
-    ;; 43 |     match v:
-            unreachable
-          end
-          i32.const 1
-          local.set $v
-          br 1
-        end
+      local.get $v
+      if (result i32)
+        i32.const 1
+      else
         i32.const 0
-        local.set $v
-        br 0
       end
+      local.set $v
     end
     local.get $v
   )

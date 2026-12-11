@@ -77,7 +77,7 @@
     i32.const 1
     local.get $t2
   )
-  (func $run (param $xs i32) (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32)
+  (func $run (param $xs i32) (param $t1 i32) (result i32) (local $t0 i32)
     ;; 10 |     xs.binary_search(&x).is_ok()
     global.get $stack
     global.get $stack_limit
@@ -105,21 +105,7 @@
     i32.add
     call $"impl[T < ?Copy & Ord] UniqList[T].binary_search[u32]"
     drop
-    local.set $xs
-    block
-      block
-        block
-          local.get $xs
-          br_if 1
-          br 0
-          unreachable
-        end
-        i32.const 1
-        local.set $t2
-        br 1
-      end
-    end
-    local.get $t2
+    i32.eqz
     local.get $t0
     i32.const 16
     i32.add

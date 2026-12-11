@@ -12,7 +12,7 @@
   (import "fixture" "impl Vm.whole" (func $"impl Vm.whole" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i32) (local $t5 i32)
+  (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=72
@@ -22,21 +22,7 @@
     end
     local.get $t0
     i32.load $heap offset=68
-    local.set $t1
-    block
-      block
-        block
-          local.get $t1
-          br_if 0
-          br 1
-          unreachable
-        end
-        br 1
-      end
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t2
+    i32.eqz
     if
       local.get $t0
       local.get $t0
@@ -44,7 +30,7 @@
       local.get $t0
       i32.load $heap offset=60
       call $"impl Regex.first_literal"
-      local.tee $t3
+      local.tee $t1
       i64.const 0
       i64.lt_s
       if
@@ -59,28 +45,28 @@
       local.get $t0
       i32.load $heap offset=60
       local.set $t2
-      local.tee $t1
+      local.tee $t3
       if
-        local.get $t1
+        local.get $t3
         call $retain
       end
       local.get $t0
       i32.load $heap offset=64
       local.set $t4
       local.get $t0
-      local.get $t1
+      local.get $t3
       local.get $t2
       local.get $t4
-      local.get $t3
+      local.get $t1
       call $"impl Regex.take"
       local.set $t2
       local.get $t0
       i32.const 68
       i32.add
-      local.tee $t1
+      local.tee $t3
       i32.load $heap
       local.tee $t4
-      local.get $t1
+      local.get $t3
       local.get $t2
       i32.store $heap
       if
@@ -93,7 +79,7 @@
           i32.sub
           local.tee $t2
           i32.load $heap
-          local.tee $t1
+          local.tee $t3
           i32.const 1
           i32.gt_u
           global.get $tracing
@@ -106,12 +92,12 @@
           i32.and
           if
             local.get $t2
-            local.get $t1
+            local.get $t3
             i32.const 1
             i32.sub
             i32.store $heap
           else
-            local.get $t1
+            local.get $t3
             global.get $tracing
             i32.or
             if
@@ -167,11 +153,11 @@
             i32.sub
             local.tee $t2
             i32.load $heap
-            local.tee $t1
+            local.tee $t3
             i32.eqz
             br_if 0
             local.get $t2
-            local.get $t1
+            local.get $t3
             i32.const 1
             i32.add
             i32.store $heap
@@ -207,7 +193,7 @@
             i32.sub
             local.tee $t2
             i32.load $heap
-            local.tee $t1
+            local.tee $t3
             i32.const 1
             i32.gt_u
             global.get $tracing
@@ -220,12 +206,12 @@
             i32.and
             if
               local.get $t2
-              local.get $t1
+              local.get $t3
               i32.const 1
               i32.sub
               i32.store $heap
             else
-              local.get $t1
+              local.get $t3
               global.get $tracing
               i32.or
               if
@@ -256,7 +242,7 @@
           i32.sub
           local.tee $t2
           i32.load $heap
-          local.tee $t1
+          local.tee $t3
           i32.const 1
           i32.gt_u
           global.get $tracing
@@ -269,12 +255,12 @@
           i32.and
           if
             local.get $t2
-            local.get $t1
+            local.get $t3
             i32.const 1
             i32.sub
             i32.store $heap
           else
-            local.get $t1
+            local.get $t3
             global.get $tracing
             i32.or
             if

@@ -12,9 +12,9 @@
 # `Ordering.eq` copies take the budget one body's derived copies share,
 # and both `Point.cmp` calls stay calls.
 # expected: the copied `Ordering.eq` comparing `Point.cmp`'s result with
-# 0 in a local. Its `match` takes a reference to the result, so the
-# result goes to a stack slot and back, and its arms, each a constant,
-# lower to a nest of blocks.
+# `.Less`. Its walk's tag match leaves through the inlined returns to a
+# constant `bool`, so it stays a block nest, and its `self` reference,
+# kept only as that match's scrutinee, keeps the result in a frame slot.
 @derive(Eq, PartialOrd, Ord)
 struct Point:
     x: i32

@@ -4,7 +4,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $absent (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $absent (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 5 |     value == .None
     global.get $stack
     global.get $stack_limit
@@ -29,27 +29,15 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=12
-    block
-      block
-        block
-          local.get $t0
-          i32.load $heap offset=8
-          br_if 1
-          br 0
-          unreachable
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-    end
-    local.get $t3
+    local.get $t0
+    i32.load $heap offset=8
+    i32.eqz
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $present (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $present (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 8 |     match &value:
     global.get $stack
     global.get $stack_limit
@@ -74,23 +62,10 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=12
-    block
-      block
-        block
-    ;; 9 |         .Some(_) => true
-          local.get $t0
-          i32.load $heap offset=8
-          br_if 0
-          br 1
-    ;; 8 |     match &value:
-          unreachable
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-    end
-    local.get $t3
+    local.get $t0
+    i32.load $heap offset=8
+    i32.const 0
+    i32.ne
     local.get $t0
     i32.const 16
     i32.add

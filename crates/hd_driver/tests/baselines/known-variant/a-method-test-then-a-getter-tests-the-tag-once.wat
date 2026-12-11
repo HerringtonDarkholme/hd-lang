@@ -6,7 +6,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $area (param $t1 i32) (param $r'1 i64) (param $t2 i64) (result i64) (local $t0 i32) (local $t3 i32) (local $r'2 i64)
+  (func $area (param $t1 i32) (param $r'1 i64) (param $t2 i64) (result i64) (local $t0 i32) (local $r'2 i64)
     ;; 30 |     if x.is_circle():
     global.get $stack
     global.get $stack_limit
@@ -34,23 +34,10 @@
     local.get $t0
     local.get $t2
     i64.store $heap offset=24
-    block
-      block
-        block
-          local.get $t0
-          i32.load $heap offset=8
-          i32.const 1
-          i32.eq
-          br_if 0
-          br 1
-          unreachable
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-    end
-    local.get $t3
+    local.get $t0
+    i32.load $heap offset=8
+    i32.const 1
+    i32.eq
     if
     ;; 31 |         x.radius() * x.radius() * 3
       block
@@ -95,22 +82,12 @@
   )
   (func $"impl Shape.is_circle" (param $self i32) (result i32)
     ;; 19 |         match self:
-    block
-      block
+    local.get $self
     ;; 20 |             .Circle(_) => true
-        local.get $self
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        br_if 0
-        br 1
+    i32.load $heap
     ;; 19 |         match self:
-        unreachable
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
+    i32.const 1
+    i32.eq
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 36 |     println(area(.Circle(2)))

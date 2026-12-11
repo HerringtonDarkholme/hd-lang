@@ -1,0 +1,111 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Every variant gets its own arm's constant from a `match` computed from
+# the tag (#3024), in each form: one variant's test, a run of variants
+# (a `bool` and an `i64`), a mask of a set, a line of values (negative, `i64`, through a reference), a bitmap of
+# `u8` values, a default arm for the variants no case names, an
+# optional's niche, and an `Ordering` a comparison makes.
+enum Color:
+    Red
+    Green
+    Blue
+    Cyan
+    Magenta
+    Yellow
+
+enum Shape:
+    Dot
+    Line(i32)
+    Box(i32, i32)
+
+fn is_red(c: Color) -> bool:
+    match c:
+        .Red => true
+        _ => false
+
+fn warm(c: Color) -> bool:
+    match c:
+        .Red => true
+        .Magenta => true
+        .Yellow => true
+        _ => false
+
+fn cool(c: Color) -> bool:
+    match c:
+        .Red => false
+        .Magenta => false
+        .Yellow => false
+        _ => true
+
+fn first(c: Color) -> bool:
+    match c:
+        .Red => true
+        .Green => true
+        .Blue => true
+        _ => false
+
+fn late(c: Color) -> i64:
+    match c:
+        .Red => 5
+        .Green => 5
+        .Blue => 5
+        _ => 11
+
+fn step(c: Color) -> i64:
+    match c:
+        .Red => -10
+        .Green => -7
+        .Blue => -4
+        .Cyan => -1
+        .Magenta => 2
+        .Yellow => 5
+
+fn code(c: Color) -> u8:
+    match c:
+        .Red => 7
+        .Green => 3
+        .Blue => 9
+        .Cyan => 3
+        .Magenta => 200
+        .Yellow => 1
+
+fn two(c: Color) -> i32:
+    match c:
+        .Blue => 40
+        _ => -3
+
+fn corners(s: &Shape) -> i32:
+    match s:
+        .Dot => 0
+        .Line(_) => 2
+        .Box(_, _) => 4
+
+fn present(x: i32?) -> u8:
+    match x:
+        .Some(_) => 9
+        .None => 4
+
+fn sign(a: i32, b: i32) -> i32:
+    match a.cmp(&b):
+        .Less => -1
+        .Equal => 0
+        .Greater => 1
+
+fn below(a: i32, b: i32) -> bool:
+    match a.cmp(&b):
+        .Less => true
+        _ => false
+
+pub fn main() -> void $ Console:
+    colors := [Color.Red, Color.Green, Color.Blue, Color.Cyan, Color.Magenta, Color.Yellow]
+    for c in colors:
+        println(
+            "${is_red(c)} ${warm(c)} ${cool(c)} ${step(c)} ${code(c)} ${two(c)} ${first(c)} ${late(c)}",
+        )
+    shapes := [Shape.Dot, Shape.Line(3), Shape.Box(1, 2)]
+    for s in shapes:
+        println(corners(&s))
+    let none: i32? = .None
+    println("${present(.Some(5))} ${present(none)}")
+    for (a, b) in [(1, 2), (2, 2), (3, 2)]:
+        println("${sign(a, b)} ${below(a, b)}")

@@ -272,7 +272,7 @@
     i32.add
     global.set $stack
   )
-  (func $"derive Eq for Dir.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"derive Eq for Dir.eq" (param $self i32) (param $other i32) (result i32)
     block
       block
         block
@@ -290,21 +290,9 @@
                   block
                     block
                       block
-                        block
-                          block
-                            block
-                              local.get $other
-                              i32.load8_u $heap
-                              br_if 1
-                              br 0
-                              unreachable
-                            end
-                            i32.const 1
-                            local.set $t0
-                            br 1
-                          end
-                        end
-                        local.get $t0
+                        local.get $other
+                        i32.load8_u $heap
+                        i32.eqz
                         br_if 1
                         br 2
                       end
@@ -321,23 +309,10 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            local.get $other
-                            i32.load8_u $heap
-                            i32.const 1
-                            i32.eq
-                            br_if 0
-                            br 1
-                            unreachable
-                          end
-                          i32.const 1
-                          local.set $t1
-                          br 1
-                        end
-                      end
-                      local.get $t1
+                      local.get $other
+                      i32.load8_u $heap
+                      i32.const 1
+                      i32.eq
                       br_if 1
                       br 2
                     end
@@ -354,23 +329,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          local.get $other
-                          i32.load8_u $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
-                          unreachable
-                        end
-                        i32.const 1
-                        local.set $t2
-                        br 1
-                      end
-                    end
-                    local.get $t2
+                    local.get $other
+                    i32.load8_u $heap
+                    i32.const 2
+                    i32.eq
                     br_if 1
                     br 2
                   end
@@ -559,7 +521,7 @@
     global.set $forbid
     local.get $t0
   )
-  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32)
+  (func $"derive Eq for Shape.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32)
     block
       block
         block
@@ -577,21 +539,9 @@
                   block
                     block
                       block
-                        block
-                          block
-                            block
-                              local.get $other
-                              i32.load $heap
-                              br_if 1
-                              br 0
-                              unreachable
-                            end
-                            i32.const 1
-                            local.set $value
-                            br 1
-                          end
-                        end
-                        local.get $value
+                        local.get $other
+                        i32.load $heap
+                        i32.eqz
                         br_if 1
                         br 2
                       end
@@ -608,23 +558,10 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            i32.const 1
-                            i32.eq
-                            br_if 0
-                            br 1
-                            unreachable
-                          end
-                          i32.const 1
-                          local.set $t0
-                          br 1
-                        end
-                      end
-                      local.get $t0
+                      local.get $other
+                      i32.load $heap
+                      i32.const 1
+                      i32.eq
                       br_if 1
                       br 2
                     end
@@ -668,23 +605,10 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          local.get $other
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
-                          unreachable
-                        end
-                        i32.const 1
-                        local.set $t1
-                        br 1
-                      end
-                    end
-                    local.get $t1
+                    local.get $other
+                    i32.load $heap
+                    i32.const 2
+                    i32.eq
                     br_if 1
                     br 2
                   end

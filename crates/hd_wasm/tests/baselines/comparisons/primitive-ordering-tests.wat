@@ -74,26 +74,11 @@
       end
     end
     ;; 55 |     match result:
-    block
-      block
-        block
-    ;; 56 |         .Less => true
-          local.get $t0
-          br_if 0
-          br 1
-    ;; 55 |     match result:
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    ;; 51 |     result := while reverse:
+    local.get $t0
     i32.const 0
+    i32.ne
   )
-  (func $forwarded (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $forwarded (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 33 |     match compare(&a, &b):
     global.get $stack
     global.get $stack_limit
@@ -126,23 +111,6 @@
     local.get $t0
     i32.load $heap offset=24
     i32.lt_s
-    local.set $t1
-    block
-      block
-        block
-    ;; 34 |         .Less => true
-          local.get $t1
-          br_if 0
-          br 1
-    ;; 33 |     match compare(&a, &b):
-          unreachable
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-    end
-    local.get $t3
     local.get $t0
     i32.const 32
     i32.add
@@ -151,82 +119,29 @@
   (func $joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 38 |     match (if reverse: b.cmp(&a) else: a.cmp(&b)):
     local.get $reverse
-    if
+    if (result i32)
       local.get $b
       local.get $a
       i32.lt_s
-      local.set $reverse
     else
       local.get $a
       local.get $b
       i32.lt_s
-      local.set $reverse
-    end
-    block
-      block
-        block
-    ;; 39 |         .Less => true
-          local.get $reverse
-          br_if 0
-          br 1
-    ;; 38 |     match (if reverse: b.cmp(&a) else: a.cmp(&b)):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
     end
     i32.const 0
+    i32.ne
   )
-  (func $signed (param $a i64) (param $b i64) (result i32) (local $t0 i32)
+  (func $signed (param $a i64) (param $b i64) (result i32)
     ;; 8 |     match a.cmp(&b):
     local.get $a
     local.get $b
     i64.lt_s
-    local.set $t0
-    block
-      block
-        block
-    ;; 9 |         .Less => true
-          local.get $t0
-          br_if 0
-          br 1
-    ;; 8 |     match a.cmp(&b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
   )
-  (func $unsigned (param $a i64) (param $b i64) (result i32) (local $t0 i32)
+  (func $unsigned (param $a i64) (param $b i64) (result i32)
     ;; 13 |     match a.cmp(&b):
     local.get $a
     local.get $b
     i64.gt_u
-    local.set $t0
-    block
-      block
-        block
-    ;; 14 |         .Greater => true
-          local.get $t0
-          br_if 0
-          br 1
-    ;; 13 |     match a.cmp(&b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
   )
   (func $match_joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 43 |     result := match reverse:
@@ -262,48 +177,15 @@
       local.set $reverse
     end
     ;; 46 |     match result:
-    block
-      block
-        block
-    ;; 47 |         .Less => true
-          local.get $reverse
-          br_if 0
-          br 1
-    ;; 46 |     match result:
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    ;; 43 |     result := match reverse:
+    local.get $reverse
     i32.const 0
+    i32.ne
   )
   (func $characters (param $a i32) (param $b i32) (result i32)
     ;; 18 |     match a.cmp(&b):
     local.get $a
     local.get $b
     i32.eq
-    local.set $a
-    block
-      block
-        block
-    ;; 19 |         .Equal => true
-          local.get $a
-          br_if 0
-          br 1
-    ;; 18 |     match a.cmp(&b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
   )
 )
 == @build: wasmtime release
@@ -381,26 +263,11 @@
       end
     end
     ;; 55 |     match result:
-    block
-      block
-        block
-    ;; 56 |         .Less => true
-          local.get $t0
-          br_if 0
-          br 1
-    ;; 55 |     match result:
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    ;; 51 |     result := while reverse:
+    local.get $t0
     i32.const 0
+    i32.ne
   )
-  (func $forwarded (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $forwarded (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 33 |     match compare(&a, &b):
     global.get $stack
     global.get $stack_limit
@@ -433,23 +300,6 @@
     local.get $t0
     i32.load $heap offset=24
     i32.lt_s
-    local.set $t1
-    block
-      block
-        block
-    ;; 34 |         .Less => true
-          local.get $t1
-          br_if 0
-          br 1
-    ;; 33 |     match compare(&a, &b):
-          unreachable
-        end
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-    end
-    local.get $t3
     local.get $t0
     i32.const 32
     i32.add
@@ -458,82 +308,29 @@
   (func $joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 38 |     match (if reverse: b.cmp(&a) else: a.cmp(&b)):
     local.get $reverse
-    if
+    if (result i32)
       local.get $b
       local.get $a
       i32.lt_s
-      local.set $reverse
     else
       local.get $a
       local.get $b
       i32.lt_s
-      local.set $reverse
-    end
-    block
-      block
-        block
-    ;; 39 |         .Less => true
-          local.get $reverse
-          br_if 0
-          br 1
-    ;; 38 |     match (if reverse: b.cmp(&a) else: a.cmp(&b)):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
     end
     i32.const 0
+    i32.ne
   )
-  (func $signed (param $a i64) (param $b i64) (result i32) (local $t0 i32)
+  (func $signed (param $a i64) (param $b i64) (result i32)
     ;; 8 |     match a.cmp(&b):
     local.get $a
     local.get $b
     i64.lt_s
-    local.set $t0
-    block
-      block
-        block
-    ;; 9 |         .Less => true
-          local.get $t0
-          br_if 0
-          br 1
-    ;; 8 |     match a.cmp(&b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
   )
-  (func $unsigned (param $a i64) (param $b i64) (result i32) (local $t0 i32)
+  (func $unsigned (param $a i64) (param $b i64) (result i32)
     ;; 13 |     match a.cmp(&b):
     local.get $a
     local.get $b
     i64.gt_u
-    local.set $t0
-    block
-      block
-        block
-    ;; 14 |         .Greater => true
-          local.get $t0
-          br_if 0
-          br 1
-    ;; 13 |     match a.cmp(&b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
   )
   (func $match_joined (param $a i32) (param $b i32) (param $reverse i32) (result i32)
     ;; 43 |     result := match reverse:
@@ -569,47 +366,14 @@
       local.set $reverse
     end
     ;; 46 |     match result:
-    block
-      block
-        block
-    ;; 47 |         .Less => true
-          local.get $reverse
-          br_if 0
-          br 1
-    ;; 46 |     match result:
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    ;; 43 |     result := match reverse:
+    local.get $reverse
     i32.const 0
+    i32.ne
   )
   (func $characters (param $a i32) (param $b i32) (result i32)
     ;; 18 |     match a.cmp(&b):
     local.get $a
     local.get $b
     i32.eq
-    local.set $a
-    block
-      block
-        block
-    ;; 19 |         .Equal => true
-          local.get $a
-          br_if 0
-          br 1
-    ;; 18 |     match a.cmp(&b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
   )
 )

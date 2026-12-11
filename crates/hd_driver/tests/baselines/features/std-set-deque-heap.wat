@@ -24,18 +24,6 @@
     call $rt:map_lookup
     i32.const 0
     i32.ge_s
-    local.set $s
-    block
-      block
-        local.get $s
-        br_if 0
-        br 1
-        unreachable
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
   )
   (func $queue (param $q i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $x.1 i32)
     ;; 15 |     q.push_back(a)

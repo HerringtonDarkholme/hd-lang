@@ -26,8 +26,10 @@
 //!    zero check of `x != 0`, `x >u 0` or `!!x` is one of `x`, a
 //!    multiplication, quotient or remainder by
 //!    a power of two is a shift or a mask, a constant added to a load's
-//!    address is its offset (a store's is rule 8's), and an `if (result
-//!    i32)` whose arms are the constants 1 and 0 is its test as a `bool`;
+//!    address is its offset (a store's is rule 8's), an `if (result
+//!    i32)` whose arms are the constants 1 and 0 is its test as a `bool`
+//!    (an integer comparison inverted where the arms are 0 and 1), and a
+//!    `bool`'s `!= 0` is the `bool`;
 //! 8. `i32.const c; i32.add; R; store`, where `R` is a straight-line run
 //!    that pushes one value over what it found, is `R` and the store at
 //!    `c` more offset; through a later `R; i32.add` (`x + c + y` is
@@ -3451,11 +3453,28 @@ pub fn fold(f: &mut Func) -> bool {
             && yes != no
         {
             if *yes == 0 {
-                out.push(Ins::Op(I::I32Eqz));
+                // An integer comparison's negation is its inverse
+                // comparison (`InstCombine`'s `xor (icmp P), true` to
+                // `icmp !P`); a float's is not, for NaN.
+                match out.last_mut() {
+                    Some(Ins::Op(op)) if let Some(inv) = inverse_compare(op) => *op = inv,
+                    _ => out.push(Ins::Op(I::I32Eqz)),
+                }
             } else if !matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op)) {
                 out.extend([Ins::Op(I::I32Const(0)), Ins::Op(I::I32Ne)]);
             }
             k += 5;
+            changed = true;
+            origins.merged(from..k, out.len() - output_start);
+            continue;
+        }
+        // `b != 0` of a `bool` `b` is `b` (`InstCombine`'s `icmp ne (zext
+        // i1 b), 0` to `b`): left by the fold above once a local that held
+        // the comparison is forwarded.
+        if let (Some(Ins::Op(I::I32Const(0))), Some(Ins::Op(I::I32Ne))) = (at(0), at(1))
+            && matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op))
+        {
+            k += 2;
             changed = true;
             origins.merged(from..k, out.len() - output_start);
             continue;
@@ -5249,4 +5268,31 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     });
     f.at = outer_anchor;
     true
+}
+
+/// The integer comparison that holds exactly where `op` does not.
+fn inverse_compare(op: &I) -> Option<I> {
+    Some(match op {
+        I::I32Eq => I::I32Ne,
+        I::I32Ne => I::I32Eq,
+        I::I32LtS => I::I32GeS,
+        I::I32GeS => I::I32LtS,
+        I::I32LtU => I::I32GeU,
+        I::I32GeU => I::I32LtU,
+        I::I32GtS => I::I32LeS,
+        I::I32LeS => I::I32GtS,
+        I::I32GtU => I::I32LeU,
+        I::I32LeU => I::I32GtU,
+        I::I64Eq => I::I64Ne,
+        I::I64Ne => I::I64Eq,
+        I::I64LtS => I::I64GeS,
+        I::I64GeS => I::I64LtS,
+        I::I64LtU => I::I64GeU,
+        I::I64GeU => I::I64LtU,
+        I::I64GtS => I::I64LeS,
+        I::I64LeS => I::I64GtS,
+        I::I64GtU => I::I64LeU,
+        I::I64LeU => I::I64GtU,
+        _ => return None,
+    })
 }

@@ -676,6 +676,14 @@ lowers their instructions.
   values every use only decides on or reaches a part of is a per-body
   fact (`Em::part_only`), one pass over the operands, so each read asks
   in O(1).
+- **Matches that only pick a constant** (#3024, `emit/match_value.rs`).
+  A value match whose arms are each a constant integer, decided by one
+  such chain, computes its value from the tag with no branch, as LLVM's
+  `SimplifyCFG` folds a switch feeding a phi of constants: one value is
+  the constant; two are a `select` on one variant's test or a bit of a
+  mask of the tags; more are `c + tag * d` or a shift of a 64-bit bitmap
+  of the tags' values. A match of more values than that keeps its
+  `br_table`.
 - **Nested matches on one cell** (rustc's `SwitchInt` on the
   niche). An enum and the enums nested in its untagged payload share the
   niche cell, so the decision's `SwitchTag`s on them are grouped: each

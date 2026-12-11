@@ -1290,23 +1290,9 @@
             br 1
           end
     ;; 16 |     match end:
-          block
-            block
-              block
-    ;; 17 |         .Finished => true
-                local.get $end
-                br_if 1
-                br 0
-    ;; 16 |     match end:
-                unreachable
-              end
-              i32.const 1
-              local.set $key.1
-              br 1
-            end
-            i32.const 0
-            local.set $key.1
-          end
+          local.get $end
+          i32.eqz
+          local.set $key.1
     ;; 14 |     let mut job = fetch(key)
         end
         local.get $key.1

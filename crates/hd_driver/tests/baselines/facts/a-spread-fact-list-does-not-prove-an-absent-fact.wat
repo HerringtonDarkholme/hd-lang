@@ -5,7 +5,7 @@
   (import "fixture" "release_value[std.encoding.serde.EnumTagging?]" (func $"release_value[std.encoding.serde.EnumTagging?]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $unknown (param $unrelated i32) (param $value i64) (result i64) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32)
+  (func $unknown (param $unrelated i32) (param $value i64) (result i64) (local $t1 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32)
     ;; ...
     ;; 12 |     if facts.find::[EnumTagging]().is_some():
     call $"impl Facts.find[std.encoding.serde.EnumTagging]"
@@ -42,48 +42,37 @@
     local.get $t5
     local.get $unrelated
     i32.store $heap offset=24
-    block
-      block
-        block
-          local.get $t5
-          i32.load $heap offset=8
-          i32.const 3
-          i32.ne
-          br_if 0
-          br 1
-          unreachable
-        end
-        i32.const 1
-        local.set $t6
-        br 1
-      end
-    end
     local.get $t5
     i32.load $heap offset=8
-    local.tee $unrelated
+    i32.const 3
+    i32.ne
+    local.set $unrelated
+    local.get $t5
+    i32.load $heap offset=8
+    local.tee $t0
     local.get $t5
     i32.load $heap offset=12
-    local.set $t0
-    local.get $t5
-    i32.load $heap offset=16
     local.set $t1
     local.get $t5
-    i32.load $heap offset=20
+    i32.load $heap offset=16
     local.set $t4
     local.get $t5
-    i32.load $heap offset=24
+    i32.load $heap offset=20
     local.set $t2
+    local.get $t5
+    i32.load $heap offset=24
+    local.set $t3
     i32.const 2
     i32.lt_u
     if
-      local.get $unrelated
       local.get $t0
       local.get $t1
       local.get $t4
       local.get $t2
+      local.get $t3
       call $"release_value[std.encoding.serde.EnumTagging?]"
     end
-    local.get $t6
+    local.get $unrelated
     if (result i64)
     ;; 13 |         value + 1
       local.get $value

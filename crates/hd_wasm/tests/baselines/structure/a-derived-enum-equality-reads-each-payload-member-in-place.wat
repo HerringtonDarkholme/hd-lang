@@ -21,21 +21,9 @@
                 block
                   block
                     block
-                      block
-                        block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            br_if 1
-                            br 0
-                            unreachable
-                          end
-                          i32.const 1
-                          local.set $value
-                          br 1
-                        end
-                      end
-                      local.get $value
+                      local.get $other
+                      i32.load $heap
+                      i32.eqz
                       br_if 1
                       br 2
                     end
@@ -75,21 +63,8 @@
               block
                 block
                   block
-                    block
-                      block
-                        block
-                          local.get $other
-                          i32.load $heap
-                          br_if 0
-                          br 1
-                          unreachable
-                        end
-                        i32.const 1
-                        local.set $w
-                        br 1
-                      end
-                    end
-                    local.get $w
+                    local.get $other
+                    i32.load $heap
                     br_if 1
                     br 2
                   end

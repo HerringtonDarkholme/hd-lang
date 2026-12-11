@@ -1606,7 +1606,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $user_directory (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32) (local $t15 i32) (local $t14 i32)
+  (func $user_directory (param $t3 i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t11 i32) (local $t12 i32)
     block
       block
         block
@@ -1679,9 +1679,9 @@
                   call $user_directory_root
                   local.set $t4
                   local.set $t5
-                  local.set $t3
                   local.set $t6
                   local.set $t7
+                  local.set $t3
                   br 2
                 end
                 local.get $provider0
@@ -1694,7 +1694,7 @@
                   call $user_directory_root
                   local.set $t8
                   local.set $t9
-                  local.set $t7
+                  local.set $t3
                   local.set $provider0
                   local.set $t10
                   br 5
@@ -1702,13 +1702,13 @@
                 local.get $t0
                 i32.const 5
                 i32.eq
-                local.set $t7
+                local.set $t3
                 local.get $t1
                 i32.const 126 ;; &"macos"
-                local.get $t7
+                local.get $t3
                 select
                 local.set $provider0
-                local.get $t7
+                local.get $t3
                 local.get $provider0
                 i32.load $heap align=1
                 i32.const 1868783981
@@ -1727,37 +1727,22 @@
                   local.get $provider1
                   local.get $provider1.vtable
                   call $user_directory_root
-                  local.set $t3
                   local.set $t11
-                  local.set $t7
+                  local.set $t12
+                  local.set $t3
                   local.set $provider0
                   local.tee $t10
                   i32.const 5
                   i32.eq
                   if
                   else
+                    local.get $t12
                     local.get $t11
-                    local.get $t3
                     local.set $t8
                     local.set $t9
                     br 6
                   end
                   local.get $provider0
-                  local.set $t10
-                  block
-                    block
-                      block
-                        local.get $t10
-                        br_if 0
-                        br 1
-                        unreachable
-                      end
-                      i32.const 1
-                      local.set $t12
-                      br 1
-                    end
-                  end
-                  local.get $t12
                   if
                     i32.const 5
                     local.set $t10
@@ -1794,13 +1779,13 @@
                 if (result i32)
                   i32.const 146 ;; &"Library/Application Support"
                   i32.const 27
-                  local.set $t3
+                  local.set $t11
                 else
                   i32.const 173 ;; &".config"
                   i32.const 7
-                  local.set $t3
+                  local.set $t11
                 end
-                local.set $t11
+                local.set $t12
                 local.get $t2
                 local.get $provider0.vtable
                 i32.const 0
@@ -1809,7 +1794,7 @@
                 call $user_directory_root
                 local.set $t8
                 local.set $t9
-                local.set $t7
+                local.set $t3
                 local.set $provider0
                 local.tee $t10
                 i32.const 5
@@ -1828,17 +1813,15 @@
                       unreachable
                     end
                     local.get $provider0
-                    local.get $t7
-                    local.get $t11
                     local.get $t3
+                    local.get $t12
+                    local.get $t11
                     call $join
-                    local.set $t13
                     local.set $t6
+                    local.set $t7
                     br 1
                   end
                 end
-                local.get $t13
-                local.set $t3
                 local.get $provider0
                 if
                   local.get $provider0
@@ -1847,7 +1830,7 @@
                   call $skipped_test
                 end
                 i32.const 5
-                local.set $t7
+                local.set $t3
                 br 1
               end
               local.get $provider0
@@ -1860,7 +1843,7 @@
                 call $user_directory_root
                 local.set $t8
                 local.set $t9
-                local.set $t7
+                local.set $t3
                 local.set $provider0
                 local.set $t10
                 br 4
@@ -1868,13 +1851,13 @@
               local.get $t0
               i32.const 5
               i32.eq
-              local.set $t7
+              local.set $t3
               local.get $t1
               i32.const 126 ;; &"macos"
-              local.get $t7
+              local.get $t3
               select
               local.set $provider0
-              local.get $t7
+              local.get $t3
               local.get $provider0
               i32.load $heap align=1
               i32.const 1868783981
@@ -1893,37 +1876,22 @@
                 local.get $provider1
                 local.get $provider1.vtable
                 call $user_directory_root
-                local.set $t3
                 local.set $t6
                 local.set $t7
+                local.set $t3
                 local.set $provider0
                 local.tee $t10
                 i32.const 5
                 i32.eq
                 if
                 else
+                  local.get $t7
                   local.get $t6
-                  local.get $t3
                   local.set $t8
                   local.set $t9
                   br 5
                 end
                 local.get $provider0
-                local.set $t10
-                block
-                  block
-                    block
-                      local.get $t10
-                      br_if 0
-                      br 1
-                      unreachable
-                    end
-                    i32.const 1
-                    local.set $t11
-                    br 1
-                  end
-                end
-                local.get $t11
                 if
                   i32.const 5
                   local.set $t10
@@ -1960,13 +1928,13 @@
               if (result i32)
                 i32.const 206 ;; &"Library/Caches"
                 i32.const 14
-                local.set $t3
+                local.set $t6
               else
                 i32.const 220 ;; &".cache"
                 i32.const 6
-                local.set $t3
+                local.set $t6
               end
-              local.set $t6
+              local.set $t7
               local.get $t2
               local.get $provider0.vtable
               i32.const 0
@@ -1975,7 +1943,7 @@
               call $user_directory_root
               local.set $t8
               local.set $t9
-              local.set $t7
+              local.set $t3
               local.set $provider0
               local.tee $t10
               i32.const 5
@@ -1994,19 +1962,19 @@
                     unreachable
                   end
                   local.get $provider0
+                  local.get $t3
                   local.get $t7
                   local.get $t6
-                  local.get $t3
                   call $join
-                  local.set $t14
-                  local.set $t15
+                  local.set $t12
+                  local.set $t11
                   br 1
                 end
               end
-              local.get $t15
-              local.get $t14
-              local.set $t3
+              local.get $t11
+              local.get $t12
               local.set $t6
+              local.set $t7
               local.get $provider0
               if
                 local.get $provider0
@@ -2015,7 +1983,7 @@
                 call $skipped_test
               end
               i32.const 5
-              local.set $t7
+              local.set $t3
             end
             local.get $t1
             if
@@ -2024,9 +1992,9 @@
             else
               call $skipped_test
             end
+            local.get $t3
             local.get $t7
             local.get $t6
-            local.get $t3
             local.get $t5
             local.get $t4
             return
@@ -2045,7 +2013,7 @@
     end
     local.get $t10
     local.get $provider0
-    local.get $t7
+    local.get $t3
     local.get $t9
     local.get $t8
   )

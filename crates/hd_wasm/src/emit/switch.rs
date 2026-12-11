@@ -47,7 +47,7 @@ pub(super) type Chain = (Vec<(u32, u32, u32)>, Option<(u32, u32)>);
 /// What a target block's code is ([`Em::same`]): two targets with one
 /// key emit the same code, so they are one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Same {
+pub(super) enum Same {
     /// That block's own code.
     Block(u32),
     /// No statements and a constant as the value: its type and bits.
@@ -264,7 +264,7 @@ impl Em<'_, '_, '_> {
     /// What target block `b`'s code is ([`Same`]): a block of no
     /// statements whose value is a constant is that constant, as each
     /// level's `else` of a value switch (`a < b` on `Ordering?`) is.
-    fn same(&self, b: u32) -> Same {
+    pub(super) fn same(&self, b: u32) -> Same {
         if b == NONE
             || self.b.tags[b as usize] != Tag::Block
             || self.topo.label_of[b as usize] != NONE

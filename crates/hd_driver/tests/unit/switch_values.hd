@@ -1,0 +1,191 @@
+# The template of `switches::constant_arm_matches_compute_in_work_linear_in_their_arms`.
+# The functions between `# each copy` and `# end of each copy` repeat
+# once per copy, with `copy0` renamed for each and `all_base` naming the
+# copy before, so `main` reaches every copy through the last one. Each
+# is a match over all 40 variants of `Tag` whose arms are constants: a
+# mask of a set, a line, and 2-bit values no 64-bit map holds, which
+# keep their table.
+pub enum Tag:
+    V0
+    V1
+    V2
+    V3
+    V4
+    V5
+    V6
+    V7
+    V8
+    V9
+    V10
+    V11
+    V12
+    V13
+    V14
+    V15
+    V16
+    V17
+    V18
+    V19
+    V20
+    V21
+    V22
+    V23
+    V24
+    V25
+    V26
+    V27
+    V28
+    V29
+    V30
+    V31
+    V32
+    V33
+    V34
+    V35
+    V36
+    V37
+    V38
+    V39
+
+fn all_base(t: Tag) -> i32:
+    0
+
+# each copy
+fn on_copy0(t: Tag) -> bool:
+    match t:
+        .V0 => true
+        .V1 => false
+        .V2 => false
+        .V3 => true
+        .V4 => false
+        .V5 => false
+        .V6 => true
+        .V7 => false
+        .V8 => false
+        .V9 => true
+        .V10 => false
+        .V11 => false
+        .V12 => true
+        .V13 => false
+        .V14 => false
+        .V15 => true
+        .V16 => false
+        .V17 => false
+        .V18 => true
+        .V19 => false
+        .V20 => false
+        .V21 => true
+        .V22 => false
+        .V23 => false
+        .V24 => true
+        .V25 => false
+        .V26 => false
+        .V27 => true
+        .V28 => false
+        .V29 => false
+        .V30 => true
+        .V31 => false
+        .V32 => false
+        .V33 => true
+        .V34 => false
+        .V35 => false
+        .V36 => true
+        .V37 => false
+        .V38 => false
+        .V39 => true
+
+fn at_copy0(t: Tag) -> i32:
+    match t:
+        .V0 => -7
+        .V1 => -4
+        .V2 => -1
+        .V3 => 2
+        .V4 => 5
+        .V5 => 8
+        .V6 => 11
+        .V7 => 14
+        .V8 => 17
+        .V9 => 20
+        .V10 => 23
+        .V11 => 26
+        .V12 => 29
+        .V13 => 32
+        .V14 => 35
+        .V15 => 38
+        .V16 => 41
+        .V17 => 44
+        .V18 => 47
+        .V19 => 50
+        .V20 => 53
+        .V21 => 56
+        .V22 => 59
+        .V23 => 62
+        .V24 => 65
+        .V25 => 68
+        .V26 => 71
+        .V27 => 74
+        .V28 => 77
+        .V29 => 80
+        .V30 => 83
+        .V31 => 86
+        .V32 => 89
+        .V33 => 92
+        .V34 => 95
+        .V35 => 98
+        .V36 => 101
+        .V37 => 104
+        .V38 => 107
+        .V39 => 110
+
+fn mod_copy0(t: Tag) -> u8:
+    match t:
+        .V0 => 0
+        .V1 => 1
+        .V2 => 2
+        .V3 => 3
+        .V4 => 0
+        .V5 => 1
+        .V6 => 2
+        .V7 => 3
+        .V8 => 0
+        .V9 => 1
+        .V10 => 2
+        .V11 => 3
+        .V12 => 0
+        .V13 => 1
+        .V14 => 2
+        .V15 => 3
+        .V16 => 0
+        .V17 => 1
+        .V18 => 2
+        .V19 => 3
+        .V20 => 0
+        .V21 => 1
+        .V22 => 2
+        .V23 => 3
+        .V24 => 0
+        .V25 => 1
+        .V26 => 2
+        .V27 => 3
+        .V28 => 0
+        .V29 => 1
+        .V30 => 2
+        .V31 => 3
+        .V32 => 0
+        .V33 => 1
+        .V34 => 2
+        .V35 => 3
+        .V36 => 0
+        .V37 => 1
+        .V38 => 2
+        .V39 => 3
+
+fn all_copy0(t: Tag) -> i32:
+    let n = at_copy0(t) + i32(mod_copy0(t)) + all_base(t)
+    if on_copy0(t):
+        n += 1
+    n
+
+# end of each copy
+pub fn main() -> void $ Console:
+    println(all_copy0(Tag.V3))

@@ -3,33 +3,21 @@
   (import "fixture" "impl[T < ?Copy] T?.is_none[i64]" (func $"impl[T < ?Copy] T?.is_none[i64]" (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Leaf.fill" (param $self i32) (local $t0 i32) (local $t1 i64)
+  (func $"impl Leaf.fill" (param $self i32) (local $t0 i64)
     ;; 16 |         if self.cached.is_none():
-    block
-      block
-        block
-          local.get $self
-          i32.load $heap
-          br_if 0
-          br 1
-          unreachable
-        end
-        br 1
-      end
-      i32.const 1
-      local.set $t0
-    end
-    local.get $t0
+    local.get $self
+    i32.load $heap
+    i32.eqz
     if
     ;; 17 |             self.cached = .Some(self.value)
       local.get $self
       i64.load $heap offset=16
-      local.set $t1
+      local.set $t0
       local.get $self
       i32.const 1
       i32.store $heap
       local.get $self
-      local.get $t1
+      local.get $t0
       i64.store $heap offset=8
     ;; 16 |         if self.cached.is_none():
     end
@@ -62,35 +50,15 @@
     i32.const 16
     i32.mul
     i32.add
-    i32.const 16
-    i32.add
-    local.set $xs
-    block
-      block
-        local.get $xs
-        i32.load $heap
-        br_if 0
-        br 1
-        unreachable
-      end
-      i32.const 1
-      return
-    end
+    i32.load $heap offset=16
     i32.const 0
+    i32.ne
   )
   (func $"impl Leaf.mine" (param $self i32) (result i32)
     ;; 23 |         self.me().cached.is_some()
-    block
-      block
-        local.get $self
-        i32.load $heap
-        br_if 0
-        br 1
-        unreachable
-      end
-      i32.const 1
-      return
-    end
+    local.get $self
+    i32.load $heap
     i32.const 0
+    i32.ne
   )
 )

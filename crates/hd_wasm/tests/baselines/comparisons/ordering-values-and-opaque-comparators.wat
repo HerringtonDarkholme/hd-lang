@@ -13,10 +13,10 @@
     i32.lt_s
     i32.sub
   )
-  (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32) (local $t0 i32)
+  (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32)
     ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
     local.get $choose
-    if
+    if (result i32)
       i32.const 1
       local.get $a
       local.get $b
@@ -26,25 +26,10 @@
       local.get $b
       i32.lt_s
       i32.sub
-      local.set $t0
-    end
-    block
-      block
-        block
-    ;; 26 |         .Less => true
-          local.get $t0
-          br_if 1
-          br 0
-    ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
+    else
       i32.const 0
-      return
     end
-    i32.const 0
+    i32.eqz
   )
   (func $opaque (param $a i32) (param $b i32) (result i32)
     ;; 12 |     b.cmp(&a)
@@ -61,7 +46,7 @@
   (func $mixed (param $a i32) (param $b i32) (param $choose i32) (param $other i32) (result i32)
     ;; 20 |     match (if choose: a.cmp(&b) else: other):
     local.get $choose
-    if
+    if (result i32)
       i32.const 1
       local.get $a
       local.get $b
@@ -71,49 +56,17 @@
       local.get $b
       i32.lt_s
       i32.sub
-      local.set $other
+    else
+      local.get $other
     end
-    block
-      block
-        block
-    ;; 21 |         .Less => true
-          local.get $other
-          br_if 1
-          br 0
-    ;; 20 |     match (if choose: a.cmp(&b) else: other):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
+    i32.eqz
   )
   (func $custom (param $a i32) (param $b i32) (result i32)
     ;; 15 |     match opaque(a, b):
     local.get $a
     local.get $b
     call $opaque
-    local.set $a
-    block
-      block
-        block
-    ;; 16 |         .Less => true
-          local.get $a
-          br_if 1
-          br 0
-    ;; 15 |     match opaque(a, b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
+    i32.eqz
   )
   (func $floating (param $a f64) (param $b f64) (result i32) (local $t0 i32)
     ;; 30 |     match a.partial_cmp(&b):
@@ -170,10 +123,10 @@
     i32.lt_s
     i32.sub
   )
-  (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32) (local $t0 i32)
+  (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32)
     ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
     local.get $choose
-    if
+    if (result i32)
       i32.const 1
       local.get $a
       local.get $b
@@ -183,25 +136,10 @@
       local.get $b
       i32.lt_s
       i32.sub
-      local.set $t0
-    end
-    block
-      block
-        block
-    ;; 26 |         .Less => true
-          local.get $t0
-          br_if 1
-          br 0
-    ;; 25 |     match (if choose: a.cmp(&b) else: Ordering.Less):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
+    else
       i32.const 0
-      return
     end
-    i32.const 0
+    i32.eqz
   )
   (func $opaque (param $a i32) (param $b i32) (result i32)
     ;; 12 |     b.cmp(&a)
@@ -218,7 +156,7 @@
   (func $mixed (param $a i32) (param $b i32) (param $choose i32) (param $other i32) (result i32)
     ;; 20 |     match (if choose: a.cmp(&b) else: other):
     local.get $choose
-    if
+    if (result i32)
       i32.const 1
       local.get $a
       local.get $b
@@ -228,49 +166,17 @@
       local.get $b
       i32.lt_s
       i32.sub
-      local.set $other
+    else
+      local.get $other
     end
-    block
-      block
-        block
-    ;; 21 |         .Less => true
-          local.get $other
-          br_if 1
-          br 0
-    ;; 20 |     match (if choose: a.cmp(&b) else: other):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
+    i32.eqz
   )
   (func $custom (param $a i32) (param $b i32) (result i32)
     ;; 15 |     match opaque(a, b):
     local.get $a
     local.get $b
     call $opaque
-    local.set $a
-    block
-      block
-        block
-    ;; 16 |         .Less => true
-          local.get $a
-          br_if 1
-          br 0
-    ;; 15 |     match opaque(a, b):
-          unreachable
-        end
-        i32.const 1
-        return
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
+    i32.eqz
   )
   (func $floating (param $a f64) (param $b f64) (result i32) (local $t0 i32)
     ;; 30 |     match a.partial_cmp(&b):

@@ -315,8 +315,7 @@
                 if (result i32)
                   local.get $t3
                   i32.const 2
-                  i32.lt_u
-                  i32.eqz
+                  i32.ge_u
                 else
                   i32.const -1
                 end

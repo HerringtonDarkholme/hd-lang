@@ -252,16 +252,8 @@
       i32.load $heap offset=40
       local.set $t0
     end
-    block
-      block
-        local.get $t0
-        br_if 0
-        br 1
-        unreachable
-      end
-      i32.const 1
-      return
-    end
+    local.get $t0
     i32.const 0
+    i32.ne
   )
 )

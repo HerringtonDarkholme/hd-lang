@@ -97,3 +97,66 @@ fn equality_chains_branch_once_in_work_linear_in_their_cases() {
     }
     assert!(measured[1] <= 11 * measured[0], "{measured:?}");
 }
+
+/// The template of [`constant_arm_matches_compute_in_work_linear_in_their_arms`].
+const SWITCH_VALUES: &str = include_str!("switch_values.hd");
+
+/// `SWITCH_VALUES` with its copied functions `copies` times, each copy
+/// renamed by its number and calling the one before, `main` the last.
+fn switch_values(copies: u32) -> String {
+    let (head, rest) = SWITCH_VALUES
+        .split_once("# each copy\n")
+        .expect("the template marks its copied functions");
+    let (each, tail) = rest
+        .split_once("# end of each copy\n")
+        .expect("the template ends its copied functions");
+    let mut s = head.to_owned();
+    for k in 0..copies {
+        let copy = each.replace("copy0", &format!("copy{k}"));
+        s.push_str(&match k {
+            0 => copy,
+            _ => copy.replace("all_base", &format!("all_copy{}", k - 1)),
+        });
+    }
+    s.push_str(&tail.replace("copy0", &format!("copy{}", copies - 1)));
+    s
+}
+
+/// A match whose arms are constants is computed from the tag (#3024),
+/// with more arms than a `select` takes: 40 variants, mapped to a mask, a
+/// line, and values that keep their table. Planning one visits each arm,
+/// each case of its switch and each of at most 64 tags once, so the
+/// counted work is linear in the matches.
+#[test]
+fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
+    let mut measured = Vec::new();
+    for copies in [100, 1000] {
+        let mut sources = MemorySources::default();
+        let text = switch_values(copies);
+        sources.insert("main.hd", &text);
+        let store = warm_std_store();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let (out, work) = hd_wasm::work::count_switches(|| {
+            build_packages(
+                &host,
+                "switch_values",
+                &Packages {
+                    level: OptLevel::Optimized,
+                    build_profile: BuildProfile::Release,
+                    ..Packages::default()
+                },
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            )
+        });
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        // Three matches of 40 arms per copy.
+        let arms = u64::from(copies * 3 * 40);
+        eprintln!("switch values x{copies}: {arms} arms, {work} work");
+        assert!(work >= arms, "{work} < {arms}");
+        assert!(work <= 4 * arms, "{work} > 4 * {arms}");
+        measured.push(work);
+    }
+    assert!(measured[1] <= 11 * measured[0], "{measured:?}");
+}

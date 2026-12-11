@@ -10,17 +10,6 @@
     call_indirect $table0 (param i32) (result i32 i32 i64)
     drop
     drop
-    local.set $x.0
-    block
-      block
-        local.get $x.0
-        br_if 1
-        br 0
-        unreachable
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
+    i32.eqz
   )
 )

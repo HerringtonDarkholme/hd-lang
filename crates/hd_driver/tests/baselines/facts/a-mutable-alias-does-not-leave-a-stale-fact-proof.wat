@@ -5,7 +5,7 @@
   (import "fixture" "release_value[std.encoding.serde.EnumTagging?]" (func $"release_value[std.encoding.serde.EnumTagging?]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $mutated (param $value i64) (result i64) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32)
+  (func $mutated (param $value i64) (result i64) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; ...
     ;; 17 |     if facts.find::[EnumTagging]().is_some():
     local.get $t0
@@ -48,48 +48,37 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=40
-    block
-      block
-        block
-          local.get $t0
-          i32.load $heap offset=24
-          i32.const 3
-          i32.ne
-          br_if 0
-          br 1
-          unreachable
-        end
-        i32.const 1
-        local.set $t7
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap offset=24
-    local.tee $t1
+    i32.const 3
+    i32.ne
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=24
+    local.tee $t2
     local.get $t0
     i32.load $heap offset=28
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=32
     local.set $t3
     local.get $t0
-    i32.load $heap offset=36
+    i32.load $heap offset=32
     local.set $t4
     local.get $t0
-    i32.load $heap offset=40
+    i32.load $heap offset=36
     local.set $t5
+    local.get $t0
+    i32.load $heap offset=40
+    local.set $t6
     i32.const 2
     i32.lt_u
     if
-      local.get $t1
       local.get $t2
       local.get $t3
       local.get $t4
       local.get $t5
+      local.get $t6
       call $"release_value[std.encoding.serde.EnumTagging?]"
     end
-    local.get $t7
+    local.get $t1
     if (result i64)
     ;; 18 |         value + 1
       local.get $value

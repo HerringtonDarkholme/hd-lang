@@ -176,23 +176,6 @@
             call $rt:map_lookup
             i32.const 0
             i32.ge_s
-            local.set $t2
-            block
-              block
-                block
-                  local.get $t2
-                  br_if 0
-                  br 1
-                  unreachable
-                end
-                i32.const 1
-                local.set $t2
-                br 1
-              end
-              i32.const 0
-              local.set $t2
-            end
-            local.get $t2
             i32.eqz
             if
               i32.const 1
@@ -243,23 +226,6 @@
             call $rt:map_lookup
             i32.const 0
             i32.ge_s
-            local.set $t2
-            block
-              block
-                block
-                  local.get $t2
-                  br_if 0
-                  br 1
-                  unreachable
-                end
-                i32.const 1
-                local.set $t2
-                br 1
-              end
-              i32.const 0
-              local.set $t2
-            end
-            local.get $t2
             if
               i32.const 1
               local.get $t1
@@ -316,23 +282,6 @@
             call $rt:map_lookup
             i32.const 0
             i32.ge_s
-            local.set $t2
-            block
-              block
-                block
-                  local.get $t2
-                  br_if 0
-                  br 1
-                  unreachable
-                end
-                i32.const 1
-                local.set $t2
-                br 1
-              end
-              i32.const 0
-              local.set $t2
-            end
-            local.get $t2
             i32.eqz
             if
               i32.const 1

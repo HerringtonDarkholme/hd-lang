@@ -62,6 +62,7 @@ mod iter;
 pub(crate) mod list;
 mod loan;
 mod map;
+mod match_value;
 mod ordering;
 mod promote;
 pub use promote::{Settle, Settled, settled};
@@ -2906,6 +2907,7 @@ impl Em<'_, '_, '_> {
                     self.written.insert(i);
                 }
             }
+            Tag::Match if self.match_value(i)? => {}
             Tag::Match => {
                 let blocks = self.rec(bw);
                 let n = u32::try_from(blocks.len() - 1).expect("arms");

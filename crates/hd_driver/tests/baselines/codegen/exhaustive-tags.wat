@@ -2,68 +2,27 @@
 (module
   (func $binary (param $value i32) (result i32)
     ;; 22 |     match value:
-    block
-      block
-        block
-    ;; 23 |         .Right => 10
-          local.get $value
-          br_if 0
-          br 1
-    ;; 22 |     match value:
-          unreachable
-        end
-        i32.const 10
-        return
-      end
-      i32.const 20
-      return
-    end
-    i32.const 0
+    i32.const 10
+    i32.const 20
+    local.get $value
+    select
   )
   (func $partial (param $value i32) (result i32)
     ;; 27 |     match value:
-    block
-      block
-        block
-    ;; 28 |         .Second => 20
-          local.get $value
-          i32.const 1
-          i32.eq
-          br_if 0
-          br 1
-    ;; 27 |     match value:
-          unreachable
-        end
-        i32.const 20
-        return
-      end
-      i32.const 0
-      return
-    end
+    i32.const 20
     i32.const 0
+    local.get $value
+    i32.const 1
+    i32.eq
+    select
   )
   (func $ordinal (param $value i32) (result i32)
     ;; 12 |     match value:
-    block
-      block
-        block
-          block
-    ;; 13 |         .First => 10
-            local.get $value
-            br_table 0 1 2
-    ;; 12 |     match value:
-            unreachable
-          end
-          i32.const 10
-          return
-        end
-        i32.const 20
-        return
-      end
-      i32.const 30
-      return
-    end
-    i32.const 0
+    local.get $value
+    i32.const 10
+    i32.mul
+    i32.const 10
+    i32.add
   )
   (func $optional (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 32 |     match value:

@@ -4,7 +4,7 @@
   (import "fixture" "hash_bytes_short" (func $hash_bytes_short (param i32 i32 i64) (result i64)))
   (import "fixture" "hash_bytes_long" (func $hash_bytes_long (param i32 i32 i64) (result i64)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $has (param $names i32) (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32)
+  (func $has (param $names i32) (param $name.0 i32) (param $name.1 i32) (result i32)
     ;; 7 |     names.contains_key(name)
     local.get $names
     i32.load $heap
@@ -14,21 +14,6 @@
     call $rt:map_lookup
     i32.const 0
     i32.ge_s
-    if
-      i32.const 1
-      local.set $t0
-    end
-    block
-      block
-        local.get $t0
-        br_if 0
-        br 1
-        unreachable
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
   )
   (func $hash_bytes (param $t2 i32) (param $t1 i32) (param $t0 i64) (result i64)
     ;; (no span)
