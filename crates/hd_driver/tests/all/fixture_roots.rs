@@ -132,8 +132,12 @@ fn unused_closures_and_named_generic_instances_survive_folding() {
     for level in [OptLevel::Dev, OptLevel::Optimized] {
         let out = fixture(text, level);
         let bodies = bodies(&out);
-        // `local` at i32 is a plain closure (#2104): release's closure
-        // inliner copies it into its one call, so only dev keeps `f#2`.
+        // `add` (`f#1`) is returned and never called: the fixture keeps
+        // its code at every level. `local` at i32 is a plain closure
+        // (#2104): release's closure inliner copies it into its one call,
+        // and nothing reads the closure after, so only dev keeps `f#2`.
+        // A closure nothing reads is deleted before collection
+        // (`hd_opt::dead`), so it is no definition of the case to keep.
         let local = (level == OptLevel::Dev).then_some("app/main/f#2");
         for part in ["app/main/f#1", "app/main/identity#0"]
             .into_iter()
