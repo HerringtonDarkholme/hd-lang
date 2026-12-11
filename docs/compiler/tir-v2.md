@@ -1016,7 +1016,12 @@ the existing raw-budget call boundary and its loan-end contract.
 Reference getters and proved argument promotion also qualify. In release,
 a small reader may keep shared references to unpromotable referents or
 Drop owners when it only reads through them and has no reachable write
-effect. It may read on through their elements (`self.cells[self.at]`)
+effect. It may also take a shared reference to a part of the referent
+that it only lends to calls whose results are primitives or `void`, so
+the result holds no reference (`match self: .Some(left) =>
+left.eq(right)` in `T?`'s `eq`). The copy then lends the caller's place
+itself, as LLVM's inline cost credits a pointer argument whose uses are
+loads and calls that keep nothing (`SROAArgValues`). It may read on through their elements (`self.cells[self.at]`)
 where its result holds no count (and is no open type, which may), or
 in a wasmtime build, at a call whose argument lends a place no counted
 pointer leads to: a local reference, or a local's own place. Through a counted pointer the

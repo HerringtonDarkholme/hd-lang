@@ -1,0 +1,74 @@
+# @dump: own wat
+# @build: wasmtime release
+# Release: `x == .Some(v)` lends both options to `T?`'s `Eq.eq`, whose
+# `match` takes a shared reference to each payload and lends it to the
+# payload's `eq`, which keeps nothing. The copy only reads through its
+# parameters, so `has`, `has_just` (a user enum) and `has_ok` (`Result`)
+# keep no `eq` call of the enum: the payload references address the
+# caller's places, which stay in the frame. `update` lends a payload
+# `&mut` and keeps its call. `first` returns the payload's reference,
+# which this rule refuses; it inlines as a reference getter.
+use std.meta.inline
+
+@inline(.Never)
+fn has(xs: &List[usize?], v: usize) -> bool:
+    for x in xs:
+        if x == .Some(v):
+            return true
+    false
+
+enum Maybe[T < ?Copy]:
+    Just(T)
+    Nothing
+
+impl[T < ?Copy & Eq] Eq for Maybe[T]:
+    fn eq(&self, other: &Self) -> bool:
+        match self:
+            .Just(left) =>
+                match other:
+                    .Just(right) => left.eq(right)
+                    .Nothing => false
+            .Nothing =>
+                match other:
+                    .Just(_) => false
+                    .Nothing => true
+
+@inline(.Never)
+fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
+    for x in xs:
+        if x == .Just(v):
+            return true
+    false
+
+@inline(.Never)
+fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
+    for x in xs:
+        if x == .Ok(v):
+            return true
+    false
+
+fn clear(text: &mut string) -> void:
+    *text = ""
+
+impl[T < ?Copy] Maybe[T]:
+    fn update(&mut self, change: fn(&mut T) -> void) -> void:
+        match self:
+            .Just(item) => change(item)
+            .Nothing => pass
+
+    fn first(&self) -> &T:
+        match self:
+            .Just(item) => item
+            .Nothing => panic("nothing")
+
+@inline(.Never)
+fn clear_all(xs: &mut List[Maybe[string]]) -> void:
+    for i in 0..xs.len():
+        xs[i].update(clear)
+
+@inline(.Never)
+fn first_len(xs: &List[Maybe[string]]) -> usize:
+    let mut total: usize = 0
+    for x in xs:
+        total += x.first().len()
+    total

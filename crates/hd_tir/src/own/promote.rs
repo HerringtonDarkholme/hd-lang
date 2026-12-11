@@ -12,7 +12,7 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, Proj, Ref, Root, Tag, place, u32_of};
+use crate::ir::{Body, Proj, Ref, Role, Root, Tag, place, ref_word, u32_of};
 
 /// The parameters of `b` among `candidates` (bit k: parameter k, the
 /// receiver first) that the body only reads through: every place rooted
@@ -30,7 +30,13 @@ pub fn read_only_params(b: &Body, candidates: u64) -> u64 {
 /// [`read_only_params`] for a caller that keeps each reference rather
 /// than binding its referent by value: a read through it may also go on
 /// through elements and further dereferences (`self.cells[self.at]`),
-/// as each still only reads the referent and keeps no address.
+/// as each still only reads the referent and keeps no address. It may
+/// also take a shared reference to a part of the referent that is only
+/// lent ([`Lending`]): `match self: .Some(left) => left.eq(right)` lends
+/// `left` to a call that keeps nothing, as LLVM's inline cost keeps a
+/// pointer argument SROA can split when its uses are loads and
+/// `nocapture` calls (`InlineCost`'s `SROAArgValues`). The caller's place
+/// is then lent in place of the part's own.
 #[must_use]
 pub fn read_through_params(b: &Body, candidates: u64) -> u64 {
     reading_params(b, candidates, true)
@@ -40,6 +46,13 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
     if candidates == 0 || b.tags.iter().any(|&t| t.is_await()) {
         return 0;
     }
+    // A copy that binds the referent by value would have to address its
+    // own local for a lent part; one that keeps the reference lends the
+    // caller's place itself.
+    let mut lending = Lazy {
+        on: through,
+        uses: None,
+    };
     let params = super::params(b);
     let mut mask = candidates;
     for (k, &l) in params.iter().enumerate().take(64) {
@@ -70,12 +83,13 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
         };
         let mut steps = p.steps(b);
         let ok = match tag {
-            Tag::Read if p.whole() => only_deref(b, u32_of(i)),
+            Tag::Read if p.whole() => only_deref(b, u32_of(i), &mut lending),
             Tag::Read => {
                 steps.next() == Some(Proj::Deref)
                     && (through || steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_))))
             }
             Tag::Drop | Tag::LoanEnd => p.whole(),
+            Tag::Ref => lending.lent_part(b, i),
             _ => false,
         };
         if !ok {
@@ -89,14 +103,189 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
 /// through it: each place rooted at it is a `Read` that dereferences it
 /// first and then names fields or variant payloads, or a `Drop` of all of
 /// it, and its one other use is a `Match`'s scrutinee, as `match self:` in
-/// a `&self` method reads its arms' tags and payloads through it.
-fn only_deref(b: &Body, value: u32) -> bool {
+/// a `&self` method reads its arms' tags and payloads through it. With
+/// `lending`, a `Ref` of a part through it that is only lent counts too.
+fn only_deref(b: &Body, value: u32, lending: &mut Lazy) -> bool {
     let mut ops = Vec::new();
     let mut uses = ReadThroughUses::default();
     (0..b.len()).all(|j| {
         super::operands(b, j, &mut ops);
-        !ops.iter().any(|o| o.value == value) || uses.permits(b, j, value)
+        !ops.iter().any(|o| o.value == value)
+            || uses.permits(b, j, value)
+            || (b.tags[j] == Tag::Ref
+                && b.view(b.data[j][0]).root == Root::Value(value)
+                && lending.lent_part(b, j))
     })
+}
+
+/// [`Lending`], built at the first `Ref` that asks, when `on`.
+struct Lazy {
+    on: bool,
+    uses: Option<Lending>,
+}
+
+impl Lazy {
+    fn lent_part(&mut self, b: &Body, r: usize) -> bool {
+        self.on
+            && self
+                .uses
+                .get_or_insert_with(|| Lending::new(b))
+                .lent_part(b, r)
+    }
+}
+
+/// The uses of `b`'s values and locals, for [`Lending::lent_part`]: built
+/// once per body, O(instructions + operands).
+struct Lending {
+    /// Value `v`'s users are `rows[at[v]..at[v + 1]]`.
+    at: Vec<u32>,
+    rows: Vec<(u32, Role)>,
+    /// Local `l`'s place users are `places[local_at[l]..local_at[l + 1]]`.
+    local_at: Vec<u32>,
+    places: Vec<u32>,
+    /// Each local's whole stores.
+    stores: Vec<u32>,
+}
+
+impl Lending {
+    fn new(b: &Body) -> Self {
+        let mut ops = Vec::new();
+        let (mut at, mut rows) = (Vec::new(), Vec::new());
+        super::use_rows(
+            b,
+            &mut ops,
+            |_, op| Some(op.role),
+            Role::Lend,
+            (&mut at, &mut rows),
+        );
+        let n = b.local_ty.len();
+        let root = |i: usize| match b.tags[i] {
+            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd | Tag::IsUnique => {
+                match b.view(b.data[i][0]).root {
+                    Root::Local(l) => Some(l as usize).filter(|&l| l < n),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let mut local_at = vec![0u32; n + 1];
+        let mut stores = vec![0u32; n];
+        for i in 0..b.len() {
+            super::flow::charge(1);
+            if let Some(l) = root(i) {
+                local_at[l + 1] += 1;
+                if b.tags[i] == Tag::Store && b.view(b.data[i][0]).whole() {
+                    stores[l] += 1;
+                }
+            }
+        }
+        for l in 0..n {
+            local_at[l + 1] += local_at[l];
+        }
+        let mut next = local_at.clone();
+        let mut places = vec![0u32; local_at[n] as usize];
+        for i in 0..b.len() {
+            if let Some(l) = root(i) {
+                places[next[l] as usize] = u32_of(i);
+                next[l] += 1;
+            }
+        }
+        Self {
+            at,
+            rows,
+            local_at,
+            places,
+            stores,
+        }
+    }
+
+    fn users(&self, v: u32) -> &[(u32, Role)] {
+        let v = v as usize;
+        match (self.at.get(v), self.at.get(v + 1)) {
+            (Some(&lo), Some(&hi)) => &self.rows[lo as usize..hi as usize],
+            _ => &[],
+        }
+    }
+
+    /// Whether `Ref` `r` is a shared reference to a part of a parameter's
+    /// referent (a dereference, then fields and variant payloads) that is
+    /// only lent ([`Self::lent`]).
+    fn lent_part(&self, b: &Body, r: usize) -> bool {
+        let place = b.view(b.data[r][0]);
+        let mut steps = place.steps(b);
+        b.data[r][1] & ref_word::MUT == 0
+            && steps.next() == Some(Proj::Deref)
+            && steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
+            && self.lent(b, u32_of(r))
+    }
+
+    /// Whether reference value `v` is only lent: each use reads through it,
+    /// ends its loan, lends it to a call whose result is a primitive or
+    /// `void` and so holds no reference to it (`ref.dep`), keeps it under
+    /// a same-value coercion, or stores it as the one value of a local no
+    /// closure captures, whose reads are in turn only lent. A use that
+    /// stores it anywhere else, builds it into a value or returns it keeps
+    /// the address. Each value and local is visited from its one source.
+    fn lent(&self, b: &Body, v: u32) -> bool {
+        self.users(v).iter().all(|&(j, role)| {
+            super::flow::charge(1);
+            let j = j as usize;
+            match b.tags[j] {
+                Tag::Store if role == Role::Consume => self.binding_lent(b, j, v),
+                Tag::LoanEnd | Tag::Drop => b.view(b.data[j][0]).whole(),
+                Tag::Read => read_through(b, j),
+                Tag::Coerce => b.same_value_coercion(j) && self.lent(b, u32_of(j)),
+                _ => lent_to_call(b, j, role),
+            }
+        })
+    }
+
+    /// Whether `Store` `at` of `value` into a whole local makes a binding
+    /// that is only lent ([`Self::lent`]).
+    fn binding_lent(&self, b: &Body, at: usize, value: u32) -> bool {
+        let place = b.view(b.data[at][0]);
+        let Root::Local(l) = place.root else {
+            return false;
+        };
+        let l = l as usize;
+        let (Some(&lo), Some(&hi), Some(&1)) = (
+            self.local_at.get(l),
+            self.local_at.get(l + 1),
+            self.stores.get(l),
+        ) else {
+            return false;
+        };
+        place.whole()
+            && b.data[at][1] == value
+            && !b.cap_local.iter().any(|c| c.raw() as usize == l)
+            && self.places[lo as usize..hi as usize].iter().all(|&j| {
+                super::flow::charge(1);
+                let j = j as usize;
+                let whole = b.view(b.data[j][0]).whole();
+                match b.tags[j] {
+                    Tag::Store => j == at,
+                    Tag::Drop | Tag::LoanEnd => whole,
+                    Tag::Read if whole => self.lent(b, u32_of(j)),
+                    Tag::Read => read_through(b, j),
+                    _ => false,
+                }
+            })
+    }
+}
+
+/// Whether `Read` `at` dereferences its place's root first.
+fn read_through(b: &Body, at: usize) -> bool {
+    let place = b.view(b.data[at][0]);
+    place.steps(b).next() == Some(Proj::Deref)
+}
+
+/// Whether instruction `at`, using a reference in `role`, is a call that
+/// lends it and whose result is a primitive or `void`.
+fn lent_to_call(b: &Body, at: usize, role: Role) -> bool {
+    let t = b.ty[at];
+    b.tags[at] == Tag::Call
+        && matches!(role, Role::Arg(_))
+        && (t == Ty::VOID || hd_types::Prim::ALL.iter().any(|&p| Ty::prim(p) == t))
 }
 
 /// A read-through-use index shared by parameter promotion, lending and its
@@ -672,6 +861,151 @@ mod projection_work_tests {
             // The census, then up to two links a call.
             assert!(work <= u64::try_from(body.len()).expect("len") + 2 * u64::from(n));
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod lending_tests {
+    use super::*;
+    use crate::ir::{BodyKind, Callee, Place, PlaceRoot, Providers, TirBuilder, local_flags};
+    use hd_base::{DefId, NodeIdx, Symbol};
+
+    /// What the body does with `left`, the reference to the payload of
+    /// its `&E` parameter that `match self: .Some(left) =>` binds.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Use {
+        /// Lends it to a call that gives a `bool`.
+        Lent,
+        /// The same, through a reference read straight from the `Ref`.
+        LentDirectly,
+        /// Reads through it.
+        ReadThrough,
+        /// Takes it as `&mut`.
+        Mutable,
+        /// Lends it to a call whose result may hold it.
+        Kept,
+        /// Stores it into a field of another local.
+        Stored,
+        /// Binds `left` a second time.
+        Rebound,
+        /// Returns it.
+        Returned,
+    }
+
+    /// `width` payload references of parameter `$0`, each used as `use_`.
+    fn body(width: usize, use_: Use) -> Result<Body, String> {
+        let n = NodeIdx::NONE;
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let block = b.open_block();
+        let p = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, n);
+        let other = b.local(Ty::I32, Symbol::NONE, 0, n);
+        let callee = Callee::Item {
+            def: DefId::from_raw(2),
+            targs: hd_types::TyList::EMPTY,
+        };
+        let whole = b.get(p, Ty::I32, n);
+        for _ in 0..width {
+            let left = b.local(Ty::I32, Symbol::NONE, 0, n);
+            let part = b.place(&Place {
+                root: PlaceRoot::Value(whole),
+                proj: vec![Proj::Deref, Proj::Variant(1), Proj::Field(0)],
+            });
+            let mode = if use_ == Use::Mutable {
+                ref_word::MUT
+            } else {
+                0
+            };
+            let r = b.emit(Tag::Ref, part, ref_word::LOCAL | mode, Ty::I32, n);
+            if use_ == Use::LentDirectly {
+                b.call(&callee, &[r], Providers::None, Ty::BOOL, n);
+                continue;
+            }
+            if use_ == Use::Returned {
+                b.emit(Tag::Return, r.0, crate::ir::NONE, Ty::NEVER, n);
+                continue;
+            }
+            if use_ == Use::Stored {
+                let field = b.place(&Place {
+                    root: PlaceRoot::Local(other),
+                    proj: vec![Proj::Field(0)],
+                });
+                b.emit(Tag::Store, field, r.0, Ty::VOID, n);
+                continue;
+            }
+            b.set(left, r, n);
+            if use_ == Use::Rebound {
+                b.set(left, r, n);
+            }
+            if use_ == Use::ReadThrough {
+                let through = b.place(&Place {
+                    root: PlaceRoot::Local(left),
+                    proj: vec![Proj::Deref],
+                });
+                b.emit(
+                    Tag::Read,
+                    through,
+                    crate::ir::ReadMode::Use as u32,
+                    Ty::I32,
+                    n,
+                );
+                continue;
+            }
+            let arg = b.get(left, Ty::I32, n);
+            let result = if use_ == Use::Kept {
+                Ty::POISON
+            } else {
+                Ty::BOOL
+            };
+            b.call(&callee, &[arg], Providers::None, result, n);
+        }
+        let root = b.close_block(block, None, Ty::VOID, n);
+        b.finish(root, &[]).map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn a_payload_reference_only_lent_is_read_through() -> Result<(), String> {
+        for use_ in [Use::Lent, Use::LentDirectly, Use::ReadThrough] {
+            let b = body(1, use_)?;
+            assert_eq!(read_through_params(&b, 1), 1);
+            // A copy that binds the referent by value would address its
+            // own local for the part: it keeps the call.
+            assert_eq!(read_only_params(&b, 1), 0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_payload_reference_that_may_outlive_its_call_keeps_the_address() -> Result<(), String> {
+        for use_ in [
+            Use::Mutable,
+            Use::Kept,
+            Use::Stored,
+            Use::Rebound,
+            Use::Returned,
+        ] {
+            assert_eq!(read_through_params(&body(1, use_)?, 1), 0);
+        }
+        Ok(())
+    }
+
+    /// One census of the body's uses, then each reference's own uses and
+    /// its binding's places once: linear in the body.
+    #[test]
+    fn lent_payload_references_are_checked_in_linear_work() -> Result<(), String> {
+        let mut per_row = Vec::new();
+        for width in [100, 1_000, 10_000] {
+            let b = body(width, Use::Lent)?;
+            let (mask, work) = super::super::flow::work::measure(|| read_through_params(&b, 1));
+            assert_eq!(mask, 1);
+            assert!(work <= 4 * b.len(), "{work} for {} rows", b.len());
+            per_row.push(work * 1_000 / b.len());
+        }
+        // Per thousand rows: flat up to the body's fixed rows.
+        assert!(
+            per_row.windows(2).all(|w| w[1] * 100 <= w[0] * 101),
+            "{per_row:?}"
+        );
         Ok(())
     }
 }

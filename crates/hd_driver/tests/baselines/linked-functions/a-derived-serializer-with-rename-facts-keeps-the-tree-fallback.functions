@@ -192,6 +192,7 @@ std/encoding.json/line_break#0
 std/encoding.json/impl Serializer for JsonWriter.end_data#0
 std/rt.bytes/concat_all#0
 std/encoding.serde/write_inline#0 [std.encoding.json.JsonWriter, i64]
+std/collections.list/impl[T] List[T].is_empty#0 [std.encoding.json.ObjectEntry]
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.JsonWriter]
 std/encoding.serde/joined_name#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].open#0 [std.encoding.json.ObservedText]
@@ -232,7 +233,6 @@ std/rt.bytes/write_unsigned_sized#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_variant#0 [std.encoding.json.ObservedText]
 std/text/pair_windows#0
 std/encoding.json/impl JsonObject.len#0
-std/encoding.json/impl JsonObject.has_metadata#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/encoding.serde/Serialize.inline_shape#adapter
