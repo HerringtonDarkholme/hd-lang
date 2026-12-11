@@ -2,9 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].slice[string]" (func $"impl[T] List[T].slice[string]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -84,7 +83,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $t0
@@ -186,27 +185,9 @@
         unreachable
       end
     end
-    local.get $s.0
-    i32.const 16
-    i32.const 0
-    local.get $n
-    i32.ne
-    select
     local.get $n
     i32.const 0
     i32.sub
-    local.set $s.0
-    local.tee $s.1
-    if
-      local.get $s.1
-      call $retain
-    end
-    local.get $s.1
-    if
-      local.get $s.1
-      call $rt:release_ref'2
-    end
-    local.get $s.0
   )
   (func $list_slice (param $t1 i32) (result i32) (local $t0 i32)
     ;; 14 |     xs.slice(1, xs.len())
