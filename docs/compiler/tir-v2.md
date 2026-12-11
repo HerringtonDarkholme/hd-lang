@@ -660,7 +660,12 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
    inlined reader's parameter) holds it, and no call that may write, no
    change of a place holding the collection and no other address that
    needs its own check runs before the binding's last use
-   (`own::readonly_elements`).
+   (`own::readonly_elements`). The binding's whole reads count as its
+   uses wherever the address goes on: a rebinding, a field of a local
+   struct stored once (an inlined derived `cmp`'s walker), a shared
+   reference to a part of the referent, or a call whose result holds no
+   address. Anything else that may keep the address voids the binding,
+   as LLVM's capture tracking gives up at a capturing use.
 7. **Collection copies.** A copy of a list or a map is a count of its
    buffer, which the backend takes as any address's count; the passes
    keep a parameter that a change reaches in place owned

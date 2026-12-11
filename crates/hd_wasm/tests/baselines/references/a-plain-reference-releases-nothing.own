@@ -71,7 +71,7 @@ fn first(xs: &List[string]) -> usize:
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Call std/text/impl string.len[] (%2) tail : usize
 >   %5 = LoanEnd [%2] : ()
->   summary kept [] writes
+>   summary kept []
 
 fn slot() -> i32:
     let mut n = +1

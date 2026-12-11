@@ -461,10 +461,7 @@ fn empty_rootless_subs(b: &mut Body) {
         }
         b.sub_root[s] = u32_of(b.len() - 1);
         // Its parameters are no one's: not the body's own either.
-        for l in b.sub_param_locals(s).to_vec() {
-            b.local_flags[l as usize] &= !super::local_flags::PARAM;
-        }
-        b.sub_params[s] = hd_base::Range32::default();
+        b.clear_sub_params(s);
     }
 }
 

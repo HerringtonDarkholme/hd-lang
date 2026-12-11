@@ -1,0 +1,10 @@
+use std.ops.Fn
+
+pub fn guard[F < Fn() -> bool](message: string, condition: F) -> void:
+    if !condition():
+        panic(message)
+
+pub fn checked(x: i64) -> i64:
+    guard("x is positive"):
+        x > 0
+    x + 1

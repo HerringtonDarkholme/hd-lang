@@ -215,6 +215,48 @@ fn a_new_writer_of_a_let_binding_inlines_its_readers_again() {
     );
 }
 
+/// `main` copies `m1.checked` as its simplified body (#3034): once
+/// `guard`'s `pass` is copied into it, nothing reads the condition's
+/// closure, which goes, and `checked` is `x + 1`. `main`'s copy thus
+/// rests on `guard`'s body as well as `checked`'s, which `checked`'s copy
+/// read. After `guard` starts calling the condition, a warm build inlines
+/// `main` again with the closure kept, and after the edit back the first
+/// build's forms serve again. Each module is a cold build's, so a stale
+/// copy in `main` shows in its bytes.
+#[test]
+fn an_edit_to_a_callee_of_a_simplified_copy_inlines_its_caller_again() {
+    let files = |m1: &str| {
+        vec![
+            ("m1.hd".to_owned(), m1.to_owned()),
+            (
+                "main.hd".to_owned(),
+                include_str!("programs/owned_release_edit/guarded.hd").to_owned(),
+            ),
+        ]
+    };
+    let skips = include_str!("programs/owned_release_edit/m1_guard_pass.hd");
+    let checks = include_str!("programs/owned_release_edit/m1_guard_check.hd");
+    let store = MemoryStore::default();
+    let cold = build(&store, &files(skips));
+    assert!(
+        cold.counters
+            .bodies_inlined
+            .iter()
+            .any(|b| b == "own/main/main")
+    );
+    for (body, again) in [(checks, true), (skips, false), (checks, false)] {
+        let warm = build(&store, &files(body));
+        let fresh = build(&MemoryStore::default(), &files(body));
+        assert_eq!(warm.wasm, fresh.wasm, "{body}");
+        let inlined = &warm.counters.bodies_inlined;
+        assert_eq!(
+            inlined.iter().any(|b| b == "own/main/main"),
+            again,
+            "{inlined:?}"
+        );
+    }
+}
+
 /// A warm walk reads each stored inlined body's callees and memory
 /// equation from the store beside it, and decodes the body only when its
 /// component's passes run (#2826). After an edit to `m0.run`, no body of

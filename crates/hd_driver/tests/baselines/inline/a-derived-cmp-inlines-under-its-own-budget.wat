@@ -4,12 +4,13 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "derive Ord for Point.cmp" (func $"derive Ord for Point.cmp" (param i32 i32) (result i32)))
+  (import "fixture" "derive Eq for Ordering.eq" (func $"derive Eq for Ordering.eq" (param i32 i32) (result i32)))
   (import "fixture" "derive Ord for Entry.cmp" (func $"derive Ord for Entry.cmp" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $ascending (param $points i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
-    ;; 31 |     let mut n = 0
+  (func $ascending (param $points i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $self i32) (local $w.other i32) (local $order i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
+    ;; 34 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -24,7 +25,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
     local.get $points
     i32.load $heap offset=4
     i32.const 1
@@ -43,10 +44,10 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 1
         i32.sub
-        local.tee $t3
+        local.tee $self
         local.get $points
         i32.load $heap offset=4
         i32.ge_u
@@ -55,7 +56,7 @@
           unreachable
         end
         local.get $points
-        local.get $t3
+        local.get $self
         i32.const 8
         i32.mul
         i32.add
@@ -76,18 +77,135 @@
         i32.add
         i32.const 16
         i32.add
-        call $"derive Ord for Point.cmp"
         local.set $i
-    ;; 32 |     for i in 1..points.len():
+        local.set $self
+        block
+          block
+            block
+              br 1
+            end
+          end
+          block
+            br 1
+          end
+        end
+        local.get $i
+        i32.const 1
+        local.set $i
+        local.set $w.other
+        block
+          block
+            block
+              br 1
+            end
+          end
+          block
+            block
+              block
+                block
+                  local.get $self
+                  i32.load $heap
+                  local.set $order
+                  local.get $w.other
+                  i32.load $heap
+                  local.set $t3
+                  i32.const 1
+                  local.get $order
+                  local.get $t3
+                  i32.gt_s
+                  i32.add
+                  local.get $order
+                  local.get $t3
+                  i32.lt_s
+                  i32.sub
+                  local.tee $order
+                  local.set $t3
+                  block
+                    block
+                      block
+                        local.get $t3
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      br 3
+                      br 1
+                    end
+                  end
+                  local.get $order
+                  local.set $i
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 2
+            end
+          end
+          local.get $self
+          i32.const 4
+          i32.add
+          local.set $self
+          block
+            block
+              block
+                block
+                  local.get $w.other
+                  local.get $self
+                  i32.load $heap
+                  local.set $self
+                  i32.load $heap offset=4
+                  local.set $w.other
+                  i32.const 1
+                  local.get $self
+                  local.get $w.other
+                  i32.gt_s
+                  i32.add
+                  local.get $self
+                  local.get $w.other
+                  i32.lt_s
+                  i32.sub
+                  local.tee $self
+                  local.set $w.other
+                  block
+                    block
+                      block
+                        local.get $w.other
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      br 3
+                      br 1
+                    end
+                  end
+                  local.get $self
+                  local.set $i
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 2
+            end
+          end
+        end
+    ;; 35 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         local.get $i
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
         i32.store8 $heap offset=8
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         block
           block
             block
@@ -137,42 +255,42 @@
           local.get $t4
           local.set $i
         end
-    ;; 34 |             n += 1
+    ;; 37 |             n += 1
         local.get $n
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         local.get $i
-    ;; 34 |             n += 1
+    ;; 37 |             n += 1
         i32.add
         local.set $n
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
         br 0
       end
     end
-    ;; 35 |     n
+    ;; 38 |     n
     local.get $n
-    ;; 31 |     let mut n = 0
+    ;; 34 |     let mut n = 0
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $extremes (param $points i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
-    ;; 45 |     let mut n = 0
+  (func $extremes (param $points i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $self i32) (local $t0 i32) (local $w.other i32) (local $order i32) (local $t3 i32) (local $t4 i32)
+    ;; 48 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
     local.get $points
     i32.load $heap offset=4
     i32.const 1
@@ -191,10 +309,10 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 1
         i32.sub
-        local.tee $t3
+        local.tee $self
         local.get $points
         i32.load $heap offset=4
         i32.ge_u
@@ -203,7 +321,7 @@
           unreachable
         end
         local.get $points
-        local.get $t3
+        local.get $self
         i32.const 8
         i32.mul
         i32.add
@@ -225,74 +343,38 @@
         i32.const 16
         i32.add
         call $"derive Ord for Point.cmp"
-        local.set $t3
-    ;; 46 |     for i in 1..points.len():
+        local.set $self
+    ;; 49 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
-        local.get $t3
-    ;; 46 |     for i in 1..points.len():
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
+        local.get $self
+    ;; 49 |     for i in 1..points.len():
         i32.store8 $heap offset=8
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
-        block
-          block
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        local.get $t0
-                        i32.load8_u $heap offset=8
-                        br_table 0 1 2 2
-                        unreachable
-                      end
-                      block
-                        block
-                          br 1
-                        end
-                      end
-                      br 2
-                    end
-                    block
-                      block
-                        br 1
-                      end
-                    end
-                    block
-                      br 5
-                    end
-                    br 1
-                  end
-                  block
-                    block
-                      br 1
-                    end
-                  end
-                  block
-                    br 4
-                  end
-                end
-                br 1
-              end
-            end
-            i32.const 1
-            local.set $t3
-            br 1
-          end
-          local.get $t4
-          local.set $t3
-        end
-    ;; 48 |             n += 1
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
+        local.get $t0
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
+        i32.const 0
+    ;; 49 |     for i in 1..points.len():
+        i32.store8 $heap offset=24
+    ;; 51 |             n += 1
         local.get $n
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
-        local.get $t3
-    ;; 48 |             n += 1
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.get $t0
+        i32.const 24
+        i32.add
+        call $"derive Eq for Ordering.eq"
+    ;; 51 |             n += 1
         i32.add
         local.set $n
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $i
         local.get $points
         i32.load $heap offset=4
@@ -319,18 +401,135 @@
         local.get $points
         i32.const 16
         i32.add
-        call $"derive Ord for Point.cmp"
         local.set $i
-    ;; 46 |     for i in 1..points.len():
+        local.set $self
+        block
+          block
+            block
+              br 1
+            end
+          end
+          block
+            br 1
+          end
+        end
+        local.get $i
+        i32.const 1
+        local.set $i
+        local.set $w.other
+        block
+          block
+            block
+              br 1
+            end
+          end
+          block
+            block
+              block
+                block
+                  local.get $self
+                  i32.load $heap
+                  local.set $order
+                  local.get $w.other
+                  i32.load $heap
+                  local.set $t3
+                  i32.const 1
+                  local.get $order
+                  local.get $t3
+                  i32.gt_s
+                  i32.add
+                  local.get $order
+                  local.get $t3
+                  i32.lt_s
+                  i32.sub
+                  local.tee $order
+                  local.set $t3
+                  block
+                    block
+                      block
+                        local.get $t3
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      br 3
+                      br 1
+                    end
+                  end
+                  local.get $order
+                  local.set $i
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 2
+            end
+          end
+          local.get $self
+          i32.const 4
+          i32.add
+          local.set $self
+          block
+            block
+              block
+                block
+                  local.get $w.other
+                  local.get $self
+                  i32.load $heap
+                  local.set $self
+                  i32.load $heap offset=4
+                  local.set $w.other
+                  i32.const 1
+                  local.get $self
+                  local.get $w.other
+                  i32.gt_s
+                  i32.add
+                  local.get $self
+                  local.get $w.other
+                  i32.lt_s
+                  i32.sub
+                  local.tee $self
+                  local.set $w.other
+                  block
+                    block
+                      block
+                        local.get $w.other
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      br 3
+                      br 1
+                    end
+                  end
+                  local.get $self
+                  local.set $i
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 2
+            end
+          end
+        end
+    ;; 49 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
-        i64.store $heap offset=16
+        i64.store $heap offset=32
         local.get $t0
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $i
-    ;; 46 |     for i in 1..points.len():
-        i32.store8 $heap offset=24
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 49 |     for i in 1..points.len():
+        i32.store8 $heap offset=40
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         block
           block
             block
@@ -340,7 +539,7 @@
                     block
                       block
                         local.get $t0
-                        i32.load8_u $heap offset=24
+                        i32.load8_u $heap offset=40
                         br_table 0 1 2 2
                         unreachable
                       end
@@ -377,30 +576,30 @@
             local.set $i
             br 1
           end
-          local.get $t5
+          local.get $t4
           local.set $i
         end
-    ;; 50 |             n += 1
+    ;; 53 |             n += 1
         local.get $n
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $i
-    ;; 50 |             n += 1
+    ;; 53 |             n += 1
         i32.add
         local.set $n
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         br 0
       end
     end
-    ;; 51 |     n
+    ;; 54 |     n
     local.get $n
-    ;; 45 |     let mut n = 0
+    ;; 48 |     let mut n = 0
     local.get $t0
-    i32.const 32
+    i32.const 48
     i32.add
     global.set $stack
   )
   (func $ascending_entries (param $entries i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
-    ;; 38 |     let mut n = 0
+    ;; 41 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -415,7 +614,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
     local.get $entries
     i32.load $heap offset=4
     i32.const 1
@@ -434,7 +633,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         i32.const 1
         i32.sub
         local.tee $t3
@@ -469,16 +668,16 @@
         i32.add
         call $"derive Ord for Entry.cmp"
         local.set $i
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         local.get $i
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         i32.store8 $heap offset=8
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         block
           block
             block
@@ -528,20 +727,20 @@
           local.get $t4
           local.set $i
         end
-    ;; 41 |             n += 1
+    ;; 44 |             n += 1
         local.get $n
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         local.get $i
-    ;; 41 |             n += 1
+    ;; 44 |             n += 1
         i32.add
         local.set $n
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         br 0
       end
     end
-    ;; 42 |     n
+    ;; 45 |     n
     local.get $n
-    ;; 38 |     let mut n = 0
+    ;; 41 |     let mut n = 0
     local.get $t0
     i32.const 16
     i32.add
@@ -559,7 +758,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $ascending (param $points i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 i32) (local $t0 i32)
-    ;; 31 |     let mut n = 0
+    ;; 34 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -574,7 +773,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
     i32.const 1
     local.get $points
     i32.load $heap offset=4
@@ -593,7 +792,7 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 1
         i32.sub
         local.tee $t3
@@ -628,26 +827,26 @@
         i32.add
         call $"derive Ord for Point.cmp"
         local.set $i
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         local.get $i
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
         i32.store8 $heap offset=8
         local.get $t0
         i64.const 0
         i64.store $heap offset=16
         local.get $t0
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 0
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
         i32.store8 $heap offset=24
-    ;; 34 |             n += 1
+    ;; 37 |             n += 1
         local.get $n
-    ;; 33 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 36 |         if points[i - 1].cmp(&points[i]) == .Less:
         local.get $t0
         i32.const 8
         i32.add
@@ -655,23 +854,23 @@
         i32.const 24
         i32.add
         call $"derive Eq for Ordering.eq"
-    ;; 34 |             n += 1
+    ;; 37 |             n += 1
         i32.add
         local.set $n
-    ;; 32 |     for i in 1..points.len():
+    ;; 35 |     for i in 1..points.len():
         br 0
       end
     end
-    ;; 35 |     n
+    ;; 38 |     n
     local.get $n
-    ;; 31 |     let mut n = 0
+    ;; 34 |     let mut n = 0
     local.get $t0
     i32.const 32
     i32.add
     global.set $stack
   )
   (func $extremes (param $points i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 i32) (local $t0 i32)
-    ;; 45 |     let mut n = 0
+    ;; 48 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -686,7 +885,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
     i32.const 1
     local.get $points
     i32.load $heap offset=4
@@ -705,7 +904,7 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 1
         i32.sub
         local.tee $t3
@@ -740,26 +939,26 @@
         i32.add
         call $"derive Ord for Point.cmp"
         local.set $t3
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
         local.get $t3
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         i32.store8 $heap offset=8
         local.get $t0
         i64.const 0
         i64.store $heap offset=16
         local.get $t0
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
         i32.const 0
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         i32.store8 $heap offset=24
-    ;; 48 |             n += 1
+    ;; 51 |             n += 1
         local.get $n
-    ;; 47 |         if points[i - 1].cmp(&points[i]) == .Less:
+    ;; 50 |         if points[i - 1].cmp(&points[i]) == .Less:
         local.get $t0
         i32.const 8
         i32.add
@@ -767,9 +966,9 @@
         i32.const 24
         i32.add
         call $"derive Eq for Ordering.eq"
-    ;; 48 |             n += 1
+    ;; 51 |             n += 1
         i32.add
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $i
         local.get $points
         i32.load $heap offset=4
@@ -798,24 +997,24 @@
         i32.add
         call $"derive Ord for Point.cmp"
         local.set $n
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
         i64.store $heap offset=32
         local.get $t0
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $n
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         i32.store8 $heap offset=40
         local.get $t0
         i64.const 0
         i64.store $heap offset=48
         local.get $t0
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         i32.const 2
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         i32.store8 $heap offset=56
-    ;; 49 |         if points[i].cmp(&points[0]) == .Greater:
+    ;; 52 |         if points[i].cmp(&points[0]) == .Greater:
         local.get $t0
         i32.const 40
         i32.add
@@ -823,23 +1022,23 @@
         i32.const 56
         i32.add
         call $"derive Eq for Ordering.eq"
-    ;; 50 |             n += 1
+    ;; 53 |             n += 1
         i32.add
         local.set $n
-    ;; 46 |     for i in 1..points.len():
+    ;; 49 |     for i in 1..points.len():
         br 0
       end
     end
-    ;; 51 |     n
+    ;; 54 |     n
     local.get $n
-    ;; 45 |     let mut n = 0
+    ;; 48 |     let mut n = 0
     local.get $t0
     i32.const 64
     i32.add
     global.set $stack
   )
   (func $ascending_entries (param $entries i32) (result i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $i i32) (local $t3 i32) (local $t0 i32)
-    ;; 38 |     let mut n = 0
+    ;; 41 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -854,7 +1053,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
     i32.const 1
     local.get $entries
     i32.load $heap offset=4
@@ -873,7 +1072,7 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         i32.const 1
         i32.sub
         local.tee $t3
@@ -908,26 +1107,26 @@
         i32.add
         call $"derive Ord for Entry.cmp"
         local.set $i
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         local.get $i
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         i32.store8 $heap offset=8
         local.get $t0
         i64.const 0
         i64.store $heap offset=16
         local.get $t0
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         i32.const 0
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         i32.store8 $heap offset=24
-    ;; 41 |             n += 1
+    ;; 44 |             n += 1
         local.get $n
-    ;; 40 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+    ;; 43 |         if entries[i - 1].cmp(&entries[i]) == .Less:
         local.get $t0
         i32.const 8
         i32.add
@@ -935,16 +1134,16 @@
         i32.const 24
         i32.add
         call $"derive Eq for Ordering.eq"
-    ;; 41 |             n += 1
+    ;; 44 |             n += 1
         i32.add
         local.set $n
-    ;; 39 |     for i in 1..entries.len():
+    ;; 42 |     for i in 1..entries.len():
         br 0
       end
     end
-    ;; 42 |     n
+    ;; 45 |     n
     local.get $n
-    ;; 38 |     let mut n = 0
+    ;; 41 |     let mut n = 0
     local.get $t0
     i32.const 32
     i32.add

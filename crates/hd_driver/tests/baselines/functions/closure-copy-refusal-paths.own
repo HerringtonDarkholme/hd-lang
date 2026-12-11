@@ -2,23 +2,19 @@
 app/main/written
   local $0 seed: usize [param read]
   local $1 counter: Counter [read assigned mutated]
-  local $2 value: &mut Counter [param read]
   %0 = Read copy [$0] : usize
   %1 = NewStruct [%0] : Counter
   %2 = Store [$1] %1 : ()
-  %6 = Retain %8 Entry local $2 #0 : ()
-  %7 = Drop [$2] : ()
+  %6 = Block - : ()
+  %7 = Block - : ()
   %8 = Block - : ()
   %9 = Block - : ()
-  %10 = Block - : ()
-  %11 = Block - : ()
-  %12 = Read copy [$1 .value] : usize
-  %13 = Prim Add [%12 1:usize] : usize
-  %14 = Store [$1 .value] %13 : ()
-  %15 = Break L0 - : never
-  %16 = Block - : ()
-  %17 = Scope %16 [] : ()
-  %18 = Read copy [$1 .value] : usize
-  %19 = Block %18 : usize
-  exit sub 1 drops [$2]
+  %10 = Read copy [$1 .value] : usize
+  %11 = Prim Add [%10 1:usize] : usize
+  %12 = Store [$1 .value] %11 : ()
+  %13 = Break L0 - : never
+  %14 = Block - : ()
+  %15 = Scope %14 [] : ()
+  %16 = Read copy [$1 .value] : usize
+  %17 = Block %16 : usize
   summary kept []

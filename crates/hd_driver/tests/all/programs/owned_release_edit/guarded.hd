@@ -1,0 +1,7 @@
+use pkg.m1.checked
+
+pub fn main() -> void $ Console:
+    let total = i64(0)
+    for i in 0..10:
+        total += checked(i64(i) + 1)
+    println(total)

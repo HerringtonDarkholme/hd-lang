@@ -1455,6 +1455,74 @@ mod instantiation_chain_tests {
         }
     }
 
+    /// #3034: a caller prices a callee by its simplified copy, so each
+    /// level's `require` closure, which only a copied `pass` received,
+    /// is gone before the level above judges it, and each level copies
+    /// the one below. Each instance's copy is simplified once, however
+    /// many levels sit above it: no simplification repeats per caller or
+    /// depth, so the work grows with the instances, width times depth.
+    #[test]
+    fn pathological_wide_deep_chains_simplify_each_callee_once() {
+        use std::fmt::Write as _;
+        let mut measured = Vec::new();
+        for width in [100, 1000] {
+            let depth = 20;
+            let mut source = String::from("use std.contract.require\n");
+            for branch in 0..width {
+                for level in 0..depth {
+                    let tail = if level + 1 == depth {
+                        "x + 1".to_owned()
+                    } else {
+                        format!("g_{branch}_{}(x)", level + 1)
+                    };
+                    writeln!(source, "fn g_{branch}_{level}(x: i32) -> i32:").unwrap();
+                    writeln!(source, "    require(\"x is positive\"):").unwrap();
+                    writeln!(source, "        x > 0").unwrap();
+                    writeln!(source, "    {tail}").unwrap();
+                }
+            }
+            source.push_str("pub fn main() -> void $ Console:\n");
+            source.push_str("    let x = 7i32\n");
+            for branch in 0..width {
+                writeln!(source, "    x = g_{branch}_0(x)").unwrap();
+            }
+            source.push_str("    println(x)\n");
+            let mut sources = MemorySources::default();
+            sources.insert("main.hd", &source);
+            let store = warm_std_store();
+            let host = hd_testkit::serial_host(&sources, &store);
+            let out = build_packages(
+                &host,
+                "inline_simplified",
+                &Packages {
+                    level: OptLevel::Optimized,
+                    build_profile: BuildProfile::Release,
+                    ..Packages::default()
+                },
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            );
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            assert!(out.wasm.is_some());
+            let work = out.counters.inline_work;
+            eprintln!("simplified {width}x{depth}: {work:?}");
+            let nodes = width * depth;
+            // Every level but the leaf is prepared and simplified, once.
+            assert!(work.simplified >= nodes - width, "{work:?}");
+            assert!(work.simplified <= work.preparations, "{work:?}");
+            assert!(work.preparations <= nodes + 1000, "{work:?}");
+            // Preparation reaches the leaf's own copy of `require`, one
+            // frame below it: no level's closure stops the walk.
+            assert_eq!(work.depth, depth + 1);
+            measured.push(work);
+        }
+        assert!(measured[1].simplified <= 11 * measured[0].simplified);
+        assert!(measured[1].preparations <= 11 * measured[0].preparations);
+        assert!(measured[1].polls <= 11 * measured[0].polls);
+        assert!(measured[1].rows <= 11 * measured[0].rows);
+    }
+
     #[test]
     fn pathological_plain_chains_build_with_linear_instance_body_work() {
         let mut counts = Vec::new();
