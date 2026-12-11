@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: wasmtime release
+# Neighbours of a byte search that keep their loop and call no byte scan
+# (#2921): a body with another effect, a needle the loop changes, and a
+# stride other than 1.
+fn counts(xs: &List[u8], seen: &mut List[u8]) -> usize:
+    let i: usize = 0
+    while i < xs.len() && xs[i] != 10:
+        seen.push(xs[i])
+        i += 1
+    i
+
+fn moving_needle(xs: &List[u8]) -> usize:
+    let i: usize = 0
+    let needle: u8 = 0
+    while i < xs.len() && xs[i] != needle:
+        needle = needle + 1
+        i += 1
+    i
+
+fn stride(xs: &List[u8]) -> usize:
+    let i: usize = 0
+    while i < xs.len() && xs[i] != 10:
+        i += 2
+    i

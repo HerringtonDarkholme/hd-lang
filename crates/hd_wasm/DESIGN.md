@@ -739,7 +739,11 @@ String operations are emitted by `emit/text.rs` and runtime helpers
   loads 16 bytes at `i` and 16 at `i + gap`, compares them with splats of
   `first` and `last`, ands the masks and takes the bitmask; the last 16
   candidates are loaded once, from `len - gap - 16`, and fewer than 16 go
-  byte by byte. No load leaves the view.
+  byte by byte. No load leaves the view. A release loop of any source
+  that only steps an index over bytes until one is in a constant set or
+  equals an invariant byte gets the same 16-byte test in place, before
+  its backedge, while 16 bytes remain below its limits; fewer, and its
+  exits, stay the loop's own (`opt::byte_search`, #2921).
 - **Host primitives.** Float text, `to_fixed`, `lower`, `upper`, float
   parsing and the snapshot hook are `hd:prim` imports. A string argument goes into the exchange buffer at 0, its
   length the parameter; a string result comes back there in the host

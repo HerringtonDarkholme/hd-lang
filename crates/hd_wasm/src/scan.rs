@@ -103,7 +103,7 @@ pub type ByteSet = [u64; 4];
 /// scalar alike. A constant set the scan meets is covered greedily by a few
 /// of these; a set that needs more takes the bit-table classifier.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Atom {
+pub(crate) enum Atom {
     /// `b == value`.
     Eq(u8),
     /// `(b ^ flip) < bound`: an aligned block, or a span from zero, with
@@ -121,14 +121,6 @@ impl Atom {
             Atom::Below { .. } | Atom::Span { .. } => 2,
         }
     }
-
-    fn has(self, b: u8) -> bool {
-        match self {
-            Atom::Eq(value) => b == value,
-            Atom::Below { flip, bound } => b ^ flip < bound,
-            Atom::Span { low, len } => b.wrapping_sub(low) < len,
-        }
-    }
 }
 
 /// At most this many compares cover a set before the bit table is cheaper.
@@ -143,7 +135,7 @@ fn has(set: &ByteSet, b: u8) -> bool {
 /// when more are needed. The candidates are every flipped block (one per
 /// flip, as long as its members stay inside the set), every maximal span,
 /// and every member alone.
-fn cover(set: &ByteSet) -> Option<Vec<Atom>> {
+pub(crate) fn cover(set: &ByteSet) -> Option<Vec<Atom>> {
     let bytes = || (0..=u8::MAX).filter(|&b| has(set, b));
     let mut candidates: Vec<Atom> = bytes().map(Atom::Eq).collect();
     for flip in 0..=u8::MAX {
@@ -169,18 +161,35 @@ fn cover(set: &ByteSet) -> Option<Vec<Atom>> {
             (true, Some(_)) | (false, None) => {}
         }
     }
-    let mut left: Vec<u8> = bytes().collect();
+    // Each candidate's members as a bit set, built from its shape (one bit
+    // for a member, `bound` or `len` for a block or span), so a round's
+    // gains are four popcounts each.
+    let members: Vec<ByteSet> = (candidates.iter())
+        .map(|&a| {
+            let mut bits = [0u64; 4];
+            let mut put = |b: u8| bits[usize::from(b >> 6)] |= 1 << (b & 63);
+            match a {
+                Atom::Eq(value) => put(value),
+                Atom::Below { flip, bound } => (0..bound).for_each(|x| put(x ^ flip)),
+                Atom::Span { low, len } => (0..len).for_each(|j| put(low.wrapping_add(j))),
+            }
+            bits
+        })
+        .collect();
+    let mut left = *set;
     let mut atoms = Vec::new();
-    while !left.is_empty() {
+    while left != [0; 4] {
         if atoms.len() == MAX_ATOMS {
             return None;
         }
-        let gain = |a: Atom| left.iter().filter(|&&b| a.has(b)).count();
-        let best = *candidates
-            .iter()
-            .max_by_key(|&&a| (gain(a), std::cmp::Reverse(a.cost())))?;
-        left.retain(|&b| !best.has(b));
-        atoms.push(best);
+        let gain =
+            |k: usize| -> u32 { (0..4).map(|w| (members[k][w] & left[w]).count_ones()).sum() };
+        let best = (0..candidates.len())
+            .max_by_key(|&k| (gain(k), std::cmp::Reverse(candidates[k].cost())))?;
+        for (w, bits) in left.iter_mut().enumerate() {
+            *bits &= !members[best][w];
+        }
+        atoms.push(candidates[best]);
     }
     Some(atoms)
 }

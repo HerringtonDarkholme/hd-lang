@@ -1,0 +1,37 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: std/collections.list/impl[T < Eq] List[T].index_of
+# Each loop only steps an index over bytes until one matches (#2921). After
+# its first round, before the backedge, it tests 16 bytes at a time in place
+# while 16 remain below its limits: one i8x16.eq for one byte, constant or
+# invariant, and a few compares or a bit-table swizzle for a set. A match
+# sets the index there. Where every byte test leaves to one place
+# (while_search, string_search, set_search), the match leaves there too;
+# else the loop runs on from that index, so its exits, values and panics
+# stay the loop's own. No function here calls a scan helper.
+fn while_search(xs: &List[u8], n: usize) -> usize:
+    let i: usize = 0
+    while i < n && xs[i] != 10:
+        i += 1
+    i
+
+fn for_search(xs: &List[u8], a: usize, b: usize) -> usize?:
+    for i in a..b:
+        if xs[i] == 10:
+            return .Some(i)
+    .None
+
+fn std_search(xs: &List[u8], byte: u8) -> usize?:
+    xs.index_of(byte)
+
+fn string_search(s: string, from: usize) -> usize:
+    let i = from
+    while i < s.len() && s[i] != 58:
+        i += 1
+    i
+
+fn set_search(xs: &List[u8]) -> usize:
+    let i: usize = 0
+    while i < xs.len() && xs[i] != 10 && xs[i] != 13 && xs[i] != 0:
+        i += 1
+    i

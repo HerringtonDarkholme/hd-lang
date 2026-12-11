@@ -1,5 +1,6 @@
 mod bases;
 mod bounds;
+mod byte_search;
 mod constant;
 mod empty_loops;
 mod live_set;

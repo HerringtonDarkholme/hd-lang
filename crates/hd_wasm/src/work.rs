@@ -25,6 +25,17 @@ thread_local! {
     static MAP_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static SWITCHES: Cell<Option<u64>> = const { Cell::new(None) };
     static TAIL_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static BYTE_SEARCHES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the loops [`crate::opt::byte_search`] skips ahead 16 bytes at
+/// a time on this thread (#2921).
+pub fn count_byte_searches<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&BYTE_SEARCHES, run)
+}
+
+pub(crate) fn byte_searches(n: usize) {
+    add(&BYTE_SEARCHES, n);
 }
 
 /// Counts the work of branching once on equality chains of one integer

@@ -44,7 +44,7 @@
       call $rt:release_ref
     end
   )
-  (func $ascii_case (param $t1 i32) (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $ascii_case (param $t1 i32) (param $t0 i32) (param $t5 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t4 i32)
     block
     ;; (no span)
       local.get $t0
@@ -161,6 +161,52 @@
           i32.const 1
           i32.add
           local.set $t2
+          block
+            local.get $t0
+            local.set $t4
+            local.get $t2
+            local.get $t4
+            i32.ge_u
+            br_if 0
+            local.get $t2
+            local.get $t0
+            i32.ge_u
+            br_if 0
+            local.get $t0
+            local.get $t4
+            local.get $t0
+            local.get $t4
+            i32.lt_u
+            select
+            local.set $t4
+            block
+              loop
+                local.get $t4
+                local.get $t2
+                i32.sub
+                i32.const 16
+                i32.lt_u
+                br_if 1
+                local.get $t1
+                local.get $t2
+                i32.add
+                v128.load $heap align=1
+                v128.const i32x4 0x80808080 0x80808080 0x80808080 0x80808080
+                i8x16.sub
+                v128.const i32x4 0x80808080 0x80808080 0x80808080 0x80808080
+                i8x16.lt_u
+                i8x16.bitmask
+                if
+                  br 6
+                end
+                local.get $t2
+                i32.const 16
+                i32.add
+                local.set $t2
+                br 0
+              end
+            end
+          end
           br 0
         end
       end
@@ -170,7 +216,7 @@
     local.get $t3
     i32.eqz
     if
-      local.get $t4
+      local.get $t5
       if (result i32)
         local.get $t1
         local.get $t0
@@ -187,7 +233,7 @@
     end
     i32.const 97
     i32.const 65
-    local.get $t4
+    local.get $t5
     select
     local.tee $t3
     i32.const 25
@@ -197,12 +243,12 @@
     local.set $t2
     block
       loop
-        local.get $t5
+        local.get $t6
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t5
+        local.get $t6
         local.get $t0
         i32.ge_u
         if
@@ -210,26 +256,26 @@
           unreachable
         end
         local.get $t1
-        local.get $t5
+        local.get $t6
         i32.add
         i32.load8_u $heap
-        local.tee $t6
+        local.tee $t4
         local.get $t3
         i32.ge_u
         if
-          local.get $t6
+          local.get $t4
           local.get $t2
           i32.le_u
           br_if 2
         end
-        local.get $t5
+        local.get $t6
         i32.const 1
         i32.add
-        local.set $t5
+        local.set $t6
         br 0
       end
     end
-    local.get $t5
+    local.get $t6
     local.get $t0
     i32.eq
     if
@@ -239,25 +285,25 @@
     end
     local.get $t0
     i32.const 16
-    local.set $t6
+    local.set $t4
     if
       local.get $t0
       call $rt:str
-      local.set $t6
+      local.set $t4
     end
-    local.get $t6
+    local.get $t4
     local.tee $t7
     local.get $t1
     local.get $t0
     call $rt:memory_copy/0/0
     block
       loop
-        local.get $t5
+        local.get $t6
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t5
+        local.get $t6
         local.get $t0
         i32.ge_u
         if
@@ -265,7 +311,7 @@
           unreachable
         end
         local.get $t1
-        local.get $t5
+        local.get $t6
         i32.add
         i32.load8_u $heap
         local.tee $t8
@@ -276,7 +322,7 @@
           local.get $t2
           i32.le_u
           if
-            local.get $t4
+            local.get $t5
             if
               local.get $t8
               i32.const 32
@@ -293,20 +339,20 @@
               local.set $t8
             end
             local.get $t7
-            local.get $t5
+            local.get $t6
             i32.add
             local.get $t8
             i32.store8 $heap
           end
         end
-        local.get $t5
+        local.get $t6
         i32.const 1
         i32.add
-        local.set $t5
+        local.set $t6
         br 0
       end
     end
-    local.get $t6
+    local.get $t4
     local.get $t0
   )
 )

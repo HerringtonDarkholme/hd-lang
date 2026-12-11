@@ -10,15 +10,17 @@ use wasm_encoder::BlockType::Empty;
 
 use super::{Func, I, Ins, Remap};
 
-struct Structure {
-    end: Vec<usize>,
-    depth: Vec<usize>,
-    has_else: Vec<bool>,
-    loops: Vec<usize>,
+/// Each block's `end`, each instruction's nesting depth, which `if`s
+/// have an `else`, and the count of `loop`s before each instruction.
+pub(super) struct Structure {
+    pub(super) end: Vec<usize>,
+    pub(super) depth: Vec<usize>,
+    pub(super) has_else: Vec<bool>,
+    pub(super) loops: Vec<usize>,
 }
 
 impl Structure {
-    fn new(body: &[Ins], visit: &mut impl FnMut()) -> Option<Self> {
+    pub(super) fn new(body: &[Ins], visit: &mut impl FnMut()) -> Option<Self> {
         let mut out = Self {
             end: vec![usize::MAX; body.len()],
             depth: vec![0; body.len()],

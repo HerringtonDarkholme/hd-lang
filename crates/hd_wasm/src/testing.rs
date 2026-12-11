@@ -175,7 +175,7 @@ pub mod module {
     };
 }
 pub mod op {
-    pub use crate::op::{LabelListId, Op};
+    pub use crate::op::{LabelListId, Op, simd};
 }
 pub mod opt {
     pub use crate::opt::{
@@ -195,6 +195,9 @@ pub mod opt {
     }
     pub mod empty_loops {
         pub use crate::opt::empty_loops::{rewrite, run};
+    }
+    pub mod byte_search {
+        pub use crate::opt::byte_search::{rewrite, run};
     }
     pub mod live_set {
         pub use crate::opt::live_set::{Set, Sets, hash_probes};

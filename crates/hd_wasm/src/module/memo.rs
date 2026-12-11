@@ -164,6 +164,12 @@ impl Pipeline<'_> {
                     crate::opt::locals(f, arity);
                     crate::opt::blocks(f, arity);
                 }
+                // Before coalescing, which can give a loop's own temporary
+                // the local of a value read after it.
+                if crate::opt::byte_searches(f) {
+                    crate::opt::locals(f, arity);
+                    crate::opt::blocks(f, arity);
+                }
                 crate::opt::coalesce(f);
                 if crate::opt::version_loop_bounds(f) {
                     crate::opt::locals(f, arity);

@@ -92,7 +92,10 @@
 //!     0` is `b + c`, computed once before the loop, and each offset is
 //!     `k - c`: an `AArch64` memory operand takes an index register or an
 //!     offset, not both, so the offset costs an extended add on the path
-//!     from the index to the access ([`bases`]).
+//!     from the index to the access ([`bases`]);
+//! 23. an innermost loop that only steps an index over bytes until one is
+//!     in a constant set or equals an invariant byte skips ahead 16 bytes
+//!     at a time in SIMD128 before its backedge ([`byte_search`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -100,6 +103,7 @@
 mod bases;
 pub(crate) mod bounds;
 pub mod branch_shapes;
+pub(crate) mod byte_search;
 mod chains;
 mod frame;
 mod narrow;
@@ -117,6 +121,11 @@ pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {
 pub(crate) mod constant;
 pub(crate) mod empty_loops;
 pub(crate) mod live_set;
+
+/// Skip a byte-search loop ahead 16 bytes at a time in SIMD128 (#2921).
+pub fn byte_searches(f: &mut Func) -> bool {
+    byte_search::run(f)
+}
 
 /// Delete finite induction loops whose counters are unobserved.
 pub fn delete_empty_loops(f: &mut Func) -> bool {

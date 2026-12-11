@@ -1,0 +1,86 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Every byte-search form gives the index its loop gives (#2921): not
+# found, found first, in the middle and last, from an offset, and empty,
+# at lengths around the 16-byte step. The release builds test 16 bytes at
+# a time; dev keeps the loop. Each line's results agree in every build.
+fn while_search(xs: &List[u8], n: usize) -> usize:
+    let i: usize = 0
+    while i < n && xs[i] != 10:
+        i += 1
+    i
+
+fn for_search(xs: &List[u8], a: usize, b: usize) -> usize?:
+    for i in a..b:
+        if xs[i] == 10:
+            return .Some(i)
+    .None
+
+fn needle_search(xs: &List[u8], from: usize, byte: u8) -> usize:
+    let end = from
+    while end < xs.len() && xs[end] != byte:
+        end += 1
+    end
+
+fn string_search(s: string, from: usize) -> usize:
+    let i = from
+    while i < s.len() && s[i] != 10:
+        i += 1
+    i
+
+fn set_search(xs: &List[u8]) -> usize:
+    let i: usize = 0
+    while i < xs.len() && xs[i] != 10 && xs[i] != 13 && xs[i] != 0:
+        i += 1
+    i
+
+fn letters_end(xs: &List[u8], from: usize) -> usize:
+    let i = from
+    while i < xs.len() && xs[i] >= 65 && xs[i] <= 90:
+        i += 1
+    i
+
+fn first_negative(xs: &List[i8]) -> usize:
+    let i: usize = 0
+    while i < xs.len() && xs[i] >= 0:
+        i += 1
+    i
+
+fn show(found: usize?) -> string:
+    match found:
+        .Some(i) => "$i"
+        .None => "none"
+
+fn line(n: usize, at: usize?) -> string:
+    let mut xs: List[u8] = [for k in 0..n => u8(65 + k % 20)]
+    let mut signed: List[i8] = [for k in 0..n => i8(k % 50)]
+    match at:
+        .Some(p) =>
+            xs[p] = 10
+            signed[p] = -3
+        .None => pass
+    text := match string::from_utf8(xs):
+        .Ok(t) => t
+        .Err(_) => ""
+    from := n / 3
+    found := [
+        "${while_search(&xs, n)}",
+        show(for_search(&xs, 0, n)),
+        show(for_search(&xs, from, n)),
+        show(xs.index_of(10)),
+        "${needle_search(&xs, 0, 10)}",
+        "${needle_search(&xs, from, 10)}",
+        "${string_search(text, 0)}",
+        "${set_search(&xs)}",
+        "${letters_end(&xs, from)}",
+        "${first_negative(&signed)}",
+    ]
+    "n=$n at=${show(at)}: ${found.join(" ")}"
+
+pub fn main() -> void $ Console:
+    for n in [0, 1, 2, 15, 16, 17, 31, 32, 33, 47, 100]:
+        println(line(n, .None))
+        if n > 0:
+            println(line(n, .Some(0)))
+            println(line(n, .Some(n / 2)))
+            println(line(n, .Some(n - 1)))

@@ -1,0 +1,18 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A byte-search loop whose limit is past its list reads out of bounds when
+# no byte matches first, and panics as its loop does in every build, the
+# release ones with the 16-byte step included (#2921). The match at 40 is
+# found first; the search for 11 reaches index 64 and panics there.
+fn while_search(xs: &List[u8], n: usize, byte: u8) -> usize:
+    let i: usize = 0
+    while i < n && xs[i] != byte:
+        i += 1
+    i
+
+pub fn main() -> void $ Console:
+    let mut xs: List[u8] = [for _ in 0..64 => 65]
+    xs[40] = 10
+    println("${while_search(&xs, 100, 10)}")
+    println("${while_search(&xs, 100, 11)}")
+    println("unreached")

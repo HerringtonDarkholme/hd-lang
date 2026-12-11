@@ -12,7 +12,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t17 i32) (local $t16 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t19 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t13 i32) (local $t15 v128) (local $t16 i32) (local $t17 i32) (local $t12 i32) (local $t14 i32)
     block
       block
     ;; (no span)
@@ -283,10 +283,6 @@
             i32.load $heap offset=4
             local.set $t11
             block
-              local.get $t10
-              i32.const 16
-              i32.add
-              local.set $t15
               loop
                 local.get $t9
                 local.get $t2
@@ -300,10 +296,10 @@
                   call $rt:panic
                   unreachable
                 end
-                local.get $t15
+                local.get $t10
                 local.get $t9
                 i32.add
-                i32.load8_u $heap
+                i32.load8_u $heap offset=16
                 local.get $t7
                 i32.eq
                 br_if 1
@@ -311,6 +307,67 @@
                 i32.const 1
                 i32.add
                 local.set $t9
+                block
+                  local.get $t2
+                  local.set $t13
+                  local.get $t9
+                  local.get $t13
+                  i32.ge_u
+                  br_if 0
+                  local.get $t9
+                  local.get $t11
+                  i32.ge_u
+                  br_if 0
+                  local.get $t11
+                  local.get $t13
+                  local.get $t11
+                  local.get $t13
+                  i32.lt_u
+                  select
+                  local.set $t13
+                  local.get $t7
+                  i32.const 255
+                  i32.gt_u
+                  br_if 0
+                  local.get $t7
+                  i8x16.splat
+                  local.set $t15
+                  local.get $t10
+                  i32.const 16
+                  i32.add
+                  local.set $t16
+                  block
+                    loop
+                      local.get $t13
+                      local.get $t9
+                      i32.sub
+                      i32.const 16
+                      i32.lt_u
+                      br_if 1
+                      local.get $t16
+                      local.get $t9
+                      i32.add
+                      v128.load $heap align=1
+                      local.get $t15
+                      i8x16.eq
+                      i8x16.bitmask
+                      local.tee $t17
+                      if
+                        local.get $t9
+                        local.get $t17
+                        i32.ctz
+                        i32.add
+                        local.set $t9
+                        br 5
+                      end
+                      local.get $t9
+                      i32.const 16
+                      i32.add
+                      local.set $t9
+                      br 0
+                    end
+                  end
+                end
                 br 0
               end
             end
@@ -436,8 +493,8 @@
             i32.sub
             local.get $t1
             i32.sub
-            local.set $t16
-            local.set $t17
+            local.set $t18
+            local.set $t19
             br 2
           end
           br 0
@@ -457,7 +514,7 @@
         end
       end
     end
-    local.get $t17
-    local.get $t16
+    local.get $t19
+    local.get $t18
   )
 )
