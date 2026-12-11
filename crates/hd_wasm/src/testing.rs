@@ -193,6 +193,9 @@ pub mod opt {
     pub mod constant {
         pub use crate::opt::constant::{compact_tees, evaluate, run, run_with};
     }
+    pub mod count_pairs {
+        pub use crate::opt::count_pairs::{run, run_with};
+    }
     pub mod empty_loops {
         pub use crate::opt::empty_loops::{rewrite, run};
     }

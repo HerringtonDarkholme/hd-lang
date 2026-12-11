@@ -377,16 +377,6 @@
       local.get $t1
       call $retain
     end
-    local.get $t0
-    if
-      local.get $t0
-      call $retain
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
     call $HostSettings.dns_servers
     local.set $t1
     call $HostSettings.tls_identity
@@ -501,20 +491,6 @@
     if
       local.get $t1
       call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
     else
       call $skipped_test
     end

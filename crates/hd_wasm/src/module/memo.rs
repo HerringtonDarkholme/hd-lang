@@ -114,7 +114,18 @@ impl Pipeline<'_> {
             }
             Seg::Counts => {
                 let params = self.params.get(id.idx()).map_or(&[][..], Vec::as_slice);
-                if crate::opt::static_counts(f, self.counts.retain, arity, params) {
+                // Before the count tests: a pair that cancels takes no
+                // test and no inlined count. Its two drops and the static
+                // counts' share one run of the local rules. Glue, a helper
+                // or a shim keeps its pairs, as it keeps its plain count
+                // calls in `Tests`: under the collector's trace a release
+                // there hands its reference to `visit`.
+                let glue = matches!(
+                    &*f.symbol(id),
+                    Sym::Helper(_) | Sym::Shim(..) | Sym::CellDrop(_)
+                );
+                let paired = !glue && crate::opt::count_pairs::run(f, self.counts.retain, arity);
+                if crate::opt::static_counts(f, self.counts.retain, arity, params) | paired {
                     crate::opt::locals(f, arity);
                 }
             }

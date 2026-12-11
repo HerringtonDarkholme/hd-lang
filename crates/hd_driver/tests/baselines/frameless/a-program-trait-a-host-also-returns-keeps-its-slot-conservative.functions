@@ -160,7 +160,6 @@ std/rt.cycle/drain#0
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
-std/rt.alloc/release_known#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/write_signed_sized#0
@@ -181,7 +180,6 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
-std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/rt.alloc/start#0
@@ -236,9 +234,8 @@ rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded
 rt:str
-rt:release_ref#0
+rt:release_ref
 rt:release_drain
-rt:release_ref#1
 rt:dyn_slot
 rt:dyn_trap
 rt:hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next

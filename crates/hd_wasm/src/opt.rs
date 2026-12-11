@@ -103,7 +103,10 @@
 //!     [`threads::SHARED`] instructions, is `block*; T; if A R [br] else
 //!     B R [br] end`: each arm branches where its constant sent the
 //!     test, which goes, as an optional's tag that a map probe sets and
-//!     a `match` tests ([`threads`]).
+//!     a `match` tests ([`threads`]);
+//! 25. a retain and a later release of one value in one block, with no
+//!     call, count, load, store, trap or branch between, are two drops:
+//!     the release never frees (`count_pairs`).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -129,6 +132,7 @@ pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {
     bounds::run(f)
 }
 pub(crate) mod constant;
+pub(crate) mod count_pairs;
 pub(crate) mod empty_loops;
 pub(crate) mod live_set;
 

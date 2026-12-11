@@ -377,7 +377,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 71 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $value.0 i32) (local $value.20 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $value.0 i32) (local $value.20 i32) (local $error i32) (local $t0 i32) (local $t1 i32)
     block
       ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
@@ -398,16 +398,16 @@
       i32.const 16
       i32.const 8
       call $rt:new/class-2
-      local.tee $t2
+      local.tee $error
       i32.const 0
       i32.store $heap
-      local.get $t2
+      local.get $error
       i32.const 0
       i32.store $heap offset=4
-      local.get $t2
+      local.get $error
       i32.const 0
       i32.store $heap offset=8
-      local.get $t2
+      local.get $error
       i32.const 0
       i32.store $heap offset=12
       block
@@ -416,16 +416,16 @@
             local.get $value.20
             i32.eqz
             br_if 0
-            local.get $t2
+            local.get $error
             local.get $value.0
             i32.store $heap
-            local.get $t2
+            local.get $error
             local.get $value.1
             i32.store $heap offset=4
-            local.get $t2
+            local.get $error
             local.get $t1
             i32.store $heap offset=8
-            local.get $t2
+            local.get $error
             local.get $t0
             i32.store $heap offset=12
             br 1
@@ -435,17 +435,17 @@
         end
         i32.const 1884 ;; &"copy tree"
         i32.const 9
-        local.get $t2
+        local.get $error
         i32.const 1732 ;; &vtable[rt:dyn_slot]
         i32.const 47
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
       block
-        local.get $t2
+        local.get $error
         i32.eqz
         br_if 0
-        local.get $t2
+        local.get $error
         i32.const 8
         i32.sub
         local.tee $t0
@@ -472,7 +472,7 @@
           global.get $tracing
           i32.or
           if
-            local.get $t2
+            local.get $error
             call $rt:release_ref
           end
         end

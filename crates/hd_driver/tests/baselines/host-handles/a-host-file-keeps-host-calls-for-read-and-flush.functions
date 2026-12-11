@@ -366,7 +366,6 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [std.fs.FsWrite]
 std/rt.entry/host_provider#0 [std.fs.File]
-std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0

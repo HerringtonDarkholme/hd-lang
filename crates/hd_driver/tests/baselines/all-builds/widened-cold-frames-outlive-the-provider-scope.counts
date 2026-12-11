@@ -18,16 +18,8 @@ app/main/construct
 == @build: release
 app/main/construct
   retain app.main.Named (stored)
-  retain app.main.Base (conservative: copy read)
-  release app.main.Base (last use)
-  retain app.main.Base (stored)
-  release *app.main.Base (by design)
   release app.main.Base (last use)
 == @build: release checked
 app/main/construct
   retain app.main.Named (stored)
-  retain app.main.Base (conservative: copy read)
-  release app.main.Base (last use)
-  retain app.main.Base (stored)
-  release *app.main.Base (by design)
   release app.main.Base (last use)

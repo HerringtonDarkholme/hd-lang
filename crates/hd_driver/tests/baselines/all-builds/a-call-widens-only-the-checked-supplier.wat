@@ -126,10 +126,10 @@
 == @build: release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 30 |     needs_base()
     local.get $provider0
     if
@@ -141,28 +141,6 @@
     i32.load $heap
     local.set $provider0
     local.tee $provider0.vtable
-    local.tee $t0
-    if
-      local.get $t0
-      call $retain
-    end
-    local.get $t0
-    local.get $provider0.vtable
-    if
-      local.get $provider0.vtable
-      call $rt:release_ref
-    end
-    local.tee $provider0.vtable
-    if
-      local.get $provider0.vtable
-      call $retain
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
-    local.get $provider0.vtable
     local.get $provider0
     call $needs_base
     local.get $provider0.vtable
@@ -176,10 +154,10 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 30 |     needs_base()
     local.get $provider0
     if
@@ -193,36 +171,6 @@
     i32.load $heap
     local.set $provider0
     local.tee $provider0.vtable
-    local.tee $t0
-    if
-      local.get $t0
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    local.get $provider0.vtable
-    if
-      local.get $provider0.vtable
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
-    local.tee $provider0.vtable
-    if
-      local.get $provider0.vtable
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
-    local.get $provider0.vtable
     local.get $provider0
     call $needs_base
     local.get $provider0.vtable
