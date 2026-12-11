@@ -6,6 +6,7 @@ mod constant;
 mod count_pairs;
 mod empty_loops;
 mod live_set;
+mod shrink_wrap;
 mod threads;
 
 mod origin_tests {

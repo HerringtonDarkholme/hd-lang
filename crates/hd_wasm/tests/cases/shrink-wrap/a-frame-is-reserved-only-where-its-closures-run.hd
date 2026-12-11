@@ -1,0 +1,38 @@
+# @dump: wat
+# @build: v8 release
+# A frame on the local stack that only some paths use is reserved at the
+# start of the region that holds every use of its base, out of every
+# loop, and given back at that region's end (rule 26): a closure
+# environment made only under an `if`, around a loop, on both arms of an
+# `if`, and with a return inside the region.
+use std.meta.inline
+
+@inline(.Never)
+fn apply(f: fn(i64) -> i64, x: i64) -> i64:
+    f(x)
+
+fn in_a_conditional_loop(label: string, n: i64) -> i64:
+    let mut total: i64 = 0
+    if n > 0:
+        let mut i: i64 = 0
+        while i < n:
+            total += apply(fn(x: i64) -> i64: x + i + i64(label.len()), total)
+            i += 1
+    total
+
+fn on_both_arms(label: string, k: i64) -> i64:
+    if k < 0:
+        return 0
+    if k > 10:
+        apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
+    else:
+        apply(fn(x: i64) -> i64: x * k + i64(label.len()), 5)
+
+fn returning_inside(label: string, k: i64) -> i64:
+    let mut total: i64 = 1
+    if k > 0:
+        total = apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
+        if total > 100:
+            return total
+        total += apply(fn(x: i64) -> i64: x - k, total)
+    total
