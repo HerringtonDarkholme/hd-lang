@@ -7,9 +7,8 @@
   (import "fixture" "Command.stderr" (func $Command.stderr (result i32 i32 i32 i64 i32)))
   (import "fixture" "Command.stdin_bytes" (func $Command.stdin_bytes (result i32)))
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "retain_value[std.process.Command]" (func $"retain_value[std.process.Command]" (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl Command.spawn" (func $"impl Command.spawn" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -217,30 +216,6 @@
             local.get $provider0
             local.get $t20
             i32.store $heap offset=104
-            local.get $provider0
-            if
-              local.get $provider0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $provider0
-                call $retain_known
-              end
-            end
-            local.get $provider0
-            if
-              local.get $provider0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $provider0
-                call $rt:release_ref'1
-              end
-            end
             local.get $provider0
             local.tee $program.0
             i32.load $heap offset=72

@@ -12,6 +12,4 @@ fn nested_sum(seed: i32, limit: i32) -> i32:
             n + next()
     sum(limit)
 > app/main/nested_sum
->   (no span) retain fn(i32) -> i32 (second owner)
->   (no span) release fn(i32) -> i32 (last use)
 >   (no span) release fn(i32) -> i32 (last use)

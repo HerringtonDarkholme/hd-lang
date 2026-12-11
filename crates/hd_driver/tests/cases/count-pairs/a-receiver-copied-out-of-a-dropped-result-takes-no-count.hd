@@ -1,0 +1,33 @@
+# @dump: own counts wat
+# @build: v8 release
+# `expect` hands back an owned `*dyn Shape`; the trait call's receiver is a
+# copy of it (`Retain %28`), and the result drops right after (`Drop
+# [%26]`), so a retain and a release of one value meet with nothing
+# between them (#2932, as in awfy-json's `verify_result`). The release
+# build cancels the pair: `counts` lists only the receiver's last release.
+use std.meta.inline
+
+trait Shape:
+    fn is_group(&self) -> bool:
+        false
+    fn as_group['a](&'a self) -> &'a Group:
+        panic("not a group")
+
+struct Group:
+    items: List[*dyn Shape] = []
+
+impl Group:
+    @inline(.Never)
+    fn get(&self, index: usize) -> *dyn Shape?:
+        self.items.get(index)
+
+impl Shape for Group:
+    fn is_group(&self) -> bool:
+        true
+    fn as_group['a](&'a self) -> &'a Group:
+        self
+
+@inline(.Never)
+fn check(s: *dyn Shape) -> bool:
+    s.as_group().get(0).expect("first").is_group()
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

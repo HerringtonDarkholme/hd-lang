@@ -1,0 +1,47 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# The release builds cancel the receiver's retain and release in `check`
+# (#2932); every build prints the same, and the checked builds' count
+# audit still balances.
+use std.meta.inline
+
+trait Shape:
+    fn is_group(&self) -> bool:
+        false
+    fn as_group['a](&'a self) -> &'a Group:
+        panic("not a group")
+
+struct Group:
+    items: List[*dyn Shape] = []
+
+impl Group:
+    @inline(.Never)
+    fn get(&self, index: usize) -> *dyn Shape?:
+        self.items.get(index)
+
+impl Shape for Group:
+    fn is_group(&self) -> bool:
+        true
+    fn as_group['a](&'a self) -> &'a Group:
+        self
+
+struct Leaf:
+    n: i32
+
+impl Shape for Leaf:
+    fn is_group(&self) -> bool:
+        self.n < 0
+
+@inline(.Never)
+fn check(s: *dyn Shape) -> bool:
+    s.as_group().get(0).expect("first").is_group()
+
+pub fn main() -> void $ Console:
+    let inner: *dyn Shape = box(Group { items: [box(Leaf { n: 1 })] })
+    let outer: *dyn Shape = box(Group { items: [inner, box(Leaf { n: 2 })] })
+    let hits = 0
+    for _ in 0..100:
+        if check(outer):
+            hits += 1
+    println(hits)
+    println(check(inner))

@@ -18,16 +18,8 @@ app/main/short
 == @build: release
 app/main/short
   retain app.main.PriceFeed[Item = i32] (stored)
-  retain app.main.Feed[Item = i32] (conservative: copy read)
-  release app.main.Feed[Item = i32] (last use)
-  retain app.main.Feed[Item = i32] (stored)
-  release *app.main.Feed[Item = i32] (by design)
   release app.main.Feed[Item = i32] (last use)
 == @build: release checked
 app/main/short
   retain app.main.PriceFeed[Item = i32] (stored)
-  retain app.main.Feed[Item = i32] (conservative: copy read)
-  release app.main.Feed[Item = i32] (last use)
-  retain app.main.Feed[Item = i32] (stored)
-  release *app.main.Feed[Item = i32] (by design)
   release app.main.Feed[Item = i32] (last use)

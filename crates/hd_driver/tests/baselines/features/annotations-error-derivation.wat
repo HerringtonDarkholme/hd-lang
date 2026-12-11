@@ -208,29 +208,17 @@
       i32.const 8
       i32.const 1
       call $rt:new/class-1
-      local.tee $t2
+      local.tee $t3
     ;; 30 |         @source
       local.get $t1
       i32.store $heap
-      local.get $t2
+      local.get $t3
       local.get $self
       i32.store $heap offset=4
-      local.get $t2
-      if
-        local.get $t2
-        call $retain
-      end
-      local.get $t2
-    ;; 27 |     @error("cannot read $path")
-      local.get $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
-    ;; 30 |         @source
+      local.get $t3
       i32.const 384 ;; &vtable[]
     ;; 27 |     @error("cannot read $path")
-      local.set $self
+      local.set $t3
     else
     ;; 33 |     @error("bad config")
       local.get $t2
@@ -245,18 +233,6 @@
         local.get $t0
         i64.store $heap
         local.get $t3
-        if
-          local.get $t3
-          call $retain
-        end
-        local.get $t3
-    ;; 33 |     @error("bad config")
-        local.get $t3
-        if
-          local.get $t3
-          call $rt:release_ref
-        end
-    ;; 35 |         @from
         i32.const 396 ;; &vtable[]
     ;; 33 |     @error("bad config")
         local.set $t3
@@ -264,11 +240,9 @@
         i32.const 0
       end
     ;; 27 |     @error("cannot read $path")
-      local.get $t3
-      local.set $self
     end
     ;; 25 | @error
-    local.get $self
+    local.get $t3
   )
   (func $load (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i64 i32 i32) (local $t0 i64)
     ;; 50 |     value := parse(text)?

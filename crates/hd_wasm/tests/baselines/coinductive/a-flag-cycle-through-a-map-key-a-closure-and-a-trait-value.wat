@@ -8,7 +8,6 @@
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -152,12 +151,17 @@
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $value
     local.get $t0
-    i32.load $heap
+    i32.const 8
+    i32.add
     if
       local.get $t0
-      i32.const 8
-      i32.add
-      call $rt:release_ref'1
+      i32.load $heap
+      if
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $rt:release_ref'1
+      end
     end
     i32.const 4
     i32.const 0
@@ -166,27 +170,16 @@
     i32.const 1
     i32.store $heap
     local.get $seen
-    local.tee $step
-    if
-      local.get $step
-      call $retain
-    end
+    i32.const 0
+    call_indirect $table0 (param i32) (result i32)
+    local.set $step
     local.get $seen
     if
       local.get $seen
       call $rt:release_ref'2
     end
-    local.get $step
-    i32.const 0
-    call_indirect $table0 (param i32) (result i32)
-    local.set $seen
-    local.get $step
-    if
-      local.get $step
-      call $rt:release_ref'2
-    end
     local.get $value
-    local.get $seen
+    local.get $step
     i32.add
     i32.const 0
     i32.gt_s

@@ -130,10 +130,10 @@
 == @build: release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "read" (func $read (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t0 i32)
+  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32)
     ;; 30 |     read()
     local.get $provider1
     if
@@ -145,28 +145,6 @@
     i32.load $heap
     local.set $provider1
     local.tee $provider1.vtable
-    local.tee $t0
-    if
-      local.get $t0
-      call $retain
-    end
-    local.get $t0
-    local.get $provider1.vtable
-    if
-      local.get $provider1.vtable
-      call $rt:release_ref
-    end
-    local.tee $provider1.vtable
-    if
-      local.get $provider1.vtable
-      call $retain
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
-    local.get $provider1.vtable
     local.get $provider1
     local.get $provider0
     local.get $provider0.vtable
@@ -182,10 +160,10 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "read" (func $read (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t0 i32)
+  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32)
     ;; 30 |     read()
     local.get $provider1
     if
@@ -199,36 +177,6 @@
     i32.load $heap
     local.set $provider1
     local.tee $provider1.vtable
-    local.tee $t0
-    if
-      local.get $t0
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    local.get $provider1.vtable
-    if
-      local.get $provider1.vtable
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
-    local.tee $provider1.vtable
-    if
-      local.get $provider1.vtable
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
-    local.get $provider1.vtable
     local.get $provider1
     local.get $provider0
     local.get $provider0.vtable

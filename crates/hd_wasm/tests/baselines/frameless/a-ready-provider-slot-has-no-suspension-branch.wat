@@ -115,10 +115,8 @@
 == @build: release program
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 6 funcref))
@@ -131,28 +129,6 @@
     i32.const 7
     i32.store $heap
     local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $retain_known
-      end
-    end
-    local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-    local.get $t0
     ;; 23 |         println(read!())
     i32.const 436 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
@@ -163,7 +139,7 @@
     local.get $t0
     if
       local.get $t0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $"impl Read for Ready.read" (param $self i32) (result i32)
@@ -187,7 +163,7 @@
     local.get $provider0
     if
       local.get $provider0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $provider0.vtable
   )

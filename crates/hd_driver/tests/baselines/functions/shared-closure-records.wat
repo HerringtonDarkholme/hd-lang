@@ -70,7 +70,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 27 funcref))
-  (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+  (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 31 |     needs_base(value)
     local.get $provider0
     if
@@ -83,36 +83,7 @@
     local.get $provider0.vtable
     i32.load $heap
     local.set $provider0
-    local.tee $provider0.vtable
-    local.tee $t0
-    if
-      local.get $t0
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    local.get $provider0.vtable
-    if
-      local.get $provider0.vtable
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
-    local.tee $provider0.vtable
-    if
-      local.get $provider0.vtable
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
+    local.set $provider0.vtable
     local.get $value
     local.get $provider0.vtable
     local.get $provider0

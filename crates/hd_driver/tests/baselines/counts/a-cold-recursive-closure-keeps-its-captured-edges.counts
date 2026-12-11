@@ -5,8 +5,6 @@
 fn make(value: string) -> fn!(usize) -> string:
     read := fn!(n: usize) -> string:
 > app/main/make
->   release fn!(usize) -> string (last use)
-> app/main/make
 >   retain string (stored)
 >   retain fn!(usize) -> string (stored)
 >   release fn!(usize) -> string (last use)
@@ -34,7 +32,6 @@ fn make(value: string) -> fn!(usize) -> string:
 >   release Suspend[string] (last use)
 >   release string (last use)
     read
->   retain fn!(usize) -> string (stored)
 
 fn generic[T < 'static](value: T) -> fn!() -> T:
     fn!() -> T: value

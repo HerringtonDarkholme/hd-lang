@@ -3,6 +3,7 @@ mod bounds;
 mod buried;
 mod byte_search;
 mod constant;
+mod count_pairs;
 mod empty_loops;
 mod live_set;
 mod threads;
