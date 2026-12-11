@@ -556,6 +556,13 @@ impl Ck<'_, '_> {
                         "`{name}` is a field of {}; `::` names only methods and associated functions, so write a closure",
                         self.show(t)
                     )
+                } else if self.variant_fields(t, name).is_some() {
+                    // Nor a variant: a variant is `Enum.Variant`, or
+                    // `.Variant` where the type is known.
+                    format!(
+                        "`{name}` is a variant of {0}; `::` names only methods and associated functions, so write `{0}.{name}`",
+                        self.show(t)
+                    )
                 } else {
                     format!("no method `{name}` on {}", self.show(t))
                 };
