@@ -1,0 +1,3 @@
+use pkg.b.opts
+pub fn top() -> i64:
+    opts().scaled()

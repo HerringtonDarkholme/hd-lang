@@ -1,0 +1,243 @@
+//! Early cutoff in the check keys (#2986, `crates/hd_cache/DESIGN.md`
+//! §5.3): a public signature edit in `a` rechecks `a` and the modules
+//! that use it, not a module two uses away whose unit between keeps its
+//! interface. What such a module can still observe of `a`, a type the
+//! unit between names, a trait impl, a re-export, a default argument,
+//! rechecks it, as does a module a namespace path reaches. The keys
+//! walk the unit graph once a run.
+
+use hd_cache::MemoryStore;
+use hd_driver::{Goal, Output, Packages, build_packages};
+use hd_project::MemorySources;
+
+fn check(store: &MemoryStore, files: &[(&str, &str)]) -> Output {
+    let mut src = MemorySources::default();
+    for (path, text) in files {
+        src.insert(path, text);
+    }
+    let host = hd_testkit::serial_host(&src, store);
+    build_packages(&host, "app", &Packages::default(), &Goal::Analyze)
+}
+
+/// The modules a check of `files` rechecks after replacing `from`
+/// with `to` in `src/a.hd`, with that run's rendered diagnostics.
+fn after_edit(files: &[(&str, &str)], from: &str, to: &str) -> (Vec<String>, String) {
+    let store = MemoryStore::default();
+    let cold = check(&store, files);
+    let warm = check(&store, files);
+    assert!(
+        warm.counters.modules_checked.is_empty(),
+        "{}",
+        cold.render()
+    );
+    // The interfaces come from their rows.
+    assert!(warm.counters.ifaces_built.is_empty());
+    let a = files.iter().find(|(p, _)| *p == "src/a.hd").expect("a").1;
+    assert!(a.contains(from), "{from}");
+    let edited = a.replace(from, to);
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|&(p, t)| (p, if p == "src/a.hd" { edited.as_str() } else { t }))
+        .collect();
+    let out = check(&store, &files);
+    (out.counters.modules_checked.clone(), out.render())
+}
+
+const LIB: &str = include_str!("programs/early_cutoff/lib.hd");
+
+const A: &str = include_str!("programs/early_cutoff/a.hd");
+
+/// A fixture of this test's programs.
+macro_rules! program {
+    ($name:literal) => {
+        include_str!(concat!("programs/early_cutoff/", $name, ".hd"))
+    };
+}
+
+#[test]
+fn a_signature_edit_rechecks_its_module_and_direct_users_only() {
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("bridge_b")),
+        ("src/c.hd", program!("bridge_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let store = MemoryStore::default();
+    let cold = check(&store, &files);
+    assert!(!cold.diags.has_errors(), "{}", cold.render());
+    assert_eq!(
+        cold.counters.modules_checked,
+        ["app", "app.a", "app.b", "app.c"]
+    );
+    let (checked, _) = after_edit(
+        &files,
+        "shape(x: i32) -> i32",
+        "shape(x: i32, extra: i32 = 0) -> i32",
+    );
+    assert_eq!(checked, ["app.a", "app.b"]);
+    // A body edit rechecks the module alone.
+    let (checked, _) = after_edit(&files, "x + 1", "x + 2");
+    assert_eq!(checked, ["app.a"]);
+}
+
+#[test]
+fn a_type_the_unit_between_names_carries_no_free_function_edit() {
+    // `b`'s interface names `a.Point`, which `c` reads through it, but
+    // not `a.shape`: the recheck-precision package's shape.
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("point_b")),
+        ("src/c.hd", program!("point_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let (checked, _) = after_edit(
+        &files,
+        "shape(x: i32) -> i32",
+        "shape(x: i32, extra: i32 = 0) -> i32",
+    );
+    assert_eq!(checked, ["app.a", "app.b"]);
+}
+
+#[test]
+fn a_type_the_unit_between_names_rechecks_a_user_two_uses_away() {
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("field_b")),
+        ("src/c.hd", program!("field_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let (checked, render) = after_edit(&files, "pub x: i64", "pub x: i32");
+    assert!(
+        checked.contains(&"app.c".to_owned()),
+        "{checked:?}\n{render}"
+    );
+}
+
+#[test]
+fn a_trait_impl_rechecks_a_user_that_never_names_its_unit() {
+    // `c` names nothing of `a`, but the hint of its failed method call
+    // reads `a`'s impl for `i64` (`names.method-lookup.hint.use`).
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("bridge_b")),
+        ("src/c.hd", program!("twice_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let store = MemoryStore::default();
+    let cold = check(&store, &files);
+    assert!(
+        cold.render().contains("`Twice` supplies it"),
+        "{}",
+        cold.render()
+    );
+    let (checked, render) = after_edit(&files, program!("twice_impl"), "");
+    assert!(
+        checked.contains(&"app.c".to_owned()),
+        "{checked:?}\n{render}"
+    );
+    assert!(!render.contains("`Twice` supplies it"), "{render}");
+    // A free function's signature is not such a part.
+    let (checked, _) = after_edit(
+        &files,
+        "shape(x: i32) -> i32",
+        "shape(x: i32, extra: i32 = 0) -> i32",
+    );
+    assert_eq!(checked, ["app.a", "app.b"]);
+}
+
+#[test]
+fn a_re_exported_signature_rechecks_the_users_of_the_re_export() {
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("reexport_b")),
+        ("src/c.hd", program!("reexport_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let (checked, render) = after_edit(
+        &files,
+        "shape(x: i32) -> i32",
+        "shape(x: i32, extra: i32) -> i32",
+    );
+    assert!(
+        checked.contains(&"app.c".to_owned()),
+        "{checked:?}\n{render}"
+    );
+    assert!(render.contains("argument-count"), "{render}");
+}
+
+#[test]
+fn a_default_argument_rechecks_a_caller_two_uses_away() {
+    let files = [
+        ("src/a.hd", A),
+        ("src/b.hd", program!("opts_b")),
+        ("src/c.hd", program!("opts_c")),
+        ("src/lib.hd", LIB),
+    ];
+    let (checked, render) = after_edit(&files, "by: i64 = 2", "by: i64");
+    assert!(
+        checked.contains(&"app.c".to_owned()),
+        "{checked:?}\n{render}"
+    );
+    assert!(render.contains("error"), "{render}");
+}
+
+#[test]
+fn a_namespace_path_rechecks_when_a_module_it_reaches_changes() {
+    // `user` reaches `a` only through the root namespace, whose unit uses
+    // every library module of the package.
+    let files = [
+        ("src/a.hd", program!("namespace_a")),
+        ("src/lib.hd", program!("namespace_lib")),
+        ("src/user.hd", program!("namespace_user")),
+    ];
+    let (checked, render) = after_edit(&files, "num_suffix, str_prefix", "str_prefix");
+    assert!(
+        checked.contains(&"app.user".to_owned()),
+        "{checked:?}\n{render}"
+    );
+}
+
+/// A chain of `n` modules, each using the one before, and one module
+/// that uses all of them.
+fn graph(n: usize) -> Vec<(String, String)> {
+    let mut files = vec![(
+        "src/m0.hd".to_owned(),
+        "pub fn step0() -> i64:\n    0\n".to_owned(),
+    )];
+    for i in 1..n {
+        files.push((
+            format!("src/m{i}.hd"),
+            format!(
+                "use pkg.m{p}.step{p}\npub fn step{i}() -> i64:\n    step{p}() + 1\n",
+                p = i - 1
+            ),
+        ));
+    }
+    let uses: Vec<String> = (0..n).map(|i| format!("use pkg.m{i}.step{i}\n")).collect();
+    let uses = uses.concat();
+    let sum: Vec<String> = (0..n).map(|i| format!("step{i}()")).collect();
+    files.push((
+        "src/lib.hd".to_owned(),
+        format!("{uses}pub fn run() -> i64:\n    {}\n", sum.join(" + ")),
+    ));
+    files
+}
+
+#[test]
+fn the_check_keys_walk_the_unit_graph_once() {
+    let steps = |n: usize| {
+        let files = graph(n);
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
+        let out = check(&MemoryStore::default(), &files);
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        out.counters.key_steps
+    };
+    // Units and edges grow by a constant per module, so doubling the
+    // modules doubles the steps they add; std's part is in every run.
+    let (s1, s2, s4) = (steps(100), steps(200), steps(400));
+    let (d1, d2) = (s2 - s1, s4 - s2);
+    assert!(d1 > 0 && d2 <= 2 * d1 + d1 / 10, "{s1} -> {s2} -> {s4}");
+}

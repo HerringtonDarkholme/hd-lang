@@ -1,0 +1,19 @@
+pub fn shape(x: i32) -> i32:
+    x + 1
+
+pub struct Point:
+    pub x: i64
+
+pub trait Twice:
+    fn twice(self) -> i64
+
+impl Twice for i64:
+    fn twice(self) -> i64:
+        self * 2
+
+pub struct Opts:
+    pub n: i64
+
+impl Opts:
+    pub fn scaled(self, by: i64 = 2) -> i64:
+        self.n * by

@@ -1,0 +1,3 @@
+use pkg.c.top
+pub fn run() -> i64:
+    top()

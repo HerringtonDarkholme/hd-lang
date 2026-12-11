@@ -1697,6 +1697,16 @@ pub struct UnitIface {
     /// coherence and the unit's own header check read.
     pub heads_hash: Hash128,
     pub deep_hash: Hash128,
+    /// The hash of the part of the API a unit reads without naming this
+    /// one ([`transitive_hash`]): what every unit whose closure holds this
+    /// one folds in, where only its direct users fold `api_hash` (#2986).
+    /// Zero until the driver sets it.
+    pub visible_hash: Hash128,
+    /// The other units whose functions or bindings the interface names
+    /// ([`named_values`]), by path: a check that reads this interface
+    /// reads those units whole, and the rest of what it names through
+    /// their `visible_hash` (#2986). Empty until the driver sets it.
+    pub value_units: Vec<String>,
     /// Where each item and written type sits: `(item, slot)` to (module
     /// index in the unit, anchor). Outside every hash; diagnostics only.
     pub spans: HashMap<(DefId, u32), (u32, crate::anchor::Anchor)>,
@@ -1795,6 +1805,7 @@ impl UnitIface {
         };
         self.heads_hash = fold(self.heads_hash);
         self.api_hash = fold(self.api_hash);
+        self.visible_hash = fold(self.visible_hash);
         self.deep_hash = deep_hash(self.api_hash, mentions);
         self.broken_names = rows.into_iter().collect();
     }
@@ -2969,6 +2980,40 @@ pub fn deep_hash(api_hash: Hash128, mentions: &[(String, Hash128)]) -> Hash128 {
     h.finish()
 }
 
+/// The hash of what a unit reads of another without naming it (#2986):
+/// every item but a free function and a public binding, and every
+/// re-export. Method lookup, the trait solver, and the hint that names a
+/// trait to `use` read the implementations of the whole closure
+/// (`names.member.known-impl`), and through them their traits, members
+/// and types. A free function or a binding is read only by its name: by
+/// a unit that uses its module, which reads its `api_hash`, or through
+/// a `pub use` of it, which lists the declaring unit among the
+/// re-exporter's [`named_values`] units.
+/// `items` are what a dependent reads, without the impls of private
+/// types, as `api_hash` covers them. Cost: one encoding of `items`.
+pub fn transitive_hash(
+    names: &Names<'_>,
+    items: &[Item],
+    exports: &[Export],
+    module_uses: &[(String, String, String)],
+) -> StageResult<Hash128> {
+    let reached: Vec<Item> = items
+        .iter()
+        .filter(|i| !matches!(i.data, ItemData::Fn(..) | ItemData::Binding(_)))
+        .cloned()
+        .collect();
+    let own: hd_base::HashSet<DefId> = items.iter().map(|i| i.def).collect();
+    let reexports: Vec<Export> = exports
+        .iter()
+        .filter(|e| !own.contains(&e.def))
+        .cloned()
+        .collect();
+    let mut k = StableHasher::new("iface-transitive");
+    k.bytes(&encode_items(names, &reached, &reexports)?);
+    k.bytes(&encode_module_uses(module_uses));
+    Ok(k.finish())
+}
+
 /// What other units may see: public items, every impl, the members of
 /// both, and each private type declaration their headers reach, at any
 /// depth. A dependent's solver walks a public type's fields into a private
@@ -3064,6 +3109,44 @@ pub fn private_impl_items(pool: &InternPool, all: &[Item]) -> hd_base::HashSet<D
             out.insert(i.def);
         }
     }
+    out
+}
+
+/// The functions and bindings among the items a set of interface items
+/// names ([`mentioned_defs`]): each export of one, its own or re-exported,
+/// and the owner of each closure type its headers write. Every other item
+/// it names is a type, a trait or an associated type, which
+/// [`transitive_hash`] covers; one of these is read only through the
+/// interface that names it, so a check that reads that interface reads
+/// the unit that declares it whole (#2986).
+#[must_use]
+pub fn named_values<'a>(
+    pool: &InternPool,
+    items: impl IntoIterator<Item = &'a Item>,
+    exports: &[Export],
+) -> Vec<DefId> {
+    let mut out: Vec<DefId> = exports
+        .iter()
+        .filter(|e| matches!(e.kind, HeadKind::Fn | HeadKind::Binding))
+        .map(|e| e.def)
+        .collect();
+    let mut stack = Vec::new();
+    let mut defs = Vec::new();
+    for it in items {
+        header_parts(pool, it, &mut defs, &mut stack);
+    }
+    let mut seen = hd_base::HashSet::default();
+    while let Some(t) = stack.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        if let TyData::Closure { item, .. } = pool.get(t) {
+            out.push(item);
+        }
+        pool.types().children(t, &mut stack);
+    }
+    out.sort_stable_by_key(|d| d.raw());
+    out.dedup();
     out
 }
 
@@ -3225,6 +3308,8 @@ pub fn unit_iface(
         api_hash,
         heads_hash,
         deep_hash,
+        visible_hash: Hash128::default(),
+        value_units: Vec::new(),
         spans: HashMap::default(),
         private_names: hd_base::HashSet::default(),
         loop_names: hd_base::HashSet::default(),

@@ -477,9 +477,10 @@ unit's other rows into two lists that cover what owner lookup misses:
 An **impl universe** merges both lists over the units of a dependency
 closure that hold any (`UniverseImpls`): the synthetic unowned table and
 the per-trait **candidate directory**. A goal with an open argument reads
-the directory of its own closure. The deep hashes of that closure already
-cover those heads (§4.10, "Two hashes, two readers"), so the `check` key
-needs no extra hash. The solver memo keys the view by its
+the directory of its own closure. The `check` key's closure part, each
+unit's `visible_hash` (every item but a free function or a public
+binding, `crates/hd_cache/DESIGN.md` §5.3), already covers those heads
+(§4.10, "Two hashes, two readers"), so it needs no extra hash. The solver memo keys the view by its
 `ImplUniverseId`.
 
 Every unit consulted declares something the goal mentions, or is in

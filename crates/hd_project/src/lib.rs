@@ -1387,6 +1387,11 @@ pub struct ModuleGraph {
     pub policy: Vec<Vec<PolicyEdge>>,
     /// Per unit: the units it uses, sorted.
     pub uses: Vec<Vec<UnitId>>,
+    /// Per unit: whether it holds a package root that a written use names
+    /// as a namespace. Its `uses` then hold every library module of the
+    /// package, which a qualified path through the namespace reaches
+    /// without a `use` of its own.
+    pub namespaces: Vec<bool>,
     /// Units in dependency order: every unit after the units it uses.
     pub order: Vec<UnitId>,
     /// Longest path to a sink: the interface task's priority
@@ -1570,9 +1575,11 @@ impl ModuleGraph {
             }
         }
         g.group_units(table);
+        g.namespaces = vec![false; table.units.len()];
         // Namespace children are interface prerequisites, not implicit
         // initializers. Keep the original module-use edges for execution.
         for (root, uses) in namespace_uses {
+            g.namespaces[table.modules[root.idx()].unit.idx()] = true;
             g.deps[root.idx()] = uses;
         }
         g.find_loops(table);

@@ -1,0 +1,3 @@
+use pkg.a.Point
+pub fn origin() -> Point:
+    Point { x: 0 }

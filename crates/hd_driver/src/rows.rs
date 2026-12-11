@@ -275,7 +275,7 @@ impl<'a> Rows<'a> {
             return None;
         }
         let sections = sections_in(&old.bytes, &row.4)?;
-        (sections.len() == 10).then_some((row.3, sections))
+        (sections.len() == 11).then_some((row.3, sections))
     }
 
     pub(crate) fn header(

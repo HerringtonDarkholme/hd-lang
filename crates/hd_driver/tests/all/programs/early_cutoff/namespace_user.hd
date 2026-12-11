@@ -1,0 +1,8 @@
+use pkg as space
+
+@space.a.num_suffix
+fn kb(count: i32) -> i32:
+    count
+
+pub fn size() -> i32:
+    250kb

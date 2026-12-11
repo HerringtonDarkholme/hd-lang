@@ -168,6 +168,10 @@ pub struct Counters {
     /// Unit impl tables initialized for the shared checking/program views,
     /// once per built unit, whatever the number of bodies or solver probes.
     pub view_units: usize,
+    /// The steps the check keys took over the unit graph: one per unit
+    /// and per use edge, for each closure digest folded and each unit's
+    /// check reads hashed, once a run (#2986).
+    pub key_steps: usize,
 }
 
 impl Counters {

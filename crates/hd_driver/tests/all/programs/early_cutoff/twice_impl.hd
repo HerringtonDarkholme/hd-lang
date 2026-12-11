@@ -1,0 +1,3 @@
+impl Twice for i64:
+    fn twice(self) -> i64:
+        self * 2

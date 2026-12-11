@@ -1468,6 +1468,9 @@ type UnitTemplate = (String, Option<DefId>);
 /// their closures. Cost: O(direct uses + templates) per unit, once.
 struct Digest {
     deep: Hash128,
+    /// The closure's [`UnitIface::visible_hash`]es: the part of each
+    /// interface a unit reads without naming its unit (#2986).
+    visible: Hash128,
     names: Hash128,
     templates: Arc<[UnitTemplate]>,
 }
@@ -1916,6 +1919,12 @@ struct Run<'a> {
     rows: rows::Rows<'a>,
     /// Per unit: its closure digests ([`Run::digest`]), set once.
     digests: Vec<OnceLock<Option<Arc<Digest>>>>,
+    /// Per unit: what a check of one of its modules reads of the units
+    /// ([`Run::check_reads`]), set once.
+    check_reads: Vec<OnceLock<Option<Hash128>>>,
+    /// Per unit: what a check reads of its interface by naming it
+    /// ([`Run::named_reads`]), set once.
+    named_reads: Vec<OnceLock<Option<Hash128>>>,
     skim: Vec<OnceLock<SkimOut>>,
     parse: Vec<OnceLock<Parse>>,
     /// The module graph and its units, built before the run
@@ -3436,6 +3445,8 @@ fn build_packages_inner(
         files,
         rows,
         digests: (0..nf).map(|_| OnceLock::new()).collect(),
+        check_reads: (0..nf).map(|_| OnceLock::new()).collect(),
+        named_reads: (0..nf).map(|_| OnceLock::new()).collect(),
         skim: skims.into_iter().map(OnceLock::from).collect(),
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         contexts: contexts::Contexts::new(nf),
@@ -5093,6 +5104,7 @@ impl Run<'_> {
     /// Unit `u`'s digest over its own interface and the digests of `uses`,
     /// each set already.
     fn fold_digest(&self, u: UnitId, uses: &[UnitId]) -> Option<Arc<Digest>> {
+        lock(&self.counters).key_steps += 1 + uses.len();
         let iface = self.iface_of(u)?;
         let mut deps: Vec<Arc<Digest>> = Vec::with_capacity(uses.len());
         let mut order: Vec<UnitId> = uses.iter().copied().filter(|v| *v != u).collect();
@@ -5104,10 +5116,14 @@ impl Run<'_> {
         let mut deep = hd_base::StableHasher::new("closure-deep");
         deep.str(&self.table.units[u.idx()].path);
         deep.hash(iface.deep_hash);
+        let mut visible = hd_base::StableHasher::new("closure-visible");
+        visible.str(&self.table.units[u.idx()].path);
+        visible.hash(iface.visible_hash);
         let mut names = hd_base::StableHasher::new("closure-names");
         names.hash(iface.names_hash);
         for d in &deps {
             deep.hash(d.deep);
+            visible.hash(d.visible);
             names.hash(d.names);
         }
         let own = self.own_templates(u, &iface);
@@ -5137,6 +5153,7 @@ impl Run<'_> {
         };
         Some(Arc::new(Digest {
             deep: deep.finish(),
+            visible: visible.finish(),
             names: names.finish(),
             templates,
         }))
@@ -5492,25 +5509,51 @@ impl Run<'_> {
         };
         // What a dependent reads leaves out the impls of private types
         // (`crates/hd_resolve/DESIGN.md` §4.10, "Two hashes, two readers").
-        let api_blob = if hidden.is_empty() {
-            None
+        let api_items: Vec<Item> = if hidden.is_empty() {
+            Vec::new()
         } else {
-            let visible: Vec<Item> = items
+            items
                 .iter()
                 .filter(|i| !hidden.contains(&i.def))
                 .cloned()
-                .collect();
-            match hd_resolve::encode_items(&names, &visible, &out.exports) {
-                Ok(b) => Some(hd_base::hash128(&b)),
-                Err(e) => {
-                    self.stage::<()>(Stage::UnitIface, Err(e));
-                    let _ = self.iface[fi].set(None);
-                    return;
-                }
+                .collect()
+        };
+        let api_read = if hidden.is_empty() {
+            &items
+        } else {
+            &api_items
+        };
+        let api_blob = if hidden.is_empty() {
+            Ok(None)
+        } else {
+            hd_resolve::encode_items(&names, api_read, &out.exports)
+                .map(|b| Some(hd_base::hash128(&b)))
+        };
+        // The part of that a unit reads without naming this one (#2986).
+        let transitive =
+            hd_resolve::transitive_hash(&names, api_read, &out.exports, &out.module_uses);
+        let (api_blob, transitive) = match (api_blob, transitive) {
+            (Ok(a), Ok(t)) => (a, t),
+            (Err(e), _) | (_, Err(e)) => {
+                self.stage::<()>(Stage::UnitIface, Err(e));
+                let _ = self.iface[fi].set(None);
+                return;
             }
         };
         let docs = hd_resolve::encode_docs(&items);
         let hsec = api_blob.map_or_else(Vec::new, |h| h.0.to_le_bytes().to_vec());
+        // The units whose functions or bindings the interface names, which
+        // a check that reads it reads whole (#2986).
+        let mut value_units: Vec<String> =
+            hd_resolve::named_values(&self.pool, &items, &out.exports)
+                .into_iter()
+                .filter_map(|d| self.item_unit(d))
+                .filter(|f| *f != fid)
+                .map(|f| self.table.units[f.idx()].path.clone())
+                .collect();
+        value_units.sort_stable();
+        value_units.dedup();
+        let tsec = encode_transitive(transitive, &value_units);
         let idiags = self.anchored_diags(fi, &diags);
         let dsec = encode_iface_diags(&idiags);
         let by_def: HashMap<DefId, u32> = items
@@ -5537,7 +5580,7 @@ impl Run<'_> {
         // decoding its items (#213).
         let msec = encode_mentioned(&mentions);
         let sections = [
-            &blob, &dsec, &asec, &psec, &lsec, &usec, &hsec, &msec, &docs,
+            &blob, &dsec, &asec, &psec, &lsec, &usec, &hsec, &msec, &docs, &tsec,
         ];
         // The source set's record is published when the run finishes.
         if !broken {
@@ -5558,6 +5601,7 @@ impl Run<'_> {
                     hsec,
                     msec,
                     docs,
+                    tsec,
                 ]
             },
         );
@@ -5579,6 +5623,8 @@ impl Run<'_> {
         iface.private_names = out.private_names.into_iter().collect();
         iface.loop_names = out.loop_names.into_iter().collect();
         iface.names_hash = nhash;
+        iface.visible_hash = transitive;
+        iface.value_units = value_units;
         iface.set_broken(&names, out.broken_names, &mentions);
         lock(&self.diags).append(&diags);
         self.note_iface(&unit.path, &iface, true);
@@ -5959,6 +6005,9 @@ impl Run<'_> {
             .get(6)
             .and_then(|b| <[u8; 16]>::try_from(b.as_ref()).ok())
             .map(|b| Hash128(u128::from_le_bytes(b)));
+        // The part a unit reads without naming this one, and the units
+        // whose functions it names: a section every entry has.
+        let (transitive, value_units) = decode_transitive(sections.get(9)?.as_ref())?;
         let mut iface = hd_resolve::unit_iface(
             &unit.path,
             items,
@@ -5972,6 +6021,8 @@ impl Run<'_> {
         iface.private_names = private.into_iter().collect();
         iface.loop_names = looped.into_iter().collect();
         iface.names_hash = names_hash(sections.get(3)?.as_ref(), sections.get(4)?.as_ref());
+        iface.visible_hash = transitive;
+        iface.value_units = value_units;
         self.emit_iface_diags(fi, &diags);
         self.note_iface(&unit.path, &iface, false);
         self.report_lock().ok(Stage::UnitIface);
@@ -7431,8 +7482,8 @@ impl Run<'_> {
     fn check_key(&self, m: usize) -> Option<Hash128> {
         let module = &self.table.modules[m];
         let templates = self.template_sources(m)?;
-        // The units the check reads directly, each with its closure's
-        // digest: O(those units), not O(their closures).
+        // The units the check reads directly, each with what a check reads
+        // of its closure: O(those units), not O(their closures).
         let mut units = self.module_units(m);
         units.sort_stable_by_key(|u| u.raw());
         units.dedup();
@@ -7440,7 +7491,7 @@ impl Run<'_> {
         for c in units {
             closure.push((
                 self.table.units[c.idx()].path.as_str(),
-                self.digest(c)?.deep,
+                self.check_reads(c)?,
             ));
         }
         closure.push(("$language", self.language_key()?));
@@ -7498,6 +7549,63 @@ impl Run<'_> {
             &closure,
         ));
         Some(key.finish())
+    }
+
+    /// What a check of a module of unit `c` reads of the units' interfaces
+    /// (#2986), in two parts. The named part is [`Run::named_reads`] of
+    /// `c` and of each unit it uses: whatever its modules can name. A
+    /// namespace root gives its closure's whole digest instead, since a
+    /// qualified path through it reaches every library module of its
+    /// package. The unnamed part is the closure's [`Digest::visible`]: the
+    /// types, traits and impls that method lookup, the solver, the
+    /// trait-`use` hint, and a named signature's types read from any unit.
+    /// A free function's signature edit in a unit that `c` does not use
+    /// changes neither part, so the check is reused: early cutoff at the
+    /// unchanged interface of the unit between, as rustc's red-green
+    /// marking stops at a re-run query whose fingerprint is unchanged.
+    /// Cost: O(uses(c)) once per unit, over the digests.
+    fn check_reads(&self, c: UnitId) -> Option<Hash128> {
+        *self.check_reads[c.idx()].get_or_init(|| {
+            // Once the digest is set, every interface of the closure is.
+            let digest = self.digest(c)?;
+            let uses = &self.graph.uses[c.idx()];
+            lock(&self.counters).key_steps += 1 + uses.len();
+            let mut k = hd_base::StableHasher::new("check-reads");
+            k.hash(self.named_reads(c)?);
+            k.hash(digest.visible);
+            for &v in uses.iter().filter(|v| **v != c) {
+                k.str(&self.table.units[v.idx()].path);
+                if self.graph.namespaces.get(v.idx()).copied().unwrap_or(false) {
+                    k.hash(self.digest(v)?.deep);
+                } else {
+                    k.hash(self.named_reads(v)?);
+                }
+            }
+            Some(k.finish())
+        })
+    }
+
+    /// What a check reads of unit `u`'s interface by naming it (#2986):
+    /// its `api_hash`, and the `deep_hash` of each unit whose function or
+    /// binding it names ([`UnitIface::value_units`]). The types and traits
+    /// it names are in the reader's [`Digest::visible`], since the unit
+    /// that declares one is in the reader's closure. This is `deep_hash`
+    /// with each type-only mention left to that part: GHC's per-entity
+    /// fingerprints, where a user of `b` that reads `a.Item` through `b`
+    /// is not rebuilt when `a.shape` changes. Cost: O(u's value units),
+    /// once per unit.
+    fn named_reads(&self, u: UnitId) -> Option<Hash128> {
+        *self.named_reads[u.idx()].get_or_init(|| {
+            let iface = self.iface_of(u)?;
+            lock(&self.counters).key_steps += 1 + iface.value_units.len();
+            let mut k = hd_base::StableHasher::new("named-reads");
+            k.hash(iface.api_hash);
+            for path in &iface.value_units {
+                k.str(path);
+                k.hash(self.iface_of(self.table.unit_at(path)?)?.deep_hash);
+            }
+            Some(k.finish())
+        })
     }
 
     /// The template text hashes of the template modules a module's
@@ -14550,6 +14658,26 @@ fn decode_overlaps(b: &[u8], all: &[Arc<UnitIface>]) -> Option<Vec<(DefId, DefId
         out.push((item, other, r.str().to_owned()));
     }
     (r.ok() && r.at_end()).then_some(out)
+}
+
+/// An interface entry's transitive section (#2986): the hash of the part
+/// a unit reads without naming this one ([`UnitIface::visible_hash`]),
+/// then the paths of [`UnitIface::value_units`].
+fn encode_transitive(visible: Hash128, value_units: &[String]) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.hash(visible);
+    w.len_of(value_units);
+    for path in value_units {
+        w.str(path);
+    }
+    w.bytes
+}
+
+fn decode_transitive(b: &[u8]) -> Option<(Hash128, Vec<String>)> {
+    let mut r = Reader::new(b);
+    let visible = r.hash();
+    let paths = (0..r.count()).map(|_| r.str().to_owned()).collect();
+    (r.ok() && r.at_end()).then_some((visible, paths))
 }
 
 /// Stage-B findings by item index in the unit's interface.

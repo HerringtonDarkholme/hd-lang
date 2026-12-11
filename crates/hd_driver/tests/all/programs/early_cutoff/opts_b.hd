@@ -1,0 +1,3 @@
+use pkg.a.Opts
+pub fn opts() -> Opts:
+    Opts { n: 3 }

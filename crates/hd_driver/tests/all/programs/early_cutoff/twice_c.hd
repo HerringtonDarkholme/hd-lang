@@ -1,0 +1,3 @@
+use pkg.b.bridge
+pub fn top() -> i64:
+    bridge(0).twice()

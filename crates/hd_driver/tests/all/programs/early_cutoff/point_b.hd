@@ -1,0 +1,6 @@
+use pkg.a.{Point, shape}
+pub fn origin() -> Point:
+    Point { x: i64(shape(1)) }
+
+pub fn bridge(p: Point) -> i64:
+    p.x

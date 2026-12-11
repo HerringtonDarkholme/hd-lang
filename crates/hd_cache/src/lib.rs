@@ -90,7 +90,12 @@ pub fn iface_key(reads_key: Hash128, reads: &[(&str, Hash128)]) -> Hash128 {
 }
 
 /// `check_key(m) = H("check", toolchain, package, m, role, token_hash(m),
-/// [(unit, deep_hash) for closure(unit(m))])`. The token hash leaves
+/// [(unit, check_reads(unit)) for each unit m reads directly])`, where
+/// `check_reads(F)` folds the `api_hash` of F and of each unit F uses,
+/// with the units whose functions those name, and only the
+/// `visible_hash`es of the rest of `closure(F)`: an interface edit that
+/// keeps a direct use's `api_hash` stops there (early cutoff, DESIGN.md
+/// §5.3). The token hash leaves
 /// out plain comments and blank lines, so the entry stores its positions
 /// by code line, and `parse_key` proves that the file's current bytes
 /// parse.

@@ -1,0 +1,3 @@
+use pkg.b.{bridge, origin}
+pub fn top() -> i64:
+    bridge(origin()) + origin().x

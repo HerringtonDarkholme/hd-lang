@@ -1,0 +1,3 @@
+use pkg.a.shape
+pub fn bridge(n: i64) -> i64:
+    i64(shape(1)) + n

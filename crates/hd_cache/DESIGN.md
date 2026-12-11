@@ -27,7 +27,7 @@ says.
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
-| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A dev build's package body and generic instance add the root package's key and settings and the program's declarations, each non-std module's checked items hash and each unit's impl heads, so a body edit that infers the same signature keeps them; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, checked on load | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`hd_driver/src/unit_decls.rs`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -76,8 +76,14 @@ reads_key(F)  = H("iface-reads", toolchain_key, package key, unit path,
                   [(module path, role, api_text_hash) for each file of F], use roots hash)
 iface_key(F)  = H("iface", reads_key(F), [(module path, answer) for each read of F's lowering])
 check_key(m)  = H("check", toolchain_key, package key, module path, role, token_hash(m),
-                  [(unit path, deep_hash) for each unit in closure(m)],
+                  [(unit path, check_reads(F)) for each unit F that m reads directly],
                   template text hashes, REPL library and earlier inputs)
+check_reads(F) = H("check-reads", named(F), visible(F),
+                  [(unit path, named(G)) for each unit G F uses; a namespace
+                   root's closure digest instead])
+named(F)      = H("named-reads", api_hash(F), [(unit path, deep_hash) for each unit
+                  whose function or binding F's interface names])
+visible(F)    = H("closure-visible", unit path, visible_hash(F), [visible(G) for G F uses])
 parse_key(f)  = H("parse", toolchain_key, source_hash(f))
 hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
                   H(own deep_hash, own heads_hash, reads_key(F), closure(F)'s names hashes),
@@ -122,6 +128,31 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   every unit whose impls its check can see. A `tests:` block's uses,
   of the same package or another, make no unit edge
   (`module.cycle.test-code`), so they never widen `closure(m)`.
+- **Early cutoff at an unchanged interface (#2986).** A check reads
+  interfaces in two ways. By name, it reads its own unit's and those of
+  the units its unit uses: their signatures, fields and default flags.
+  Without a name, it reads two things from any unit of `closure(m)`.
+  One is what a named signature's types reach: their fields, methods,
+  traits and impls. The other is what method lookup, the trait solver
+  and the hint that names a trait to `use` read: every implementation
+  (`names.member.known-impl`). So the key folds `named` for the own unit
+  and each direct use, and `visible` for the closure. `visible_hash` is
+  the interface without its free functions and public bindings, plus
+  its re-exports (`hd_resolve::transitive_hash`). `named` is the
+  interface's `api_hash` with the `deep_hash` of each unit whose free
+  function or binding it names: a re-export, or a closure type's owner
+  (`hd_resolve::named_values`). A free function is read only by name, so
+  a signature edit in `a` rechecks `a` and its direct users. A user two
+  uses away is reused while the unit between keeps its `api_hash`, even
+  when that unit names `a`'s types. A namespace root (`use pkg as space`,
+  `use dep.markers as m`) uses every library module of its package,
+  which a qualified path through it reaches, so it gives its whole
+  closure digest. This is rustc's red-green early cutoff: a re-run query
+  whose result fingerprint is unchanged leaves its dependents green. hd
+  keys a check by the hashes it reads instead of recording each query
+  edge. The split follows GHC's interface hashes: a per-entity
+  fingerprint for what a module names, and the orphan-instance hash over
+  its transitive imports for what it sees without naming.
 - **Interface keys hold what the headers read.** A unit's `deep_hash`
   folds its own `api_hash` and the deep hashes of the units its
   interface mentions (§4.11.3). That set is known only after the build,
