@@ -1,0 +1,42 @@
+# @dump: stdout
+# @build: dev | release
+# `x + z` with `x: T < Float` and `z: Complex[T]` calls the bound's
+# `Add[Complex[T]]` (`expr.op.generic`), and `add(2.0, z)` returns a
+# `Complex[f64]`; `-` and `*` the same, with `x + x` still a `T`.
+use std.num.Float
+use std.ops.{Add, Mul, Sub}
+
+struct Complex[T]:
+    re: T
+    im: T
+
+impl Add[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn add(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self + other.re, im: other.im }
+
+impl Sub[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn sub(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self - other.re, im: -other.im }
+
+impl Mul[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn mul(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self * other.re, im: self * other.im }
+
+
+fn add[T < Float & Add[Complex[T], Out = Complex[T]]](x: T, z: Complex[T]) -> Complex[T]:
+    x + z
+
+fn mixed[T < Float & Add[Complex[T], Out = Complex[T]] & Sub[Complex[T], Out = Complex[T]] & Mul[Complex[T], Out = Complex[T]]](x: T, z: Complex[T]) -> Complex[T]:
+    let twice: T = x + x
+    a := twice + z
+    b := x * a
+    x - b
+
+pub fn main() -> void $ Console:
+    let z: Complex[f64] = add(2.0, Complex { re: 1.0, im: 3.0 })
+    println("${z.re} ${z.im}")
+    m := mixed(2.0, Complex { re: 1.0, im: 3.0 })
+    println("${m.re} ${m.im}")

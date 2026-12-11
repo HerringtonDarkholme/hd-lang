@@ -1953,11 +1953,15 @@ impl Ck<'_, '_> {
         }
         // `expr.op.primitive.types`: a primitive left operand with a
         // non-primitive right operand is the operator trait's call, so
-        // `impl Mul[Money] for i64` fits `i64(3) * price`. A literal left
-        // operand takes the class's width first
-        // (`expr.op.left-literal.join`), which only its default can be
-        // here, as an implementation alone never names a width.
-        let trait_left = !cmp && self.primitive_left(at) && self.nominal(ct);
+        // `impl Mul[Money] for i64` fits `i64(3) * price`. A number-bounded
+        // parameter on the left is no primitive: its bounds give the
+        // candidates (`expr.op.generic`), as `T < Add[Complex[T]]` does
+        // for `x + z`, and `T < Add[U]` for `x + u` with another parameter
+        // on the right. A literal left operand takes the class's width
+        // first (`expr.op.left-literal.join`), which only its default can
+        // be here, as an implementation alone never names a width.
+        let trait_left =
+            !cmp && self.primitive_left(at) && (self.nominal(ct) || self.other_parameter(at, ct));
         if trait_left {
             let at = self.zonk(at);
             return self.operator_trait_call(prim, (a, at, false), (c, ct, false), n, rn);
@@ -2004,13 +2008,15 @@ impl Ck<'_, '_> {
         self.operator_trait_call(prim, (a, at, false), (c, ct, false), n, rn)
     }
 
-    /// Whether an operand is a primitive number or character, or a
-    /// number literal whose width is still open.
+    /// Whether an operand is a primitive number or character, a number
+    /// literal whose width is still open, or a type parameter that the
+    /// built-in rules type as a number (`T < Float`, [`Self::numeric`]).
     fn primitive_left(&self, t: Ty) -> bool {
         let pool = self.pool();
         let t = self.resolved(t);
         match pool.get(t) {
             TyData::Prim(p) => p.is_integer() || p.is_float() || p == Prim::Char,
+            TyData::Param(_) => self.numeric(t),
             TyData::Infer(_) => self
                 .infer
                 .kind_of(pool, t)
@@ -2018,6 +2024,17 @@ impl Ck<'_, '_> {
                 .is_some(),
             _ => false,
         }
+    }
+
+    /// Whether `left` is a type parameter and `right` another one: the
+    /// built-in rules type no operator between two types, so only a bound
+    /// of `left` can.
+    fn other_parameter(&self, left: Ty, right: Ty) -> bool {
+        let pool = self.pool();
+        let (left, right) = (self.resolved(left), self.resolved(right));
+        left != right
+            && matches!(pool.get(left), TyData::Param(_))
+            && matches!(pool.get(right), TyData::Param(_))
     }
 
     /// Whether a type is a declared or structural type rather than a

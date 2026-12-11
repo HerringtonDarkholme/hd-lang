@@ -1,0 +1,26 @@
+# @dump: diagnostics
+# A binding fixes the projection of one trait instantiation
+# (`trait.binding.once`): `Float` fixes `Add[T]`'s `Out` to `T`, and the
+# bound `Add[Complex[T], Out = Complex[T]]` fixes another projection, so
+# the two hold together (`ok`). The same instantiation bound twice is
+# still an error, whether `Add` is written with its default argument
+# (`default_rhs`), with it spelled out (`spelled_rhs`), or as two written
+# bindings (`written_twice`).
+use std.num.Float
+use std.ops.Add
+
+struct Complex[T]:
+    re: T
+    im: T
+
+fn ok[T < Float & Add[Complex[T], Out = Complex[T]]](x: T, z: Complex[T]) -> (T, Complex[T]):
+    (x + x, x + z)
+
+fn default_rhs[T < Float & Add[Out = i32]](x: T) -> i32:
+    0
+
+fn spelled_rhs[T < Float & Add[T, Out = i32]](x: T) -> i32:
+    0
+
+fn written_twice[T < Add[i32, Out = T] & Add[i32, Out = i32]](x: T) -> i32:
+    0

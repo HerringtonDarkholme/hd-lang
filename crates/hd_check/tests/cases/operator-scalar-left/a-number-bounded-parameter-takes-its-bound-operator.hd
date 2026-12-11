@@ -1,0 +1,63 @@
+# @dump: diagnostics
+# A number-bounded type parameter on the left of `+`, `-` or `*` with
+# another type on the right is its bound's operator call
+# (`expr.op.generic`), not the built-in rule that wants one type on both
+# sides: `x + z` with `x: T` and `z: Complex[T]` is `Complex[T]`, and
+# `x + x` is still `T`. The trait-qualified call types the same way, and
+# a parameter bounded by no number trait picks among its two `Add`
+# bounds by the right operand's type. Another type parameter on the right
+# takes the bound too (`other_parameter`), and without one it is an error
+# that names the trait (`unbounded_pair`).
+use std.num.Float
+use std.ops.{Add, Mul, Sub}
+
+struct Complex[T]:
+    re: T
+    im: T
+
+impl Add[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn add(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self + other.re, im: other.im }
+
+impl Sub[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn sub(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self - other.re, im: -other.im }
+
+impl Mul[Complex[f64]] for f64:
+    type Out = Complex[f64]
+    fn mul(self, other: Complex[f64]) -> Complex[f64]:
+        Complex { re: self * other.re, im: self * other.im }
+
+fn mixed[T < Float & Add[Complex[T], Out = Complex[T]] & Sub[Complex[T], Out = Complex[T]] & Mul[Complex[T], Out = Complex[T]]](x: T, z: Complex[T]) -> Complex[T]:
+    let twice: T = x + x
+    a := twice + z
+    b := x * a
+    x - b
+
+fn qualified[T < Float & Add[Complex[T], Out = Complex[T]]](x: T, z: Complex[T]) -> Complex[T]:
+    Add::[Complex[T]]::add(x, z)
+
+struct Count:
+    n: i64
+
+impl Add[i32] for Count:
+    type Out = Count
+    fn add(self, k: i32) -> Count:
+        Count { n: self.n + i64(k) }
+
+impl Add[i64] for Count:
+    type Out = i64
+    fn add(self, k: i64) -> i64:
+        self.n + k
+
+fn both[T < Add[i32, Out = T] & Add[i64, Out = i64]](x: T) -> i64:
+    let y: T = x + i32(1)
+    y + i64(10)
+
+fn other_parameter[U, T < Float & Add[U, Out = U]](x: T, u: U) -> U:
+    x + u
+
+fn unbounded_pair[T < Float, U < Float](x: T, u: U) -> T:
+    x + u

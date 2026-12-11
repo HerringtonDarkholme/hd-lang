@@ -162,10 +162,42 @@ pub fn resolve_bindings(
     (bindings, bad)
 }
 
-/// An associated type that a bound fixes, the type it gets, and a flag:
-/// for [`super_fixed`] whether the type names a `Self` on the way, for
+/// An associated type that a bound fixes, the arguments of the trait
+/// that declares it (`Add[T]::Out` and `Add[Complex[T]]::Out` are two
+/// projections, `trait.binding.once`), the type it gets, and a flag: for
+/// [`super_fixed`] whether the type names a `Self` on the way, for
 /// [`bound_clashes`] whether the binding is written.
-type Fixed = (DefId, Ty, bool);
+type Fixed = (DefId, TyList, Ty, bool);
+
+/// The arguments of the trait that declares `assoc`, reached from
+/// `trait_[args]` through supertraits with `Self` read as `self_ty`: the
+/// trait reference of the projection a binding of `assoc` fixes. `args`
+/// itself when no trait on the way declares it.
+fn declaring_args(
+    pool: Types<'_>,
+    view: &dyn TraitView,
+    (trait_, args, self_ty): (DefId, TyList, Option<Ty>),
+    assoc: DefId,
+) -> TyList {
+    let mut seen = HashSet::default();
+    let mut todo = vec![(trait_, args)];
+    while let Some((t, a)) = todo.pop() {
+        if !seen.insert((t, a)) {
+            continue;
+        }
+        if view.own_assocs(t).contains(&assoc) {
+            return a;
+        }
+        let known = pool.list_items(a);
+        for s in view.supers(t).into_iter().rev() {
+            let s = pool.subst_trait_params(s, t, self_ty, known);
+            if let TyData::TraitValue { def, args, .. } = pool.get(s) {
+                todo.push((def, args));
+            }
+        }
+    }
+    args
+}
 
 /// The bindings the supertrait lists above `trait_[args]` fix, each with
 /// whether it names the `Self` of a trait on the way (trait.binding.super.meaning).
@@ -201,8 +233,9 @@ fn super_fixed(
                     }
                     None
                 });
-                if !out.iter().any(|x| x.0 == assoc) {
-                    out.push((assoc, b, names_self.get()));
+                let at = declaring_args(pool, view, (sd, sa, self_ty), assoc);
+                if !out.iter().any(|x| (x.0, x.1) == (assoc, at)) {
+                    out.push((assoc, at, b, names_self.get()));
                 }
             }
             todo.push((sd, sa));
@@ -226,7 +259,7 @@ pub fn with_super_bindings(pool: Types<'_>, view: &dyn TraitView, t: Ty) -> Ty {
     else {
         return t;
     };
-    for (assoc, b, names_self) in super_fixed(pool, view, (def, args, None)) {
+    for (assoc, _, b, names_self) in super_fixed(pool, view, (def, args, None)) {
         if !names_self && !bindings.iter().any(|(x, _)| *x == assoc) {
             bindings.push((assoc, b));
         }
@@ -255,7 +288,7 @@ pub fn unbound_assocs(pool: Types<'_>, view: &dyn TraitView, t: Ty) -> Vec<DefId
     let fixed = super_fixed(pool, view, (def, args, None));
     reached_assocs(pool, view, def)
         .into_iter()
-        .filter(|a| !bindings.iter().any(|(x, _)| x == a) && !fixed.iter().any(|(x, _, _)| x == a))
+        .filter(|a| !bindings.iter().any(|(x, _)| x == a) && !fixed.iter().any(|f| f.0 == *a))
         .collect()
 }
 
@@ -313,12 +346,18 @@ pub fn bound_clashes(
             else {
                 return None;
             };
-            let mut all: Vec<Fixed> = bindings.into_iter().map(|(a, t)| (a, t, true)).collect();
+            let mut all: Vec<Fixed> = bindings
+                .into_iter()
+                .map(|(a, t)| {
+                    let at = declaring_args(pool, view, (def, args, Some(self_ty)), a);
+                    (a, at, t, true)
+                })
+                .collect();
             let supers = super_fixed(pool, view, (def, args, Some(self_ty)));
             // A binding written in the bound against one its own
             // supertraits fix (`trait.binding.super.conflict.bound`).
-            for &(a, t, _) in &all {
-                if let Some(&(_, st, _)) = supers.iter().find(|x| x.0 == a)
+            for &(a, at, t, _) in &all {
+                if let Some(&(_, _, st, _)) = supers.iter().find(|x| (x.0, x.1) == (a, at))
                     && t != st
                     && !pool.has_poison(t)
                     && !pool.has_poison(st)
@@ -332,9 +371,9 @@ pub fn bound_clashes(
                     });
                 }
             }
-            for (a, t, _) in supers {
-                if !all.iter().any(|x| x.0 == a) {
-                    all.push((a, t, false));
+            for (a, at, t, _) in supers {
+                if !all.iter().any(|x| (x.0, x.1) == (a, at)) {
+                    all.push((a, at, t, false));
                 }
             }
             Some((def, all))
@@ -342,8 +381,8 @@ pub fn bound_clashes(
         .collect();
     for (i, (d1, f1)) in fixed.iter().enumerate() {
         for (d2, f2) in &fixed[i + 1..] {
-            for &(assoc, t1, w1) in f1 {
-                let Some(&(_, t2, w2)) = f2.iter().find(|x| x.0 == assoc) else {
+            for &(assoc, at, t1, w1) in f1 {
+                let Some(&(_, _, t2, w2)) = f2.iter().find(|x| (x.0, x.1) == (assoc, at)) else {
                     continue;
                 };
                 let same = t1 == t2;

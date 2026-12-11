@@ -1489,11 +1489,12 @@ impl<'a> ItemCheck<'_, 'a> {
         // the projection is rigid and equals only itself.
         if matches!(pool.get(self_ty), TyData::Param(_) | TyData::Assoc { .. }) {
             self.add_projection_clauses(pool, self_ty);
-            let found = self
-                .env
-                .clauses_of(self_ty)
-                .iter()
-                .find_map(|&i| by_name(&self.env.clause_bindings()[i as usize], self));
+            let found = self.env.clauses_of(self_ty).iter().find_map(|&i| {
+                by_name(&self.env.clause_bindings()[i as usize], self).filter(|_| {
+                    let cx = (self.cx.lookup, &self.cx.names, pool);
+                    crate::body::clause_fixes(cx, &self.env, i, (trait_, args), name)
+                })
+            });
             return match found {
                 Some(x) => self.normalize_here(x, stack, memo),
                 None => Ok(Some(t)),
