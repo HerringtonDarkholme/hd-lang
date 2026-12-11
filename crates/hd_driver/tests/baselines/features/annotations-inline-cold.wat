@@ -163,14 +163,6 @@
     ;; 31 |     if at >= xs.len():
     end
     ;; 33 |     xs[at]
-    local.get $at
-    local.get $xs
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
     local.get $xs
     local.get $at
     i32.const 8

@@ -167,14 +167,6 @@
     if (result i32)
       i32.const 0
     else
-      local.get $j
-      local.get $xs
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic
-        unreachable
-      end
       i32.const 1
       local.get $xs
       local.get $j

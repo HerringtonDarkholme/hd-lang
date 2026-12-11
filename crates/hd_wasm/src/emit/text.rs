@@ -265,15 +265,24 @@ impl Em<'_, '_, '_> {
     }
 
     /// `s[i]` (`StrIndex`, `bytes_at`): the byte at `index`, which must be
-    /// below the length.
-    pub(super) fn str_at(&mut self, i: u32, text: u32, index: u32) -> StageResult<()> {
+    /// below the length; `checked` unless a proof cleared the check
+    /// (`hd_opt::known_variant`).
+    pub(super) fn str_at(
+        &mut self,
+        i: u32,
+        text: u32,
+        index: u32,
+        checked: bool,
+    ) -> StageResult<()> {
         let ix = self.f.local(Val::I32);
         self.comp(index, 0)?;
         self.f.set(ix);
-        self.f.get(ix);
-        self.comp(text, 1)?;
-        self.f.op(I::I32GeU);
-        self.trap_if("index-out-of-bounds: string index out of bounds");
+        if checked {
+            self.f.get(ix);
+            self.comp(text, 1)?;
+            self.f.op(I::I32GeU);
+            self.trap_if("index-out-of-bounds: string index out of bounds");
+        }
         self.comp(text, 0)?;
         self.f.get(ix);
         self.f.op(I::I32Add);
@@ -281,15 +290,25 @@ impl Em<'_, '_, '_> {
         self.store(i)
     }
 
-    /// `bytes_slice(text, start, end)`: `start <= end <= len`, then a view
-    /// of the same bytes, or the empty value when it has none.
-    pub(super) fn str_slice(&mut self, i: u32, text: u32, start: u32, end: u32) -> StageResult<()> {
+    /// `bytes_slice(text, start, end)`: `start <= end <= len`, `checked`
+    /// unless a proof cleared the check (`hd_opt::known_variant`), then a
+    /// view of the same bytes, or the empty value when it has none.
+    pub(super) fn str_slice(
+        &mut self,
+        i: u32,
+        text: u32,
+        start: u32,
+        end: u32,
+        checked: bool,
+    ) -> StageResult<()> {
         let [lo, hi] = self.f.locals([Val::I32, Val::I32]);
         self.comp(start, 0)?;
         self.f.set(lo);
         self.comp(end, 0)?;
         self.f.set(hi);
-        self.str_slice_check(text, lo, hi)?;
+        if checked {
+            self.str_slice_check(text, lo, hi)?;
+        }
         self.str_slice_view(i, text, lo, hi)
     }
 

@@ -1,7 +1,8 @@
 # @dump: wat
 # @build: v8 release
 # A loop that points its reference at another list, with a call in the
-# loop, keeps the check: the length its test read is the old list's.
+# loop, keeps the check: the length its test read is the old list's,
+# and the read after the move indexes the new one.
 fn depth(n: i64) -> i64:
     if n <= 0:
         return 0
@@ -13,7 +14,8 @@ fn total(xs: &List[i64], ys: &List[i64]) -> i64:
     let r = xs
     # subject
     while i < r.len():
-        s = s + r[i] + depth(3)
+        s = s + depth(3)
         r = ys
+        s = s + r[i]
         i = i + 1
     s

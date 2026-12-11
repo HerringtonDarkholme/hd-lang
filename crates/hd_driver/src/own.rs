@@ -3528,7 +3528,20 @@ impl Env<'_> {
             // A tag test a dominating test on the same place decides goes
             // to its known arm (#2993), before the folder settles what that
             // decides and sweeps what it leaves unreached.
-            known = hd_opt::known_variant::run(body, &|c| self.declared_may_write(c));
+            // So does a comparison, or a bounds check, a dominating
+            // comparison of the same operands decides (#3015).
+            let access = |c: &Callee| {
+                let Callee::Item { def, .. } = *c else {
+                    return None;
+                };
+                match self.intrinsic(def).as_deref()? {
+                    "bytes_len" => Some(hd_opt::known_variant::Check::Len),
+                    "bytes_at" => Some(hd_opt::known_variant::Check::At),
+                    "bytes_slice" => Some(hd_opt::known_variant::Check::Slice),
+                    _ => None,
+                }
+            };
+            known = hd_opt::known_variant::run(body, &|c| self.declared_may_write(c), &access);
             hd_mono::defaults::fold(body, &shapes, known)
         } else if decided {
             hd_mono::defaults::specialize(body, &[])

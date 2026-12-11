@@ -2979,7 +2979,9 @@ impl Em<'_, '_, '_> {
                     IntrinsicOp::ListReserve => self.list_reserve(&args)?,
                     IntrinsicOp::ListFill => self.list_fill(i, &args)?,
                     IntrinsicOp::StrConcat => self.concat(i, &args)?,
-                    IntrinsicOp::StrIndex => self.str_at(i, args[0], args[1])?,
+                    IntrinsicOp::StrIndex => {
+                        self.str_at(i, args[0], args[1], !IntrinsicOp::in_range(a))?;
+                    }
                     IntrinsicOp::StrEq => {
                         if !self.short_literal_eq(i, args[0], args[1])? {
                             self.push(args[0])?;
@@ -4418,8 +4420,14 @@ impl Em<'_, '_, '_> {
                 self.comp(args[0], 1)?;
                 self.store(i)
             }
-            "bytes_at" => self.str_at(i, args[0], args[1]),
-            "bytes_slice" => self.str_slice(i, args[0], args[1], args[2]),
+            "bytes_at" => {
+                let checked = !self.b.call_check_cleared(i as usize);
+                self.str_at(i, args[0], args[1], checked)
+            }
+            "bytes_slice" => {
+                let checked = !self.b.call_check_cleared(i as usize);
+                self.str_slice(i, args[0], args[1], args[2], checked)
+            }
             // A SIMD128 scan in place of the hd reference body (#428).
             // A constant set gets a scan of its own (`scan::set_index_code`).
             "bytes_index_set" => {

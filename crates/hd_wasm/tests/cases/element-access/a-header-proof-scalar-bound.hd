@@ -8,6 +8,8 @@ use std.rt.bytes.panic_with
 # Guard proofs keep checks when the bound is a scalar reference, a unary
 # test supplies no index fact, or the counter has extra/non-unit writes.
 # Parameter counters also exercise schedules without a declaration store.
+# Here the loop's own test decides the subject's `i >= *bound`: nothing
+# writes `*bound` or `i` between them, so the subject folds away (#3015).
 struct Header:
     length: usize
 

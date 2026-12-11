@@ -128,7 +128,7 @@ fn folded(
     let pool = InternPool::default();
     let mut b = body(&pool, width, depth, through, between);
     WORK.with(|w| w.set(0));
-    run(&mut b, &|_| writes);
+    run(&mut b, &|_| writes, &|_| None);
     let work = WORK.with(std::cell::Cell::get);
     let one = (0..b.len())
         .filter(|&i| b.tags[i] == Tag::SwitchTag && b.record(b.data[i][1]).len() == 1)
@@ -152,6 +152,32 @@ fn a_write_between_the_tests_keeps_the_second() {
     assert_eq!(folded(3, 4, false, Between::Store, true).0, 0);
     assert_eq!(folded(3, 4, true, Between::Store, true).0, 0);
     assert_eq!(folded(3, 4, true, Between::Call, true).0, 0);
+}
+
+/// Whether a call writes is asked only of a body with a key in memory:
+/// the answer reads the callee, so a body whose facts are all on locals
+/// does not depend on it, and folds the same.
+#[test]
+fn a_body_without_a_key_in_memory_asks_no_call_whether_it_writes() {
+    let asked = |through: bool| {
+        let pool = InternPool::default();
+        let mut b = body(&pool, 3, 4, through, Between::Call);
+        let count = std::cell::Cell::new(0);
+        run(
+            &mut b,
+            &|_| {
+                count.set(count.get() + 1);
+                true
+            },
+            &|_| None,
+        );
+        let one = (0..b.len())
+            .filter(|&i| b.tags[i] == Tag::SwitchTag && b.record(b.data[i][1]).len() == 1)
+            .count();
+        (count.get(), one)
+    };
+    assert_eq!(asked(false), (0, 3 * 3));
+    assert_eq!(asked(true), (3 * 4, 0));
 }
 
 /// The work per instruction stays flat from width 100 to width 1000 and
@@ -252,7 +278,7 @@ fn scoped(width: usize, depth: usize, twice: bool) -> (usize, usize, usize) {
     // ruled out: every local is stored before it is read.
     let mut body = b.finish(root, &[]).expect("the scopes build");
     WORK.with(|w| w.set(0));
-    run(&mut body, &|_| true);
+    run(&mut body, &|_| true, &|_| None);
     let work = WORK.with(std::cell::Cell::get);
     let one = (0..body.len())
         .filter(|&i| body.tags[i] == Tag::SwitchTag && body.record(body.data[i][1]).len() == 1)
@@ -459,7 +485,7 @@ fn a_value_switch_whose_decided_target_never_finishes_stays() {
     let root = b.close_block(root, None, Ty::VOID, N);
     // ruled out: every local is stored before it is read.
     let mut body = b.finish(root, &[]).expect("the unwrap builds");
-    assert!(!run(&mut body, &|_| true));
+    assert!(!run(&mut body, &|_| true, &|_| None));
     let s = unwrapped.0 as usize;
     assert_eq!(body.record(body.data[s][1]), [0, leave.0, NONE]);
     assert_eq!(body.ty[s], Ty::I32);
@@ -528,7 +554,7 @@ fn a_decided_guard_keeps_both_of_its_arms() {
     let root = b.close_block(root, None, Ty::VOID, N);
     // ruled out: every local is stored before it is read.
     let mut body = b.finish(root, &[]).expect("the guarded match builds");
-    assert!(run(&mut body, &|_| true));
+    assert!(run(&mut body, &|_| true, &|_| None));
     let arm_ends = |arm: Ref| {
         let members = body.record(body.data[arm.0 as usize][0]);
         members

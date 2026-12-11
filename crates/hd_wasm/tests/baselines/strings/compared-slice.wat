@@ -673,8 +673,6 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -709,13 +707,6 @@
           local.get $text.1
           i32.lt_u
           if
-            local.get $start
-            local.get $text.1
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
             local.get $text.0
             local.get $start
             i32.add
@@ -732,13 +723,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $end
-        local.get $text.1
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $text.0
         local.get $end
         i32.add
@@ -752,17 +736,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $end
-    i32.gt_u
-    local.get $end
-    local.get $text.1
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $text.0
@@ -787,7 +760,7 @@
     i32.eq
     local.tee $text.0
     local.get $text.1
-    i32.const 415 ;; &"a"
+    i32.const 321 ;; &"a"
     local.get $text.0
     select
     i32.load8_u $heap
@@ -830,13 +803,6 @@
           local.get $text.1
           i32.lt_u
           if
-            local.get $start
-            local.get $text.1
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
             local.get $text.0
             local.get $start
             i32.add
@@ -853,13 +819,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $end
-        local.get $text.1
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $text.0
         local.get $end
         i32.add
@@ -873,17 +832,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $end
-    i32.gt_u
-    local.get $end
-    local.get $text.1
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $text.0
@@ -919,13 +867,6 @@
       block
         local.get $start
         if
-          i32.const 1
-          local.get $text.0
-          i32.ge_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
           local.get $text.1
           i32.load8_u $heap offset=1
           i32.const 192
@@ -939,13 +880,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        i32.const 2
-        local.get $text.0
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $text.1
         i32.load8_u $heap offset=2
         i32.const 192
@@ -957,15 +891,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    i32.const 0
-    i32.const 2
-    local.get $text.0
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $text.1
@@ -986,7 +911,7 @@
     end
     i32.const 1
     local.get $text.0
-    i32.const 415 ;; &"a"
+    i32.const 321 ;; &"a"
     i32.const 1
     select
     i32.load8_u $heap
@@ -1035,13 +960,6 @@
           local.get $self.1
           i32.lt_u
           if
-            local.get $start
-            local.get $self.1
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
             local.get $self.0
             local.get $start
             i32.add
@@ -1058,13 +976,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $holder
-        local.get $self.1
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $self.0
         local.get $holder
         i32.add
@@ -1078,17 +989,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $holder
-    i32.gt_u
-    local.get $holder
-    local.get $self.1
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $self.0
@@ -1113,7 +1013,7 @@
     i32.eq
     local.tee $holder
     local.get $start
-    i32.const 415 ;; &"a"
+    i32.const 321 ;; &"a"
     local.get $holder
     select
     i32.load8_u $heap
@@ -1129,8 +1029,6 @@
 )
 == @build: wasmtime release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -1165,13 +1063,6 @@
           local.get $text.1
           i32.lt_u
           if
-            local.get $start
-            local.get $text.1
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
             local.get $text.0
             local.get $start
             i32.add
@@ -1188,13 +1079,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $end
-        local.get $text.1
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $text.0
         local.get $end
         i32.add
@@ -1208,17 +1092,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $end
-    i32.gt_u
-    local.get $end
-    local.get $text.1
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $text.0
@@ -1243,7 +1116,7 @@
     i32.eq
     local.tee $text.0
     local.get $text.1
-    i32.const 415 ;; &"a"
+    i32.const 321 ;; &"a"
     local.get $text.0
     select
     i32.load8_u $heap
@@ -1286,13 +1159,6 @@
           local.get $text.1
           i32.lt_u
           if
-            local.get $start
-            local.get $text.1
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
             local.get $text.0
             local.get $start
             i32.add
@@ -1309,13 +1175,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $end
-        local.get $text.1
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $text.0
         local.get $end
         i32.add
@@ -1329,17 +1188,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $end
-    i32.gt_u
-    local.get $end
-    local.get $text.1
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $text.0
@@ -1375,13 +1223,6 @@
       block
         local.get $start
         if
-          i32.const 1
-          local.get $text.0
-          i32.ge_u
-          if
-            call $rt:panic'1
-            unreachable
-          end
           local.get $text.1
           i32.load8_u $heap offset=1
           i32.const 192
@@ -1395,13 +1236,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        i32.const 2
-        local.get $text.0
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $text.1
         i32.load8_u $heap offset=2
         i32.const 192
@@ -1413,15 +1247,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    i32.const 0
-    i32.const 2
-    local.get $text.0
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $text.1
@@ -1442,7 +1267,7 @@
     end
     i32.const 1
     local.get $text.0
-    i32.const 415 ;; &"a"
+    i32.const 321 ;; &"a"
     i32.const 1
     select
     i32.load8_u $heap
@@ -1491,13 +1316,6 @@
           local.get $self.1
           i32.lt_u
           if
-            local.get $start
-            local.get $self.1
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
-            end
             local.get $self.0
             local.get $start
             i32.add
@@ -1514,13 +1332,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $holder
-        local.get $self.1
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
         local.get $self.0
         local.get $holder
         i32.add
@@ -1534,17 +1345,6 @@
       end
       i32.const 2
       call_indirect $table0 
-      unreachable
-    end
-    local.get $start
-    local.get $holder
-    i32.gt_u
-    local.get $holder
-    local.get $self.1
-    i32.gt_u
-    i32.or
-    if
-      call $rt:panic'2
       unreachable
     end
     local.get $self.0
@@ -1569,7 +1369,7 @@
     i32.eq
     local.tee $holder
     local.get $start
-    i32.const 415 ;; &"a"
+    i32.const 321 ;; &"a"
     local.get $holder
     select
     i32.load8_u $heap

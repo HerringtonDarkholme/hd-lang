@@ -8,12 +8,12 @@
   (import "fixture" "list_view[i32]" (func $"list_view[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:list_room'3" (func $rt:list_room'3 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_room'4" (func $rt:list_room'4 (param i32 i32 i32) (result i32)))
   (import "fixture" "main#3" (func $main#3 (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]" (func $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]" (param i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -248,16 +248,6 @@
         br_if 1
         local.get $t1
         i32.load $heap
-        local.set $t4
-        local.get $t3
-        local.get $t4
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t4
         local.get $t3
         i32.const 4
         i32.mul
@@ -366,7 +356,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -474,7 +464,7 @@
     i32.const 48
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -624,7 +614,7 @@
         i32.load $heap offset=4
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t3
@@ -768,7 +758,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -883,7 +873,7 @@
         i32.load $heap offset=4
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t3
@@ -954,7 +944,7 @@
         i32.load $heap offset=4
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t3
@@ -1127,7 +1117,7 @@
     local.get $transform
     return_call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
   )
-  (func $"impl[T] List[T].zip[i32, i32]" (param $t0 i32) (param $t1 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T] List[T].zip[i32, i32]" (param $t0 i32) (param $t1 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -1167,16 +1157,6 @@
         br_if 1
         local.get $t0
         i32.load $heap
-        local.set $t4
-        local.get $t3
-        local.get $t4
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t4
         local.get $t3
         i32.const 4
         i32.mul
@@ -1240,12 +1220,12 @@
   (import "fixture" "list_view[i32]" (func $"list_view[i32]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:list_room'3" (func $rt:list_room'3 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_room'4" (func $rt:list_room'4 (param i32 i32 i32) (result i32)))
   (import "fixture" "main#3" (func $main#3 (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]" (func $"impl[T] List[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]" (param i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1482,16 +1462,6 @@
         br_if 1
         local.get $t1
         i32.load $heap
-        local.set $t4
-        local.get $t3
-        local.get $t4
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t4
         local.get $t3
         i32.const 4
         i32.mul
@@ -1600,7 +1570,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -1712,7 +1682,7 @@
     i32.const 48
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -1862,7 +1832,7 @@
         i32.load $heap offset=4
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t3
@@ -2010,7 +1980,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -2125,7 +2095,7 @@
         i32.load $heap offset=4
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t3
@@ -2196,7 +2166,7 @@
         i32.load $heap offset=4
         i32.ge_u
         if
-          call $rt:panic'1
+          call $rt:panic'2
           unreachable
         end
         local.get $t3
@@ -2369,7 +2339,7 @@
     local.get $transform
     return_call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
   )
-  (func $"impl[T] List[T].zip[i32, i32]" (param $t0 i32) (param $t1 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T] List[T].zip[i32, i32]" (param $t0 i32) (param $t1 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -2409,16 +2379,6 @@
         br_if 1
         local.get $t0
         i32.load $heap
-        local.set $t4
-        local.get $t3
-        local.get $t4
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t4
         local.get $t3
         i32.const 4
         i32.mul

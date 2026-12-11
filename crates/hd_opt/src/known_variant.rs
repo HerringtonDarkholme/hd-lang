@@ -5,7 +5,9 @@
 //! write the place, goes straight to the arm that variant selects.
 //! `if s.is_circle(): s.radius()` tests `s` once once both are inlined,
 //! and so does a derived walker's `holds` test followed by a field
-//! getter's.
+//! getter's. The same walk folds an integer comparison, and clears a
+//! bounds check, that a dominating comparison of the same operands
+//! decides ([`compare`], #3015): an ordering is a variant too.
 //!
 //! This is the dominated-condition fold of LLVM's
 //! `CorrelatedValuePropagation` over `PredicateInfo`, which gives each
@@ -88,13 +90,19 @@
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_tir::ir::{
-    Body, Callee, Coercion, IntrinsicOp, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag,
-    Topology, VecOp, Word, buckets, local_flags, ref_word, slots, u32_of,
+    Body, Callee, Coercion, IntrinsicOp, NONE, Op, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref,
+    Tag, Topology, VecOp, Word, buckets, local_flags, ref_word, slots, u32_of,
 };
 use hd_types::Ty;
 
+mod compare;
 #[cfg(test)]
 mod tests;
+
+pub use compare::Check;
+
+/// What a call is to [`compare`]: a length, or a check of its arguments.
+type Access<'a> = &'a dyn Fn(&Callee) -> Option<Check>;
 
 #[cfg(test)]
 thread_local! {
@@ -181,13 +189,18 @@ fn target(rec: &[u32], s: Set) -> Option<u32> {
 }
 
 /// One step of a key's place: an element's index is a constant, a scalar
-/// local's current value, or a value.
+/// local's current value, or a value. `Len` is the length of the
+/// collection the place holds, and `Cmp(other, signed)` the pair of the
+/// place and key `other`, ordered in the signed or unsigned domain, whose
+/// facts are [`compare`]'s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Step {
     Field(u32),
     Deref,
     Variant(u32),
     Elem(Index),
+    Len,
+    Cmp(u32, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -211,6 +224,9 @@ struct Node {
 struct Keys {
     nodes: Vec<Node>,
     roots: HashMap<(bool, u32), u32>,
+    /// An integer constant's node, by its type and bits: no write
+    /// changes it.
+    consts: HashMap<(Ty, u64), u32>,
     children: HashMap<(u32, Step), u32>,
     watched: Vec<bool>,
 }
@@ -229,14 +245,34 @@ impl Keys {
         at
     }
 
+    fn konst(&mut self, ty: Ty, bits: u64) -> u32 {
+        let next = u32_of(self.nodes.len());
+        let at = *self.consts.entry((ty, bits)).or_insert(next);
+        if at == next {
+            self.nodes.push(Node {
+                mem: false,
+                loc: false,
+            });
+        }
+        at
+    }
+
     fn child(&mut self, parent: u32, step: Step) -> u32 {
         let next = u32_of(self.nodes.len());
         let at = *self.children.entry((parent, step)).or_insert(next);
         if at == next {
             let up = &self.nodes[parent as usize];
+            // A pair changes when either of its places does.
+            let (mem, loc) = match step {
+                Step::Cmp(other, _) => {
+                    let o = &self.nodes[other as usize];
+                    (o.mem, o.loc)
+                }
+                _ => (false, false),
+            };
             let node = Node {
-                mem: up.mem || step == Step::Deref,
-                loc: up.loc || matches!(step, Step::Elem(Index::Local(_))),
+                mem: up.mem || mem || step == Step::Deref,
+                loc: up.loc || loc || matches!(step, Step::Elem(Index::Local(_))),
             };
             self.nodes.push(node);
             if let Step::Elem(Index::Local(l)) = step
@@ -412,6 +448,8 @@ struct MatchInfo {
 struct Walk<'a> {
     b: &'a Body,
     tree: &'a Tree,
+    /// What a call is to [`compare`]: `None` for a variant-only walk.
+    access: Option<Access<'a>>,
     keys: Keys,
     /// The key of each tested value, and the read its fact rests on.
     tested: HashMap<u32, (u32, u32)>,
@@ -443,14 +481,26 @@ struct Walk<'a> {
     /// The variant of each key that is a constructor's value
     /// (`NewVariant`), which no write changes.
     built: HashMap<u32, u32>,
+    /// [`compare`]'s census and results.
+    cmp: compare::State,
+    /// Each local's one whole store and its value ([`single_stores`]).
+    single: Vec<(u32, u32)>,
 }
 
 /// Folds each tag test a dominating test on the same place decides
 /// ([`self`]). `writes` says whether a call of a callee may write memory
 /// its caller reaches. Returns whether it changed `b`; the caller then
 /// sweeps what nothing reaches (`hd_mono::defaults::fold`).
-pub fn run(b: &mut Body, writes: &dyn Fn(&Callee) -> bool) -> bool {
-    run_given(b, writes, &[])
+///
+/// It also folds each integer comparison, and clears each bounds check,
+/// that a dominating comparison of the same operands decides
+/// ([`compare`]); `access` says what an intrinsic call is to that.
+pub fn run(
+    b: &mut Body,
+    writes: &dyn Fn(&Callee) -> bool,
+    access: &dyn Fn(&Callee) -> Option<Check>,
+) -> bool {
+    fold_known(b, writes, &[], Some(access))
 }
 
 /// A variant one call site gives a parameter of its callee: parameter
@@ -470,23 +520,34 @@ pub struct Given {
 /// here), and a shared reference's referent is a place no write reaches
 /// for the call ([`Arguments`]).
 pub fn run_given(b: &mut Body, writes: &dyn Fn(&Callee) -> bool, given: &[Given]) -> bool {
+    fold_known(b, writes, given, None)
+}
+
+fn fold_known(
+    b: &mut Body,
+    writes: &dyn Fn(&Callee) -> bool,
+    given: &[Given],
+    access: Option<Access<'_>>,
+) -> bool {
     // A fold needs a test.
-    if !b.tags.contains(&Tag::SwitchTag) {
+    let compares = access.is_some() && compare::candidates(b);
+    if !compares && !b.tags.contains(&Tag::SwitchTag) {
         return false;
     }
-    let decided = {
+    let (decided, cmp) = {
         let topo = Topology::new(b);
         let tree = Tree::new(b, &topo);
-        let mut walk = Walk::new(b, &tree, writes);
+        let mut walk = Walk::new(b, &tree, access.filter(|_| compares));
         walk.seed(given);
+        walk.kills(writes);
         walk.walk();
-        walk.decided
+        (walk.decided, walk.cmp)
     };
+    let mut changed = cmp.apply(b);
     if decided.is_empty() {
-        return false;
+        return changed;
     }
     let mut matches = Vec::new();
-    let mut changed = false;
     for &(s, blk, m) in &decided {
         // A switch that makes a value (`value?`) and is left with a target
         // that never finishes stays as it is: as one arm that never
@@ -783,7 +844,7 @@ fn exposure(b: &Body) -> Exposure {
 }
 
 impl<'a> Walk<'a> {
-    fn new(b: &'a Body, tree: &'a Tree, writes: &dyn Fn(&Callee) -> bool) -> Self {
+    fn new(b: &'a Body, tree: &'a Tree, access: Option<Access<'a>>) -> Self {
         let n = b.len();
         let exposed = exposed(b);
         let mut breaks = vec![(0u32, NONE); n];
@@ -799,9 +860,11 @@ impl<'a> Walk<'a> {
         let mut walk = Self {
             b,
             tree,
+            access,
             keys: Keys {
                 nodes: Vec::new(),
                 roots: HashMap::default(),
+                consts: HashMap::default(),
                 children: HashMap::default(),
                 watched: vec![false; b.local_ty.len()],
             },
@@ -826,6 +889,8 @@ impl<'a> Walk<'a> {
             log: Vec::new(),
             opened: HashMap::default(),
             built: HashMap::default(),
+            cmp: compare::State::default(),
+            single: Vec::new(),
         };
         let single = single_stores(b, tree, &exposed);
         for i in 0..n {
@@ -838,18 +903,42 @@ impl<'a> Walk<'a> {
                 walk.tested.insert(v, k);
             }
         }
+        if walk.access.is_some() {
+            walk.census(&exposed, &single);
+        }
+        walk.single = single;
+        walk
+    }
+
+    /// What each instruction may change, and each subtree. Runs once every
+    /// key exists ([`Self::seed`] adds the last).
+    ///
+    /// A call's write changes only a key in memory another name reaches
+    /// (`Node::mem`). With no such key, every call is taken as writing,
+    /// which no fact reads, and `writes` is never asked: the answer reads
+    /// the callee, which would tie this body's cached result to the
+    /// callee's body for nothing (rustc's queries record what they read).
+    fn kills(&mut self, writes: &dyn Fn(&Callee) -> bool) {
+        let (b, tree, n) = (self.b, self.tree, self.b.len());
+        let asks = self.keys.nodes.iter().any(|k| k.mem);
+        let every = |_: &Callee| true;
+        let writes: &dyn Fn(&Callee) -> bool = if asks { writes } else { &every };
+        let init = initializers(b, tree, &self.single);
         for i in 0..n {
             charge(1);
-            walk.kill[i] = kill(b, i, &walk.keys.watched, writes);
+            self.kill[i] = if init[i] {
+                0
+            } else {
+                kill(b, i, &self.keys.watched, writes)
+            };
         }
         // Children before parents: the kills of each subtree.
         for &x in tree.order.iter().rev() {
             let p = tree.parent[x as usize];
             if (p as usize) < n {
-                walk.inner_kill[p as usize] |= walk.kill[x as usize] | walk.inner_kill[x as usize];
+                self.inner_kill[p as usize] |= self.kill[x as usize] | self.inner_kill[x as usize];
             }
         }
-        walk
     }
 
     /// The key of value `v`, which a test reads, and the read its fact
@@ -858,6 +947,30 @@ impl<'a> Walk<'a> {
     /// where it is read stands for its value. `None` for a value in a
     /// global or behind a pointer.
     fn value_key(&mut self, v: u32, exposed: &[bool], single: &[(u32, u32)]) -> Option<(u32, u32)> {
+        self.place_key(
+            PlaceRoot::Value(Ref(v)),
+            Vec::new(),
+            v,
+            exposed,
+            single,
+            true,
+        )
+    }
+
+    /// The key of the place `root` then `pending` (the first step on
+    /// top), which instruction `v` reads, as [`Self::value_key`] finds it.
+    /// With `len`, the length of a collection (`ListLen`, a [`Check::Len`]
+    /// call) is its place's [`Step::Len`]: one level, since a length is no
+    /// collection.
+    fn place_key(
+        &mut self,
+        root: PlaceRoot,
+        pending: Vec<Proj>,
+        v: u32,
+        exposed: &[bool],
+        single: &[(u32, u32)],
+        len: bool,
+    ) -> Option<(u32, u32)> {
         let b = self.b;
         let tree = self.tree;
         let mut since = v;
@@ -869,8 +982,8 @@ impl<'a> Walk<'a> {
             }
         };
         // The steps after the root, the first on top.
-        let mut pending: Vec<Proj> = Vec::new();
-        let mut root = PlaceRoot::Value(Ref(v));
+        let mut pending = pending;
+        let mut root = root;
         // The instruction whose place the root is in.
         let mut reader = v;
         let base = loop {
@@ -916,6 +1029,21 @@ impl<'a> Walk<'a> {
                             pending.pop();
                             root = PlaceRoot::Value(Ref(w));
                         }
+                        _ if len
+                            && pending.is_empty()
+                            && let Some(of) = self.length_of(i) =>
+                        {
+                            let (node, at) = self.place_key(
+                                PlaceRoot::Value(Ref(of)),
+                                Vec::new(),
+                                v,
+                                exposed,
+                                single,
+                                false,
+                            )?;
+                            let node = self.keys.child(node, Step::Len);
+                            return Some((node, earlier(since, at)));
+                        }
                         _ => {
                             let node = self.keys.root(false, r.0, exposed);
                             // A constructor's own value holds its variant
@@ -950,30 +1078,42 @@ impl<'a> Walk<'a> {
         let mut node = base;
         while let Some(p) = pending.pop() {
             charge(1);
-            let step = match p {
-                Proj::Field(k) => Step::Field(k),
-                Proj::Deref => Step::Deref,
-                Proj::Variant(k) => Step::Variant(k),
-                Proj::Elem(ix) => Step::Elem(match ix.as_inst() {
-                    None => {
-                        let row = (ix.0 & !Ref::CONST_BIT) as usize;
-                        Index::Const(b.consts.get(row)?.1)
-                    }
-                    Some(j) => match b.local_read(j.0 as usize) {
-                        Some(l)
-                            if !exposed.get(l.idx()).copied().unwrap_or(true)
-                                && b.local_ty[l.idx()].0 < Ty::STRING.0 =>
-                        {
-                            since = earlier(since, j.0);
-                            Index::Local(l.raw())
-                        }
-                        _ => Index::Value(j.0),
-                    },
-                }),
-            };
+            let (step, read) = self.step(p, exposed)?;
+            if read != NONE {
+                since = earlier(since, read);
+            }
             node = self.keys.child(node, step);
         }
         (tree.entry[since as usize] != NONE).then_some((node, since))
+    }
+
+    /// Projection `p` as a key step, and the row that reads the scalar
+    /// local an element index names (`NONE` for none).
+    fn step(&self, p: Proj, exposed: &[bool]) -> Option<(Step, u32)> {
+        let b = self.b;
+        let mut read = NONE;
+        let step = match p {
+            Proj::Field(k) => Step::Field(k),
+            Proj::Deref => Step::Deref,
+            Proj::Variant(k) => Step::Variant(k),
+            Proj::Elem(ix) => Step::Elem(match ix.as_inst() {
+                None => {
+                    let row = (ix.0 & !Ref::CONST_BIT) as usize;
+                    Index::Const(b.consts.get(row)?.1)
+                }
+                Some(j) => match b.local_read(j.0 as usize) {
+                    Some(l)
+                        if !exposed.get(l.idx()).copied().unwrap_or(true)
+                            && b.local_ty[l.idx()].0 < Ty::STRING.0 =>
+                    {
+                        read = j.0;
+                        Index::Local(l.raw())
+                    }
+                    _ => Index::Value(j.0),
+                },
+            }),
+        };
+        Some((step, read))
     }
 
     fn fresh(&mut self) -> u32 {
@@ -1141,6 +1281,9 @@ impl<'a> Walk<'a> {
             } else if tag == Tag::Match {
                 self.decision(x);
             }
+            if self.access.is_some() {
+                self.decide(x, p);
+            }
             if self.kill[i] != 0 {
                 let k = self.kill[i];
                 self.now = self.after(self.now, k);
@@ -1178,6 +1321,12 @@ impl<'a> Walk<'a> {
             truths[1] = self.truths.len();
             self.truth(cond, false);
             truths[2] = self.truths.len();
+        } else if matches!(tag, Tag::And | Tag::Or) && self.access.is_some() {
+            // The right-hand block runs where the left operand is `true`
+            // for `and`, `false` for `or` ([`compare`]).
+            self.short_circuit_truth(x);
+            truths[1] = self.truths.len();
+            truths[2] = truths[1];
         }
         self.frames.push(Frame {
             at: x,
@@ -1213,6 +1362,12 @@ impl<'a> Walk<'a> {
             }
         } else if tag == Tag::SwitchInt {
             self.now = before;
+        } else if matches!(tag, Tag::And | Tag::Or) {
+            let hi = self.chain_end(owner);
+            for k in truths[0]..truths[1] {
+                let (node, since, set) = self.truths[k];
+                self.push((node, since), set, p, hi);
+            }
         } else if tag == Tag::If {
             self.now = before;
             let arms = b.record(b.data[o][1]);
@@ -1374,7 +1529,7 @@ impl<'a> Walk<'a> {
                 self.now = self.after(f.before, k);
             }
         }
-        if b.tags[i] == Tag::If {
+        if matches!(b.tags[i], Tag::If | Tag::And | Tag::Or) {
             self.truths.truncate(f.truths[0]);
         }
     }
@@ -1573,6 +1728,13 @@ impl<'a> Walk<'a> {
     /// value, down to a `match` whose arms make constants. Each operator is
     /// followed once per polarity in the whole body.
     fn truth(&mut self, cond: u32, t: bool) {
+        self.truth_in(cond, t, 0);
+    }
+
+    /// [`Self::truth`] for one kind of consumer: `mode` 0 for an `if`, 1
+    /// for a short-circuit operator's right-hand block, each followed once
+    /// per operator and polarity.
+    fn truth_in(&mut self, cond: u32, t: bool, mode: u8) {
         let b = self.b;
         let mut work = vec![(cond, t)];
         while let Some((w, t)) = work.pop() {
@@ -1582,7 +1744,7 @@ impl<'a> Walk<'a> {
             if i >= b.len() {
                 continue;
             }
-            let mark = 1u8 << u8::from(t);
+            let mark = 1u8 << (u8::from(t) + 2 * mode);
             if self.seen[i] & mark != 0 {
                 continue;
             }
@@ -1622,6 +1784,8 @@ impl<'a> Walk<'a> {
                 work.extend([(a, false), (c, false)]);
             } else if tag == Tag::Match && b.ty[i] == Ty::BOOL {
                 self.match_truth(i, t);
+            } else if tag == Tag::Prim {
+                self.compare_truth(i, t);
             }
         }
     }
@@ -1733,6 +1897,35 @@ fn single_stores(b: &Body, tree: &Tree, exposed: &[bool]) -> Vec<(u32, u32)> {
             || tree.entry.get(o.0 as usize).is_none_or(|&e| e == NONE)
         {
             *o = (NONE, NONE);
+        }
+    }
+    out
+}
+
+/// The stores that initialize their local: its one whole store, which
+/// dominates every other access to it. No key reads the local before
+/// that store, so it changes no fact (an SSA definition, which LLVM's
+/// `ConstraintElimination` never treats as a clobber).
+fn initializers(b: &Body, tree: &Tree, single: &[(u32, u32)]) -> Vec<bool> {
+    let mut ok: Vec<bool> = single.iter().map(|s| s.0 != NONE).collect();
+    for i in 0..b.len() {
+        charge(1);
+        if b.tags[i].operands().0 != Op::Place {
+            continue;
+        }
+        if let Some(p) = b.decode_place(b.data[i][0])
+            && let PlaceRoot::Local(l) = p.root
+            && let Some(o) = ok.get_mut(l.idx())
+            && *o
+        {
+            let store = single[l.idx()].0;
+            *o = store == u32_of(i) || dominates(b, tree, store, u32_of(i));
+        }
+    }
+    let mut out = vec![false; b.len()];
+    for (l, &(store, _)) in single.iter().enumerate() {
+        if ok[l] {
+            out[store as usize] = true;
         }
     }
     out

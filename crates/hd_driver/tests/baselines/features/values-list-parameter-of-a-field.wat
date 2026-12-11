@@ -342,14 +342,6 @@
       local.get $steps
       local.get $t0
       i32.store $heap
-      local.get $slot
-      local.get $t0
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $t0
       local.get $slot
       i32.const 8

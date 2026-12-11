@@ -24,7 +24,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 456 ;; &empty-buffer
+    i32.const 416 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room

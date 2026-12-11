@@ -2389,8 +2389,6 @@
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
@@ -3919,13 +3917,6 @@
               block
                 local.get $t3
                 if
-                  i32.const 1
-                  local.get $t1
-                  i32.ge_u
-                  if
-                    call $rt:panic'3
-                    unreachable
-                  end
                   local.get $t2
                   i32.load8_u $heap offset=1
                   i32.const 192
@@ -3939,13 +3930,6 @@
                 i32.lt_u
                 i32.eqz
                 br_if 1
-                local.get $t1
-                local.get $t1
-                i32.ge_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
                 local.get $t2
                 local.get $t1
                 i32.add
@@ -3959,17 +3943,6 @@
               end
               i32.const 13
               call_indirect $table0 
-              unreachable
-            end
-            i32.const 1
-            local.get $t1
-            i32.gt_u
-            local.get $t1
-            local.get $t1
-            i32.gt_u
-            i32.or
-            if
-              call $rt:panic'4
               unreachable
             end
             local.get $t2

@@ -18,11 +18,9 @@ fn twice(xs: &mut List[i64]) -> i64:
 >   local $2 i: usize [read assigned mutated]
 >   local $3 $cur: usize [assigned]
 >   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
 >   local $6 k: usize [read assigned]
 >   local $7 $cur: usize [assigned]
 >   local $8 $end: usize [assigned]
->   local $9 $incl: bool [assigned]
 >   local $10 m: usize [read assigned]
 >   local $11 $len: usize [read assigned]
 >   local $12 $len: usize [read assigned]
@@ -63,8 +61,8 @@ fn twice(xs: &mut List[i64]) -> i64:
 >   %28 = Store [$3] %27 : ()
 >   %29 = Read copy [%26 .end] : usize
 >   %30 = Store [$4] %29 : ()
->   %31 = Read copy [%26 .inclusive] : bool
->   %32 = Store [$5] %31 : ()
+>   %31 = Block - : ()
+>   %32 = Block - : ()
 >   %33 = Read borrow [*$0] : List[i64]
 >   %34 = Intrinsic ListLen [%33] : usize
 >   %35 = Store [$12] %34 : ()
@@ -89,8 +87,8 @@ fn twice(xs: &mut List[i64]) -> i64:
 >   %47 = Store [$7] %46 : ()
 >   %48 = Read copy [%45 .end] : usize
 >   %49 = Store [$8] %48 : ()
->   %50 = Read copy [%45 .inclusive] : bool
->   %51 = Store [$9] %50 : ()
+>   %50 = Block - : ()
+>   %51 = Block - : ()
 >   %52 = Read copy [$7] : usize
 >   %53 = Read copy [$8] : usize
 >   %54 = Prim Lt [%52 %53] : bool

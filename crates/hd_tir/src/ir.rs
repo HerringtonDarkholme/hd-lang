@@ -667,6 +667,17 @@ impl IntrinsicOp {
         v & Self::ROOM != 0 && Self::from_u32(v) == Some(Self::ListPush)
     }
 
+    /// The same bit on a `StrIndex` word says a proof showed the index
+    /// below the string's length (`hd_opt::known_variant`): a backend
+    /// writes no bounds check.
+    pub const IN_RANGE: u32 = Self::ROOM;
+
+    /// Whether operation word `v` is a string index a proof kept in range.
+    #[must_use]
+    pub fn in_range(v: u32) -> bool {
+        v & Self::IN_RANGE != 0 && Self::from_u32(v) == Some(Self::StrIndex)
+    }
+
     /// The operation a `List` or `Map` method of `lib/std/collections`
     /// with `@intrinsic(key)` is: checking lowers each call of one to this
     /// one instruction, never a `Call`.
@@ -1645,6 +1656,35 @@ impl Body {
             Some(&[2, value, _]) => Providers::Context(Ref(value)),
             _ => Providers::None,
         }
+    }
+
+    /// Whether a proof showed that call `i`'s arguments pass the check
+    /// its intrinsic callee makes of them (`bytes_at`'s index below the
+    /// length, `bytes_slice`'s range; `hd_opt::known_variant`), so a
+    /// backend writes no check: the last footer word of a call with no
+    /// providers is 1 ([`Body::clear_call_check`]). A record rebuilt
+    /// without it keeps the check, which costs time, never soundness.
+    #[must_use]
+    pub fn call_check_cleared(&self, i: usize) -> bool {
+        self.call_footer(i)
+            .is_some_and(|at| self.extra[at..at + 3] == [0, 0, 1])
+    }
+
+    /// Marks call `i`, which takes no providers, as one whose argument
+    /// check a proof cleared ([`Body::call_check_cleared`]). The record
+    /// may be shared, so `i` gets a copy: the record's length in new words.
+    pub fn clear_call_check(&mut self, i: usize) {
+        let Some(at) = self.call_footer(i) else {
+            return;
+        };
+        if self.extra[at..at + 3] != [0, 0, 0] {
+            return;
+        }
+        let word = self.data[i][1] as usize;
+        let copy = self.extra.len();
+        self.extra.extend_from_within(word..at + 3);
+        self.extra[copy + (at + 2 - word)] = 1;
+        self.data[i][1] = u32_of(copy);
     }
 
     /// Replaces an existing call footer without changing argument records.
@@ -3367,7 +3407,9 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                     Some(at) => {
                         let (kind, payload, len) = (b.extra[at], b.extra[at + 1], b.extra[at + 2]);
                         let valid = match kind {
-                            0 => payload == 0 && len == 0,
+                            // A cleared argument check sets the last
+                            // word ([`Body::call_check_cleared`]).
+                            0 => payload == 0 && len <= 1,
                             1 => {
                                 len % 2 == 0
                                     && payload

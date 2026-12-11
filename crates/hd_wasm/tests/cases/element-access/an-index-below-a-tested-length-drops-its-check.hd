@@ -1,0 +1,27 @@
+# @dump: wat
+# @build: wasmtime release
+# expected: an index the enclosing `if` already tested below the length
+# reads with no bounds check in `user`, `looped` and `chars`; `grown`
+# pushes between the test and the read, so its read keeps its check.
+fn user(xs: List[i64], i: usize) -> i64:
+    if i < xs.len():
+        return xs[i]
+    0
+
+fn looped(xs: List[i64], n: usize) -> i64:
+    let total = 0
+    for i in 0..n:
+        if i < xs.len():
+            total += xs[i]
+    total
+
+fn chars(s: string, i: usize) -> u8:
+    if i < s.len():
+        return s[i]
+    0
+
+fn grown(mut xs: List[i64], i: usize) -> i64:
+    if i < xs.len():
+        xs.clear()
+        return xs[i]
+    0

@@ -12,8 +12,8 @@ fn total(b: &mut Bag) -> i64:
     let i = 0usize
     # subject
     while i < b.xs.len():
-        s = s + b.xs[i]
         if s < 0:
             b.xs.push(1)
+        s = s + b.xs[i]
         i = i + 1
     s

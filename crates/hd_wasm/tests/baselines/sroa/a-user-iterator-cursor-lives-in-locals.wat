@@ -2,7 +2,6 @@
 (module
   (import "fixture" "impl[T < ?Copy] Index[usize] for UniqList[T].index[i64]" (func $"impl[T < ?Copy] Index[usize] for UniqList[T].index[i64]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl['a] Iterator[i64] for Cursor['a].next" (param $self i32) (result i32 i64) (local $t0 i32) (local $t1 i64)
     ;; 16 |         if self.at >= self.list.len():
     local.get $self
@@ -51,19 +50,6 @@
                 i32.load $heap offset=8
                 i32.ge_u
                 br_if 2
-                local.get $t0
-                local.get $xs
-                i32.load $heap offset=8
-                i32.ge_u
-                if
-                  i32.const 16 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 35 ;; &"uniq list index out of bounds"
-                  i32.const 29
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
                 local.get $xs
                 i32.load $heap
                 local.get $t0
