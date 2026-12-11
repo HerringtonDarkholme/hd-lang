@@ -800,9 +800,10 @@ fn pow5_approx(count: u64) -> (u64, i64, u64):
 # digits as an integer, how many significant digits there are, the power
 # of ten that scales the 19, whether a later digit is not 0, and the
 # exponent, capped far past any finite result.
-fn scan(text: string) -> (u64, i64, i64, bool, i64):
+# The raw byte readers borrow so the caller keeps their source alive.
+fn scan(text: &string) -> (u64, i64, i64, bool, i64):
     size := text.len()
-    bytes := string_bytes(text).address
+    bytes := string_bytes(*text).address
     let index: usize = 0
     let w: u64 = 0
     let count: i64 = 0
@@ -843,7 +844,7 @@ fn scan(text: string) -> (u64, i64, i64, bool, i64):
 
 ## The `f64` nearest the unsigned decimal number `text` (r-std-num.parse-f64.decimal), a tie to the even significand: positive infinity past the range and `0.0` below it. `text` is in the grammar.
 pub fn parse_decimal(text: string) -> f64:
-    let (w, count, scale, dropped, exponent) = scan(text)
+    let (w, count, scale, dropped, exponent) = scan(&text)
     if w == 0:
         return 0.0
     exp10 := scale + exponent
@@ -862,7 +863,7 @@ pub fn parse_decimal(text: string) -> f64:
     let (bits, sure) = approximate(w, exp10, dropped)
     if sure:
         return f64_from(bits)
-    exact_decimal(text, bits, exponent)
+    exact_decimal(&text, bits, exponent)
 
 # The `f64` bits nearest `w * 10^exp10` from a 64-bit approximation, and
 # whether its error bound keeps the value off every halfway point.
@@ -911,7 +912,7 @@ fn approximate(w: u64, exp10: i64, dropped: bool) -> (u64, bool):
 # The `f64` nearest the decimal `text`, from the bits `guess` an ulp or
 # two from it: each step compares the exact decimal with the halfway
 # point above or below the candidate over 32-bit limbs (AlgorithmR).
-fn exact_decimal(text: string, guess: u64, exponent: i64) -> f64:
+fn exact_decimal(text: &string, guess: u64, exponent: i64) -> f64:
     # Three rooms of 256 limbs: the digits times any positive power of 5,
     # the halfway point times any other power of 5, and a shifted copy.
     # The largest is 5^1125 and 2^2095 or so beyond a 54-bit odd number.
@@ -929,7 +930,7 @@ fn exact_decimal(text: string, guess: u64, exponent: i64) -> f64:
     let sticky = false
     let index: usize = 0
     size := text.len()
-    bytes := string_bytes(text).address
+    bytes := string_bytes(*text).address
     while index < size:
         byte := load_u8(bytes + index)
         if byte > 57:

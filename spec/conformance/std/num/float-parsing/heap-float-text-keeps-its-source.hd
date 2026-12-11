@@ -1,0 +1,19 @@
+# test: heap float text stays alive through decimal parsing on its last use
+# Spec std/num: std-num.parse.float64-round-trip. Spec lang/10: module.rt.string.bytes.
+# expect-stdout: heap float round trips
+use std.testing.assert_equal
+use std.text.Parse
+
+pub fn main() -> void $ Console:
+    for bits in [
+        u64(0x0040000000000042),
+        0x8040000000000042,
+        0x3ff0000000000001,
+        0xbff0000000000001,
+        1,
+        0x8000000000000001,
+    ]:
+        text := f64::from_bits(bits).to_string()
+        found := text.parse::[f64]().expect("displayed finite float")
+        assert_equal(found.to_bits(), bits)
+    println("heap float round trips")
