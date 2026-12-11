@@ -1,0 +1,144 @@
+# test: JSON indentation widths match Python, preserve defaults, and reach derived, observed and fallback writers
+# Spec std/json Pretty Text: std-json.pretty.lines, std-json.pretty.indent-width,
+# std-json.pretty.indent-zero, std-json.value.pretty.indent-width,
+# std-json.encode-pretty.indent-width, std-json.pretty.empty, std-json.pretty.scalar.
+use std.encoding.{Serialize, Serializer, tag}
+use std.encoding.json.{Json, JsonWriteError, parse, encode, encode_pretty, to_json}
+use std.testing.assert_equal
+
+@derive(Serialize)
+struct Child:
+    values: List[List[i32]]
+    empty_object: Map[string, bool]
+    empty_array: List[string]
+
+@derive(Serialize)
+struct Document:
+    title: string
+    child: Child
+    active: bool
+
+@derive(Serialize)
+enum Wrapped:
+    Record(value: Document)
+
+# A manual serializer uses the observed direct writer.
+struct Observed:
+    value: Document
+
+impl Serialize for Observed:
+    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.begin_map(1)?
+        out.key("data")?
+        self.value.serialize(out)?
+        out.end_map()
+
+# An adjacent tag uses the canonical tree fallback.
+@derive(Serialize)
+@tag("kind", content="data")
+enum Tagged:
+    Record(Document)
+
+fn document() -> Document:
+    Document {
+        title: "quote \" and\nline",
+        child: Child { values: [[1, 2], [], [3]], empty_object: {}, empty_array: [] },
+        active: true,
+    }
+
+tests:
+    it("widths zero one two and four match Python on nested objects and arrays"):
+        value := document()
+        tree := to_json(value).expect("valid document")
+        let write: fn(Document, usize) -> Result[string, JsonWriteError] = encode_pretty
+        let pretty: fn(&Json, usize) -> string = Json::pretty
+        receiver := box(tree)
+        let bound: fn(usize) -> string = receiver::pretty
+        # Expected bytes from json.dumps(value, indent=n), not from another hd writer.
+        let cases: List[(usize, string, string, string, string)] = [
+            (
+                0,
+                "{\n\"title\": \"quote \\\" and\\nline\",\n\"child\": {\n\"values\": [\n[\n1,\n2\n],\n[],\n[\n3\n]\n],\n\"empty_object\": {},\n\"empty_array\": []\n},\n\"active\": true\n}",
+                "{\n\"Record\": {\n\"value\": {\n\"title\": \"quote \\\" and\\nline\",\n\"child\": {\n\"values\": [\n[\n1,\n2\n],\n[],\n[\n3\n]\n],\n\"empty_object\": {},\n\"empty_array\": []\n},\n\"active\": true\n}\n}\n}",
+                "{\n\"data\": {\n\"title\": \"quote \\\" and\\nline\",\n\"child\": {\n\"values\": [\n[\n1,\n2\n],\n[],\n[\n3\n]\n],\n\"empty_object\": {},\n\"empty_array\": []\n},\n\"active\": true\n}\n}",
+                "{\n\"kind\": \"Record\",\n\"data\": {\n\"title\": \"quote \\\" and\\nline\",\n\"child\": {\n\"values\": [\n[\n1,\n2\n],\n[],\n[\n3\n]\n],\n\"empty_object\": {},\n\"empty_array\": []\n},\n\"active\": true\n}\n}",
+            ),
+            (
+                1,
+                "{\n \"title\": \"quote \\\" and\\nline\",\n \"child\": {\n  \"values\": [\n   [\n    1,\n    2\n   ],\n   [],\n   [\n    3\n   ]\n  ],\n  \"empty_object\": {},\n  \"empty_array\": []\n },\n \"active\": true\n}",
+                "{\n \"Record\": {\n  \"value\": {\n   \"title\": \"quote \\\" and\\nline\",\n   \"child\": {\n    \"values\": [\n     [\n      1,\n      2\n     ],\n     [],\n     [\n      3\n     ]\n    ],\n    \"empty_object\": {},\n    \"empty_array\": []\n   },\n   \"active\": true\n  }\n }\n}",
+                "{\n \"data\": {\n  \"title\": \"quote \\\" and\\nline\",\n  \"child\": {\n   \"values\": [\n    [\n     1,\n     2\n    ],\n    [],\n    [\n     3\n    ]\n   ],\n   \"empty_object\": {},\n   \"empty_array\": []\n  },\n  \"active\": true\n }\n}",
+                "{\n \"kind\": \"Record\",\n \"data\": {\n  \"title\": \"quote \\\" and\\nline\",\n  \"child\": {\n   \"values\": [\n    [\n     1,\n     2\n    ],\n    [],\n    [\n     3\n    ]\n   ],\n   \"empty_object\": {},\n   \"empty_array\": []\n  },\n  \"active\": true\n }\n}",
+            ),
+            (
+                2,
+                "{\n  \"title\": \"quote \\\" and\\nline\",\n  \"child\": {\n    \"values\": [\n      [\n        1,\n        2\n      ],\n      [],\n      [\n        3\n      ]\n    ],\n    \"empty_object\": {},\n    \"empty_array\": []\n  },\n  \"active\": true\n}",
+                "{\n  \"Record\": {\n    \"value\": {\n      \"title\": \"quote \\\" and\\nline\",\n      \"child\": {\n        \"values\": [\n          [\n            1,\n            2\n          ],\n          [],\n          [\n            3\n          ]\n        ],\n        \"empty_object\": {},\n        \"empty_array\": []\n      },\n      \"active\": true\n    }\n  }\n}",
+                "{\n  \"data\": {\n    \"title\": \"quote \\\" and\\nline\",\n    \"child\": {\n      \"values\": [\n        [\n          1,\n          2\n        ],\n        [],\n        [\n          3\n        ]\n      ],\n      \"empty_object\": {},\n      \"empty_array\": []\n    },\n    \"active\": true\n  }\n}",
+                "{\n  \"kind\": \"Record\",\n  \"data\": {\n    \"title\": \"quote \\\" and\\nline\",\n    \"child\": {\n      \"values\": [\n        [\n          1,\n          2\n        ],\n        [],\n        [\n          3\n        ]\n      ],\n      \"empty_object\": {},\n      \"empty_array\": []\n    },\n    \"active\": true\n  }\n}",
+            ),
+            (
+                4,
+                "{\n    \"title\": \"quote \\\" and\\nline\",\n    \"child\": {\n        \"values\": [\n            [\n                1,\n                2\n            ],\n            [],\n            [\n                3\n            ]\n        ],\n        \"empty_object\": {},\n        \"empty_array\": []\n    },\n    \"active\": true\n}",
+                "{\n    \"Record\": {\n        \"value\": {\n            \"title\": \"quote \\\" and\\nline\",\n            \"child\": {\n                \"values\": [\n                    [\n                        1,\n                        2\n                    ],\n                    [],\n                    [\n                        3\n                    ]\n                ],\n                \"empty_object\": {},\n                \"empty_array\": []\n            },\n            \"active\": true\n        }\n    }\n}",
+                "{\n    \"data\": {\n        \"title\": \"quote \\\" and\\nline\",\n        \"child\": {\n            \"values\": [\n                [\n                    1,\n                    2\n                ],\n                [],\n                [\n                    3\n                ]\n            ],\n            \"empty_object\": {},\n            \"empty_array\": []\n        },\n        \"active\": true\n    }\n}",
+                "{\n    \"kind\": \"Record\",\n    \"data\": {\n        \"title\": \"quote \\\" and\\nline\",\n        \"child\": {\n            \"values\": [\n                [\n                    1,\n                    2\n                ],\n                [],\n                [\n                    3\n                ]\n            ],\n            \"empty_object\": {},\n            \"empty_array\": []\n        },\n        \"active\": true\n    }\n}",
+            ),
+        ]
+        for (indent, expected, variant, observed, tagged) in cases:
+            assert_equal(tree.pretty(indent), expected, reason="Json.pretty")
+            assert_equal(
+                write(value, indent).expect("function value"),
+                expected,
+                reason="free function value",
+            )
+            assert_equal(pretty(&tree, indent), expected, reason="unbound method value")
+            assert_equal(bound(indent), expected, reason="bound method value")
+            assert_equal(
+                encode_pretty(value, indent).expect("derived value"),
+                expected,
+                reason="derived writer",
+            )
+            assert_equal(
+                encode_pretty(tree, indent=indent).expect("Json value"),
+                expected,
+                reason="Json serializer",
+            )
+            assert_equal(
+                encode_pretty(Wrapped.Record(value), indent).expect("variant"),
+                variant,
+                reason="two-level variant",
+            )
+            assert_equal(
+                encode_pretty(Observed { value: value }, indent).expect("manual serializer"),
+                observed,
+                reason="observed writer",
+            )
+            assert_equal(
+                encode_pretty(Tagged.Record(value), indent).expect("tagged value"),
+                tagged,
+                reason="tree fallback",
+            )
+            assert_equal(parse(expected).expect("valid expected text"), tree, reason="same values")
+            if indent == 2:
+                assert_equal(tree.pretty(), expected, reason="default pretty")
+                assert_equal(
+                    encode_pretty(value).expect("default writer"),
+                    expected,
+                    reason="default encode_pretty",
+                )
+        assert_equal(
+            encode(value).expect("compact value"),
+            "$tree",
+            reason="compact text unchanged",
+        )
+
+    it("scalars and empty containers need no indentation even for the widest usize"):
+        for text in ["null", "true", "7", "\"text\"", "[]", "{}"]:
+            value := parse(text).expect("valid scalar or empty container")
+            assert_equal(value.pretty(~usize(0)), text, reason="pretty ignores unused indentation")
+            assert_equal(
+                encode_pretty(value, ~usize(0)).expect("writable value"),
+                text,
+                reason="writer ignores unused indentation",
+            )
