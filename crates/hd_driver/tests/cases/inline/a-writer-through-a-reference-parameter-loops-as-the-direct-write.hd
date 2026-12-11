@@ -1,0 +1,25 @@
+# @dump: own wat
+# @build: release
+# #3018: `put` is copied into `via_helper`'s loop with its `&mut`
+# parameter naming the caller's own unchanged parameter `buf` itself, not
+# a local stored from it each round. The loop then checks uniqueness once
+# before it (`IsUnique hoisted [*$0]`, inside the copy's `Scope`), reads
+# the length once, and writes from the hoisted buffer with no bounds
+# check: the same Wasm loop as `direct`.
+use std.meta.inline
+
+@inline(.Always)
+fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
+    buf[i] = v
+
+fn direct(buf: &mut List[f64]) -> void:
+    let mut i = 0
+    while i < buf.len():
+        buf[i] = buf[i] * 0.5 + 1.0
+        i += 1
+
+fn via_helper(buf: &mut List[f64]) -> void:
+    let mut i = 0
+    while i < buf.len():
+        put(buf, i, buf[i] * 0.5 + 1.0)
+        i += 1

@@ -77,9 +77,9 @@ fn group(m: &mut UniqMap[string, UniqList[string]], k: string, v: string) -> voi
 >   %8 = Scope %7 [] : UniqList[string]
 >   %9 = Call std/collections.uniq_map/impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].get_or_insert[string, UniqList[string]] (%2, %3, %8) : &mut UniqList[string]
 >   %10 = Store [$3] %9 : ()
->   %11 = Read borrow [$3] : &mut UniqList[string]
->   %12 = Coerce %11 [Weaken -] : &UniqList[string]
->   %13 = Read copy [*%12 .len] : usize
+>   %11 = Block - : ()
+>   %12 = Block - : ()
+>   %13 = Read copy [*$3 .len] : usize
 >   %14 = Break L3 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize

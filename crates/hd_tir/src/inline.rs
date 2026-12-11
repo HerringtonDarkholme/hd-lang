@@ -251,6 +251,10 @@ pub struct Site {
     /// argument, without an intermediate owning binding. The caller proves
     /// that removing the binding preserves the call-entry loan boundary.
     pub by_ref: u64,
+    /// Those of `by_ref` whose argument names a place the copy names
+    /// directly ([`place_params`]): a dereference of the parameter
+    /// becomes the place itself, as if the caller had written the copy.
+    pub places: u64,
     /// Whether the call, a `CallValue`, passes its callee value after its
     /// written arguments, to the copy's last parameter: the closure whose
     /// captures the copy reads ([`bind_captures`], #2910).
@@ -263,9 +267,9 @@ struct Ready {
     c: usize,
     k: Body,
     params: Vec<(u32, usize)>,
-    /// A by-reference parameter, its argument, and the caller's parameter
-    /// that argument reads whole, if any ([`stable_local`]).
-    refs: Vec<(u32, usize, Option<LocalId>)>,
+    /// A by-reference parameter, its argument, and what its places root
+    /// at instead ([`Target`]).
+    refs: Vec<(u32, usize, Target)>,
     outer: usize,
     base: u32,
     /// The copy's free captured locals and their already evaluated caller locals.
@@ -465,6 +469,7 @@ fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
         call: c,
         copy: mut k,
         by_ref,
+        places,
         by_value,
         callee,
     } = site;
@@ -495,8 +500,15 @@ fn prepare(b: &Body, site: Site, outer: &[u32]) -> Option<Ready> {
         }
         if default_uses.as_ref().is_none_or(|used| used[l]) {
             if count < 64 && by_ref & (1 << count) != 0 {
-                let stable = args.get(count).and_then(|&a| stable_local(b, a));
-                refs.push((u32_of(l), count, stable));
+                let target = args.get(count).map_or(Target::Value, |&a| {
+                    let place = (places & (1 << count) != 0)
+                        .then(|| plain_target(b, a, &|_| true, &[]))
+                        .flatten();
+                    place
+                        .or_else(|| stable_local(b, a).map(Target::Local))
+                        .unwrap_or(Target::Value)
+                });
+                refs.push((u32_of(l), count, target));
             } else {
                 params.push((u32_of(l), count));
             }
@@ -661,13 +673,13 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
             out.data[n] = [label, out.data[n][0]];
         }
     }
-    let refs: Vec<(u32, u32, Option<LocalId>)> = refs
+    let refs: Vec<(u32, u32, Target)> = refs
         .into_iter()
-        .map(|(local, arg, stable)| {
+        .map(|(local, arg, target)| {
             (
                 relocated_local(local, lbase, &environment),
                 args[arg],
-                stable,
+                target,
             )
         })
         .collect();
@@ -823,6 +835,20 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
     Ok((outer, scope, before))
 }
 
+/// What a substituted reference parameter's places root at instead of
+/// the parameter ([`substitute_refs`]).
+#[derive(Clone, Debug)]
+enum Target {
+    /// The argument's evaluated reference, `[*%a ..]`.
+    Value,
+    /// A caller local that holds the argument's reference throughout
+    /// ([`stable_local`]): `[*$r ..]` becomes `[*$p ..]`.
+    Local(LocalId),
+    /// The place a `Ref` argument takes: `[*$r ..]` becomes that place
+    /// with the rest of the steps ([`plain_target`]).
+    Place(crate::ir::Place),
+}
+
 /// The parameter `argument` reads whole, at its own type, when the body
 /// never assigns or captures it: it holds that reference throughout, so a
 /// place through the argument may name the parameter instead. A write the
@@ -832,7 +858,11 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
 /// Asked of the caller before its renumbering, while `argument` still
 /// numbers its row.
 fn stable_local(body: &Body, argument: u32) -> Option<LocalId> {
-    let i = crate::ir::Ref(argument).as_inst()?.0 as usize;
+    stable_read(body, crate::ir::Ref(argument).as_inst()?.0 as usize)
+}
+
+/// [`stable_local`] of instruction `i`.
+fn stable_read(body: &Body, i: usize) -> Option<LocalId> {
     let local = body.local_read(i)?;
     let flags = body.local_flags[local.idx()];
     (body.ty[i] == body.local_ty[local.idx()]
@@ -841,15 +871,172 @@ fn stable_local(body: &Body, argument: u32) -> Option<LocalId> {
         .then_some(local)
 }
 
+/// The place reference argument `argument` names, when naming it again at
+/// each of the copy's uses finds the same address the call's binding
+/// would hold, and no run-time loan (spec `ref.excl.alias.untracked-path`)
+/// starts at the call: a whole read of an unchanged parameter of a local
+/// reference type (`local_ref`; [`stable_local`]) or its weakening
+/// (`&mut T` to `&T`), whose places then name that parameter; or a `Ref`
+/// of a local no closure captures, then fields, which the copy then names
+/// itself. Neither root changes while the copy runs, and a field step
+/// moves nothing, so the address holds. A `Ref` through a dereference, an
+/// element or a payload, or of a variable a closure shares, may cross a
+/// pointer or move: the checker made it a run-time loan site (`sites`,
+/// [`loan_sites`]), and it keeps its loan and its binding. Asked of the
+/// caller before its renumbering.
+///
+/// cost: O(1) words plus one step per projection of the argument's place.
+fn plain_target(
+    body: &Body,
+    argument: u32,
+    local_ref: &dyn Fn(Ty) -> bool,
+    sites: &[bool],
+) -> Option<Target> {
+    use crate::ir::{Coercion, PlaceRoot, Proj};
+    let unchanged = |i: usize| {
+        stable_read(body, i)
+            .filter(|l| local_ref(body.local_ty[l.idx()]))
+            .map(Target::Local)
+    };
+    let i = crate::ir::Ref(argument).as_inst()?.0 as usize;
+    match body.tags[i] {
+        Tag::Read => unchanged(i),
+        Tag::Coerce if body.record(body.data[i][1]).first() == Some(&(Coercion::Weaken as u32)) => {
+            unchanged(crate::ir::Ref(body.data[i][0]).as_inst()?.0 as usize)
+        }
+        Tag::Ref if !sites.get(i).copied().unwrap_or(false) => {
+            let place = body.decode_place(body.data[i][0])?;
+            let PlaceRoot::Local(l) = place.root else {
+                return None;
+            };
+            let captured = local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED;
+            work!(1 + place.proj.len());
+            (place.proj.iter().all(|s| matches!(s, Proj::Field(_)))
+                && body.local_flags[l.idx()] & captured == 0)
+                .then_some(Target::Place(place))
+        }
+        _ => None,
+    }
+}
+
+/// The reference parameters of `copy`, the callee of call `call` in
+/// `caller` (bit k: parameter k), that may name their argument's place
+/// directly ([`Site::places`]), as rustc's MIR inliner reuses a plain
+/// argument and its reference propagation replaces `*_r` by the place
+/// `_r = &mut place` took. Both the parameter and its argument are local
+/// references (`local_ref`); the argument is a [`plain_target`]; and the
+/// copy uses the parameter only through a leading dereference, or by a
+/// whole read nothing uses: never whole otherwise, so it never stores,
+/// passes on, returns or reassigns the reference, and takes no address of
+/// it, and no closure captures it. A parameter used whole keeps its
+/// binding. `sites` are the caller's [`loan_sites`].
+///
+/// cost: one pass over the copy's instructions, one O(1) check of each
+/// place operand's root and first step, and one [`plain_target`] per
+/// parameter: linear in the copy and the arguments' places.
+#[must_use]
+pub fn place_params(
+    caller: &Body,
+    call: usize,
+    copy: &Body,
+    local_ref: &dyn Fn(Ty) -> bool,
+    sites: &[bool],
+) -> u64 {
+    let args = arguments(caller, call);
+    let params = crate::own::params(copy);
+    let mut ordinal = vec![NONE; copy.local_ty.len()];
+    let mut mask = 0u64;
+    work!(copy.local_ty.len());
+    for (k, (&local, &argument)) in params.iter().zip(args).enumerate().take(64) {
+        work!(1);
+        let l = local as usize;
+        let flags = copy.local_flags[l];
+        if flags & (local_flags::ASSIGNED | local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED)
+            == 0
+            && local_ref(copy.local_ty[l])
+            && caller.value_ty(argument).is_some_and(local_ref)
+            && plain_target(caller, argument, local_ref, sites).is_some()
+        {
+            mask |= 1 << k;
+            ordinal[l] = u32_of(k);
+        }
+    }
+    if mask == 0 {
+        return 0;
+    }
+    // A whole read nothing uses passes the reference nowhere: the argument
+    // of a call the copy itself copied with this reference in place.
+    let mut used = vec![false; copy.len()];
+    for i in 0..copy.len() {
+        slots(copy, i, |_, value, word| {
+            work!(1);
+            if matches!(word, Word::Value(_) | Word::Provider | Word::ProviderRef)
+                && let Some(v) = crate::ir::Ref(value).as_inst()
+                && let Some(u) = used.get_mut(v.0 as usize)
+            {
+                *u = true;
+            }
+        });
+    }
+    for i in 0..copy.len() {
+        work!(1);
+        let (a, b) = copy.tags[i].operands();
+        for (x, op) in [a, b].into_iter().enumerate() {
+            if op != Op::Place {
+                continue;
+            }
+            work!(1);
+            let view = copy.view(copy.data[i][x]);
+            let Some(k) = view
+                .local()
+                .map(|l| ordinal[l as usize])
+                .filter(|&k| k != NONE)
+            else {
+                continue;
+            };
+            let unused = copy.tags[i] == Tag::Read
+                && !used[i]
+                && copy.data[i][1] != crate::ir::ReadMode::Move as u32;
+            if view.whole() && !unused
+                || !view.whole() && view.steps(copy).next() != Some(crate::ir::Proj::Deref)
+            {
+                mask &= !(1 << k);
+            }
+        }
+    }
+    mask
+}
+
+/// The instructions of `b` a `LoanBegin` names: its run-time loan sites
+/// (`crate::own::loans`), each a `Ref` or lent argument the checker found
+/// may cross a pointer (spec `ref.excl.alias.call-loan`).
+///
+/// cost: one pass over the instructions.
+#[must_use]
+pub fn loan_sites(b: &Body) -> Vec<bool> {
+    let mut sites = vec![false; b.len()];
+    for i in 0..b.len() {
+        work!(1);
+        if b.tags[i] == Tag::LoanBegin
+            && let Some(site) = sites.get_mut(b.data[i][0] as usize)
+        {
+            *site = true;
+        }
+    }
+    sites
+}
+
 /// The reader proof permits only reads through a reference parameter,
 /// including a whole read used as a match scrutinee. Substitute the
 /// caller's evaluated reference in the copied rows `rows`, so the argument
-/// is neither duplicated nor mistaken for a callee value.
+/// is neither duplicated nor mistaken for a callee value; a place through
+/// a parameter with a [`Target::Place`] becomes that place, as written.
 fn substitute_refs(
     body: &mut Body,
     rows: std::ops::Range<usize>,
-    refs: &[(u32, u32, Option<LocalId>)],
+    refs: &[(u32, u32, Target)],
 ) -> Result<(), String> {
+    use crate::ir::{PlaceRoot, Proj};
     if refs.is_empty() {
         return Ok(());
     }
@@ -862,10 +1049,10 @@ fn substitute_refs(
             let Some(mut place) = body.decode_place(body.data[i][x]) else {
                 return Err("a reader with a malformed place".to_owned());
             };
-            let crate::ir::PlaceRoot::Local(local) = place.root else {
+            let PlaceRoot::Local(local) = place.root else {
                 continue;
             };
-            let Some(&(_, argument, stable)) = refs.iter().find(|r| r.0 == local.raw()) else {
+            let Some((_, argument, target)) = refs.iter().find(|r| r.0 == local.raw()) else {
                 continue;
             };
             if place.proj.is_empty() {
@@ -874,16 +1061,29 @@ fn substitute_refs(
                 }
                 let identity = body.push_record(&[crate::ir::Coercion::Identity as u32, NONE]);
                 body.tags[i] = Tag::Coerce;
-                body.data[i] = [argument, identity];
-            } else {
-                place.root = stable.map_or(
-                    crate::ir::PlaceRoot::Value(crate::ir::Ref(argument)),
-                    crate::ir::PlaceRoot::Local,
-                );
-                // ruled out: only a bare local lacks words; this root is a
-                // value, or a local through the dereference that follows.
-                body.data[i][x] = body.push_record(&place.words().expect("a rooted place"));
+                body.data[i] = [*argument, identity];
+                continue;
             }
+            match target {
+                Target::Place(named) if place.proj[0] == Proj::Deref => {
+                    let mut proj = named.proj.clone();
+                    proj.extend_from_slice(&place.proj[1..]);
+                    place = crate::ir::Place {
+                        root: named.root,
+                        proj,
+                    };
+                }
+                Target::Local(l) => place.root = PlaceRoot::Local(*l),
+                Target::Place(_) | Target::Value => {
+                    place.root = PlaceRoot::Value(crate::ir::Ref(*argument));
+                }
+            }
+            body.data[i][x] = match (place.root, place.words()) {
+                (_, Some(words)) => body.push_record(&words),
+                (PlaceRoot::Local(l), None) => place::BARE_LOCAL | l.raw(),
+                // ruled out: only a bare local lacks words.
+                _ => return Err("a substituted place with no words".to_owned()),
+            };
         }
     }
     Ok(())
@@ -916,6 +1116,7 @@ mod tests {
                 copy,
                 by_value: 0,
                 by_ref: 0,
+                places: 0,
                 callee: false,
             }],
         )?[..]
@@ -959,6 +1160,7 @@ mod tests {
                     copy,
                     by_value: 0,
                     by_ref: 1,
+                    places: 0,
                     callee: false,
                 }]
             ),
@@ -1200,6 +1402,7 @@ mod tests {
             copy: copy(),
             by_value: 0,
             by_ref: 0,
+            places: 0,
             callee: false,
         };
         let mut one = b.clone();
@@ -1461,5 +1664,237 @@ mod tests {
             body.anchors.clear();
             assert_eq!(verify(&body), []);
         }
+    }
+
+    /// How `put` reads its reference whole.
+    #[derive(Clone, Copy)]
+    enum Whole {
+        No,
+        /// Passed on to `item(9)`.
+        Passed,
+        /// Read for nothing, as a copied call's argument is.
+        Unused,
+    }
+
+    /// `fn put(r: &mut i32, v: i32) -> void` storing `v` through `r` on
+    /// `rows` rows, then reading `r` whole as `whole` says. `r` takes
+    /// `flags` too.
+    fn writer(reference: Ty, whole: Whole, flags: u16, rows: usize) -> Body {
+        let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+        let block = b.open_block();
+        let r = b.local(
+            reference,
+            Symbol::from_raw(0),
+            local_flags::PARAM | flags,
+            N,
+        );
+        let v = b.local(Ty::I32, Symbol::from_raw(1), local_flags::PARAM, N);
+        let through = b.place(&Place {
+            root: PlaceRoot::Local(r),
+            proj: vec![Proj::Deref],
+        });
+        for _ in 0..rows {
+            let value = b.get(v, Ty::I32, N);
+            b.emit(Tag::Store, through, value.0, Ty::VOID, N);
+        }
+        match whole {
+            Whole::No => {}
+            Whole::Passed => {
+                let it = b.get(r, reference, N);
+                b.call(&item(9), &[it], Providers::None, Ty::VOID, N);
+            }
+            Whole::Unused => {
+                b.get(r, reference, N);
+            }
+        }
+        let root = b.close_block(block, None, Ty::VOID, N);
+        b.finish(root, &[]).expect("writer verifies")
+    }
+
+    /// What a caller passes `put` for its reference.
+    enum Arg {
+        /// Its own parameter of the argument's type, with these flags.
+        Param(u16),
+        /// A `Ref` of a local `i32` with these flags and steps, under a
+        /// `LoanBegin` with `site`.
+        Local(u16, Vec<Proj>, bool),
+    }
+
+    /// A caller of `put` passing `arg` and `1`, and the call.
+    fn writer_caller(reference: Ty, arg: Arg) -> (Body, usize) {
+        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+        let block = b.open_block();
+        let argument = match arg {
+            Arg::Param(flags) => {
+                let p = b.local(
+                    reference,
+                    Symbol::from_raw(2),
+                    local_flags::PARAM | flags,
+                    N,
+                );
+                b.get(p, reference, N)
+            }
+            Arg::Local(flags, proj, site) => {
+                let x = b.local(Ty::I32, Symbol::from_raw(2), flags, N);
+                let zero = b.const_value(Ty::I32, 0);
+                b.set(x, zero, N);
+                let place = b.place(&Place {
+                    root: PlaceRoot::Local(x),
+                    proj,
+                });
+                let word = crate::ir::ref_word::LOCAL | crate::ir::ref_word::MUT;
+                let made = b.emit(Tag::Ref, place, word, reference, N);
+                if site {
+                    b.emit(Tag::LoanBegin, made.0, 0, Ty::VOID, N);
+                }
+                made
+            }
+        };
+        let one = b.const_value(Ty::I32, 1);
+        let call = b.call(&item(3), &[argument, one], Providers::None, Ty::VOID, N);
+        let root = b.close_block(block, None, Ty::VOID, N);
+        (
+            b.finish(root, &[]).expect("caller verifies"),
+            call.0 as usize,
+        )
+    }
+
+    fn local_ref(pool: &hd_types::InternPool) -> impl Fn(Ty) -> bool + '_ {
+        |t| matches!(pool.get(t), hd_types::TyData::Ref { counted: false, .. })
+    }
+
+    fn mutable(pool: &hd_types::InternPool, counted: bool) -> Ty {
+        pool.intern_ty(&hd_types::TyData::Ref {
+            inner: Ty::I32,
+            mutable: true,
+            counted,
+        })
+    }
+
+    /// The parameters `place_params` names in place for `put` with `arg`.
+    fn named(pool: &hd_types::InternPool, copy: &Body, reference: Ty, arg: Arg) -> u64 {
+        let (caller, call) = writer_caller(reference, arg);
+        let sites = super::loan_sites(&caller);
+        super::place_params(&caller, call, copy, &local_ref(pool), &sites)
+    }
+
+    /// The copy of `put` writes the caller's place itself when the
+    /// argument names one that holds still: an unchanged parameter, or a
+    /// local with fields. Each way the reference could stop naming that
+    /// place keeps the binding.
+    #[test]
+    fn a_reference_parameter_names_its_arguments_place_only_while_it_holds() {
+        let pool = hd_types::InternPool::default();
+        let reference = mutable(&pool, false);
+        let put = writer(reference, Whole::No, 0, 1);
+        assert_eq!(named(&pool, &put, reference, Arg::Param(0)), 1);
+        let local = Arg::Local(0, Vec::new(), false);
+        assert_eq!(named(&pool, &put, reference, local), 1);
+        // The caller reassigns its parameter: the reference may change.
+        assert_eq!(
+            named(&pool, &put, reference, Arg::Param(local_flags::ASSIGNED)),
+            0
+        );
+        // A closure shares the local: its place is a cell.
+        let captured = Arg::Local(local_flags::CAPTURED, Vec::new(), false);
+        assert_eq!(named(&pool, &put, reference, captured), 0);
+        // The checker made the `Ref` a run-time loan site.
+        let site = Arg::Local(0, Vec::new(), true);
+        assert_eq!(named(&pool, &put, reference, site), 0);
+        // An element may move with its buffer, a dereference may cross a
+        // pointer.
+        let elem = Arg::Local(0, vec![Proj::Elem(Ref(0))], false);
+        assert_eq!(named(&pool, &put, reference, elem), 0);
+        let deref = Arg::Local(0, vec![Proj::Deref], false);
+        assert_eq!(named(&pool, &put, reference, deref), 0);
+        // A counted reference (`*mut T`) takes a run-time loan.
+        let counted = mutable(&pool, true);
+        let put_counted = writer(counted, Whole::No, 0, 1);
+        assert_eq!(named(&pool, &put_counted, counted, Arg::Param(0)), 0);
+        // The copy passes the reference on, reassigns it, or a closure
+        // captures it.
+        for (whole, flags) in [
+            (Whole::Passed, 0),
+            (Whole::No, local_flags::ASSIGNED),
+            (Whole::No, local_flags::CAPTURED),
+        ] {
+            let put = writer(reference, whole, flags, 1);
+            assert_eq!(named(&pool, &put, reference, Arg::Param(0)), 0);
+        }
+        // A whole read nothing uses passes it nowhere.
+        let put = writer(reference, Whole::Unused, 0, 1);
+        assert_eq!(named(&pool, &put, reference, Arg::Param(0)), 1);
+    }
+
+    /// Named in place, the copy's write goes to the caller's place, with
+    /// no binding of the reference left, and the body verifies.
+    #[test]
+    fn a_reference_named_in_place_leaves_no_binding() {
+        let pool = hd_types::InternPool::default();
+        let reference = mutable(&pool, false);
+        // The caller's one local, `p` or `x`; the copy's `r` and `v` follow.
+        let (x, r, v) = (local(0), local(1), local(2));
+        for (arg, write, writes) in [
+            (Arg::Param(0), vec![Proj::Deref], 1),
+            // `x`'s own initialization, then the copy's write.
+            (Arg::Local(0, Vec::new(), false), vec![], 2),
+        ] {
+            let (mut body, call) = writer_caller(reference, arg);
+            let put = writer(reference, Whole::No, 0, 1);
+            let sites = super::loan_sites(&body);
+            let places = super::place_params(&body, call, &put, &local_ref(&pool), &sites);
+            assert_eq!(places, 1);
+            let site = Site {
+                call,
+                copy: put,
+                by_value: 0,
+                by_ref: places,
+                places,
+                callee: false,
+            };
+            assert_eq!(inline_calls(&mut body, vec![site]), Ok(vec![true]));
+            let stores: Vec<Place> = (0..body.len())
+                .filter(|&i| body.tags[i] == Tag::Store)
+                .filter_map(|i| body.decode_place(body.data[i][0]))
+                .collect();
+            let to = |root: hd_base::LocalId, proj: &[Proj]| {
+                (stores.iter())
+                    .filter(|p| p.root == PlaceRoot::Local(root) && p.proj == proj)
+                    .count()
+            };
+            assert_eq!(to(x, &write), writes, "{stores:?}");
+            assert_eq!(to(r, &[]), 0, "{stores:?}");
+            assert_eq!(to(v, &[]), 1, "{stores:?}");
+            body.anchors.clear();
+            assert_eq!(verify(&body), []);
+        }
+    }
+
+    fn local(l: usize) -> hd_base::LocalId {
+        hd_base::LocalId::from_raw(u32_of(l))
+    }
+
+    /// The admission's work per copied row stays flat from 1,000 rows to
+    /// 10,000: one look at each row and place, and at the argument's.
+    #[test]
+    fn place_params_cost_linear_work_at_width_10000() {
+        let pool = hd_types::InternPool::default();
+        let reference = mutable(&pool, false);
+        let mut costs = Vec::new();
+        for rows in [1000, 10_000] {
+            let put = writer(reference, Whole::Unused, 0, rows);
+            let (caller, call) = writer_caller(reference, Arg::Param(0));
+            crate::measurements::reset();
+            let sites = super::loan_sites(&caller);
+            let places = super::place_params(&caller, call, &put, &local_ref(&pool), &sites);
+            let work = crate::measurements::total();
+            assert_eq!(places, 1);
+            assert!(
+                work <= 4 * (put.len() + caller.len() + put.local_ty.len()),
+                "work={work}"
+            );
+            costs.push(work);
+        }
+        assert!(costs[1] <= 11 * costs[0], "{costs:?}");
     }
 }

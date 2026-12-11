@@ -1,8 +1,8 @@
 # @dump: own counts
 # @build: release
-# A `&self` method inlined into a `&mut self` one binds the weakened
-# receiver as a borrow, and a reference to a field through it is lent,
-# so neither takes a count of the receiver.
+# A `&self` method inlined into a `&mut self` one names the receiver
+# itself through the weakening (#3018), and a reference to a field
+# through it is lent, so neither takes a count of the receiver.
 use std.meta.inline
 
 struct Bag:

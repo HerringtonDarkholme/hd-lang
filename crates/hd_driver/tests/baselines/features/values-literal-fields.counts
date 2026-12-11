@@ -37,8 +37,8 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release string (last use)
     for i in 0..8:
-        h.add(i % 4)
 >   unique List[i64] (may be shared)
+        h.add(i % 4)
     let mut s = shelf()
     s.put(9)
 >   unique List[i64] (may be shared)

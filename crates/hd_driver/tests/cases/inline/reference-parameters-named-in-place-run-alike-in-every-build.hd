@@ -1,0 +1,69 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Copies whose reference parameters name the caller's place (#3018) write
+# and read what the calls did, in every build: through an unchanged
+# parameter, a local's field, a nested and a generic copy, and next to
+# bindings kept for a reassigned reference and a shared local.
+use std.meta.inline
+
+struct Bag:
+    items: List[f64]
+    n: usize
+
+@inline(.Always)
+fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
+    buf[i] = v
+
+@inline(.Never)
+fn run(f: fn() -> f64) -> f64:
+    f()
+
+@inline(.Always)
+fn put_twice(buf: &mut List[f64], i: usize, v: f64) -> void:
+    put(buf, i, v)
+    put(buf, i, buf[i] + v)
+
+@inline(.Always)
+fn put_any[T](buf: &mut List[T], i: usize, v: T) -> void:
+    buf[i] = v
+
+fn via_helper(buf: &mut List[f64]) -> void:
+    let mut i = 0
+    while i < buf.len():
+        put_twice(buf, i, buf[i] * 0.5 + 1.0)
+        i += 1
+
+fn generic(buf: &mut List[i64]) -> void:
+    let mut i = 0
+    while i < buf.len():
+        put_any(buf, i, buf[i] * 2)
+        i += 1
+
+fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
+    let mut r = xs
+    if f:
+        r = ys
+    put(r, 0, 9.0)
+
+pub fn main() -> void $ Console:
+    let mut a = [1.0, 2.0, 3.0]
+    let b = a
+    via_helper(&mut a)
+    println("${debug(a)} ${debug(b)}")
+    let mut bag = Bag { items: [0.0, 0.0], n: 2 }
+    let mut i = 0
+    while i < bag.n:
+        put(&mut bag.items, i, f64(i) + 0.5)
+        i += 1
+    println(debug(bag.items))
+    let mut ints = [1, 2, 3]
+    generic(&mut ints)
+    println(debug(ints))
+    let mut xs = [0.0]
+    let mut ys = [0.0]
+    reassigned(&mut xs, &mut ys, true)
+    println("${debug(xs)} ${debug(ys)}")
+    let mut list = [1.0, 2.0]
+    let get = fn() -> f64: list[0]
+    put(&mut list, 0, 3.0)
+    println("${run(get)} ${debug(list)}")

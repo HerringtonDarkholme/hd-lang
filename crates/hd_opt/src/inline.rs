@@ -781,6 +781,8 @@ impl dyn InlineEnv + '_ {
             made.as_deref().unwrap_or_default()
         };
         let mut caller_effects = None;
+        // The caller's run-time loan sites, for arguments named in place.
+        let loan_sites = OnceCell::new();
         // Built-once data the caller reads, for forwarders' loans.
         let loan_statics = OnceCell::new();
         // The variants the caller's arguments give, for derived sites.
@@ -1032,11 +1034,19 @@ impl dyn InlineEnv + '_ {
                 };
                 copy = hd_tir::own::promote::promote(&copy, by_value, referent);
             }
+            // A reference parameter whose argument is a plain place names
+            // that place in the copy, whatever the hint or the admission
+            // above chose: the copy then reads and writes the caller's
+            // place as the caller's own code does, so a loop around the
+            // call sees one place (#3018).
+            let lent = loan_sites.get_or_init(|| hd_tir::inline::loan_sites(body));
+            let places = self.place_refs(body, c, &copy, lent) & !by_value;
             let site = Site {
                 call: c,
                 copy,
                 by_value,
-                by_ref,
+                by_ref: by_ref | places,
+                places,
                 callee: closure.as_ref().is_some_and(|c| !c.captures.is_empty()),
             };
             lifted_sites |= lifted.is_some();
@@ -1990,6 +2000,7 @@ impl dyn InlineEnv + '_ {
                 copy,
                 by_value: 0,
                 by_ref: mask,
+                places: 0,
                 callee: false,
             });
             dead.push(body.data[read][0]);
@@ -2480,6 +2491,17 @@ impl dyn InlineEnv + '_ {
             writable,
             origins,
         )
+    }
+
+    /// The reference parameters of `copy`, the callee of call `call` in
+    /// `caller`, that name their argument's place directly
+    /// (`hd_tir::inline::place_params`), in a release build.
+    fn place_refs(&self, caller: &Body, call: usize, copy: &Body, sites: &[bool]) -> u64 {
+        if self.memo().is_none() {
+            return 0;
+        }
+        let local_ref = |t| self.local_reference_type(self.pool().erase_fn_deps(t));
+        hd_tir::inline::place_params(caller, call, copy, &local_ref, sites)
     }
 
     /// The unchanged reference bindings of a scalar void writer. Direct

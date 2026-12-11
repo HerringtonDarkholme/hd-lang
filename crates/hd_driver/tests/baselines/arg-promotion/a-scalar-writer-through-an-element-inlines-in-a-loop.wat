@@ -4,8 +4,29 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $i i32) (local $t2 i32) (local $t1 i32)
+  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $i i32)
     ;; 20 |     for i in 0..n:
+    i32.const 0
+    local.get $n
+    i32.lt_u
+    if
+      local.get $tape
+      local.get $tape
+      i32.load $heap
+      local.tee $i
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      i32.const 1
+      i32.eq
+      if (result i32)
+        local.get $i
+      else
+        local.get $i
+        call $rt:list_unique
+      end
+      i32.store $heap
+    end
     block
       loop
         local.get $t0
@@ -27,22 +48,6 @@
         local.get $tape
         i32.load $heap offset=4
         local.tee $i
-        local.get $tape
-        local.get $tape
-        i32.load $heap
-        local.tee $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if (result i32)
-          local.get $t1
-        else
-          local.get $t1
-          call $rt:list_unique
-        end
-        i32.store $heap
         local.get $tape
         i32.load $heap
         local.set $t1

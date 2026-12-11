@@ -3425,6 +3425,7 @@ impl Env<'_> {
                 copy,
                 by_value: 0,
                 by_ref: 0,
+                places: 0,
                 callee: false,
             });
         }

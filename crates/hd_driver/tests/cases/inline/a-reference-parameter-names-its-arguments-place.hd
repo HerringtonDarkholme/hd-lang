@@ -1,0 +1,76 @@
+# @dump: own
+# @build: release
+# A copied `&` or `&mut` parameter whose argument names a place that holds
+# still names that place itself (#3018): an unchanged parameter (`sum`,
+# `shared`, through a weakening in `weakened`), a field of a local no
+# closure captures (`fill_local`), through a nested copy (`nested`) and
+# at a generic copy's instance (`generic`). Each loop checks uniqueness
+# once and keeps its length, as written out. A field through a reference
+# parameter (`fill_field`) is a run-time loan site, since the method may
+# be copied with a `*mut Bag` receiver, so its copy keeps a binding.
+# expected: `fill_field`'s loop hoists like `fill_local`'s
+use std.meta.inline
+
+struct Bag:
+    items: List[f64]
+    n: usize
+
+@inline(.Always)
+fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
+    buf[i] = v
+
+@inline(.Always)
+fn at(buf: &List[f64], i: usize) -> f64:
+    buf[i]
+
+@inline(.Always)
+fn put_twice(buf: &mut List[f64], i: usize, v: f64) -> void:
+    put(buf, i, v)
+    put(buf, i, v + 1.0)
+
+@inline(.Always)
+fn put_any[T](buf: &mut List[T], i: usize, v: T) -> void:
+    buf[i] = v
+
+fn shared(buf: &List[f64]) -> f64:
+    let mut total = 0.0
+    let mut i = 0
+    while i < buf.len():
+        total += at(buf, i)
+        i += 1
+    total
+
+fn weakened(buf: &mut List[f64]) -> f64:
+    let mut total = 0.0
+    let mut i = 0
+    while i < buf.len():
+        total += at(buf, i)
+        i += 1
+    total
+
+fn nested(buf: &mut List[f64]) -> void:
+    let mut i = 0
+    while i < buf.len():
+        put_twice(buf, i, 2.0)
+        i += 1
+
+fn generic(buf: &mut List[i64]) -> void:
+    let mut i = 0
+    while i < buf.len():
+        put_any(buf, i, 7)
+        i += 1
+
+fn fill_local(n: usize) -> f64:
+    let mut bag = Bag { items: [for k in 0..n => f64(k)], n: n }
+    let mut i = 0
+    while i < bag.n:
+        put(&mut bag.items, i, 1.0)
+        i += 1
+    bag.items[0]
+
+impl Bag:
+    fn fill_field(&mut self) -> void:
+        let mut i = 0
+        while i < self.n:
+            put(&mut self.items, i, 1.0)
+            i += 1

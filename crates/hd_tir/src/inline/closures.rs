@@ -999,6 +999,7 @@ pub fn inline_local_closures(
                         copy,
                         by_value: 0,
                         by_ref: 0,
+                        places: 0,
                         callee: false,
                     },
                     bindings.clone(),
@@ -1498,6 +1499,7 @@ mod tests {
                     copy,
                     by_value: 0,
                     by_ref: 0,
+                    places: 0,
                     callee: false
                 }]
             ),
@@ -1548,6 +1550,7 @@ mod tests {
                     copy,
                     by_value: 0,
                     by_ref: 0,
+                    places: 0,
                     callee: false
                 }]
             ),

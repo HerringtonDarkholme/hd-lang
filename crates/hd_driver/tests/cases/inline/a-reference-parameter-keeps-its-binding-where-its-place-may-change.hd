@@ -1,0 +1,52 @@
+# @dump: own
+# @build: release
+# A copied reference parameter keeps its binding, a local stored from the
+# argument, wherever naming the argument's place again could find
+# another one (#3018): the caller reassigns the reference it passes
+# (`reassigned`), a closure shares the local it lends (`shared_local`),
+# the place is an element whose buffer may move (`element`), or the copy
+# uses the reference whole: it passes it on (`passed_on`) or returns it
+# (`returned`). No closure can capture it (`local-reference-escapes`).
+use std.meta.inline
+
+@inline(.Always)
+fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
+    buf[i] = v
+
+@inline(.Never)
+fn run(f: fn() -> f64) -> f64:
+    f()
+
+@inline(.Never)
+fn keep(buf: &mut List[f64]) -> void:
+    buf.push(0.0)
+
+@inline(.Always)
+fn put_and_keep(buf: &mut List[f64], i: usize, v: f64) -> void:
+    buf[i] = v
+    keep(buf)
+
+@inline(.Always)
+fn forward(buf: &mut List[f64]) -> &mut List[f64]:
+    buf
+
+fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
+    let mut r = xs
+    if f:
+        r = ys
+    put(r, 0, 1.0)
+
+fn shared_local() -> f64:
+    let mut list = [1.0, 2.0]
+    let get = fn() -> f64: list[0]
+    put(&mut list, 0, 3.0)
+    run(get)
+
+fn element(rows: &mut List[List[f64]]) -> void:
+    put(&mut rows[0], 0, 1.0)
+
+fn passed_on(buf: &mut List[f64]) -> void:
+    put_and_keep(buf, 0, 1.0)
+
+fn returned(buf: &mut List[f64]) -> void:
+    forward(buf)[0] = 1.0
