@@ -20,50 +20,50 @@
       local.get $xs
       local.get $t2
       i32.store $heap
-    end
-    block
-      local.get $t2
-      i32.const 16
-      i32.add
-      local.set $t3
-      loop
-        local.get $t1
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.set $xs
-        local.get $t1
-        i32.const 1
+      block
+        local.get $t2
+        i32.const 16
         i32.add
-        local.set $t1
+        local.set $t3
+        loop
+          local.get $t1
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.set $xs
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
     ;; 12 |         xs[i] = xs[i] + 1
-        local.get $t3
-        local.get $xs
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.const 1
-        i64.add
-        local.set $t4
-        local.get $t3
-        local.get $xs
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $t4
-        i64.store $heap
+          local.get $t3
+          local.get $xs
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.const 1
+          i64.add
+          local.set $t4
+          local.get $t3
+          local.get $xs
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $t4
+          i64.store $heap
     ;; 13 |         s = s + xs[i]
-        local.get $s
+          local.get $s
     ;; 12 |         xs[i] = xs[i] + 1
-        local.get $t4
+          local.get $t4
     ;; 13 |         s = s + xs[i]
-        i64.add
-        local.set $s
+          i64.add
+          local.set $s
     ;; 11 |     for i in 0..xs.len():
-        br 0
+          br 0
+        end
       end
     end
     ;; ...

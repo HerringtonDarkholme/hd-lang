@@ -419,102 +419,102 @@
       end
       local.tee $xs
       local.set $t1
-    end
-    local.get $n
-    local.get $t0
-    i32.le_u
-    if
-      block
-        local.get $t1
-        i32.const 16
-        i32.add
-        local.set $t2
-        loop
-          local.get $t3
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.tee $j
-          local.get $t3
-          i32.const 1
+      local.get $n
+      local.get $t0
+      i32.le_u
+      if
+        block
+          local.get $t1
+          i32.const 16
           i32.add
-          local.set $t3
+          local.set $t2
+          loop
+            local.get $t3
+            local.get $n
+            i32.lt_u
+            i32.eqz
+            br_if 1
+            local.get $t3
+            local.tee $j
+            local.get $t3
+            i32.const 1
+            i32.add
+            local.set $t3
     ;; 37 |         c := ys[j]
-          local.set $t4
-          local.get $t2
-          local.get $t4
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          local.set $c
+            local.set $t4
+            local.get $t2
+            local.get $t4
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $c
     ;; 38 |         ys[j] = 0
-          local.get $t2
-          local.get $j
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.const 0
-          i64.store $heap
+            local.get $t2
+            local.get $j
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.const 0
+            i64.store $heap
     ;; 39 |         s += c
-          local.get $s
-          local.get $c
-          i64.add
-          local.set $s
+            local.get $s
+            local.get $c
+            i64.add
+            local.set $s
     ;; 36 |     for j in 0..n:
-          br 0
-        end
-      end
-    else
-      block
-        local.get $t1
-        i32.const 16
-        i32.add
-        local.set $t5
-        loop
-          local.get $t3
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.tee $j
-          local.get $t3
-          i32.const 1
-          i32.add
-          local.set $t3
-    ;; 37 |         c := ys[j]
-          local.tee $t4
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
+            br 0
           end
-          local.get $t5
-          local.get $t4
-          i32.const 8
-          i32.mul
+        end
+      else
+        block
+          local.get $t1
+          i32.const 16
           i32.add
-          i64.load $heap
-          local.set $c
+          local.set $t5
+          loop
+            local.get $t3
+            local.get $n
+            i32.lt_u
+            i32.eqz
+            br_if 1
+            local.get $t3
+            local.tee $j
+            local.get $t3
+            i32.const 1
+            i32.add
+            local.set $t3
+    ;; 37 |         c := ys[j]
+            local.tee $t4
+            local.get $t0
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t5
+            local.get $t4
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $c
     ;; 38 |         ys[j] = 0
-          local.get $t5
-          local.get $j
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.const 0
-          i64.store $heap
+            local.get $t5
+            local.get $j
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.const 0
+            i64.store $heap
     ;; 39 |         s += c
-          local.get $s
-          local.get $c
-          i64.add
-          local.set $s
+            local.get $s
+            local.get $c
+            i64.add
+            local.set $s
     ;; 36 |     for j in 0..n:
-          br 0
+            br 0
+          end
         end
       end
     end

@@ -113,69 +113,69 @@
       i32.load $heap
       call $rt:list_unique
       i32.store $heap
-    end
-    block
-      loop
-        local.get $word
-        local.get $held
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      block
+        loop
+          local.get $word
+          local.get $held
+          i32.lt_u
+          i32.eqz
+          br_if 1
     ;; 17 |             self.index.push(self.pending[word])
-        local.get $self
-        i32.load $heap offset=4
-        local.set $t0
-        local.get $word
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t0
-        local.get $word
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap offset=16
-        local.set $t0
-        local.get $self
-        i32.load $heap
-        local.tee $t1
-        i32.load $heap offset=4
-        local.tee $t2
-        local.get $t1
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t1
-          i32.const 1
-          call_indirect $table0 (param i32) (result i32)
-          local.set $t1
           local.get $self
+          i32.load $heap offset=4
+          local.set $t0
+          local.get $word
+          local.get $t0
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic'1
+            unreachable
+          end
+          local.get $t0
+          local.get $word
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap offset=16
+          local.set $t0
+          local.get $self
+          i32.load $heap
+          local.tee $t1
+          i32.load $heap offset=4
+          local.tee $t2
           local.get $t1
-          i32.store $heap
-        end
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $t0
-        i32.store $heap offset=16
-        local.get $t1
-        local.get $t2
-        i32.const 1
-        i32.add
-        i32.store $heap offset=4
+          i32.load $heap
+          i32.eq
+          if
+            local.get $t1
+            i32.const 1
+            call_indirect $table0 (param i32) (result i32)
+            local.set $t1
+            local.get $self
+            local.get $t1
+            i32.store $heap
+          end
+          local.get $t1
+          local.get $t2
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $t0
+          i32.store $heap offset=16
+          local.get $t1
+          local.get $t2
+          i32.const 1
+          i32.add
+          i32.store $heap offset=4
     ;; 18 |             word = word + 1
-        local.get $word
-        i32.const 1
-        i32.add
-        local.set $word
+          local.get $word
+          i32.const 1
+          i32.add
+          local.set $word
     ;; 16 |         while word < held:
-        br 0
+          br 0
+        end
       end
     end
     ;; 19 |         self.held = mark
@@ -397,43 +397,43 @@
       i32.load $heap
       call $rt:list_unique
       i32.store $heap
-    end
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+      block
+        loop
+          local.get $t0
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t0
+          local.get $t0
+          i32.const 1
+          i32.add
+          local.set $t0
     ;; 23 |             self.index[i] = self.held
-        local.get $self
-        i32.load $heap offset=8
-        local.set $t1
-        local.get $self
-        i32.load $heap
-        local.set $t2
-        local.tee $t3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $t1
-        i32.store $heap offset=16
+          local.get $self
+          i32.load $heap offset=8
+          local.set $t1
+          local.get $self
+          i32.load $heap
+          local.set $t2
+          local.tee $t3
+          local.get $t2
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic'1
+            unreachable
+          end
+          local.get $t2
+          local.get $t3
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $t1
+          i32.store $heap offset=16
     ;; 22 |         for i in 0..n:
-        br 0
+          br 0
+        end
       end
     end
   )

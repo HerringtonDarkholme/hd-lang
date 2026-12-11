@@ -18,48 +18,48 @@
       i32.load $heap
       call $rt:list_unique
       i32.store $heap
-    end
-    block
-      loop
-        local.get $t1
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.set $i
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
+      block
+        loop
+          local.get $t1
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.set $i
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
     ;; 12 |         b.xs[i] = b.xs[i] + 1
-        local.get $b
-        i32.load $heap
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap offset=16
-        i64.const 1
-        i64.add
-        local.set $t2
-        local.get $b
-        i32.load $heap
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $t2
-        i64.store $heap offset=16
+          local.get $b
+          i32.load $heap
+          local.get $i
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap offset=16
+          i64.const 1
+          i64.add
+          local.set $t2
+          local.get $b
+          i32.load $heap
+          local.get $i
+          i32.const 8
+          i32.mul
+          i32.add
+          local.get $t2
+          i64.store $heap offset=16
     ;; 13 |         s = s + b.xs[i]
-        local.get $s
+          local.get $s
     ;; 12 |         b.xs[i] = b.xs[i] + 1
-        local.get $t2
+          local.get $t2
     ;; 13 |         s = s + b.xs[i]
-        i64.add
-        local.set $s
+          i64.add
+          local.set $s
     ;; 11 |     for i in 0..b.xs.len():
-        br 0
+          br 0
+        end
       end
     end
     ;; ...

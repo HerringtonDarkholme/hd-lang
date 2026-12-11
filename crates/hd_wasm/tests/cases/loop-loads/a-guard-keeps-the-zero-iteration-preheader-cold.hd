@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: wasmtime release
+# The existing uniqueness guard encloses the complete void loop. Empty
+# iterations never enter its native preheader; 4-byte and 8-byte elements share it.
+fn fill_numbers(xs: &mut List[u64], bound: usize, value: u64) -> void:
+    while xs.len() < bound:
+        xs.push(value)
+
+fn fill_words(xs: &mut List[u32], bound: usize, value: u32) -> void:
+    while xs.len() < bound:
+        xs.push(value)

@@ -139,7 +139,7 @@ pub mod emit {
         pub use crate::emit::control::Stack;
     }
     pub mod list {
-        pub use crate::emit::list::constant_origin;
+        pub use crate::emit::list::{constant_origin, empty_loop_exit};
     }
     pub mod refs {
         pub use crate::emit::refs::{bare_local, project_reference};

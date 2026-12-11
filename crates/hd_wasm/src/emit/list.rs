@@ -14,7 +14,7 @@
 use crate::op::Op as I;
 use hd_base::StageResult;
 use hd_mono::layout::StdKind;
-use hd_tir::ir::{Coercion, NONE, Ref, Step, Tag};
+use hd_tir::ir::{Body, Coercion, NONE, Ref, Step, Tag, Topology};
 use hd_types::Ty;
 use wasm_encoder::BlockType;
 
@@ -66,6 +66,37 @@ pub fn constant_origin(
 // Keep direct stores below 2 KiB, using the widest scalar's fewest-store
 // case for one conservative cutoff across all scalar kinds.
 const MIN_TEMPLATE_BYTES: u32 = 2048;
+
+/// cost: one exit record per candidate; no loop or exit is walked or cloned.
+/// LLVM's guarded preheader keeps invariant loads off a zero-iteration path.
+/// Only an empty, valueless exit permits skipping the original first test.
+#[must_use]
+pub fn empty_loop_exit(
+    b: &Body,
+    topo: &Topology,
+    l: u32,
+    e: hd_tir::own::EntryTest,
+) -> Option<u32> {
+    crate::work::control(1);
+    let exit = *b
+        .record(b.data[e.test as usize][1])
+        .get(usize::from(!e.leaves_on_true))?;
+    if b.ty[l as usize] != Ty::VOID
+        || exit == NONE
+        || b.tags[exit as usize] != Tag::Block
+        || topo.label_of[exit as usize] != NONE
+    {
+        return None;
+    }
+    let [list, tail] = b.data[exit as usize];
+    let &[jump] = b.record(list) else { return None };
+    let [label, value] = b.data[jump as usize];
+    (tail == NONE
+        && b.tags[jump as usize] == Tag::Break
+        && value == NONE
+        && b.label_inst.get(label as usize) == Some(&l))
+    .then_some(exit)
+}
 
 impl Em<'_, '_, '_> {
     pub(super) fn scalar_constant(&mut self, r: u32) -> Option<u32> {
@@ -156,10 +187,12 @@ impl Em<'_, '_, '_> {
     /// test, which the pass found pure, run once more, then the test. With
     /// no loop (`None`), no test, or in a suspending body, they run
     /// unguarded, which costs only a copy an empty loop did not need.
-    pub(super) fn hoisted_uniques(&mut self, l: Option<u32>) -> StageResult<()> {
+    /// An empty exit lets the guard cover the loop's preheader as well;
+    /// `true` leaves that guard open for the loop emitter to close.
+    pub(super) fn hoisted_uniques(&mut self, l: Option<u32>) -> StageResult<bool> {
         let uniques = std::mem::take(&mut self.hoisted);
         if uniques.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let test = l
             .filter(|_| {
@@ -173,6 +206,9 @@ impl Em<'_, '_, '_> {
             })
             .filter(|_| self.susp.is_none())
             .and_then(|l| hd_tir::own::entry_test(self.b, &self.topo, l).map(|e| (l, e)));
+        let guarded = test.is_some_and(|(l, e)| {
+            empty_loop_exit(self.b, &self.topo, l, e).is_some_and(|exit| self.range(exit).is_none())
+        });
         // A carried check later in the block reads whether one of these
         // ran: the flag takes the guard's condition (`local.tee`), or 1
         // when no guard stands over the checks. A value, not a store on
@@ -230,7 +266,7 @@ impl Em<'_, '_, '_> {
             for &flag in &flags {
                 self.f.op(I::LocalTee(flag));
             }
-            self.f.op(I::If(BlockType::Empty));
+            self.open_if();
         } else {
             for &flag in &flags {
                 self.f.i32(1);
@@ -261,10 +297,10 @@ impl Em<'_, '_, '_> {
             }
         }
         self.f.reason = was;
-        if test.is_some() {
-            self.f.op(I::End);
+        if test.is_some() && !guarded {
+            self.close();
         }
-        Ok(())
+        Ok(guarded)
     }
 
     /// The flag of place word `word` that carried checks read

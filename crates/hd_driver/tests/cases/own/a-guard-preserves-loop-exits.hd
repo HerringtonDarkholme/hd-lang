@@ -1,0 +1,54 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Guarded loops preserve snapshots, effectful exits, value-producing else
+# arms, and return branches through nested guards to their common exit.
+use std.testing.assert_equal
+
+fn fill(xs: &mut List[u64], bound: usize, value: u64) -> void:
+    while xs.len() < bound:
+        xs.push(value)
+
+fn finish(xs: &mut List[u64], bound: usize, events: &mut List[usize]) -> void:
+    while true:
+        if xs.len() >= bound:
+            snapshot := *xs
+            events.push(snapshot.len())
+            break
+        else:
+            xs.push(7)
+
+fn filled_size(xs: &mut List[u64], bound: usize) -> usize:
+    while xs.len() < bound:
+        xs.push(9)
+    else:
+        xs.len()
+
+fn nested_exit(xs: &mut List[u64], ys: &mut List[u32]) -> usize:
+    while xs.len() < 4:
+        xs.push(0)
+        while ys.len() < 4:
+            ys.push(1)
+            if ys.len() == 2:
+                return xs.len() + ys.len()
+    0
+
+pub fn main() -> void $ Console:
+    let mut xs: List[u64] = [1]
+    before := xs
+    fill(&mut xs, 0, 4)
+    assert_equal(xs, [1], reason="zero iterations preserve the shared list")
+    fill(&mut xs, 3, 4)
+    assert_equal(before, [1], reason="a growing loop copies a shared value")
+    assert_equal(xs, [1, 4, 4], reason="the true guard runs every append")
+    let mut events: List[usize] = []
+    finish(&mut xs, 2, &mut events)
+    finish(&mut xs, 5, &mut events)
+    assert_equal(events, [3, 5], reason="both empty and growing exits run effects")
+    assert_equal(filled_size(&mut xs, 5), 5, reason="an empty value loop keeps its else")
+    assert_equal(filled_size(&mut xs, 7), 7, reason="a growing value loop keeps its else")
+    let mut left: List[u64] = []
+    let mut right: List[u32] = []
+    assert_equal(nested_exit(&mut left, &mut right), 3, reason="return crosses nested guards")
+    assert_equal(left.len(), 1, reason="the outer loop ends on return")
+    assert_equal(right.len(), 2, reason="the inner loop ends on return")
+    println("guarded loop exits preserved")

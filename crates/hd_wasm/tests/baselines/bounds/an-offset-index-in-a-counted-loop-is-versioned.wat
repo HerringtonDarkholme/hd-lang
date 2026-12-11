@@ -20,101 +20,101 @@
       local.get $perm
       local.get $t1
       i32.store $heap
-    end
-    local.get $r
-    local.get $t0
-    i32.lt_u
-    if
-      block
-        local.get $t1
-        i32.const 16
-        i32.add
-        local.set $t2
-        loop
-          local.get $t3
-          local.get $r
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.tee $perm
-          local.get $t3
-          i32.const 1
+      local.get $r
+      local.get $t0
+      i32.lt_u
+      if
+        block
+          local.get $t1
+          i32.const 16
           i32.add
-          local.set $t3
+          local.set $t2
+          loop
+            local.get $t3
+            local.get $r
+            i32.lt_u
+            i32.eqz
+            br_if 1
+            local.get $t3
+            local.tee $perm
+            local.get $t3
+            i32.const 1
+            i32.add
+            local.set $t3
     ;; 8 |         perm[i] = perm[i + 1]
-          i32.const 1
-          i32.add
-          local.set $t4
-          local.get $t2
-          local.get $t4
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          local.set $t5
-          local.get $t2
-          local.get $perm
-          i32.const 8
-          i32.mul
-          i32.add
-          local.get $t5
-          i64.store $heap
+            i32.const 1
+            i32.add
+            local.set $t4
+            local.get $t2
+            local.get $t4
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $t5
+            local.get $t2
+            local.get $perm
+            i32.const 8
+            i32.mul
+            i32.add
+            local.get $t5
+            i64.store $heap
     ;; 7 |     for i in 0..r:
-          br 0
+            br 0
+          end
         end
-      end
-    else
-      block
-        local.get $t1
-        i32.const 16
-        i32.add
-        local.set $t6
-        loop
-          local.get $t3
-          local.get $r
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.tee $perm
-          local.get $t3
-          i32.const 1
+      else
+        block
+          local.get $t1
+          i32.const 16
           i32.add
-          local.set $t3
+          local.set $t6
+          loop
+            local.get $t3
+            local.get $r
+            i32.lt_u
+            i32.eqz
+            br_if 1
+            local.get $t3
+            local.tee $perm
+            local.get $t3
+            i32.const 1
+            i32.add
+            local.set $t3
     ;; 8 |         perm[i] = perm[i + 1]
-          i32.const 1
-          i32.add
-          local.tee $t4
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t6
-          local.get $t4
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          local.set $t5
-          local.get $perm
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t6
-          local.get $perm
-          i32.const 8
-          i32.mul
-          i32.add
-          local.get $t5
-          i64.store $heap
+            i32.const 1
+            i32.add
+            local.tee $t4
+            local.get $t0
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t6
+            local.get $t4
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $t5
+            local.get $perm
+            local.get $t0
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            local.get $t6
+            local.get $perm
+            i32.const 8
+            i32.mul
+            i32.add
+            local.get $t5
+            i64.store $heap
     ;; 7 |     for i in 0..r:
-          br 0
+            br 0
+          end
         end
       end
     end

@@ -237,10 +237,10 @@
     i32.add
     global.set $stack
   )
-  (func $shift (param $top i32) (param $c i32) (result i32) (local $ub i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $shift (param $top i32) (param $c i32) (result i32) (local $ub i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 11 |     let ub: i32 = 6
     i32.const 6
-    local.tee $ub
+    local.set $ub
     ;; 12 |     while ub >= 0 && c > top[usize(ub)]:
     local.get $top
     i32.load $heap
@@ -248,8 +248,6 @@
     local.set $t0
     local.get $top
     i32.load $heap
-    local.set $t1
-    drop
     i32.const 6
     local.get $t0
     i32.ge_u
@@ -257,90 +255,89 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $t1
     i32.load $heap offset=40
-    local.set $t2
+    local.set $t1
     local.get $c
-    local.get $t2
+    local.get $t1
     i32.gt_s
     if
       local.get $top
       i32.load $heap
       call $rt:list_unique
-      local.set $t1
+      local.set $t2
       local.get $top
-      local.get $t1
+      local.get $t2
       i32.store $heap
-    end
-    block
-      local.get $t1
-      i32.const 16
-      i32.add
-      local.set $t3
-      loop
-        local.get $ub
-        i32.const 0
-        i32.ge_s
-        i32.eqz
-        br_if 1
-        local.get $ub
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t3
-        local.get $ub
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $t2
-        local.get $c
+      block
         local.get $t2
-        i32.gt_s
-        i32.eqz
-        br_if 1
+        i32.const 16
+        i32.add
+        local.set $t3
+        loop
+          local.get $ub
+          i32.const 0
+          i32.ge_s
+          i32.eqz
+          br_if 1
+          local.get $ub
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t3
+          local.get $ub
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $t1
+          local.get $c
+          local.get $t1
+          i32.gt_s
+          i32.eqz
+          br_if 1
     ;; 13 |         top[usize(ub + 2)] = top[usize(ub)]
-        local.get $ub
-        i32.const 2
-        i32.add
-        local.get $ub
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t3
-        local.get $ub
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $top
-        local.tee $t2
-        local.get $t0
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t3
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $top
-        i32.store $heap
+          local.get $ub
+          i32.const 2
+          i32.add
+          local.get $ub
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t3
+          local.get $ub
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $top
+          local.tee $t1
+          local.get $t0
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t3
+          local.get $t1
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $top
+          i32.store $heap
     ;; 14 |         ub -= 2
-        local.get $ub
-        i32.const 2
-        i32.sub
-        local.set $ub
+          local.get $ub
+          i32.const 2
+          i32.sub
+          local.set $ub
     ;; 12 |     while ub >= 0 && c > top[usize(ub)]:
-        br 0
+          br 0
+        end
       end
     end
     ;; 15 |     ub

@@ -76,42 +76,42 @@
       local.get $xs
       local.get $t1
       i32.store $heap
-    end
-    block
-      local.get $t1
-      i32.const 16
-      i32.add
-      local.set $t2
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+      block
+        local.get $t1
+        i32.const 16
+        i32.add
+        local.set $t2
+        loop
+          local.get $i
+          local.get $t0
+          i32.lt_u
+          i32.eqz
+          br_if 1
     ;; 17 |         xs[i] = xs[i] / 2
-        local.get $t2
-        local.get $i
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.const 1
-        i32.shr_u
-        local.set $xs
-        local.get $t2
-        local.get $i
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $xs
-        i32.store $heap
+          local.get $t2
+          local.get $i
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.const 1
+          i32.shr_u
+          local.set $xs
+          local.get $t2
+          local.get $i
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $xs
+          i32.store $heap
     ;; 18 |         i += 1
-        local.get $i
-        i32.const 1
-        i32.add
-        local.set $i
+          local.get $i
+          i32.const 1
+          i32.add
+          local.set $i
     ;; 16 |     while i < xs.len():
-        br 0
+          br 0
+        end
       end
     end
   )
@@ -214,52 +214,52 @@
         call $rt:list_unique
       end
       i32.store $heap
-    end
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 30 |         xs.push(i)
-        local.set $t0
-        local.get $xs
-        i32.load $heap
-        local.tee $t2
-        i32.load $heap offset=4
-        local.tee $t3
-        local.get $t2
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t2
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
           i32.const 1
-          call_indirect $table0 (param i32) (result i32)
-          local.set $t2
+          i32.add
+          local.set $t1
+    ;; 30 |         xs.push(i)
+          local.set $t0
           local.get $xs
+          i32.load $heap
+          local.tee $t2
+          i32.load $heap offset=4
+          local.tee $t3
           local.get $t2
-          i32.store $heap
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $t0
-        i32.store $heap offset=16
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.add
-        i32.store $heap offset=4
+          i32.load $heap
+          i32.eq
+          if
+            local.get $t2
+            i32.const 1
+            call_indirect $table0 (param i32) (result i32)
+            local.set $t2
+            local.get $xs
+            local.get $t2
+            i32.store $heap
+          end
+          local.get $t2
+          local.get $t3
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $t0
+          i32.store $heap offset=16
+          local.get $t2
+          local.get $t3
+          i32.const 1
+          i32.add
+          i32.store $heap offset=4
     ;; 29 |     for i in 0..n:
-        br 0
+          br 0
+        end
       end
     end
   )
