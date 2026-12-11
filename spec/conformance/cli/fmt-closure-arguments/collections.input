@@ -1,0 +1,8 @@
+fn apply(f: fn(i64) -> (List[i64], List[i64], List[i64], List[i64], List[i64]), n: i64) -> usize:
+    let (a, _, _, _, _) = f(n)
+    a.len()
+
+pub fn main() -> void $ Console:
+    let callbacks: List[fn(i64) -> (List[i64], List[i64], List[i64], List[i64], List[i64])] = [fn(x: i64) -> (List[i64], List[i64], List[i64], List[i64], List[i64]): ([x], [x], [x], [x], [x]), fn(x: i64) -> (List[i64], List[i64], List[i64], List[i64], List[i64]): ([x], [x], [x], [x], [x])]
+    count := apply(callbacks[0], 3)
+    println("$count")

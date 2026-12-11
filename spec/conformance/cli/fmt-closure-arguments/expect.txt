@@ -1,0 +1,36 @@
+run: hd fmt collections.input
+same-text: collections.input want/collections.hd
+run: hd fmt --check collections.input
+stdout-json: []
+run: hd fmt collections.input
+same-text: collections.input want/collections.hd
+run: hd check want/collections.hd
+run: hd want/collections.hd
+stdout: 1
+run: hd fmt comments.input
+same-text: comments.input want/comments.hd
+run: hd fmt --check comments.input
+stdout-json: []
+run: hd fmt comments.input
+same-text: comments.input want/comments.hd
+run: hd check want/comments.hd
+run: hd want/comments.hd
+stdout: 1
+run: hd fmt named.input
+same-text: named.input want/named.hd
+run: hd fmt --check named.input
+stdout-json: []
+run: hd fmt named.input
+same-text: named.input want/named.hd
+run: hd check want/named.hd
+run: hd want/named.hd
+stdout: 1
+run: hd fmt positional.input
+same-text: positional.input want/positional.hd
+run: hd fmt --check positional.input
+stdout-json: []
+run: hd fmt positional.input
+same-text: positional.input want/positional.hd
+run: hd check want/positional.hd
+run: hd want/positional.hd
+stdout: 1

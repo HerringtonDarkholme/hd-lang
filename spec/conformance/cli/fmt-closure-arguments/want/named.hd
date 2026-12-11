@@ -1,0 +1,10 @@
+fn apply(f: fn(i64) -> (List[i64], List[i64], List[i64], List[i64], List[i64]), n: i64) -> usize:
+    let (a, _, _, _, _) = f(n)
+    a.len()
+
+pub fn main() -> void $ Console:
+    count := apply(
+        f=fn(x: i64) -> (List[i64], List[i64], List[i64], List[i64], List[i64]): ([x], [x], [x], [x], [x]),
+        n=3,
+    )
+    println("$count")
