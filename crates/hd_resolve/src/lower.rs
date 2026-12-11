@@ -3625,6 +3625,11 @@ impl Lower<'_, '_, '_> {
                 self.require_complete(t, self.src.span(c));
                 let t = crate::assoc::with_super_bindings(self.names.pool.types(), self.r, t);
                 data.keys.push(t);
+            } else if !data.keys.contains(&Ty::POISON) {
+                // A key that names no trait is reported; the poison key
+                // stands for it, so what the body needs from the row
+                // reports nothing more.
+                data.keys.push(Ty::POISON);
             }
         }
         self.names.pool.row(&data)

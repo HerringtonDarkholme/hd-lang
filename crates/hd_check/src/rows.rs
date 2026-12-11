@@ -262,6 +262,10 @@ impl KeyCandidates {
 }
 
 pub(crate) enum KeyIndex {
+    /// A row with a key whose name did not resolve: the resolver reported
+    /// it and kept a poison key, which supplies every key, so the row's
+    /// requirements report nothing more.
+    Poisoned,
     Small(Vec<(Ty, std::sync::Arc<hd_types::solver::SupertraitKeyIndex>)>),
     Indexed {
         all: hd_base::HashSet<Ty>,
@@ -277,6 +281,9 @@ impl KeyIndex {
 
     pub(crate) fn new(cx: &BodyCx<'_>, pool: hd_types::Types<'_>, keys: &[Ty]) -> Self {
         crate::work::scan_work(keys.len());
+        if keys.contains(&Ty::POISON) {
+            return Self::Poisoned;
+        }
         if keys.len() <= Self::SMALL {
             return Self::Small(
                 keys.iter()
@@ -302,6 +309,7 @@ impl KeyIndex {
     /// The first key, in the row's order, that supplies `want`.
     pub(crate) fn supplier(&self, pool: hd_types::Types<'_>, want: Ty) -> Option<Ty> {
         match self {
+            Self::Poisoned => Some(want),
             Self::Small(keys) => keys
                 .iter()
                 .find(|(h, supers)| {
@@ -334,6 +342,7 @@ impl KeyIndex {
     /// a nearer scope binds a subtrait that could supply them.
     pub(crate) fn direct_supplier(&self, pool: hd_types::Types<'_>, want: Ty) -> Option<Ty> {
         match self {
+            Self::Poisoned => Some(want),
             Self::Small(keys) => keys.iter().find_map(|(have, _)| {
                 crate::work::scan_work(1);
                 key_is(pool, *have, *have, want).then_some(*have)

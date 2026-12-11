@@ -501,6 +501,7 @@ lang/names/name-categories/type-name-forms-a-struct-called-with-one-argument-is-
 lang/names/name-categories/type-name-forms-a-struct-called-with-two-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/names/name-categories/type-name-forms-a-struct-called-with-a-named-argument-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/requirements/requirement-rows/requirement-keys/type-name-forms-a-requirement-key-naming-no-trait-is-unknown.hd	type	reject:unknown-trait	lang/11-requirements-and-suspension.md#r-req.key.traits
+lang/requirements/requirement-rows/requirement-keys/a-row-key-naming-no-trait-is-its-only-error.hd	type	reject:unknown-trait	lang/11-requirements-and-suspension.md#r-req.key.in-scope.only-error
 lang/names/name-categories/type-name-forms-map-called-bare-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/names/name-categories/type-name-forms-map-called-with-colon-type-arguments-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/names/name-categories/type-name-forms-map-called-with-colon-type-arguments-under-an-annotation-is-a-type-used-as-a-value.hd	type	reject:type-used-as-value	lang/03-names-and-scopes.md#r-names.type-as-value

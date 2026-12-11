@@ -313,7 +313,13 @@ pub fn entry_point(cx: &HeaderCx<'_>, it: &Item, host: &[DefId]) -> StageResult<
         });
         return Ok(out);
     }
-    for key in pool.row_data(sig.row).keys {
+    // A poison key stands for a key whose name the resolver reported.
+    for key in pool
+        .row_data(sig.row)
+        .keys
+        .into_iter()
+        .filter(|&k| k != Ty::POISON)
+    {
         let bare = key;
         let def = match pool.get(bare) {
             TyData::TraitValue { def, .. } => def,

@@ -1,0 +1,11 @@
+# test: a row key that names no trait is the only error: the body's uses of the row report nothing more
+# Spec 11 Requirement Keys: req.key.in-scope, req.key.in-scope.only-error (#3031).
+trait Log:
+    fn line(&self, text: string) -> void
+
+fn note() -> void $ Log:
+    $.use(Log).line("note")
+
+fn run() -> void $ Lgo: # diagnostic: unknown-trait
+    note()
+    $.use(Log).line("run")
