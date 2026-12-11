@@ -94,6 +94,8 @@ export interface CaseRecord extends DynamicRecord {
   failure?: string;
   // A notice for the case's report, such as an ignored regression file.
   notice?: string;
+  // Summary of cases dropped past the property draw limit.
+  overruns?: string;
   skipped?: string;
   category?: string;
   message?: string;
@@ -638,8 +640,8 @@ function reportOf({ context, report, kept, first, us }: DynamicRecord): Dynamic 
   const base = reportedRun(report, kept, first);
   const shown = report.panicked ? base : { ...base, status: report.failed ? 1 : 0, trapped: false };
   const extra = Object.fromEntries(
-    ["input", "notice", "shrink"]
-      .filter((key) => report[key] !== null)
+    ["input", "notice", "shrink", "overruns"]
+      .filter((key) => report[key] != null)
       .map((key) => [key, report[key]]),
   );
   const run = {

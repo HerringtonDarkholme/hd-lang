@@ -226,6 +226,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
         inputs: hd_base::HashMap::default(),
         shrinks: hd_base::HashMap::default(),
         notices: hd_base::HashMap::default(),
+        overruns: hd_base::HashMap::default(),
         text: String::new(),
         passed: 0,
         failed: 0,
@@ -1887,6 +1888,9 @@ fn run(
         if let Some(shrink) = &c.shrink {
             report.shrinks.insert(k.clone(), shrink.clone());
         }
+        if let Some(overruns) = &c.overruns {
+            report.overruns.insert(k.clone(), overruns.clone());
+        }
         if let Some(notice) = &c.notice {
             report.notices.insert(k.clone(), notice.clone());
         }
@@ -2202,6 +2206,7 @@ struct Report {
     shrinks: hd_base::HashMap<CaseKey, String>,
     /// A case's notice, which its report prints whatever its outcome.
     notices: hd_base::HashMap<CaseKey, String>,
+    overruns: hd_base::HashMap<CaseKey, String>,
     text: String,
     passed: usize,
     failed: usize,
@@ -2237,6 +2242,10 @@ impl Report {
             let repro = repro(c, &name, seeds.get(i).copied().flatten());
             let input = self.inputs.remove(&k);
             let shrink = self.shrinks.remove(&k);
+            let overruns = self.overruns.remove(&k);
+            let suffix = overruns
+                .as_ref()
+                .map_or_else(String::new, |text| format!(" ({text})"));
             let mut t = String::new();
             if let Some(notice) = self.notices.remove(&k) {
                 let _ = writeln!(t, "NOTE {at}: {name}\n    {notice}");
@@ -2245,12 +2254,15 @@ impl Report {
             let (outcome, message) = match r {
                 CaseResult::Passed { .. } => {
                     self.passed += 1;
+                    if overruns.is_some() {
+                        let _ = writeln!(t, "PASS {at}: {name}{suffix}");
+                    }
                     ("passed", String::new())
                 }
                 CaseResult::Failed { message } => {
                     self.failed += 1;
                     self.failing.push(i);
-                    let _ = writeln!(t, "FAIL {at}: {name}");
+                    let _ = writeln!(t, "FAIL {at}: {name}{suffix}");
                     for l in message.lines() {
                         let _ = writeln!(t, "    {l}");
                     }
@@ -2276,7 +2288,7 @@ impl Report {
                     } else {
                         format!("panic: {category}: {message}")
                     };
-                    let _ = writeln!(t, "PANIC {at}: {name}\n    {panic}");
+                    let _ = writeln!(t, "PANIC {at}: {name}{suffix}\n    {panic}");
                     // `cli.test.report.frame`: the frames follow the panic.
                     for f in &frames {
                         let _ = writeln!(t, "    {f}");
@@ -2295,16 +2307,24 @@ impl Report {
                 }
                 CaseResult::Ignored { reason } => {
                     self.ignored += 1;
-                    let _ = writeln!(t, "IGNORED {at}: {name} ({reason})");
+                    let _ = writeln!(t, "IGNORED {at}: {name} ({reason}){suffix}");
                     ("ignored", reason)
                 }
                 CaseResult::Unsupported { what } => {
                     self.unsupported += 1;
                     self.unrun.push(i);
-                    let _ = writeln!(t, "UNSUPPORTED {at}: {name} ({what} cannot run yet)");
+                    let _ = writeln!(
+                        t,
+                        "UNSUPPORTED {at}: {name} ({what} cannot run yet){suffix}"
+                    );
                     // JSON has no fourth outcome; as in text, it fails nothing.
                     ("ignored", format!("unsupported: {what} cannot run yet"))
                 }
+            };
+            let message = match overruns {
+                Some(summary) if message.is_empty() => summary,
+                Some(summary) => format!("{message}\n{summary}"),
+                None => message,
             };
             if self.rep.json {
                 let _ = writeln!(

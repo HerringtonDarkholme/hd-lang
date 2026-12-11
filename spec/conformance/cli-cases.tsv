@@ -19,9 +19,9 @@ fs-pending-special	cli.host.default-profile.granted,cli.engine.same-behavior
 json-check-error	cli.json.lines.build,cli.json.kind,cli.json.diagnostic,cli.json.diagnostic.fields,cli.json.summary.command-result,cli.json.summary.common-fields,cli.exit.hd-failure,cli.json.commands,cli.json.summary.check-counters
 json-check-clean	cli.json.lines.build,cli.json.summary.command-result,cli.json.summary.common-fields,cli.exit.success,cli.check.summary-mode,cli.check.output-options,cli.json.summary.check-counters
 json-check-warning	cli.json.diagnostic.fields,cli.json.summary.command-result,cli.json.summary.common-fields,cli.exit.success,cli.json.summary.check-counters
-json-test-pass	cli.json.lines.build,cli.json.test.result,cli.json.test.result.fields,cli.json.summary.common-fields,cli.json.summary.test-counters
-json-test-fail	cli.json.test.result,cli.json.test.result.fields,cli.json.summary.common-fields,cli.exit.test-failure
-json-test-ignored	cli.json.test.result.fields,cli.json.summary.common-fields,cli.exit.success
+json-test-pass	cli.json.lines.build,cli.json.test.result,cli.json.test.result.fields-with-overruns,cli.json.summary.common-fields,cli.json.summary.test-counters
+json-test-fail	cli.json.test.result,cli.json.test.result.fields-with-overruns,cli.json.summary.common-fields,cli.exit.test-failure
+json-test-ignored	cli.json.test.result.fields-with-overruns,cli.json.summary.common-fields,cli.exit.success
 json-file-location	cli.package.file,cli.json.diagnostic,cli.json.diagnostic.fields,cli.diagnostic.file
 install-cycle	cli.install.source,cli.install.executables,cli.install.no-executable,cli.install.update,cli.install.collision,cli.uninstall.one
 install-deny	cli.install.deny,cli.install.deny-once,cli.install.manifest-grants
@@ -116,7 +116,7 @@ dev-dependency-integration	cli.dep.path,cli.json.test.result
 dev-dependency-non-test	cli.dep.dev-use.remove-first,cli.diagnostic.file
 dev-dependency-cyclic-unit	cli.exit.hd-failure,cli.diagnostic.file
 test-outcomes	cli.exit.test-failure,cli.json.test.result,cli.json.test.order,cli.test.filter,cli.test.filter.none
-test-report	cli.test.report.pass,cli.test.report.heading,cli.test.report.failure,cli.test.report.repro,cli.test.report.ignored,cli.test.report.summary,cli.test.report.filter,cli.test.report.order,cli.test.report.stream,cli.exit.test-failure
+test-report	cli.test.report.pass-without-overruns,cli.test.report.heading,cli.test.report.failure,cli.test.report.repro,cli.test.report.ignored,cli.test.report.summary,cli.test.report.filter,cli.test.report.order,cli.test.report.stream,cli.exit.test-failure
 dbg-value-forms	cli.dbg.run
 dbg-closure-names-its-types	cli.dbg.run
 dbg-references	cli.dbg.run
@@ -133,7 +133,7 @@ exe-unselected-main-used	cli.exe.unselected-main.lint
 typeid-package-name	cli.run.default.one,cli.exit.program
 hash-of-two-runs	cli.run.default.one,cli.host.default-profile
 typeid-single-file	cli.file.run,cli.exit.program
-test-err-report	cli.exit.test-failure,cli.json.test.result,cli.json.test.result.fields
+test-err-report	cli.exit.test-failure,cli.json.test.result,cli.json.test.result.fields-with-overruns
 cap-total-deny	cli.cap.table.required-builtins,cli.json.run,cli.json.diagnostic.fields,cli.json.diagnostic.no-position,cli.json.summary.common-fields,cli.cap.value.false,cli.cap.total.needs,cli.cap.total.refuse,cli.cap.total.status,cli.cap.order.deny,cli.cap.source.production,cli.host.entry-binding,cli.host.default-profile,cli.host.default-profile.main-row,cli.cap.table,cli.cap.table.keys.with-package-host,cli.cap.flag.value,cli.cap.flag.commands,cli.cap.no-prompt,cli.cap.source.hd-run.entry,cli.cap.flag.unscoped
 policy-untimed-clock-denied	cli.cap.value.false,cli.cap.order.deny,cli.cap.flag.value,cli.engine.same-behavior
 cap-flag-overrides-table	cli.cap.order.flag,cli.cap.order.table,cli.cap.flag,cli.cap.scope.path,cli.cap.scope.path.relative,cli.cap.partial.refuse,cli.cap.table,cli.cap.table.keys.with-package-host,cli.cap.value.list,cli.cap.flag.value,cli.cap.flag.commands,cli.cap.no-prompt,cli.cap.source.hd-run.entry,cli.cap.scope.path.resolved
@@ -241,7 +241,7 @@ entry-exit-code-map	cli.file.run,cli.exit.program
 cli-automatic-help	cli.file.run,cli.exit.program
 cli-error-exit	cli.file.run,cli.exit.program
 entry-err-exit-default	cli.file.run,cli.exit.program
-result-expect-error-text	cli.exit.test-failure,cli.json.test.result.fields
+result-expect-error-text	cli.exit.test-failure,cli.json.test.result.fields-with-overruns
 test-snapshot-update	cli.test.snapshot.update,cli.test.snapshot.update.passing,cli.test.snapshot.update.form,cli.test.snapshot.update.omitted,cli.test.snapshot.update.rows,cli.test.snapshot.update.continue,cli.test.snapshot.update.accepted
 test-snapshot-update-non-literal	cli.test.snapshot.update.non-literal,cli.test.snapshot.update.unfixable
 test-doc-snapshot-update	cli.test.doc.update-prefix,cli.test.snapshot.update.form,cli.test.snapshot.update.omitted,cli.test.snapshot.update.accepted
@@ -282,7 +282,7 @@ test-leak-after-abandon	cli.test.leak.abandoned,cli.test.leak,cli.test.env.integ
 dbg-fetched-dependency	cli.dbg.dependency.lint
 cap-resolved-refusal	cli.cap.partial.path.resolved,cli.cap.partial.path.written
 commands-shrink-replay	cli.test.runner,cli.test.seed.report,cli.exit.test-failure
-property-discards	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
+property-discards	cli.test.runner,cli.test.report.failure,cli.test.report.overruns,cli.exit.test-failure
 property-failure-origin	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-generator-trap	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-list-nodes	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
@@ -433,11 +433,11 @@ cap-required-fixed-together	cli.cap.table.required-builtins,cli.check.fix.whole-
 cap-required-package-trait	cli.cap.table.keys.with-package-host,cli.check.fix.whole-package
 test-unreached-host-trait	cli.test.process,cli.host.entry-binding
 source-root-moves-modules	cli.check.default,cli.package.file,cli.run.default.one,cli.fmt.check
-panic-frames-test-json	cli.test.report.frame,cli.test.report.pass,cli.test.report.filter,cli.json.test.result.fields
+panic-frames-test-json	cli.test.report.frame,cli.test.report.pass-without-overruns,cli.test.report.filter,cli.json.test.result.fields-with-overruns
 panic-frames-track-caller	cli.exit.program,cli.engine.same-behavior,cli.wasm.run
 host-random	cli.file.run,cli.cap.total.refuse,cli.cap.total.message
 host-files-inside-grant	cli.file.run,cli.cap.flag.value
-test-runs-task-by-name	cli.test.tasks.run,cli.json.test.result.fields
+test-runs-task-by-name	cli.test.tasks.run,cli.json.test.result.fields-with-overruns
 name-dot-manifest	cli.name.dot,cli.name.dot.manifest,cli.name.dot.diagnostic,cli.exit.hd-failure
 name-dot-dependency	cli.name.dot,cli.name.dot.manifest,cli.name.dot.diagnostic,cli.dep.reached,cli.exit.hd-failure
 name-dot-key	cli.name.dot.key,cli.name.dot.diagnostic,cli.dep.invalid,cli.dep.key.name-flag,cli.exit.hd-failure
@@ -461,7 +461,7 @@ test-absolute-paths	cli.test.process,cli.test.process.cwd,cli.host.default-profi
 fs-copy-tree	cli.cap.scope.write-not-read
 thread-stop-holding-a-lock	cli.file.run,cli.exit.program
 thread-block-on-waits	cli.file.run,cli.exit.success
-runtime-skip	cli.json.test.result.fields,cli.test.report.ignored,cli.test.report.summary
+runtime-skip	cli.json.test.result.fields-with-overruns,cli.test.report.ignored,cli.test.report.summary
 fs-open-options	cli.file.run,cli.cap.flag.value
 process-terminate	cli.test.process,cli.host.default-profile.granted
 process-kill-timer	cli.test.process
@@ -513,3 +513,4 @@ doc-include-unreadable	cli.doc.include.read
 doc-include-update	cli.doc.include.update,cli.test.doc.source
 doc-include-change	cli.doc.include.readers,cli.test.doc.source
 doc-include-metadata	cli.doc.include.metadata,cli.doc.name.dependency,cli.doc.include.path,cli.doc.include.readers
+test-property-draw-overruns	cli.test.report.overruns,cli.test.report.overruns-pass,cli.json.test.message-overruns,cli.exit.test-failure

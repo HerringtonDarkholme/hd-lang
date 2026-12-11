@@ -391,6 +391,7 @@ wire_struct! {
         pub skipped: Option<String>,
         pub failure: Option<String>,
         pub notice: Option<String>,
+        pub overruns: Option<String>,
         pub regression: Option<String>,
         pub shrink: Option<String>,
     }

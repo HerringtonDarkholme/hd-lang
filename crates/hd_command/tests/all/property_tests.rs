@@ -154,6 +154,68 @@ fn too_many_discards_fail_the_property() {
     );
 }
 
+/// Draw overruns after ten valid cases remain a passing property's report,
+/// in text and the existing JSON message, rather than a silent replacement.
+#[test]
+fn property_draw_overruns_are_visible_after_the_valid_window() {
+    let root = package(
+        "hd-props-draw-overrun-report",
+        include_str!("../../../../spec/conformance/cli/test-property-draw-overruns/report.hd"),
+    );
+    let out = hd_test(&root, &["--seed", "1"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout),
+        "PASS src/lib.hd:14: later overrun (1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes)\n\
+         test result: ok. 1 passed; 0 failed; 0 ignored\n"
+    );
+    let out = hd_test(&root, &["--seed", "1", "--format", "json"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout),
+        "{\"kind\":\"test\",\"name\":\"later overrun\",\"outcome\":\"passed\",\"message\":\"1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes\"}\n\
+         {\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":1,\"failed\":0,\"ignored\":0,\"status\":0}\n"
+    );
+}
+
+/// The early draw-limit failure names the limit, overrun count and remedy.
+#[test]
+fn property_draw_overruns_fail_at_the_health_threshold() {
+    let root = package(
+        "hd-props-draw-overrun-health",
+        include_str!("../../../../spec/conformance/cli/test-property-draw-overruns/health.hd"),
+    );
+    let out = hd_test(&root, &["--seed", "1"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let shown = text(&out.stdout);
+    assert!(
+        shown.contains(
+            "draw limits (256 draws or 16,384 draw-buffer bytes) in 20 cases after 0 valid cases"
+        ),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("raise the draw limit or draw less per case"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(
+            "20 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"
+        ),
+        "{shown}"
+    );
+    let out = hd_test(&root, &["--seed", "1", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let shown = text(&out.stdout);
+    assert!(shown.contains("\"outcome\":\"failed\""), "{shown}");
+    assert!(
+        shown.contains(
+            "20 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"
+        ),
+        "{shown}"
+    );
+}
+
 /// A runner reads a panic's category from the host, never from standard
 /// error: a message that imitates a report line neither passes an
 /// `expect_panic` of the imitated category nor discards a property case

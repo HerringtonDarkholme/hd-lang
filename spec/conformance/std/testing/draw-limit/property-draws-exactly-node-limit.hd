@@ -1,0 +1,16 @@
+# test: a case that draws exactly 256 nodes still runs its body
+# std-testing.limit.nodes and std-testing.limit.
+use std.testing.{Choices, assert_equal, it_prop_with}
+
+fn exactly_at_limit(c: &mut Choices) -> usize:
+    for _ in 0..256:
+        _ := c.bool()
+    256
+
+tests:
+    it_prop_with(
+        "exactly 256 draws run the body",
+        gen=exactly_at_limit,
+        cases=1,
+        prop=fn!(n: usize): assert_equal(n, 256)
+    )

@@ -38,6 +38,15 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - Documentation text now keeps trailing spaces, including Markdown hard
   breaks, as `lex.doc.text` requires. Reflected documentation strings can
   therefore include spaces that older builds removed.
+- Property tests now fail after 20 draw-limit overruns before 10 valid
+  generated cases. Any overrun also appears on the property's result line
+  and in its JSON `message`, including for passing tests. Each case still
+  has limits of 256 draws or 16,384 draw-buffer bytes; draw a seed and expand
+  it for larger inputs.
+- Derived `Arbitrary` generation stops recursive members and their containers
+  at half the existing draw limit. A recursive member takes its simplest value;
+  a container in that context stops at its next continuation. Generated inputs
+  for an existing seed can change, and saved recursive inputs can replay differently.
 
 - Optimized checked builds preserve null-release observations during module
   initialization in std as well as user code. Reported no-op count totals

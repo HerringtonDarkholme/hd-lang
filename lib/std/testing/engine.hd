@@ -77,6 +77,8 @@ pub struct PropertyReport:
     pub skipped: string? = .None
     pub failure: string?
     pub notice: string?
+    ## Cases dropped past the draw limit, when any occurred in this run.
+    pub overruns: string? = .None
     ## The regression file's new text, `.None` to leave the file alone.
     pub regression: string?
     ## The shrink session's counters (`std-testing.prop.counters`).
@@ -164,6 +166,8 @@ struct Prop:
     size: i32
     passed: usize
     discarded: u64
+    overruns: u64
+    generation_overruns: u64
     saved: List[i64]?
     notice: string?
     expect_panic: string?
@@ -1624,6 +1628,7 @@ fn verdict(
         input: input,
         failure: failure,
         notice: p.notice,
+        overruns: overrun_note(p),
         regression: .None,
         shrink: .None,
     }
@@ -1664,6 +1669,7 @@ fn failure(p: *mut Prop, at: usize, s: (*mut Shrinker)?) -> PropertyReport:
         input: .Some(input),
         failure: .None,
         notice: p.notice,
+        overruns: overrun_note(p),
         regression: regression,
         shrink: counts,
     }
@@ -1675,6 +1681,12 @@ fn node_text(tag: i64, bits: i64) -> string:
     if tag == 257:
         return "i $bits"
     "f 0x${u64(bits):016x}"
+
+fn overrun_note(p: *mut Prop) -> string?:
+    if p.overruns == 0:
+        return .None
+    noun := if p.overruns == 1: "case" else: "cases"
+    .Some("${p.overruns} $noun dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes")
 
 # A regression file's nodes (`std-testing.prop.regression-format`), or
 # `.None` for a file in another format, which is ignored with its notice
@@ -1735,6 +1747,8 @@ fn advance(input: EngineInput) -> EngineStep:
                     size: 0,
                     passed: 0,
                     discarded: 0,
+                    overruns: 0,
+                    generation_overruns: 0,
                     saved: saved.unwrap_or(.None),
                     notice: if saved == .Some(.None): .Some(unsupported()) else: .None,
                     expect_panic: spec.expect_panic,
@@ -1774,6 +1788,8 @@ fn current() -> *mut Prop:
 
 fn ran(p: *mut Prop, r: Run) -> EngineStep:
     p.last = .Some(r)
+    if r.outcome == 2:
+        p.overruns = p.overruns + 1
     # One outcome route covers generation, either replay and every shrink phase.
     match r.skipped:
         .Some(reason) =>
@@ -1789,7 +1805,10 @@ fn ran(p: *mut Prop, r: Run) -> EngineStep:
         if r.outcome == 4:
             return found(p, r)
         if r.outcome == 1 || r.outcome == 2:
-            return discard(p)
+            generated := match r.request:
+                .Some(q) => q.example.is_none() && q.mode == 0
+                .None => false
+            return discard(p, r.outcome == 2 && generated)
         return next(p)
     if p.stage == 1 || p.stage == 2:
         return reproduced(p, r)
@@ -1802,8 +1821,14 @@ fn ran(p: *mut Prop, r: Run) -> EngineStep:
 
 # A discarded case, or one that drew past the limit, counts against the
 # property's discard limit (`std-testing.prop.discard-limit`).
-fn discard(p: *mut Prop) -> EngineStep:
+fn discard(p: *mut Prop, overrun: bool) -> EngineStep:
     p.discarded = p.discarded + 1
+    if overrun:
+        p.generation_overruns = p.generation_overruns + 1
+        # Hypothesis's data_too_large health window closes at ten valid cases.
+        if p.passed < 10 && p.generation_overruns == 20:
+            message := "the property exceeded the draw limits (256 draws or 16,384 draw-buffer bytes) in 20 cases after ${p.passed} valid cases; raise the draw limit or draw less per case\n"
+            return report(p, verdict(p, true, .None, message, .None))
     if p.discarded > 10 * u64(p.cases):
         count := p.discarded
         limit := "more than 10 times its ${p.cases} cases"
@@ -2068,6 +2093,114 @@ tests:
         assert_equal(batched(0, .Some(discarded)), "batch 2 seed 23 size 0")
         assert_equal(batched(1, .Some(discarded)), "batch 1 seed 25 size 1")
         assert_equal(batched(1, .None), "pass")
+
+    fn draw_stop(status: u64, mode: i32) -> CaseRecord:
+        let mut r = passing([])
+        r.buffer = .Some(buffer(status, []))
+        let mut q = ask(0)
+        q.mode = mode
+        r.request = .Some(q)
+        r
+
+    fn final_report(step: EngineStep) -> PropertyReport:
+        match step:
+            .Report(r) => r
+            _ => panic("expected the property report")
+
+    it("nineteen overruns before ten valid cases do not fail"):
+        _ := advance(.Start(spec(9, 0)))
+        for _ in 0..19:
+            assert(
+                shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) })))
+                    .starts_with("batch "),
+            )
+        r := final_report(advance(.Batched(BatchResult { passed: 9, stopped: .None })))
+        assert(!r.failed)
+        assert_equal(
+            r.overruns,
+            .Some("19 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"),
+        )
+
+    it("the twentieth generated overrun before ten valid cases fails"):
+        _ := advance(.Start(spec(100, 0)))
+        _ := advance(.Batched(BatchResult { passed: 9, stopped: .Some(draw_stop(2, 0)) }))
+        for _ in 0..18:
+            _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
+        assert_equal(current().generation_overruns, 19)
+        r := final_report(
+            advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) })),
+        )
+        assert(r.failed)
+        assert(r.stderr.contains("256 draws or 16,384 draw-buffer bytes"))
+        assert(r.stderr.contains("20 cases after 9 valid cases"))
+        assert(r.stderr.contains("raise the draw limit or draw less per case"))
+        assert_equal(
+            r.overruns,
+            .Some("20 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"),
+        )
+
+    it("the tenth batched valid case disables the overrun health check"):
+        _ := advance(.Start(spec(11, 0)))
+        _ := advance(.Batched(BatchResult { passed: 9, stopped: .Some(draw_stop(2, 0)) }))
+        for _ in 0..18:
+            _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
+        assert(
+            shape(advance(.Batched(BatchResult { passed: 1, stopped: .Some(draw_stop(2, 0)) })))
+                .starts_with("batch "),
+        )
+        _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
+        r := final_report(advance(.Batched(BatchResult { passed: 1, stopped: .None })))
+        assert(!r.failed)
+        assert_equal(
+            r.overruns,
+            .Some("21 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"),
+        )
+
+    it("ordinary discards do not count as draw overruns"):
+        _ := advance(.Start(spec(10, 0)))
+        for _ in 0..19:
+            _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(1, 0)) }))
+        _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
+        assert_equal(current().discarded, 20)
+        assert_equal(current().generation_overruns, 1)
+        r := final_report(advance(.Batched(BatchResult { passed: 10, stopped: .None })))
+        assert(!r.failed)
+        assert_equal(
+            r.overruns,
+            .Some("1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"),
+        )
+
+    it("a replay overrun is reported outside the generation health count"):
+        let mut s = spec(1, 0)
+        s.saved = .Some("hd-choices 2 assertion-failed\ni 0\n")
+        _ := advance(.Start(s))
+        _ := advance(.Ran(draw_stop(2, 2)))
+        assert_equal(current().generation_overruns, 0)
+        r := final_report(advance(.Batched(BatchResult { passed: 1, stopped: .None })))
+        assert(!r.failed)
+        assert_equal(
+            r.overruns,
+            .Some("1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"),
+        )
+
+    it("a shrink overrun cannot trigger the generation health check"):
+        _ := advance(.Start(spec(100, 30)))
+        _ := advance(.Batched(BatchResult { passed: 9, stopped: .Some(draw_stop(2, 0)) }))
+        for _ in 0..18:
+            _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
+        _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(failing([8])) }))
+        assert_equal(current().stage, 3)
+        step := advance(.Ran(draw_stop(2, 1)))
+        assert_equal(current().generation_overruns, 19)
+        assert_equal(current().overruns, 20)
+        let r = match step:
+            .Report(r) => r
+            .Run(r) => r.fallback.expect("a shrink's stopped-worker report")
+            _ => panic("a shrink does not generate a batch")
+        assert_equal(
+            r.overruns,
+            .Some("20 cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"),
+        )
 
     # r-std-testing.prop.discard-limit, r-std-testing.prop.regression-unsupported:
     # a format 1 file, from before an integer was one node (#2565), is

@@ -98,6 +98,8 @@ pub struct CaseRun {
     pub snapshots: Vec<Recorded>,
     /// A notice for the case's report, such as an ignored regression file.
     pub notice: Option<String>,
+    /// Cases dropped past the property draw limit.
+    pub overruns: Option<String>,
     /// A shrunk property failure's counters (`std-testing.prop.counters`).
     pub shrink: Option<String>,
 }
@@ -132,6 +134,7 @@ impl CaseRun {
             frames: body.frames,
             snapshots: Vec::new(),
             notice: None,
+            overruns: None,
             shrink: None,
         }
     }

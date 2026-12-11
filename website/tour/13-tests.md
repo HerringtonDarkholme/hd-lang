@@ -32,6 +32,11 @@ it_prop("shipping never drops below the base", prop=fn!(grams: u16):
 `it_each` and `it_prop` come from `std.testing`, so the block starts with a
 `use`.
 
+A property case has limits of 256 draws or 16,384 draw-buffer bytes. Cases that exceed them
+are dropped and reported with their count and limit. Twenty overruns
+before ten valid generated cases fail the test. For larger inputs, draw
+one seed and expand it with a deterministic generator.
+
 **Test it.** Press **Test**. `hd test` does not run a script body, so this
 page has no top-level `println`. One example, two table rows and one property
 give `4 tests passed`.
