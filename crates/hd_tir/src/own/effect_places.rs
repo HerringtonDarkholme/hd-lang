@@ -84,7 +84,15 @@ impl Places {
                 }
                 Tag::Ref if w & ref_word::LOCAL != 0 => {
                     let (_, element) = out.get(b, a);
-                    if element {
+                    let place = b.view(a);
+                    let checked_element = matches!(place.root, Root::Local(_) | Root::Value(_))
+                        && place.steps(b).any(|step| {
+                            super::flow::charge(1);
+                            matches!(step, Proj::Elem(_))
+                        });
+                    if checked_element {
+                        Origin::Elements
+                    } else if element {
                         Origin::External
                     } else {
                         out.source_at(b, a, i)
@@ -167,8 +175,9 @@ impl Places {
     }
 
     /// The exact object a reference value points into. Unknown producers,
-    /// reassigned bindings, nested reference fields and buffer elements stay
-    /// external. This is cached once per producer, never walked per call.
+    /// reassigned bindings and nested reference fields stay external. Checked
+    /// element loans retain external memory but cannot change the parent
+    /// descriptor. This is cached once per producer, never walked per call.
     pub(super) fn reference_source(&self, word: u32) -> Origin {
         Ref(word).as_inst().map_or(Origin::External, |value| {
             self.reference_sources[value.0 as usize]

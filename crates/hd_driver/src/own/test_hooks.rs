@@ -929,6 +929,7 @@ pub struct CallEffect {
     pub operation: Option<hd_base::BuiltinOp>,
     pub declared: bool,
     pub owned: bool,
+    pub shapes: u64,
     pub inliner: bool,
 }
 
@@ -972,12 +973,14 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
                 hd_tir::ir::Callee::Item { def, .. } => def,
                 hd_tir::ir::Callee::TraitMethod { method, .. } => method,
             };
+            let effects = hd_tir::own::OwnCx::call_writes(env, &callee);
             CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
                 operation: env.builtin(def),
                 declared: env.declared_may_write(&callee),
-                owned: hd_tir::own::OwnCx::call_writes(env, &callee).any(),
+                owned: effects.any(),
+                shapes: effects.shapes,
                 inliner: hd_opt::inline::InlineEnv::call_may_write(env, &callee),
             }
         })

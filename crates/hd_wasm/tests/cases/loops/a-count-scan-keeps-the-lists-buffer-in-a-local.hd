@@ -1,5 +1,7 @@
 # @dump: wat
 # @build: wasmtime release
+# expected: infer that raw buffer fill keeps the extent (#3038). Without
+# the removed named whitelist, the loop has a guard and checked fallback.
 # A list lent with `&mut` to a call lives in a frame slot. A loop whose
 # list no reference reaches while it runs still keeps the buffer and the
 # length in locals, as for a list in Wasm locals (#2863): the scan loads

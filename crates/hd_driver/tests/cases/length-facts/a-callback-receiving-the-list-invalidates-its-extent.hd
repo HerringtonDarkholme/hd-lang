@@ -1,0 +1,20 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+use std.meta.inline
+
+@inline(.Never)
+fn apply(xs: &mut List[usize], callback: fn(&mut List[usize]) -> void) -> void:
+    callback(xs)
+
+@inline(.Never)
+fn probe_changed(n: usize) -> usize:
+    let mut xs = [for i in 0..n => i]
+    apply(&mut xs, fn(items: &mut List[usize]) -> void: items.clear())
+    let sum: usize = 0
+    # subject
+    for i in 0..n:
+        sum += xs[i]
+    sum
+
+pub fn main() -> void $ Console:
+    println(probe_changed(2))

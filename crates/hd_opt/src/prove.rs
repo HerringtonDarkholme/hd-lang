@@ -102,9 +102,8 @@ pub trait Cx {
     /// (`hd_tir::own::Summary::writes`).
     fn call_writes(&self, callee: &Callee) -> bool;
     /// Whether a call of `callee` keeps the length of the list its
-    /// argument `k` lends: a std method that changes elements only
-    /// (`hd_resolve::KnownItems::list_keeps_length`). `false` proves
-    /// nothing.
+    /// argument `k` lends, from its inferred shape effects. `false`
+    /// proves nothing.
     fn keeps_length(&self, _callee: &Callee, _k: usize) -> bool {
         false
     }

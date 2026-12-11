@@ -46,6 +46,7 @@ fn put_writes(w: &mut Writer, v: Writes) {
     w.u8(u8::from(v.external));
     w.u64(v.parameters);
     w.u64(v.handles);
+    w.u64(v.shapes);
 }
 
 fn get_writes(r: &mut Reader<'_>) -> Writes {
@@ -53,6 +54,7 @@ fn get_writes(r: &mut Reader<'_>) -> Writes {
         external: r.u8() != 0,
         parameters: r.u64(),
         handles: r.u64(),
+        shapes: r.u64(),
     }
 }
 
@@ -64,6 +66,7 @@ fn put_origin(w: &mut Writer, o: Origin) {
             w.u32(k);
         }
         Origin::External => w.u8(2),
+        Origin::Elements => w.u8(3),
     }
 }
 
@@ -72,6 +75,7 @@ fn get_origin(r: &mut Reader<'_>) -> Option<Origin> {
         0 => Origin::Private,
         1 => Origin::Parameter(r.u32()),
         2 => Origin::External,
+        3 => Origin::Elements,
         _ => return None,
     })
 }
@@ -270,5 +274,65 @@ impl Run<'_> {
             .inlined_decoded
             .push(self.names().path(n.0));
         hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms).map(|(b, _)| b)
+    }
+}
+
+#[cfg(test)]
+mod shape_wire_tests {
+    use super::*;
+
+    #[test]
+    fn cached_equations_preserve_independent_shape_bits() {
+        for writes in [
+            Writes::default(),
+            Writes::parameter(0),
+            Writes::parameter(0).elements(),
+            Writes {
+                shapes: 1 << 63,
+                ..Writes::default()
+            },
+            Writes::handle(3),
+            Writes::EXTERNAL,
+            Writes {
+                shapes: 0,
+                ..Writes::EXTERNAL
+            },
+        ] {
+            let mut encoded = Writer::default();
+            put_writes(&mut encoded, writes);
+            let mut reader = Reader::new(&encoded.bytes);
+            assert_eq!(get_writes(&mut reader), writes);
+            assert!(reader.ok() && reader.at_end());
+        }
+    }
+
+    #[test]
+    fn conditional_loans_keep_their_shape_effect_on_the_wire() -> Result<(), String> {
+        let writes = Writes {
+            shapes: 4,
+            ..Writes::parameter(1).elements()
+        };
+        let mut encoded = Writer::default();
+        put_transfer(&mut encoded, &Transfer::Any(writes));
+        let mut reader = Reader::new(&encoded.bytes);
+        let Some(Transfer::Any(decoded)) = get_transfer(&mut reader) else {
+            return Err("a conditional loan must round-trip".to_owned());
+        };
+        assert_eq!(decoded, writes);
+        assert!(reader.ok() && reader.at_end());
+        Ok(())
+    }
+
+    #[test]
+    fn element_loan_origins_round_trip() -> Result<(), String> {
+        let mut encoded = Writer::default();
+        put_transfer(&mut encoded, &Transfer::Arguments(vec![Origin::Elements]));
+        let mut reader = Reader::new(&encoded.bytes);
+        let Some(Transfer::Arguments(arguments)) = get_transfer(&mut reader) else {
+            return Err("an element loan must round-trip".to_owned());
+        };
+        assert_eq!(arguments, [Origin::Elements]);
+        assert!(reader.ok() && reader.at_end());
+        Ok(())
     }
 }

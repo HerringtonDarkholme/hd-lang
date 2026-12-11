@@ -1,0 +1,44 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+# expected: fill keeps a caller check because of raw buffer writes;
+# sort_by_key keeps one because it replaces the whole list (#3038).
+# sort/sort_by keep checks because raw moves and header hiding still write
+# the descriptor; the comparator alone no longer invalidates its shape.
+# Header hiding remains required while raw moves duplicate GC edges.
+use std.meta.inline
+
+@inline(.Never)
+fn former(n: usize) -> (usize, usize, usize, usize, usize, usize):
+    if n < 2:
+        return (0, 0, 0, 0, 0, 0)
+    let mut filled = [for i in 0..n => n - i]
+    let mut reversed = [for i in 0..n => n - i]
+    let mut swapped = [for i in 0..n => n - i]
+    let mut sorted = [for i in 0..n => n - i]
+    let mut compared = [for i in 0..n => n - i]
+    let mut keyed = [for i in 0..n => n - i]
+    filled.fill(7)
+    reversed.reverse()
+    swapped.swap(0, 1)
+    sorted.sort()
+    compared.sort_by(fn(a: &usize, b: &usize) -> Ordering: a.cmp(b))
+    keyed.sort_by_key(fn(x: &usize) -> usize: *x)
+    let s0: usize = 0
+    let s1: usize = 0
+    let s2: usize = 0
+    let s3: usize = 0
+    let s4: usize = 0
+    let s5: usize = 0
+    # subject
+    for i in 0..n:
+        s0 += filled[i]
+        s1 += reversed[i]
+        s2 += swapped[i]
+        s3 += sorted[i]
+        s4 += compared[i]
+        s5 += keyed[i]
+    (s0, s1, s2, s3, s4, s5)
+
+pub fn main() -> void $ Console:
+    let (a, b, c, d, e, f) = former(5)
+    println("$a $b $c $d $e $f")

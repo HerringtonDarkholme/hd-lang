@@ -1738,6 +1738,7 @@ impl<'a> AllocationOrigins<'a> {
                 .map_or(Origin::External, |v| self.room(places, v)),
             _ => Origin::External,
         };
+        let origin = origin.raw();
         self.rooms[i] = Some(origin);
         origin
     }
@@ -2046,12 +2047,52 @@ impl<'a> WriteEffects<'a> {
             direct: Writes::default(),
             calls: Vec::new(),
         };
+        // A borrowed result may expose the descriptor after the call. A
+        // possible finalizer may change aliased state while locals die.
+        // cost: one local census alongside the existing instruction walk.
+        if self.suspends
+            || b.sub_root
+                .first()
+                .is_some_and(|&root| cx.holds_local_ref(b.ty[root as usize]))
+            || b.local_ty.iter().any(|&ty| {
+                flow::charge(1);
+                cx.holds_drop(ty) != Tri::No
+            })
+        {
+            out.direct.shapes = u64::MAX;
+        }
         for (i, &consumer) in lending.iter().enumerate() {
             if active.get(i) == Some(&false) || read_only_calls.get(i) == Some(&true) {
                 continue;
             }
             flow::charge(1);
             let [a, _] = b.data[i];
+            if cx.holds_drop(b.ty[i]) != Tri::No
+                || (b.tags[i] == Tag::Return
+                    && b.value_ty(a).is_some_and(|ty| cx.holds_local_ref(ty)))
+            {
+                out.direct.shapes = u64::MAX;
+            }
+            if b.tags[i] == Tag::CallValue {
+                // Like rustc's &mut noalias / LLVM argument memory effects:
+                // ref.excl.place and ref.excl.alias.conflict prevent an
+                // unrelated alias from changing a live exclusive loan on
+                // normal return. Only received local loans expose shapes.
+                // Erased fn values cannot capture one (ref.local.escape.fn-capture).
+                // Cost: one visit per operand, including arguments past bit 63.
+                let mut writes = Writes {
+                    shapes: 0,
+                    ..Writes::EXTERNAL
+                };
+                for &value in std::iter::once(&a).chain(b.call_args(i)) {
+                    flow::charge(1);
+                    if b.value_ty(value).is_none_or(|ty| cx.holds_local_ref(ty)) {
+                        writes.shapes |= self.places.reference_source(value).writes().shapes;
+                    }
+                }
+                out.direct.join(writes);
+                continue;
+            }
             if b.tags[i] == Tag::Call {
                 if let Some(callee) = b.callee(i) {
                     match cx.call_memory(&callee) {
@@ -2068,10 +2109,14 @@ impl<'a> WriteEffects<'a> {
                                 transfer: Transfer::Arguments(arguments),
                             });
                         }
-                        CallMemory::Allocate
-                        | CallMemory::Derive(_)
-                        | CallMemory::Load(_)
-                        | CallMemory::Address(_) => {}
+                        CallMemory::Allocate | CallMemory::Derive(_) | CallMemory::Load(_) => {}
+                        CallMemory::Address(k) => {
+                            // A raw address can escape the checked loan graph.
+                            out.direct.shapes |=
+                                b.call_args(i).get(k as usize).map_or(u64::MAX, |&value| {
+                                    self.places.reference_source(value).raw().writes().shapes
+                                });
+                        }
                         CallMemory::Write(k) => {
                             let address = origins.call_args(i).get(k as usize).copied();
                             if !address.is_some_and(|value| origins.fresh_before(value, i)) {
@@ -2129,6 +2174,15 @@ impl<'a> WriteEffects<'a> {
                 }
                 _ => Writes::EXTERNAL,
             };
+            if matches!(
+                b.tags[i],
+                Tag::IsUnique | Tag::FlagSet | Tag::FlagClear | Tag::Ref
+            ) || (matches!(b.tags[i], Tag::Store | Tag::Read)
+                && !matches!(b.view(a).root, Root::Ptr(_))
+                && self.places.get(b, a).1)
+            {
+                writes = writes.elements();
+            }
             // Releasing the previous counted/Drop-bearing value can run
             // external destruction even when its slot is private. Its
             // replacement has the destination's checked type.
@@ -2697,6 +2751,222 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    struct Shapes;
+    crate::own_cx!(
+        Shapes,
+        [
+            temporary_owner_name,
+            counted,
+            pass,
+            pass_value,
+            may_write,
+            parts,
+            received,
+            holds_coll
+        ],
+        {
+            fn holds_drop(&self, ty: Ty) -> super::Tri {
+                super::OwnCx::holds_drop(&Cx, ty)
+            }
+            fn holds_local_ref(&self, ty: Ty) -> bool {
+                ty == LOCAL_REF
+            }
+            fn call_memory(&self, callee: &Callee) -> super::CallMemory {
+                if matches!(callee, Callee::Item { def, .. } if def.raw() == 20) {
+                    super::CallMemory::Address(0)
+                } else {
+                    super::CallMemory::None
+                }
+            }
+        }
+    );
+
+    #[test]
+    fn dynamic_calls_invalidate_only_received_shapes() -> Result<(), String> {
+        use super::memory_effects::Writes;
+        use crate::ir::{Place, PlaceRoot, Proj, ref_word};
+        for case in [
+            "unrelated",
+            "whole",
+            "element",
+            "aggregate",
+            "wide",
+            "await",
+        ] {
+            let n = NodeIdx::from_raw(1);
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let block = b.open_block();
+            let xs = b.local(LOCAL_REF, Symbol::NONE, local_flags::PARAM, n);
+            let function = b.const_value(Ty::I32, 0);
+            let mut args = Vec::new();
+            if matches!(case, "whole" | "wide") {
+                if case == "wide" {
+                    args.resize(70, function);
+                }
+                args.push(b.get(xs, LOCAL_REF, n));
+            } else if case == "element" {
+                let index = b.const_value(Ty::I32, 0);
+                let place = b.place(&Place {
+                    root: PlaceRoot::Local(xs),
+                    proj: vec![Proj::Deref, Proj::Elem(index)],
+                });
+                args.push(b.emit(Tag::Ref, place, ref_word::LOCAL, LOCAL_REF, n));
+            } else if case == "aggregate" {
+                // An opaque value carrying a loan supplies no exact origin.
+                args.push(call(&mut b, 8, &[], LOCAL_REF));
+            }
+            let record = b.call_args_record(&args, Providers::None);
+            let tag = if case == "await" {
+                Tag::AwaitValue
+            } else {
+                Tag::CallValue
+            };
+            b.emit(tag, function.0, record, Ty::VOID, n);
+            let root = b.close_block(block, None, Ty::VOID, n);
+            let body = b.finish(root, &[]).map_err(|e| format!("{case}: {e:?}"))?;
+            let effects = super::WriteEffects::new(&body)
+                .equation(&Shapes)
+                .evaluate(|_| Writes::default());
+            assert!(effects.external, "memory effects stay unknown: {case}");
+            let expected = match case {
+                "unrelated" | "element" => 0,
+                "whole" | "wide" => 1,
+                _ => u64::MAX,
+            };
+            assert_eq!(effects.shapes, expected, "{case}: {effects:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn shape_equations_keep_replacements_aliases_and_escapes_conservative() -> Result<(), String> {
+        use crate::ir::{Place, PlaceRoot, Proj};
+        for case in [
+            "replace",
+            "alias",
+            "address",
+            "element-address",
+            "returned",
+            "implicit",
+            "callback",
+            "finalizer",
+        ] {
+            let n = NodeIdx::from_raw(1);
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let block = b.open_block();
+            let parameter = b.local(LOCAL_REF, Symbol::NONE, local_flags::PARAM, n);
+            let mut tail = None;
+            let mut result = Ty::VOID;
+            match case {
+                "replace" | "alias" => {
+                    let mut proj = vec![Proj::Deref];
+                    if case == "alias" {
+                        proj.push(Proj::Deref);
+                    }
+                    let place = b.place(&Place {
+                        root: PlaceRoot::Local(parameter),
+                        proj,
+                    });
+                    let value = b.const_value(Ty::I32, 0);
+                    b.emit(Tag::Store, place, value.0, Ty::VOID, n);
+                }
+                "address" => {
+                    let value = b.get(parameter, LOCAL_REF, n);
+                    call(&mut b, 20, &[value], Ty::I32);
+                }
+                "element-address" => {
+                    let index = b.const_value(Ty::I32, 0);
+                    let place = b.place(&Place {
+                        root: PlaceRoot::Local(parameter),
+                        proj: vec![Proj::Deref, Proj::Elem(index)],
+                    });
+                    let value = b.emit(Tag::Ref, place, crate::ir::ref_word::LOCAL, LOCAL_REF, n);
+                    call(&mut b, 20, &[value], Ty::I32);
+                }
+                "returned" => {
+                    let value = b.get(parameter, LOCAL_REF, n);
+                    b.emit(Tag::Return, value.0, NONE, Ty::NEVER, n);
+                    result = Ty::NEVER;
+                }
+                "implicit" => {
+                    tail = Some(b.get(parameter, LOCAL_REF, n));
+                    result = LOCAL_REF;
+                }
+                "callback" => {
+                    call(&mut b, 8, &[], Ty::VOID);
+                }
+                "finalizer" => {
+                    b.local(HOOKED, Symbol::NONE, local_flags::PARAM, n);
+                }
+                _ => return Err(format!("unknown shape test {case}")),
+            }
+            let root = b.close_block(block, tail, result, n);
+            let body = b.finish(root, &[]).map_err(|e| format!("{case}: {e:?}"))?;
+            let effects = super::WriteEffects::new(&body)
+                .equation(&Shapes)
+                .evaluate(|_| super::memory_effects::Writes::EXTERNAL);
+            assert!(!effects.keeps_shape(0), "{case}: {effects:?}");
+            if matches!(case, "address" | "replace") {
+                assert_eq!(effects.shapes, 1, "{case}: {effects:?}");
+            }
+            if matches!(case, "address" | "returned" | "implicit" | "finalizer") {
+                assert!(!effects.any(), "shape escape alone is not a write: {case}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn element_shape_equations_count_linear_body_and_alias_work() -> Result<(), String> {
+        use super::memory_effects::Writes;
+        use crate::ir::{Place, PlaceRoot, Proj};
+        let run = |width: usize, depth: usize, element: bool| -> Result<usize, String> {
+            let n = NodeIdx::from_raw(1);
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let block = b.open_block();
+            let parameter = b.local(LOCAL_REF, Symbol::NONE, local_flags::PARAM, n);
+            let index = b.const_value(Ty::prim(hd_types::Prim::Usize), 0);
+            let replacement = b.const_value(Ty::I32, 7);
+            for _ in 0..width {
+                let mut alias = parameter;
+                for _ in 0..depth {
+                    let value = b.get(alias, LOCAL_REF, n);
+                    alias = b.local(LOCAL_REF, Symbol::NONE, 0, n);
+                    b.set(alias, value, n);
+                }
+                let mut proj = vec![Proj::Deref];
+                if element {
+                    proj.push(Proj::Elem(index));
+                }
+                let place = b.place(&Place {
+                    root: PlaceRoot::Local(alias),
+                    proj,
+                });
+                b.emit(Tag::Store, place, replacement.0, Ty::VOID, n);
+            }
+            let root = b.close_block(block, None, Ty::VOID, n);
+            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            let (equation, work) =
+                super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Shapes));
+            assert_eq!(
+                equation.direct,
+                if element {
+                    Writes::parameter(0).elements()
+                } else {
+                    Writes::parameter(0)
+                }
+            );
+            assert!(work <= 40 * body.len(), "{width}x{depth}: {work}");
+            Ok(work)
+        };
+        let n = run(250, 20, true)?;
+        let four_n = run(1_000, 20, true)?;
+        assert!(four_n <= 5 * n, "n: {n}; 4n: {four_n}");
+        run(1_000, 20, false)?;
+        run(20, 1_000, true)?;
+        Ok(())
+    }
+
     /// #2530: a raw write through an address derived from a parameter's
     /// room pointer is that parameter's, one through the header of a local
     /// list only new lists fill is private, and one through an unknown
@@ -2734,6 +3004,9 @@ pub(crate) mod tests {
                 }
                 fn holds_drop(&self, _: Ty) -> super::Tri {
                     super::Tri::No
+                }
+                fn holds_local_ref(&self, _: Ty) -> bool {
+                    false
                 }
             }
         );

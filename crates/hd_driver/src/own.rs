@@ -533,7 +533,7 @@ impl hd_opt::prove::Cx for Env<'_> {
         OwnCx::call_writes(self, callee).any()
     }
     fn keeps_length(&self, callee: &Callee, k: usize) -> bool {
-        matches!(callee, Callee::Item { def, .. } if k == 0 && self.run.known.list_keeps_length.contains(def))
+        OwnCx::call_writes(self, callee).keeps_shape(k)
     }
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
         Some(
@@ -1262,11 +1262,19 @@ impl OwnCx for Env<'_> {
         if self.keeps_unique(callee) {
             // A room change changes only the list it is lent (its buffer,
             // and a shared one's count), dropping no element.
-            Writes::parameter(0)
+            Writes::parameter(0).elements()
         } else if self.declared_may_write(callee) {
             Writes::EXTERNAL
         } else {
-            Writes::default()
+            // Reading an address writes nothing, but exposes the argument
+            // beyond the call's checked loan. Keep that shape-only fact.
+            Writes {
+                shapes: match self.declared_call_memory(callee) {
+                    CallMemory::Address(k) => Writes::parameter(u32::from(k)).shapes,
+                    _ => 0,
+                },
+                ..Writes::default()
+            }
         }
     }
 
@@ -5264,8 +5272,8 @@ impl Run<'_> {
                     .collect();
                 if let Some(all) = &self.summaries {
                     // Complete write effects are monotone. A reverse-edge
-                    // worklist transfers each of 64 parameter
-                    // bits/external once per call, rather than rechecking
+                    // worklist transfers each parameter, handle and shape
+                    // bit/external once per call, rather than rechecking
                     // every body after every callee change.
                     use hd_tir::own::memory_effects::{Call, Equation, Writes};
                     let mut made = equations.borrow_mut();
