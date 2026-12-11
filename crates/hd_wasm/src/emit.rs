@@ -2279,9 +2279,10 @@ impl Em<'_, '_, '_> {
     /// the ones its `else` chains to on the same value branch once on the
     /// tag. In a match's decision, two targets that only go to arms are
     /// one `br_if`; three or more are one `br_table` on the tag less the
-    /// smallest case, each target's block after it, its default the last
-    /// `else`, or the last case where that `else` is `unreachable` (the
-    /// switches cover every tag). False, emitting nothing, for two targets
+    /// smallest case (one per window of a span wider than V8 allows,
+    /// [`Em::br_tables`]), each target's block after it, its default the
+    /// last `else`, or the last case where that `else` is `unreachable`
+    /// (the switches cover every tag). False, emitting nothing, for two targets
     /// with other work, a suspending body's switch, or cases too sparse
     /// for a table.
     fn switch_to_arms(&mut self, i: u32, a: u32) -> StageResult<bool> {
@@ -2358,38 +2359,62 @@ impl Em<'_, '_, '_> {
         // Where the last `else` is `unreachable`, no other tag reaches
         // the switch: the last case stands for the rest.
         let rest = label[blocks.len() - 1];
-        // Index once: a dense table has O(cases) entries, and each
-        // entry must not search the case list again.
-        let by_tag: HashMap<u32, u32> = cases
-            .iter()
-            .zip(&label)
-            .map(|(&(tag, _), &label)| (tag, label))
-            .collect();
-        let label_of = |v: u32| by_tag.get(&v).copied().unwrap_or(rest);
-        self.discr_cell(a, cell)?;
-        let default = match cell.enc {
-            Enc::Niche {
-                untagged,
-                first,
-                last,
-                start,
-                bytes,
-            } => {
-                for op in crate::layout::Is::rel(start, last - first + 1, bytes) {
-                    self.f.op(op);
-                }
-                label_of(untagged)
+        // Each table entry past `lo` with its label, and the default: a
+        // direct tag's cases, the rest elsewhere; or each niche value's
+        // variant, the untagged one's elsewhere.
+        let (entries, default): (Vec<(usize, u32)>, u32) = match cell.enc {
+            Enc::Niche { untagged, .. } => {
+                // Index once: a dense table has O(cases) entries, and each
+                // entry must not search the case list again.
+                let by_tag: HashMap<u32, u32> = cases
+                    .iter()
+                    .zip(&label)
+                    .map(|(&(tag, _), &label)| (tag, label))
+                    .collect();
+                let label_of = |v: u32| by_tag.get(&v).copied().unwrap_or(rest);
+                let entries = (lo..=hi)
+                    .zip(0usize..)
+                    .map(|(v, at)| (at, label_of(v)))
+                    .collect();
+                (entries, label_of(untagged))
             }
             Enc::Direct => {
-                if lo != 0 {
-                    self.f.u32(lo);
-                    self.f.op(Instruction::I32Sub);
-                }
-                rest
+                let entries = cases
+                    .iter()
+                    .zip(&label)
+                    .map(|(&(tag, _), &l)| ((tag - lo) as usize, l))
+                    .collect();
+                (entries, rest)
             }
         };
-        let labels: Vec<u32> = (lo..=hi).map(label_of).collect();
-        self.f.br_table(labels, default);
+        self.br_tables(
+            (hi - lo) as usize + 1,
+            &entries,
+            default,
+            |em, start, _, _| {
+                em.discr_cell(a, cell)?;
+                let low = match cell.enc {
+                    Enc::Niche {
+                        first,
+                        last,
+                        start: niche,
+                        bytes,
+                        ..
+                    } => {
+                        for op in crate::layout::Is::rel(niche, last - first + 1, bytes) {
+                            em.f.op(op);
+                        }
+                        start
+                    }
+                    Enc::Direct => lo.wrapping_add(start),
+                };
+                if low != 0 {
+                    em.f.u32(low);
+                    em.f.op(Instruction::I32Sub);
+                }
+                Ok(())
+            },
+        )?;
         for (pos, &j) in (0u32..).zip(&coded) {
             // The block of the `pos`th target with code ends here: its
             // code follows, then the switch's end, `n - 1 - pos` out.

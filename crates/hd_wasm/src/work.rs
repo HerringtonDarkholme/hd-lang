@@ -40,7 +40,8 @@ pub(crate) fn byte_searches(n: usize) {
 
 /// Counts the work of branching once on equality chains of one integer
 /// (#2912) on this thread: each statement and test a chain's or a run's
-/// formation visits, and each table entry its branch writes.
+/// formation visits, and each table entry its branch writes, as well as
+/// each entry of an enum switch's table (#3036).
 pub fn count_switches<R>(run: impl FnOnce() -> R) -> (R, u64) {
     count(&SWITCHES, run)
 }

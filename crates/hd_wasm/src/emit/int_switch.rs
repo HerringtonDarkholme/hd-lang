@@ -34,7 +34,13 @@
 //! next. LLVM's `findJumpTables` partitions such a range by a quadratic
 //! search for the fewest suitable tables; hd's chain already passes the
 //! density test as a whole, so the windows only bound each table's size,
-//! and one pass over the cases places them.
+//! and one pass over the cases places them. Every `br_table` the emitter
+//! writes on a value goes through these windows ([`Em::br_tables`],
+//! #3036): the enum-tag switches (`switch_to_arms`, `cell_switch`) and
+//! a `SwitchInt` on 0, 1, ...; each only says how to push its value's
+//! index. Two other tables stay under the limit by other bounds: a
+//! suspending body's resume table by the function size (`resume_list`),
+//! and the runtime's test dispatch by its 256 arms (`rt::DISPATCH_ARMS`).
 //!
 //! Cost: one walk per chain head and one scan per block's statements,
 //! each test visited once (`int_walked`); the table is O(n + span) in a
@@ -421,18 +427,65 @@ impl Em<'_, '_, '_> {
         self.push(c.x)
     }
 
-    /// The `br_table`s on the value, whose `k`th case goes to
-    /// `label[k]` and every other value to `other`: one per window of at
-    /// most [`MAX_TABLE`] entries that holds a case, trimmed to its cases.
-    /// Each but the last is in a block it leaves for the next window
-    /// when the value is outside it. A 64-bit value is first checked
-    /// against the window.
+    /// The `br_table`s on the chain's value ([`Em::br_tables`]): its
+    /// `k`th case goes to `label[k]` and every other value to `other`. A
+    /// 64-bit value is first checked against the window, and then
+    /// wrapped to the 32-bit index.
     fn int_table(&mut self, c: &Chain, label: &[u32], other: u32) -> StageResult<()> {
-        crate::work::switches(c.span);
+        let cases: Vec<(usize, u32)> = c
+            .cases
+            .iter()
+            .map(|case| case.at)
+            .zip(label.iter().copied())
+            .collect();
+        self.br_tables(c.span, &cases, other, |em, start, len, out| {
+            em.int_value(c)?;
+            if c.wide {
+                let lo = c.lo_bits.wrapping_add(u64::from(start));
+                em.f.op(I::I64Const(lo.cast_signed()));
+                em.f.op(I::I64Sub);
+                em.f.op(I::I64Const(i64::from(len - 1)));
+                em.f.op(I::I64GtU);
+                em.f.op(I::BrIf(out));
+                em.int_value(c)?;
+                em.f.op(I::I32WrapI64);
+            }
+            // The window's least entry as the value's own Wasm word.
+            let low = super::low_u32(c.lo_bits).wrapping_add(start);
+            if low != 0 {
+                em.f.u32(low);
+                em.f.op(I::I32Sub);
+            }
+            Ok(())
+        })
+    }
+
+    /// The `br_table`s of a switch over `span` entries: entry `at` of each
+    /// case `(at, label)` goes to `label`, and every other entry and
+    /// value to `other`. One table per window of at most [`MAX_TABLE`]
+    /// entries that holds a case, trimmed to its cases, in entry order:
+    /// a span that fits one table is one, unchanged. Each window but the
+    /// last is in a block it leaves for the next one when the value is
+    /// outside it. `index(em, start, len, out)` pushes the value's `i32`
+    /// index less entry `start`, of a window of `len` entries, whose
+    /// values outside it may branch to `out`; an index past the window
+    /// takes `out` too. The cases are not empty, and lie in the span.
+    ///
+    /// Cost: one pass over the cases, and one table entry written per
+    /// entry of each window from its first case to its last, so O(cases +
+    /// span).
+    pub(super) fn br_tables(
+        &mut self,
+        span: usize,
+        cases: &[(usize, u32)],
+        other: u32,
+        mut index: impl FnMut(&mut Self, u32, u32, u32) -> StageResult<()>,
+    ) -> StageResult<()> {
+        crate::work::switches(span);
         let mut windows: Vec<Vec<(usize, u32)>> = Vec::new();
-        windows.resize_with(c.span.div_ceil(MAX_TABLE), Vec::new);
-        for (case, &l) in c.cases.iter().zip(label) {
-            windows[case.at / MAX_TABLE].push((case.at, l));
+        windows.resize_with(span.div_ceil(MAX_TABLE), Vec::new);
+        for &(at, l) in cases {
+            windows[at / MAX_TABLE].push((at, l));
         }
         windows.retain(|w| !w.is_empty());
         for (k, window) in windows.iter().enumerate() {
@@ -449,28 +502,15 @@ impl Em<'_, '_, '_> {
             for &(at, l) in window {
                 table[at - first] = l + shift;
             }
-            let start = hd_tir::ir::u32_of(first);
             if more {
                 self.open(Ctl::Plain);
             }
-            self.int_value(c)?;
-            if c.wide {
-                let lo = c.lo_bits.wrapping_add(u64::from(start));
-                self.f.op(I::I64Const(lo.cast_signed()));
-                self.f.op(I::I64Sub);
-                self.f
-                    .op(I::I64Const(i64::from(hd_tir::ir::u32_of(last - first))));
-                self.f.op(I::I64GtU);
-                self.f.op(I::BrIf(out));
-                self.int_value(c)?;
-                self.f.op(I::I32WrapI64);
-            }
-            // The window's least entry as the value's own Wasm word.
-            let low = super::low_u32(c.lo_bits).wrapping_add(start);
-            if low != 0 {
-                self.f.u32(low);
-                self.f.op(I::I32Sub);
-            }
+            index(
+                self,
+                hd_tir::ir::u32_of(first),
+                hd_tir::ir::u32_of(table.len()),
+                out,
+            )?;
             self.f.br_table(table, out);
             if more {
                 self.close();

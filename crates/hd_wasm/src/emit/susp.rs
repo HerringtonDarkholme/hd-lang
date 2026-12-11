@@ -426,6 +426,10 @@ impl Em<'_, '_, '_> {
             targets.push(depth);
         }
         crate::suspension_work::add(0, 0, 0, 0, targets.len());
+        // ruled out: a table past V8's 65,520 entries (#3036). 65,521
+        // states fit the 7,654,321-byte function limit V8 and wasmtime
+        // share only at under 117 bytes each; a state costs over 200 (222
+        // measured for a call of a `!` function, release).
         self.f.br_table(targets, 0);
         self.close();
         run(self, &items[..first])?;

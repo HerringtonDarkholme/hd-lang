@@ -86,7 +86,9 @@ impl Em<'_, '_, '_> {
     /// unreachable. A switch of one case stays an `if`. This is LLVM's
     /// jump table for a dense `switch` (`SelectionDAGBuilder`'s
     /// `JumpTableHeader`) without its range check, which the table's
-    /// default entry is. Cost: one table entry per case, one jump.
+    /// default entry is; over [`Em::br_tables`]'s windows when the cases
+    /// are more than one table holds. Cost: one table entry per case, one
+    /// jump per window.
     pub(super) fn switch_int_table(&mut self, i: u32, a: u32) -> StageResult<bool> {
         if self.range(i).is_some() {
             return Ok(false);
@@ -113,10 +115,18 @@ impl Em<'_, '_, '_> {
         for _ in 0..n {
             self.open(Ctl::Plain);
         }
-        self.comp(a, 0)?;
         // The last target is the `else`, or the last case for the rest.
-        let cases = n - u32::from(other != NONE);
-        self.f.br_table((0..cases).collect(), n - 1);
+        let cases: Vec<(usize, u32)> = (0..n - u32::from(other != NONE))
+            .map(|k| (k as usize, k))
+            .collect();
+        self.br_tables(cases.len(), &cases, n - 1, |em, start, _, _| {
+            em.comp(a, 0)?;
+            if start != 0 {
+                em.f.u32(start);
+                em.f.op(I::I32Sub);
+            }
+            Ok(())
+        })?;
         for (pos, &blk) in (0u32..).zip(&blocks) {
             // The block of target `pos` ends here: its code follows, then
             // the switch's end, `n - 1 - pos` out.
@@ -431,10 +441,11 @@ impl Em<'_, '_, '_> {
     /// Branches once on the cell of the outermost enum `a` of group `g`
     /// ([`Em::cell_group`]) from `SwitchTag` `i`: the hoisted reads, then
     /// one `br_table` on `cell - min` when its bytes are no more than a
-    /// compare chain's, else that chain, whose last target, taken with no
-    /// compare, is the one most values select. A target that only goes to
-    /// an arm of the match being decided is that arm; any other is a
-    /// block after the branch, as [`Em::switch_to_arms`] lays them out.
+    /// compare chain's (in [`Em::br_tables`]'s windows), else that chain,
+    /// whose last target, taken with no compare, is the one most values
+    /// select. A target that only goes to an arm of the match being
+    /// decided is that arm; any other is a block after the branch, as
+    /// [`Em::switch_to_arms`] lays them out.
     pub(super) fn cell_switch(&mut self, i: u32, a: u32, g: &CellGroup) -> StageResult<()> {
         for &r in &g.hoisted {
             self.inst(r)?;
@@ -525,16 +536,26 @@ impl Em<'_, '_, '_> {
         };
         let table_bytes = CELL_READ + index + 1 + uleb(span) + entries + uleb(u64::from(default));
         if table_bytes <= chain_bytes {
-            self.discr_cell(a, g.cell)?;
-            if lo != 0 {
-                self.f.u32(lo);
-                self.f.op(I::I32Sub);
-            }
-            let mut table = vec![default; (hi - lo) as usize + 1];
-            for &(v, j) in &g.values {
-                table[(v - lo) as usize] = label[j];
-            }
-            self.f.br_table(table, default);
+            let entries: Vec<(usize, u32)> = g
+                .values
+                .iter()
+                .map(|&(v, j)| ((v - lo) as usize, label[j]))
+                .collect();
+            let cell = g.cell;
+            self.br_tables(
+                (hi - lo) as usize + 1,
+                &entries,
+                default,
+                |em, start, _, _| {
+                    em.discr_cell(a, cell)?;
+                    let low = lo.wrapping_add(start);
+                    if low != 0 {
+                        em.f.u32(low);
+                        em.f.op(I::I32Sub);
+                    }
+                    Ok(())
+                },
+            )?;
         } else {
             for (l, vs) in &by_label {
                 for &v in vs {

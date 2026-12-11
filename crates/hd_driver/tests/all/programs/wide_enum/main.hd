@@ -1,0 +1,25 @@
+# Matches on an enum wider than one `br_table` (#3036). The test writes
+# the variants `V0` to `V{n-1}`, an arm for each in both matches, and the
+# last variant for `LAST`, where the comments mark them. Arm `Vk` gives
+# `k ^ 1`, a value no line of the tags fits, so each match keeps its
+# table. The probes are the first variant, its neighbour, both sides of
+# the first window's edge, and the last variant.
+pub fn main() -> void $ Console:
+    for e in [Wide.V0, Wide.V1, Wide.V65519, Wide.V65520, Wide.LAST]:
+        println("${direct(e)} ${optional(.Some(e))}")
+    println(optional(.None))
+
+# A table on the tag; the last variant is its default.
+fn direct(e: Wide) -> i32:
+    match e:
+        # direct arms
+
+# The tag and `.None` share one cell, which the nested matches branch on
+# once: a table of every variant and `.None`.
+fn optional(e: Wide?) -> i32:
+    match e:
+        # optional arms
+        .None => -1
+
+enum Wide:
+    # variants

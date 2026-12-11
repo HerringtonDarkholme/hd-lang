@@ -2305,6 +2305,68 @@ fn an_equality_chain_wider_than_a_br_table_splits_into_tables() {
     }
 }
 
+/// `programs/wide_enum/main.hd` with its enum's `n` variants, an arm for
+/// each in both matches, and the last variant for `LAST`: arm `Vk` gives
+/// `k ^ 1`.
+fn wide_enum(n: u32) -> String {
+    let (mut direct, mut optional, mut variants) = (String::new(), String::new(), String::new());
+    for k in 0..n {
+        let _ = writeln!(direct, "        .V{k} => {}", k ^ 1);
+        let _ = writeln!(optional, "        .Some(.V{k}) => {}", k ^ 1);
+        let _ = writeln!(variants, "    V{k}");
+    }
+    include_str!("programs/wide_enum/main.hd")
+        .replace("        # direct arms\n", &direct)
+        .replace("        # optional arms\n", &optional)
+        .replace("    # variants\n", &variants)
+        .replace("Wide.LAST", &format!("Wide.V{}", n - 1))
+}
+
+// Emitter: #3036, an enum match's `br_table` holds at most V8's 65,520
+// entries too. At 65,521 variants the tag's table is full, its last
+// variant the default, and `Wide?`'s cell, one value more, is two
+// windows; one variant more makes the tag's two windows as well. The
+// first variant, both sides of the edge and the last each take their own
+// arm on V8. Writing the tables is linear in the variants: a quadratic
+// emitter would be thousands of times the bound.
+#[test]
+fn an_enum_match_wider_than_a_br_table_splits_into_tables() {
+    const MAX: u32 = 65_520;
+    for n in [MAX + 1, MAX + 2] {
+        let source = wide_enum(n);
+        let (out, work) = hd_wasm::work::count_switches(|| {
+            compile(
+                &source,
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            )
+        });
+        assert!(!out.diags.has_errors(), "{n} variants: {}", out.render());
+        let wasm = out.wasm.as_deref().expect("the program links");
+        let sizes = br_table_sizes(wasm);
+        assert!(sizes.iter().all(|&s| s <= MAX), "{n} variants: {sizes:?}");
+        let full = sizes.iter().filter(|&&s| s == MAX).count();
+        assert_eq!(full, 2, "{n} variants: one full table per match, {sizes:?}");
+        assert!(
+            (u64::from(n)..=8 * u64::from(n)).contains(&work),
+            "switch work for {n} variants: {work}"
+        );
+        let ran = crate::release_profile_run::run_wasm("wide-enum-match", wasm);
+        assert!(
+            ran.status.success(),
+            "{n} variants: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        let mut want = String::new();
+        for k in [0, 1, MAX - 1, MAX, n - 1] {
+            let _ = writeln!(want, "{} {}", k ^ 1, k ^ 1);
+        }
+        want.push_str("-1\n");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), want, "{n} variants");
+    }
+}
+
 #[test]
 fn string_match_builds_and_runs_ten_thousand_arms_on_a_small_stack() {
     emitted_literal_decisions(string_match, true);
