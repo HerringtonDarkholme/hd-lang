@@ -123,25 +123,26 @@ fn qualified(l: Logger) -> usize:
 > app/main/qualified
 >   local $0 l: Logger [param read]
 >   local $1 $ref: string [read assigned mutated]
->   %0 = Read borrow [$0 .name] : string
->   %1 = Break L1 %0 : never
->   %2 = Block - : string
->   %3 = Scope %2 [] : string
->   %4 = Intrinsic StrConcat ["* " %3] : string
->   %5 = Break L2 %4 : never
->   %6 = Block - : string
->   %7 = Scope %6 [] : string
->   %8 = Store [$1] %7 : ()
->   %9 = Read borrow [$1] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = Drop [$1] : ()
->   %15 = Intrinsic ParamOwned [0:i32] : bool
->   %16 = Drop [$0] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $0 #2 : ()
->   %20 = Block %13 : usize
+>   %0 = Block - : ()
+>   %1 = Read borrow [$0 .name] : string
+>   %2 = Break L1 %1 : never
+>   %3 = Block - : string
+>   %4 = Scope %3 [] : string
+>   %5 = Intrinsic StrConcat ["* " %4] : string
+>   %6 = Break L2 %5 : never
+>   %7 = Block - : string
+>   %8 = Scope %7 [] : string
+>   %9 = Store [$1] %8 : ()
+>   %10 = Read borrow [$1] : string
+>   %11 = Call std/core/bytes_len[] (%10) : usize
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Drop [$1] : ()
+>   %16 = Intrinsic ParamOwned [0:i32] : bool
+>   %17 = Drop [$0] : ()
+>   %18 = Block - : ()
+>   %19 = If %16 [%18 -] : ()
+>   %20 = Release %21 Exit local $0 #2 : ()
+>   %21 = Block %14 : usize
 >   summary kept [] borrows [$0]

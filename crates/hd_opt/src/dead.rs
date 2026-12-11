@@ -347,6 +347,18 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
         b.data[i] = [empty, NONE];
         b.ty[i] = Ty::VOID;
     }
+    // A deleted closure's sub-body keeps its id as an empty block with no
+    // parameters, as a renumbering leaves one (`hd_tir::ir::copy`), so no
+    // pass places the dead closure's parameters, and a body whose only
+    // closures went copies as one with none (`hd_tir::inline::copyable`).
+    for s in 1..b.sub_root.len() {
+        if gone.get(b.sub_root[s] as usize) == Some(&true) {
+            for l in b.sub_param_locals(s).to_vec() {
+                b.local_flags[l as usize] &= !hd_tir::ir::local_flags::PARAM;
+            }
+            b.sub_params[s] = hd_base::Range32::default();
+        }
+    }
     // The row tables keep only rows that stay, as the folder's sweep
     // keeps only reached ones (`hd_mono::defaults::fold`).
     let live = |r: u32| !gone.get(r as usize).copied().unwrap_or(false);

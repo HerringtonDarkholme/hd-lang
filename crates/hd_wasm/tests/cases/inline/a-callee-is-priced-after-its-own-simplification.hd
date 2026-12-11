@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: release program
+# @helpers: app/main/checked
+# #3034: a caller prices a callee by its simplified body. Once `require`'s
+# release `pass` is copied into `checked`, nothing reads the condition's
+# closure, which goes, and `checked` is `x + 1`. So `main` copies it too
+# and calls nothing for it.
+use std.contract.require
+
+fn checked(x: i64) -> i64:
+    require("x is positive"):
+        x > 0
+    x + 1
+
+pub fn main() -> void $ Console:
+    let total = i64(0)
+    for i in 0..10:
+        total += checked(i64(i) + 1)
+        #^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    println(total)

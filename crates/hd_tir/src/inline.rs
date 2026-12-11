@@ -122,7 +122,7 @@ pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>
 }
 
 /// Whether `c` may be copied structurally: a function, a value default or
-/// a derived instance, of one sub-body, its root block last, with no
+/// a derived instance, of one live sub-body, its root block last, with no
 /// `defer`, closure, escaping context or ownership statement, and no call
 /// with explicit providers. A generic
 /// local function's instantiation, which names its item's sub-body, is
@@ -165,7 +165,17 @@ pub fn copyable(c: &Body) -> bool {
         c.kind,
         BodyKind::Fn | BodyKind::Default | BodyKind::DeriveInstance
     ) && n >= 1
-        && c.sub_root == [u32_of(n - 1)]
+        && c.sub_root.first() == Some(&u32_of(n - 1))
+        // Any other sub-body is a deleted closure's (`hd_opt::dead`): an
+        // empty block with no parameters, not a generic local function's,
+        // which no row names once no `Closure` is left.
+        && (1..c.sub_root.len()).all(|s| {
+            let r = c.sub_root[s] as usize;
+            c.sub_params[s].len == 0
+                && !c.sub_is_generic(s)
+                && c.tags.get(r) == Some(&Tag::Block)
+                && c.record(c.data[r][0]).is_empty()
+        })
         // Only eliminated shared-cell facts and instantiations' captures
         // remain, not a callee environment.
         && c.cap_local.len() == c.inlined.shared.len() + held
@@ -182,7 +192,15 @@ pub fn copyable(c: &Body) -> bool {
 /// lowering estimate can additionally admit structurally larger bodies.
 #[must_use]
 pub fn inlinable(c: &Body, limit: usize) -> bool {
-    (c.len() <= limit || lowered_size(c, limit).is_some()) && copyable(c)
+    sized(c, limit) && copyable(c)
+}
+
+/// Whether `c` fits the caller's size budget as [`inlinable`] counts it,
+/// [`copyable`] or not: a callee whose own simplification may still make
+/// it copyable (a closure that nothing reads once its calls are copied).
+#[must_use]
+pub fn sized(c: &Body, limit: usize) -> bool {
+    c.len() <= limit || lowered_size(c, limit).is_some()
 }
 
 /// The lowering estimate [`inlinable`] charges `c`, if it is at most

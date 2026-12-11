@@ -62,6 +62,8 @@ pub enum InlineHint {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct InlineWork {
     pub preparations: usize,
+    /// Prepared copies given their instance's cleanup ([`InlineEnv::simplify`]).
+    pub simplified: usize,
     pub polls: usize,
     pub rows: usize,
     pub ancestor_queries: usize,
@@ -227,6 +229,12 @@ pub trait InlineEnv: ProgramEnv {
     fn clean_copy(&self, copy: &mut Body) {
         let _ = copy;
     }
+    /// The cleanup an instance's own body takes after the inliner, given
+    /// to a callee's copy once its own calls are copied (`inlined` when
+    /// any was), with its hash: a caller prices and copies the callee as
+    /// its instance simplifies (#3034). Returns the copy's hash; `None`
+    /// where a pass refuses the copy, whose call then stays.
+    fn simplify(&self, copy: &mut Body, inlined: bool, hash: Hash128) -> Option<Hash128>;
 }
 
 /// What preparing one copy read ([`InlineEnv::reads_close`]).
@@ -1205,13 +1213,16 @@ impl dyn InlineEnv + '_ {
             stack.push((def, Some(targs)), hint);
             let h = self.inline_into(&mut nested, *hash, stack).await;
             stack.pop();
-            // Settle the decisions exposed by copied constants before judging size.
-            if self.const_fold()
-                && let Some(folded) = hd_mono::defaults::specialize(&nested, &[])
-            {
-                nested = folded;
-            }
-            Some((nested, h))
+            let mut counts = stack.work.get();
+            counts.simplified += 1;
+            stack.work.set(counts);
+            // Judge the copy as the callee's own instance leaves it: its
+            // copies folded, and what nothing reads then deleted, as
+            // LLVM's CGSCC inliner prices a callee its function pipeline
+            // already simplified. A closure only a copied `pass` received
+            // goes, and with it what `copyable` refused.
+            self.simplify(&mut nested, h != *hash, h)
+                .map(|h| (nested, h))
         } else {
             None
         };
@@ -1491,7 +1502,9 @@ impl dyn InlineEnv + '_ {
             } else {
                 self.closure_code(key.args)?
             };
-            (copy_metadata_fits(&made.0) && self.priced(&made.0, false)).then_some(made)?
+            let copyable = hd_tir::inline::inlinable;
+            (copy_metadata_fits(&made.0) && self.priced(&made.0, false, copyable))
+                .then_some(made)?
         } else {
             let (copy, hash) = self.inline_callee(def)?;
             let choose = |t, s, a| self.select_choice(t, s, a);
@@ -1655,9 +1668,13 @@ impl dyn InlineEnv + '_ {
         // LLVM InlineCost separately charges lowered calls which survive
         // the copy. A target runtime transition or a cold callee consumes
         // the automatic budget; a prior fast path stops the entry census.
-        let fits = |limit| priced_inline(body, limit, |callee| self.retained_call_cost(callee));
+        // As written, an undecorated or `.Auto` body is priced by size
+        // only: whether it copies is judged on its simplified copy
+        // (`prepare_callee`), where a closure nothing reads has gone.
+        let sized = hd_tir::inline::sized;
+        let fits = |limit| priced_by(body, limit, sized, |callee| self.retained_call_cost(callee));
         let body_fits = match hint {
-            InlineHint::Default => self.priced(body, self.declares_local_reference(def)),
+            InlineHint::Default => self.priced(body, self.declares_local_reference(def), sized),
             // A derived walk is judged once its calls are copied and
             // cleaned up (`fits`): as written it is mostly the walk.
             InlineHint::Auto if derived => hd_tir::inline::copyable(body),
@@ -1672,10 +1689,11 @@ impl dyn InlineEnv + '_ {
     }
 
     /// Whether an undecorated function's `body`, as written, may copy
-    /// ([`priced_inline`]); a larger one in release when it is small or
-    /// declares a local reference (`local_ref`).
-    fn priced(&self, body: &Body, local_ref: bool) -> bool {
-        let fits = |limit| priced_inline(body, limit, |callee| self.retained_call_cost(callee));
+    /// ([`priced_by`] with `size`, `inlinable` or only `sized`); a larger
+    /// one in release when it is small or declares a local reference
+    /// (`local_ref`).
+    fn priced(&self, body: &Body, local_ref: bool, size: fn(&Body, usize) -> bool) -> bool {
+        let fits = |limit| priced_by(body, limit, size, |callee| self.retained_call_cost(callee));
         fits(INLINE_LIMIT)
             || (self.memo().is_some()
                 && (local_ref || body.len() <= AUTO_INLINE_LIMIT)
@@ -2864,11 +2882,22 @@ fn root_type(copy: &Body) -> Option<Ty> {
 /// Reject an oversized candidate before querying its call costs. Failed
 /// automatic candidates must not scan an arbitrary root per call site.
 fn priced_inline(body: &Body, limit: usize, cost: impl FnMut(&Callee) -> usize) -> bool {
-    if !hd_tir::inline::inlinable(body, limit) {
+    priced_by(body, limit, hd_tir::inline::inlinable, cost)
+}
+
+/// [`priced_inline`] with `fits` for the size check: `inlinable`, or
+/// `sized` for a callee judged as written before its copy simplifies.
+fn priced_by(
+    body: &Body,
+    limit: usize,
+    fits: fn(&Body, usize) -> bool,
+    cost: impl FnMut(&Callee) -> usize,
+) -> bool {
+    if !fits(body, limit) {
         return false;
     }
     let retained = entry_work(body, cost);
-    retained <= limit && (retained == 0 || hd_tir::inline::inlinable(body, limit - retained))
+    retained <= limit && (retained == 0 || fits(body, limit - retained))
 }
 
 /// Non-removable work on the root's straight-line entry prefix. Nested

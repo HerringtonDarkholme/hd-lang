@@ -2579,6 +2579,31 @@ impl Env<'_> {
     }
 }
 
+/// Which body [`Env::simplify_inlined`] cleans up after the inliner.
+#[derive(Clone, Copy)]
+enum Cleanup {
+    /// An instance's own body: `inlined` when the inliner copied a call (a
+    /// structure walk included), `decided` when generated structure or
+    /// facts folded.
+    Instance { inlined: bool, decided: bool },
+    /// A callee's copy whose own calls were copied (`inlined`), before a
+    /// caller prices it. The two passes that work on what a site gives
+    /// wait for the site, where the caller's own cleanup runs them:
+    /// - a match on a constructor stays a match: a fold after the copy
+    ///   (the caller's arguments, its dominating tests) may decide it
+    ///   whole, where `known_ctor`'s landing blocks would stay around the
+    ///   arm that runs (the derived `eq` copies of the
+    ///   `structure/a-derived-*-equality` stage cases);
+    /// - scalar replacement replaces references to the caller's storage,
+    ///   which a copy's parameters become only at the site
+    ///   (`InlineEnv::clean_copy` runs it there for a derived copy). Run
+    ///   on the copy, it binds `&other` to a local (`w.other`), and the
+    ///   site then bound the caller's list for writing: `derive Ord for
+    ///   Point.cmp`'s copy made the list unique at every call
+    ///   (`inline/a-derived-cmp-inlines-under-its-own-budget`).
+    Copy { inlined: bool },
+}
+
 /// The inliner's view of the program (`hd_opt::inline`): the driver's
 /// tables and decoded bodies, and the backend's layout facts.
 impl InlineEnv for Env<'_> {
@@ -2586,6 +2611,7 @@ impl InlineEnv for Env<'_> {
         let mut counters = lock(&self.run.counters);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
+        total.simplified += work.simplified;
         total.polls += work.polls;
         total.rows += work.rows;
         total.ancestor_queries += work.ancestor_queries;
@@ -2794,6 +2820,14 @@ impl InlineEnv for Env<'_> {
             return writes.any();
         }
         self.declared_writes(callee).any()
+    }
+
+    fn simplify(&self, copy: &mut Body, inlined: bool, hash: Hash128) -> Option<Hash128> {
+        // No `decided`: only a derived copy takes the structure and facts
+        // folds (`InlineEnv::prepare_copy`), and only in a pipeline with
+        // `const_fold`, whose fold runs whether or not they decided.
+        self.simplify_inlined(copy, Cleanup::Copy { inlined }, hash)
+            .ok()
     }
 
     fn clean_copy(&self, copy: &mut Body) {
@@ -3533,14 +3567,39 @@ impl Env<'_> {
         let walk_copied = structure != hash;
         let hash = hd_opt::inline::inline_calls(self, body, args, facts);
         let inlined = walk_copied || hash != facts;
+        self.simplify_inlined(body, Cleanup::Instance { inlined, decided }, hash)
+    }
+
+    /// The cleanup [`Env::fold_and_inline`] gives a body after the
+    /// inliner ([`Cleanup`]): scalar replacement and known constructors
+    /// over the copies, then, under `const_fold`, the tests a dominating
+    /// one decides and the fold, the dead code those leave, the capture
+    /// facts of what is left, and a copied walk's unread handle records.
+    /// The inliner gives a prepared callee copy the rest of the cleanup
+    /// ([`InlineEnv::simplify`], [`Cleanup::Copy`]), so a caller prices
+    /// and copies the callee as its own instance simplifies. Returns the
+    /// hash, changed only by `drop_unread_records`.
+    ///
+    /// # Errors
+    /// A compiler bug: scalar replacement's splice refused the body.
+    fn simplify_inlined(
+        &self,
+        body: &mut Body,
+        cleanup: Cleanup,
+        hash: Hash128,
+    ) -> StageResult<Hash128> {
+        let (inlined, decided, instance) = match cleanup {
+            Cleanup::Instance { inlined, decided } => (inlined, decided, true),
+            Cleanup::Copy { inlined } => (inlined, false, false),
+        };
         // Scalar replacement needs copies to work on (`hd_opt::sroa`).
-        if self.run.sroa && inlined {
+        if self.run.sroa && inlined && instance {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
-        if self.run.known_ctor && inlined {
+        if self.run.known_ctor && inlined && instance {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
             hd_opt::known_ctor::run(body, &copies, payload)
