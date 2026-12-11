@@ -21,22 +21,24 @@ std/format/impl DebugTuple.field#0 [&i32]
 std/process/ProcessError.structure handle 5 0#1
 std/format/impl[S < ?Copy] Walker[S] for DebugShape[S].member#0 [std.process.ProcessOutput, i32]
 std/rt.cycle/marking#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid_flatten#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/push#0
 std/process/ProcessOutput.structure handle 0#0
 std/rt.checked/observe_unique#0
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
 std/format/dbg_nested#0 [&std.path.Path]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].give_up#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.checked/free#0
 std/process/ProcessOutput.stderr#0
 std/process/impl Command.env#0
 std/rt.cycle/scan#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugShape[std.process.ProcessOutput]]
 std/process/error Display for ProcessError.to_string#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessError, string]
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessOutput, i32]
 std/format/impl DebugTuple.field#0 [&std.process.ProcessError]
 std/rt.alloc/init_classes#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].spaced_key#0 [std.encoding.json.ObservedText]
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugNamed[std.process.ProcessOutput]]
@@ -46,12 +48,14 @@ std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.process.ProcessErro
 std/rt.cycle/drain#0
 std/collections.list/impl[T] List[T].is_empty#0 [std.encoding.json.OpenFrame]
 std/meta/Walker.data_variant#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].uint#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/format/impl DebugTuple.part#0 [&std.path.Path?]
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].spaced_key#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/text/impl string.ends_with#0
 std/format/dbg_nested#adapter
 std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].get#0 [std.process.ProcessOutput, i32]
@@ -63,13 +67,10 @@ std/encoding.json/impl Serializer for JsonWriter.enter_inline#0
 std/rt.checked/zero_count#0
 std/process/ProcessError.structure handle 4 0#2
 std/text/impl StringBuilder.value_at#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].uint#0 [std.encoding.json.TrustedText]
 std/process/impl Command.new#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
 std/process/ProcessOutput.structure name#0
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessOutput, i32?]
 std/rt.cycle/takes_part#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.json.TrustedText]
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
 std/rt.checked/retain#0
 std/process/ProcessError.structure handle 2#0
@@ -80,6 +81,7 @@ std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].member#0 [std.proc
 std/process/ProcessError.structure walk#0 [std.core.EqualWalker[std.process.ProcessError, &()]]
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [std.path.Path?, std.process.ProcessError]
 std/rt.bytes/write_signed_sized#0
+std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/encoding.json/impl JsonWriter.commit_value#0
 std/process/ProcessError.structure walk#0 [std.format.DebugFields[std.process.ProcessError]]
 std/meta/Walker.data_member#0 [std.format.DebugShape[std.process.ProcessOutput], std.process.ProcessOutput, i32]
@@ -89,6 +91,7 @@ std/format/impl DebugStruct.field#0 [&i32?]
 std/process/impl Command.arg#0
 std/format/dbg_nested#0 [&std.path.Path?]
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].uint#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/format/impl DebugWriter.tuple_close#0
 std/encoding.json/push_escaped#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
@@ -106,26 +109,23 @@ std/format/impl DebugWriter.end_item#0
 std/process/ProcessError.structure handle 3#1
 std/meta/Walker.data_member#0 [std.core.EqualWalker[std.process.ProcessOutput, &()], std.process.ProcessOutput, i32?]
 std/encoding.json/impl JsonWriter.fail#0
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid#0 [std.encoding.json.ObservedText]
 std/rt.cycle/item#0
 std/process/ProcessError.structure walk#0 [std.format.DebugNamed[std.process.ProcessError]]
 std/encoding.json/impl JsonWriter.start_value#0
 std/text/impl Iterator[string] for Lines.next#0
 std/rt.alloc/full#0
 std/format/debug#0 [Result[std.path.Path?, std.process.ProcessError]]
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flatten#0 [std.encoding.json.TrustedText]
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [i32, std.process.ProcessError]
 std/process/ProcessOutput.structure handle 0 2#1
 std/text/impl StringBuilder.room#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/encoding.json/impl TextLayout for CompactLayout.spaced#0
 std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
 std/process/ProcessError.structure handle 2#1
 std/text/impl string.len#0
 std/format/impl DebugTuple.named_field#0 [&i32]
-std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].uint#0 [std.encoding.json.ObservedText]
 std/process/ProcessError.structure handle 1 0#2
 std/process/ProcessError.structure handle 0 0#0
 std/process/ProcessOutput.structure handle 0 2#2
@@ -156,7 +156,6 @@ std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].variant#0 [std.process.Pr
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [i32]
 std/rt.checked/release_known#0
 std/text/impl StringBuilder.push#0
-std/text/impl string.repeat#0
 std/text/impl StringBuilder.room_end#0
 std/text/hex_text#0
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].variant#0 [std.process.ProcessOutput]
@@ -172,6 +171,7 @@ std/process/impl Child.wait#0.cancel
 std/process/impl Child.wait#0.drop
 std/process/ProcessOutput.signal#0
 std/rt.cycle/opaque#0
+std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.cycle/pop#0
 std/format/dbg_nested#adapter
 std/rt.alloc/head#0
@@ -190,7 +190,6 @@ std/process/which#0.cancel
 std/process/which#0.drop
 std/format/impl[T < ?Copy & Debug] Debug for T?.debug#0 [std.path.Path]
 std/text/impl StringBuilder.unsigned_width#0
-std/num/Integer.min_value#0 [usize]
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
@@ -242,9 +241,7 @@ std/format/impl[T < ?Copy & Debug] Debug for T?.debug#0 [i32]
 std/rt.checked/notify#0
 std/rt.bytes/impl TextRoom.grow#0
 std/format/impl Debug for i32.debug#0
-std/encoding.json/impl TextPolicy for ObservedText.trusted#0
 std/rt.alloc/extend#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.ObservedText]
 std/process/derive Eq for ProcessOutput.eq#0
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [string]
 std/process/ProcessError.structure handle 4#1
@@ -264,13 +261,13 @@ std/encoding.json/impl Number.from_u64#0
 std/rt.checked/fail#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].add_key#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/format/impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].debug#0 [std.path.Path?, std.process.ProcessError]
 std/format/dbg_nested#adapter
 std/rt.bytes/unsigned_width#0
 std/text/impl string.char_indices#0
 std/format/impl Display for string.to_string#0
 std/process/ProcessError.structure handle 3#0
-std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/text/impl StringBuilder.room_signed#0
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
@@ -283,7 +280,6 @@ std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/encoding.json/impl Serializer for JsonWriter.uint#0
 std/collections.list/impl[T] List[T].pop#0 [usize]
 std/format/impl DebugTuple.field#0 [&std.process.ProcessOutput]
-std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/process/ProcessOutput.structure handle 0 4#1
 std/rt.checked/release#0
 std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, string]
@@ -294,20 +290,19 @@ std/process/ProcessOutput.structure handle 0 4#0
 std/format/dbg_nested#0 [string]
 std/format/impl DebugWriter.margin#0
 std/process/ProcessError.structure handle 0#0
-std/encoding.json/line_break#0
 std/encoding.json/impl TextPolicy for TrustedText.trusted#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugFields[std.process.ProcessOutput]]
 std/meta/Walker.data_member#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput, i32]
 std/process/ProcessOutput.structure handle 0 1#0
 std/text/slice_inside_character#0
 std/text/impl Iterator[(usize, char)] for CharIndices.next#0
-std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
 std/rt.cycle/clear#0
 std/process/ProcessError.structure handle 0 0#1
 std/rt.cycle/collection_due#0
 std/format/impl DebugWriter.tuple_item#0
 std/process/ProcessError.structure handle 4 0#1
 std/rt.checked/freeable#0
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessOutput, i32?]
 std/process/Command.current_dir#0
 std/text/search_from#0
@@ -316,7 +311,6 @@ std/rt.checked/skipped_tests#0
 std/process/ProcessOutput.structure walk#0 [std.core.EqualWalker[std.process.ProcessOutput, &()]]
 std/meta/Walker.data_member#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput, i32?]
 std/process/ProcessOutput.structure handle 0 0#1
-std/num/Integer.max_value#0 [usize]
 std/process/impl Drop for Child.drop#0
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
@@ -340,8 +334,10 @@ std/format/impl DebugStruct.field#0 [&std.process.ProcessOutput]
 std/process/ProcessError.structure handle 3 0#0
 std/encoding.json/key_print#0
 std/encoding.json/impl Serializer for JsonWriter.invalid#0
+std/encoding.json/line_break#0 [std.encoding.json.CompactLayout]
 std/rt.alloc/allocation_pages#0
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
+std/encoding.json/impl TextLayout for CompactLayout.line_break#0
 std/format/impl DebugTuple.field#0 [&std.path.Path]
 std/format/impl DebugWriter.debug_tuple#0
 std/meta/Walker.data_member#0 [std.core.EqualWalker[std.process.ProcessOutput, &()], std.process.ProcessOutput, i32]
@@ -371,6 +367,7 @@ std/text/pair_windows#0
 std/format/dbg_nested#adapter
 std/iter/Iterator.last#0 [std.text.Lines, string]
 std/format/impl DebugTuple.part#0 [string]
+std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
@@ -406,10 +403,10 @@ std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [Result[(), std.encoding.json.JsonWriteError]]
-std/rt.alloc/release_value#0 [std.encoding.json.Json]
-std/rt.alloc/retain_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.meta.VariantRecord[std.process.ProcessError]]
 std/rt.alloc/release_value#0 [Result[i32, std.process.ProcessError]]
+std/rt.alloc/release_value#0 [std.encoding.json.Json]
+std/rt.alloc/retain_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [Result[std.process.ProcessOutput, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.process.Command]
 std/rt.alloc/release_value#0 [std.process.Command]

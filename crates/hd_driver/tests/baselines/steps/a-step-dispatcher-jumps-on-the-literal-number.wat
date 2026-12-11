@@ -76,7 +76,7 @@
             local.set $t0
             local.get $t0
             if
-              i32.const 3276 ;; &vtable[std/remote/crossing_absent#adapter]
+              i32.const 3228 ;; &vtable[std/remote/crossing_absent#adapter]
               local.set $t0
               local.get $t0
               local.get $t1
@@ -135,7 +135,7 @@
           local.set $t0
           local.get $t0
           if
-            i32.const 3288 ;; &vtable[std/remote/crossing_absent#adapter]
+            i32.const 3240 ;; &vtable[std/remote/crossing_absent#adapter]
             local.set $t0
             local.get $t0
             i32.const 0
@@ -181,7 +181,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 3492 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 3444 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -197,7 +197,7 @@
       local.get $t1
       local.get $t0
       i32.const 0
-      i32.const 3496 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 3448 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -326,7 +326,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 3484 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 3436 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 1008
@@ -345,7 +345,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 3492 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 3444 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -368,7 +368,7 @@
       local.get $t0
       i32.store $heap offset=28
       i32.const 0
-      i32.const 3496 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 3448 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
