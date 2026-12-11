@@ -7,11 +7,12 @@
   (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "read" (func $read (param i32) (result i32)))
+  (import "fixture" "source_record" (func $source_record (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $probe (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 24 |     read(&source_record(59).items["key"])
+  (import "fixture" "table0" (table $table0 4 funcref))
+  (func $probe (result i32) (local $t0 i32) (local $value i32) (local $replacement i32) (local $t1 i32)
+    ;; 27 |     read(&source_record(59).items["key"])
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
@@ -21,16 +22,16 @@
     local.get $t0
     i64.load $heap offset=24
     call $rt:map_hash
-    local.set $t1
+    local.set $value
     local.get $t0
-    local.get $t1
+    local.get $value
     i32.const 426 ;; &"key"
     i32.const 3
     call $rt:map_find
-    local.set $t2
+    local.set $replacement
     local.get $t0
-    local.get $t1
-    local.get $t2
+    local.get $value
+    local.get $replacement
     i32.const 426 ;; &"key"
     i32.const 3
     i32.const 59
@@ -40,7 +41,7 @@
     i32.const 426 ;; &"key"
     i32.const 3
     call $rt:map_lookup
-    local.tee $t1
+    local.tee $value
     i32.const 0
     i32.lt_s
     if
@@ -55,13 +56,61 @@
     i32.add
     i32.const 32
     i32.add
-    local.get $t1
+    local.get $value
     i32.const 12
     i32.mul
     i32.add
     i32.const 8
     i32.add
-    call $read
+    local.set $value
+    i32.const 99
+    call $source_record
+    local.tee $replacement
+    local.get $value
+    i32.load $heap
+    local.set $value
+    i32.const 0
+    i32.const 426 ;; &"key"
+    i32.const 3
+    call $rt:map_lookup
+    local.tee $t1
+    i32.const 0
+    i32.lt_s
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $replacement
+    local.get $replacement
+    i32.load $heap offset=12
+    i32.const 14
+    i32.mul
+    i32.add
+    local.get $t1
+    i32.const 12
+    i32.mul
+    i32.add
+    i32.load $heap offset=40
+    local.get $replacement
+    if
+      local.get $replacement
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $replacement
+        call $rt:release_ref
+      end
+    end
+    i32.const 99
+    i32.ne
+    if
+      i32.const 429 ;; &"replacement changed"
+      i32.const 19
+      i32.const 2
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    end
     local.get $t0
     if
       local.get $t0
@@ -73,5 +122,6 @@
         call $rt:release_ref
       end
     end
+    local.get $value
   )
 )

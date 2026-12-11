@@ -4,6 +4,9 @@
 # keeps the actual temporary record containing its collection alive.
 # #1379: a read-only element call keeps the original projected read live;
 # omitting its COW check must omit the matching re-read plan too.
+# #3037: `read` only reads, so it is inlined; its parameter's binding keeps
+# the address read-only (no Map check), and its `replacement` release now
+# shows in `probe`.
 # expected: hold one Record owner through `read`; borrow its items field
 # without copying the projected collection header.
 struct Record:

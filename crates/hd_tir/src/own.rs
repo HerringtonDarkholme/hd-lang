@@ -2031,10 +2031,16 @@ impl<'a> WriteEffects<'a> {
     ) -> memory_effects::BodyEffects {
         use memory_effects::{BodyEffects, CallEffect, Transfer, Writes};
         let b = self.body;
-        let lending = self
+        let census = self
             .element_calls
-            .get_or_init(|| readonly_elements::Calls::new(b))
-            .lending(b, cx);
+            .get_or_init(|| readonly_elements::Calls::new(b));
+        let lending = census.lending(b, cx);
+        // An address an inline reference binding holds splits nothing
+        // unless a call in its access writes: each such call is an edge.
+        let reach = census
+            .accesses(b, cx, &lending, Some(&self.places), None)
+            .map(|accesses| accesses.reach(b, &mut |_| false, true));
+        let mut held = Vec::new();
         let mut origins = AllocationOrigins::new(b, cx);
         let mut out = BodyEffects {
             direct: Writes::default(),
@@ -2155,10 +2161,15 @@ impl<'a> WriteEffects<'a> {
                     callee,
                     transfer: Transfer::Any(writes),
                 });
+            } else if let Some(&end) = reach.as_ref().and_then(|reach| reach.get(i))
+                && end != NONE
+            {
+                held.push((crate::ir::u32_of(i), end, writes));
             } else {
                 out.direct.join(writes);
             }
         }
+        held_edges(b, &held, active, read_only_calls, &mut out);
         out
     }
 
@@ -2172,6 +2183,102 @@ impl<'a> WriteEffects<'a> {
             flow::charge(1);
             write_at(self, i, may_write, None)
         })
+    }
+}
+
+/// The edges of the addresses inline reference bindings hold
+/// (`readonly_elements`): `held` lists each address, the last instruction
+/// its access may reach, and the write its split would be, by address.
+/// Each call in an access writes that address's write when the call
+/// writes at all. One sweep over the instructions keeps a count per
+/// written parameter bit of the accesses open there, so each call gets
+/// one edge whatever the accesses' overlap.
+///
+/// cost: O(instructions + addresses): an address's write is external or
+/// one parameter, so opening or closing an access is O(1).
+fn held_edges(
+    b: &Body,
+    held: &[(u32, u32, memory_effects::Writes)],
+    active: &[bool],
+    read_only_calls: &[bool],
+    out: &mut memory_effects::BodyEffects,
+) {
+    use memory_effects::{CallEffect, Transfer, Writes};
+    if held.is_empty() {
+        return;
+    }
+    // Accesses by their last instruction, for closing (`held` is already
+    // in address order, for opening).
+    let mut start = vec![0u32; b.len() + 1];
+    for &(_, end, _) in held {
+        flow::charge(1);
+        start[end as usize + 1] += 1;
+    }
+    for k in 0..b.len() {
+        start[k + 1] += start[k];
+    }
+    let mut fill = start.clone();
+    let mut closing = vec![0u32; held.len()];
+    for (k, &(_, end, _)) in held.iter().enumerate() {
+        flow::charge(1);
+        closing[fill[end as usize] as usize] = crate::ir::u32_of(k);
+        fill[end as usize] += 1;
+    }
+    let mut external = 0u32;
+    let mut bits = [0u32; 64];
+    let mut open = Writes::default();
+    let mut change = |w: Writes, add: bool, open: &mut Writes| {
+        let count = if w.external {
+            &mut external
+        } else if let Some(k) = (w.parameters != 0).then(|| w.parameters.trailing_zeros()) {
+            &mut bits[k as usize]
+        } else {
+            return;
+        };
+        if add {
+            *count += 1;
+        } else {
+            *count -= 1;
+        }
+        let on = *count > 0;
+        if w.external {
+            open.external = on;
+        } else if on {
+            open.parameters |= w.parameters;
+        } else {
+            open.parameters &= !w.parameters;
+        }
+    };
+    let mut next = 0;
+    for i in 0..b.len() {
+        flow::charge(1);
+        while let Some(&(address, _, w)) = held.get(next)
+            && (address as usize) < i
+        {
+            change(w, true, &mut open);
+            next += 1;
+        }
+        let writes = if open.external {
+            Writes::EXTERNAL
+        } else {
+            open
+        };
+        if writes.any()
+            && b.tags[i] == Tag::Call
+            && active.get(i) != Some(&false)
+            && read_only_calls.get(i) != Some(&true)
+            && let Some(callee) = b.callee(i)
+        {
+            out.calls.push(CallEffect {
+                instruction: crate::ir::u32_of(i),
+                callee,
+                transfer: Transfer::Any(writes),
+            });
+        }
+        for &k in &closing[start[i] as usize..start[i + 1] as usize] {
+            flow::charge(1);
+            change(held[k as usize].2, false, &mut open);
+        }
     }
 }
 

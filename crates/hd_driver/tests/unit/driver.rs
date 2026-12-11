@@ -1627,9 +1627,9 @@ fn user_method_effects_ignore_builtin_spelling() {
                     assert!(c.declared, "a user method has no builtin purity: {c:?}");
                     let writes = trait_ == "loud" || kind == "dynamic";
                     assert_eq!(c.owned, writes, "ownership: {c:?}");
-                    assert!(
-                        c.inliner,
-                        "inliner declaration policy stays conservative: {c:?}"
+                    assert_eq!(
+                        c.inliner, c.owned,
+                        "the inliner reads resolved effects: {c:?}"
                     );
                 }
             }

@@ -654,7 +654,13 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 6. **Element references.** A `Ref` of an element place gets `IsUnique`
    of its list places before it, outermost first, again after any index
    evaluation since its base was read. The reference counts nothing; the
-   list's holder lives until its last use.
+   list's holder lives until its last use. An immutable one needs no
+   `IsUnique` where nothing in its access can change the collection: one
+   read-only direct call takes it, or an inline reference binding (an
+   inlined reader's parameter) holds it, and no call that may write, no
+   change of a place holding the collection and no other address that
+   needs its own check runs before the binding's last use
+   (`own::readonly_elements`).
 7. **Collection copies.** A copy of a list or a map is a count of its
    buffer, which the backend takes as any address's count; the passes
    keep a parameter that a change reaches in place owned

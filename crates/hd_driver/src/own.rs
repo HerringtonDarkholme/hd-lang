@@ -2759,7 +2759,7 @@ impl InlineEnv for Env<'_> {
     }
 
     fn call_may_write(&self, callee: &Callee) -> bool {
-        self.declared_may_write(callee)
+        OwnCx::may_write(self, callee)
     }
 
     fn clean_copy(&self, copy: &mut Body) {
