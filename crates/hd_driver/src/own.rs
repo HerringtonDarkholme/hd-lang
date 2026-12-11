@@ -2587,7 +2587,7 @@ enum Cleanup {
     /// facts folded.
     Instance { inlined: bool, decided: bool },
     /// A callee's copy whose own calls were copied (`inlined`), before a
-    /// caller prices it. The two passes that work on what a site gives
+    /// caller prices it. The three passes that work on what a site gives
     /// wait for the site, where the caller's own cleanup runs them:
     /// - a match on a constructor stays a match: a fold after the copy
     ///   (the caller's arguments, its dominating tests) may decide it
@@ -2600,7 +2600,13 @@ enum Cleanup {
     ///   on the copy, it binds `&other` to a local (`w.other`), and the
     ///   site then bound the caller's list for writing: `derive Ord for
     ///   Point.cmp`'s copy made the list unique at every call
-    ///   (`inline/a-derived-cmp-inlines-under-its-own-budget`).
+    ///   (`inline/a-derived-cmp-inlines-under-its-own-budget`);
+    /// - a tag test a dominating test decides is the site's to decide,
+    ///   with the site's tests and constructors in view. Run on the copy,
+    ///   `known_variant` left the `match` that `<` makes of
+    ///   `PartialOrd.partial_cmp`'s result in a shape the site's folds no
+    ///   longer decide: the string sort's comparison kept a `br_table`
+    ///   on the `Ordering` (`list-sort-string`, 5.4% more instructions).
     Copy { inlined: bool },
 }
 
@@ -3633,7 +3639,8 @@ impl Env<'_> {
                     _ => None,
                 }
             };
-            known = hd_opt::known_variant::run(body, &|c| self.declared_may_write(c), &access);
+            known = instance
+                && hd_opt::known_variant::run(body, &|c| self.declared_may_write(c), &access);
             hd_mono::defaults::fold(body, &shapes, known)
         } else if decided {
             hd_mono::defaults::specialize(body, &[])

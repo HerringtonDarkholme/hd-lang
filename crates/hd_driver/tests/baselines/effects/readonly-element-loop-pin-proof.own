@@ -100,7 +100,7 @@ fn not_a_loop(values: &List[string]) -> usize:
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Call std/text/impl string.len[] (%2) tail : usize
 >   %5 = LoanEnd [%2] : ()
->   summary kept [] writes
+>   summary kept []
 
 fn read_inside_loop(values: &List[string]) -> usize:
     let total = 0
@@ -149,4 +149,4 @@ fn read_inside_loop(values: &List[string]) -> usize:
 >   %25 = Store [$1] %24 : ()
     total
 >   %32 = Read copy [$1] : usize
->   summary kept [] writes
+>   summary kept []

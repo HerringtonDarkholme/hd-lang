@@ -5,12 +5,15 @@
 # (`derived_inline`) the derived `Ordering.eq` of `== .Less` is copied
 # first, the last site first: the site gives `other` the variant
 # `.Less`, so the copy's tests of `other` fold before it is priced, and
-# `.Less` keeps no stack slot. `Point.cmp`, two integers, then is over
-# what the body's budget has left and stays a call, as does `Entry.cmp`,
-# three strings and an integer. V8 ran a copied validator slower, so its
-# build keeps every call. `extremes` compares twice per element: its two
-# `Ordering.eq` copies take the budget one body's derived copies share,
-# and both `Point.cmp` calls stay calls.
+# `.Less` keeps no stack slot. `Point.cmp`, two integers, priced as its
+# own simplification leaves it, fits what the body's budget has left
+# and is copied too. Its walker keeps `&points[i]` in `w.other`, which
+# only lends parts of the point, so the list needs no uniqueness check.
+# `Entry.cmp`, three strings and an integer, stays a call. V8 ran a
+# copied validator slower, so its build keeps every call. `extremes`
+# compares twice per element: its second comparison's two copies take
+# the budget one body's derived copies share, and the first comparison's
+# two calls stay calls.
 # expected: the copied `Ordering.eq` comparing `Point.cmp`'s result with
 # `.Less`. Its walk's tag match leaves through the inlined returns to a
 # constant `bool`, so it stays a block nest, and its `self` reference,

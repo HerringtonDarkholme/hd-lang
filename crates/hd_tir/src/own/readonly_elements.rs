@@ -172,6 +172,9 @@ impl Calls {
             .collect();
         let mut store = vec![NONE; locals];
         let mut uses: Vec<(u32, u32)> = Vec::new();
+        // Whole reads of a binding: the address goes on in what they
+        // feed ([`Carriers::trace`]).
+        let mut flows: Vec<(u32, u32)> = Vec::new();
         for i in 0..n {
             super::flow::charge(1);
             let tag = b.tags[i];
@@ -195,6 +198,10 @@ impl Calls {
                         store[l as usize] = u32_of(i);
                         first
                     }
+                    Tag::Read if place.whole() => {
+                        flows.push((u32_of(i), l));
+                        true
+                    }
                     // What a read through it yields holds no address that
                     // could outlive the access.
                     Tag::Read => {
@@ -210,6 +217,49 @@ impl Calls {
                 } else {
                     *slot = true;
                 }
+            }
+        }
+        let topo_built;
+        let topo = if let Some(topo) = topo {
+            topo
+        } else {
+            topo_built = Topology::new(b);
+            &topo_built
+        };
+        // Only a binding of an element address is traced: the rest keep
+        // the census's answer.
+        // Each local's answer is taken once: one walk of its address's
+        // coercion chain.
+        let mut addressed: Vec<Option<bool>> = vec![None; locals];
+        for &(_, l) in &flows {
+            let l = l as usize;
+            if !bad[l] && store[l] != NONE && addressed[l].is_none() {
+                addressed[l] = Some(self.bound_address(b, b.data[store[l] as usize][1]) != NONE);
+            }
+        }
+        let binds = |l: u32, bad: &[bool]| !bad[l as usize] && addressed[l as usize] == Some(true);
+        if flows.iter().any(|&(_, l)| binds(l, &bad)) {
+            // Each use a binding's address reaches through what it is
+            // read into is a use of the binding; one that may outlive the
+            // access voids it.
+            let mut carriers = Carriers::new(b);
+            let mut derived = Vec::new();
+            for &(i, l) in &flows {
+                if !binds(l, &bad) {
+                    bad[l as usize] = true;
+                    continue;
+                }
+                derived.clear();
+                if carriers.trace(b, cx, topo, i as usize, &mut derived) {
+                    uses.extend(derived.iter().map(|&j| (j, l)));
+                } else {
+                    bad[l as usize] = true;
+                }
+            }
+            uses = by_instruction(n, &uses);
+        } else {
+            for &(_, l) in &flows {
+                bad[l as usize] = true;
             }
         }
         let mut held = vec![NONE; locals];
@@ -333,13 +383,6 @@ impl Calls {
                     }
             })
             .collect();
-        let topo_built;
-        let topo = if let Some(topo) = topo {
-            topo
-        } else {
-            topo_built = Topology::new(b);
-            &topo_built
-        };
         let end = Self::ends(b, topo, &held, &uses);
         Some(Accesses {
             end,
@@ -448,6 +491,291 @@ impl Calls {
             }
         }
         end
+    }
+}
+
+/// `uses` in instruction order, by one counting sort: O(n + uses).
+fn by_instruction(n: usize, uses: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut start = vec![0u32; n + 1];
+    for &(i, _) in uses {
+        super::flow::charge(1);
+        start[i as usize + 1] += 1;
+    }
+    for k in 0..n {
+        start[k + 1] += start[k];
+    }
+    let mut out = vec![(0, 0); uses.len()];
+    for &(i, l) in uses {
+        let at = &mut start[i as usize];
+        out[*at as usize] = (i, l);
+        *at += 1;
+    }
+    out
+}
+
+/// What may carry a binding's address on from a whole read of it, as an
+/// inlined walker's copy does: `let mut w = OrderWalker { other: other, ..
+/// }` keeps it in `w.other`, and each member's step reads `w.other` and
+/// lends a reference to a field through it. Like LLVM's capture tracking
+/// (`PointerMayBeCaptured`), the trace follows each value and local the
+/// address flows into and gives up at any use that could keep it past
+/// the access.
+struct Carriers {
+    /// Value `v`'s users are `rows[at[v]..at[v + 1]]`.
+    at: Vec<u32>,
+    rows: Vec<(u32, Role)>,
+    /// Local `l`'s place users are `places[local_at[l]..local_at[l + 1]]`,
+    /// as (instruction, place word).
+    local_at: Vec<u32>,
+    places: Vec<(u32, u32)>,
+    /// Values and locals a trace reached: each is reached from one
+    /// definition, so a second reach is another address's and voids it.
+    seen: Vec<bool>,
+    seen_local: Vec<bool>,
+}
+
+/// What [`Carriers::trace`] follows.
+#[derive(Clone, Copy)]
+enum Carrier {
+    /// A value that is the address, or a shared reference to a part of
+    /// its referent.
+    Value(usize),
+    /// A struct value whose part `k` is one.
+    Part(usize, u32),
+    /// A local whose one whole store (the instruction) holds one, in
+    /// field `k` when given.
+    Local(usize, u32, Option<u32>),
+}
+
+impl Carriers {
+    fn new(b: &Body) -> Self {
+        let n = b.len();
+        let locals = b.local_ty.len();
+        let mut ops = Vec::new();
+        let (mut at, mut rows) = (Vec::new(), Vec::new());
+        super::use_rows(
+            b,
+            &mut ops,
+            |_, op| Some(op.role),
+            Role::Lend,
+            (&mut at, &mut rows),
+        );
+        let rooted = |i: usize, k: usize| {
+            let (oa, ob) = b.tags[i].operands();
+            let op = if k == 0 { oa } else { ob };
+            let word = b.data[i][k];
+            if op != Op::Place || word == NONE {
+                return None;
+            }
+            match b.view(word).root {
+                Root::Local(l) if (l as usize) < locals => Some((l as usize, word)),
+                _ => None,
+            }
+        };
+        let mut local_at = vec![0u32; locals + 1];
+        for i in 0..n {
+            super::flow::charge(1);
+            for k in 0..2 {
+                if let Some((l, _)) = rooted(i, k) {
+                    local_at[l + 1] += 1;
+                }
+            }
+        }
+        for l in 0..locals {
+            local_at[l + 1] += local_at[l];
+        }
+        let mut next = local_at.clone();
+        let mut places = vec![(0, 0); local_at[locals] as usize];
+        for i in 0..n {
+            for k in 0..2 {
+                if let Some((l, word)) = rooted(i, k) {
+                    places[next[l] as usize] = (u32_of(i), word);
+                    next[l] += 1;
+                }
+            }
+        }
+        Self {
+            at,
+            rows,
+            local_at,
+            places,
+            seen: vec![false; n],
+            seen_local: vec![false; locals],
+        }
+    }
+
+    /// Whether everything the whole read `read` of a binding feeds only
+    /// lends the address within the body: each use, collected into
+    /// `out`, is a read through it whose result holds no address, a
+    /// shared reference to a part of its referent (traced on), a
+    /// same-value coercion or whole read of it, a block's value, an
+    /// argument of a call whose result holds no address, its loan's end
+    /// or drop, a match on it, its one store into a local no closure
+    /// shares (traced on), or a struct part stored once into such a local,
+    /// whose field is then only read. Each value and local is visited
+    /// once over all traces of a body.
+    fn trace(
+        &mut self,
+        b: &Body,
+        cx: &dyn OwnCx,
+        topo: &Topology,
+        read: usize,
+        out: &mut Vec<u32>,
+    ) -> bool {
+        let shared = local_flags::PARAM | local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED;
+        let no_address = |t| !cx.holds_ref(t) || cx.counted_refs_only(t);
+        let part_steps = |word: u32| {
+            let mut steps = b.view(word).steps(b);
+            steps.next() == Some(Proj::Deref)
+                && steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
+        };
+        let through = |word: u32| b.view(word).steps(b).next() == Some(Proj::Deref);
+        let mut work = vec![Carrier::Value(read)];
+        while let Some(c) = work.pop() {
+            super::flow::charge(1);
+            match c {
+                Carrier::Value(v) | Carrier::Part(v, _) => {
+                    if std::mem::replace(&mut self.seen[v], true) && v != read {
+                        return false;
+                    }
+                    let part = match c {
+                        Carrier::Part(_, k) => Some(k),
+                        _ => None,
+                    };
+                    let (lo, hi) = (self.at[v] as usize, self.at[v + 1] as usize);
+                    for &(j, role) in &self.rows[lo..hi] {
+                        super::flow::charge(1);
+                        let j = j as usize;
+                        let [a, w] = b.data[j];
+                        out.push(u32_of(j));
+                        let next = match (b.tags[j], part) {
+                            (Tag::Store, _) if w == u32_of(v) => match b.view(a).root {
+                                Root::Local(l)
+                                    if b.view(a).whole()
+                                        && b.local_flags
+                                            .get(l as usize)
+                                            .is_some_and(|f| f & shared == 0) =>
+                                {
+                                    Some(Carrier::Local(l as usize, u32_of(j), part))
+                                }
+                                _ => return false,
+                            },
+                            (Tag::NewStruct, None) => {
+                                let parts = b.record(w);
+                                let mut at = (0..parts.len()).filter(|&k| parts[k] == u32_of(v));
+                                match (at.next(), at.next()) {
+                                    (Some(k), None) => Some(Carrier::Part(j, u32_of(k))),
+                                    _ => return false,
+                                }
+                            }
+                            (Tag::Break, None) if w == u32_of(v) => {
+                                let block = b.label_inst.get(a as usize).copied();
+                                match Self::joined(b, topo, block) {
+                                    Some(o) => Some(Carrier::Value(o)),
+                                    None => return false,
+                                }
+                            }
+                            (Tag::Block, None) if role == Role::Tail => {
+                                match Self::joined(b, topo, Some(u32_of(j))) {
+                                    Some(o) => Some(Carrier::Value(o)),
+                                    None => return false,
+                                }
+                            }
+                            (Tag::Coerce, None) if b.same_value_coercion(j) => {
+                                Some(Carrier::Value(j))
+                            }
+                            (Tag::Call, None)
+                                if matches!(role, Role::Arg(_)) && no_address(b.ty[j]) =>
+                            {
+                                None
+                            }
+                            (Tag::Match, None) if a == u32_of(v) => None,
+                            (Tag::LoanEnd | Tag::Drop, _) if b.view(a).whole() => None,
+                            (Tag::Read, None) if b.view(a).whole() => Some(Carrier::Value(j)),
+                            (Tag::Read, None)
+                                if through(a)
+                                    && w != ReadMode::Move as u32
+                                    && no_address(b.ty[j]) =>
+                            {
+                                None
+                            }
+                            (Tag::Ref, None) if w & ref_word::MUT == 0 && part_steps(a) => {
+                                Some(Carrier::Value(j))
+                            }
+                            _ => return false,
+                        };
+                        work.extend(next);
+                    }
+                }
+                Carrier::Local(l, store, field) => {
+                    if std::mem::replace(&mut self.seen_local[l], true) {
+                        return false;
+                    }
+                    let (lo, hi) = (self.local_at[l] as usize, self.local_at[l + 1] as usize);
+                    for &(j, word) in &self.places[lo..hi] {
+                        super::flow::charge(1);
+                        let j = j as usize;
+                        let tag = b.tags[j];
+                        let place = b.view(word);
+                        if tag == Tag::Store && j == store as usize && place.whole() {
+                            out.push(u32_of(j));
+                            continue;
+                        }
+                        let steps: Vec<Proj> = place.steps(b).collect();
+                        super::flow::charge(steps.len());
+                        // The steps after the field that holds the address.
+                        let rest = match (field, steps.first()) {
+                            (None, _) => &steps[..],
+                            (Some(k), Some(&Proj::Field(f))) if f == k => &steps[1..],
+                            // A field other than the one holding the
+                            // address reaches none of it.
+                            (Some(_), Some(&Proj::Field(_))) => continue,
+                            (Some(_), _) => {
+                                if matches!(tag, Tag::LoanEnd | Tag::Drop) && place.whole() {
+                                    out.push(u32_of(j));
+                                    continue;
+                                }
+                                return false;
+                            }
+                        };
+                        out.push(u32_of(j));
+                        let rest_whole = rest.is_empty();
+                        let rest_through = rest.first() == Some(&Proj::Deref);
+                        let rest_part = rest_through
+                            && rest[1..]
+                                .iter()
+                                .all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)));
+                        let [_, w] = b.data[j];
+                        let next = match tag {
+                            Tag::Store if j == store as usize && place.whole() => None,
+                            Tag::LoanEnd | Tag::Drop if place.whole() => None,
+                            Tag::Read if rest_whole => Some(Carrier::Value(j)),
+                            Tag::Read
+                                if rest_through
+                                    && w != ReadMode::Move as u32
+                                    && no_address(b.ty[j]) =>
+                            {
+                                None
+                            }
+                            Tag::Ref if rest_part && w & ref_word::MUT == 0 => {
+                                Some(Carrier::Value(j))
+                            }
+                            _ => return false,
+                        };
+                        work.extend(next);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The value a block's exit gives: its owner's, when the owner takes
+    /// its block's tail.
+    fn joined(b: &Body, topo: &Topology, block: Option<u32>) -> Option<usize> {
+        let block = block.filter(|&x| x != NONE)?;
+        let owner = *topo.owner.get(block as usize)?;
+        (owner != NONE && super::owner_takes_tail(b, owner, block)).then_some(owner as usize)
     }
 }
 
@@ -748,7 +1076,7 @@ mod tests {
     #[test]
     fn an_inline_binding_keeps_its_address_read_only_unless_its_access_may_change_it()
     -> Result<(), String> {
-        for control in 0..9 {
+        for control in 0..14 {
             let mut t = Bound::new(false);
             let root = t.b.open_block();
             let (binding, r) = t.bind(false);
@@ -775,8 +1103,64 @@ mod tests {
                 _ => t.read(binding),
             }
             match control {
+                // The binding's value handed to a call whose result may
+                // hold it.
                 4 => {
-                    t.b.get(binding, LOCAL_REF, t.n);
+                    let v = t.b.get(binding, LOCAL_REF, t.n);
+                    call(&mut t.b, 8, &[v], LOCAL_REF);
+                }
+                // Read whole and kept in a walker, as a derived `cmp`
+                // copy keeps `other`: only read through there.
+                9..=13 => {
+                    let v = t.b.get(binding, LOCAL_REF, t.n);
+                    let parts = t.b.refs_record(&[t.index, v]);
+                    let walker = t.b.emit(Tag::NewStruct, NONE, parts, Ty::I32, t.n);
+                    let w = t.b.local(Ty::I32, Symbol::NONE, 0, t.n);
+                    t.b.set(w, walker, t.n);
+                    let field = |t: &mut Bound, k: u32| {
+                        t.b.place(&Place {
+                            root: PlaceRoot::Local(w),
+                            proj: vec![Proj::Field(k)],
+                        })
+                    };
+                    let other = field(&mut t, 1);
+                    let held =
+                        t.b.emit(Tag::Read, other, ReadMode::Use as u32, LOCAL_REF, t.n);
+                    let through = t.b.place(&Place {
+                        root: PlaceRoot::Value(held),
+                        proj: vec![Proj::Deref],
+                    });
+                    t.b.emit(Tag::Read, through, ReadMode::Use as u32, Ty::I32, t.n);
+                    match control {
+                        // Its other field changes: no business of the address.
+                        10 => {
+                            let index = field(&mut t, 0);
+                            t.b.emit(Tag::Store, index, t.index.0, Ty::VOID, t.n);
+                        }
+                        // The walker's field the address is in is replaced.
+                        11 => {
+                            let replaced = field(&mut t, 1);
+                            t.b.emit(Tag::Store, replaced, v.0, Ty::VOID, t.n);
+                        }
+                        // The whole walker is lent mutably: anything may
+                        // keep the address.
+                        12 => {
+                            let whole = t.b.place(&Place::local(w));
+                            t.b.emit(
+                                Tag::Ref,
+                                whole,
+                                ref_word::LOCAL | ref_word::MUT,
+                                LOCAL_REF,
+                                t.n,
+                            );
+                        }
+                        // The walker is returned.
+                        13 => {
+                            let whole = t.b.get(w, Ty::I32, t.n);
+                            t.b.emit(Tag::Return, whole.0, NONE, Ty::NEVER, t.n);
+                        }
+                        _ => {}
+                    }
                 }
                 5 => {
                     let other = t.address(false);
@@ -790,9 +1174,61 @@ mod tests {
             let body = t.b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let cx = Cx(Cell::new(false));
             let elements = Calls::new(&body).elements(&body, &cx, &Topology::new(&body));
-            let admitted = matches!(control, 0 | 2 | 7 | 8);
+            let admitted = matches!(control, 0 | 2 | 7 | 8 | 9 | 10);
             assert_eq!(elements[r], admitted, "control {control}");
         }
+        Ok(())
+    }
+
+    /// `width` bound addresses, each read whole into a walker local and
+    /// on through `depth` rebinding locals before a read through it: one
+    /// trace visits each value and local once, so the proof's work stays
+    /// linear in the body.
+    #[test]
+    fn carried_addresses_are_traced_in_linear_work() -> Result<(), String> {
+        let mut per_row = Vec::new();
+        for (width, depth) in [(100, 20), (1_000, 20), (1_000, 1)] {
+            let mut t = Bound::new(false);
+            let root = t.b.open_block();
+            let mut addresses = Vec::new();
+            for _ in 0..width {
+                let (binding, r) = t.bind(false);
+                addresses.push(r);
+                let mut v = t.b.get(binding, LOCAL_REF, t.n);
+                let parts = t.b.refs_record(&[t.index, v]);
+                let walker = t.b.emit(Tag::NewStruct, NONE, parts, Ty::I32, t.n);
+                let w = t.b.local(Ty::I32, Symbol::NONE, 0, t.n);
+                t.b.set(w, walker, t.n);
+                let other = t.b.place(&Place {
+                    root: PlaceRoot::Local(w),
+                    proj: vec![Proj::Field(1)],
+                });
+                v =
+                    t.b.emit(Tag::Read, other, ReadMode::Use as u32, LOCAL_REF, t.n);
+                for _ in 0..depth {
+                    let next = t.b.local(LOCAL_REF, Symbol::NONE, 0, t.n);
+                    t.b.set(next, v, t.n);
+                    v = t.b.get(next, LOCAL_REF, t.n);
+                }
+                let through = t.b.place(&Place {
+                    root: PlaceRoot::Value(v),
+                    proj: vec![Proj::Deref],
+                });
+                t.b.emit(Tag::Read, through, ReadMode::Use as u32, Ty::I32, t.n);
+            }
+            let root = t.b.close_block(root, None, Ty::VOID, t.n);
+            let body = t.b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            let cx = Cx(Cell::new(false));
+            let topo = Topology::new(&body);
+            let (elements, work) =
+                super::super::flow::work::measure(|| Calls::new(&body).elements(&body, &cx, &topo));
+            assert!(addresses.iter().all(|&r| elements[r]));
+            let rows = body.len() + body.local_ty.len();
+            assert!(work <= 24 * rows, "{width}x{depth}: {work} for {rows}");
+            per_row.push((work * 100 / rows, width, depth));
+        }
+        // Ten times as wide costs the same per row (21.46 at depth 20).
+        assert!(per_row[1].0 <= per_row[0].0 + 1, "{per_row:?}");
         Ok(())
     }
 
