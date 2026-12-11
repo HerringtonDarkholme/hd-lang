@@ -10,9 +10,9 @@
 //!
 //! Only a store, a move or drop of the whole list, or a change through a
 //! reference shortens a local list; element stores and `IsUnique` keep
-//! its length, and a push lengthens it. A reference that only calls of
-//! std methods that keep the length receive (`List.fill`, `sort`, ...:
-//! [`super::Cx::keeps_length`]) changes no length either, as Go's
+//! its length, and a push lengthens it. A reference that only calls with
+//! inferred length-preserving effects receive
+//! ([`super::Cx::keeps_length`]) changes no length either, as Go's
 //! `prove` and LLVM's `ConstraintElimination` keep a fact across a call
 //! whose effect they know ([`Lists::length_local`]). So for list local
 //! `xs` that no other reference reaches and no shared cell holds, with

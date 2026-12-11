@@ -1,0 +1,16 @@
+# @dump: stdout
+# @build: dev | checked | release
+use std.meta.inline
+
+struct Bag:
+    values: List[usize]
+
+@inline(.Never)
+fn visit(xs: &mut List[usize], callback: fn() -> void) -> usize:
+    callback()
+    xs[0]
+
+pub fn main() -> void $ Console:
+    p := box(Bag { values: [1, 2] })
+    alias := p
+    println(visit(&mut p.values, fn() -> void: alias.values.push(3)))
