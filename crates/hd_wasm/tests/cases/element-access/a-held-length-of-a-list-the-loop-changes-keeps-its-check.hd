@@ -1,0 +1,43 @@
+# @dump: wat
+# @build: wasmtime release
+# A length held in a local the loop never stores still changes when the
+# list does (#3042): a fact about `size` and `xs.len()` rests on memory as
+# well as on the local. Each loop here can shorten the list behind its
+# reference, by a `pop`, through a call that takes it, or by a store
+# through the reference the fixed local `r` holds: each keeps its check.
+struct Holder:
+    items: List[u8]
+
+fn popped(xs: &mut List[u8]) -> usize:
+    let i: usize = 0
+    let total: usize = 0
+    size := xs.len()
+    while i < size:
+        total += usize(xs[i])
+        _ := xs.pop()
+        i += 1
+    total
+
+fn shrink(xs: &mut List[u8]) -> void:
+    _ := xs.pop()
+
+fn lent(xs: &mut List[u8]) -> usize:
+    let i: usize = 0
+    let total: usize = 0
+    size := xs.len()
+    while i < size:
+        total += usize(xs[i])
+        shrink(xs)
+        i += 1
+    total
+
+fn through(h: &mut Holder) -> usize:
+    r := h
+    let i: usize = 0
+    let total: usize = 0
+    size := r.items.len()
+    while i < size:
+        total += usize(r.items[i])
+        r.items = []
+        i += 1
+    total

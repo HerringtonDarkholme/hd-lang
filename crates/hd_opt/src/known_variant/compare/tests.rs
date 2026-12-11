@@ -13,6 +13,8 @@ enum Between {
     Nothing,
     /// A store of `a`.
     Store,
+    /// A store of `total`, which a key reads too.
+    Other,
 }
 
 fn compare(b: &mut TirBuilder, op: PrimOp, a: LocalId, c: LocalId) -> Ref {
@@ -34,9 +36,9 @@ fn when(b: &mut TirBuilder, cond: Ref, then: impl FnOnce(&mut TirBuilder)) -> Re
 /// `between` before each inner test.
 fn level(b: &mut TirBuilder, l: [LocalId; 3], depth: usize, between: Between) {
     let [a, c, total] = l;
-    if between == Between::Store {
+    if between != Between::Nothing {
         let v = b.const_value(I64, 0);
-        b.set(a, v, N);
+        b.set(if between == Between::Store { a } else { total }, v, N);
     }
     if depth == 0 {
         let cond = compare(b, PrimOp::Ge, a, c);
@@ -110,6 +112,21 @@ fn a_comparison_an_outer_one_decides_folds() {
     assert_eq!(nests(3, 4, Between::Nothing).0, 3 * 4);
     // A store of `a` kills the fact.
     assert_eq!(nests(3, 4, Between::Store).0, 0);
+}
+
+#[test]
+fn a_store_to_another_local_keeps_the_facts_of_parameters_never_stored() {
+    // `total`, which a key reads, is stored before each test; `a` and `c`
+    // are parameters nothing stores, so their facts stand (#3042).
+    let (folds, _, _) = folded(body(|b, l| {
+        let [_, c, total] = l;
+        let cond = compare(b, PrimOp::Lt, total, c);
+        when(b, cond, |_| {});
+        for _ in 0..3 {
+            level(b, l, 4, Between::Other);
+        }
+    }));
+    assert_eq!(folds, 3 * 4);
 }
 
 #[test]

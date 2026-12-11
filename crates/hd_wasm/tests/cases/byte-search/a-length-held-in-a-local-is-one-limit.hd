@@ -1,0 +1,31 @@
+# @dump: wat
+# @build: wasmtime release
+# `size := text.len()` before a loop is the length `text[end]` checks
+# against (#3042): the loop's `end < size` decides that check, though the
+# loop stores `end`, since only its initializer writes `size` and nothing
+# writes `text`. So held_length tests its limit once per iteration, and
+# the byte skip before the backedge tests one limit with no `select`: its
+# code is read_length's, and the build keeps one copy of the two. In
+# clamped_length the loop can lower `size` to `cut`, which no test orders
+# against the length: its check stays.
+fn held_length(text: string, start: usize) -> usize:
+    let end = start + 1
+    size := text.len()
+    while end < size && text[end] & 192 == 128:
+        end += 1
+    end
+
+fn read_length(text: string, start: usize) -> usize:
+    let end = start + 1
+    while end < text.len() && text[end] & 192 == 128:
+        end += 1
+    end
+
+fn clamped_length(text: string, start: usize, cut: usize) -> usize:
+    let end = start + 1
+    let size = text.len()
+    while end < size && text[end] & 192 == 128:
+        end += 1
+        if end == 8:
+            size = cut
+    end

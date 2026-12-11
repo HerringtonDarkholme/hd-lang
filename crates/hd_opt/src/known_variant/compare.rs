@@ -205,8 +205,16 @@ impl Walk<'_> {
         } else {
             (c, a, mirror(mask))
         };
+        // An operand no write changes (a constant, a value, a fixed local)
+        // holds as of any read: the fact rests on the other's read.
+        let moves = |k: (u32, u32)| {
+            let n = &self.keys.nodes[k.0 as usize];
+            n.loc || n.mem
+        };
         let since = match (lo.1, hi.1) {
             (NONE, s) | (s, NONE) => s,
+            (x, _) if !moves(hi) => x,
+            (_, y) if !moves(lo) => y,
             (x, y) if self.tree.entry[y as usize] < self.tree.entry[x as usize] => y,
             (x, _) => x,
         };

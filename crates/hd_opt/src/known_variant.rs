@@ -38,7 +38,11 @@
 //!
 //! What may change a place:
 //! - a store to, or a move out of, a local a key reads (its root, or an
-//!   element's index): the local generation;
+//!   element's index): the local generation. A local only its initializer
+//!   writes is an SSA value ([`fixed_locals`]): no store changes it, so a
+//!   key that reads no other local ignores the local generation, and a
+//!   loop that stores its index keeps a fact about a length held before
+//!   it (#3042);
 //! - any write of memory: a store through a dereference, a call that may
 //!   write ([`run`]'s `writes`, the declared policy, so the answer does
 //!   not depend on the order bodies are owned in), a call of a function
@@ -62,7 +66,8 @@
 //! generation is new only when an alternative that finishes, or the
 //! decision, may kill; a loop that may kill starts a new generation for
 //! its body, for its back edge. A fact keeps the generations of the first
-//! read it rests on, and holds where they are still current.
+//! read it rests on, and holds where they are still current; a pair's
+//! operand no write changes rests on no read.
 //!
 //! A test decided to one target keeps only that target, as its default.
 //! An arm of a `match` no decision reaches any more holds an
@@ -213,7 +218,8 @@ enum Index {
 /// A place a test reads, as a node of the body's place tree: a local or a
 /// value, then steps. `mem` says whether memory another name reaches
 /// holds it: a step through a dereference, or a root local a `&mut`, a
-/// closure or a cell reaches.
+/// closure or a cell reaches. `loc` says whether it reads a local some
+/// store other than its initializer writes ([`fixed_locals`]).
 struct Node {
     mem: bool,
     loc: bool,
@@ -229,15 +235,23 @@ struct Keys {
     consts: HashMap<(Ty, u64), u32>,
     children: HashMap<(u32, Step), u32>,
     watched: Vec<bool>,
+    /// The locals only their initializer writes ([`fixed_locals`]).
+    fixed: Vec<bool>,
 }
 
 impl Keys {
+    /// Whether local `l` may change after it is read.
+    fn moves(&self, l: u32) -> bool {
+        !self.fixed.get(l as usize).copied().unwrap_or(false)
+    }
+
     fn root(&mut self, local: bool, id: u32, exposed: &[bool]) -> u32 {
         let next = u32_of(self.nodes.len());
         let at = *self.roots.entry((local, id)).or_insert(next);
         if at == next {
             let mem = local && exposed.get(id as usize) == Some(&true);
-            self.nodes.push(Node { mem, loc: local });
+            let loc = local && self.moves(id);
+            self.nodes.push(Node { mem, loc });
             if local && let Some(w) = self.watched.get_mut(id as usize) {
                 *w = true;
             }
@@ -270,9 +284,10 @@ impl Keys {
                 }
                 _ => (false, false),
             };
+            let index = matches!(step, Step::Elem(Index::Local(l)) if self.moves(l));
             let node = Node {
                 mem: up.mem || mem || step == Step::Deref,
-                loc: up.loc || loc || matches!(step, Step::Elem(Index::Local(_))),
+                loc: up.loc || loc || index,
             };
             self.nodes.push(node);
             if let Step::Elem(Index::Local(l)) = step
@@ -485,6 +500,8 @@ struct Walk<'a> {
     cmp: compare::State,
     /// Each local's one whole store and its value ([`single_stores`]).
     single: Vec<(u32, u32)>,
+    /// The initializing stores ([`initializers`]).
+    init: Vec<bool>,
 }
 
 /// Folds each tag test a dominating test on the same place decides
@@ -867,6 +884,7 @@ impl<'a> Walk<'a> {
                 consts: HashMap::default(),
                 children: HashMap::default(),
                 watched: vec![false; b.local_ty.len()],
+                fixed: Vec::new(),
             },
             tested: HashMap::default(),
             kill: vec![0; n],
@@ -891,8 +909,11 @@ impl<'a> Walk<'a> {
             built: HashMap::default(),
             cmp: compare::State::default(),
             single: Vec::new(),
+            init: Vec::new(),
         };
         let single = single_stores(b, tree, &exposed);
+        let init = initializers(b, tree, &single);
+        walk.keys.fixed = fixed_locals(b, &init);
         for i in 0..n {
             if b.tags[i] == Tag::SwitchTag
                 && let v = b.data[i][0]
@@ -907,6 +928,7 @@ impl<'a> Walk<'a> {
             walk.census(&exposed, &single);
         }
         walk.single = single;
+        walk.init = init;
         walk
     }
 
@@ -923,10 +945,9 @@ impl<'a> Walk<'a> {
         let asks = self.keys.nodes.iter().any(|k| k.mem);
         let every = |_: &Callee| true;
         let writes: &dyn Fn(&Callee) -> bool = if asks { writes } else { &every };
-        let init = initializers(b, tree, &self.single);
         for i in 0..n {
             charge(1);
-            self.kill[i] = if init[i] {
+            self.kill[i] = if self.init[i] {
                 0
             } else {
                 kill(b, i, &self.keys.watched, writes)
@@ -1929,6 +1950,34 @@ fn initializers(b: &Body, tree: &Tree, single: &[(u32, u32)]) -> Vec<bool> {
         }
     }
     out
+}
+
+/// The locals no store or move but their initializer writes, by the
+/// rule [`kill`] gives [`LOC`] by: a parameter never stored, a binding set
+/// once. Such a local is an SSA value, so a key reading it needs no local
+/// generation, and a store to another local leaves its facts. Memory is
+/// not the local: a key that reaches memory through it keeps `mem`.
+fn fixed_locals(b: &Body, init: &[bool]) -> Vec<bool> {
+    let mut fixed = vec![true; b.local_ty.len()];
+    for i in 0..b.len() {
+        charge(1);
+        let writes = b.tags[i] == Tag::Store
+            || (b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Move as u32);
+        if !writes || init[i] {
+            continue;
+        }
+        let Some(p) = b.decode_place(b.data[i][0]) else {
+            // Any local.
+            return vec![false; fixed.len()];
+        };
+        if let PlaceRoot::Local(l) = p.root
+            && !p.proj.contains(&Proj::Deref)
+            && let Some(f) = fixed.get_mut(l.idx())
+        {
+            *f = false;
+        }
+    }
+    fixed
 }
 
 /// What instruction `i` may change: memory another name reaches ([`MEM`]),
