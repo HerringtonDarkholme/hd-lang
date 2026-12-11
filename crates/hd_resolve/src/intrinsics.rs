@@ -54,10 +54,6 @@ pub struct Shape {
     /// both of `copy`'s, `Ptr.read`, `Ptr.as_ref`): an access through one
     /// is an access of whatever owns that memory ([`raw_addresses`]).
     pub addresses: u8,
-    /// The parameter whose storage the result is a view of, sharing it
-    /// without a copy (`bytes_slice`'s text): the result lives no longer
-    /// than that argument's owner keeps it ([`view_argument`]).
-    pub view: Option<u8>,
 }
 
 use Kind::{Any, Fn, Is, Named, Opt, Tuple};
@@ -102,7 +98,6 @@ const fn s(generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
         params,
         ret,
         addresses: 0,
-        view: None,
     }
 }
 
@@ -111,15 +106,6 @@ const fn s(generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
 const fn raw(addresses: u8, generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
     Shape {
         addresses,
-        ..s(generics, params, ret)
-    }
-}
-
-/// [`s`] for an intrinsic whose result is a view of parameter `arg`'s
-/// storage ([`Shape::view`]).
-const fn view(arg: u8, generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
-    Shape {
-        view: Some(arg),
         ..s(generics, params, ret)
     }
 }
@@ -141,7 +127,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ),
     ("bytes_len", &[s(0, &[STR], USIZE)]),
     ("bytes_mismatch", &[s(0, &[STR, STR], USIZE)]),
-    ("bytes_slice", &[view(0, 0, &[STR, USIZE, USIZE], STR)]),
+    ("bytes_slice", &[s(0, &[STR, USIZE, USIZE], STR)]),
     ("caller_args", &[s(0, &[], LIST)]),
     ("caller_location", &[s(0, &[], Named("Location"))]),
     ("char_from_scalar", &[s(0, &[U32], Opt)]),
@@ -362,19 +348,6 @@ pub fn raw_addresses(key: &str) -> u8 {
     })
 }
 
-/// The parameter whose storage every shape of intrinsic `key` returns a
-/// view of ([`Shape::view`]); `None` when any shape copies, or for any
-/// other key.
-#[must_use]
-pub fn view_argument(key: &str) -> Option<u8> {
-    let shapes = shapes(key)?;
-    let first = shapes.first()?.view?;
-    shapes
-        .iter()
-        .all(|shape| shape.view == Some(first))
-        .then_some(first)
-}
-
 /// Whether `t` has kind `k`.
 fn has_kind(names: &Names<'_>, t: Ty, k: Kind) -> bool {
     let is_named = |def: hd_base::DefId, name: &str| {
@@ -463,14 +436,7 @@ fn show(names: &Names<'_>, shape: &Shape) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{INTRINSICS, view_argument};
-
-    #[test]
-    fn a_view_is_a_declared_fact_of_its_row() {
-        assert_eq!(view_argument("bytes_slice"), Some(0));
-        assert_eq!(view_argument("string_from_bytes"), None);
-        assert_eq!(view_argument("no_such_key"), None);
-    }
+    use super::INTRINSICS;
 
     #[test]
     fn the_table_is_sorted_with_one_row_per_key() {

@@ -3,7 +3,9 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "continuation_byte" (func $continuation_byte (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $right (param $self.0 i32) (param $self.1 i32) (param $start i32) (param $end i32) (param $needle.0 i32) (param $needle.1 i32) (result i32) (local $text i32) (local $t0 i32)
@@ -136,6 +138,8 @@
           i32.sub
           local.set $self.0
           local.set $self.1
+          local.get $self.1
+          call $retain
           br 0
         end
       end
@@ -145,6 +149,8 @@
       local.get $self.0
       call $rt:str_eq
       local.set $start
+      local.get $self.1
+      call $rt:release_ref
       i32.const 0
       local.set $self.1
       i32.const 0

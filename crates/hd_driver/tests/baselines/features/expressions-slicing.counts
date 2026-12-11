@@ -12,6 +12,9 @@ fn str_slice(s: string) -> string:
 
 fn str_slice_len(s: string, n: usize) -> usize:
     s.slice(0, n).len()
+> app/main/str_slice_len
+>   retain string (stored)
+>   release string (last use)
 
 fn list_slice(xs: List[string]) -> List[string]:
     xs.slice(1, xs.len())

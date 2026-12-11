@@ -144,22 +144,23 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   %59 = Read copy [$5] : usize
 >   %60 = Read copy [$6] : usize
 >   %61 = Call std/rt.bytes/bytes_slice[] (%58, %59, %60) : string
->   %62 = Break L3 %61 : never
->   %63 = Block - : string
->   %64 = Scope %63 [] : string
->   %65 = Store [$2] %64 : ()
->   %66 = Read borrow [$2] : string
->   %67 = Call std/core/bytes_len[] (%66) tail : usize
->   %68 = Break L0 %67 : never
->   %69 = Block - : usize
->   %70 = Scope %69 [] : usize
->   %71 = LoanEnd [$2] : ()
->   %72 = Intrinsic ParamOwned [0:i32] : bool
->   %73 = Drop [$0] : ()
->   %74 = Block - : ()
->   %75 = If %72 [%74 -] : ()
->   %76 = Release %77 Exit local $0 #2 : ()
->   %77 = Block %70 : usize
+>   %62 = Retain %61 Value #0 : ()
+>   %63 = Break L3 %61 : never
+>   %64 = Block - : string
+>   %65 = Scope %64 [] : string
+>   %66 = Store [$2] %65 : ()
+>   %67 = Read borrow [$2] : string
+>   %68 = Call std/core/bytes_len[] (%67) : usize
+>   %69 = Break L0 %68 : never
+>   %70 = Block - : usize
+>   %71 = Scope %70 [] : usize
+>   %72 = Drop [$2] : ()
+>   %73 = Intrinsic ParamOwned [0:i32] : bool
+>   %74 = Drop [$0] : ()
+>   %75 = Block - : ()
+>   %76 = If %73 [%75 -] : ()
+>   %77 = Release %78 Exit local $0 #2 : ()
+>   %78 = Block %71 : usize
 >   summary kept [] borrows [$0]
 
 fn list_slice(xs: List[string]) -> List[string]:
