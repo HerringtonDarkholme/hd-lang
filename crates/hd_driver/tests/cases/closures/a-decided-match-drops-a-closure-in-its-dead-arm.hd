@@ -1,0 +1,35 @@
+# A generic method's match decided at each instance: the dead arm's closure body goes with it, either arm (#3033).
+# @dump: stdout
+# @build: release
+pub struct Col[T]:
+    values: List[T]
+
+pub trait Keyed:
+    fn keys(col: &Col[Self]) -> List[i64]?
+    fn compare(a: Self, b: Self) -> Ordering
+
+impl Keyed for i64:
+    fn keys(col: &Col[i64]) -> List[i64]?:
+        .Some(col.values)
+    fn compare(a: i64, b: i64) -> Ordering:
+        Ordering.Equal
+
+impl Keyed for bool:
+    fn keys(col: &Col[bool]) -> List[i64]?:
+        .None
+    fn compare(a: bool, b: bool) -> Ordering:
+        if a == b: Ordering.Equal else if a: Ordering.Greater else: Ordering.Less
+
+impl[T < Keyed] Col[T]:
+    pub fn sorted_rows(&self) -> List[usize]:
+        let mut rows = [for i in 0..self.values.len() => i]
+        match T::keys(self):
+            .Some(keys) => rows.sort_by_key(fn(i: &usize) -> i64: keys[*i])
+            .None =>
+                values := self.values
+                rows.sort_by(fn(a: &usize, b: &usize) -> Ordering: T::compare(values[*a], values[*b]))
+        rows
+
+pub fn main() -> void $ Console:
+    println("${debug(Col { values: [2i64, 1] }.sorted_rows())}")
+    println("${debug(Col { values: [true, false] }.sorted_rows())}")

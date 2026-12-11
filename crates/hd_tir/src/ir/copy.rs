@@ -432,7 +432,40 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
             };
         }
     }
-    SideRows::take(b).copy(b, map)
+    SideRows::take(b).copy(b, map)?;
+    empty_rootless_subs(b);
+    Ok(())
+}
+
+/// A sub-body whose root a deletion took went with the `Closure` that
+/// made it, as a decided `match` drops its dead arm (#3033). It keeps its
+/// id as an empty block with no parameters, as
+/// [`crate::inline::closures`] leaves a sub-body it does not keep, and
+/// its parameter locals stop being parameters, so no pass meets a
+/// rootless sub-body or places the dead closure's parameters. Cost: one pass over the sub-bodies.
+fn empty_rootless_subs(b: &mut Body) {
+    let mut none = NONE;
+    for s in 1..b.sub_root.len() {
+        if b.sub_root[s] != NONE {
+            continue;
+        }
+        if none == NONE {
+            none = b.push_record(&[]);
+        }
+        b.tags.push(Tag::Block);
+        b.data.push([none, NONE]);
+        b.ty.push(Ty::VOID);
+        b.syn.push(hd_base::NodeIdx::NONE);
+        if !b.anchors.is_empty() {
+            b.anchors.push(NONE);
+        }
+        b.sub_root[s] = u32_of(b.len() - 1);
+        // Its parameters are no one's: not the body's own either.
+        for l in b.sub_param_locals(s).to_vec() {
+            b.local_flags[l as usize] &= !super::local_flags::PARAM;
+        }
+        b.sub_params[s] = hd_base::Range32::default();
+    }
 }
 
 /// Calls `f` with each local instruction `i` names: a place's root, and
