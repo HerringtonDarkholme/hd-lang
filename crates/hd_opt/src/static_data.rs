@@ -10,13 +10,20 @@
 //! itself, calls the item directly, or copies the closure's code in place
 //! of a call through the field.
 //!
-//! A top-level binding bound with `:=` is such data too: only its
-//! module's init stores it, once and whole, and nothing changes it in
-//! place (`expr.bind.one-name`, `ref.place.writable.top-level`), so a
-//! read of its fields gives what that store's record holds wherever it
-//! runs (`module.init.definite`). The language proves what LLVM's
-//! `GlobalOpt` finds by scanning an internal global's uses for stores
-//! before it marks the global `constant`.
+//! A top-level binding only its statement stores is such data too: one
+//! bound with `:=` (`expr.bind.one-name`), or with a plain `let` that no
+//! statement or function of its module reassigns, which the checker's
+//! init summary records (#3026). Nothing changes either in place
+//! (`ref.place.writable.top-level`), so a read of its fields gives what
+//! that store's record holds wherever it runs (`module.init.definite`).
+//! This is LLVM `GlobalOpt`'s `processInternalGlobal`: a global whose
+//! only store is its initializer's is marked `constant`, and a
+//! stored-once value is forwarded to the loads the store dominates
+//! (`forwardStoredOnceStore`). Where LLVM scans the global's uses, and
+//! gives up on one it cannot read, hd reads the one reassignment form
+//! the checker saw; and the init's store precedes every read by
+//! `module.init.definite`, so the value reaches loads in any function,
+//! where LLVM forwards only within the storing function.
 //!
 //! This is LLVM's folding of a load from a constant global's initializer
 //! (`ConstantFoldLoadFromConstPtr`, which `GlobalOpt` and `SCCP` apply),
@@ -42,11 +49,11 @@ use crate::inline::value_sets;
 /// (`crate::inline::InlineEnv::once_body`).
 pub type OnceBodies<'e> = &'e dyn Fn(DefId, TyList) -> Option<(Arc<Body>, Hash128)>;
 
-/// The init body that stores a `:=` binding, by the binding
+/// The init body that stores a constant binding, by the binding
 /// (`crate::inline::InlineEnv::constant_global`).
 pub type ConstantGlobals<'e> = &'e dyn Fn(DefId) -> Option<Constant>;
 
-/// A `:=` binding's source: its module's init body at its instance,
+/// A constant binding's source: its module's init body at its instance,
 /// with its hash, and the value the binding's one store gives.
 #[derive(Clone)]
 pub struct Constant {
@@ -133,7 +140,8 @@ pub struct Source {
     /// Whether building the record runs no code a caller could see: the
     /// root calls nothing (a closure it builds runs only when called).
     pub inert: bool,
-    /// Whether the body is a module's init, the source of `:=` bindings.
+    /// Whether the body is a module's init, the source of constant
+    /// bindings.
     binding: bool,
 }
 
@@ -145,7 +153,7 @@ pub struct Statics<'e> {
     sets: Vec<Option<u32>>,
     pub sources: Vec<Source>,
     by_item: HashMap<(DefId, TyList), Option<usize>>,
-    /// Per `:=` binding read: its source and stored value.
+    /// Per constant binding read: its source and stored value.
     by_global: HashMap<DefId, Option<(usize, u32)>>,
     /// Per init body, by its hash: its source, shared by its bindings.
     by_init: HashMap<Hash128, usize>,
@@ -241,8 +249,8 @@ impl<'e> Statics<'e> {
         let v = match root {
             PlaceRoot::Value(Ref(v)) => v,
             PlaceRoot::Local(l) => self.sets.get(l.idx()).copied().flatten()?,
-            // `G.f.g` of a `:=` binding: fields of the value its store
-            // gives.
+            // `G.f.g` of a constant binding: fields of the value its
+            // store gives.
             PlaceRoot::Global(def, _) => {
                 let (source, mut value) = self.global(def)?;
                 for p in proj {
@@ -289,7 +297,7 @@ impl<'e> Statics<'e> {
         }
     }
 
-    /// The source and stored value of `:=` binding `def`, fetched once;
+    /// The source and stored value of constant binding `def`, fetched once;
     /// the bindings of one init body share its source.
     fn global(&mut self, def: DefId) -> Option<(usize, u32)> {
         if let Some(&known) = self.by_global.get(&def) {

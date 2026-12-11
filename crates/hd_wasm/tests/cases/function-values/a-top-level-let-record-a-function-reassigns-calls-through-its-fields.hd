@@ -1,0 +1,21 @@
+# @dump: wat
+# @build: wasmtime release
+# `swap` reassigns `OPS`, so a read of it may give another record than
+# its statement stored: `run` loads each field and calls through it.
+struct Ops:
+    add: fn(i64, i64) -> i64
+    neg: fn(i64) -> i64
+
+fn plus(a: i64, b: i64) -> i64:
+    a + b
+
+fn minus(a: i64, b: i64) -> i64:
+    a - b
+
+let OPS = Ops { add: plus, neg: fn(x): -x }
+
+fn swap() -> void:
+    OPS = Ops { add: minus, neg: fn(x): x }
+
+fn run(a: i64, b: i64) -> i64:
+    (OPS.neg)((OPS.add)(a, b))

@@ -6108,6 +6108,40 @@ fn global_mutability_questions_use_the_name_index() {
     });
 }
 
+// #3026: the bindings only their statement stores come from one pass over
+// the module's reassignment facts and one over its bindings, whatever
+// reads or writes them: no use scan per binding.
+#[test]
+fn constant_bindings_are_one_pass_over_the_writes() {
+    on_test_stack(|| {
+        let work = |n: usize| {
+            let mut source = String::new();
+            for i in 0..n {
+                let _ = writeln!(source, "let x{i}: i64 = {i}");
+            }
+            for i in 0..n {
+                // Every other binding is reassigned; each is read twice.
+                if i % 2 == 0 {
+                    let _ = writeln!(source, "\nfn set{i}() -> void:");
+                    let _ = writeln!(source, "    x{i} = x{i} + 1");
+                }
+                let _ = writeln!(source, "\nfn get{i}() -> i64:");
+                let _ = writeln!(source, "    x{i} + x{i}");
+            }
+            let (out, work) =
+                hd_check::work::count_binding_write_work(|| compile(&source, &Goal::Analyze));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            work
+        };
+        let small = work(1_000);
+        let large = work(10_000);
+        eprintln!("constant binding work: {small} / {large}");
+        // One visit per reassigned binding and one per binding.
+        assert_eq!(small, 1_500);
+        assert_eq!(large, 10 * small, "{small} / {large}");
+    });
+}
+
 // #2112: every local reference used to start another whole-body solve
 // after each 64 owners. Match the scale metric's trait-items shape.
 fn trait_item_cells(n: usize) -> String {

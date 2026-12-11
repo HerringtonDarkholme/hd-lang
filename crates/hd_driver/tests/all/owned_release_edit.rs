@@ -162,6 +162,59 @@ fn a_callee_edit_inlines_again_only_the_bodies_that_copied_it() {
     }
 }
 
+/// `m1.first` and `m1.second` call through `OPS`, a plain `let` that
+/// nothing reassigns, so each folds the call to `plus` (#3026). Whether
+/// `OPS` is constant depends on every body of `m1`, and its value on
+/// `m1`'s init: each body that folds records both. When `reset`'s body
+/// starts reassigning `OPS`, neither reader's checked body, the
+/// declarations nor the init change, yet both inline again and call
+/// through the field. When the initializer names `minus`, only the init
+/// changes, and both inline again. Each module is a cold build's, so a
+/// stale fold shows in its bytes.
+#[test]
+fn a_new_writer_of_a_let_binding_inlines_its_readers_again() {
+    let files = |m1: &str| {
+        vec![
+            ("m1.hd".to_owned(), m1.to_owned()),
+            (
+                "main.hd".to_owned(),
+                include_str!("programs/owned_release_edit/ops_main.hd").to_owned(),
+            ),
+        ]
+    };
+    let plus = include_str!("programs/owned_release_edit/ops_plus.hd");
+    let minus = include_str!("programs/owned_release_edit/ops_minus.hd");
+    let swap = include_str!("programs/owned_release_edit/ops_swap.hd");
+    let store = MemoryStore::default();
+    build(&store, &files(plus));
+    let again = build(&store, &files(plus));
+    assert_eq!(again.counters.bodies_inlined, Vec::<String>::new());
+    let readers = ["own/m1/first", "own/m1/second"];
+    // The edit back to `plus` finds the first build's forms.
+    for (m1, name, inline) in [
+        (swap, "swap", true),
+        (plus, "plus", false),
+        (minus, "minus", true),
+    ] {
+        let warm = build(&store, &files(m1));
+        let fresh = build(&MemoryStore::default(), &files(m1));
+        assert_eq!(warm.wasm, fresh.wasm, "{name}");
+        for reader in readers {
+            assert_eq!(
+                warm.counters.bodies_inlined.iter().any(|b| b == reader),
+                inline,
+                "{name}: {:?}",
+                warm.counters.bodies_inlined
+            );
+        }
+    }
+    // A reassigned `OPS` is read, so the fold made a difference.
+    assert_ne!(
+        again.wasm,
+        build(&MemoryStore::default(), &files(swap)).wasm
+    );
+}
+
 /// A warm walk reads each stored inlined body's callees and memory
 /// equation from the store beside it, and decodes the body only when its
 /// component's passes run (#2826). After an edit to `m0.run`, no body of

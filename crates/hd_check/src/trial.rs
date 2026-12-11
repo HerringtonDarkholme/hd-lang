@@ -32,6 +32,8 @@ pub(crate) enum BodyUndo {
     Call(DefId),
     /// A dispatch key added to the init facts.
     Dispatch(DefId),
+    /// A reassigned top-level binding added to the init facts.
+    Write(DefId),
     /// A binding added to the possibly-uninitialized set.
     UninitAdded(LocalId),
     /// A binding removed from the possibly-uninitialized set.
@@ -138,6 +140,13 @@ impl Ck<'_, '_> {
         }
     }
 
+    /// Records that the body reassigns the top-level binding `d`.
+    pub(crate) fn fact_write(&mut self, d: DefId) {
+        if self.facts.writes.insert(d) {
+            self.log_undo(BodyUndo::Write(d));
+        }
+    }
+
     /// Records that the body calls or references the function `d`.
     pub(crate) fn fact_call(&mut self, d: DefId) {
         if self.facts.calls.insert(d) {
@@ -217,6 +226,9 @@ impl Ck<'_, '_> {
                 }
                 BodyUndo::Dispatch(d) => {
                     self.facts.dispatch.remove(&d);
+                }
+                BodyUndo::Write(d) => {
+                    self.facts.writes.remove(&d);
                 }
                 BodyUndo::UninitAdded(l) => {
                     self.uninit.remove(&l);

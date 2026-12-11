@@ -2683,11 +2683,24 @@ impl InlineEnv for Env<'_> {
 
     fn constant_global(&self, def: DefId) -> Option<hd_opt::static_data::Constant> {
         let run = self.run;
-        let m = run.constant_module(def)?;
+        let m = run.item_module(def)?.idx();
+        let names = run.names();
+        let path = &run.table.modules[m].path;
+        let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
+        // Whether the binding is constant depends on every body of its
+        // module, which may reassign it, and its value on the init body:
+        // each asker records both, whatever the answer, so a release
+        // build reuses its fold only while both hold (`reuse`). A std
+        // module changes only with the toolchain, which keys the store.
+        let (constants, digest) = run.module_constants(m)?;
+        if usize::from(run.table.modules[m].package) + 1 != run.table.packages.len() {
+            reuse::note_program(reuse::Kind::Constants, names.path_hash(init), *digest);
+        }
+        if !constants.contains(&def) {
+            return None;
+        }
+        note_reads(&[init]);
         let made = run.init_sources[m].get_or_init(|| {
-            let names = run.names();
-            let path = &run.table.modules[m].path;
-            let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
             let (checked, hash) = InlineEnv::checked_body(self, init)?;
             let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
             let body = hd_mono::instantiate(

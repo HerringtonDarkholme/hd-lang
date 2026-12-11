@@ -5236,6 +5236,7 @@ impl Ck<'_, '_> {
                             self.compound(k, cur, ty, rhs, s)?
                         }
                     };
+                    self.fact_write(def);
                     self.store_global(def, ty, v, s.index());
                     return Ok(());
                 }
