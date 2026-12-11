@@ -1648,3 +1648,97 @@ fn user_method_effects_ignore_builtin_spelling() {
         );
     }
 }
+
+#[test]
+fn inferred_shape_facts_cover_user_calls_and_readonly_escapes() -> Result<(), String> {
+    use hd_testkit::stages::{Build, Program, program_wasm};
+    for (text, std) in [
+        (
+            include_str!("../cases/length-facts/user-element-writers-keep-the-list-extent.hd"),
+            false,
+        ),
+        (
+            include_str!(
+                "../cases/length-facts/borrowed-results-and-addresses-expose-the-shape.hd"
+            ),
+            true,
+        ),
+    ] {
+        let program = Program::new(text)?;
+        arm_call_effects();
+        let compiled = program_wasm(
+            &program,
+            Build {
+                release: true,
+                std,
+                ..Build::default()
+            },
+        );
+        let calls = take_call_effects();
+        compiled?;
+        let observed = |method: &str| {
+            let selected: Vec<_> = calls
+                .iter()
+                .filter(|call| call.method.rsplit(['.', '/']).next() == Some(method))
+                .collect();
+            assert!(!selected.is_empty(), "missing {method}: {calls:?}");
+            selected
+        };
+        if std {
+            for call in observed("address_of") {
+                assert!(!call.owned, "an address read does not write: {call:?}");
+                assert_eq!(call.shapes, 1, "an address exposes its argument: {call:?}");
+            }
+            for call in observed("borrowed") {
+                assert!(!call.owned, "a returned loan does not write: {call:?}");
+                assert_eq!(call.shapes, u64::MAX, "a result loan escapes: {call:?}");
+            }
+        } else {
+            for method in ["exchange", "forwarded", "first"] {
+                for call in observed(method) {
+                    assert!(call.owned, "an element store writes: {call:?}");
+                    assert_eq!(call.shapes, 0, "the descriptor stays intact: {call:?}");
+                }
+            }
+            for call in observed("grow") {
+                assert_ne!(call.shapes, 0, "growth changes the extent: {call:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn comparator_effects_keep_the_unreceived_parent_shape() -> Result<(), String> {
+    use hd_testkit::stages::{Build, Program, program_wasm};
+    let program = Program::new(include_str!(
+        "../cases/length-facts/callbacks-keep-unreceived-list-extents.hd"
+    ))?;
+    arm_call_effects();
+    let compiled = program_wasm(
+        &program,
+        Build {
+            release: true,
+            ..Build::default()
+        },
+    );
+    let calls = take_call_effects();
+    compiled?;
+    let selected: Vec<_> = calls
+        .iter()
+        .filter(|call| call.method.rsplit(['.', '/']).next() == Some("arrange"))
+        .collect();
+    assert!(!selected.is_empty(), "missing arrange: {calls:?}");
+    for call in selected {
+        assert!(
+            call.owned,
+            "callback memory effects remain unknown: {call:?}"
+        );
+        assert_eq!(
+            call.shapes & 1,
+            0,
+            "the comparator may change its environment, not the parent list: {call:?}"
+        );
+    }
+    Ok(())
+}

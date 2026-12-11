@@ -1,0 +1,24 @@
+# @dump: stdout
+# @build: std dev | std checked | std release
+# A borrowed result or raw address exposes a list after its call. The
+# effect observer also checks these shape-only facts, apart from writes.
+use std.meta.inline
+use std.rt.memory.address_of
+
+@inline(.Never)
+fn borrowed(xs: &mut List[usize]) -> &mut List[usize]:
+    xs
+
+@inline(.Never)
+fn probe_returned(xs: &mut List[usize]) -> usize:
+    held := borrowed(xs)
+    held.len()
+
+@inline(.Never)
+fn probe_address(xs: &List[usize]) -> usize:
+    address_of(xs)
+
+pub fn main() -> void $ Console:
+    let mut xs = [1, 2, 3]
+    _ := probe_address(&xs)
+    println(probe_returned(&mut xs))

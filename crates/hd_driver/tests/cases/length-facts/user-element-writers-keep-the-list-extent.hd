@@ -1,0 +1,68 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+# expected: a user method, a wrapper and a recursive SCC preserve the same
+# bound as List.swap. Conditional loan copy-back currently loses that fact
+# in the caller (#3038); the growing call must keep its check.
+use std.meta.inline
+
+trait Reorder:
+    fn exchange(&mut self) -> void
+
+impl Reorder for List[usize]:
+    @inline(.Never)
+    fn exchange(&mut self) -> void:
+        held := self[0]
+        self[0] = self[1]
+        self[1] = held
+
+@inline(.Never)
+fn forwarded(xs: &mut List[usize]) -> void:
+    xs.exchange()
+
+@inline(.Never)
+fn first(xs: &mut List[usize], depth: usize) -> void:
+    if depth == 0:
+        xs.exchange()
+    else:
+        second(xs, depth - 1)
+
+@inline(.Never)
+fn second(xs: &mut List[usize], depth: usize) -> void:
+    first(xs, depth)
+
+@inline(.Never)
+fn grow(xs: &mut List[usize]) -> void:
+    xs.push(99)
+
+@inline(.Never)
+fn probe_proofs(n: usize) -> (usize, usize, usize, usize, usize):
+    let mut user = [for i in 0..n => i]
+    let mut standard = [for i in 0..n => i]
+    let mut wrapper = [for i in 0..n => i]
+    let mut recursive = [for i in 0..n => i]
+    let mut growing = [for i in 0..n => i]
+    if n > 1:
+        user.exchange()
+        standard.swap(0, 1)
+        forwarded(&mut wrapper)
+        first(&mut recursive, 3)
+    grow(&mut growing)
+    let a: usize = 0
+    let b: usize = 0
+    let c: usize = 0
+    let d: usize = 0
+    let e: usize = 0
+    # subject
+    for i in 0..n:
+        a += user[i]
+        b += standard[i]
+        c += wrapper[i]
+        d += recursive[i]
+        e += growing[i]
+    (a, b, c, d, e)
+
+pub fn main() -> void $ Console:
+    let (a, b, c, d, e) = probe_proofs(5)
+    println("$a $b $c $d $e")
+    let (z1, z2, z3, z4, z5) = probe_proofs(0)
+    println("$z1 $z2 $z3 $z4 $z5")

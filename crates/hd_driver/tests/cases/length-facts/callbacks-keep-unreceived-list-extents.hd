@@ -1,0 +1,34 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+# expected: release removes the caller check from the inferred extent.
+# Dev/checked still lose the bound through conditional loan copy-back (#3038).
+use std.meta.inline
+use std.ops.FnMut
+
+@inline(.Never)
+fn arrange[F < ?Copy & FnMut(&usize, &usize) -> Ordering](
+    xs: &mut List[usize],
+    start: usize,
+    end: usize,
+    mut compare: F,
+) -> void:
+    let i = start + 1
+    while i < end:
+        let j = i
+        while j > start && compare(&xs[j], &xs[j - 1]) == .Less:
+            xs.swap(j, j - 1)
+            j -= 1
+        i += 1
+
+@inline(.Never)
+fn probe_range_sort(n: usize) -> usize:
+    let mut xs = [for i in 0..n => n - i]
+    arrange(&mut xs, 0, n, fn(a: &usize, b: &usize) -> Ordering: a.cmp(b))
+    let sum: usize = 0
+    # subject
+    for i in 0..n:
+        sum += xs[i]
+    sum
+
+pub fn main() -> void $ Console:
+    println(probe_range_sort(5))

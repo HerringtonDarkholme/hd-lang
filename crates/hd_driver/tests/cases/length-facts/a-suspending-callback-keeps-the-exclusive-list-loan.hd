@@ -1,0 +1,22 @@
+# @dump: stdout
+# @build: dev | checked | release
+use std.meta.inline
+use std.time.{Clock, Duration, sleep}
+
+struct Bag:
+    values: List[usize]
+
+@inline(.Never)
+fn visit!(xs: &mut List[usize], callback: fn!() -> void $ Clock) -> usize $ Clock:
+    callback!()
+    xs[0]
+
+pub fn main!() -> void $ Console + Clock:
+    p := box(Bag { values: [1, 2] })
+    alias := p
+    println(
+        visit!(&mut p.values, fn!() -> void $ Clock:
+            sleep!(Duration::milliseconds(1))
+            alias.values.push(3)
+        )
+    )
