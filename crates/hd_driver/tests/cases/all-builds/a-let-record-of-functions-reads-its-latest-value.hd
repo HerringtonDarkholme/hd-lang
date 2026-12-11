@@ -1,0 +1,32 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# `FIXED` is a plain `let` that nothing reassigns, so a release build
+# calls its fields' functions directly. `LIVE` is one that `swap`
+# reassigns, so a call through it after `swap` runs the new record's
+# functions in every build.
+struct Ops:
+    add: fn(i64, i64) -> i64
+    neg: fn(i64) -> i64
+
+fn plus(a: i64, b: i64) -> i64:
+    a + b
+
+fn minus(a: i64, b: i64) -> i64:
+    a - b
+
+let FIXED = Ops { add: plus, neg: fn(x): -x }
+let LIVE = Ops { add: plus, neg: fn(x): -x }
+
+fn swap() -> void:
+    LIVE = Ops { add: minus, neg: fn(x): x * 10 }
+
+fn fixed(a: i64, b: i64) -> i64:
+    (FIXED.neg)((FIXED.add)(a, b))
+
+fn live(a: i64, b: i64) -> i64:
+    (LIVE.neg)((LIVE.add)(a, b))
+
+pub fn main() -> void $ Console:
+    println("${fixed(7, 2)} ${live(7, 2)}")
+    swap()
+    println("${fixed(7, 2)} ${live(7, 2)}")

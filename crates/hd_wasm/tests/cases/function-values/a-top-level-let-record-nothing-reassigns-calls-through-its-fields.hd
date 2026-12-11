@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: wasmtime release
+# `OPS` is bound with a plain `let`, and no statement or function of the
+# module reassigns it, so only its init stores it and nothing changes it
+# in place: `run` calls `plus` and copies the closure's code directly, as
+# it does for a `:=` binding, and reads no field.
+struct Ops:
+    add: fn(i64, i64) -> i64
+    neg: fn(i64) -> i64
+
+fn plus(a: i64, b: i64) -> i64:
+    a + b
+
+let OPS = Ops { add: plus, neg: fn(x): -x }
+
+fn run(a: i64, b: i64) -> i64:
+    (OPS.neg)((OPS.add)(a, b))

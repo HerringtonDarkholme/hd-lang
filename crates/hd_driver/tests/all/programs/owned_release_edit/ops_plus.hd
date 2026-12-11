@@ -1,0 +1,23 @@
+use std.meta.inline
+
+struct Ops:
+    add: fn(i64, i64) -> i64
+
+fn plus(a: i64, b: i64) -> i64:
+    a + b
+
+fn minus(a: i64, b: i64) -> i64:
+    a - b
+
+let OPS = Ops { add: plus }
+
+pub fn reset() -> void:
+    ()
+
+@inline(.Never)
+pub fn first(a: i64) -> i64:
+    (OPS.add)(a, 1)
+
+@inline(.Never)
+pub fn second(a: i64) -> i64:
+    (OPS.add)(a, 2)

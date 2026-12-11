@@ -1,0 +1,4 @@
+use pkg.m1.{first, second}
+
+pub fn main() -> void $ Console:
+    println("${first(4)} ${second(5)}")

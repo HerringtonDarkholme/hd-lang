@@ -146,6 +146,11 @@ pub struct InitFacts {
     /// methods once ([`InitSummary::dispatch`]), so a body's facts do not
     /// grow with the module's impls.
     pub dispatch: HashSet<DefId>,
+    /// The top-level bindings it reassigns as a whole (`X = v`,
+    /// `X op= v`), the only change a plain `let` binding takes
+    /// (`types.bind.let-rebind`). [`summary`] folds them into
+    /// [`InitSummary::constants`] and keeps none.
+    pub writes: HashSet<DefId>,
 }
 
 impl InitFacts {
@@ -188,10 +193,12 @@ pub struct InitSummary {
     pub stmts: Vec<StmtSummary>,
     /// Each top-level binding and the statement that initializes it.
     pub globals: Vec<(DefId, u32)>,
-    /// The top-level bindings bound with `:=`: only their statement
-    /// stores them (`expr.bind.one-name`), and nothing changes them in
-    /// place (`ref.place.writable.top-level`), so every read gives the
-    /// value it stored (`module.init.definite`).
+    /// The top-level bindings only their statement stores: one bound
+    /// with `:=` (`expr.bind.one-name`), and one bound with a plain `let`
+    /// that no statement or body of the module reassigns
+    /// ([`InitFacts::writes`]). Nothing changes either in place
+    /// (`ref.place.writable.top-level`), so every read gives the value
+    /// its statement stored (`module.init.definite`).
     pub constants: Vec<DefId>,
     /// What each body of the module reaches directly, when anything.
     pub fns: Vec<(DefId, InitFacts)>,
@@ -203,23 +210,39 @@ pub struct InitSummary {
 /// The init summary of the module `cx` checked: its statements, its
 /// bindings, and its bodies' facts. Only the calls `keep` accepts stay: a
 /// module cycle never leaves its unit (`module.init.use-graph`), so a
-/// call out of it reaches no binding of the cycle.
+/// call out of it reaches no binding of the cycle. `shared` says a later
+/// REPL input may reassign the module's `let` bindings
+/// (`cli.repl.declarations.bindings`), so none is constant.
+///
+/// cost: one pass over the statements' and bodies' facts, and one over
+/// the bindings.
 #[must_use]
 pub fn summary(
     cx: &BodyCx<'_>,
     mut stmts: Vec<StmtSummary>,
     keep: &dyn Fn(DefId) -> bool,
+    shared: bool,
 ) -> InitSummary {
     let init = cx.init.borrow();
     let mut globals: Vec<(DefId, u32)> = init.globals.values().map(|g| (g.def, g.stmt)).collect();
     globals.sort_stable_by_cached_key(|(d, s)| (*s, cx.names.path(*d)));
+    // Another module never writes a binding (`module.vis.pub.binding.read-only`)
+    // and a template body names none (`module.package.template-private.no-binding`),
+    // so the module's statements and bodies are every writer.
+    let written: HashSet<DefId> = (stmts.iter().map(|s| &s.facts))
+        .chain(init.facts.values())
+        .flat_map(|f| f.writes.iter().copied())
+        .inspect(|_| crate::work::binding_writes(1))
+        .collect();
+    crate::work::binding_writes(init.globals.len());
     let mut constants: Vec<DefId> = (init.globals.values())
-        .filter(|g| g.short && !g.mutable)
+        .filter(|g| !g.mutable && (g.short || (!shared && !written.contains(&g.def))))
         .map(|g| g.def)
         .collect();
     constants.sort_stable_by_cached_key(|d| cx.names.path(*d));
     for s in &mut stmts {
         s.facts.calls.retain(|d| keep(*d));
+        s.facts.writes.clear();
     }
     let mut fns: Vec<(DefId, InitFacts)> = init
         .facts
@@ -232,6 +255,7 @@ pub fn summary(
                     reads: f.reads.clone(),
                     calls,
                     dispatch: f.dispatch.clone(),
+                    writes: HashSet::default(),
                 },
             )
         })

@@ -2032,11 +2032,12 @@ struct Run<'a> {
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
-    /// Per module: its `:=` bindings, read from its init summary once
-    /// ([`Run::constant_module`]), and its init body at its instance,
-    /// made once for the optimizer to read their values from
-    /// (`hd_opt::static_data`).
-    constants: Vec<OnceLock<HashSet<DefId>>>,
+    /// Per module: the bindings only their statement stores, read from
+    /// its init summary once ([`Run::module_constants`]), with a digest
+    /// of the set that a fold's recorded reads compare across builds;
+    /// and its init body at its instance, made once for the optimizer to
+    /// read their values from (`hd_opt::static_data`).
+    constants: Vec<OnceLock<(HashSet<DefId>, Hash128)>>,
     init_sources: Vec<OnceLock<Option<InitSource>>>,
     diags: Mutex<DiagBuf>,
     report: Mutex<PipelineReport>,
@@ -4552,22 +4553,30 @@ impl Run<'_> {
             .copied()
     }
 
-    /// The module of top-level binding `def` when it is bound with `:=`
-    /// ([`hd_check::init::InitSummary::constants`]): its summary is read
-    /// once per module, and each binding is one lookup.
-    fn constant_module(&self, def: DefId) -> Option<usize> {
-        let m = self.item_module(def)?.idx();
-        let constants = self
-            .constants
-            .get(m)?
-            .get_or_init(|| match self.check[m].get() {
-                Some(Some(c)) => summary_constants(&c.summary, &self.names())
+    /// Module `m`'s bindings that only their statement stores
+    /// ([`hd_check::init::InitSummary::constants`]), and their digest:
+    /// the summary is read once per module and run.
+    ///
+    /// cost: O(bindings of `m`) once, then O(1).
+    fn module_constants(&self, m: usize) -> Option<&(HashSet<DefId>, Hash128)> {
+        Some(self.constants.get(m)?.get_or_init(|| {
+            let names = self.names();
+            let set: HashSet<DefId> = match self.check[m].get() {
+                Some(Some(c)) => summary_constants(&c.summary, &names)
                     .unwrap_or_default()
                     .into_iter()
                     .collect(),
                 _ => HashSet::default(),
-            });
-        constants.contains(&def).then_some(m)
+            };
+            let mut paths: Vec<Hash128> = set.iter().map(|&d| names.path_hash(d)).collect();
+            paths.sort_stable_by_key(|h| h.0);
+            let mut h = hd_base::StableHasher::new("module-constants");
+            h.len(paths.len());
+            for p in paths {
+                h.hash(p);
+            }
+            (set, h.finish())
+        }))
     }
 
     fn item_unit(&self, item: DefId) -> Option<UnitId> {
@@ -8782,12 +8791,14 @@ impl Run<'_> {
         inferred.extend(hd_check::remote::public_results(&cx));
         let unit = module.unit;
         let same_unit = |d: DefId| self.item_unit(d) == Some(unit);
-        let summary = hd_check::init::summary(&cx, init_facts, &same_unit);
-        let dbg = cx.dbg_refs.take();
         // A REPL input's interface carries its bindings for later inputs,
         // and `src/lib.hd`'s its private ones for the inputs whose session
-        // holds it (`cli.repl.package.lib`).
-        let bindings = if input || self.lib_module() == Some(m) {
+        // holds it (`cli.repl.package.lib`): a later input may reassign
+        // one, so none of its `let` bindings is constant.
+        let shared = input || self.lib_module() == Some(m);
+        let summary = hd_check::init::summary(&cx, init_facts, &same_unit, shared);
+        let dbg = cx.dbg_refs.take();
+        let bindings = if shared {
             hd_check::init::input_bindings(&cx)
         } else {
             Vec::new()
@@ -14029,6 +14040,7 @@ fn decode_summary(
             reads: set(r)?,
             calls: set(r)?,
             dispatch: set(r)?,
+            writes: HashSet::default(),
         })
     };
     let mut sum = hd_check::init::InitSummary {

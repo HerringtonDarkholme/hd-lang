@@ -424,6 +424,23 @@ pub(crate) fn global_mutability_probe() {
 }
 
 thread_local! {
+    static BINDING_WRITES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the reassignment facts and top-level bindings the init summary
+/// visits to find the bindings only their statement stores
+/// (`crate::init::summary`) on this thread. Use the driver's serial
+/// executor for a whole build.
+pub fn count_binding_write_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    hd_base::work::count(&BINDING_WRITES, run)
+}
+
+/// `n` facts or bindings visited for the constant bindings.
+pub(crate) fn binding_writes(n: usize) {
+    hd_base::work::tally(&BINDING_WRITES, n);
+}
+
+thread_local! {
     static LOAN_WORDS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 

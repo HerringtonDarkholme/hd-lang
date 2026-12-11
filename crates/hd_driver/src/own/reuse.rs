@@ -73,10 +73,15 @@ pub(super) enum Kind {
     /// A non-std checked body a link step read, by path hash, answered by
     /// its TIR hash ([`Run::record_link`]).
     Body,
+    /// Which top-level bindings of a non-std module only their statement
+    /// stores, by its init body's path hash, answered by the set's digest
+    /// ([`Run::module_constants`]): a fold through a binding reads it, and
+    /// an edit to any body of the module may change it.
+    Constants,
 }
 
 impl Kind {
-    const ALL: [Kind; 8] = [
+    const ALL: [Kind; 9] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -85,6 +90,7 @@ impl Kind {
         Kind::Lends,
         Kind::ReturnLoan,
         Kind::Body,
+        Kind::Constants,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -129,12 +135,28 @@ pub(super) fn note_answer(kind: Kind, node: Node, id: Hash128, answer: Hash128) 
     record(kind, node, id, 0, || answer);
 }
 
+/// Records query `kind` of the program, not of a node's summary
+/// ([`Kind::Constants`]), with its `answer`.
+pub(super) fn note_program(kind: Kind, id: Hash128, answer: Hash128) {
+    record_in(kind, None, id, 0, || answer);
+}
+
 fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> Hash128) {
+    record_in(kind, Some(node), id, k, answer);
+}
+
+fn record_in(
+    kind: Kind,
+    node: Option<Node>,
+    id: Hash128,
+    k: u32,
+    answer: impl FnOnce() -> Hash128,
+) {
     LOGS.with_borrow_mut(|logs| {
         let Some(log) = logs.last_mut() else {
             return;
         };
-        if kind.written_by_members() && log.members.contains(&node) {
+        if kind.written_by_members() && node.is_some_and(|n| log.members.contains(&n)) {
             return;
         }
         let answer = answer();
@@ -204,7 +226,8 @@ fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
 }
 
 /// Whether query `ask` still has answer `then`: a summary's, a
-/// return-loan layout's, or a checked body's TIR hash.
+/// return-loan layout's, a checked body's TIR hash, or a module's
+/// constant bindings' digest.
 fn unchanged(
     p: &ProgramTables,
     env: &Env<'_>,
@@ -214,6 +237,10 @@ fn unchanged(
 ) -> bool {
     let now = match ask.kind {
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
+        Kind::Constants => (p.bodies.all.get(&ask.id))
+            .and_then(|b| b.wire.as_ref())
+            .and_then(|(m, ..)| env.run.module_constants(*m))
+            .map(|(_, digest)| *digest),
         // The node is a walked callee, named before its summaries.
         Kind::ReturnLoan => all.and_then(|all| {
             let n = lock(&all.nodes).get(&ask.id).copied()?;
@@ -317,7 +344,7 @@ impl Summaries {
                 )))
             }
             // Asked of the environment and the program ([`unchanged`]).
-            Kind::ReturnLoan | Kind::Body => Hash128::default(),
+            Kind::ReturnLoan | Kind::Body | Kind::Constants => Hash128::default(),
         }
     }
 }
