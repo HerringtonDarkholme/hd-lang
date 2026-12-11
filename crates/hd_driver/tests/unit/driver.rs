@@ -1163,7 +1163,6 @@ mod instantiation_chain_tests {
     /// times and a bit the steps past one function that it takes at 100.
     #[test]
     fn resolved_effects_are_linear_in_the_calls() {
-        use std::fmt::Write as _;
         let release = Packages {
             level: OptLevel::Optimized,
             build_profile: BuildProfile::Release,
@@ -1171,17 +1170,13 @@ mod instantiation_chain_tests {
         };
         let store = warm_std_store();
         let steps = |n: usize| {
-            let mut source = String::from("use std.meta.inline\n");
+            let mut source = include_str!("../all/programs/effect_cycle/main.hd").to_owned();
             for i in 0..n {
-                let next = (i + 1) % n;
-                writeln!(
-                    source,
-                    "@inline(.Never)\nfn step{i}(k: i32) -> i32:\n    \
-                     if k <= 0: 0 else: step{next}(k - 1) + step{next}(k - 2)"
-                )
-                .unwrap();
+                let step = include_str!("../all/programs/effect_cycle/step.hd")
+                    .replace("step_NEXT", &format!("step_{}", (i + 1) % n))
+                    .replace("step_N", &format!("step_{i}"));
+                source.push_str(&step);
             }
-            source.push_str("pub fn main() -> void $ Console:\n    println(step0(5))\n");
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
             let host = hd_testkit::serial_host(&sources, &store);

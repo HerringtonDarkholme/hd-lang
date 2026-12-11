@@ -1,0 +1,4 @@
+# One function of the cycle, which calls the next twice.
+@inline(.Never)
+fn step_N(k: i32) -> i32:
+    if k <= 0: 0 else: step_NEXT(k - 1) + step_NEXT(k - 2)

@@ -1,0 +1,6 @@
+# The root of `resolved_effects_are_linear_in_the_calls`: the test adds
+# `step.hd` once per function of the cycle.
+use std.meta.inline
+
+pub fn main() -> void $ Console:
+    println(step_0(5))
