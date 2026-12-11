@@ -190,7 +190,6 @@
         i32.ge_s
         i32.eqz
         br_if 1
-        i32.const 1
         local.get $m
         local.get $m
         i32.load $heap offset=12
@@ -203,7 +202,6 @@
         i32.add
         i32.load $heap offset=44
         local.set $m
-        drop
         br 0
         unreachable
       end

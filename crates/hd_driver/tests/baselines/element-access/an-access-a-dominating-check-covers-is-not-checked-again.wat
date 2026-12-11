@@ -167,19 +167,14 @@
           local.get $xs
           i32.load $heap offset=4
           i32.ge_u
-          if
-            br 2
-          else
-            i32.const 1
-            local.get $xs
-            local.get $j
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap offset=16
-            local.set $value
-            drop
-          end
+          br_if 1
+          local.get $xs
+          local.get $j
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap offset=16
+          local.set $value
           br 0
           unreachable
         end

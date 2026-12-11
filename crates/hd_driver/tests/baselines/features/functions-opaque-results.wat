@@ -48,16 +48,12 @@
                 i32.const 8
                 i32.mul
                 i32.add
-                local.tee $x.1
-                i32.load $heap offset=16
-                local.get $x.1
                 i32.load $heap offset=20
                 local.get $xs
                 i32.const 1
                 i32.add
                 local.set $xs
                 local.set $x.1
-                drop
                 br 1
               end
             end

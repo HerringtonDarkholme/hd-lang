@@ -28,8 +28,6 @@
         i32.mul
         i32.add
         local.tee $u.active
-        i64.load $heap offset=24
-        local.get $u.active
         i32.load $heap offset=16
         local.get $u.active
         i32.load $heap offset=20
@@ -38,7 +36,6 @@
         local.set $u.active
         local.set $u.name.1
         local.set $u.name.0
-        drop
         local.get $t2
         i32.const 1
         i32.add
@@ -164,7 +161,7 @@
     end
     local.get $t0
   )
-  (func $sizes (param $users i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $u.name.1 i32) (local $t3 i32) (local $t4 i32)
+  (func $sizes (param $users i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $u.name.1 i32) (local $t4 i32) (local $t5 i32) (local $t2 i32)
     ;; 22 |     [for u in users if (n := u.name.len()) > 0 => n]
     i32.const 424 ;; &empty-buffer
     local.set $t0
@@ -172,30 +169,27 @@
     i32.load $heap offset=4
     local.set $t1
     block
+      local.get $users
+      i32.const 20
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $t1
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $users
         local.get $t2
+        local.get $t3
         i32.const 24
         i32.mul
         i32.add
-        local.tee $u.name.1
-        i64.load $heap offset=24
-        local.get $u.name.1
-        i32.load $heap offset=16
-        local.get $u.name.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $u.name.1
-        drop
-        drop
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
         block
           br 0
           unreachable
@@ -203,28 +197,28 @@
         local.get $u.name.1
         if
           local.get $t0
-          local.tee $t3
-          i32.load $heap offset=4
           local.tee $t4
-          local.get $t3
+          i32.load $heap offset=4
+          local.tee $t5
+          local.get $t4
           i32.load $heap
           i32.eq
           if
-            local.get $t3
+            local.get $t4
             i32.const 5
             call_indirect $table0 (param i32) (result i32)
-            local.tee $t3
+            local.tee $t4
             local.set $t0
           end
-          local.get $t3
           local.get $t4
+          local.get $t5
           i32.const 4
           i32.mul
           i32.add
           local.get $u.name.1
           i32.store $heap offset=16
-          local.get $t3
           local.get $t4
+          local.get $t5
           i32.const 1
           i32.add
           i32.store $heap offset=4

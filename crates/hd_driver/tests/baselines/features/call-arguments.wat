@@ -102,44 +102,24 @@
     local.get $s.0
     i32.div_u
   )
-  (func $by_ptr (param $n i32) (result i32) (local $self.1 i32)
+  (func $by_ptr (param $n i32) (result i32)
     ;; 19 |     (n.name.len() + 1) * (n.name.len() + 2) * (n.name.len() + 3) / (n.name.len() + 5)
     local.get $n
-    i32.load $heap
-    local.get $n
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 1
     i32.add
     local.get $n
-    i32.load $heap
-    local.get $n
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 2
     i32.add
     i32.mul
     local.get $n
-    i32.load $heap
-    local.get $n
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 3
     i32.add
     i32.mul
     local.get $n
-    i32.load $heap
-    local.get $n
     i32.load $heap offset=4
-    local.set $n
-    drop
-    local.get $n
     i32.const 5
     i32.add
     local.tee $n

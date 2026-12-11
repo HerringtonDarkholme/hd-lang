@@ -133,7 +133,6 @@
               local.get $t1
               i32.ge_u
               br_if 1
-              i32.const 1
               local.get $t2
               local.get $index
               i32.const 8
@@ -141,7 +140,6 @@
               i32.add
               f64.load $heap
               local.set $value
-              drop
               br 0
               unreachable
             end
@@ -218,7 +216,6 @@
               local.get $t0
               i32.ge_u
               br_if 1
-              i32.const 1
               local.get $xs
               local.get $index
               i32.const 8
@@ -226,7 +223,6 @@
               i32.add
               f64.load $heap
               local.set $value
-              drop
               br 0
               unreachable
             end
@@ -319,7 +315,6 @@
         i32.ge_s
         i32.eqz
         br_if 1
-        i32.const 1
         local.get $values
         local.get $values
         i32.load $heap offset=12
@@ -332,7 +327,6 @@
         i32.add
         f64.load $heap offset=32
         local.set $value
-        drop
         br 0
         unreachable
       end

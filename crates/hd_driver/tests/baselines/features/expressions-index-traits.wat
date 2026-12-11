@@ -177,15 +177,7 @@
       unreachable
     end
     local.get $xs
-    i32.const 16
-    i32.add
-    local.tee $xs
-    i32.load $heap
-    local.get $xs
-    i32.load $heap offset=4
-    local.set $xs
-    drop
-    local.get $xs
+    i32.load $heap offset=20
     local.get $t0
     i32.const 16
     i32.add

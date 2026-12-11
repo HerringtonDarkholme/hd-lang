@@ -136,10 +136,8 @@
             i32.eqz
             br_if 0
     ;; 14 |                 ._1(text) => text.len()
-            local.get $value.2
             local.get $value.3
             local.set $text.1
-            drop
     ;; 13 |                 ._0(_) => 0
             br 1
     ;; 12 |             match inner:

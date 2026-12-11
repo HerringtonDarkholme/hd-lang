@@ -26,21 +26,11 @@
     i32.const 14
     i32.mul
     i32.add
-    i32.const 32
-    i32.add
     local.get $k.0
     i32.const 16
     i32.mul
     i32.add
-    i32.const 8
-    i32.add
-    local.tee $m
-    i32.load $heap
-    local.get $m
-    i32.load $heap offset=4
-    local.set $m
-    drop
-    local.get $m
+    i32.load $heap offset=44
   )
   (func $map_index_take (param $m i32) (param $k.0 i32) (param $k.1 i32) (result i32 i32)
     ;; 10 |     m[k]
@@ -115,12 +105,6 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $xs
-    i32.load $heap offset=16
-    local.get $xs
     i32.load $heap offset=20
-    local.set $xs
-    drop
-    local.get $xs
   )
 )

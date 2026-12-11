@@ -721,7 +721,6 @@
               i32.ge_s
               i32.eqz
               br_if 1
-              i32.const 1
               local.get $t30
               local.get $t30
               i32.load $heap offset=12
@@ -734,7 +733,6 @@
               i32.add
               i32.load $heap offset=40
               local.set $t32
-              drop
               br 0
               unreachable
             end
@@ -1513,7 +1511,6 @@
               i32.ge_s
               i32.eqz
               br_if 1
-              i32.const 1
               local.get $t31
               local.get $t31
               i32.load $heap offset=12
@@ -1526,7 +1523,6 @@
               i32.add
               i32.load $heap offset=40
               local.set $t33
-              drop
               br 0
               unreachable
             end
@@ -1637,12 +1633,8 @@
           block
             block
               local.get $t5
-              i32.eqz
-              if
-                br 1
-              else
-                br 2
-              end
+              br_if 1
+              br 0
               unreachable
             end
             local.get $t26
@@ -1704,8 +1696,7 @@
             end
             if
               local.get $t37
-              local.set $t1
-              local.get $t1
+              local.tee $t1
               local.get $t35
               i32.add
               local.tee $t37
@@ -2683,7 +2674,6 @@
               i32.ge_s
               i32.eqz
               br_if 1
-              i32.const 1
               local.get $t26
               local.get $t26
               i32.load $heap offset=12
@@ -2696,7 +2686,6 @@
               i32.add
               i32.load $heap offset=40
               local.set $t31
-              drop
               br 0
               unreachable
             end
@@ -3545,7 +3534,6 @@
               i32.ge_s
               i32.eqz
               br_if 1
-              i32.const 1
               local.get $t27
               local.get $t27
               i32.load $heap offset=12
@@ -3558,7 +3546,6 @@
               i32.add
               i32.load $heap offset=40
               local.set $t32
-              drop
               br 0
               unreachable
             end
@@ -3680,12 +3667,8 @@
           block
             block
               local.get $t27
-              i32.eqz
-              if
-                br 1
-              else
-                br 2
-              end
+              br_if 1
+              br 0
               unreachable
             end
             local.get $t26
@@ -3770,8 +3753,7 @@
             end
             if
               local.get $t37
-              local.set $t1
-              local.get $t1
+              local.tee $t1
               local.get $t35
               i32.add
               local.tee $t37

@@ -60,12 +60,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $tape.at
-        i32.load $heap offset=16
-        local.get $tape.at
         i32.load $heap offset=20
         local.set $tape.at
-        drop
         local.get $total
         local.get $tape.at
         i32.add
@@ -213,12 +209,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $i
-        i32.load $heap offset=16
-        local.get $i
         i32.load $heap offset=20
         local.set $i
-        drop
         local.get $total
         local.get $i
         i32.add

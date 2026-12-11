@@ -14,12 +14,7 @@
   (func $"impl Text.size" (param $self i32) (result i32)
     ;; 19 |         self.s.len() + 1
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self
-    drop
-    local.get $self
     i32.const 1
     i32.add
   )

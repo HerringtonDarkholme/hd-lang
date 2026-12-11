@@ -179,15 +179,7 @@
       unreachable
     end
     local.get $previous.r
-    i32.load $heap offset=16
-    local.get $previous.r
-    i32.load $heap offset=20
-    local.get $previous.r
     i32.load $heap offset=24
-    local.set $previous.r
-    drop
-    drop
-    local.get $previous.r
     i32.const 1
     i32.add
     local.set $previous.r
@@ -612,17 +604,8 @@
     i32.const 12
     i32.mul
     i32.add
-    local.tee $previous.r
-    i32.load $heap offset=16
-    local.get $previous.r
-    i32.load $heap offset=20
-    local.get $previous.r
     i32.load $heap offset=24
-    local.set $previous.r
-    drop
-    drop
     ;; 21 |     items[i] = Item { ...previous, r: previous.r + 1 }
-    local.get $previous.r
     i32.const 1
     i32.add
     local.set $previous.r

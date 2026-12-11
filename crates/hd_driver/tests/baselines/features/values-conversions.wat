@@ -8,12 +8,7 @@
   (func $view (param $p i32) (result i32)
     ;; 14 |     p.name.len()
     local.get $p
-    i32.load $heap
-    local.get $p
     i32.load $heap offset=4
-    local.set $p
-    drop
-    local.get $p
   )
   (func $nudge (param $p i32)
     ;; 11 |     p.n += 1
@@ -41,12 +36,7 @@
     i32.store $heap offset=8
     ;; 23 |     view(h)
     local.get $h
-    i32.load $heap
-    local.get $h
     i32.load $heap offset=4
-    local.set $h
-    drop
-    local.get $h
   )
   (func $weaken (param $h i32) (result i32)
     ;; 33 |     h

@@ -26,33 +26,33 @@
       call $rt:release_ref
     end
   )
-  (func $adapter (param $us i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $u.name.1 i32)
+  (func $adapter (param $us i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32) (local $u.name.1 i32) (local $t1 i32)
     ;; 33 |     for u in us:
     local.get $us
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $us
+      i32.const 20
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $us
         local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
-        local.tee $u.name.1
-        i32.load $heap offset=16
-        local.get $u.name.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $u.name.1
-        drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         block
           br 0
           unreachable

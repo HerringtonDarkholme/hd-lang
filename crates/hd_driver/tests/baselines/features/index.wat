@@ -251,12 +251,6 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $xs
-    i32.load $heap offset=16
-    local.get $xs
     i32.load $heap offset=20
-    local.set $xs
-    drop
-    local.get $xs
   )
 )

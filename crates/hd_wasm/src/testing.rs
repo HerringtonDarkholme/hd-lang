@@ -179,10 +179,10 @@ pub mod op {
 }
 pub mod opt {
     pub use crate::opt::{
-        Arity, Live, OPERAND_REACH, Rule, Settled, basic_blocks, blocks, blocks_with, coalesce,
-        copy_sources, drops, exits, fold, forward, forward_with, ifs, inline_counts, live_after,
-        live_once, live_rules, locals, locals_with_work, loop_bases, schedule, schedule_with,
-        shapes, static_counts, static_values, zero_edges, zero_releases,
+        Arity, Live, OPERAND_REACH, Rule, Settled, basic_blocks, blocks, blocks_with, buried_drops,
+        coalesce, copy_sources, drops, exits, fold, forward, forward_with, ifs, inline_counts,
+        live_after, live_once, live_rules, locals, locals_with_work, loop_bases, schedule,
+        schedule_with, shapes, static_counts, static_values, zero_edges, zero_releases,
     };
     pub mod bounds {
         pub use crate::opt::bounds::{rewrite, run};
@@ -201,6 +201,9 @@ pub mod opt {
     }
     pub mod threads {
         pub use crate::opt::threads::{SHARED, run};
+    }
+    pub mod buried {
+        pub use crate::opt::buried::run;
     }
     pub mod live_set {
         pub use crate::opt::live_set::{Set, Sets, hash_probes};

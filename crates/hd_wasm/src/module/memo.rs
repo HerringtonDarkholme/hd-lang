@@ -175,7 +175,16 @@ impl Pipeline<'_> {
                     crate::opt::locals(f, arity);
                     crate::opt::coalesce(f);
                 }
-                if crate::opt::drops(f) {
+                // Rule 15 across sets (`opt::buried`), twice: the local
+                // cleanup after the first turns the sets of a leaf whose
+                // last read went into drops, which the second takes back.
+                // Coalescing has shared locals by then, so a shared local
+                // whose reads remain is left to the cleanup's liveness.
+                for _ in 0..2 {
+                    let buried = crate::opt::buried_drops(f, arity);
+                    if !(crate::opt::drops(f) || buried) {
+                        break;
+                    }
                     crate::opt::locals(f, arity);
                 }
             }

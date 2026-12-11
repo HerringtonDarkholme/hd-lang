@@ -85,12 +85,8 @@
     i32.store $heap offset=8
     local.get $t0
     ;; 24 |     r.name.len()
-    local.tee $log
-    i32.load $heap
-    local.get $log
     i32.load $heap offset=4
     local.set $log
-    drop
     ;; 23 |     using r = box(Res { name: s, log: log })
     global.get $forbid
     i32.const 1

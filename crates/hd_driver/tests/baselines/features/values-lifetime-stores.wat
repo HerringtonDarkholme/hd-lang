@@ -188,12 +188,8 @@
     end
     local.get $self.1'1
     i32.load $heap offset=16
-    local.tee $self.1'1
-    i32.load $heap
-    local.get $self.1'1
     i32.load $heap offset=4
     local.set $self.1'1
-    drop
     local.get $t0
     i32.load $heap offset=40
     local.set $self.1'2
@@ -207,12 +203,8 @@
     end
     local.get $self.1'2
     i32.load $heap offset=20
-    local.tee $self.1'2
-    i32.load $heap
-    local.get $self.1'2
     i32.load $heap offset=4
     local.set $self.1'2
-    drop
     local.get $t0
     i32.load $heap offset=40
     local.tee $t1

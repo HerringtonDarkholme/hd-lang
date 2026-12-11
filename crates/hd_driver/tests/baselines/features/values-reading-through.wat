@@ -31,19 +31,11 @@
   (func $read_copy (param $r i32) (result i32) (local $copy.name.1 i32)
     ;; 12 |     copy := *r
     local.get $r
-    i32.load $heap
-    local.get $r
     i32.load $heap offset=4
     local.set $copy.name.1
-    drop
     ;; 13 |     r.name.len() + copy.name.len()
     local.get $r
-    i32.load $heap
-    local.get $r
     i32.load $heap offset=4
-    local.set $r
-    drop
-    local.get $r
     local.get $copy.name.1
     i32.add
   )

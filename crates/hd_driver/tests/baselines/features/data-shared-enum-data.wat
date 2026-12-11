@@ -26,27 +26,17 @@
     block
       block
         block
-          block
-            local.get $s
-            br_table 0 1 2
-          end
-          i32.const 235
-          i32.const 2
-          local.set $s
-          drop
-          br 2
+          local.get $s
+          br_table 0 1 2
         end
-        i32.const 237
-        i32.const 9
-        local.set $s
-        drop
-        br 1
+        i32.const 2
+        return
       end
-      i32.const 246
-      i32.const 4
-      local.set $s
-      drop
+      i32.const 9
+      return
     end
+    i32.const 4
+    local.set $s
     local.get $s
   )
 )

@@ -186,11 +186,7 @@
     end
     ;; 27 |     r.name.len()
     local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
     i32.load $heap offset=12
-    local.set $log
-    drop
     ;; 24 |     using r = Res { name: s + "?", log: log }
     global.get $forbid
     i32.const 1
@@ -211,9 +207,6 @@
     local.get $t0
     i32.load $heap offset=16
     call $"release_value[Res]"
-    ;; 27 |     r.name.len()
-    local.get $log
-    ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $t0
     i32.const 24
     i32.add

@@ -43,10 +43,8 @@
           local.get $a.0
           i32.eqz
           br_if 1
-          local.get $a.0
           local.get $q
           local.set $x.1
-          drop
           br 0
     ;; 16 |     match q.pop_front():
           unreachable
@@ -80,10 +78,8 @@
           local.get $a.0
           i32.eqz
           br_if 1
-          local.get $a.0
           local.get $h
           local.set $x.1
-          drop
           br 0
     ;; 22 |     match h.pop():
           unreachable

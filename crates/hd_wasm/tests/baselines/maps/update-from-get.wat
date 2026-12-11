@@ -239,7 +239,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -252,7 +251,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value
-          drop
           br 0
           unreachable
         end
@@ -352,7 +350,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -365,7 +362,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $seen
-          drop
     ;; 10 |         .Some(seen) => seen + 1
           br 0
     ;; 9 |     counts[word] = match counts.get(word):
@@ -473,7 +469,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -486,7 +481,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value
-          drop
           br 0
           unreachable
         end

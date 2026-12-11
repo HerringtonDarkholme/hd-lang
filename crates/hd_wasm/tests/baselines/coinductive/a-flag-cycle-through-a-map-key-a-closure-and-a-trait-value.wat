@@ -99,7 +99,6 @@
           i32.const 0
           i32.ge_s
           if
-            i32.const 1
             local.get $step
             local.get $step
             i32.load $heap offset=12
@@ -112,7 +111,6 @@
             i32.add
             i32.load $heap offset=36
             local.set $value
-            drop
             local.get $seen
             if
               local.get $seen

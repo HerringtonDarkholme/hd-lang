@@ -7,46 +7,41 @@
     i32.load $heap offset=4
     if (result i32)
       local.get $xs
-      i32.load $heap offset=16
-      local.get $xs
       i32.load $heap offset=20
-      local.set $xs
-      drop
-      local.get $xs
     else
       i32.const 0
     end
   )
-  (func $local_capture (param $prefix.0 i32) (param $prefix.1 i32) (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $x.1 i32)
+  (func $local_capture (param $prefix.0 i32) (param $prefix.1 i32) (param $xs i32) (result i32) (local $total i32) (local $t1 i32) (local $x.1 i32) (local $t0 i32)
     ;; 11 |     for x in xs:
     local.get $xs
     i32.load $heap offset=4
     local.set $prefix.0
     ;; 8 |     fn width(s: string) -> usize:
     block
+      local.get $xs
+      i32.const 20
+      i32.add
+      local.set $t0
       loop
     ;; 11 |     for x in xs:
-        local.get $t0
+        local.get $t1
         local.get $prefix.0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $xs
         local.get $t0
+        local.get $t1
         i32.const 8
         i32.mul
         i32.add
-        local.tee $x.1
-        i32.load $heap offset=16
-        local.get $x.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $x.1
-        drop
-        local.get $t0
+        local.get $t1
     ;; 12 |         total += width(x)
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 11 |     for x in xs:
         block
           br 0

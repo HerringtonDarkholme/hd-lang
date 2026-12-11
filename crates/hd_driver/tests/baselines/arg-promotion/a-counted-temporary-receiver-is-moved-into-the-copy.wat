@@ -119,44 +119,24 @@
     local.get $w.name.1
     call $"impl Wrap.size'1"
   )
-  (func $"impl Wrap.size'2" (param $self i32) (result i32) (local $self.1 i32)
+  (func $"impl Wrap.size'2" (param $self i32) (result i32)
     ;; 21 |         (self.name.len() + 1) * (self.name.len() + 2) * (self.name.len() + 3) / (self.name.len() + 4)
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 1
     i32.add
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 2
     i32.add
     i32.mul
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 3
     i32.add
     i32.mul
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self
-    drop
-    local.get $self
     i32.const 4
     i32.add
     local.tee $self

@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: v8 release
+# #2928: the `Split.next` shape. A match binds a struct payload and uses
+# one of its fields, so only that field is loaded; the payload's other
+# fields are never read.
+use std.meta.inline
+
+struct Finder:
+    needle: string
+    split: usize
+    period: usize
+    periodic: bool
+    byteset: u64
+
+enum Searcher:
+    Empty
+    Byte(value: u8)
+    Text(finder: Finder)
+
+struct Cursor:
+    text: string
+    finder: Searcher
+    at: usize
+
+@inline(.Never)
+fn width(c: &Cursor) -> usize:
+    match c.finder:
+        .Empty => 0
+        .Byte(_) => 1
+        .Text(finder) => finder.needle.len()

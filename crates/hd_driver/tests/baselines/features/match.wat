@@ -18,26 +18,17 @@
                 br_table 0 1 5
               end
               local.get $s
-              i32.load $heap offset=4
-              local.get $s
               i32.load $heap offset=8
               local.set $n.1
-              drop
               br 2
             end
     ;; 26 |         .Pair(a, b) => a.len() + b.len()
             local.get $s
-            i32.load $heap offset=4
-            local.get $s
             i32.load $heap offset=8
             local.set $n.1
-            drop
-            local.get $s
-            i32.load $heap offset=12
             local.get $s
             i32.load $heap offset=16
             local.set $s
-            drop
     ;; 25 |         .Named(n) => n.len()
             br 2
           end

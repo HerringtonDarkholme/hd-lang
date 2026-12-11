@@ -78,19 +78,9 @@
     local.get $t2
     i32.store $heap offset=12
     local.get $t0
-    i32.load $heap offset=8
+    i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
-    drop
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t2
-    drop
-    local.get $t1
-    local.get $t2
     i32.add
     local.get $t0
     i32.const 8

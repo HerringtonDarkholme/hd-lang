@@ -92,33 +92,33 @@
       end
     end
   )
-  (func $total (param $parts i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $p.1 i32)
+  (func $total (param $parts i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32) (local $p.1 i32) (local $t1 i32)
     ;; 10 |     for p in parts:
     local.get $parts
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $parts
+      i32.const 20
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $parts
         local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
-        local.tee $p.1
-        i32.load $heap offset=16
-        local.get $p.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $p.1
-        drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         block
           br 0
           unreachable

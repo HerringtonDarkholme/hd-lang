@@ -8,48 +8,42 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $twice (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $x.1 i32)
+  (func $twice (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $x.1 i32)
     ;; 27 |     for x in xs.iter():
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
     local.get $xs
-    i32.const 0
     local.set $t1
-    local.set $t2
     block
       loop
         block
           block
             block
               block
-                local.get $t1
+                local.get $t2
                 local.get $t0
                 i32.ge_u
                 br_if 2
-                local.get $t1
                 local.get $t2
+                local.get $t1
                 i32.load $heap offset=4
                 i32.ge_u
                 if
                   call $rt:panic'1
                   unreachable
                 end
-                local.get $t2
                 local.get $t1
+                local.get $t2
                 i32.const 8
                 i32.mul
                 i32.add
-                local.tee $x.1
-                i32.load $heap offset=16
-                local.get $x.1
                 i32.load $heap offset=20
-                local.get $t1
+                local.get $t2
                 i32.const 1
                 i32.add
-                local.set $t1
+                local.set $t2
                 local.set $x.1
-                drop
                 br 1
               end
             end
@@ -75,7 +69,7 @@
     local.get $xs
     i32.const 0
     local.set $xs
-    local.set $t1
+    local.set $t2
     block
       loop
         block
@@ -87,34 +81,30 @@
                 i32.ge_u
                 br_if 2
                 local.get $xs
-                local.get $t1
+                local.get $t2
                 i32.load $heap offset=4
                 i32.ge_u
                 if
                   call $rt:panic'1
                   unreachable
                 end
-                local.get $t1
+                local.get $t2
                 local.get $xs
                 i32.const 8
                 i32.mul
                 i32.add
-                local.tee $t2
-                i32.load $heap offset=16
-                local.get $t2
                 i32.load $heap offset=20
                 local.get $xs
                 i32.const 1
                 i32.add
                 local.set $xs
-                local.set $t2
-                drop
+                local.set $t1
                 br 1
               end
             end
     ;; 30 |         n += x.len()
             local.get $n
-            local.get $t2
+            local.get $t1
             i32.add
             local.set $n
     ;; 29 |     for x in xs.iter():

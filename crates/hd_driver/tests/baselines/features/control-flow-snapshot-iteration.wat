@@ -107,8 +107,6 @@
     i32.load $heap offset=4
     local.set $cursor.end
     local.get $values
-    i32.const 0
-    local.set $cursor.at
     local.set $cursor.items
     ;; 15 |     let mut items = values
     local.get $values
@@ -166,12 +164,8 @@
             i32.const 8
             i32.mul
             i32.add
-            local.tee $s.0
-            i32.load $heap offset=16
-            local.get $s.0
             i32.load $heap offset=20
             local.set $s.0
-            drop
             br 1
           end
         end

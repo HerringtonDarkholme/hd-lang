@@ -17,7 +17,6 @@
         i32.const 0
         i32.ge_s
         if
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -30,7 +29,6 @@
           i32.add
           i32.load $heap offset=36
           local.set $values
-          drop
         else
           i32.const 1
           local.set $key
@@ -58,7 +56,6 @@
           local.set $fallback
           br 2
         else
-          i32.const 1
           local.get $xs
           i32.load $heap
           local.get $i
@@ -67,7 +64,6 @@
           i32.add
           f64.load $heap offset=16
           local.set $value
-          drop
         end
         br 0
         unreachable
@@ -94,7 +90,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -107,7 +102,6 @@
           i32.add
           i32.load $heap offset=36
           local.set $values
-          drop
           br 0
           unreachable
         end
@@ -135,7 +129,6 @@
         i32.ge_s
         i32.eqz
         br_if 1
-        i32.const 1
         local.get $values
         local.get $values
         i32.load $heap offset=12
@@ -148,7 +141,6 @@
         i32.add
         i32.load $heap offset=36
         local.set $values
-        drop
     ;; 11 |         .Some(v) => v + 2
         br 0
     ;; 10 |     match values.get(key):

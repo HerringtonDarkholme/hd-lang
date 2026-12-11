@@ -5,33 +5,33 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total'1 (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $item.1 i32)
+  (func $total'1 (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t2 i32) (local $item.1 i32) (local $t1 i32)
     ;; 20 |     for item in items:
     local.get $items
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $items
+      i32.const 20
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $items
         local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
-        local.tee $item.1
-        i32.load $heap offset=16
-        local.get $item.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $item.1
-        drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         block
           br 0
           unreachable
@@ -116,7 +116,7 @@
       end
     end
   )
-  (func $total'2 (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $item.1 i32)
+  (func $total'2 (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t2 i32) (local $item.1 i32) (local $t1 i32)
     ;; 20 |     for item in items:
     local.get $items
     i32.load $heap
@@ -126,27 +126,27 @@
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $items
+      i32.const 20
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $items
         local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
-        local.tee $item.1
-        i32.load $heap offset=16
-        local.get $item.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $item.1
-        drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         block
           br 0
           unreachable

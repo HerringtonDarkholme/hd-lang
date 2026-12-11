@@ -61,7 +61,9 @@
 //!     drop of its operands, and `local.tee t; drop` is `local.set t`. A
 //!     load cannot trap here: emitted code loads only from a place it
 //!     holds or an index it checked. An `if` with nothing in it drops its
-//!     test;
+//!     test. The instruction may also stand earlier in the `drop`'s
+//!     straight-line run, under values sets took off since, as a struct
+//!     read's unread leaves do ([`buried`], #2928);
 //! 16. a count whose every operand is a constant, pushed directly, held
 //!     in a local that only constants are written to, or received by a
 //!     closed-world function at only constant call sites, goes
@@ -111,6 +113,7 @@
 mod bases;
 pub(crate) mod bounds;
 pub mod branch_shapes;
+pub(crate) mod buried;
 pub(crate) mod byte_search;
 mod chains;
 mod frame;
@@ -3641,6 +3644,12 @@ pub fn fold(f: &mut Func) -> bool {
     f.body = out;
     origins.finish(f);
     changed
+}
+
+/// Rule 15 across sets: each `drop` takes back the inert instruction that
+/// pushed its value earlier in its straight-line run ([`buried`]).
+pub fn buried_drops(f: &mut Func, arity: &Arity) -> bool {
+    buried::run(f, arity, || {})
 }
 
 /// Rule 15: each `drop` takes back what pushed its value while that has

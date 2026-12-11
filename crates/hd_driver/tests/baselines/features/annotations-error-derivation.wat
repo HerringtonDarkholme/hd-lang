@@ -28,14 +28,11 @@
     local.get $self
     i32.load $heap offset=8
     local.get $self
-    i64.load $heap offset=8
-    local.get $self
     i32.load $heap offset=12
     local.get $self
     i32.load $heap offset=16
     local.set $self
     local.set $t0
-    drop
     local.set $t1
     local.set $t2
     local.tee $t3
@@ -61,14 +58,13 @@
         local.set $t1
       end
       local.get $t1
-      local.tee $t2
       local.tee $t4
       i32.const 543449445
       i32.store $heap offset=8 align=1
       local.get $t4
       i64.const 8223700941521445219
       i64.store $heap align=1
-      local.get $t2
+      local.get $t1
       i32.const 12
       i32.add
       local.get $t0

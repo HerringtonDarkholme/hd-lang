@@ -1148,11 +1148,8 @@
               local.get $t1
               i32.load $heap offset=40
               local.get $t1
-              i32.load $heap offset=44
-              local.get $t1
               i32.load $heap offset=48
               local.set $self.2
-              drop
               local.set $self.0
               block
                 block

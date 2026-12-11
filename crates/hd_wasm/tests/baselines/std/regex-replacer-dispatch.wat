@@ -61,9 +61,7 @@
         local.tee $t5
         i64.const 0
         i64.lt_s
-        if
-          br 2
-        end
+        br_if 1
         local.get $t0
         i32.const 8
         i32.add
@@ -108,13 +106,10 @@
           local.get $t7
           i32.const 0
           i32.store8 $heap offset=272
-          i32.const 16 ;; &""
           local.get $t7
           i32.const 64
           i32.add
-          local.set $t10
-          drop
-          local.get $t10
+          local.tee $t10
           i32.load $heap
           local.get $t10
           i32.const 16 ;; &""
@@ -342,13 +337,10 @@
         local.get $t7
         i32.const 0
         i32.store8 $heap offset=272
-        i32.const 16 ;; &""
         local.get $t7
         i32.const 64
         i32.add
-        local.set $t6
-        drop
-        local.get $t6
+        local.tee $t6
         i32.load $heap
         local.get $t6
         i32.const 16 ;; &""
@@ -611,9 +603,7 @@
           local.tee $t6
           i64.const 0
           i64.lt_s
-          if
-            br 2
-          end
+          br_if 1
           local.get $t0
           i32.const 8
           i32.add
@@ -658,13 +648,10 @@
             local.get $t7
             i32.const 0
             i32.store8 $heap offset=272
-            i32.const 16 ;; &""
             local.get $t7
             i32.const 64
             i32.add
-            local.set $t10
-            drop
-            local.get $t10
+            local.tee $t10
             i32.load $heap
             local.get $t10
             i32.const 16 ;; &""
@@ -883,13 +870,10 @@
           local.get $t7
           i32.const 0
           i32.store8 $heap offset=272
-          i32.const 16 ;; &""
           local.get $t7
           i32.const 64
           i32.add
-          local.set $t2
-          drop
-          local.get $t2
+          local.tee $t2
           i32.load $heap
           local.get $t2
           i32.const 16 ;; &""

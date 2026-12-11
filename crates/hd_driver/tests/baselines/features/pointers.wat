@@ -23,12 +23,7 @@
   (func $read_ptr (param $p i32) (result i32)
     ;; 15 |     p.name.len()
     local.get $p
-    i32.load $heap
-    local.get $p
     i32.load $heap offset=4
-    local.set $p
-    drop
-    local.get $p
   )
   (func $write_ptr (param $p i32) (param $n.0 i32) (param $n.1 i32)
     ;; 18 |     p.name = n

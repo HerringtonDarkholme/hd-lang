@@ -2555,10 +2555,8 @@
     ;; 36 |         .Completed(v) => v.len()
           local.get $t3
           br_if 1
-          local.get $t0
           local.get $key.1
           local.set $v.1
-          drop
           br 0
     ;; 35 |     match block_on(fetch(key)):
           unreachable
