@@ -1,0 +1,18 @@
+# @dump: diagnostics
+# @package: type-name-callback-user
+# A type name passed where another package's method takes a generic
+# `FnMut` is reported, not a checker panic (#3051).
+use dep.boxlib.{Box}
+
+pub fn narrow(a: &Box[f64]) -> Box[f32]:
+    a.map(f32)
+# @dependency: boxlib=boxlib
+# @file: src/lib.hd
+use std.ops.{FnMut}
+
+pub struct Box[T]:
+    items: List[T]
+
+impl[T] Box[T]:
+    pub fn map[U, F < ?Copy & FnMut(T) -> U](&self, mut f: F) -> Box[U]:
+        Box { items: [for x in self.items => f(x)] }

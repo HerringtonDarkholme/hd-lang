@@ -2682,7 +2682,9 @@ fn source_arg(b: &Body, i: usize, k: usize) -> Option<u32> {
     let mut found = None;
     let want = Word::Value(Role::Arg(w(k)));
     slots(b, i, |_, v, word| {
-        if word == want {
+        // An argument the checker rejected, as a type name passed as a
+        // value (#3051), is `NONE`: it is no source.
+        if word == want && v != NONE {
             found = Some(v);
         }
     });
