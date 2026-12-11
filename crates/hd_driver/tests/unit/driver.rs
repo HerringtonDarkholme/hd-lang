@@ -1085,6 +1085,118 @@ mod instantiation_chain_tests {
         }
     }
 
+    /// A store that holds no linked module, so a build again on it links
+    /// what it owns and emits again, as the conformance suite's does.
+    struct NoLink<'a>(&'a MemoryStore);
+
+    impl hd_cache::CacheStore for NoLink<'_> {
+        fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+            (kind != EntryKind::Link)
+                .then(|| self.0.get(kind, key))
+                .flatten()
+        }
+        fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
+            if kind != EntryKind::Link {
+                self.0.put(kind, key, bytes);
+            }
+        }
+        fn touch(&self, kind: EntryKind, key: &Hash128) {
+            self.0.touch(kind, key);
+        }
+    }
+
+    /// The inliner's answer to whether a call writes is a function of the
+    /// program, never of how far the walk got (#3037): release builds of
+    /// three suites whose read-only callees the inliner meets before the
+    /// walk summarizes them make the same bytes on one thread and on
+    /// eight, cold, and again warm on the other's store, whose stored
+    /// components hold their callees' summaries early.
+    #[test]
+    fn release_inlining_bytes_match_at_one_and_eight_threads() {
+        let spec = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance");
+        let release = Packages {
+            level: OptLevel::Optimized,
+            build_profile: BuildProfile::Release,
+            ..Packages::default()
+        };
+        let serial = Executor::Serial(SerialOrder::Priority);
+        for case in [
+            "std/collections/set/set-collect.hd",
+            "std/json/typed-json/union-serde.hd",
+            "std/serde/map-keys/serde-skip.hd",
+        ] {
+            let mut sources = MemorySources::default();
+            let source = std::fs::read_to_string(spec.join(case)).expect("conformance source");
+            sources.insert("main.hd", &source);
+            let wasm = |store: &MemoryStore, executor| {
+                let store = NoLink(store);
+                let host = Host {
+                    executor,
+                    ..hd_testkit::serial_host(&sources, &store)
+                };
+                let goal = Goal::Tests {
+                    module: None,
+                    filter: None,
+                };
+                let out = build_packages(&host, "bytes_inline", &release, &goal);
+                assert!(!out.diags.has_errors(), "{}", out.render());
+                out.wasm.expect("wasm")
+            };
+            let (one_store, eight_store) = (MemoryStore::default(), MemoryStore::default());
+            let one = wasm(&one_store, serial);
+            let eight = wasm(&eight_store, Executor::Pool(8));
+            assert!(eight == one, "{case}: eight threads, cold");
+            assert!(
+                wasm(&one_store, Executor::Pool(8)) == one,
+                "{case}: eight threads, warm"
+            );
+            assert!(
+                wasm(&eight_store, serial) == one,
+                "{case}: one thread, warm"
+            );
+        }
+    }
+
+    /// Cost: the inliner's resolved effects make each instance's equation
+    /// once and visit each call once a run (#3037). A cycle of `n`
+    /// functions, each calling the next twice, takes at 1000 at most ten
+    /// times and a bit the steps past one function that it takes at 100.
+    #[test]
+    fn resolved_effects_are_linear_in_the_calls() {
+        let release = Packages {
+            level: OptLevel::Optimized,
+            build_profile: BuildProfile::Release,
+            ..Packages::default()
+        };
+        let store = warm_std_store();
+        let steps = |n: usize| {
+            let mut source = include_str!("../all/programs/effect_cycle/main.hd").to_owned();
+            for i in 0..n {
+                let step = include_str!("../all/programs/effect_cycle/step.hd")
+                    .replace("step_NEXT", &format!("step_{}", (i + 1) % n))
+                    .replace("step_N", &format!("step_{i}"));
+                source.push_str(&step);
+            }
+            let mut sources = MemorySources::default();
+            sources.insert("main.hd", &source);
+            let host = hd_testkit::serial_host(&sources, &store);
+            let goal = Goal::Program {
+                entry: "main".into(),
+            };
+            let (out, steps) = hd_driver::work::count_effect_steps(|| {
+                build_packages(&host, "effects_linear", &release, &goal)
+            });
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            steps
+        };
+        let base = steps(1);
+        let (a, b) = (steps(100) - base, steps(1000) - base);
+        assert!(
+            a > 0 && b * 99 <= 1010 * a,
+            "steps past one function: {a} and {b}"
+        );
+    }
+
     /// A generic local function is lifted (`hd_tir::ir::lift`, #2180):
     /// each distinct type arguments make one instance of its enclosing
     /// item, which emits that sub-body. `n` types, each instantiating it
@@ -1627,9 +1739,9 @@ fn user_method_effects_ignore_builtin_spelling() {
                     assert!(c.declared, "a user method has no builtin purity: {c:?}");
                     let writes = trait_ == "loud" || kind == "dynamic";
                     assert_eq!(c.owned, writes, "ownership: {c:?}");
-                    assert!(
-                        c.inliner,
-                        "inliner declaration policy stays conservative: {c:?}"
+                    assert_eq!(
+                        c.inliner, c.owned,
+                        "the inliner reads resolved effects: {c:?}"
                     );
                 }
             }

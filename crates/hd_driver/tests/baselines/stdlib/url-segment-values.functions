@@ -273,7 +273,6 @@ std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/url/decode_component#0
-std/text/impl string.ends_with#0
 std/url/impl Url.push_segment#0
 std/rt.checked/retained#0
 std/url_internal/url_encode_component#0
@@ -341,7 +340,6 @@ std/rt.scan/utf8_valid_len#0
 std/text/impl Parse for u16.parse#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
-std/url_internal/url_host_valid#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
@@ -351,6 +349,7 @@ std/text/slice_inside_character#0
 std/rt.checked/freeable#0
 std/url/impl Display for Url.to_string#0
 std/text/search_from#0
+std/url_internal/url_host_valid#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
 std/text/byte_find#0
@@ -367,7 +366,6 @@ std/result/expect_failed#0
 std/rt.bytes/write_unsigned_sized#0
 std/text/byte_rfind#0
 std/text/pair_windows#0
-std/text/impl string.starts_with#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
 std/rt.cycle/init.init#0

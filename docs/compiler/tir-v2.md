@@ -654,7 +654,13 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 6. **Element references.** A `Ref` of an element place gets `IsUnique`
    of its list places before it, outermost first, again after any index
    evaluation since its base was read. The reference counts nothing; the
-   list's holder lives until its last use.
+   list's holder lives until its last use. An immutable one needs no
+   `IsUnique` where nothing in its access can change the collection: one
+   read-only direct call takes it, or an inline reference binding (an
+   inlined reader's parameter) holds it, and no call that may write, no
+   change of a place holding the collection and no other address that
+   needs its own check runs before the binding's last use
+   (`own::readonly_elements`).
 7. **Collection copies.** A copy of a list or a map is a count of its
    buffer, which the backend takes as any address's count; the passes
    keep a parameter that a change reaches in place owned
@@ -1010,7 +1016,12 @@ the existing raw-budget call boundary and its loan-end contract.
 Reference getters and proved argument promotion also qualify. In release,
 a small reader may keep shared references to unpromotable referents or
 Drop owners when it only reads through them and has no reachable write
-effect. It may read on through their elements (`self.cells[self.at]`)
+effect. It may also take a shared reference to a part of the referent
+that it only lends to calls whose results are primitives or `void`, so
+the result holds no reference (`match self: .Some(left) =>
+left.eq(right)` in `T?`'s `eq`). The copy then lends the caller's place
+itself, as LLVM's inline cost credits a pointer argument whose uses are
+loads and calls that keep nothing (`SROAArgValues`). It may read on through their elements (`self.cells[self.at]`)
 where its result holds no count (and is no open type, which may), or
 in a wasmtime build, at a call whose argument lends a place no counted
 pointer leads to: a local reference, or a local's own place. Through a counted pointer the

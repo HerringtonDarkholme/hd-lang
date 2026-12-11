@@ -149,10 +149,12 @@ pub trait InlineEnv: ProgramEnv {
     /// Whether the referent of a reference of type `t`, one
     /// [`InlineEnv::lent_referent`] gives, holds a counted part.
     fn counted_referent(&self, t: Ty) -> bool;
-    /// Whether a call of `callee` may write memory its caller reaches, from
-    /// the declarations alone: the compiler's code of an intrinsic that
-    /// only reads its arguments does not (`OwnCx::may_write` without the
-    /// release summaries, which the inliner may run before).
+    /// Whether a call of `callee` may write memory its caller reaches: the
+    /// callee's resolved effects, the least fixed point of its checked
+    /// body's write equations over the calls below it, a compiler-supplied
+    /// operation's declared semantics, and the declaration's conservative
+    /// answer for the rest. A function of the program, never of how far
+    /// another walk got, so every thread count inlines alike (#3037).
     fn call_may_write(&self, callee: &Callee) -> bool;
     /// Target cost of a call boundary which an inline copy cannot remove,
     /// in the same units as the automatic body budgets.

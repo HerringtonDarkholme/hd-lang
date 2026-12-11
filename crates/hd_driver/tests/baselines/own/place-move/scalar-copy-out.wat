@@ -91,14 +91,6 @@
       local.get $xs
       local.get $t0
       i32.store $heap
-      local.get $i
-      local.get $t0
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic
-        unreachable
-      end
       local.get $t0
       local.get $i
       i32.const 32
@@ -201,16 +193,6 @@
     ;; 59 |     let old = xs[i].a
     local.get $xs
     i32.load $heap
-    local.set $t0
-    local.get $i
-    local.get $t0
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $t0
     local.get $i
     i32.const 32
     i32.mul
@@ -322,7 +304,7 @@
     local.get $t2
     i64.store $heap offset=24
   )
-  (func $aliasing_write (param $xs i32) (param $i i32) (param $j i32) (local $t0 i32) (local $c.b i64) (local $c.c i64) (local $c.d i64) (local $t1 i64)
+  (func $aliasing_write (param $xs i32) (param $i i32) (param $j i32) (local $t0 i32) (local $c.a i64) (local $c.b i64) (local $c.c i64) (local $c.d i64)
     ;; 64 |     let mut c = xs[i]
     local.get $xs
     i32.load $heap
@@ -354,6 +336,7 @@
     ;; 65 |     c.a += 1
     i64.const 1
     i64.add
+    local.set $c.a
     ;; 66 |     xs[j].a = 7
     local.get $xs
     i32.load $heap
@@ -378,25 +361,14 @@
     i64.const 7
     i64.store $heap offset=16
     ;; 67 |     xs[i] = c
-    local.set $t1
     local.get $xs
     i32.load $heap
-    local.set $xs
-    local.get $i
-    local.get $xs
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $xs
     local.get $i
     i32.const 32
     i32.mul
     i32.add
     local.tee $xs
-    local.get $t1
+    local.get $c.a
     i64.store $heap offset=16
     local.get $xs
     local.get $c.b

@@ -220,7 +220,10 @@ fn a_new_writer_of_a_let_binding_inlines_its_readers_again() {
 /// component's passes run (#2826). After an edit to `m0.run`, no body of
 /// the program is decoded. After `m1.touch` starts keeping its list,
 /// `main`'s recorded answer changes, so its passes run again on its stored
-/// inlined body: the one decoded. Each module is a cold build's.
+/// inlined body: the one decoded. Both forms of `touch` write `c.seen`, so
+/// what the inliner reads of the call, and so `main`'s inlined body, stays
+/// the same; a `touch` that wrote nothing before would inline `main` again
+/// and decode nothing. Each module is a cold build's.
 #[test]
 fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
     let store = MemoryStore::default();

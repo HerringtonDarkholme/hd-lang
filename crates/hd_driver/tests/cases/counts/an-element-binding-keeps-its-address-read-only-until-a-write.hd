@@ -1,0 +1,18 @@
+# @dump: counts
+# @build: v8 release
+# An element binding (`tags := &index[key]`) holds its address read-only,
+# with no map check, while nothing in its access may change the map
+# (#3037): a call that may write after its last use changes nothing, one
+# before it keeps the check and the parameter's count.
+# expected: `tags.len()` reads the length through the binding, with no
+# `List[string]` retain and release.
+fn after_last_use(index: Map[string, List[string]], key: string) -> usize:
+    tags := &index[key]
+    count := tags.len()
+    println("$count")
+    count
+
+fn inside_the_access(index: Map[string, List[string]], key: string) -> usize:
+    tags := &index[key]
+    println("$key")
+    tags.len()

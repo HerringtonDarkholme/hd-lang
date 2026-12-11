@@ -11,26 +11,26 @@
     i64.mul
   )
   (func $scoped_frame (param $n i64) (result i64) (local $t0 i32)
-    ;; 18 |     let mut k = n
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
     ;; 19 |     if n > 5:
     local.get $n
     i64.const 5
     i64.gt_s
     if
+    ;; 18 |     let mut k = n
+      global.get $stack
+      global.get $stack_limit
+      i32.sub
+      i32.const 16
+      i32.lt_u
+      if
+        call $rt:panic
+        unreachable
+      end
+      global.get $stack
+      i32.const 16
+      i32.sub
+      local.tee $t0
+      global.set $stack
     ;; 20 |         let mut x = n
       local.get $t0
       i64.const 0
@@ -44,14 +44,15 @@
       i32.add
       call $bump
       local.set $n
+    ;; 18 |     let mut k = n
+      local.get $t0
+      i32.const 16
+      i32.add
+      global.set $stack
     ;; 19 |     if n > 5:
     end
     ;; 22 |     twice(k)
     local.get $n
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
     return_call $twice
   )
   (func $bump (param $r i32) (result i64)

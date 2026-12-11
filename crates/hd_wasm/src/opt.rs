@@ -112,7 +112,11 @@
 //!     a `match` tests ([`threads`]);
 //! 25. a retain and a later release of one value in one block, with no
 //!     call, count, load, store, trap or branch between, are two drops:
-//!     the release never frees (`count_pairs`).
+//!     the release never frees (`count_pairs`);
+//! 26. a frame on the local stack whose base every use reads in one
+//!     region that some path skips is reserved at that region's start and
+//!     given back at its end, out of every loop, when no frame address
+//!     outlives it ([`shrink_wrap`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -125,6 +129,7 @@ pub(crate) mod byte_search;
 mod chains;
 mod frame;
 mod narrow;
+pub(crate) mod shrink_wrap;
 pub(crate) mod threads;
 
 /// Rule 22: an innermost loop's invariant element base, the header's
@@ -146,6 +151,12 @@ pub(crate) mod live_set;
 /// Skip a byte-search loop ahead 16 bytes at a time in SIMD128 (#2921).
 pub fn byte_searches(f: &mut Func) -> bool {
     byte_search::run(f)
+}
+
+/// Rule 26: reserve the frame only in the region that uses it
+/// ([`shrink_wrap`]).
+pub fn shrink_frame(f: &mut Func, arity: &Arity) -> bool {
+    shrink_wrap::run(f, arity)
 }
 
 /// Delete finite induction loops whose counters are unobserved.

@@ -55,7 +55,9 @@
 //!    prevents storage changes. A local immutable address used by one read-only
 //!    direct call is exempt
 //!    when its result holds no local reference and no intervening operation
-//!    can change storage (`readonly_elements`). Pointer checks and call loans
+//!    can change storage, and so is one an inline reference binding holds
+//!    (an inlined reader's parameter) when nothing in its access can
+//!    (`readonly_elements`). Pointer checks and call loans
 //!    remain: only the redundant copy-on-write split is omitted.
 //!
 //! Why it is sound: on every path an owned value is consumed by its one
@@ -312,7 +314,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     let framed = super::frame::runs_framed(b, topo, cx);
     super::storage::run(b, topo, cx, framed);
     pinned_elements(b, topo, &mut t.pinned);
-    t.readonly_elements = super::readonly_elements::Calls::new(b).elements(b, cx);
+    t.readonly_elements = super::readonly_elements::Calls::new(b).elements(b, cx, topo);
     for i in 0..n {
         t.tracked[i] = tracked(b, cx, i);
     }

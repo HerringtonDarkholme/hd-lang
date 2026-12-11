@@ -286,34 +286,32 @@
 )
 == @build: release tests
 (module
+  ;; @helper std/encoding.json/impl Json.get: inlined or removed by this build
   (import "fixture" "parse" (func $parse (param i32 i32) (result i32 i32 i32 i32 i32 i32 i64 f64 i32)))
+  (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i64 f64 i32)))
   (import "fixture" "release_value[std.encoding.json.Json]" (func $"release_value[std.encoding.json.Json]" (param i32 i32 i32 i64 f64 i32)))
   (import "fixture" "release_value[std.encoding.json.Json?]" (func $"release_value[std.encoding.json.Json?]" (param i32 i32 i32 i64 f64 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i64 f64 i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
-  (func $$test0 (local $t0 i32) (local $value.0 i32) (local $value.1 i32) (local $value.2 i32) (local $value.3 i64) (local $value.4 f64) (local $value.5 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 f64) (local $t6 i32)
+  (func $$test0 (local $value.2'2 i32) (local $value.5'2 i32) (local $t0 i32) (local $value.5'1 i32) (local $value.2'1 i32) (local $value.3 i64) (local $value.4 f64) (local $value.1 i32) (local $t5 i32) (local $t2 i32) (local $t4 i64) (local $t3 f64) (local $t1 i32)
     ;; ...
     ;; 20 |         assert(read("[1]").get("a").is_none())
     i32.const 1040 ;; &"[1]"
     i32.const 3
     call $parse
-    local.set $value.5
+    local.set $value.5'1
     local.set $value.4
     local.set $value.3
-    local.set $value.2
+    local.set $value.2'1
     local.set $value.1
     drop
-    local.set $value.0
+    local.set $value.5'2
     drop
-    local.set $t0
+    local.set $value.2'2
     block
       block
         block
-          local.get $t0
+          local.get $value.2'2
           br_if 1
           br 0
           unreachable
@@ -327,121 +325,159 @@
       unreachable
     end
     ;; ...
-    local.get $value.0
+    local.get $value.5'2
     ;; ...
-    local.get $t1
+    local.get $t0
     local.get $value.1
     i32.store8 $heap offset=88
-    local.get $t1
-    local.get $value.2
+    local.get $t0
+    local.get $value.2'1
     i32.store $heap offset=88
-    local.get $t1
+    local.get $t0
     local.get $value.3
     i64.store $heap offset=88
-    local.get $t1
+    local.get $t0
     local.get $value.4
     f64.store $heap offset=88
-    local.get $t1
-    local.get $value.5
+    local.get $t0
+    local.get $value.5'1
     i32.store $heap offset=92
-    local.get $t1
-    i32.const 80
-    i32.add
-    i32.const 1043 ;; &"a"
-    i32.const 1
-    call $"impl Json.get"
-    local.set $value.5
-    local.set $value.4
-    local.set $value.3
-    local.set $value.2
-    local.set $value.1
-    local.set $value.0
-    local.get $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=120
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=128
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=132
+    block
+      block
+        block
+          local.get $t0
+          i32.load $heap offset=80
+          i32.const 8
+          i32.eq
+          i32.eqz
+          br_if 1
+          local.get $t0
+          i32.load $heap offset=88
+          local.set $t1
+          local.get $t0
+          i32.load $heap offset=92
+          local.set $t2
+          local.get $t0
+          local.get $t1
+          i32.store $heap offset=128
+          local.get $t0
+          local.get $t2
+          i32.store $heap offset=132
+          br 0
+          unreachable
+        end
+        local.get $t0
+        i32.const 128
+        i32.add
+        i32.const 1043 ;; &"a"
+        i32.const 1
+        call $"impl JsonObject.get"
+        local.set $t1
+        local.set $t3
+        local.set $t4
+        local.set $t2
+        local.set $t5
+        local.set $value.5'1
+        br 1
+      end
+      i32.const 9
+      local.set $value.5'1
+    end
+    local.get $t0
     i32.load $heap offset=80
-    local.tee $t0
-    local.get $t1
+    local.tee $value.2'1
+    local.get $t0
     i32.load8_u $heap offset=88
-    local.set $t2
-    local.get $t1
+    local.set $value.1
+    local.get $t0
     i32.load $heap offset=88
-    local.set $t3
-    local.get $t1
+    local.set $value.5'2
+    local.get $t0
     i64.load $heap offset=88
-    local.set $t4
-    local.get $t1
+    local.set $value.3
+    local.get $t0
     f64.load $heap offset=88
-    local.set $t5
-    local.get $t1
+    local.set $value.4
+    local.get $t0
     i32.load $heap offset=92
-    local.set $t6
+    local.set $value.2'2
     i32.const 6
     i32.sub
     i32.const 3
     i32.lt_u
     if
-      local.get $t0
-      local.get $t2
-      local.get $t3
-      local.get $t4
-      local.get $t5
-      local.get $t6
+      local.get $value.2'1
+      local.get $value.1
+      local.get $value.5'2
+      local.get $value.3
+      local.get $value.4
+      local.get $value.2'2
       call $"release_value[std.encoding.json.Json]"
     end
     ;; ...
-    local.get $value.0
+    local.get $value.5'1
     ;; ...
-    local.get $t1
-    local.get $value.1
+    local.get $t0
+    local.get $t5
     i32.store8 $heap offset=112
-    local.get $t1
-    local.get $value.2
+    local.get $t0
+    local.get $t2
     i32.store $heap offset=112
-    local.get $t1
-    local.get $value.3
+    local.get $t0
+    local.get $t4
     i64.store $heap offset=112
-    local.get $t1
-    local.get $value.4
+    local.get $t0
+    local.get $t3
     f64.store $heap offset=112
+    local.get $t0
     local.get $t1
-    local.get $value.5
     i32.store $heap offset=116
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=104
     i32.const 9
     i32.eq
-    local.set $value.5
-    local.get $t1
+    local.set $value.5'1
+    local.get $t0
     i32.load $heap offset=104
-    local.tee $value.2
-    local.get $t1
+    local.tee $value.2'1
+    local.get $t0
     i32.load8_u $heap offset=112
     local.set $value.1
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=112
-    local.set $value.0
-    local.get $t1
+    local.set $t5
+    local.get $t0
     i64.load $heap offset=112
     local.set $value.3
-    local.get $t1
+    local.get $t0
     f64.load $heap offset=112
     local.set $value.4
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=116
-    local.set $t0
+    local.set $t2
     i32.const 6
     i32.sub
     i32.const 3
     i32.lt_u
     if
-      local.get $value.2
+      local.get $value.2'1
       local.get $value.1
-      local.get $value.0
+      local.get $t5
       local.get $value.3
       local.get $value.4
-      local.get $t0
+      local.get $t2
       call $"release_value[std.encoding.json.Json?]"
     end
-    local.get $value.5
+    local.get $value.5'1
     i32.eqz
     if
       i32.const 1024 ;; &"assertion-failed"
@@ -453,82 +489,5 @@
       unreachable
     end
     ;; ...
-  )
-  (func $"impl Json.get" (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32 i64 f64 i32) (local $t0 i32) (local $t7 i32) (local $t6 i64) (local $t5 f64) (local $t2 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    block
-      block
-        block
-          local.get $t1
-          i32.load $heap
-          i32.const 8
-          i32.eq
-          i32.eqz
-          br_if 1
-          local.get $t0
-          local.get $t1
-          i32.load $heap offset=8
-          local.get $t1
-          i32.load $heap offset=12
-          local.set $t2
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t2
-          i32.store $heap offset=12
-          br 0
-          unreachable
-        end
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $t3
-        local.get $t4
-        call $"impl JsonObject.get"
-        local.set $t2
-        local.set $t5
-        local.set $t6
-        local.set $t7
-        local.set $t1
-        local.set $t3
-        br 1
-      end
-      i32.const 9
-      i32.const 0
-      local.set $t1
-      local.set $t3
-    end
-    local.get $t3
-    local.get $t1
-    local.get $t7
-    local.get $t6
-    local.get $t5
-    local.get $t2
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

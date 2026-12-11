@@ -30,8 +30,9 @@
 //!   `EarlyCSE` keeps its generation across a call that only reads;
 //! - a store to a local, or a move out of it, changes that local's
 //!   version, which each fact's key holds for its list and its index: a
-//!   reassigned list or a changed index finds no fact. A store of a
-//!   counted value may run a drop, so it starts a generation too;
+//!   reassigned list or a changed index finds no fact. The proofs read
+//!   owned code, where a store drops nothing: the old value's `Release`
+//!   after it starts the generation (`Store` in `docs/compiler/tir-v2.md`);
 //! - a store of a scalar into an element, or into a field through a
 //!   reference, keeps every list's length and every local, and the
 //!   ownership pass's `IsUnique` only copies the buffer.
@@ -308,12 +309,7 @@ pub(super) fn proofs(
                 match local {
                     _ if dropless && in_elem => {}
                     None if dropless && in_field => {}
-                    Some(l) => {
-                        version[l.idx()] += 1;
-                        if !dropless {
-                            generation += 1;
-                        }
-                    }
+                    Some(l) => version[l.idx()] += 1,
                     None => generation += 1,
                 }
             }
@@ -376,6 +372,9 @@ mod tests {
         IndexStored,
         /// `xs = xs`: a store of the whole list.
         ListStored,
+        /// `ys = xs`: a store of a counted value to another local, which
+        /// drops nothing; a `Release` after it would.
+        OtherStored,
         /// A call, which may write anything.
         Call,
         /// The first access only in an arm, the second after the `if`.
@@ -436,6 +435,11 @@ mod tests {
                     let whole = b.get(xs, LIST, AT);
                     b.set(xs, whole, AT);
                 }
+                Between::OtherStored => {
+                    let ys = b.local(LIST, Symbol::NONE, 0, AT);
+                    let whole = b.get(xs, LIST, AT);
+                    b.set(ys, whole, AT);
+                }
                 Between::Call => {
                     let callee = hd_tir::ir::Callee::Item {
                         def: DefId::from_raw(7),
@@ -487,6 +491,12 @@ mod tests {
             let c = case(1, between);
             assert_eq!(proven(&c.body), Vec::<usize>::new());
         }
+    }
+
+    #[test]
+    fn a_counted_store_to_another_local_keeps_the_fact() {
+        let c = case(1, Between::OtherStored);
+        assert_eq!(proven(&c.body), c.accesses[1..].to_vec());
     }
 
     #[test]

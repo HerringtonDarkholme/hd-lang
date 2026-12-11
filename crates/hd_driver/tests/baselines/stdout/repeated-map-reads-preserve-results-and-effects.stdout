@@ -3,5 +3,6 @@
 build failed
 error: :1:1: internal-error: the compiler hit a bug in stage Collect (the stored form for `std/hash/key_equal` fails invariant 23 at %0: a boundary count without its count fact (2 findings)); please report it
 == @build: std release checked
-build failed
-error: hash.hd:122:5: internal-error: the compiler hit a bug in stage Collect (a chosen impl outside the impl tables); please report it
+exit: 0
+-- stdout
+map reads preserve values and effects
