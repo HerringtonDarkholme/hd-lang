@@ -123,6 +123,12 @@ pub struct Choices:
 ```
 
 The source of one case's drawn values, which the runner records so it can replay and shrink the case.
+A case has limits of 256 draws or 16,384 draw-buffer bytes. An overrun drops
+the case without running the property body, and the result reports it.
+Twenty overruns before ten valid cases fail the generation health check.
+For long inputs, draw a seed and expand it with a deterministic generator.
+After half the draw limit, recursive members and their containers stop growing.
+The limit cannot be changed through `Choices`.
 See [std-testing.choices.declare-ref](spec/std/testing.md#r-std-testing.choices.declare-ref).
 
 <a id="Choices.int"></a>
@@ -265,6 +271,8 @@ pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
 ```
 
 Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
+After half the draw limit, derived recursive members take their simplest
+values, and containers in those members stop at their next continuation.
 See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
 
 <a id="it_prop_with"></a>
@@ -285,6 +293,10 @@ pub fn it_prop_with[T < Debug, R < Termination, $ Q](
 ```
 
 Registers one property test case, whose inputs `gen` draws.
+Each generated case has limits of 256 draws or 16,384 draw-buffer bytes. An overrun drops
+that case; the result names the dropped count and limits. Twenty overruns
+before ten valid cases fail the test. Draw a seed and expand it into a
+long input when the input needs more than 256 choices.
 See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
 
 <a id="assert"></a>

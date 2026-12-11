@@ -168,6 +168,7 @@ pub struct PropertyReport:
     pub skipped: string? = .None
     pub failure: string?
     pub notice: string?
+    pub overruns: string? = .None
     pub regression: string?
     pub shrink: string?
 ```
@@ -201,6 +202,15 @@ pub skipped: string? = .None
 ```
 
 The reason when the property ended with a runtime skip.
+
+<a id="PropertyReport.overruns"></a>
+### `PropertyReport.overruns`
+
+```hd
+pub overruns: string? = .None
+```
+
+Cases dropped past the draw limit, when any occurred in this run.
 
 <a id="PropertyReport.regression"></a>
 ### `PropertyReport.regression`
