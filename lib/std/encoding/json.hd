@@ -26,6 +26,7 @@ use std.encoding.{
 use std.meta.{VariantInfo, Member, Facts}
 use std.rt.{string_bytes}
 use std.rt.{
+    panic_with,
     bytes_len,
     bytes_at,
     bytes_slice,
@@ -357,12 +358,12 @@ impl Display for Number:
             .Float(value) => "$value"
 
 impl Json:
-    # JSON text with two-space indentation (r-std-json.value.pretty).
-    ## The pretty text of the value: each item of an array and each entry of an object on its own line, indented by two spaces for each level of nesting.
-    ## See [std-json.value.pretty](../../../spec/std/json.md#r-std-json.value.pretty).
-    pub fn pretty(&self) -> string:
+    # JSON text with configurable indentation (r-std-json.value.pretty.indent-width).
+    ## The pretty text of the value: each item of an array and each entry of an object on its own line, indented by `indent` spaces for each level of nesting (two by default).
+    ## See [std-json.value.pretty.indent-width](../../../spec/std/json.md#r-std-json.value.pretty.indent-width).
+    pub fn pretty(&self, indent: usize = 2) -> string:
         let mut out = TextRoom::new()
-        render(*self, &mut out, true, 0)
+        render(*self, &mut out, true, 0, indent)
         out.take_text()
 
     ## The value of `key` when the value is an `Object` with that key.
@@ -507,7 +508,7 @@ impl Display for Json:
 # The text is appended to one byte buffer. Every piece is valid UTF-8 (a
 # literal, a number's text, or a run of a string cut next to an ASCII
 # byte), so the text needs no check.
-fn render(value: Json, out: &mut TextRoom, spaced: bool, depth: usize) -> void:
+fn render(value: Json, out: &mut TextRoom, spaced: bool, depth: usize, indent: usize = 2) -> void:
     match value:
         .Null => TextSink::append_text(out, "null")
         .Bool(flag) =>
@@ -528,9 +529,9 @@ fn render(value: Json, out: &mut TextRoom, spaced: bool, depth: usize) -> void:
                 if !first:
                     TextSink::append_text(out, ",")
                 first = false
-                line_break(out, spaced, depth + 1)
-                render(item, out, spaced, depth + 1)
-            line_break(out, spaced, depth)
+                line_break(out, spaced, depth + 1, indent)
+                render(item, out, spaced, depth + 1, indent)
+            line_break(out, spaced, depth, indent)
             TextSink::append_text(out, "]")
         .Object(fields) =>
             if fields.len() == 0:
@@ -542,19 +543,22 @@ fn render(value: Json, out: &mut TextRoom, spaced: bool, depth: usize) -> void:
                 if !first:
                     TextSink::append_text(out, ",")
                 first = false
-                line_break(out, spaced, depth + 1)
+                line_break(out, spaced, depth + 1, indent)
                 push_quoted(out, entry._0)
                 TextSink::append_text(out, if spaced: ": " else: ":")
-                render(entry._1, out, spaced, depth + 1)
-            line_break(out, spaced, depth)
+                render(entry._1, out, spaced, depth + 1, indent)
+            line_break(out, spaced, depth, indent)
             TextSink::append_text(out, "}")
 
-fn line_break(out: &mut TextRoom, spaced: bool, depth: usize) -> void:
+fn line_break(out: &mut TextRoom, spaced: bool, depth: usize, indent: usize) -> void:
     if !spaced:
         return
     TextSink::append_text(out, "\n")
-    if depth > 0:
-        TextSink::append_text(out, "  ".repeat(depth))
+    # cost: O(depth * indent) output bytes, including O(1) when indent is zero.
+    # Reject impossible output before the product can wrap in a release build.
+    match depth.checked_mul(indent):
+        .Some(spaces) => TextSink::append_text(out, " ".repeat(spaces))
+        .None => panic_with("heap-exhausted", "JSON indentation does not fit the address space")
 
 fn push_quoted(out: &mut TextRoom, text: string) -> void:
     TextSink::append_text(out, "\"")
@@ -1308,21 +1312,21 @@ pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]:
         .Some(text) => .Ok(text)
         .None => encode_fallback(value)
 
-# The pretty text of a value's `Json` (r-std-json.encode-pretty.fallible), written
+# The pretty text of a value's `Json` (r-std-json.encode-pretty.indent-width), written
 # by `TextWriter` in its spaced layout, or through the tree as `encode`
 # falls back.
-## The pretty JSON text of `value`, or its first write error.
-## See [std-json.encode-pretty.fallible](../../../spec/std/json.md#r-std-json.encode-pretty.fallible).
-pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]:
+## The pretty JSON text of `value`, with `indent` spaces per level (two by default), or its first write error.
+## See [std-json.encode-pretty.indent-width](../../../spec/std/json.md#r-std-json.encode-pretty.indent-width).
+pub fn encode_pretty[T < Serialize](value: T, indent: usize = 2) -> Result[string, JsonWriteError]:
     if T::regular():
-        let mut writer = TextWriter::[TrustedText]::new(true)
+        let mut writer = TextWriter::[TrustedText]::new(true, indent)
         _ := value.serialize(&mut writer)
         return .Ok(writer.out.take_text())
-    let mut writer = TextWriter::[ObservedText]::new(true)
+    let mut writer = TextWriter::[ObservedText]::new(true, indent)
     _ := value.serialize(&mut writer)
     match writer.finish():
         .Some(text) => .Ok(text)
-        .None => encode_pretty_fallback(value)
+        .None => encode_pretty_fallback(value, indent)
 
 # Read the text once through the typed deserializer (r-std-json.decode.direct.v2).
 ## Reads a typed value from JSON text in one pass.
@@ -1928,9 +1932,11 @@ struct TextWriter[P < TextPolicy]:
     pub regular: bool
     pub spaced: bool
     pub indent: usize
+    # Spaces per nesting level; zero keeps newlines without allocating padding.
+    pub indent_width: usize
 
 impl[P < TextPolicy] TextWriter[P]:
-    fn new(spaced: bool) -> TextWriter[P]:
+    fn new(spaced: bool, indent_width: usize = 2) -> TextWriter[P]:
         TextWriter::[P] {
             out: TextRoom::new(),
             depth: 0,
@@ -1950,6 +1956,7 @@ impl[P < TextPolicy] TextWriter[P]:
             regular: true,
             spaced: spaced,
             indent: 0,
+            indent_width: indent_width,
         }
 
     # The text, or `.None` when the walk was not regular or not complete.
@@ -1981,7 +1988,7 @@ impl[P < TextPolicy] TextWriter[P]:
             .Items =>
                 if count > 0:
                     TextSink::append_text(&mut self.out, ",")
-                line_break(&mut self.out, self.spaced, self.indent)
+                line_break(&mut self.out, self.spaced, self.indent, self.indent_width)
                 return .Ok(())
             _ => pass
         if !self.keyed:
@@ -2020,16 +2027,16 @@ impl[P < TextPolicy] TextWriter[P]:
             match kind:
                 .Tagged =>
                     TextSink::append_text(&mut self.out, "{")
-                    line_break(&mut self.out, true, self.indent - 1)
+                    line_break(&mut self.out, true, self.indent - 1, self.indent_width)
                     push_quoted(&mut self.out, name)
                     TextSink::append_text(&mut self.out, ": {")
                 .Named =>
                     TextSink::append_text(&mut self.out, "{")
-                    line_break(&mut self.out, true, self.indent - 1)
+                    line_break(&mut self.out, true, self.indent - 1, self.indent_width)
                     push_quoted(&mut self.out, name)
                     TextSink::append_text(&mut self.out, ": {")
                 _ => pass
-        line_break(&mut self.out, true, self.indent)
+        line_break(&mut self.out, true, self.indent, self.indent_width)
         push_quoted(&mut self.out, key)
         TextSink::append_text(&mut self.out, ": ")
 
@@ -2117,19 +2124,19 @@ impl[P < TextPolicy] TextWriter[P]:
         let spaced = self.spaced && count > 0
         match (kind, open_kind):
             (.Items, .Items) =>
-                line_break(&mut self.out, spaced, self.indent - 1)
+                line_break(&mut self.out, spaced, self.indent - 1, self.indent_width)
                 TextSink::append_text(&mut self.out, "]")
             (.Entries, .Entries) =>
-                line_break(&mut self.out, spaced, self.indent - 1)
+                line_break(&mut self.out, spaced, self.indent - 1, self.indent_width)
                 TextSink::append_text(&mut self.out, "}")
             (.Record, .Record) =>
-                line_break(&mut self.out, spaced, self.indent - 1)
+                line_break(&mut self.out, spaced, self.indent - 1, self.indent_width)
                 TextSink::append_text(&mut self.out, "}")
             (.Record, .Tagged) =>
                 if spaced:
-                    line_break(&mut self.out, true, self.indent - 1)
+                    line_break(&mut self.out, true, self.indent - 1, self.indent_width)
                     TextSink::append_text(&mut self.out, "}")
-                    line_break(&mut self.out, true, self.indent - 2)
+                    line_break(&mut self.out, true, self.indent - 2, self.indent_width)
                     TextSink::append_text(&mut self.out, "}")
                 else if count > 0:
                     TextSink::append_text(&mut self.out, "}}")
@@ -2138,18 +2145,18 @@ impl[P < TextPolicy] TextWriter[P]:
             (.Record, .Named) =>
                 if count > 0:
                     if spaced:
-                        line_break(&mut self.out, true, self.indent - 1)
+                        line_break(&mut self.out, true, self.indent - 1, self.indent_width)
                         TextSink::append_text(&mut self.out, "}")
-                        line_break(&mut self.out, true, self.indent - 2)
+                        line_break(&mut self.out, true, self.indent - 2, self.indent_width)
                         TextSink::append_text(&mut self.out, "}")
                     else:
                         TextSink::append_text(&mut self.out, "}}")
                 else if self.spaced:
                     TextSink::append_text(&mut self.out, "{")
-                    line_break(&mut self.out, true, self.indent - 1)
+                    line_break(&mut self.out, true, self.indent - 1, self.indent_width)
                     push_quoted(&mut self.out, self.names[last])
                     TextSink::append_text(&mut self.out, ": {}")
-                    line_break(&mut self.out, true, self.indent - 2)
+                    line_break(&mut self.out, true, self.indent - 2, self.indent_width)
                     TextSink::append_text(&mut self.out, "}")
                 else:
                     TextSink::append_text(&mut self.out, "{\"")
@@ -3285,8 +3292,8 @@ fn encode_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
     .Ok("${to_json(value)?}")
 
 @cold
-fn encode_pretty_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
-    .Ok(to_json(value)?.pretty())
+fn encode_pretty_fallback[T < Serialize](value: T, indent: usize) -> Result[string, JsonWriteError]:
+    .Ok(to_json(value)?.pretty(indent))
 
 # ---------------------------------------------------------------------------
 # The one-pass decode (r-std-json.decode.direct.v2). `StreamReader` reads the
