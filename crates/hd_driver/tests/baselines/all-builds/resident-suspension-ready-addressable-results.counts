@@ -67,15 +67,9 @@ pub fn main!() -> void $ Console:
     println("$a $first $b $second")
 >   release counted reference (last use)
 >   retain string (conservative: copy read)
->   release string (last use)
 >   release counted reference (last use)
->   retain string (conservative: copy read)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
+>   retain string (stored)
+>   retain string (stored)
 == @build: checked
 # @dump: stdout counts wat
 # @build: dev | checked | release | release checked
@@ -144,15 +138,9 @@ pub fn main!() -> void $ Console:
     println("$a $first $b $second")
 >   release counted reference (last use)
 >   retain string (conservative: copy read)
->   release string (last use)
 >   release counted reference (last use)
->   retain string (conservative: copy read)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
+>   retain string (stored)
+>   retain string (stored)
 == @build: release
 # @dump: stdout counts wat
 # @build: dev | checked | release | release checked

@@ -2,9 +2,11 @@
 == @build: std dev program
 std/console/println#0 [string]
 std/rt.alloc/retire#0
+std/rt.cycle/release_array#0
 std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/rt.alloc/local_page#0
+std/thread/started#0 [u32]
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
 std/rt.alloc/init_classes#0
@@ -13,6 +15,7 @@ std/rt.alloc/owner#0
 std/rt_tests.stage_case/main#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/text/impl StringBuilder.value_at#0
 std/rt.loan/init.init#0
 std/rt.thread/exit#0
 std/rt.alloc/orphan_candidates#0
@@ -21,9 +24,14 @@ std/rt.alloc/release_acyclic#0
 std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
+std/rt.cycle/slot#0
 std/rt.alloc/block_of#0
+std/thread/impl[T < ?Copy & Send] Handle[T].join#0 [u32]
+std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/text/impl StringBuilder.room_unsigned#0
+std/rt.alloc/record#0
 std/thread/impl[T < ?Copy & Send] Drop for Handle[T].drop#0 [u32]
 std/rt/unique#0 [u32]
 std/rt.alloc/adopted#0
@@ -31,32 +39,52 @@ std/rt.alloc/unlink#0
 std/rt_tests.stage_case/main#1
 std/rt.alloc/retain#0
 std/rt.cycle/detach#0
+std/rt.alloc/head#0
 std/rt.thread/wait#0
 std/rt.alloc/held#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]
+std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/class_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/rt.thread/discard#0 [u32]
+std/rt.cycle/length#0
+std/text/impl StringBuilder.text_width#0
+std/text/impl StringBuilder.value_new#0
+std/rt.thread/share#0
+std/text/impl StringBuilder.room_text#0
+std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt_tests.stage_case/on_threads#0
 std/rt.entry/host_provider#0 [Console]
 std/thread/impl['s] Scope['s].spawn#0 [u32]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/rt.alloc/joined#0
+std/rt.alloc/span_pages#0
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.thread/isolate_result#0 [u32]
+std/format/impl Display for string.to_string#0
 std/rt.thread/exit#adapter
+std/rt.alloc/lower_hint#0
 std/rt.alloc/init.init#0
 std/rt.alloc/publish#0
+std/rt.thread/produce#0 [u32]
 std/rt.alloc/release_known_acyclic#0
 std/rt.thread/run#adapter
+std/rt.alloc/allocation_pages#0
 std/rt.thread/run_here#0 [u32]
+std/rt.alloc/me#0
+std/rt.alloc/set#0
 std/rt.thread/abandon#0 [u32]
 std/rt.cycle/adopt#0
+std/rt.thread/release#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.thread/take#0 [u32]
 std/rt.alloc/take#0
+std/rt.alloc/set_head#0
 std/rt.cycle/init.init#0
 std/rt.thread/free#0
 std/rt_tests.stage_case/main#2

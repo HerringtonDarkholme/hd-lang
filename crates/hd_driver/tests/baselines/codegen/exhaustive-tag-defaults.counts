@@ -106,11 +106,7 @@ pub fn main!() -> void $ Console + Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
+>   retain string (stored)
         )
 == @build: checked
 # @dump: counts stdout
@@ -219,11 +215,7 @@ pub fn main!() -> void $ Console + Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
+>   retain string (stored)
         )
 == @build: release
 # @dump: counts stdout

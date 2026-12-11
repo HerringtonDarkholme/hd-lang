@@ -8,7 +8,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $target i32) (param $alias i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32)
     ;; 23 |     target.set(argument(alias))
     block

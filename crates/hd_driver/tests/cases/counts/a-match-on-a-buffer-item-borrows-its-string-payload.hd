@@ -1,7 +1,7 @@
 # @dump: counts
-# @build: std
+# @build: std dev | std release
 # Matching a reference into a buffer's room binds its counted payload by
-# reference, so reading the string takes no count of it.
+# reference. Release's inlined string read takes no count; dev keeps the call.
 use std.rt.memory.Buffer
 
 enum Item:

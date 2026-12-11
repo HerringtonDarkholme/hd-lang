@@ -4,8 +4,6 @@ std/rt_tests.stage_case/add
   local $1 ticket: Ticket [param read]
   local $2 self: &mut UniqList[Ticket] [read]
   local $4 size: usize [:= read assigned]
-  local $5 left: usize [read]
-  local $6 right: usize [read]
   %1 = Read borrow [$0] : &mut UniqList[Ticket]
   %2 = Store [$2] %1 : ()
   %3 = Read borrow [$2] : &mut UniqList[Ticket]
@@ -21,40 +19,25 @@ std/rt_tests.stage_case/add
   %13 = Prim Le [%9 %12] : bool
   %14 = Read borrow [$2] : &mut UniqList[Ticket]
   %15 = Read copy [$4] : usize
-  %16 = Store [$5] %15 : ()
-  %17 = Store [$6] 1:usize : ()
-  %18 = Read copy [$6] : usize
-  %19 = Prim Not [0:usize] : usize
-  %20 = Read copy [$5] : usize
-  %21 = Prim Sub [%19 %20] : usize
-  %22 = Prim Gt [%18 %21] : bool
-  %23 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
-  %24 = Block - : never
-  %25 = If %22 [%24 -] : ()
-  %26 = Read copy [$5] : usize
-  %27 = Read copy [$6] : usize
-  %28 = Prim Add [%26 %27] : usize
-  %29 = Break L0 %28 : never
-  %30 = Block - : usize
-  %31 = Scope %30 [] : usize
-  %32 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[Ticket] (%14, %31) : ()
-  %33 = Block - : ()
-  %34 = If %13 [%33 -] : ()
-  %35 = Ref local [*$2 .buffer] : &Buffer[Ticket]
-  %36 = LoanBegin %35 #0 : ()
-  %37 = Read copy [$4] : usize
-  %38 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[Ticket] (%35, %37) : Ptr[Ticket]
-  %39 = LoanClose %36 : ()
-  %40 = LoanEnd [%35] : ()
-  %41 = Read move [$1] : Ticket
-  %42 = Intrinsic Empty [] : ()
-  %43 = Store [ptr %38] %41 : ()
-  %44 = Release %43 Operation #3 : ()
-  %45 = Read copy [$4] : usize
-  %46 = Prim Add [%45 1:usize] : usize
-  %47 = Store [*$2 .len] %46 : ()
-  %48 = Break L1 - : never
-  %49 = Block - : ()
-  %50 = Scope %49 [] : ()
-  %51 = Block - : ()
+  %16 = Call std/rt.bytes/collection_capacity_sum[] (%15, 1:usize) : usize
+  %17 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[Ticket] (%14, %16) : ()
+  %18 = Block - : ()
+  %19 = If %13 [%18 -] : ()
+  %20 = Ref local [*$2 .buffer] : &Buffer[Ticket]
+  %21 = LoanBegin %20 #0 : ()
+  %22 = Read copy [$4] : usize
+  %23 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[Ticket] (%20, %22) : Ptr[Ticket]
+  %24 = LoanClose %21 : ()
+  %25 = LoanEnd [%20] : ()
+  %26 = Read move [$1] : Ticket
+  %27 = Intrinsic Empty [] : ()
+  %28 = Store [ptr %23] %26 : ()
+  %29 = Release %28 Operation #3 : ()
+  %30 = Read copy [$4] : usize
+  %31 = Prim Add [%30 1:usize] : usize
+  %32 = Store [*$2 .len] %31 : ()
+  %33 = Break L0 - : never
+  %34 = Block - : ()
+  %35 = Scope %34 [] : ()
+  %36 = Block - : ()
   exit sub 0 drops [$1]

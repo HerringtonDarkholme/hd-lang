@@ -25,11 +25,10 @@ fn join(
 ) -> string:
     "$first $second $limit"
 > app/main/join
->   release string (last use)
->   release string (last use)
+>   retain string (conservative: copy read)
+>   retain string (conservative: copy read)
+>   retain string (stored)
 >   release *mut List[string] (last use)
->   release string (last use)
->   release string (last use)
 
 pub fn main() -> void $ Console:
     log := box::[List[string]]([])

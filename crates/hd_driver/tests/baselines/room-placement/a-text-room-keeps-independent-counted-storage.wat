@@ -2,6 +2,7 @@
 == @build: std
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl TextRoom.new" (func $"impl TextRoom.new" (result i32 i32 i32)))
   (import "fixture" "impl TextSink for TextRoom.append_text" (func $"impl TextSink for TextRoom.append_text" (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl TextSink for TextRoom.append_signed" (func $"impl TextSink for TextRoom.append_signed" (param i32 i64)))
@@ -29,17 +30,10 @@
     local.tee $t0
     global.set $stack
     block
-      block
-        block
-          i32.const 16 ;; &""
-          i32.const 0
-          i32.const 0
-          local.set $t1
-          local.set $t2
-          local.set $t3
-          br 0
-        end
-      end
+      call $"impl TextRoom.new"
+      local.set $t1
+      local.set $t2
+      local.set $t3
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -182,6 +176,7 @@
 == @build: std,checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl TextRoom.new" (func $"impl TextRoom.new" (result i32 i32 i32)))
   (import "fixture" "impl TextSink for TextRoom.append_text" (func $"impl TextSink for TextRoom.append_text" (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl TextSink for TextRoom.append_signed" (func $"impl TextSink for TextRoom.append_signed" (param i32 i64)))
@@ -209,17 +204,10 @@
     local.tee $t0
     global.set $stack
     block
-      block
-        block
-          i32.const 16 ;; &""
-          i32.const 0
-          i32.const 0
-          local.set $t1
-          local.set $t2
-          local.set $t3
-          br 0
-        end
-      end
+      call $"impl TextRoom.new"
+      local.set $t1
+      local.set $t2
+      local.set $t3
       local.get $t0
       i64.const 0
       i64.store $heap

@@ -8,15 +8,17 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
-  (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl Display for bool.to_string" (func $"impl Display for bool.to_string" (param i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
+  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
+  (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[Result[List[u8], i32]]" (func $"release_value[Result[List[u8], i32]]" (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -35,7 +37,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 19 funcref))
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $value.0 i32) (local $t4 i32) (local $data i32) (local $t3 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $offset'1 i32) (local $width'1 i32) (local $width'2 i32) (local $offset'2 i32) (local $value'4 i64) (local $t5 i64) (local $t6 i64) (local $offset'3 i32) (local $offset'4 i32) (local $offset'5 i32) (local $offset'6 i32) (local $offset'7 i32) (local $offset'8 i32) (local $size i32) (local $result.0 i32) (local $at i32) (local $offset'9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t5 i32) (local $data i32) (local $t4 i32) (local $t6 i64) (local $t8 i32) (local $t7 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i32) (local $t15 i64) (local $t16 i64) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t25 i32) (local $t24 i32) (local $t26 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $stack
     global.get $stack_limit
@@ -99,11 +101,11 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $value.0
+          local.set $t3
         else
         end
         block
-          local.get $value.0
+          local.get $t3
           i32.eqz
           if
             local.get $t1
@@ -224,7 +226,7 @@
             local.get $provider0
             i32.load $heap
             call_indirect $table0 (param i32 i32 i32 i32 i32 f32) (result i32)
-            local.set $t3
+            local.set $t4
             i32.const 0
             local.set $provider1.vtable
             i32.const 0
@@ -244,7 +246,7 @@
     ;; 22 |     n := disk.write("a.txt", &data, &mut at, 1.5)
             local.get $t1
             i32.load $heap offset=24
-            local.get $t3
+            local.get $t4
             i32.store $heap
     ;; 23 |     ok := disk.fill(&mut into)
             local.get $t1
@@ -290,7 +292,7 @@
     ;; 24 |     match disk.wait!(10):
           block
             block
-              local.get $value.0
+              local.get $t3
               i32.const 1
               i32.eq
               if
@@ -300,7 +302,7 @@
                 i32.and
                 br_if 1
               end
-              local.get $value.0
+              local.get $t3
               i32.const 1
               i32.eq
               if
@@ -308,13 +310,13 @@
                 i32.load $heap offset=16
                 local.set $provider1.vtable
                 i32.const 1
-                local.set $value.0
+                local.set $t3
                 local.get $provider1.vtable
                 local.get $provider1.vtable
                 i32.load $heap
                 call_indirect $table0 (param i32) (result i32 i32 i32)
                 local.set $data
-                local.set $t3
+                local.set $t4
                 local.set $provider1
               else
                 local.get $t1
@@ -325,10 +327,10 @@
                 i32.load $heap offset=12
                 call_indirect $table0 (param i32 i32) (result i32 i32 i32)
                 local.set $data
-                local.set $t3
+                local.set $t4
                 local.set $provider1.vtable
                 i32.const 0
-                local.set $value.0
+                local.set $t3
                 local.get $provider1.vtable
                 i32.eqz
                 local.set $provider1
@@ -367,7 +369,7 @@
                 local.set $provider0
                 br 5
               end
-              local.get $value.0
+              local.get $t3
               if
                 local.get $provider1.vtable
                 if
@@ -379,7 +381,7 @@
                 end
               end
               i32.const 0
-              local.set $value.0
+              local.set $t3
               br 1
             end
             local.get $frame
@@ -403,7 +405,7 @@
               call $rt:release_ref'2
             end
             i32.const 0
-            local.set $value.0
+            local.set $t3
             local.get $t1
             i32.load $heap offset=32
             call $rt:release_ref'2
@@ -430,7 +432,7 @@
             i32.load $heap offset=28
             call $rt:release_ref'1
             i32.const 1
-            local.set $t4
+            local.set $t5
             br 1
           end
           local.get $t1
@@ -460,7 +462,7 @@
             block
               block
     ;; 25 |         .Ok(bytes) => println("${n} ${ok} ${bytes.len()} ${at} ${into[0]}")
-                local.get $t3
+                local.get $t4
                 i32.eqz
                 if
                   br 1
@@ -486,704 +488,293 @@
               local.set $provider0
               local.get $provider1.vtable
               i64.extend_i32_s
-              local.set $value'1
-              block
-                block
-                  block
-                    block
-                      local.get $value'1
-                      call $signed_magnitude
-                      local.set $value'2
-                      local.get $value'2
-                      call $unsigned_width
-                      local.set $provider0
-                      local.get $value'1
-                      i64.const 0
-                      i64.lt_s
-                      local.set $provider1.vtable
-                      local.get $provider1.vtable
-                      if
-                        i32.const 1
-                        local.set $provider1.vtable
-                      else
-                        i32.const 0
-                        local.set $provider1.vtable
-                      end
-                      local.get $provider0
-                      i64.extend_i32_u
-                      local.set $value'2
-                      local.get $provider1.vtable
-                      i64.extend_i32_u
-                      local.set $value'3
-                      local.get $value'2
-                      local.get $value'3
-                      i64.add
-                      local.set $value'2
-                      local.get $value'2
-                      i64.const 4294967295
-                      i64.gt_u
-                      if
-                        call $rt:panic'2
-                        unreachable
-                      end
-                      local.get $value'2
-                      i32.wrap_i64
-                      local.set $provider0
-                      br 0
-                    end
-                    local.get $provider0
-                    local.set $provider1.vtable
-                    i32.const 0
-                    local.set $provider0
-                  end
-                  br 0
-                end
-                local.get $provider1.vtable
-                local.set $provider0
-                i32.const 0
-                local.set $provider1.vtable
-              end
+              local.set $t6
+              local.get $t6
+              call $"impl StringBuilder.signed_width"
+              local.set $provider0
               local.get $t1
               i32.load $heap offset=28
               local.set $provider1.vtable
               local.get $provider1.vtable
               call $"impl Display for bool.to_string"
               local.set $provider0.vtable
-              local.set $value.0
+              local.set $t3
+              local.get $t3
+              local.get $provider0.vtable
+              local.set $t7
+              local.set $t8
+              local.get $t8
+              call $retain
               i32.const 0
               local.set $provider1.vtable
-              block
-                block
-                  local.get $provider0.vtable
-                  local.set $provider1.vtable
-                  br 0
-                end
-                local.get $provider1.vtable
-                local.set $offset'1
-                i32.const 0
-                local.set $provider1.vtable
-              end
+              local.get $t8
+              local.get $t7
+              call $"impl StringBuilder.text_width"
+              local.set $provider1.vtable
+              i32.const 0
+              local.set $t8
+              i32.const 0
+              local.set $t7
               local.get $data
               i32.load $heap offset=4
-              local.set $provider1.vtable
-              local.get $provider1.vtable
+              local.set $t7
+              local.get $t7
               i64.extend_i32_u
-              local.set $value'2
-              block
-                block
-                  local.get $value'2
-                  call $unsigned_width
-                  local.set $provider1.vtable
-                  br 0
-                end
-                local.get $provider1.vtable
-                local.set $width'1
-                i32.const 0
-                local.set $provider1.vtable
-              end
+              local.set $t9
+              local.get $t9
+              call $"impl StringBuilder.unsigned_width"
+              local.set $t7
               local.get $t1
               i32.load $heap offset=16
-              local.set $provider1.vtable
-              local.get $provider1.vtable
+              local.set $t8
+              local.get $t8
               i64.load $heap
-              local.set $value'3
+              local.set $t10
               i32.const 0
-              local.set $provider1.vtable
-              block
-                block
-                  local.get $value'3
-                  call $unsigned_width
-                  local.set $provider1.vtable
-                  br 0
-                end
-                local.get $provider1.vtable
-                local.set $width'2
-                i32.const 0
-                local.set $provider1.vtable
-              end
+              local.set $t8
+              local.get $t10
+              call $"impl StringBuilder.unsigned_width"
+              local.set $t8
               local.get $t1
               i32.load $heap offset=20
               i32.load $heap
-              local.set $provider1.vtable
+              local.set $t11
               i32.const 0
-              local.set $offset'2
-              local.get $offset'2
-              local.get $provider1.vtable
+              local.set $t12
+              local.get $t12
+              local.get $t11
               i32.load $heap offset=4
               i32.ge_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t11
+              local.get $t12
+              i32.const 4
+              i32.mul
+              i32.add
+              local.set $t11
+              local.get $t11
+              i32.load $heap offset=16
+              local.set $t11
+              local.get $t11
+              i64.extend_i32_s
+              local.set $t13
+              local.get $t13
+              call $"impl StringBuilder.signed_width"
+              local.set $t11
+              i32.const 0
+              local.get $provider0
+              i32.add
+              local.set $t12
+              local.get $t12
+              i32.const -2
+              i32.gt_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t12
+              i32.const 1
+              i32.add
+              local.set $t14
+              local.get $t14
+              i64.extend_i32_u
+              local.set $t15
+              local.get $provider1.vtable
+              i64.extend_i32_u
+              local.set $t16
+              local.get $t15
+              local.get $t16
+              i64.add
+              local.set $t15
+              local.get $t15
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t15
+              i32.wrap_i64
+              local.set $provider1.vtable
+              local.get $provider1.vtable
+              i32.const -2
+              i32.gt_u
               if
                 call $rt:panic'3
                 unreachable
               end
               local.get $provider1.vtable
-              local.get $offset'2
-              i32.const 4
-              i32.mul
+              i32.const 1
               i32.add
-              local.set $provider1.vtable
-              local.get $provider1.vtable
-              i32.load $heap offset=16
-              local.set $provider1.vtable
-              local.get $provider1.vtable
-              i64.extend_i32_s
-              local.set $value'4
-              block
-                block
-                  block
-                    block
-                      local.get $value'4
-                      call $signed_magnitude
-                      local.set $t5
-                      local.get $t5
-                      call $unsigned_width
-                      local.set $provider1.vtable
-                      local.get $value'4
-                      i64.const 0
-                      i64.lt_s
-                      local.set $offset'2
-                      local.get $offset'2
-                      if
-                        i32.const 1
-                        local.set $offset'2
-                      else
-                        i32.const 0
-                        local.set $offset'2
-                      end
-                      local.get $provider1.vtable
-                      i64.extend_i32_u
-                      local.set $t5
-                      local.get $offset'2
-                      i64.extend_i32_u
-                      local.set $t6
-                      local.get $t5
-                      local.get $t6
-                      i64.add
-                      local.set $t5
-                      local.get $t5
-                      i64.const 4294967295
-                      i64.gt_u
-                      if
-                        call $rt:panic'2
-                        unreachable
-                      end
-                      local.get $t5
-                      i32.wrap_i64
-                      local.set $provider1.vtable
-                      br 0
-                    end
-                    local.get $provider1.vtable
-                    local.set $offset'2
-                    i32.const 0
-                    local.set $provider1.vtable
-                  end
-                  br 0
-                end
-                local.get $offset'2
-                local.set $provider1.vtable
-                i32.const 0
-                local.set $offset'2
+              local.set $t17
+              local.get $t17
+              i64.extend_i32_u
+              local.set $t15
+              local.get $t7
+              i64.extend_i32_u
+              local.set $t16
+              local.get $t15
+              local.get $t16
+              i64.add
+              local.set $t15
+              local.get $t15
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'3
+                unreachable
               end
+              local.get $t15
+              i32.wrap_i64
+              local.set $t18
+              local.get $t18
+              i32.const -2
+              i32.gt_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t18
+              i32.const 1
+              i32.add
+              local.set $t19
+              local.get $t19
+              i64.extend_i32_u
+              local.set $t15
+              local.get $t8
+              i64.extend_i32_u
+              local.set $t16
+              local.get $t15
+              local.get $t16
+              i64.add
+              local.set $t15
+              local.get $t15
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t15
+              i32.wrap_i64
+              local.set $t20
+              local.get $t20
+              i32.const -2
+              i32.gt_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t20
+              i32.const 1
+              i32.add
+              local.set $t21
+              local.get $t21
+              i64.extend_i32_u
+              local.set $t15
+              local.get $t11
+              i64.extend_i32_u
+              local.set $t16
+              local.get $t15
+              local.get $t16
+              i64.add
+              local.set $t15
+              local.get $t15
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic'3
+                unreachable
+              end
+              local.get $t15
+              i32.wrap_i64
+              local.set $t22
+              local.get $t22
+              call $"impl StringBuilder.value_new"
+              local.set $t22
+              local.set $t23
+              local.get $t23
+              local.get $t22
+              local.set $t24
+              local.set $t25
+              local.get $t25
+              call $retain
+              local.get $t25
+              local.get $t24
+              call $"impl StringBuilder.value_at"
+              local.set $t26
               i32.const 0
+              local.set $t25
+              i32.const 0
+              local.set $t24
+              local.get $t26
+              i32.const 0
+              local.get $t6
               local.get $provider0
-              i32.add
-              local.set $offset'2
-              local.get $offset'2
-              i32.const -2
-              i32.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $offset'2
-              i32.const 1
-              i32.add
-              local.set $offset'3
-              local.get $offset'3
-              i64.extend_i32_u
-              local.set $t5
-              local.get $offset'1
-              i64.extend_i32_u
-              local.set $t6
-              local.get $t5
-              local.get $t6
-              i64.add
-              local.set $t5
-              local.get $t5
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t5
-              i32.wrap_i64
-              local.set $offset'1
-              local.get $offset'1
-              i32.const -2
-              i32.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $offset'1
-              i32.const 1
-              i32.add
-              local.set $offset'4
-              local.get $offset'4
-              i64.extend_i32_u
-              local.set $t5
-              local.get $width'1
-              i64.extend_i32_u
-              local.set $t6
-              local.get $t5
-              local.get $t6
-              i64.add
-              local.set $t5
-              local.get $t5
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t5
-              i32.wrap_i64
-              local.set $offset'5
-              local.get $offset'5
-              i32.const -2
-              i32.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $offset'5
-              i32.const 1
-              i32.add
-              local.set $offset'6
-              local.get $offset'6
-              i64.extend_i32_u
-              local.set $t5
-              local.get $width'2
-              i64.extend_i32_u
-              local.set $t6
-              local.get $t5
-              local.get $t6
-              i64.add
-              local.set $t5
-              local.get $t5
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t5
-              i32.wrap_i64
-              local.set $offset'7
-              local.get $offset'7
-              i32.const -2
-              i32.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $offset'7
-              i32.const 1
-              i32.add
-              local.set $offset'8
-              local.get $offset'8
-              i64.extend_i32_u
-              local.set $t5
-              local.get $provider1.vtable
-              i64.extend_i32_u
-              local.set $t6
-              local.get $t5
-              local.get $t6
-              i64.add
-              local.set $t5
-              local.get $t5
-              i64.const 4294967295
-              i64.gt_u
-              if
-                call $rt:panic'2
-                unreachable
-              end
-              local.get $t5
-              i32.wrap_i64
-              local.set $size
-              block
-                block
-                  i32.const 16
-                  local.set $result.0
-                  local.get $size
-                  if
-                    local.get $size
-                    call $rt:str
-                    local.set $result.0
-                  end
-                  local.get $result.0
-                  local.get $size
-                  local.set $offset'9
-                  local.set $at
-                  i32.const 0
-                  local.set $result.0
-                  i32.const 0
-                  local.set $size
-                  br 0
-                end
-                local.get $at
-                local.get $offset'9
-                local.set $size
-                local.set $result.0
-                i32.const 0
-                local.set $at
-                i32.const 0
-                local.set $offset'9
-              end
-              block
-                block
-                  local.get $result.0
-                  local.set $offset'9
-                  br 0
-                end
-                local.get $offset'9
-                local.set $at
-                i32.const 0
-                local.set $offset'9
-              end
-              i32.const 0
-              local.set $offset'9
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $t5
-                  local.get $offset'9
-                  i64.extend_i32_u
-                  local.set $t6
-                  local.get $t5
-                  local.get $t6
-                  i64.add
-                  local.set $t5
-                  local.get $t5
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $t5
-                  i32.wrap_i64
-                  local.set $offset'9
-                  local.get $value'1
-                  local.get $offset'9
-                  local.get $provider0
-                  call $write_signed_sized
-                  br 0
-                end
-              end
+              call $"impl StringBuilder.room_signed"
+              local.get $t26
+              local.get $t12
               i32.const 889 ;; &" "
               i32.const 1
-              local.set $provider0
-              local.set $offset'9
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'2
-                  i64.extend_i32_u
-                  local.set $t5
-                  local.get $value'1
-                  local.get $t5
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $offset'2
-                  local.get $offset'2
-                  local.get $offset'9
-                  local.get $provider0
-                  call $rt:memory_copy/0/0
-                  br 0
-                end
-              end
-              local.get $offset'9
-              call $rt:release_ref'2
-              i32.const 0
-              local.set $offset'9
-              i32.const 0
-              local.set $provider0
-              local.get $value.0
+              call $"impl StringBuilder.room_text"
+              local.get $t3
               local.get $provider0.vtable
               local.set $provider0
-              local.set $offset'2
+              local.set $t12
               i32.const 0
-              local.set $value.0
+              local.set $t3
               i32.const 0
               local.set $provider0.vtable
-              local.get $offset'2
+              local.get $t26
+              local.get $t14
+              local.get $t12
               local.get $provider0
-              local.set $provider0.vtable
-              local.set $value.0
+              call $"impl StringBuilder.room_text"
               i32.const 0
-              local.set $offset'2
+              local.set $t12
               i32.const 0
               local.set $provider0
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'3
-                  i64.extend_i32_u
-                  local.set $t5
-                  local.get $value'1
-                  local.get $t5
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $provider0
-                  local.get $provider0
-                  local.get $value.0
-                  local.get $provider0.vtable
-                  call $rt:memory_copy/0/0
-                  br 0
-                end
-              end
-              local.get $value.0
-              call $rt:release_ref'2
-              i32.const 0
-              local.set $value.0
-              i32.const 0
-              local.set $provider0.vtable
+              local.get $t26
+              local.get $provider1.vtable
               i32.const 889 ;; &" "
               i32.const 1
-              local.set $provider0
-              local.set $provider0.vtable
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'1
-                  i64.extend_i32_u
-                  local.set $t5
-                  local.get $value'1
-                  local.get $t5
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $value.0
-                  local.get $value.0
-                  local.get $provider0.vtable
-                  local.get $provider0
-                  call $rt:memory_copy/0/0
-                  br 0
-                end
-              end
-              local.get $provider0.vtable
-              call $rt:release_ref'2
-              i32.const 0
-              local.set $provider0.vtable
-              i32.const 0
-              local.set $provider0
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'4
-                  i64.extend_i32_u
-                  local.set $t5
-                  local.get $value'1
-                  local.get $t5
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $provider0
-                  local.get $value'2
-                  local.get $provider0
-                  local.get $width'1
-                  call $write_unsigned_sized
-                  br 0
-                end
-              end
+              call $"impl StringBuilder.room_text"
+              local.get $t26
+              local.get $t17
+              local.get $t9
+              local.get $t7
+              call $"impl StringBuilder.room_unsigned"
+              local.get $t26
+              local.get $t18
               i32.const 889 ;; &" "
               i32.const 1
-              local.set $provider0
-              local.set $provider0.vtable
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'5
-                  i64.extend_i32_u
-                  local.set $value'2
-                  local.get $value'1
-                  local.get $value'2
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $value.0
-                  local.get $value.0
-                  local.get $provider0.vtable
-                  local.get $provider0
-                  call $rt:memory_copy/0/0
-                  br 0
-                end
-              end
-              local.get $provider0.vtable
-              call $rt:release_ref'2
-              i32.const 0
-              local.set $provider0.vtable
-              i32.const 0
-              local.set $provider0
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'6
-                  i64.extend_i32_u
-                  local.set $value'2
-                  local.get $value'1
-                  local.get $value'2
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $provider0
-                  local.get $value'3
-                  local.get $provider0
-                  local.get $width'2
-                  call $write_unsigned_sized
-                  br 0
-                end
-              end
+              call $"impl StringBuilder.room_text"
+              local.get $t26
+              local.get $t19
+              local.get $t10
+              local.get $t8
+              call $"impl StringBuilder.room_unsigned"
+              local.get $t26
+              local.get $t20
               i32.const 889 ;; &" "
               i32.const 1
-              local.set $provider0
-              local.set $provider0.vtable
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'7
-                  i64.extend_i32_u
-                  local.set $value'2
-                  local.get $value'1
-                  local.get $value'2
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $value.0
-                  local.get $value.0
-                  local.get $provider0.vtable
-                  local.get $provider0
-                  call $rt:memory_copy/0/0
-                  br 0
-                end
-              end
-              local.get $provider0.vtable
-              call $rt:release_ref'2
-              i32.const 0
-              local.set $provider0.vtable
-              i32.const 0
-              local.set $provider0
-              block
-                block
-                  local.get $at
-                  i64.extend_i32_u
-                  local.set $value'1
-                  local.get $offset'8
-                  i64.extend_i32_u
-                  local.set $value'2
-                  local.get $value'1
-                  local.get $value'2
-                  i64.add
-                  local.set $value'1
-                  local.get $value'1
-                  i64.const 4294967295
-                  i64.gt_u
-                  if
-                    call $rt:panic'2
-                    unreachable
-                  end
-                  local.get $value'1
-                  i32.wrap_i64
-                  local.set $provider0
-                  local.get $value'4
-                  local.get $provider0
-                  local.get $provider1.vtable
-                  call $write_signed_sized
-                  br 0
-                end
-              end
-              local.get $result.0
-              local.get $size
+              call $"impl StringBuilder.room_text"
+              local.get $t26
+              local.get $t21
+              local.get $t13
+              local.get $t11
+              call $"impl StringBuilder.room_signed"
+              local.get $t23
+              local.get $t22
               local.set $provider0
               local.set $provider1.vtable
               i32.const 0
-              local.set $result.0
+              local.set $t23
               i32.const 0
-              local.set $size
+              local.set $t22
               local.get $provider1.vtable
               local.get $provider0
               local.get $t1
@@ -1208,70 +799,17 @@
             local.set $provider0
             local.get $provider1.vtable
             i64.extend_i32_s
-            local.set $value'1
-            block
-              block
-                block
-                  block
-                    local.get $value'1
-                    call $signed_magnitude
-                    local.set $value'2
-                    local.get $value'2
-                    call $unsigned_width
-                    local.set $provider0
-                    local.get $value'1
-                    i64.const 0
-                    i64.lt_s
-                    local.set $provider1.vtable
-                    local.get $provider1.vtable
-                    if
-                      i32.const 1
-                      local.set $provider1.vtable
-                    else
-                      i32.const 0
-                      local.set $provider1.vtable
-                    end
-                    local.get $provider0
-                    i64.extend_i32_u
-                    local.set $value'2
-                    local.get $provider1.vtable
-                    i64.extend_i32_u
-                    local.set $value'3
-                    local.get $value'2
-                    local.get $value'3
-                    i64.add
-                    local.set $value'2
-                    local.get $value'2
-                    i64.const 4294967295
-                    i64.gt_u
-                    if
-                      call $rt:panic'2
-                      unreachable
-                    end
-                    local.get $value'2
-                    i32.wrap_i64
-                    local.set $provider0
-                    br 0
-                  end
-                  local.get $provider0
-                  local.set $provider1.vtable
-                  i32.const 0
-                  local.set $provider0
-                end
-                br 0
-              end
-              local.get $provider1.vtable
-              local.set $provider0
-              i32.const 0
-              local.set $provider1.vtable
-            end
+            local.set $t6
+            local.get $t6
+            call $"impl StringBuilder.signed_width"
+            local.set $provider0
             i32.const 0
             local.set $provider1.vtable
             local.get $provider1.vtable
             i32.const -7
             i32.gt_u
             if
-              call $rt:panic'2
+              call $rt:panic'3
               unreachable
             end
             local.get $provider1.vtable
@@ -1280,140 +818,58 @@
             local.set $provider1.vtable
             local.get $provider1.vtable
             i64.extend_i32_u
-            local.set $value'2
+            local.set $t9
             local.get $provider0
             i64.extend_i32_u
-            local.set $value'3
-            local.get $value'2
-            local.get $value'3
+            local.set $t10
+            local.get $t9
+            local.get $t10
             i64.add
-            local.set $value'2
-            local.get $value'2
+            local.set $t9
+            local.get $t9
             i64.const 4294967295
             i64.gt_u
             if
-              call $rt:panic'2
+              call $rt:panic'3
               unreachable
             end
-            local.get $value'2
+            local.get $t9
             i32.wrap_i64
             local.set $provider0.vtable
-            block
-              block
-                i32.const 16
-                local.set $value.0
-                local.get $provider0.vtable
-                if
-                  local.get $provider0.vtable
-                  call $rt:str
-                  local.set $value.0
-                end
-                local.get $value.0
-                local.get $provider0.vtable
-                local.set $offset'1
-                local.set $width'1
-                i32.const 0
-                local.set $value.0
-                i32.const 0
-                local.set $provider0.vtable
-                br 0
-              end
-              local.get $width'1
-              local.get $offset'1
-              local.set $provider0.vtable
-              local.set $value.0
-              i32.const 0
-              local.set $width'1
-              i32.const 0
-              local.set $offset'1
-            end
-            block
-              block
-                local.get $value.0
-                local.set $offset'1
-                br 0
-              end
-              local.get $offset'1
-              local.set $width'1
-              i32.const 0
-              local.set $offset'1
-            end
+            local.get $provider0.vtable
+            call $"impl StringBuilder.value_new"
+            local.set $provider0.vtable
+            local.set $t3
+            local.get $t3
+            local.get $provider0.vtable
+            local.set $t7
+            local.set $t8
+            local.get $t8
+            call $retain
+            local.get $t8
+            local.get $t7
+            call $"impl StringBuilder.value_at"
+            local.set $t11
             i32.const 0
-            local.set $offset'1
+            local.set $t8
+            i32.const 0
+            local.set $t7
+            local.get $t11
+            i32.const 0
             i32.const 890 ;; &"error "
             i32.const 6
-            local.set $width'2
-            local.set $offset'2
-            block
-              block
-                local.get $width'1
-                i64.extend_i32_u
-                local.set $value'2
-                local.get $offset'1
-                i64.extend_i32_u
-                local.set $value'3
-                local.get $value'2
-                local.get $value'3
-                i64.add
-                local.set $value'2
-                local.get $value'2
-                i64.const 4294967295
-                i64.gt_u
-                if
-                  call $rt:panic'2
-                  unreachable
-                end
-                local.get $value'2
-                i32.wrap_i64
-                local.set $offset'1
-                local.get $offset'1
-                local.get $offset'2
-                local.get $width'2
-                call $rt:memory_copy/0/0
-                br 0
-              end
-            end
-            local.get $offset'2
-            call $rt:release_ref'2
-            i32.const 0
-            local.set $offset'2
-            i32.const 0
-            local.set $width'2
-            block
-              block
-                local.get $width'1
-                i64.extend_i32_u
-                local.set $value'2
-                local.get $provider1.vtable
-                i64.extend_i32_u
-                local.set $value'3
-                local.get $value'2
-                local.get $value'3
-                i64.add
-                local.set $value'2
-                local.get $value'2
-                i64.const 4294967295
-                i64.gt_u
-                if
-                  call $rt:panic'2
-                  unreachable
-                end
-                local.get $value'2
-                i32.wrap_i64
-                local.set $provider1.vtable
-                local.get $value'1
-                local.get $provider1.vtable
-                local.get $provider0
-                call $write_signed_sized
-                br 0
-              end
-            end
-            local.get $value.0
+            call $"impl StringBuilder.room_text"
+            local.get $t11
+            local.get $provider1.vtable
+            local.get $t6
+            local.get $provider0
+            call $"impl StringBuilder.room_signed"
+            local.get $t3
             local.get $provider0.vtable
             local.set $provider0
             local.set $provider1.vtable
             i32.const 0
-            local.set $value.0
+            local.set $t3
             i32.const 0
             local.set $provider0.vtable
             local.get $provider1.vtable
@@ -1435,16 +891,16 @@
           call $rt:release_ref'1
           i32.const 0
           local.set $provider1
-          local.get $t3
+          local.get $t4
           i32.const 1
           i32.lt_u
           if
-            local.get $t3
+            local.get $t4
             local.get $data
             call $"release_value[Result[List[u8], i32]]"
           end
           i32.const 0
-          local.set $t3
+          local.set $t4
           i32.const 0
           local.set $data
           local.get $t1
@@ -1489,7 +945,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t4
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame

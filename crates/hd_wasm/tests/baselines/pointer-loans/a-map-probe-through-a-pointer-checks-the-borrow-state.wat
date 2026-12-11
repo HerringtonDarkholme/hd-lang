@@ -15,7 +15,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $main (local $t6 i32) (local $stock i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 11 |     stock := box::[Map[string, i32]]({ "apple": 3 })
     block
@@ -23,7 +23,7 @@
       call $rt:map_seed
       call $rt:map_table
       local.set $stock
-      i32.const 597 ;; &"apple"
+      i32.const 673 ;; &"apple"
       local.set $t0
       i32.const 5
       local.set $t1
@@ -87,7 +87,7 @@
       local.get $stock
       i32.load $heap
       local.set $t0
-      i32.const 597 ;; &"apple"
+      i32.const 673 ;; &"apple"
       local.set $t2
       i32.const 5
       local.set $t3
@@ -243,7 +243,7 @@
       local.get $stock
       i32.load $heap
       local.set $t1
-      i32.const 602 ;; &"pear"
+      i32.const 678 ;; &"pear"
       local.set $t0
       i32.const 4
       local.set $t2

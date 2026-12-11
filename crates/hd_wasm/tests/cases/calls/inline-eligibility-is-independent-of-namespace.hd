@@ -1,0 +1,24 @@
+# @dump: wat
+# @build: dev | checked | release | release checked | wasmtime release | std dev | std checked | std release | std release checked | std wasmtime release
+# expected: each hint/profile makes the same decision in user and std builds.
+# Default dev calls and Never calls stay; Auto/Always and release copies inline.
+use std.meta.inline
+
+fn ordinary(x: i32) -> i32:
+    x ^ 1
+
+@inline(.Auto)
+fn preferred(x: i32) -> i32:
+    x ^ 2
+
+@inline(.Always)
+fn required(x: i32) -> i32:
+    x ^ 4
+
+@inline(.Never)
+fn outlined(x: i32) -> i32:
+    x ^ 8
+
+# subject
+fn decisions(x: i32) -> (i32, i32, i32, i32):
+    (ordinary(x), preferred(x), required(x), outlined(x))

@@ -38,7 +38,7 @@ pub fn main() -> void $ Console:
     first := m.apply(1)
     println("$first ${m.apply(1)}")
 >   release app.main.Mapper (last use)
->   release string (last use)
+>   retain string (stored)
 == @build: checked
 # @dump: stdout counts
 # @build: dev | checked | release
@@ -78,7 +78,7 @@ pub fn main() -> void $ Console:
     first := m.apply(1)
     println("$first ${m.apply(1)}")
 >   release app.main.Mapper (last use)
->   release string (last use)
+>   retain string (stored)
 == @build: release
 # @dump: stdout counts
 # @build: dev | checked | release

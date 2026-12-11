@@ -14,6 +14,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].swap[string]" (func $"impl[T] List[T].swap[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T < ?Copy] T?.expect[&string]" (func $"impl[T < ?Copy] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[T] List[T].remove[string]" (func $"impl[T] List[T].remove[string]" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -533,108 +534,72 @@
       local.set $self
     end
   )
-  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $message.1 i32) (local $self i32) (local $message.0 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
+  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $seen.1 i32) (local $t0 i32) (local $seen.0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32)
     ;; 74 |     seen := length(hold_ref(p.items.get_ref(1).expect("slot")))
     block
       local.get $p
-      local.set $message.1
-      local.get $message.1
+      local.set $seen.1
+      local.get $seen.1
       i32.const 1
       call $"impl Slots.get_ref"
-      local.set $self
+      local.set $t0
       i32.const 0
-      local.set $message.1
+      local.set $seen.1
+      local.get $t0
       i32.const 672 ;; &"slot"
       i32.const 4
-      local.set $message.1
-      local.set $message.0
-      block
-        block
-          block
-            block
-              block
-                local.get $self
-                if
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
-              local.get $self
-              local.set $t0
-              i32.const 0
-              local.set $self
-              i32.const 584
-              local.set $self
-              br 1
-            end
-            local.get $message.0
-            local.get $message.1
-            i32.const 2
-            call_indirect $table0 (param i32 i32)
-            unreachable
-            br 0
-          end
-          br 0
-        end
-      end
-      local.get $message.0
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $message.0
-      i32.const 0
-      local.set $message.1
-      local.get $t0
+      call $"impl[T < ?Copy] T?.expect[&string]"
+      local.set $seen.1
+      local.get $seen.1
       call $hold_ref
-      local.set $message.1
+      local.set $t0
+      i32.const 0
+      local.set $seen.1
+      local.get $t0
+      call $length
+      local.set $seen.1
+      local.set $seen.0
       i32.const 0
       local.set $t0
-      local.get $message.1
-      call $length
-      local.set $self
-      local.set $message.0
-      i32.const 0
-      local.set $message.1
     ;; 75 |     for round in 0..16:
       i32.const 0
       i32.const 16
       i32.const 0
-      local.set $message.1
       local.set $t0
       local.set $t1
+      local.set $t2
       block
         loop
+          local.get $t2
           local.get $t1
-          local.get $t0
           i32.lt_u
-          local.set $message.1
-          local.get $message.1
+          local.set $t0
+          local.get $t0
           if
-            local.get $t1
+            local.get $t2
             i32.const -2
             i32.gt_u
             if
               call $rt:panic'2
               unreachable
             end
-            local.get $t1
+            local.get $t2
             i32.const 1
             i32.add
-            local.set $t1
+            local.set $t2
     ;; 76 |         alias.items.push(fresh())
             local.get $alias
-            local.set $message.1
+            local.set $t0
             call $fresh
-            local.set $t2
             local.set $t3
-            local.get $message.1
+            local.set $t4
+            local.get $t0
+            local.get $t4
             local.get $t3
-            local.get $t2
             call $"impl Slots.push"
     ;; 75 |     for round in 0..16:
             i32.const 0
-            local.set $message.1
+            local.set $t0
           else
             br 2
           end
@@ -643,32 +608,32 @@
       end
     ;; 77 |     junk := churn()
       call $churn
-      local.set $message.1
-    ;; 78 |     _ := junk.len()
-      local.get $message.1
-      i32.load $heap offset=4
       local.set $t0
-      local.get $message.1
+    ;; 78 |     _ := junk.len()
+      local.get $t0
+      i32.load $heap offset=4
+      local.set $t1
+      local.get $t0
       call $rt:release_ref'2
       i32.const 0
-      local.set $message.1
-    ;; 79 |     seen
-      local.get $message.0
-      local.get $self
-      local.set $message.1
       local.set $t0
+    ;; 79 |     seen
+      local.get $seen.0
+      local.get $seen.1
+      local.set $t0
+      local.set $t1
     ;; 74 |     seen := length(hold_ref(p.items.get_ref(1).expect("slot")))
       i32.const 0
-      local.set $message.0
+      local.set $seen.0
       i32.const 0
-      local.set $self
+      local.set $seen.1
       local.get $p
       call $rt:release_ref'2
       local.get $alias
       call $rt:release_ref'2
     end
+    local.get $t1
     local.get $t0
-    local.get $message.1
   )
   (func $set (param $slot i32) (param $value.0 i32) (param $value.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 54 |     *slot = value

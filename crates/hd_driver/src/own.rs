@@ -2859,10 +2859,6 @@ impl InlineEnv for Env<'_> {
         self.run.derived_inline
     }
 
-    fn module_text(&self, def: DefId) -> std::borrow::Cow<'_, str> {
-        self.run.item_module_text(def)
-    }
-
     fn inline_hint(&self, def: DefId) -> InlineHint {
         // A scenario-held body is replaced by a pending poll at emission.
         // Its written body cannot prove readiness or replace that boundary.

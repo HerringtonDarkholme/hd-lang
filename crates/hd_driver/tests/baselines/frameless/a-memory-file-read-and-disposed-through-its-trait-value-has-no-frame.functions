@@ -13,25 +13,34 @@ std/fs/memory_key#0
 std/rt.cycle/scan#0
 std/path_posix_internal/file_name#0
 std/rt.alloc/init_classes#0
+std/option/impl[T < ?Copy] T?.is_some#0 [*std.fs.StoredFile]
 std/path/Dialect.structure handle 1#0
+std/text/impl string.contains#0
 std/fs/StoredFile.accessed#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
 std/path_parts_internal/impl Cursor.next_span#0
 std/rt.alloc/metadata#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
+std/iter/Iterator.collect#0 [std.text.Split, string, List[string]]
 std/rt.cycle/suspect#0
 std/fs/open#0
+std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/fs/impl FsRead for MemoryFs.read_bytes#0
 std/path_windows_internal/parts#0
+std/text/impl StringBuilder.value_at#0
 std/rt.alloc/release_known#0
 std/rt.hash/hash_bytes_long#0
+std/fs/memory_escape#0
 std/path_windows_internal/join#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].is_empty#0 [string, string]
+std/rt.memory/impl[T < ?Copy] Buffer[T].new#0 [u8]
 std/path/derive Eq for Dialect.eq#0
+std/rt.cycle/keep#0
 std/fs/impl FsWrite for MemoryFs.write_text#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/text/replace_text#0
@@ -47,14 +56,19 @@ std/path_windows_internal/relative_text#0
 std/rt.alloc/full#0
 std/text/replace_text#2
 std/rt.alloc/move_table#0
+std/text/impl StringBuilder.room_unsigned#0
+std/text/impl string.len#0
 std/fs/impl MemoryFs.key#0
 std/fs/impl MemoryFs.edit_record#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#1
 std/text/split_searcher#0
 std/path_parts_internal/ranges#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
+std/option/impl[T < ?Copy] T?.map#0 [usize, usize, std.text.replace_text#closure1]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
+std/collections.list/impl[T] List[T].is_empty#0 [string]
 std/path_windows_internal/drive#0
+std/text/impl string.split#0
 std/text/impl StringBuilder.push#0
 std/text/replace_text#1
 std/fs/impl MemoryFs.link_target#0
@@ -63,25 +77,44 @@ std/fs/impl Read for MemoryFile.read#0
 std/rt.alloc/retain#0
 std/fs/impl MemoryFs.take_record#0
 std/rt.cycle/opaque#0
+std/rt.cycle/pop#0
+std/rt.hash/impl HashBytes for string.word4#0
 std/path_windows_internal/prefix#0
+std/rt.alloc/head#0
+std/fs/memory_link_hops#0
 std/rt.cycle/sweep#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/fs/impl MemoryFs.allocate_id#0
+std/text/impl StringBuilder.unsigned_width#0
 std/fs/impl MemoryFs.file_at#0
 std/path/impl Display for Path.to_string#0
+std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
 std/format/impl Display for string.write#0
+std/rt.alloc/class_bytes#0
+std/fs/memory_unescape#0
+std/rt.cycle/paint#0
+std/rt.hash/impl HashBytes for string.word8#0
 std/path/Dialect.structure walk#0 [std.core.EqualWalker[std.path.Dialect, &()]]
 std/rt.hash/hash_string#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].at#0 [u8]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/rt.bytes/collection_capacity_sum#0
 std/text/searcher#0
+std/rt.cycle/length#0
+std/text/impl StringBuilder.text_width#0
+std/text/impl StringBuilder.value_new#0
 std/fs/impl MemoryFs.with_dialect#0
+std/text/impl StringBuilder.room_text#0
+std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.hash/hash_integer#0
 std/fs/impl MemoryFs.write_error#0
 std/rt.entry/host_provider#0 [Console]
+std/path_parts_internal/cursor#0
+std/rt.cycle/set_item#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
+std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/collections.list/impl[T] List[T].pop#0 [string]
@@ -92,8 +125,11 @@ std/fs/FsRead.open#0.drop
 std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/option/impl[T < ?Copy] T?.unwrap_or#0 [string]
+std/rt.hash/impl HashBytes for string.byte#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/path/impl Path.file_name#0
+std/rt.alloc/span_pages#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/path/Dialect.structure handle 0#0
 std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
@@ -104,33 +140,46 @@ std/rt.alloc/start#0
 std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/option/impl[T < ?Copy] T?.is_none#0 [std.path.Path]
 std/path_posix_internal/components#0
+std/option/impl[T < ?Copy] T? #2.unwrap#0 [*std.fs.StoredFile]
+std/format/impl Display for string.to_string#0
 std/rt.cycle/hold_room#0
+std/rt.alloc/lower_hint#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
+std/path_windows_internal/separator#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
 std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.path.Dialect]
 std/rt.bytes/concat_all#0
 std/text/slice_inside_character#0
+std/option/impl[T < ?Copy] T?.map#0 [usize, usize, std.text.replace_text#closure2]
 std/text/ascii_case#0
 std/path_windows_internal/prefix_key#0
+std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/fs/write_text#0
 std/path_windows_internal/append_clean#0
 std/text/search_from#0
+std/text/impl string.find#0
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].variant#0 [std.path.Dialect]
 std/path_parts_internal/impl Cursor.ignored_dot#0
 std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
+std/rt.bytes/impl TextBuffer.new#0
 std/text/byte_find#0
 std/text/scalar_end#0
 std/text/impl Iterator[string] for Split.next#0
+std/fs/impl MemoryFs.new#0
 std/rt.cycle/mark#0
+std/rt.bytes/string_from_buffer#0
 std/text/bytes_match#0
 std/fs/impl MemoryFs.resolve#0
+std/rt.memory/copy_bytes#0
 std/path_parts_internal/impl Cursor.separator#0
 std/text/impl string.replace#0
 std/rt.hash/hash_bytes#0
+std/rt.alloc/allocation_pages#0
 std/fs/impl MemoryFs.file_above#0
 std/collections.list/impl[T] List[T].last#0 [string]
 std/path_windows_internal/component_end#0
@@ -138,18 +187,27 @@ std/format/Display.write#0 [std.path.Path]
 std/path_windows_internal/file_name#0
 std/rt.cycle/visit#0
 std/fs/same_record#0
+std/path_windows_internal/cleaned#0
+std/rt.alloc/set#0
 std/path/Dialect.structure handle 1#1
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
 std/text/pair_windows#0
+std/path_windows_internal/ranges#0
+std/text/impl string.upper#0
+std/text/impl string.starts_with#0
 std/rt.alloc/take#0
+std/rt.cycle/color#0
+std/rt.alloc/set_head#0
 std/rt.cycle/init.init#0
 std/fs/impl MemoryFs.missing_parent#0
+std/text/continuation_byte#0
 std/text/plain_windows#0
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.io.IoError]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
@@ -157,10 +215,9 @@ std/rt.alloc/release_value#0 [std.fs.MemoryFs]
 std/rt.alloc/retain_value#0 [std.fs.MemoryFs]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
+std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.Split]
-std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0

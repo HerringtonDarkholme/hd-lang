@@ -4,36 +4,35 @@ app/main/collect
   local $1 n: i32 [param read]
   local $2 out: List[string] [read assigned]
   local $3 line: string [read assigned mutated]
-  local $4 i: i32 [read assigned mutated]
-  local $5 self: i32 [read]
-  %5 = Read copy [$4] : i32
-  %6 = Read copy [$1] : i32
-  %7 = Prim Lt [%5 %6] : bool
-  %8 = Read borrow [$0] : string
-  %9 = Read copy [$4] : i32
-  %10 = Store [$5] %9 : ()
-  %11 = Read copy [$5] : i32
-  %12 = Call std/format/format_int[i32] (%11) : string
-  %13 = Break L1 %12 : never
-  %14 = Block - : string
-  %15 = Scope %14 [] : string
-  %16 = Intrinsic StrConcat [%8 %15] : string
-  %17 = Drop [%15] : ()
-  %18 = Store [$3] %16 : ()
-  %19 = Release %18 Operation #3 : ()
-  %20 = Read move [$3] : string
-  %21 = Intrinsic Empty [] : ()
-  %22 = IsUnique fresh [$2] : ()
-  %23 = Read borrow [$2] : List[string]
-  %24 = Intrinsic ListPush [%23 %20] : ()
-  %25 = Read copy [$4] : i32
-  %26 = Prim Add [%25 1:i32] : i32
-  %27 = Store [$4] %26 : ()
-  %28 = Block - : ()
-  %29 = Break L0 - : never
-  %30 = Block - : ()
-  %31 = If %7 [%28 %30] : ()
-  %32 = Block - : ()
-  %33 = Loop %32 - : ()
+  local $4 i: i32 [read assigned mutated captured]
+  %6 = Read copy [$4] : i32
+  %7 = Read copy [$1] : i32
+  %8 = Prim Lt [%6 %7] : bool
+  %9 = Read borrow [$0] : string
+  %10 = Ref local frame [$4] : &i32
+  %11 = Call std/format/Display.to_string for i32 [] via Impl (%10) : string
+  %12 = LoanEnd [%10] : ()
+  %13 = Intrinsic StrConcat [%9 %11] : string
+  %14 = Drop [%11] : ()
+  %15 = Store [$3] %13 : ()
+  %16 = Release %15 Operation #3 : ()
+  %17 = Read move [$3] : string
+  %18 = Intrinsic Empty [] : ()
+  %19 = IsUnique fresh [$2] : ()
+  %20 = Read borrow [$2] : List[string]
+  %21 = Intrinsic ListPush [%20 %17] : ()
+  %22 = Read move [$4] : i32
+  %23 = Intrinsic Empty [] : ()
+  %24 = Prim Add [%22 1:i32] : i32
+  %25 = Store [$4] %24 : ()
+  %26 = Release %25 Operation #3 : ()
+  %27 = Block - : ()
+  %28 = Break L0 - : never
+  %29 = Block - : ()
+  %30 = If %8 [%27 %29] : ()
+  %31 = Block - : ()
+  %32 = Loop %31 - : ()
+  %33 = Drop [$4] : ()
   %34 = Drop [$3] : ()
   exit sub 0 drops [$0]
+  storage sub 0: $4 slot

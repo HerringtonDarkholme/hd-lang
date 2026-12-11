@@ -46,276 +46,129 @@ fn scalar(value: i64?) -> i64:
     stopped(value)
 > std/rt_tests.stage_case/scalar
 >   local $0 value: i64? [param read]
->   local $2 found: i64 [read assigned]
 >   %0 = Read copy [$0] : i64?
->   %1 = Read copy [$2] : i64
+>   %1 = Call std/rt_tests.stage_case/stopped[i64] (%0) : i64
 >   %2 = Block %1 : i64
->   %3 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %4 = Block - : never
->   %5 = Read copy [%0 as #1 .0] : i64
->   %6 = Store [$2] %5 : ()
->   %8 = Block - : never
->   %11 = SwitchTag %0 [#1 %8 %10] : never
->   %12 = Block - : never
->   %13 = Match %0 [%12 %2 %4] : i64
->   %14 = Break L0 %13 : never
->   %15 = Block - : i64
->   %16 = Scope %15 [] : i64
->   %17 = Block %16 : i64
 
 fn record(value: Packet?) -> Packet:
 > std/rt_tests.stage_case/record
 >   local $0 value: Packet? [param read]
->   local $2 found: Packet [read assigned]
->   %0 = Retain %21 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
     stopped(value)
 >   %1 = Read move [$0] : Packet?
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Read move [$2] : Packet
->   %4 = Intrinsic Empty [] : ()
->   %5 = Block %3 : Packet
->   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %7 = Block - : never
->   %8 = Read move [%1 as #1 .0] : Packet
->   %9 = Intrinsic Empty [] : ()
->   %10 = Store [$2] %8 : ()
->   %12 = Block - : never
->   %15 = SwitchTag %1 [#1 %12 %14] : never
->   %16 = Block - : never
->   %17 = Match %1 [%16 %5 %7] : Packet
->   %18 = Break L0 %17 : never
->   %19 = Block - : Packet
->   %20 = Scope %19 [] : Packet
->   %21 = Block %20 : Packet
+>   %3 = Call std/rt_tests.stage_case/stopped[Packet] (%1) : Packet
+>   %4 = Block %3 : Packet
 >   exit sub 0 drops [$0]
 
 fn variant(value: Choice?) -> Choice:
-    stopped(value)
 > std/rt_tests.stage_case/variant
 >   local $0 value: Choice? [param read]
->   local $2 found: Choice [read assigned]
->   %0 = Read borrow [$0] : Choice?
->   %1 = Read copy [$2] : Choice
->   %2 = Retain %1 Value #0 : ()
->   %3 = Block %1 : Choice
->   %4 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %5 = Block - : never
->   %6 = Read borrow [%0 as #1 .0] : Choice
->   %7 = Store [$2] %6 : ()
->   %9 = Block - : never
->   %12 = SwitchTag %0 [#1 %9 %11] : never
->   %13 = Block - : never
->   %14 = Match %0 [%13 %3 %5] : Choice
->   %15 = Break L0 %14 : never
->   %16 = Block - : Choice
->   %17 = Scope %16 [] : Choice
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block %17 : Choice
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : Choice?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[Choice] (%1) : Choice
+>   %4 = Block %3 : Choice
+>   exit sub 0 drops [$0]
 
 fn pair(value: (i64, string)?) -> (i64, string):
-    stopped(value)
 > std/rt_tests.stage_case/pair
 >   local $0 value: (i64, string)? [param read]
->   local $2 found: (i64, string) [read assigned]
->   %0 = Read borrow [$0] : (i64, string)?
->   %1 = Read copy [$2] : (i64, string)
->   %2 = Retain %1 Value #0 : ()
->   %3 = Block %1 : (i64, string)
->   %4 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %5 = Block - : never
->   %6 = Read borrow [%0 as #1 .0] : (i64, string)
->   %7 = Store [$2] %6 : ()
->   %9 = Block - : never
->   %12 = SwitchTag %0 [#1 %9 %11] : never
->   %13 = Block - : never
->   %14 = Match %0 [%13 %3 %5] : (i64, string)
->   %15 = Break L0 %14 : never
->   %16 = Block - : (i64, string)
->   %17 = Scope %16 [] : (i64, string)
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block %17 : (i64, string)
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : (i64, string)?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[(i64, string)] (%1) : (i64, string)
+>   %4 = Block %3 : (i64, string)
+>   exit sub 0 drops [$0]
 
 fn callback(value: (fn() -> i64)?) -> fn() -> i64:
-    stopped(value)
 > std/rt_tests.stage_case/callback
 >   local $0 value: (fn() -> i64)? [param read]
->   local $1 value: (fn() -> i64)? [read]
->   local $2 found: fn() -> i64 [read assigned]
->   %0 = Read borrow [$0] : (fn() -> i64)?
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$1] : (fn() -> i64)?
->   %3 = Read copy [$2] : fn() -> i64
->   %4 = Retain %3 Value #0 : ()
->   %5 = Block %3 : fn() -> i64
->   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %7 = Block - : never
->   %8 = Read borrow [%2 as #1 .0] : fn() -> i64
->   %9 = Store [$2] %8 : ()
->   %11 = Block - : never
->   %14 = SwitchTag %2 [#1 %11 %13] : never
->   %15 = Block - : never
->   %16 = Match %2 [%15 %5 %7] : fn() -> i64
->   %17 = Break L0 %16 : never
->   %18 = Block - : fn() -> i64
->   %19 = Scope %18 [] : fn() -> i64
->   %20 = Intrinsic ParamOwned [0:i32] : bool
->   %21 = Drop [$0] : ()
->   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Release %25 Exit local $0 #2 : ()
->   %25 = Block %19 : fn() -> i64
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : (fn() -> i64)?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[fn() -> i64] (%1) : fn() -> i64
+>   %4 = Block %3 : fn() -> i64
+>   exit sub 0 drops [$0]
 
 fn reference['a](value: (&'a i64)?) -> &'a i64:
-    stopped(value)
 > std/rt_tests.stage_case/reference
 >   local $0 value: &i64? [param read]
->   local $1 value: &i64? [read]
->   local $2 found: &i64 [read assigned]
->   %0 = Read borrow [$0] : &i64?
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$1] : &i64?
->   %3 = Read copy [$2] : &i64
->   %4 = Retain %3 Value #0 : ()
->   %5 = Block %3 : &i64
->   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %7 = Block - : never
->   %8 = Read borrow [%2 as #1 .0] : &i64
->   %9 = Store [$2] %8 : ()
->   %11 = Block - : never
->   %14 = SwitchTag %2 [#1 %11 %13] : never
->   %15 = Block - : never
->   %16 = Match %2 [%15 %5 %7] : &i64
->   %17 = Break L0 %16 : never
->   %18 = Block - : &i64
->   %19 = Scope %18 [] : &i64
->   %20 = Intrinsic ParamOwned [0:i32] : bool
->   %21 = Drop [$0] : ()
->   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Release %25 Exit local $0 #2 : ()
->   %25 = Block %19 : &i64
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : &i64?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[&i64] (%1) : &i64
+>   %4 = Block %3 : &i64
+>   exit sub 0 drops [$0]
 
 pub fn main() -> void:
     assert_equal(scalar(.Some(7)), 7)
 > std/rt_tests.stage_case/main
 >   local $0 value: i64 [:= read assigned captured]
->   local $1 value: i64? [read]
->   local $5 value: &i64? [read]
->   local $9 value: (fn() -> i64)? [read]
->   local $13 value: (i64, string)? [read]
->   local $17 value: Choice? [read]
->   local $21 value: Packet? [read]
->   local $25 value: i64? [read]
 >   %0 = NewVariant #1 [7:i64] : i64?
->   %1 = Store [$25] %0 : ()
->   %2 = Read copy [$25] : i64?
->   %3 = Call std/rt_tests.stage_case/stopped[i64] (%2) : i64
->   %4 = Break L12 %3 : never
->   %5 = Block - : i64
->   %6 = Scope %5 [] : i64
->   %7 = Break L11 "" : never
->   %8 = Block - : string
->   %9 = Scope %8 [] : string
->   %10 = Call std/testing/assert_equal[i64] (%6, 7:i64, %9) : ()
->   %69 = Box #0 #0 : ()
->   %94 = Block - : ()
+>   %1 = Call std/rt_tests.stage_case/scalar[] (%0) : i64
+>   %2 = DefaultCall [std/testing/assert_equal.reason [i64]] [%1 7:i64] : string
+>   %3 = Call std/testing/assert_equal[i64] (%1, 7:i64, %2) : ()
+>   %40 = Box #0 #0 : ()
+>   %52 = Block - : ()
     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
->   %11 = NewStruct ["kept"] : Packet
->   %12 = NewVariant #1 [%11] : Packet?
->   %13 = Store [$21] %12 : ()
->   %14 = Read move [$21] : Packet?
->   %15 = Intrinsic Empty [] : ()
->   %16 = Call std/rt_tests.stage_case/stopped[Packet] (%14) : Packet
->   %17 = Break L10 %16 : never
->   %18 = Block - : Packet
->   %19 = Scope %18 [] : Packet
->   %20 = Read move [%19 .text] : string
->   %21 = Break L9 "" : never
->   %22 = Block - : string
->   %23 = Scope %22 [] : string
->   %24 = Call std/testing/assert_equal[string] (%20, "kept", %23) : ()
+>   %4 = NewStruct ["kept"] : Packet
+>   %5 = NewVariant #1 [%4] : Packet?
+>   %6 = Call std/rt_tests.stage_case/record[] (%5) : Packet
+>   %7 = Read move [%6 .text] : string
+>   %8 = DefaultCall [std/testing/assert_equal.reason [string]] [%7 "kept"] : string
+>   %9 = Call std/testing/assert_equal[string] (%7, "kept", %8) : ()
+>   %10 = Retain %9 Operation operand 0 #0 : ()
+>   %11 = Drop [%7] : ()
     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
->   %25 = NewVariant #0 ["variant"] : Choice
->   %26 = NewVariant #1 [%25] : Choice?
->   %27 = Store [$17] %26 : ()
->   %28 = Read move [$17] : Choice?
->   %29 = Intrinsic Empty [] : ()
->   %30 = Call std/rt_tests.stage_case/stopped[Choice] (%28) : Choice
->   %31 = Break L8 %30 : never
->   %32 = Block - : Choice
->   %33 = Scope %32 [] : Choice
->   %34 = NewVariant #0 ["variant"] : Choice
->   %35 = Break L7 "" : never
->   %36 = Block - : string
->   %37 = Scope %36 [] : string
->   %38 = Call std/testing/assert_equal[Choice] (%33, %34, %37) : ()
+>   %12 = NewVariant #0 ["variant"] : Choice
+>   %13 = NewVariant #1 [%12] : Choice?
+>   %14 = Call std/rt_tests.stage_case/variant[] (%13) : Choice
+>   %15 = NewVariant #0 ["variant"] : Choice
+>   %16 = DefaultCall [std/testing/assert_equal.reason [Choice]] [%14 %15] : string
+>   %17 = Call std/testing/assert_equal[Choice] (%14, %15, %16) : ()
+>   %18 = Retain %17 Operation operand 0 #0 : ()
+>   %19 = Retain %17 Operation operand 1 #0 : ()
+>   %20 = Drop [%15] : ()
+>   %21 = Drop [%14] : ()
     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
->   %39 = NewTuple - [9:i64 "pair"] : (i64, string)
->   %40 = NewVariant #1 [%39] : (i64, string)?
->   %41 = Store [$13] %40 : ()
->   %42 = Read move [$13] : (i64, string)?
->   %43 = Intrinsic Empty [] : ()
->   %44 = Call std/rt_tests.stage_case/stopped[(i64, string)] (%42) : (i64, string)
->   %45 = Break L6 %44 : never
->   %46 = Block - : (i64, string)
->   %47 = Scope %46 [] : (i64, string)
->   %48 = NewTuple - [9:i64 "pair"] : (i64, string)
->   %49 = Break L5 "" : never
->   %50 = Block - : string
->   %51 = Scope %50 [] : string
->   %52 = Call std/testing/assert_equal[(i64, string)] (%47, %48, %51) : ()
+>   %22 = NewTuple - [9:i64 "pair"] : (i64, string)
+>   %23 = NewVariant #1 [%22] : (i64, string)?
+>   %24 = Call std/rt_tests.stage_case/pair[] (%23) : (i64, string)
+>   %25 = NewTuple - [9:i64 "pair"] : (i64, string)
+>   %26 = DefaultCall [std/testing/assert_equal.reason [(i64, string)]] [%24 %25] : string
+>   %27 = Call std/testing/assert_equal[(i64, string)] (%24, %25, %26) : ()
+>   %28 = Retain %27 Operation operand 0 #0 : ()
+>   %29 = Retain %27 Operation operand 1 #0 : ()
+>   %30 = Drop [%25] : ()
+>   %31 = Drop [%24] : ()
     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
->   %53 = Block 11:i64 : i64
->   %54 = Closure #1 : fn() -> i64
->   %55 = NewVariant #1 [%54] : (fn() -> i64)?
->   %56 = Store [$9] %55 : ()
->   %57 = Read move [$9] : (fn() -> i64)?
->   %58 = Intrinsic Empty [] : ()
->   %59 = Call std/rt_tests.stage_case/stopped[fn() -> i64] (%57) : fn() -> i64
->   %60 = Break L4 %59 : never
->   %61 = Block - : fn() -> i64
->   %62 = Scope %61 [] : fn() -> i64
->   %63 = CallValue %62 [] : i64
->   %64 = Drop [%62] : ()
->   %65 = Break L3 "" : never
->   %66 = Block - : string
->   %67 = Scope %66 [] : string
->   %68 = Call std/testing/assert_equal[i64] (%63, 11:i64, %67) : ()
+>   %32 = Block 11:i64 : i64
+>   %33 = Closure #1 : fn() -> i64
+>   %34 = NewVariant #1 [%33] : (fn() -> i64)?
+>   %35 = Call std/rt_tests.stage_case/callback[] (%34) : fn() -> i64
+>   %36 = CallValue %35 [] : i64
+>   %37 = Drop [%35] : ()
+>   %38 = DefaultCall [std/testing/assert_equal.reason [i64]] [%36 11:i64] : string
+>   %39 = Call std/testing/assert_equal[i64] (%36, 11:i64, %38) : ()
     value := 13i64
->   %70 = Store [$0] 13:i64 : ()
+>   %41 = Store [$0] 13:i64 : ()
     assert_equal(*reference(.Some(&value)), 13)
->   %71 = Ref local frame [$0] : &i64
->   %72 = NewVariant #1 [%71] : &i64?
->   %73 = Store [$5] %72 : ()
->   %74 = Read move [$5] : &i64?
->   %75 = Intrinsic Empty [] : ()
->   %76 = Call std/rt_tests.stage_case/stopped[&i64] (%74) : &i64
->   %77 = Break L2 %76 : never
->   %78 = Block - : &i64
->   %79 = Scope %78 [] : &i64
->   %80 = Read copy [*%79] : i64
->   %81 = Drop [%79] : ()
->   %82 = Break L1 "" : never
->   %83 = Block - : string
->   %84 = Scope %83 [] : string
->   %85 = Call std/testing/assert_equal[i64] (%80, 13:i64, %84) : ()
->   %86 = Drop [$0] : ()
+>   %42 = Ref local frame [$0] : &i64
+>   %43 = NewVariant #1 [%42] : &i64?
+>   %44 = Call std/rt_tests.stage_case/reference[] (%43) : &i64
+>   %45 = Read copy [*%44] : i64
+>   %46 = Drop [%44] : ()
+>   %47 = DefaultCall [std/testing/assert_equal.reason [i64]] [%45 13:i64] : string
+>   %48 = Call std/testing/assert_equal[i64] (%45, 13:i64, %47) : ()
+>   %49 = Drop [$0] : ()
     _ := scalar(.None)
->   %87 = NewVariant #0 [] : i64?
->   %88 = Store [$1] %87 : ()
->   %89 = Read copy [$1] : i64?
->   %90 = Call std/rt_tests.stage_case/stopped[i64] (%89) : i64
->   %91 = Break L0 %90 : never
->   %92 = Block - : i64
->   %93 = Scope %92 [] : i64
+>   %50 = NewVariant #0 [] : i64?
+>   %51 = Call std/rt_tests.stage_case/scalar[] (%50) : i64
 >   storage sub 0: $0 slot
 == @build: std checked
 # @dump: own wat stdout
@@ -364,276 +217,129 @@ fn scalar(value: i64?) -> i64:
     stopped(value)
 > std/rt_tests.stage_case/scalar
 >   local $0 value: i64? [param read]
->   local $2 found: i64 [read assigned]
 >   %0 = Read copy [$0] : i64?
->   %1 = Read copy [$2] : i64
+>   %1 = Call std/rt_tests.stage_case/stopped[i64] (%0) : i64
 >   %2 = Block %1 : i64
->   %3 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %4 = Block - : never
->   %5 = Read copy [%0 as #1 .0] : i64
->   %6 = Store [$2] %5 : ()
->   %8 = Block - : never
->   %11 = SwitchTag %0 [#1 %8 %10] : never
->   %12 = Block - : never
->   %13 = Match %0 [%12 %2 %4] : i64
->   %14 = Break L0 %13 : never
->   %15 = Block - : i64
->   %16 = Scope %15 [] : i64
->   %17 = Block %16 : i64
 
 fn record(value: Packet?) -> Packet:
 > std/rt_tests.stage_case/record
 >   local $0 value: Packet? [param read]
->   local $2 found: Packet [read assigned]
->   %0 = Retain %21 Entry local $0 #0 : ()
+>   %0 = Retain %4 Entry local $0 #0 : ()
     stopped(value)
 >   %1 = Read move [$0] : Packet?
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Read move [$2] : Packet
->   %4 = Intrinsic Empty [] : ()
->   %5 = Block %3 : Packet
->   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %7 = Block - : never
->   %8 = Read move [%1 as #1 .0] : Packet
->   %9 = Intrinsic Empty [] : ()
->   %10 = Store [$2] %8 : ()
->   %12 = Block - : never
->   %15 = SwitchTag %1 [#1 %12 %14] : never
->   %16 = Block - : never
->   %17 = Match %1 [%16 %5 %7] : Packet
->   %18 = Break L0 %17 : never
->   %19 = Block - : Packet
->   %20 = Scope %19 [] : Packet
->   %21 = Block %20 : Packet
+>   %3 = Call std/rt_tests.stage_case/stopped[Packet] (%1) : Packet
+>   %4 = Block %3 : Packet
 >   exit sub 0 drops [$0]
 
 fn variant(value: Choice?) -> Choice:
-    stopped(value)
 > std/rt_tests.stage_case/variant
 >   local $0 value: Choice? [param read]
->   local $2 found: Choice [read assigned]
->   %0 = Read borrow [$0] : Choice?
->   %1 = Read copy [$2] : Choice
->   %2 = Retain %1 Value #0 : ()
->   %3 = Block %1 : Choice
->   %4 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %5 = Block - : never
->   %6 = Read borrow [%0 as #1 .0] : Choice
->   %7 = Store [$2] %6 : ()
->   %9 = Block - : never
->   %12 = SwitchTag %0 [#1 %9 %11] : never
->   %13 = Block - : never
->   %14 = Match %0 [%13 %3 %5] : Choice
->   %15 = Break L0 %14 : never
->   %16 = Block - : Choice
->   %17 = Scope %16 [] : Choice
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block %17 : Choice
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : Choice?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[Choice] (%1) : Choice
+>   %4 = Block %3 : Choice
+>   exit sub 0 drops [$0]
 
 fn pair(value: (i64, string)?) -> (i64, string):
-    stopped(value)
 > std/rt_tests.stage_case/pair
 >   local $0 value: (i64, string)? [param read]
->   local $2 found: (i64, string) [read assigned]
->   %0 = Read borrow [$0] : (i64, string)?
->   %1 = Read copy [$2] : (i64, string)
->   %2 = Retain %1 Value #0 : ()
->   %3 = Block %1 : (i64, string)
->   %4 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %5 = Block - : never
->   %6 = Read borrow [%0 as #1 .0] : (i64, string)
->   %7 = Store [$2] %6 : ()
->   %9 = Block - : never
->   %12 = SwitchTag %0 [#1 %9 %11] : never
->   %13 = Block - : never
->   %14 = Match %0 [%13 %3 %5] : (i64, string)
->   %15 = Break L0 %14 : never
->   %16 = Block - : (i64, string)
->   %17 = Scope %16 [] : (i64, string)
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block %17 : (i64, string)
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : (i64, string)?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[(i64, string)] (%1) : (i64, string)
+>   %4 = Block %3 : (i64, string)
+>   exit sub 0 drops [$0]
 
 fn callback(value: (fn() -> i64)?) -> fn() -> i64:
-    stopped(value)
 > std/rt_tests.stage_case/callback
 >   local $0 value: (fn() -> i64)? [param read]
->   local $1 value: (fn() -> i64)? [read]
->   local $2 found: fn() -> i64 [read assigned]
->   %0 = Read borrow [$0] : (fn() -> i64)?
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$1] : (fn() -> i64)?
->   %3 = Read copy [$2] : fn() -> i64
->   %4 = Retain %3 Value #0 : ()
->   %5 = Block %3 : fn() -> i64
->   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %7 = Block - : never
->   %8 = Read borrow [%2 as #1 .0] : fn() -> i64
->   %9 = Store [$2] %8 : ()
->   %11 = Block - : never
->   %14 = SwitchTag %2 [#1 %11 %13] : never
->   %15 = Block - : never
->   %16 = Match %2 [%15 %5 %7] : fn() -> i64
->   %17 = Break L0 %16 : never
->   %18 = Block - : fn() -> i64
->   %19 = Scope %18 [] : fn() -> i64
->   %20 = Intrinsic ParamOwned [0:i32] : bool
->   %21 = Drop [$0] : ()
->   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Release %25 Exit local $0 #2 : ()
->   %25 = Block %19 : fn() -> i64
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : (fn() -> i64)?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[fn() -> i64] (%1) : fn() -> i64
+>   %4 = Block %3 : fn() -> i64
+>   exit sub 0 drops [$0]
 
 fn reference['a](value: (&'a i64)?) -> &'a i64:
-    stopped(value)
 > std/rt_tests.stage_case/reference
 >   local $0 value: &i64? [param read]
->   local $1 value: &i64? [read]
->   local $2 found: &i64 [read assigned]
->   %0 = Read borrow [$0] : &i64?
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$1] : &i64?
->   %3 = Read copy [$2] : &i64
->   %4 = Retain %3 Value #0 : ()
->   %5 = Block %3 : &i64
->   %6 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
->   %7 = Block - : never
->   %8 = Read borrow [%2 as #1 .0] : &i64
->   %9 = Store [$2] %8 : ()
->   %11 = Block - : never
->   %14 = SwitchTag %2 [#1 %11 %13] : never
->   %15 = Block - : never
->   %16 = Match %2 [%15 %5 %7] : &i64
->   %17 = Break L0 %16 : never
->   %18 = Block - : &i64
->   %19 = Scope %18 [] : &i64
->   %20 = Intrinsic ParamOwned [0:i32] : bool
->   %21 = Drop [$0] : ()
->   %22 = Block - : ()
->   %23 = If %20 [%22 -] : ()
->   %24 = Release %25 Exit local $0 #2 : ()
->   %25 = Block %19 : &i64
+>   %0 = Retain %4 Entry local $0 #0 : ()
+    stopped(value)
+>   %1 = Read move [$0] : &i64?
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Call std/rt_tests.stage_case/stopped[&i64] (%1) : &i64
+>   %4 = Block %3 : &i64
+>   exit sub 0 drops [$0]
 
 pub fn main() -> void:
     assert_equal(scalar(.Some(7)), 7)
 > std/rt_tests.stage_case/main
 >   local $0 value: i64 [:= read assigned captured]
->   local $1 value: i64? [read]
->   local $5 value: &i64? [read]
->   local $9 value: (fn() -> i64)? [read]
->   local $13 value: (i64, string)? [read]
->   local $17 value: Choice? [read]
->   local $21 value: Packet? [read]
->   local $25 value: i64? [read]
 >   %0 = NewVariant #1 [7:i64] : i64?
->   %1 = Store [$25] %0 : ()
->   %2 = Read copy [$25] : i64?
->   %3 = Call std/rt_tests.stage_case/stopped[i64] (%2) : i64
->   %4 = Break L12 %3 : never
->   %5 = Block - : i64
->   %6 = Scope %5 [] : i64
->   %7 = Break L11 "" : never
->   %8 = Block - : string
->   %9 = Scope %8 [] : string
->   %10 = Call std/testing/assert_equal[i64] (%6, 7:i64, %9) : ()
->   %69 = Box #0 #0 : ()
->   %94 = Block - : ()
+>   %1 = Call std/rt_tests.stage_case/scalar[] (%0) : i64
+>   %2 = DefaultCall [std/testing/assert_equal.reason [i64]] [%1 7:i64] : string
+>   %3 = Call std/testing/assert_equal[i64] (%1, 7:i64, %2) : ()
+>   %40 = Box #0 #0 : ()
+>   %52 = Block - : ()
     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
->   %11 = NewStruct ["kept"] : Packet
->   %12 = NewVariant #1 [%11] : Packet?
->   %13 = Store [$21] %12 : ()
->   %14 = Read move [$21] : Packet?
->   %15 = Intrinsic Empty [] : ()
->   %16 = Call std/rt_tests.stage_case/stopped[Packet] (%14) : Packet
->   %17 = Break L10 %16 : never
->   %18 = Block - : Packet
->   %19 = Scope %18 [] : Packet
->   %20 = Read move [%19 .text] : string
->   %21 = Break L9 "" : never
->   %22 = Block - : string
->   %23 = Scope %22 [] : string
->   %24 = Call std/testing/assert_equal[string] (%20, "kept", %23) : ()
+>   %4 = NewStruct ["kept"] : Packet
+>   %5 = NewVariant #1 [%4] : Packet?
+>   %6 = Call std/rt_tests.stage_case/record[] (%5) : Packet
+>   %7 = Read move [%6 .text] : string
+>   %8 = DefaultCall [std/testing/assert_equal.reason [string]] [%7 "kept"] : string
+>   %9 = Call std/testing/assert_equal[string] (%7, "kept", %8) : ()
+>   %10 = Retain %9 Operation operand 0 #0 : ()
+>   %11 = Drop [%7] : ()
     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
->   %25 = NewVariant #0 ["variant"] : Choice
->   %26 = NewVariant #1 [%25] : Choice?
->   %27 = Store [$17] %26 : ()
->   %28 = Read move [$17] : Choice?
->   %29 = Intrinsic Empty [] : ()
->   %30 = Call std/rt_tests.stage_case/stopped[Choice] (%28) : Choice
->   %31 = Break L8 %30 : never
->   %32 = Block - : Choice
->   %33 = Scope %32 [] : Choice
->   %34 = NewVariant #0 ["variant"] : Choice
->   %35 = Break L7 "" : never
->   %36 = Block - : string
->   %37 = Scope %36 [] : string
->   %38 = Call std/testing/assert_equal[Choice] (%33, %34, %37) : ()
+>   %12 = NewVariant #0 ["variant"] : Choice
+>   %13 = NewVariant #1 [%12] : Choice?
+>   %14 = Call std/rt_tests.stage_case/variant[] (%13) : Choice
+>   %15 = NewVariant #0 ["variant"] : Choice
+>   %16 = DefaultCall [std/testing/assert_equal.reason [Choice]] [%14 %15] : string
+>   %17 = Call std/testing/assert_equal[Choice] (%14, %15, %16) : ()
+>   %18 = Retain %17 Operation operand 0 #0 : ()
+>   %19 = Retain %17 Operation operand 1 #0 : ()
+>   %20 = Drop [%15] : ()
+>   %21 = Drop [%14] : ()
     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
->   %39 = NewTuple - [9:i64 "pair"] : (i64, string)
->   %40 = NewVariant #1 [%39] : (i64, string)?
->   %41 = Store [$13] %40 : ()
->   %42 = Read move [$13] : (i64, string)?
->   %43 = Intrinsic Empty [] : ()
->   %44 = Call std/rt_tests.stage_case/stopped[(i64, string)] (%42) : (i64, string)
->   %45 = Break L6 %44 : never
->   %46 = Block - : (i64, string)
->   %47 = Scope %46 [] : (i64, string)
->   %48 = NewTuple - [9:i64 "pair"] : (i64, string)
->   %49 = Break L5 "" : never
->   %50 = Block - : string
->   %51 = Scope %50 [] : string
->   %52 = Call std/testing/assert_equal[(i64, string)] (%47, %48, %51) : ()
+>   %22 = NewTuple - [9:i64 "pair"] : (i64, string)
+>   %23 = NewVariant #1 [%22] : (i64, string)?
+>   %24 = Call std/rt_tests.stage_case/pair[] (%23) : (i64, string)
+>   %25 = NewTuple - [9:i64 "pair"] : (i64, string)
+>   %26 = DefaultCall [std/testing/assert_equal.reason [(i64, string)]] [%24 %25] : string
+>   %27 = Call std/testing/assert_equal[(i64, string)] (%24, %25, %26) : ()
+>   %28 = Retain %27 Operation operand 0 #0 : ()
+>   %29 = Retain %27 Operation operand 1 #0 : ()
+>   %30 = Drop [%25] : ()
+>   %31 = Drop [%24] : ()
     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
->   %53 = Block 11:i64 : i64
->   %54 = Closure #1 : fn() -> i64
->   %55 = NewVariant #1 [%54] : (fn() -> i64)?
->   %56 = Store [$9] %55 : ()
->   %57 = Read move [$9] : (fn() -> i64)?
->   %58 = Intrinsic Empty [] : ()
->   %59 = Call std/rt_tests.stage_case/stopped[fn() -> i64] (%57) : fn() -> i64
->   %60 = Break L4 %59 : never
->   %61 = Block - : fn() -> i64
->   %62 = Scope %61 [] : fn() -> i64
->   %63 = CallValue %62 [] : i64
->   %64 = Drop [%62] : ()
->   %65 = Break L3 "" : never
->   %66 = Block - : string
->   %67 = Scope %66 [] : string
->   %68 = Call std/testing/assert_equal[i64] (%63, 11:i64, %67) : ()
+>   %32 = Block 11:i64 : i64
+>   %33 = Closure #1 : fn() -> i64
+>   %34 = NewVariant #1 [%33] : (fn() -> i64)?
+>   %35 = Call std/rt_tests.stage_case/callback[] (%34) : fn() -> i64
+>   %36 = CallValue %35 [] : i64
+>   %37 = Drop [%35] : ()
+>   %38 = DefaultCall [std/testing/assert_equal.reason [i64]] [%36 11:i64] : string
+>   %39 = Call std/testing/assert_equal[i64] (%36, 11:i64, %38) : ()
     value := 13i64
->   %70 = Store [$0] 13:i64 : ()
+>   %41 = Store [$0] 13:i64 : ()
     assert_equal(*reference(.Some(&value)), 13)
->   %71 = Ref local frame [$0] : &i64
->   %72 = NewVariant #1 [%71] : &i64?
->   %73 = Store [$5] %72 : ()
->   %74 = Read move [$5] : &i64?
->   %75 = Intrinsic Empty [] : ()
->   %76 = Call std/rt_tests.stage_case/stopped[&i64] (%74) : &i64
->   %77 = Break L2 %76 : never
->   %78 = Block - : &i64
->   %79 = Scope %78 [] : &i64
->   %80 = Read copy [*%79] : i64
->   %81 = Drop [%79] : ()
->   %82 = Break L1 "" : never
->   %83 = Block - : string
->   %84 = Scope %83 [] : string
->   %85 = Call std/testing/assert_equal[i64] (%80, 13:i64, %84) : ()
->   %86 = Drop [$0] : ()
+>   %42 = Ref local frame [$0] : &i64
+>   %43 = NewVariant #1 [%42] : &i64?
+>   %44 = Call std/rt_tests.stage_case/reference[] (%43) : &i64
+>   %45 = Read copy [*%44] : i64
+>   %46 = Drop [%44] : ()
+>   %47 = DefaultCall [std/testing/assert_equal.reason [i64]] [%45 13:i64] : string
+>   %48 = Call std/testing/assert_equal[i64] (%45, 13:i64, %47) : ()
+>   %49 = Drop [$0] : ()
     _ := scalar(.None)
->   %87 = NewVariant #0 [] : i64?
->   %88 = Store [$1] %87 : ()
->   %89 = Read copy [$1] : i64?
->   %90 = Call std/rt_tests.stage_case/stopped[i64] (%89) : i64
->   %91 = Break L0 %90 : never
->   %92 = Block - : i64
->   %93 = Scope %92 [] : i64
+>   %50 = NewVariant #0 [] : i64?
+>   %51 = Call std/rt_tests.stage_case/scalar[] (%50) : i64
 >   storage sub 0: $0 slot
 == @build: std release
 # @dump: own wat stdout

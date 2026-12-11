@@ -2,6 +2,7 @@
 std/rt.alloc/class_of#0
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
+std/text/impl StringBuilder.value_at#0
 app/main/computed.n#0
 std/rt.alloc/release_acyclic#0
 app/main/computed#0
@@ -12,17 +13,29 @@ std/rt.alloc/move_table#0
 app/main/retry#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/head#0
+std/rt.alloc/class_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.text_width#0
+std/format/impl Display for i32.to_string#0
+std/text/impl StringBuilder.value_new#0
+std/text/impl StringBuilder.room_text#0
+std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.alloc/span_pages#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/rt.alloc/lower_hint#0
 std/rt.alloc/init.init#0
 std/format/format_int#0 [i32]
 std/console/println#0 [i32]
+std/rt.alloc/allocation_pages#0
+std/rt.alloc/set#0
 std/rt.alloc/take#0
+std/rt.alloc/set_head#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -35,6 +48,7 @@ rt:panic#2
 rt:panic#3
 rt:panic#4
 rt:panic#5
+rt:panic#6
 rt:panic_str
 rt:panic_with
 rt:to_buf

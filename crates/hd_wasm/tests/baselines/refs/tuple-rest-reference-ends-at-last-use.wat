@@ -2,12 +2,12 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $held.0 i32) (local $held.1 i32) (local $before.1 i32) (local $before.0 i32)
     block
       ;; ...
     ;; 14 |     alias.value = "changed"
-      i32.const 442 ;; &"changed"
+      i32.const 518 ;; &"changed"
       i32.const 7
       local.set $held.0
       local.set $held.1

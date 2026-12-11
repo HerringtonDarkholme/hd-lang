@@ -1,7 +1,7 @@
 # @dump: own counts
 # @build: dev std | checked std | release std
 # expected: the final read of the mutated binding moves its count into Owner.
-# expected: an inlined nonconsuming read through its mutable frame address borrows text.
+# expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
 use std.meta.Facts
 

@@ -28,4 +28,4 @@ pub fn main() -> void $ Console:
     each([1, 2], fn(x): total += x)
     println("${apply(fn(x): x * k, 4)} $total")
 > app/main/main
->   release string (last use)
+>   retain string (stored)

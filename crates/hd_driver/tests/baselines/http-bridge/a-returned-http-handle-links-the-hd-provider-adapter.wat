@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "HostSettings.dns_servers" (func $HostSettings.dns_servers (result i32)))
+  (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
@@ -79,13 +80,8 @@
       local.set $t2
       call $HostSettings.dns_servers
       local.set $t2
-      block
-        block
-          i32.const 24 ;; &empty-buffer
-          local.set $t3
-          br 0
-        end
-      end
+      call $HostSettings.tls_roots
+      local.set $t3
       call $HostSettings.tls_identity
       local.set $t4
       local.set $t5
@@ -179,6 +175,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "HostSettings.dns_servers" (func $HostSettings.dns_servers (result i32)))
+  (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32)))
   (import "fixture" "HostSettings.tls_identity" (func $HostSettings.tls_identity (result i32 i32 i32 i32)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -254,13 +251,8 @@
       local.set $t2
       call $HostSettings.dns_servers
       local.set $t2
-      block
-        block
-          i32.const 24 ;; &empty-buffer
-          local.set $t3
-          br 0
-        end
-      end
+      call $HostSettings.tls_roots
+      local.set $t3
       call $HostSettings.tls_identity
       local.set $t4
       local.set $t5

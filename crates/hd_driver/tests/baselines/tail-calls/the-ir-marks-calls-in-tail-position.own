@@ -80,40 +80,34 @@ fn deferred(n: i64) -> i64:
 >   local $0 n: i64 [param read]
 >   local $1 k: i64 [read assigned captured captured-assigned]
 >   local $2 $ref: DeferGuard[fn() -> (), $()] [:= read assigned captured captured-assigned]
->   local $3 action: fn() -> () [read]
 >   %0 = Box #1 #1 : ()
->   %1 = Box #2 #256 : ()
+>   %1 = Box #2 #0 : ()
 >   %2 = Store [$1] 0:i64 : ()
->   %34 = Block %27 : i64
->   %35 = Scope %34 [] : i64
->   %36 = Drop [$2] : ()
->   %37 = Break L2 %35 : never
->   %38 = Block - : i64
->   %39 = Scope %38 [] : i64
->   %48 = Block - : i64
->   %49 = Scope %48 [] : i64
->   %50 = Drop [$1] : ()
->   %51 = Block %49 : i64
+>   %28 = Block %21 : i64
+>   %29 = Scope %28 [] : i64
+>   %30 = Drop [$2] : ()
+>   %31 = Break L1 %29 : never
+>   %32 = Block - : i64
+>   %33 = Scope %32 [] : i64
+>   %42 = Block - : i64
+>   %43 = Scope %42 [] : i64
+>   %44 = Drop [$1] : ()
+>   %45 = Block %43 : i64
     defer:
->   %11 = Store [$3] %9 : ()
->   %12 = Read move [$3] : fn() -> ()
->   %13 = Intrinsic Empty [] : ()
->   %14 = NewStruct [%12] : DeferGuard[fn() -> (), $()]
->   %15 = Break L0 %14 : never
->   %16 = Block - : DeferGuard[fn() -> (), $()]
->   %17 = Scope %16 [] : DeferGuard[fn() -> (), $()]
->   %18 = Store [$2] %17 : ()
->   %29 = Ref mut local frame [$2] : &mut DeferGuard[fn() -> (), $()]
->   %30 = Call std/ops/Disposable.dispose for DeferGuard[fn() -> (), $()] [$()] via Impl (%29) : ()
->   %31 = LoanEnd [%29] : ()
->   %32 = Block - : ()
->   %33 = Scope %32 - : ()
->   %40 = Ref mut local frame [$2] : &mut DeferGuard[fn() -> (), $()]
->   %41 = Call std/ops/Disposable.dispose for DeferGuard[fn() -> (), $()] [$()] via Impl (%40) : ()
->   %42 = LoanEnd [%40] : ()
->   %43 = Block - : ()
->   %44 = Scope %43 - : ()
->   %45 = Drop [$2] : ()
+>   %11 = Call std/ops/defer[fn() -> (), $()] (%9) : DeferGuard[fn() -> (), $()]
+>   %11 keeps %9
+>   %12 = Store [$2] %11 : ()
+>   %23 = Ref mut local frame [$2] : &mut DeferGuard[fn() -> (), $()]
+>   %24 = Call std/ops/Disposable.dispose for DeferGuard[fn() -> (), $()] [$()] via Impl (%23) : ()
+>   %25 = LoanEnd [%23] : ()
+>   %26 = Block - : ()
+>   %27 = Scope %26 - : ()
+>   %34 = Ref mut local frame [$2] : &mut DeferGuard[fn() -> (), $()]
+>   %35 = Call std/ops/Disposable.dispose for DeferGuard[fn() -> (), $()] [$()] via Impl (%34) : ()
+>   %36 = LoanEnd [%34] : ()
+>   %37 = Block - : ()
+>   %38 = Scope %37 - : ()
+>   %39 = Drop [$2] : ()
         k = 1
 >   %3 = Retain %8 Entry captures #0 : ()
 >   %4 = Store [$1] 1:i64 : ()
@@ -124,20 +118,20 @@ fn deferred(n: i64) -> i64:
 >   %9 = Closure #1 : fn() -> ()
 >   %10 = Retain %9 Operation captures #0 : ()
     if n > 0:
->   %19 = Read copy [$0] : i64
->   %20 = Prim Gt [%19 0:i64] : bool
->   %26 = If %20 [%25 -] : ()
+>   %13 = Read copy [$0] : i64
+>   %14 = Prim Gt [%13 0:i64] : bool
+>   %20 = If %14 [%19 -] : ()
         return twice(n)
->   %21 = Read copy [$0] : i64
->   %22 = Call app/main/twice[] (%21) : i64
->   %23 = Drop [$1] : ()
->   %24 = Break L1 %22 : never
->   %25 = Block - : never
->   %46 = Drop [$1] : ()
->   %47 = Return %39 : never
+>   %15 = Read copy [$0] : i64
+>   %16 = Call app/main/twice[] (%15) : i64
+>   %17 = Drop [$1] : ()
+>   %18 = Break L0 %16 : never
+>   %19 = Block - : never
+>   %40 = Drop [$1] : ()
+>   %41 = Return %33 : never
     k
->   %27 = Read copy [$1] : i64
->   %28 = Drop [$1] : ()
+>   %21 = Read copy [$1] : i64
+>   %22 = Drop [$1] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 >   storage sub 0: $1 cell, $2 slot

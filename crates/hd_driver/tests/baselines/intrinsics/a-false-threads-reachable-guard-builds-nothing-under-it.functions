@@ -6,9 +6,14 @@ std/rt.alloc/block_of#0
 std/rt.alloc/full#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/head#0
+std/rt.alloc/class_bytes#0
 std/rt.entry/host_provider#0 [Console]
+std/rt.alloc/span_pages#0
 std/rt.alloc/free_block#0
+std/rt.alloc/lower_hint#0
 std/rt.alloc/init.init#0
+std/rt.alloc/set_head#0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
 rt:entry_init

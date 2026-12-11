@@ -50,8 +50,6 @@ impl !Copy for Conditional
 
 fn conditional_size(value: Conditional) -> usize:
     match value:
-> std/rt_tests.stage_case/conditional_size
->   release std.rt_tests.stage_case.Resource [seen] (last use)
         .Empty => 0
         .Live(resource) => size(resource)
 
@@ -163,8 +161,8 @@ fn mixed_size(
 ) -> usize:
     value.owned.len() + label.len()
 > std/rt_tests.stage_case/mixed_size
->   release std.rt_tests.stage_case.EmptyResource (last use)
 >   release string (last use)
+>   release std.rt_tests.stage_case.EmptyResource (last use)
 >   release std.rt_tests.stage_case.EmptyResource (last use)
 
 fn empty_controls() -> void:

@@ -3,80 +3,49 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "impl[T < ?Copy] T?.expect[*Node]" (func $"impl[T < ?Copy] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 8 funcref))
-  (func $"impl Node.child_value" (param $self i32) (result i32) (local $message.1 i32) (local $message.0 i32)
+  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |         self.value += 1
     block
       local.get $self
       i32.load $heap
-      local.set $message.1
-      local.get $message.1
+      local.set $t0
+      local.get $t0
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $message.1
+      local.get $t0
       i32.const 1
       i32.add
-      local.set $message.1
+      local.set $t0
       local.get $self
       i32.load $heap
-      local.set $message.0
+      local.set $t1
       local.get $self
-      local.get $message.1
+      local.get $t0
       i32.store $heap
     ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
       local.get $self
       i32.load $heap offset=4
       local.set $self
+      local.get $self
+      call $retain_known
+      local.get $self
       i32.const 716 ;; &"child"
       i32.const 5
-      local.set $message.1
-      local.set $message.0
-      block
-        block
-          block
-            block
-              block
-                local.get $self
-                if
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
-              local.get $self
-              call $retain_known
-              br 1
-            end
-            local.get $message.0
-            local.get $message.1
-            i32.const 3
-            call_indirect $table0 (param i32 i32)
-            unreachable
-            br 0
-          end
-          br 0
-        end
-      end
-      local.get $message.0
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $message.0
-      i32.const 0
-      local.set $message.1
+      call $"impl[T < ?Copy] T?.expect[*Node]"
+      local.set $self
       local.get $self
       i32.const 4
       i32.sub
-      local.set $message.1
-      local.get $message.1
+      local.set $t0
+      local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -86,94 +55,63 @@
       end
       local.get $self
       i32.load $heap
-      local.set $message.1
+      local.set $t0
     ;; 15 |         self.value += 1
       local.get $self
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $self
     end
-    local.get $message.1
+    local.get $t0
   )
 )
 == @build: checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "impl[T < ?Copy] T?.expect[*Node]" (func $"impl[T < ?Copy] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 8 funcref))
-  (func $"impl Node.child_value" (param $self i32) (result i32) (local $message.1 i32) (local $message.0 i32)
+  (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |         self.value += 1
     block
       local.get $self
       i32.load $heap
-      local.set $message.1
-      local.get $message.1
+      local.set $t0
+      local.get $t0
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $message.1
+      local.get $t0
       i32.const 1
       i32.add
-      local.set $message.1
+      local.set $t0
       local.get $self
       i32.load $heap
-      local.set $message.0
+      local.set $t1
       local.get $self
-      local.get $message.1
+      local.get $t0
       i32.store $heap
     ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
       local.get $self
       i32.load $heap offset=4
       local.set $self
+      local.get $self
+      call $rt:retain_known
+      local.get $self
       i32.const 1056 ;; &"child"
       i32.const 5
-      local.set $message.1
-      local.set $message.0
-      block
-        block
-          block
-            block
-              block
-                local.get $self
-                if
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
-              local.get $self
-              call $rt:retain_known
-              br 1
-            end
-            local.get $message.0
-            local.get $message.1
-            i32.const 3
-            call_indirect $table0 (param i32 i32)
-            unreachable
-            br 0
-          end
-          br 0
-        end
-      end
-      local.get $message.0
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $message.0
-      i32.const 0
-      local.set $message.1
+      call $"impl[T < ?Copy] T?.expect[*Node]"
+      local.set $self
       local.get $self
       i32.const 4
       i32.sub
-      local.set $message.1
-      local.get $message.1
+      local.set $t0
+      local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.and
@@ -183,14 +121,14 @@
       end
       local.get $self
       i32.load $heap
-      local.set $message.1
+      local.set $t0
     ;; 15 |         self.value += 1
       local.get $self
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $self
     end
-    local.get $message.1
+    local.get $t0
   )
 )
 == @build: release

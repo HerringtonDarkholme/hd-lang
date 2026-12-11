@@ -1,5 +1,5 @@
 //! An inlined callee is part of its caller's code (`docs/compiler/tir-v2.md`,
-//! "The inliner"): after an edit to a small std function, a warm build
+//! "The inliner"): after an edit to an explicitly inlined function, a warm build
 //! emits what a cold build of the edited sources does, not the caller with
 //! the old copy.
 
@@ -11,7 +11,7 @@ use hd_driver::{Goal, Host, Output, build};
 /// passes.
 fn build_std(store: &MemoryStore, ret: &str, own: &[&str]) -> Output {
     let mut sources = std_sources();
-    let callee = format!("pub fn bump(x: i64) -> i64:\n    {ret}\n");
+    let callee = format!("use std.meta.inline\n@inline\npub fn bump(x: i64) -> i64:\n    {ret}\n");
     sources.insert("inlined.hd", &callee);
     sources.insert(
         "main.hd",

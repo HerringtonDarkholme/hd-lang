@@ -6,17 +6,17 @@
   (import "fixture" "impl[T < ?Copy] UniqList[T].len[i32]" (func $"impl[T < ?Copy] UniqList[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "release_value[std.collections.uniq_list.UniqList[i32]]" (func $"release_value[std.collections.uniq_list.UniqList[i32]]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "impl[T < ?Copy] UniqList[T].with_capacity[i32]" (func $"impl[T < ?Copy] UniqList[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < ?Copy] UniqList[T].new[i32]" (func $"impl[T < ?Copy] UniqList[T].new[i32]" (result i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].capacity[i32]" (func $"impl[T < ?Copy] Buffer[T].capacity[i32]" (param i32) (result i32)))
+  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "impl[T < ?Copy] UniqList[T].reserve_for[i32]" (func $"impl[T < ?Copy] UniqList[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].at[i32]" (func $"impl[T < ?Copy] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $r i32) (local $t4 i32) (local $t5 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t9 i32) (local $t10 i32) (local $t0 i32)
     ;; 27 |     r := lower([Inst.Char(+1), Inst.Class([+1, +2], false), Inst.Done])
     global.get $stack
@@ -185,7 +185,7 @@
     i32.add
     global.set $stack
   )
-  (func $lower (param $program i32) (result i32 i32 i32) (local $inst.2 i32) (local $t2 i32) (local $t1 i32) (local $ranges i32) (local $t0 i32) (local $inst.0 i32) (local $inst.1 i32) (local $right'1 i32) (local $self i32) (local $t3 i64) (local $t4 i64) (local $size i32) (local $right'2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $lower (param $program i32) (result i32 i32 i32) (local $inst.2 i32) (local $t2 i32) (local $t1 i32) (local $ranges i32) (local $t0 i32) (local $inst.0 i32) (local $inst.1 i32) (local $t3 i32) (local $self i32) (local $size i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 16 |     let mut ranges = UniqList::[i32].new()
     global.get $stack
     global.get $stack_limit
@@ -202,16 +202,10 @@
     local.tee $t0
     global.set $stack
     block
-      block
-        block
-          i32.const 0
-          call $"impl[T < ?Copy] UniqList[T].with_capacity[i32]"
-          local.set $t1
-          local.set $t2
-          local.set $inst.2
-          br 0
-        end
-      end
+      call $"impl[T < ?Copy] UniqList[T].new[i32]"
+      local.set $t1
+      local.set $t2
+      local.set $inst.2
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -322,95 +316,34 @@
                         call $"impl[T < ?Copy] UniqList[T].len[i32]"
                         local.set $inst.0
                         local.get $inst.1
-                        local.set $right'1
-                        local.get $right'1
+                        local.set $t3
+                        local.get $t3
                         call $"impl[T < ?Copy] Buffer[T].capacity[i32]"
                         local.set $self
                         i32.const 0
-                        local.set $right'1
+                        local.set $t3
                         local.get $self
                         local.get $inst.0
                         i32.le_u
-                        local.set $right'1
-                        local.get $right'1
+                        local.set $t3
+                        local.get $t3
                         if
+                          local.get $inst.0
                           i32.const 1
-                          local.set $right'1
-                          block
-                            block
-                              i32.const 0
-                              i32.const -1
-                              i32.xor
-                              local.set $self
-                              local.get $self
-                              i64.extend_i32_u
-                              local.set $t3
-                              local.get $inst.0
-                              i64.extend_i32_u
-                              local.set $t4
-                              local.get $t3
-                              local.get $t4
-                              i64.sub
-                              local.set $t3
-                              local.get $t3
-                              i64.const 4294967295
-                              i64.gt_u
-                              if
-                                call $rt:panic'2
-                                unreachable
-                              end
-                              local.get $t3
-                              i32.wrap_i64
-                              local.set $self
-                              local.get $right'1
-                              local.get $self
-                              i32.gt_u
-                              local.set $self
-                              local.get $self
-                              if
-                                i32.const 16 ;; &"heap-exhausted"
-                                i32.const 14
-                                i32.const 495 ;; &"collection capacity does not fit the address space"
-                                i32.const 50
-                                i32.const 1
-                                call_indirect $table0 (param i32 i32 i32 i32)
-                                unreachable
-                              end
-                              local.get $inst.0
-                              i64.extend_i32_u
-                              local.set $t3
-                              local.get $right'1
-                              i64.extend_i32_u
-                              local.set $t4
-                              local.get $t3
-                              local.get $t4
-                              i64.add
-                              local.set $t3
-                              local.get $t3
-                              i64.const 4294967295
-                              i64.gt_u
-                              if
-                                call $rt:panic'2
-                                unreachable
-                              end
-                              local.get $t3
-                              i32.wrap_i64
-                              local.set $right'1
-                              br 0
-                            end
-                          end
+                          call $collection_capacity_sum
+                          local.set $t3
                           local.get $inst.1
-                          local.get $right'1
+                          local.get $t3
                           call $"impl[T < ?Copy] UniqList[T].reserve_for[i32]"
                         end
                         local.get $inst.1
-                        local.set $right'1
-                        local.get $right'1
+                        local.set $t3
+                        local.get $t3
                         local.get $inst.0
                         call $"impl[T < ?Copy] Buffer[T].at[i32]"
                         local.set $self
                         i32.const 0
-                        local.set $right'1
+                        local.set $t3
                         local.get $self
                         local.get $inst.2
                         i32.store $heap
@@ -451,24 +384,24 @@
                   local.set $inst.0
                   local.get $inst.2
                   i32.load $heap offset=4
-                  local.set $right'1
+                  local.set $t3
                   block
                     loop
                       local.get $inst.0
                       local.get $inst.1
                       i32.lt_u
-                      local.set $right'1
-                      local.get $right'1
+                      local.set $t3
+                      local.get $t3
                       if
                         local.get $inst.2
                         local.get $inst.0
                         i32.const 4
                         i32.mul
                         i32.add
-                        local.set $right'1
-                        local.get $right'1
+                        local.set $t3
+                        local.get $t3
                         i32.load $heap offset=16
-                        local.set $right'1
+                        local.set $t3
                         local.get $inst.0
                         i32.const -2
                         i32.gt_u
@@ -494,97 +427,36 @@
                               call $"impl[T < ?Copy] UniqList[T].len[i32]"
                               local.set $size
                               local.get $self
-                              local.set $right'2
-                              local.get $right'2
+                              local.set $t4
+                              local.get $t4
                               call $"impl[T < ?Copy] Buffer[T].capacity[i32]"
                               local.set $t5
                               i32.const 0
-                              local.set $right'2
+                              local.set $t4
                               local.get $t5
                               local.get $size
                               i32.le_u
-                              local.set $right'2
-                              local.get $right'2
+                              local.set $t4
+                              local.get $t4
                               if
+                                local.get $size
                                 i32.const 1
-                                local.set $right'2
-                                block
-                                  block
-                                    i32.const 0
-                                    i32.const -1
-                                    i32.xor
-                                    local.set $t5
-                                    local.get $t5
-                                    i64.extend_i32_u
-                                    local.set $t3
-                                    local.get $size
-                                    i64.extend_i32_u
-                                    local.set $t4
-                                    local.get $t3
-                                    local.get $t4
-                                    i64.sub
-                                    local.set $t3
-                                    local.get $t3
-                                    i64.const 4294967295
-                                    i64.gt_u
-                                    if
-                                      call $rt:panic'2
-                                      unreachable
-                                    end
-                                    local.get $t3
-                                    i32.wrap_i64
-                                    local.set $t5
-                                    local.get $right'2
-                                    local.get $t5
-                                    i32.gt_u
-                                    local.set $t5
-                                    local.get $t5
-                                    if
-                                      i32.const 16 ;; &"heap-exhausted"
-                                      i32.const 14
-                                      i32.const 495 ;; &"collection capacity does not fit the address space"
-                                      i32.const 50
-                                      i32.const 1
-                                      call_indirect $table0 (param i32 i32 i32 i32)
-                                      unreachable
-                                    end
-                                    local.get $size
-                                    i64.extend_i32_u
-                                    local.set $t3
-                                    local.get $right'2
-                                    i64.extend_i32_u
-                                    local.set $t4
-                                    local.get $t3
-                                    local.get $t4
-                                    i64.add
-                                    local.set $t3
-                                    local.get $t3
-                                    i64.const 4294967295
-                                    i64.gt_u
-                                    if
-                                      call $rt:panic'2
-                                      unreachable
-                                    end
-                                    local.get $t3
-                                    i32.wrap_i64
-                                    local.set $right'2
-                                    br 0
-                                  end
-                                end
+                                call $collection_capacity_sum
+                                local.set $t4
                                 local.get $self
-                                local.get $right'2
+                                local.get $t4
                                 call $"impl[T < ?Copy] UniqList[T].reserve_for[i32]"
                               end
                               local.get $self
-                              local.set $right'2
-                              local.get $right'2
+                              local.set $t4
+                              local.get $t4
                               local.get $size
                               call $"impl[T < ?Copy] Buffer[T].at[i32]"
                               local.set $t5
                               i32.const 0
-                              local.set $right'2
+                              local.set $t4
                               local.get $t5
-                              local.get $right'1
+                              local.get $t3
                               i32.store $heap
                               local.get $size
                               i32.const -2
@@ -596,7 +468,7 @@
                               local.get $size
                               i32.const 1
                               i32.add
-                              local.set $right'1
+                              local.set $t3
                               local.get $self
                               i32.const 8
                               i32.add
@@ -605,7 +477,7 @@
                               i32.load $heap
                               local.set $size
                               local.get $self
-                              local.get $right'1
+                              local.get $t3
                               i32.store $heap
                               br 0
                             end
@@ -639,95 +511,34 @@
                     call $"impl[T < ?Copy] UniqList[T].len[i32]"
                     local.set $inst.0
                     local.get $inst.2
-                    local.set $right'1
-                    local.get $right'1
+                    local.set $t3
+                    local.get $t3
                     call $"impl[T < ?Copy] Buffer[T].capacity[i32]"
                     local.set $self
                     i32.const 0
-                    local.set $right'1
+                    local.set $t3
                     local.get $self
                     local.get $inst.0
                     i32.le_u
-                    local.set $right'1
-                    local.get $right'1
+                    local.set $t3
+                    local.get $t3
                     if
+                      local.get $inst.0
                       i32.const 1
-                      local.set $right'1
-                      block
-                        block
-                          i32.const 0
-                          i32.const -1
-                          i32.xor
-                          local.set $self
-                          local.get $self
-                          i64.extend_i32_u
-                          local.set $t3
-                          local.get $inst.0
-                          i64.extend_i32_u
-                          local.set $t4
-                          local.get $t3
-                          local.get $t4
-                          i64.sub
-                          local.set $t3
-                          local.get $t3
-                          i64.const 4294967295
-                          i64.gt_u
-                          if
-                            call $rt:panic'2
-                            unreachable
-                          end
-                          local.get $t3
-                          i32.wrap_i64
-                          local.set $self
-                          local.get $right'1
-                          local.get $self
-                          i32.gt_u
-                          local.set $self
-                          local.get $self
-                          if
-                            i32.const 16 ;; &"heap-exhausted"
-                            i32.const 14
-                            i32.const 495 ;; &"collection capacity does not fit the address space"
-                            i32.const 50
-                            i32.const 1
-                            call_indirect $table0 (param i32 i32 i32 i32)
-                            unreachable
-                          end
-                          local.get $inst.0
-                          i64.extend_i32_u
-                          local.set $t3
-                          local.get $right'1
-                          i64.extend_i32_u
-                          local.set $t4
-                          local.get $t3
-                          local.get $t4
-                          i64.add
-                          local.set $t3
-                          local.get $t3
-                          i64.const 4294967295
-                          i64.gt_u
-                          if
-                            call $rt:panic'2
-                            unreachable
-                          end
-                          local.get $t3
-                          i32.wrap_i64
-                          local.set $right'1
-                          br 0
-                        end
-                      end
+                      call $collection_capacity_sum
+                      local.set $t3
                       local.get $inst.2
-                      local.get $right'1
+                      local.get $t3
                       call $"impl[T < ?Copy] UniqList[T].reserve_for[i32]"
                     end
                     local.get $inst.2
-                    local.set $right'1
-                    local.get $right'1
+                    local.set $t3
+                    local.get $t3
                     local.get $inst.0
                     call $"impl[T < ?Copy] Buffer[T].at[i32]"
                     local.set $self
                     i32.const 0
-                    local.set $right'1
+                    local.set $t3
                     local.get $self
                     local.get $inst.1
                     i32.store $heap

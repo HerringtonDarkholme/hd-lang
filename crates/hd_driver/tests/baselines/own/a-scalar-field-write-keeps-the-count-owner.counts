@@ -77,7 +77,7 @@ fn copied_parameter(before: Record) -> i64:
 fn counted_field(text: string) -> usize:
     let mut value = Record { text, n: 1 }
 > app/main/counted_field
->   release string (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.text = "fresh"
 >   retain counted reference (conservative: source call)
@@ -94,7 +94,7 @@ fn replace(value: &mut Record) -> void:
 fn mutable_call(text: string) -> usize:
     let mut value = Record { text, n: 1 }
 > app/main/mutable_call
->   release string (last use)
+>   release app.main.Record [text.0] (last use)
     replace(&mut value)
     value.text.len()
 
@@ -220,7 +220,7 @@ fn copied_parameter(before: Record) -> i64:
 fn counted_field(text: string) -> usize:
     let mut value = Record { text, n: 1 }
 > app/main/counted_field
->   release string (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.text = "fresh"
 >   retain counted reference (conservative: source call)
@@ -237,7 +237,7 @@ fn replace(value: &mut Record) -> void:
 fn mutable_call(text: string) -> usize:
     let mut value = Record { text, n: 1 }
 > app/main/mutable_call
->   release string (last use)
+>   release app.main.Record [text.0] (last use)
     replace(&mut value)
     value.text.len()
 

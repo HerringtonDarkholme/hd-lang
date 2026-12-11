@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 89 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $dialect i32) (local $self.1'1 i32) (local $self.0'2 i32) (local $message.1 i32) (local $message.0 i32) (local $self.16 i32) (local $self.15 i32) (local $value.22 i32) (local $value.23 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $self.2'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $files i32) (local $self.0'2 i32) (local $message.1 i32) (local $self.15 i32) (local $self.16 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.22 i32) (local $value.23 i32)
     block
       block
         ;; ...
@@ -108,14 +108,14 @@
                       local.set $provider0
                       local.set $provider0.vtable
                       local.set $self.0'1
-                      local.set $dialect
+                      local.set $files
                       i32.const 0
                       local.tee $value.23
                       local.tee $self.15
                       local.tee $self.16
                       local.set $message.0
                       local.get $self.1'1
-                      local.get $dialect
+                      local.get $files
                       i32.store $heap
                       local.get $self.1'1
                       local.get $self.0'1
@@ -127,7 +127,7 @@
                       local.get $provider0
                       i32.store $heap offset=12
                       i32.const 0
-                      local.tee $dialect
+                      local.tee $files
                       local.tee $self.0'1
                       local.tee $provider0.vtable
                       local.set $provider0
@@ -191,7 +191,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 89 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $dialect i32) (local $self.1'1 i32) (local $self.0'2 i32) (local $message.1 i32) (local $message.0 i32) (local $self.16 i32) (local $self.15 i32) (local $value.22 i32) (local $value.23 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $self.2'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $files i32) (local $self.0'2 i32) (local $message.1 i32) (local $self.15 i32) (local $self.16 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.22 i32) (local $value.23 i32)
     block
       block
         ;; ...
@@ -293,14 +293,14 @@
                       local.set $provider0
                       local.set $provider0.vtable
                       local.set $self.0'1
-                      local.set $dialect
+                      local.set $files
                       i32.const 0
                       local.tee $value.23
                       local.tee $self.15
                       local.tee $self.16
                       local.set $message.0
                       local.get $self.1'1
-                      local.get $dialect
+                      local.get $files
                       i32.store $heap
                       local.get $self.1'1
                       local.get $self.0'1
@@ -312,7 +312,7 @@
                       local.get $provider0
                       i32.store $heap offset=12
                       i32.const 0
-                      local.tee $dialect
+                      local.tee $files
                       local.tee $self.0'1
                       local.tee $provider0.vtable
                       local.set $provider0

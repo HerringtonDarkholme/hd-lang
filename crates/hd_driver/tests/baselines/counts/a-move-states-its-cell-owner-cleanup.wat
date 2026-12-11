@@ -12,7 +12,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
+  (import "fixture" "ms" (func $ms (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -140,7 +140,7 @@
                   local.set $provider0
                 end
                 local.get $provider0
-                i32.const 499 ;; &"text"
+                i32.const 531 ;; &"text"
                 i32.const 4
                 local.get $t1
                 i32.load $heap offset=8
@@ -343,9 +343,9 @@
           i32.load $heap offset=4
           call $"println[i32]"
     ;; 28 |     println(stack("stack"))
-          i32.const 503 ;; &"stack"
+          i32.const 535 ;; &"stack"
           i32.const 5
-          i32.const 9
+          i32.const 10
           call_indirect $table0 (param i32 i32) (result i32 i32)
           local.set $provider0.vtable
           local.set $t4
@@ -361,9 +361,9 @@
           i32.const 0
           local.set $provider0.vtable
     ;; 29 |     println(direct("direct"))
-          i32.const 508 ;; &"direct"
+          i32.const 540 ;; &"direct"
           i32.const 6
-          i32.const 10
+          i32.const 11
           call_indirect $table0 (param i32 i32) (result i32 i32)
           local.set $provider0.vtable
           local.set $t4
@@ -651,7 +651,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $"take[string]" (param $frame i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32) (local $t3 i32) (local $t6 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $"take[string]" (param $frame i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32) (local $t3 i32) (local $t7 i32) (local $t0 i32) (local $t6 i64) (local $t2 i32) (local $t1 i32)
     ;; 12 |     _ := same(&value, &value)
     global.get $stack
     global.get $stack_limit
@@ -752,20 +752,11 @@
             local.set $t4
     ;; 13 |     sleep!(ms(1))
             i64.const 1
-            local.set $count
-            block
-              block
-                local.get $count
-                call $"impl Duration.milliseconds"
-                local.set $count
-                br 0
-              end
-              local.get $t1
-              local.get $count
-              i64.store $heap offset=16
-              i64.const 0
-              local.set $count
-            end
+            call $ms
+            local.set $t6
+            local.get $t1
+            local.get $t6
+            i64.store $heap offset=16
     ;; 12 |     _ := same(&value, &value)
           end
     ;; 13 |     sleep!(ms(1))
@@ -875,7 +866,7 @@
             i32.const 0
             local.set $t5
             i32.const 1
-            local.set $t6
+            local.set $t7
             br 1
           end
     ;; 14 |     value
@@ -926,7 +917,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -1253,7 +1244,7 @@
     i32.add
     global.set $stack
   )
-  (func $"take[i32]" (param $frame i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"take[i32]" (param $frame i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32) (local $t6 i64) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 12 |     _ := same(&value, &value)
     global.get $stack
     global.get $stack_limit
@@ -1359,20 +1350,11 @@
             local.set $t5
     ;; 13 |     sleep!(ms(1))
             i64.const 1
-            local.set $count
-            block
-              block
-                local.get $count
-                call $"impl Duration.milliseconds"
-                local.set $count
-                br 0
-              end
-              local.get $t1
-              local.get $count
-              i64.store $heap offset=16
-              i64.const 0
-              local.set $count
-            end
+            call $ms
+            local.set $t6
+            local.get $t1
+            local.get $t6
+            i64.store $heap offset=16
     ;; 12 |     _ := same(&value, &value)
           end
     ;; 13 |     sleep!(ms(1))
@@ -1480,7 +1462,7 @@
             i32.const 0
             local.set $t5
             i32.const 1
-            local.set $t6
+            local.set $t7
             br 1
           end
     ;; 14 |     value
@@ -1508,7 +1490,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame

@@ -6,7 +6,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $aggregate_then_store (param $values i32) (param $at i32) (result i64) (local $t1 i64) (local $items i32) (local $t0 i64) (local $before i64)
     ;; 23 |     let mut items = values
     block

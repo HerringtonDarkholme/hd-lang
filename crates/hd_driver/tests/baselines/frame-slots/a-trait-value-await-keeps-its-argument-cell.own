@@ -16,86 +16,74 @@ impl Sizer for Plain:
 > app/main/impl Sizer for Plain.size
 >   local $0 self: &Plain [param]
 >   local $1 text: &string [param read]
->   local $2 count: i64 [read]
->   %0 = Retain %27 Cold local $0 #0 : ()
->   %1 = Retain %27 Entry local $0 #0 : ()
->   %2 = Retain %27 Cold local $1 #0 : ()
->   %3 = Retain %27 Entry local $1 #0 : ()
->   %7 = Retain %27 Cold referent $0 #8 : ()
->   %8 = Release %27 FrameDrop referent $0 #2 : ()
->   %9 = Release %27 Exit referent $0 #8 : ()
->   %10 = Retain %27 Cold referent $1 #8 : ()
->   %11 = Release %27 FrameDrop referent $1 #2 : ()
->   %12 = Release %27 Exit referent $1 #8 : ()
+>   %0 = Retain %22 Cold local $0 #0 : ()
+>   %1 = Retain %22 Entry local $0 #0 : ()
+>   %2 = Retain %22 Cold local $1 #0 : ()
+>   %3 = Retain %22 Entry local $1 #0 : ()
+>   %7 = Retain %22 Cold referent $0 #8 : ()
+>   %8 = Release %22 FrameDrop referent $0 #2 : ()
+>   %9 = Release %22 Exit referent $0 #8 : ()
+>   %10 = Retain %22 Cold referent $1 #8 : ()
+>   %11 = Release %22 FrameDrop referent $1 #2 : ()
+>   %12 = Release %22 Exit referent $1 #8 : ()
         sleep!(ms(1))
->   %4 = Retain %27 Cold row #0 : ()
->   %5 = Retain %27 Materialize row #0 : ()
->   %6 = Release %27 FrameDrop row #2 : ()
->   %13 = Release %27 FrameDrop child #2 : ()
+>   %4 = Retain %22 Cold row #0 : ()
+>   %5 = Retain %22 Materialize row #0 : ()
+>   %6 = Release %22 FrameDrop row #2 : ()
+>   %13 = Release %22 FrameDrop child #2 : ()
 >   %14 = Drop [$0] : ()
->   %15 = Store [$2] 1:i64 : ()
->   %16 = Read copy [$2] : i64
->   %17 = Call std/time/impl Duration.milliseconds[] (%16) : Duration
->   %18 = Break L0 %17 : never
->   %19 = Block - : Duration
->   %20 = Scope %19 [] : Duration
->   %21 = Await std/time/sleep[] (%20) : ()
->   %22 = Release %21 Operation child #2 : ()
->   %27 = Block %25 : usize
->   %31 = Intrinsic ParamOwned [0:i32] : bool
->   %32 = Drop [$0] : ()
->   %33 = Block - : ()
->   %34 = If %31 [%33 -] : ()
->   %35 = Intrinsic ParamOwned [1:i32] : bool
->   %36 = Drop [$1] : ()
->   %37 = Block - : ()
->   %38 = If %35 [%37 -] : ()
->   %39 = Block - : ()
+>   %15 = Call std/time/ms[] (1:i64) : Duration
+>   %16 = Await std/time/sleep[] (%15) : ()
+>   %17 = Release %16 Operation child #2 : ()
+>   %22 = Block %20 : usize
+>   %26 = Intrinsic ParamOwned [0:i32] : bool
+>   %27 = Drop [$0] : ()
+>   %28 = Block - : ()
+>   %29 = If %26 [%28 -] : ()
+>   %30 = Intrinsic ParamOwned [1:i32] : bool
+>   %31 = Drop [$1] : ()
+>   %32 = Block - : ()
+>   %33 = If %30 [%32 -] : ()
+>   %34 = Block - : ()
         text.len()
->   %23 = Read move [$1] : &string
->   %24 = Intrinsic Empty [] : ()
->   %25 = Call std/text/impl string.len[] (%23) : usize
->   %26 = Drop [%23] : ()
+>   %18 = Read move [$1] : &string
+>   %19 = Intrinsic Empty [] : ()
+>   %20 = Call std/text/impl string.len[] (%18) : usize
+>   %21 = Drop [%18] : ()
 >   exit sub 0 drops [$0 $1]
->   cancel %21 releases [%2147483649 %4294967295]
->   cancel %27 releases [%16 %31 %16 %35]
+>   cancel %16 releases [%2147483649 %4294967295]
+>   cancel %22 releases [%16 %26 %16 %30]
 
 fn known!(text: &string) -> usize $ Clock:
 > app/main/known
 >   local $0 text: &string [param read]
->   local $1 count: i64 [read]
->   %0 = Retain %21 Cold local $0 #0 : ()
->   %1 = Retain %21 Entry local $0 #0 : ()
->   %5 = Retain %21 Cold referent $0 #8 : ()
->   %6 = Release %21 FrameDrop referent $0 #2 : ()
->   %7 = Release %21 Exit referent $0 #8 : ()
+>   %0 = Retain %16 Cold local $0 #0 : ()
+>   %1 = Retain %16 Entry local $0 #0 : ()
+>   %5 = Retain %16 Cold referent $0 #8 : ()
+>   %6 = Release %16 FrameDrop referent $0 #2 : ()
+>   %7 = Release %16 Exit referent $0 #8 : ()
     sleep!(ms(1))
->   %2 = Retain %21 Cold row #0 : ()
->   %3 = Retain %21 Materialize row #0 : ()
->   %4 = Release %21 FrameDrop row #2 : ()
->   %8 = Release %21 FrameDrop child #2 : ()
->   %9 = Store [$1] 1:i64 : ()
->   %10 = Read copy [$1] : i64
->   %11 = Call std/time/impl Duration.milliseconds[] (%10) : Duration
->   %12 = Break L0 %11 : never
->   %13 = Block - : Duration
->   %14 = Scope %13 [] : Duration
->   %15 = Await std/time/sleep[] (%14) : ()
->   %16 = Release %15 Operation child #2 : ()
->   %21 = Block %19 : usize
->   %25 = Intrinsic ParamOwned [0:i32] : bool
->   %26 = Drop [$0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Block - : ()
+>   %2 = Retain %16 Cold row #0 : ()
+>   %3 = Retain %16 Materialize row #0 : ()
+>   %4 = Release %16 FrameDrop row #2 : ()
+>   %8 = Release %16 FrameDrop child #2 : ()
+>   %9 = Call std/time/ms[] (1:i64) : Duration
+>   %10 = Await std/time/sleep[] (%9) : ()
+>   %11 = Release %10 Operation child #2 : ()
+>   %16 = Block %14 : usize
+>   %20 = Intrinsic ParamOwned [0:i32] : bool
+>   %21 = Drop [$0] : ()
+>   %22 = Block - : ()
+>   %23 = If %20 [%22 -] : ()
+>   %24 = Block - : ()
     text.len()
->   %17 = Read move [$0] : &string
->   %18 = Intrinsic Empty [] : ()
->   %19 = Call std/text/impl string.len[] (%17) : usize
->   %20 = Drop [%17] : ()
+>   %12 = Read move [$0] : &string
+>   %13 = Intrinsic Empty [] : ()
+>   %14 = Call std/text/impl string.len[] (%12) : usize
+>   %15 = Drop [%12] : ()
 >   exit sub 0 drops [$0]
->   cancel %15 releases [%2147483648 %4294967295]
->   cancel %21 releases [%16 %25]
+>   cancel %10 releases [%2147483648 %4294967295]
+>   cancel %16 releases [%16 %20]
 
 fn through_known!(n: usize) -> usize $ Clock:
     let text = "k".repeat(n)
@@ -170,128 +158,52 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   local $0 plain: Plain [read assigned captured]
 >   local $1 $ref: &Plain [read assigned captured]
->   local $2 at: usize [read]
->   local $3 offset: usize [read]
->   local $4 value: u64 [read]
->   local $5 width: usize [read]
->   local $6 at: usize [read]
->   local $7 offset: usize [read]
->   local $8 text: string [read]
->   local $9 at: usize [read]
->   local $10 offset: usize [read]
->   local $11 value: u64 [read]
->   local $12 width: usize [read]
->   local $13 result: string [read]
->   local $14 size: usize [read]
->   local $15 value: u64 [read]
->   local $16 value: u64 [read]
->   %0 = Retain %100 Cold row #0 : ()
->   %1 = Retain %100 Materialize row #0 : ()
->   %2 = Release %100 FrameDrop row #2 : ()
->   %3 = Release %100 FrameDrop child #2 : ()
+>   %0 = Retain %39 Cold row #0 : ()
+>   %1 = Retain %39 Materialize row #0 : ()
+>   %2 = Release %39 FrameDrop row #2 : ()
+>   %3 = Release %39 FrameDrop child #2 : ()
 >   %4 = NewStruct [] : Plain
 >   %5 = Box #0 #1 : ()
 >   %6 = Store [$0] %4 : ()
->   %100 = Block - : ()
->   %108 = Drop [$1] : ()
->   %109 = Block - : ()
+>   %39 = Block - : ()
+>   %47 = Drop [$1] : ()
+>   %48 = Block - : ()
     println("${through_known!(2)} ${through_value!(&plain, 3)}")
 >   %7 = Await app/main/through_known[] (2:usize) : usize
 >   %8 = Release %7 Operation child #2 : ()
 >   %9 = Prim Conv [%7] : u64
->   %10 = Store [$16] %9 : ()
->   %11 = Read copy [$16] : u64
->   %12 = Call std/rt.bytes/unsigned_width[] (%11) : usize
->   %13 = Break L6 %12 : never
->   %14 = Block - : usize
->   %15 = Scope %14 [] : usize
->   %16 = Ref local [$0] : &Plain
->   %17 = Store [$1] %16 : ()
->   %18 = Read copy [$1] : &Plain
->   %19 = Retain %18 Value #0 : ()
->   %20 = Coerce %18 [RefToTraitValue -] : Sizer
->   %21 = LoanEnd [%18] : ()
->   %22 = Block %20 : Sizer
->   %23 = RefDyn %22 : &dyn Sizer
->   %24 = Await app/main/through_value[] (%23, 3:usize) : usize
->   %25 = Release %24 Operation child #2 : ()
->   %26 = Drop [%23] : ()
->   %27 = LoanEnd [$1] : ()
->   %28 = Drop [$0] : ()
->   %29 = Prim Conv [%24] : u64
->   %30 = Store [$15] %29 : ()
->   %31 = Read copy [$15] : u64
->   %32 = Call std/rt.bytes/unsigned_width[] (%31) : usize
->   %33 = Break L5 %32 : never
->   %34 = Block - : usize
->   %35 = Scope %34 [] : usize
->   %36 = Prim Add [0:usize %15] : usize
->   %37 = Prim Add [%36 1:usize] : usize
->   %38 = Prim Add [%37 %35] : usize
->   %39 = Store [$14] %38 : ()
->   %40 = Read copy [$14] : usize
->   %41 = Call std/rt.memory/new_string[] (%40) : string
->   %42 = Break L4 %41 : never
->   %43 = Block - : string
->   %44 = Scope %43 [] : string
->   %45 = Read borrow [%44] : string
->   %46 = Store [$13] %45 : ()
->   %47 = Read borrow [$13] : string
->   %48 = Call std/rt.memory/string_bytes[] (%47) : Ptr[u8]
->   %49 = Read copy [%48 .address] : usize
->   %50 = Break L3 %49 : never
->   %51 = Block - : usize
->   %52 = Scope %51 [] : usize
->   %53 = Store [$9] %52 : ()
->   %54 = Store [$10] 0:usize : ()
->   %55 = Store [$11] %9 : ()
->   %56 = Store [$12] %15 : ()
->   %57 = Read copy [$11] : u64
->   %58 = Read copy [$9] : usize
->   %59 = Read copy [$10] : usize
->   %60 = Prim Add [%58 %59] : usize
->   %61 = NewStruct [%60] : Ptr[u8]
->   %62 = Read copy [$12] : usize
->   %63 = Call std/rt.bytes/write_unsigned_sized[] (%57, %61, %62) : ()
->   %64 = Break L2 - : never
->   %65 = Block - : ()
->   %66 = Scope %65 [] : ()
->   %67 = Store [$6] %52 : ()
->   %68 = Store [$7] %36 : ()
->   %69 = Store [$8] " " : ()
->   %70 = Read copy [$6] : usize
->   %71 = Read copy [$7] : usize
->   %72 = Prim Add [%70 %71] : usize
->   %73 = Read borrow [$8] : string
->   %74 = Call std/rt.memory/string_bytes[] (%73) : Ptr[u8]
->   %75 = Read copy [%74 .address] : usize
->   %76 = Read borrow [$8] : string
->   %77 = Call std/core/bytes_len[] (%76) : usize
->   %78 = Call std/rt.memory/copy[] (%72, %75, %77) : ()
->   %79 = Break L1 - : never
->   %80 = Block - : ()
->   %81 = Scope %80 [] : ()
->   %82 = Drop [$8] : ()
->   %83 = Store [$2] %52 : ()
->   %84 = Store [$3] %37 : ()
->   %85 = Store [$4] %29 : ()
->   %86 = Store [$5] %35 : ()
->   %87 = Read copy [$4] : u64
->   %88 = Read copy [$2] : usize
->   %89 = Read copy [$3] : usize
->   %90 = Prim Add [%88 %89] : usize
->   %91 = NewStruct [%90] : Ptr[u8]
->   %92 = Read copy [$5] : usize
->   %93 = Call std/rt.bytes/write_unsigned_sized[] (%87, %91, %92) : ()
->   %94 = Break L0 - : never
->   %95 = Block - : ()
->   %96 = Scope %95 [] : ()
->   %97 = Read move [%44] : string
->   %98 = Intrinsic Empty [] : ()
->   %99 = Call std/console/println[string] (%97) : ()
+>   %10 = Call std/text/impl StringBuilder.unsigned_width[] (%9) : usize
+>   %11 = Ref local [$0] : &Plain
+>   %12 = Store [$1] %11 : ()
+>   %13 = Read copy [$1] : &Plain
+>   %14 = Retain %13 Value #0 : ()
+>   %15 = Coerce %13 [RefToTraitValue -] : Sizer
+>   %16 = LoanEnd [%13] : ()
+>   %17 = Block %15 : Sizer
+>   %18 = RefDyn %17 : &dyn Sizer
+>   %19 = Await app/main/through_value[] (%18, 3:usize) : usize
+>   %20 = Release %19 Operation child #2 : ()
+>   %21 = Drop [%18] : ()
+>   %22 = LoanEnd [$1] : ()
+>   %23 = Drop [$0] : ()
+>   %24 = Prim Conv [%19] : u64
+>   %25 = Call std/text/impl StringBuilder.unsigned_width[] (%24) : usize
+>   %26 = Prim Add [0:usize %10] : usize
+>   %27 = Prim Add [%26 1:usize] : usize
+>   %28 = Prim Add [%27 %25] : usize
+>   %29 = Call std/text/impl StringBuilder.value_new[] (%28) : string
+>   %30 = Read copy [%29] : string
+>   %31 = Retain %30 Value #0 : ()
+>   %32 = Call std/text/impl StringBuilder.value_at[] (%30) : usize
+>   %33 = Call std/text/impl StringBuilder.room_unsigned[] (%32, 0:usize, %9, %10) : ()
+>   %34 = Call std/text/impl StringBuilder.room_text[] (%32, %26, " ") : ()
+>   %35 = Call std/text/impl StringBuilder.room_unsigned[] (%32, %27, %24, %25) : ()
+>   %36 = Read move [%29] : string
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = Call std/console/println[string] (%36) : ()
 >   exit sub 0 drops [$0 $1]
->   exit sub 0 nodes: %107 -> out, %109 -> %107
->   exit sub 0 entries: %101 -> %107, %104 -> %109
+>   exit sub 0 nodes: %46 -> out, %48 -> %46
+>   exit sub 0 entries: %40 -> %46, %43 -> %48
 >   storage sub 0: $0 cell
 >   cancel %7 releases [%4294967295]
->   cancel %24 releases [%23 %4294967295]
+>   cancel %19 releases [%18 %4294967295]
