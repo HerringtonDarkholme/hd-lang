@@ -11,7 +11,8 @@
 //! 1. it runs on every iteration that is entered: it is a statement of the
 //!    loop's iteration block, the arm of the **entry test** (the loop
 //!    body's first `If`, one arm of which exits the loop) that
-//!    goes on, through unconditional pattern bindings if present, or of the
+//!    goes on, through unconditional pattern bindings and the blocks of
+//!    `Scope`s (an inlined call's copy) if present, or of the
 //!    iteration block of an inner loop that stands there in turn, at any depth, so it runs
 //!    whenever that inner loop is entered. An exit before the check defers
 //!    it to the first reached write, with one shared decision for the loop;
@@ -1671,6 +1672,11 @@ fn hoist_loop(
                 if let Some(arm) = unconditional_arm(b, i) {
                     blocks.push((arm, eager, inner, m));
                 }
+            } else if b.tags[i] == Tag::Scope {
+                // A scope runs its block whenever it is reached: an
+                // inlined call's copy, whose early returns break only to
+                // the copy's own root (`t.leaves` stays clear for them).
+                blocks.push((b.data[i][0], eager, inner, m));
             } else if b.tags[i] == Tag::IsUnique && !t.gone[i] {
                 let word = b.data[i][0];
                 let local = match unique_header(b, word) {

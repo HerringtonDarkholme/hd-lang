@@ -124,30 +124,30 @@ pub fn main() -> void $ Console:
 >   %10 = Store [$2] %9 : ()
 >   %11 = Block - : ()
 >   %12 = Block - : ()
->   %13 = Read copy [$1] : usize
->   %14 = Read copy [$2] : usize
->   %15 = Prim Lt [%13 %14] : bool
->   %16 = Read copy [$1] : usize
->   %17 = Store [$4] %16 : ()
->   %18 = Read copy [$1] : usize
->   %19 = Prim Add [%18 1:usize] : usize
->   %20 = Store [$1] %19 : ()
+>   %13 = IsUnique hoisted [$0 .buckets] : ()
+>   %14 = Read copy [$1] : usize
+>   %15 = Read copy [$2] : usize
+>   %16 = Prim Lt [%14 %15] : bool
+>   %17 = Read copy [$1] : usize
+>   %18 = Store [$4] %17 : ()
+>   %19 = Read copy [$1] : usize
+>   %20 = Prim Add [%19 1:usize] : usize
+>   %21 = Store [$1] %20 : ()
 >   %33 = Block - : ()
 >   %34 = Break L0 - : never
 >   %35 = Block - : ()
->   %36 = If %15 [%33 %35] : ()
+>   %36 = If %16 [%33 %35] : ()
 >   %37 = Block - : ()
 >   %38 = Loop %37 - : ()
         h.add(i % 4)
->   %21 = Read copy [$4] : usize
->   %22 = Prim Rem [%21 4:usize] : usize
->   %23 = Store [$35] %22 : ()
->   %24 = Read copy [$35] : usize
+>   %22 = Read copy [$4] : usize
+>   %23 = Prim Rem [%22 4:usize] : usize
+>   %24 = Store [$35] %23 : ()
 >   %25 = Read copy [$35] : usize
->   %26 = Read copy [$0 .buckets [%25]] : i64
->   %27 = Prim Add [%26 1:i64] : i64
->   %28 = IsUnique [$0 .buckets] : ()
->   %29 = Store [$0 .buckets [%24]] %27 : ()
+>   %26 = Read copy [$35] : usize
+>   %27 = Read copy [$0 .buckets [%26]] : i64
+>   %28 = Prim Add [%27 1:i64] : i64
+>   %29 = Store [$0 .buckets [%25]] %28 : ()
 >   %30 = Break L16 - : never
 >   %31 = Block - : ()
 >   %32 = Scope %31 [] : ()
@@ -414,4 +414,4 @@ pub fn main() -> void $ Console:
 >   %296 = Retain %295 Operation operand 0 #0 : ()
 >   %297 = Drop [%164] : ()
 >   summary kept [] writes
->   loop %38 keeps len [$0 .buckets] (%5..%48)
+>   loop %38 keeps [$0 .buckets] (%5..%48)

@@ -31,9 +31,9 @@ fn seen(s: &mut Set[string], a: string, b: string) -> bool:
 >   %36 = Release %37 Exit local $2 #2 : ()
 >   %37 = Block %26 : bool
     s.contains(&b)
->   %4 = Read borrow [$0] : &mut Set[string]
->   %5 = Coerce %4 [Weaken -] : &Set[string]
->   %6 = Read borrow [*%5 .entries] : Map[string, ()]
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Read borrow [*$0 .entries] : Map[string, ()]
 >   %7 = Read borrow [$2] : string
 >   %8 = Intrinsic MapGet [%6 %7] : ()?
 >   %9 = Store [$6] %8 : ()

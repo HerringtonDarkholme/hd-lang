@@ -12,10 +12,10 @@ fn signed(value: i64, room: &mut Buffer[u8]) -> (usize, usize):
 >   local $1 room: &mut Buffer[u8] [param read]
 >   local $3 index: usize [read]
 >   %0 = Read copy [$0] : i64
->   %1 = Read borrow [$1] : &mut Buffer[u8]
->   %2 = Coerce %1 [Weaken -] : &Buffer[u8]
+>   %1 = Block - : ()
+>   %2 = Block - : ()
 >   %3 = Store [$3] 0:usize : ()
->   %4 = Read copy [*%2 .ptr] : Ptr[u8]
+>   %4 = Read copy [*$1 .ptr] : Ptr[u8]
 >   %5 = Read copy [$3] : usize
 >   %6 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%4, %5) : Ptr[u8]
 >   %7 = Break L0 %6 : never
@@ -32,10 +32,10 @@ fn unsigned(value: u64, room: &mut Buffer[u8]) -> (usize, usize):
 >   local $1 room: &mut Buffer[u8] [param read]
 >   local $3 index: usize [read]
 >   %0 = Read copy [$0] : u64
->   %1 = Read borrow [$1] : &mut Buffer[u8]
->   %2 = Coerce %1 [Weaken -] : &Buffer[u8]
+>   %1 = Block - : ()
+>   %2 = Block - : ()
 >   %3 = Store [$3] 0:usize : ()
->   %4 = Read copy [*%2 .ptr] : Ptr[u8]
+>   %4 = Read copy [*$1 .ptr] : Ptr[u8]
 >   %5 = Read copy [$3] : usize
 >   %6 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%4, %5) : Ptr[u8]
 >   %7 = Break L0 %6 : never
