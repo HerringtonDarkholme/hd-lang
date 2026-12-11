@@ -1,0 +1,18 @@
+# @dump: counts wat
+# @build: std
+# A count primitive's call writes the count a copy or a drop of its argument
+# writes: one retain or release of the string, and a call of the struct's
+# generated count shim. The argument is lent, so each parameter keeps its
+# own drop at the body's exit (#2985).
+use std.rt.alloc.release_value
+use std.rt.alloc.retain_value
+
+struct Pair:
+    left: string
+    right: string
+
+fn counts(word: string, pair: Pair) -> void:
+    retain_value(word)
+    release_value(word)
+    retain_value(pair)
+    release_value(pair)

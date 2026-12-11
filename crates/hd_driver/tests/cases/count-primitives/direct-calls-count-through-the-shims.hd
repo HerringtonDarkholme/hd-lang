@@ -1,0 +1,22 @@
+# @dump: stdout
+# @build: std | std,checked | std,release
+# A direct call of each count primitive in std lowers to its type's count, a
+# shim call for a struct: each retain pairs with a release, so the checked
+# build's audit finds nothing left over (#2985).
+use std.rt.alloc.release_value
+use std.rt.alloc.retain_value
+
+struct Pair:
+    left: string
+    right: string
+
+pub fn main() -> void $ Console:
+    retain_value("static")
+    release_value("static")
+    word := "count " + "primitive"
+    retain_value(word)
+    release_value(word)
+    pair := Pair { left: word, right: "static" }
+    retain_value(pair)
+    release_value(pair)
+    println(pair.left)

@@ -1,0 +1,41 @@
+# @dump: stdout
+# @build: std | std,checked | std,release
+# Each count primitive moves the count word of what its argument holds by
+# one per counted reference, the struct's through its shim. The argument is
+# lent: a local keeps its count, and a new value is dropped after the call,
+# so a new pair's retain leaves its two counts and its release takes them
+# back (#2985).
+use std.rt.alloc.release_value
+use std.rt.alloc.retain_value
+use std.rt.memory.address_of
+use std.rt.memory.load_u32
+
+struct Tally:
+    n: i64
+
+struct Pair:
+    left: *Tally
+    right: *Tally
+
+fn count_at(at: usize) -> u32:
+    load_u32(at - 8)
+
+pub fn main() -> void $ Console:
+    cell := box(Tally { n: 7 })
+    at := address_of(&*cell)
+    println("new: ${count_at(at)}")
+    retain_value(cell)
+    println("retained: ${count_at(at)}")
+    release_value(cell)
+    println("released: ${count_at(at)}")
+    retain_value(Pair { left: cell, right: cell })
+    println("a new pair retained: ${count_at(at)}")
+    release_value(Pair { left: cell, right: cell })
+    println("a new pair released: ${count_at(at)}")
+    pair := Pair { left: cell, right: cell }
+    println("in a pair: ${count_at(at)}")
+    retain_value(pair)
+    println("pair retained: ${count_at(at)}")
+    release_value(pair)
+    println("pair released: ${count_at(at)}")
+    println(cell.n)

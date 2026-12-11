@@ -4526,6 +4526,9 @@ impl Em<'_, '_, '_> {
                 });
                 self.store(i)
             }
+            "count_retain" | "count_release" => {
+                self.count_primitive(args[0], key == "count_retain")
+            }
             key if crate::intrinsic_boundary(key) == Some(crate::IntrinsicBoundary::Host) => {
                 self.host_prim(i, key, args)
             }
@@ -4541,6 +4544,25 @@ impl Em<'_, '_, '_> {
             // `downcast_` and `type_id_of` keys first.
             other => unreachable!("ruled out: the intrinsic `{other}` is lowered before emission"),
         }
+    }
+
+    /// A source call of `std.rt.alloc.retain_value` or `release_value`
+    /// (`retain`): one count more or less on each counted reference of
+    /// `arg`, through the count code a value's copy and drop use
+    /// ([`Em::count_locals`]): for a struct, a call of `T`'s generated
+    /// count shim. The argument is lent, as a shim's is, and stays its
+    /// holder's. A function value's body calls this too. Static data has
+    /// no count.
+    /// O(1) code per call site; each type's shim is made once per run.
+    fn count_primitive(&mut self, arg: u32, retain: bool) -> StageResult<()> {
+        if Ref(arg).as_inst().is_none() {
+            return Ok(());
+        }
+        // ruled out: an argument moved into the call. The passes lend each
+        // parameter of an intrinsic outside `OWNING_INTRINSICS`
+        // (`hd_driver` `Env::declared_pass`), so the call never consumes it.
+        let (ls, t) = (self.computed(arg), self.ty_of(arg));
+        self.count_locals(&ls, t, retain)
     }
 
     /// `std.rt.memory`'s intrinsics on the heap, memory 0

@@ -1,0 +1,41 @@
+# @dump: stdout
+# @build: std | std,checked | std,release
+# Each count primitive used as a function value counts as its direct call
+# does: one count per counted reference its argument holds, the struct's
+# through its shim (#2985).
+use std.rt.alloc.release_value
+use std.rt.alloc.retain_value
+use std.rt.memory.address_of
+use std.rt.memory.load_u32
+
+struct Tally:
+    n: i64
+
+struct Pair:
+    left: *Tally
+    right: *Tally
+
+fn count_at(at: usize) -> u32:
+    load_u32(at - 8)
+
+fn twice(count: fn(Pair) -> void, pair: Pair) -> void:
+    count(pair)
+    count(pair)
+
+pub fn main() -> void $ Console:
+    let retain: fn(*Tally) -> void = retain_value
+    let release: fn(*Tally) -> void = release_value
+    cell := box(Tally { n: 7 })
+    at := address_of(&*cell)
+    println("new: ${count_at(at)}")
+    retain(cell)
+    println("retained: ${count_at(at)}")
+    release(cell)
+    println("released: ${count_at(at)}")
+    pair := Pair { left: cell, right: cell }
+    println("in a pair: ${count_at(at)}")
+    twice(retain_value, pair)
+    println("pair retained twice: ${count_at(at)}")
+    twice(release_value, pair)
+    println("pair released twice: ${count_at(at)}")
+    println(cell.n)
