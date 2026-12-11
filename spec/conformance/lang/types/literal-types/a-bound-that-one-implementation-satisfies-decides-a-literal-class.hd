@@ -1,0 +1,36 @@
+# test: a call's bound that one implementation alone satisfies gives an open literal class that implementation's type
+# Spec 04 Local Literal Types: types.literal.local.obligation.single.
+# expect-stdout: 2
+# expect-stdout: 6000000000
+# expect-stdout: 8
+# expect-stdout: 5
+
+trait Like[T]:
+    fn count(&self) -> usize
+
+impl[T] Like[T] for List[T]:
+    fn count(&self) -> usize:
+        self.len()
+
+fn generic[L < Like[i32]](x: &L) -> usize:
+    x.count()
+
+fn inside[U < Like[i32]](u: &U) -> usize:
+    generic(&[1, 2, 3]) + generic(u)
+
+trait Twice:
+    fn twice(self) -> i64
+
+impl Twice for i64:
+    fn twice(self) -> i64:
+        self * 2
+
+fn double[T < Twice](x: T) -> i64:
+    x.twice()
+
+pub fn main() -> void $ Console:
+    println(generic(&[1, 2]))
+    println(double(3000000000))
+    n := 4
+    println(double(n))
+    println(inside(&[7, 8]))

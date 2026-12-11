@@ -467,6 +467,11 @@ impl ParamEnv {
     }
 
     #[must_use]
+    pub fn clause_self(&self) -> &[Ty] {
+        &self.clause_self
+    }
+
+    #[must_use]
     pub fn clause_trait(&self) -> &[DefId] {
         &self.clause_trait
     }

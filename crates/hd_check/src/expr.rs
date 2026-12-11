@@ -2198,7 +2198,7 @@ impl Ck<'_, '_> {
 
     /// The open literal classes in `t`: itself, or the arguments of a
     /// tuple, a declared type such as `List`, or a reference, at any depth.
-    fn open_literals(&self, t: Ty, out: &mut Vec<Ty>) {
+    pub(crate) fn open_literals(&self, t: Ty, out: &mut Vec<Ty>) {
         let pool = self.pool();
         let t = self.infer.shallow(pool, t);
         match pool.get(t) {

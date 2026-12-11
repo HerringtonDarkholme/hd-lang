@@ -1043,6 +1043,10 @@ lang/types/literal-types/negated-literal-below-minimum.hd	type	reject:integer-li
 lang/types/literal-types/a-literal-binding-takes-the-type-a-later-statement-meets.hd	type	accept	lang/04-type-system.md#r-types.literal.local.statement
 lang/types/literal-types/a-literal-binding-meets-two-types-in-later-statements.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.literal.local.class.once
 lang/types/literal-types/a-trait-call-on-an-open-literal-waits-for-its-type.hd	runtime	accept	lang/04-type-system.md#r-types.literal.local.obligation
+lang/types/literal-types/a-bound-that-one-implementation-satisfies-decides-a-literal-class.hd	runtime	accept	lang/04-type-system.md#r-types.literal.local.obligation.single
+lang/types/literal-types/an-empty-list-takes-its-element-type-from-the-one-implementation.hd	runtime	accept	lang/04-type-system.md#r-types.literal.local.obligation.single
+lang/types/literal-types/a-bound-that-two-implementations-satisfy-leaves-a-literal-to-its-default.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.literal.local.obligation.single
+lang/types/literal-types/a-signed-literal-takes-no-unsigned-implementation-of-a-bound.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.literal.local.obligation.single
 lang/types/literal-types/a-method-call-settles-an-open-literal-to-its-default.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.literal.local.method
 lang/types/literal-types/literal-branch-one-expression.hd	type	accept	lang/04-type-system.md#r-types.literal.local.block
 lang/types/literal-types/literal-closure-return-paths.hd	type	accept	lang/04-type-system.md#r-types.literal.local.form.closure-return

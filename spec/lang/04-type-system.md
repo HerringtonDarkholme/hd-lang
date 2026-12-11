@@ -303,7 +303,8 @@ fn total(price: i64, items: List[string]) -> i64:
 8. r[types.literal.local.statement] A binding of an open class keeps the class. A later statement that meets a type decides the binding's type and every literal of its class.
 9. r[types.literal.local.method] A method call whose receiver is an open class settles the class at the call, to its default type. A requirement key that names an open class settles it the same way, where the key is required. A later statement does not change it.
 10. r[types.literal.local.obligation] A trait bound of a call whose argument is an open class is checked once the class's type is decided: where it meets a type, or at the end of the body.
-11. r[types.literal.local.block] A block of two or more statements inside an expression is not part of it. A branch, arm, or closure body that is one expression is part of it.
+11. r[types.literal.local.obligation.single] When exactly one implementation can satisfy such a bound, its types decide the open classes and the unknown parts of the argument's type, as in `generic(&[1, 2])` for `fn generic[L < Like[i32]](x: &L)` and the one `impl[T] Like[T] for List[T]`. A signed literal takes no unsigned type this way. With no such implementation or several, or when a bound of the enclosing generic function may satisfy it, the bound waits by [`types.literal.local.obligation`](#r-types.literal.local.obligation).
+12. r[types.literal.local.block] A block of two or more statements inside an expression is not part of it. A branch, arm, or closure body that is one expression is part of it.
 
 ```text
 fn take(n: i32) -> i32:
