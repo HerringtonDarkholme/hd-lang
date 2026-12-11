@@ -5,6 +5,7 @@
   (import "fixture" "release_value[std.encoding.json.Json]" (func $"release_value[std.encoding.json.Json]" (param i32 i32 i32 i64 f64 i32)))
   (import "fixture" "impl[T < ?Copy] T?.is_none[std.encoding.json.Json]" (func $"impl[T < ?Copy] T?.is_none[std.encoding.json.Json]" (param i32) (result i32)))
   (import "fixture" "release_value[std.encoding.json.Json?]" (func $"release_value[std.encoding.json.Json?]" (param i32 i32 i32 i64 f64 i32)))
+  (import "fixture" "assert.reason" (func $assert.reason (param i32) (result i32 i32)))
   (import "fixture" "assert" (func $assert (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl JsonObject.get" (func $"impl JsonObject.get" (param i32 i32 i32) (result i32 i32 i32 i64 f64 i32)))
@@ -159,15 +160,10 @@
       end
       i32.const 0
       local.set $t0
-      block
-        block
-          i32.const 16 ;; &""
-          i32.const 0
-          local.set $t0
-          local.set $t3
-          br 0
-        end
-      end
+      local.get $t4
+      call $assert.reason
+      local.set $t0
+      local.set $t3
       local.get $t4
       local.get $t3
       local.get $t0

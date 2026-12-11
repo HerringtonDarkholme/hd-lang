@@ -43,6 +43,7 @@ pub fn main() -> void $ Console:
 >   release string (last use)
     println("${g.admit(alias)}")
 >   release *mut app.main.Gate (last use)
+>   retain string (stored)
 == @build: release
 # @dump: stdout counts
 # @build: dev | release

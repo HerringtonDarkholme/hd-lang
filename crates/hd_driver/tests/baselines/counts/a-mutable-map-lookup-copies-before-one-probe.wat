@@ -5,7 +5,7 @@
   (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i32 i64) (result i32)))
   (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $find (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 5 |     values.get_mut(key)
     block

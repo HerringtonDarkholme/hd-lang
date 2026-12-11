@@ -19,17 +19,16 @@ fn same[T](a: &T, b: &T) -> bool:
 fn take![T < 'static](value: T) -> T $ Clock:
 > std/rt_tests.stage_case/take
 >   local $0 value: T [param read captured]
->   local $1 count: i64 [read]
->   %0 = Retain %28 Cold local $0 #0 : ()
->   %1 = Retain %28 Entry local $0 #0 : ()
->   %5 = Retain %28 Cold referent $0 #8 : ()
->   %6 = Release %28 FrameDrop referent $0 #2 : ()
->   %7 = Release %28 Exit referent $0 #8 : ()
+>   %0 = Retain %23 Cold local $0 #0 : ()
+>   %1 = Retain %23 Entry local $0 #0 : ()
+>   %5 = Retain %23 Cold referent $0 #8 : ()
+>   %6 = Release %23 FrameDrop referent $0 #2 : ()
+>   %7 = Release %23 Exit referent $0 #8 : ()
     _ := same(&value, &value)
->   %2 = Retain %28 Cold row #0 : ()
->   %3 = Retain %28 Materialize row #0 : ()
->   %4 = Release %28 FrameDrop row #2 : ()
->   %8 = Release %28 FrameDrop child #2 : ()
+>   %2 = Retain %23 Cold row #0 : ()
+>   %3 = Retain %23 Materialize row #0 : ()
+>   %4 = Release %23 FrameDrop row #2 : ()
+>   %8 = Release %23 FrameDrop child #2 : ()
 >   %9 = Box #0 #1 : ()
 >   %10 = Ref local [$0] : &T
 >   %11 = Coerce %10 [Weaken -] : &T
@@ -37,30 +36,25 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   %13 = Call std/rt_tests.stage_case/same[T] (%11, %12) : bool
 >   %14 = Drop [%12] : ()
 >   %15 = Drop [%11] : ()
->   %28 = Block %25 : T
->   %32 = Intrinsic ParamOwned [0:i32] : bool
->   %33 = Drop [$0] : ()
->   %34 = Block - : ()
->   %35 = If %32 [%34 -] : ()
->   %36 = Block - : ()
+>   %23 = Block %20 : T
+>   %27 = Intrinsic ParamOwned [0:i32] : bool
+>   %28 = Drop [$0] : ()
+>   %29 = Block - : ()
+>   %30 = If %27 [%29 -] : ()
+>   %31 = Block - : ()
     sleep!(ms(1))
->   %16 = Store [$1] 1:i64 : ()
->   %17 = Read copy [$1] : i64
->   %18 = Call std/time/impl Duration.milliseconds[] (%17) : Duration
->   %19 = Break L0 %18 : never
->   %20 = Block - : Duration
->   %21 = Scope %20 [] : Duration
->   %22 = Await std/time/sleep[] (%21) : ()
->   %23 = Release %22 Operation child #2 : ()
+>   %16 = Call std/time/ms[] (1:i64) : Duration
+>   %17 = Await std/time/sleep[] (%16) : ()
+>   %18 = Release %17 Operation child #2 : ()
     value
->   %24 = FlagClear [$0] #2 : ()
->   %25 = Read move [$0] : T
->   %26 = Intrinsic Empty [] : ()
->   %27 = Drop [$0] : ()
+>   %19 = FlagClear [$0] #1 : ()
+>   %20 = Read move [$0] : T
+>   %21 = Intrinsic Empty [] : ()
+>   %22 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 cell
->   cancel %22 releases [%2147483648 %4294967295]
->   cancel %28 releases [%16 %32]
+>   cancel %17 releases [%2147483648 %4294967295]
+>   cancel %23 releases [%16 %27]
 
 @cold
 > std/rt_tests.stage_case/stack

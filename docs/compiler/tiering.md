@@ -85,8 +85,8 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   is instantiated from its item's checked body, then the generated
   structure folds and the inliner run at its type arguments
   (`Env::fold_and_inline` in `hd_driver/src/own.rs`), then the ownership
-  passes. The dev inliner considers std functions and user functions
-  marked `@inline`; release considers every user function
+  passes. The dev inliner considers hinted functions, including derived
+  walks; release considers every ordinary function
   (`hd_opt::inline`).
 - Only the link passes valid code needs (`Module::finish_link`,
   `hd_wasm/src/module.rs`). The fold of `std.rt` init constants
@@ -289,7 +289,7 @@ instance requested inside a specialized instance is the last
 | | Dev (`hd run`, `hd test`, REPL) | Optimized (`--release`, including `hd test --release`) |
 | --- | --- | --- |
 | profile | debug or test: checks on | release (wrapping) or test (checks on) |
-| hd passes | structure folds and std/`@inline` inlining | body plans, instance transforms and release summaries |
+| hd passes | structure folds and hinted inlining, including derived walks | body plans, instance transforms and release summaries |
 | layouts | the same as release | the same as dev |
 | names | the `name` section | `hd.names` |
 | engine | Cranelift `None`, backtracking | Cranelift `Speed`, backtracking |

@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $"widen[{open row}]" (param $callback i32) (param $ctx i32) (result i32)
     ;; 34 |     callback
     block

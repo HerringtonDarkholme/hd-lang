@@ -6,7 +6,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64)
     ;; 21 |     callback() + middle(callback)
@@ -54,7 +54,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
     block
-      i32.const 356 ;; &vtable[main#1]
+      i32.const 432 ;; &vtable[main#1]
       local.set $t0
       local.get $t0
       call $outer

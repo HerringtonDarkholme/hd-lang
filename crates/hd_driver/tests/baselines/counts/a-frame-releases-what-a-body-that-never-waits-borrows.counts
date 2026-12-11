@@ -44,3 +44,4 @@ pub fn main!() -> void $ Console:
 >   release Suspend[usize] (last use)
     println("$a")
 >   release counted reference (last use)
+>   retain string (stored)

@@ -89,57 +89,36 @@ fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
 >   local $0 p: *mut Slots [param read]
 >   local $1 alias: *mut Slots [param read]
 >   local $2 r: &string [:= read assigned]
->   local $3 self: &string? [read]
->   local $4 message: string [read]
->   local $5 value: &string [read assigned]
 >   %0 = Read borrow [$0] : *mut Slots
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Coerce %0 [Weaken -] : *Slots
 >   %3 = Call app/main/impl Slots.get_ref[] (%2) : &string?
->   %4 = Store [$3] %3 : ()
->   %5 = Store [$4] "slot" : ()
->   %6 = Read borrow [$3] : &string?
->   %7 = Read move [$3 as #1 .0] : &string
->   %8 = Intrinsic Empty [] : ()
->   %9 = Block %7 : &string
->   %10 = Read borrow [$4] : string
->   %11 = Call std/core/panic[] (%10) : never
->   %12 = Block - : never
->   %13 = Read borrow [%6 as #1 .0] : &string
->   %14 = Store [$5] %13 : ()
->   %16 = Block - : never
->   %19 = SwitchTag %6 [#1 %16 %18] : never
->   %20 = Block - : never
->   %21 = Match %6 [%20 %9 %12] : &string
->   %22 = Break L0 %21 : never
->   %23 = Block - : &string
->   %24 = Scope %23 [] : &string
->   %25 = Drop [$4] : ()
->   %26 = Call app/main/keep[] (%24) : &string
->   %27 = Drop [%24] : ()
->   %28 = Store [$2] %26 : ()
->   %38 = Intrinsic ParamOwned [0:i32] : bool
->   %39 = Drop [$0] : ()
->   %40 = Block - : ()
->   %41 = If %38 [%40 -] : ()
->   %42 = Release %48 Exit local $0 #2 : ()
->   %43 = Intrinsic ParamOwned [1:i32] : bool
->   %44 = Drop [$1] : ()
->   %45 = Block - : ()
->   %46 = If %43 [%45 -] : ()
->   %47 = Release %48 Exit local $1 #2 : ()
->   %48 = Block %34 : string
+>   %4 = Call std/option/impl[T < ?Copy] T?.expect[&string] (%3, "slot") : &string
+>   %5 = Call app/main/keep[] (%4) : &string
+>   %6 = Drop [%4] : ()
+>   %7 = Store [$2] %5 : ()
+>   %17 = Intrinsic ParamOwned [0:i32] : bool
+>   %18 = Drop [$0] : ()
+>   %19 = Block - : ()
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Release %27 Exit local $0 #2 : ()
+>   %22 = Intrinsic ParamOwned [1:i32] : bool
+>   %23 = Drop [$1] : ()
+>   %24 = Block - : ()
+>   %25 = If %22 [%24 -] : ()
+>   %26 = Release %27 Exit local $1 #2 : ()
+>   %27 = Block %13 : string
     alias.push()
->   %29 = Read borrow [$1] : *mut Slots
->   %30 = LoanBegin %29 #0 : ()
->   %31 = LoanBegin %29 #2 : ()
->   %32 = Call app/main/impl Slots.push[] (%29) : ()
->   %33 = LoanClose %30 : ()
+>   %8 = Read borrow [$1] : *mut Slots
+>   %9 = LoanBegin %8 #0 : ()
+>   %10 = LoanBegin %8 #2 : ()
+>   %11 = Call app/main/impl Slots.push[] (%8) : ()
+>   %12 = LoanClose %9 : ()
     *r
->   %34 = Read copy [*$2] : string
->   %35 = Retain %34 Value #0 : ()
->   %36 = LoanClose %1 : ()
->   %37 = Drop [$2] : ()
+>   %13 = Read copy [*$2] : string
+>   %14 = Retain %13 Value #0 : ()
+>   %15 = LoanClose %1 : ()
+>   %16 = Drop [$2] : ()
 
 fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
     r := fwd(p.get_ref().expect("slot"))
@@ -148,61 +127,40 @@ fn through_inline(p: *mut Slots, alias: *mut Slots) -> string:
 >   local $1 alias: *mut Slots [param read]
 >   local $2 r: &string [:= read assigned]
 >   local $3 value: &string [read]
->   local $4 self: &string? [read]
->   local $5 message: string [read]
->   local $6 value: &string [read assigned]
 >   %0 = Read borrow [$0] : *mut Slots
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Coerce %0 [Weaken -] : *Slots
 >   %3 = Call app/main/impl Slots.get_ref[] (%2) : &string?
->   %4 = Store [$4] %3 : ()
->   %5 = Store [$5] "slot" : ()
->   %6 = Read borrow [$4] : &string?
->   %7 = Read move [$4 as #1 .0] : &string
->   %8 = Intrinsic Empty [] : ()
->   %9 = Block %7 : &string
->   %10 = Read borrow [$5] : string
->   %11 = Call std/core/panic[] (%10) : never
->   %12 = Block - : never
->   %13 = Read borrow [%6 as #1 .0] : &string
->   %14 = Store [$6] %13 : ()
->   %16 = Block - : never
->   %19 = SwitchTag %6 [#1 %16 %18] : never
->   %20 = Block - : never
->   %21 = Match %6 [%20 %9 %12] : &string
->   %22 = Break L1 %21 : never
->   %23 = Block - : &string
->   %24 = Scope %23 [] : &string
->   %25 = Drop [$5] : ()
->   %26 = Store [$3] %24 : ()
->   %27 = Read move [$3] : &string
->   %28 = Intrinsic Empty [] : ()
->   %29 = Break L0 %27 : never
->   %30 = Block - : &string
->   %31 = Scope %30 [] : &string
->   %32 = Store [$2] %31 : ()
->   %42 = Intrinsic ParamOwned [0:i32] : bool
->   %43 = Drop [$0] : ()
->   %44 = Block - : ()
->   %45 = If %42 [%44 -] : ()
->   %46 = Release %52 Exit local $0 #2 : ()
->   %47 = Intrinsic ParamOwned [1:i32] : bool
->   %48 = Drop [$1] : ()
->   %49 = Block - : ()
->   %50 = If %47 [%49 -] : ()
->   %51 = Release %52 Exit local $1 #2 : ()
->   %52 = Block %38 : string
+>   %4 = Call std/option/impl[T < ?Copy] T?.expect[&string] (%3, "slot") : &string
+>   %5 = Store [$3] %4 : ()
+>   %6 = Read move [$3] : &string
+>   %7 = Intrinsic Empty [] : ()
+>   %8 = Break L0 %6 : never
+>   %9 = Block - : &string
+>   %10 = Scope %9 [] : &string
+>   %11 = Store [$2] %10 : ()
+>   %21 = Intrinsic ParamOwned [0:i32] : bool
+>   %22 = Drop [$0] : ()
+>   %23 = Block - : ()
+>   %24 = If %21 [%23 -] : ()
+>   %25 = Release %31 Exit local $0 #2 : ()
+>   %26 = Intrinsic ParamOwned [1:i32] : bool
+>   %27 = Drop [$1] : ()
+>   %28 = Block - : ()
+>   %29 = If %26 [%28 -] : ()
+>   %30 = Release %31 Exit local $1 #2 : ()
+>   %31 = Block %17 : string
     alias.push()
->   %33 = Read borrow [$1] : *mut Slots
->   %34 = LoanBegin %33 #0 : ()
->   %35 = LoanBegin %33 #2 : ()
->   %36 = Call app/main/impl Slots.push[] (%33) : ()
->   %37 = LoanClose %34 : ()
+>   %12 = Read borrow [$1] : *mut Slots
+>   %13 = LoanBegin %12 #0 : ()
+>   %14 = LoanBegin %12 #2 : ()
+>   %15 = Call app/main/impl Slots.push[] (%12) : ()
+>   %16 = LoanClose %13 : ()
     *r
->   %38 = Read copy [*$2] : string
->   %39 = Retain %38 Value #0 : ()
->   %40 = LoanClose %1 : ()
->   %41 = Drop [$2] : ()
+>   %17 = Read copy [*$2] : string
+>   %18 = Retain %17 Value #0 : ()
+>   %19 = LoanClose %1 : ()
+>   %20 = Drop [$2] : ()
 
 pub fn main() -> void $ Console:
     p := box(Slots { items: ["original-" + "z".repeat(40)] })

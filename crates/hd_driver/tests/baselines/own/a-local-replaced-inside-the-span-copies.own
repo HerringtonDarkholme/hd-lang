@@ -15,3 +15,4 @@ app/main/reassigned
   %14 = Block 1:usize : usize
   %15 = If %7 [%12 %14] : usize
   exit sub 0 drops [$0 $1]
+  storage sub 0: $4 slot

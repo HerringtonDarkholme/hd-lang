@@ -39,7 +39,7 @@ checking.
   `--release`. Both instantiate each instance, run the structure folds
   and inliner, then run ownership in that order. Planned body passes
   and release summaries run in the optimized pipeline only. The dev
-  inliner considers std and `@inline` functions; dev links run only the
+  inliner considers hinted functions, including derived walks; dev links run only the
   cleanup passes valid code needs, as [tiering.md](tiering.md#22-what-it-runs)
   records.
 - The first release targets Wasm only, run on wasmtime inside `hd` or on

@@ -2,18 +2,21 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl StringBuilder #2.spec_precision" (func $"impl StringBuilder #2.spec_precision" (param i32) (result i32)))
-  (import "fixture" "impl f64 #3.to_fixed" (func $"impl f64 #3.to_fixed" (param f64 i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder #2.fixed_text" (func $"impl StringBuilder #2.fixed_text" (param f64 i32) (result i32 i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder #2.char_prefix" (func $"impl StringBuilder #2.char_prefix" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder #2.int_len" (func $"impl StringBuilder #2.int_len" (param i64 i32 i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder #2.pad_len" (func $"impl StringBuilder #2.pad_len" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
+  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder #2.room_fill" (func $"impl StringBuilder #2.room_fill" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder #2.room_int" (func $"impl StringBuilder #2.room_int" (param i32 i32 i64 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $fixed (param $value f64) (result i32 i32) (local $value.0 i32) (local $value.1 i32) (local $x i32) (local $t0 i32)
+  (func $fixed (param $t1 f64) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $x i32) (local $t0 i32)
     ;; 11 |     "${x:.2}"
     global.get $stack
     global.get $stack_limit
@@ -37,41 +40,30 @@
     i32.add
     local.set $x
     local.get $x
-    local.get $value
+    local.get $t1
     f64.store $heap
     block
       local.get $x
       f64.load $heap
-      local.set $value
+      local.set $t1
       i32.const 0
       local.set $x
+      local.get $t1
       i32.const 2
-      local.set $x
-      block
-        block
-          local.get $x
-          call $"impl StringBuilder #2.spec_precision"
-          local.set $x
-          local.get $value
-          local.get $x
-          call $"impl f64 #3.to_fixed"
-          local.set $value.1
-          local.set $value.0
-          br 0
-        end
-      end
+      call $"impl StringBuilder #2.fixed_text"
+      local.set $t2
+      local.set $t3
+      local.get $t3
+      call $retain
       i32.const 0
       local.set $x
-      block
-        block
-          local.get $value.1
-          local.set $x
-          br 0
-        end
-      end
+      local.get $t3
+      local.get $t2
+      call $"impl StringBuilder.text_width"
+      local.set $x
     end
-    local.get $value.0
-    local.get $value.1
+    local.get $t3
+    local.get $t2
     local.get $t0
     i32.const 16
     i32.add
@@ -94,18 +86,17 @@
       call $"impl StringBuilder #2.char_prefix"
       local.set $s.0
       local.set $s.1
-      block
-        block
-          local.get $s.0
-          local.set $t0
-          br 0
-        end
-      end
+      local.get $s.1
+      call $retain
+      local.get $s.1
+      local.get $s.0
+      call $"impl StringBuilder.text_width"
+      local.set $t0
     end
     local.get $s.1
     local.get $s.0
   )
-  (func $padded (param $chars i32) (result i32 i32) (local $result.0 i32) (local $size i32) (local $n i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $at i32) (local $offset i32) (local $fill i32)
+  (func $padded (param $t1 i32) (result i32 i32) (local $t7 i32) (local $n i32) (local $t0 i32) (local $t2 i64) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t8 i32)
     ;; 8 |     "${n:>8}"
     global.get $stack
     global.get $stack_limit
@@ -129,149 +120,78 @@
     i32.add
     local.set $n
     local.get $n
-    local.get $chars
+    local.get $t1
     i32.store $heap
     block
       local.get $n
       i32.load $heap
-      local.set $chars
-      i32.const 0
-      local.set $n
-      local.get $chars
-      i64.extend_i32_s
       local.set $t1
       i32.const 0
       local.set $n
       local.get $t1
+      i64.extend_i32_s
+      local.set $t2
+      i32.const 0
+      local.set $n
+      local.get $t2
       i32.const 10
       i32.const 0
       i32.const 0
       call $"impl StringBuilder #2.int_len"
-      local.set $chars
+      local.set $t1
       i32.const 8
+      local.get $t1
+      call $"impl StringBuilder #2.pad_len"
       local.set $n
-      block
-        block
-          local.get $n
-          local.get $chars
-          i32.gt_u
-          local.set $t2
-          local.get $t2
-          if
-            local.get $n
-            i64.extend_i32_u
-            local.set $t3
-            local.get $chars
-            i64.extend_i32_u
-            local.set $t4
-            local.get $t3
-            local.get $t4
-            i64.sub
-            local.set $t3
-            local.get $t3
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $t3
-            i32.wrap_i64
-            local.set $n
-          else
-            i32.const 0
-            local.set $n
-          end
-          br 0
-        end
-      end
       i32.const 0
       local.get $n
       i32.add
-      local.set $t2
-      local.get $t2
-      i64.extend_i32_u
       local.set $t3
-      local.get $chars
+      local.get $t3
       i64.extend_i32_u
       local.set $t4
-      local.get $t3
+      local.get $t1
+      i64.extend_i32_u
+      local.set $t5
       local.get $t4
+      local.get $t5
       i64.add
-      local.set $t3
-      local.get $t3
+      local.set $t4
+      local.get $t4
       i64.const 4294967295
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t3
+      local.get $t4
       i32.wrap_i64
-      local.set $size
-      block
-        block
-          i32.const 16
-          local.set $result.0
-          local.get $size
-          if
-            local.get $size
-            call $rt:str
-            local.set $result.0
-          end
-          br 0
-        end
-      end
-      block
-        block
-          local.get $result.0
-          local.set $at
-          br 0
-        end
-      end
+      local.set $t6
+      local.get $t6
+      call $"impl StringBuilder.value_new"
+      local.set $t6
+      local.set $t7
+      local.get $t7
+      call $retain
+      local.get $t7
+      local.get $t6
+      call $"impl StringBuilder.value_at"
+      local.set $t8
+      local.get $t8
       i32.const 0
-      local.set $offset
       i32.const 32
-      local.set $fill
-      block
-        block
-          local.get $at
-          i64.extend_i32_u
-          local.set $t3
-          local.get $offset
-          i64.extend_i32_u
-          local.set $t4
-          local.get $t3
-          local.get $t4
-          i64.add
-          local.set $t3
-          local.get $t3
-          i64.const 4294967295
-          i64.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t3
-          i32.wrap_i64
-          local.set $offset
-          local.get $offset
-          local.get $fill
-          local.get $n
-          call $write_fill
-          br 0
-        end
-      end
-      local.get $at
+      local.get $n
+      call $"impl StringBuilder #2.room_fill"
+      local.get $t8
+      local.get $t3
       local.get $t2
-      local.get $t1
       i32.const 10
       i32.const 0
-      local.get $chars
+      local.get $t1
       call $"impl StringBuilder #2.room_int"
     end
-    local.get $result.0
-    local.get $size
+    local.get $t7
+    local.get $t6
     local.get $t0
     i32.const 16
     i32.add

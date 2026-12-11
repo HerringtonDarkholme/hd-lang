@@ -185,7 +185,7 @@
             local.get $t3
             local.set $xs
             local.get $xs
-            i32.const 403 ;; &"a"
+            i32.const 359 ;; &"a"
             i32.store $heap offset=16
             local.get $xs
             i32.const 1

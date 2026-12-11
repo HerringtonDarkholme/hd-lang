@@ -124,42 +124,42 @@ fn use_generic(m: Members[i32], xs: List[Wrap[string]], i: usize) -> i64:
 >   local $0 m: Members[i32] [param read]
 >   local $1 xs: List[Wrap[string]] [param read]
 >   local $2 i: usize [param read]
->   local $3 name: string [:= read assigned]
->   %0 = Retain %32 Entry local $0 #0 : ()
->   %1 = Retain %32 Entry local $1 #0 : ()
+>   local $3 name: string [:= read assigned captured]
+>   %0 = Retain %31 Entry local $0 #0 : ()
+>   %1 = Retain %31 Entry local $1 #0 : ()
     name := m.name_at(i)
 >   %2 = Read copy [$0] : Members[i32]
 >   %3 = Retain %2 Value #0 : ()
 >   %4 = Read copy [$2] : usize
 >   %5 = Call app/main/impl[T] Members[T].name_at[i32] (%2, %4) : string
->   %6 = Store [$3] %5 : ()
->   %32 = Block 0:i64 : i64
+>   %6 = Box #3 #0 : ()
+>   %7 = Store [$3] %5 : ()
+>   %31 = Block 0:i64 : i64
     if m.position_at(i) + n_at(xs, i) + name.len() > 0:
->   %7 = Read copy [$0] : Members[i32]
->   %8 = Retain %7 Value #0 : ()
->   %9 = Read copy [$2] : usize
->   %10 = Call app/main/impl[T] Members[T].position_at[i32] (%7, %9) : usize
->   %11 = Read move [$1] : List[Wrap[string]]
->   %12 = Intrinsic Empty [] : ()
->   %13 = Read copy [$2] : usize
->   %14 = Call app/main/n_at[string] (%11, %13) : usize
->   %15 = Prim Add [%10 %14] : usize
->   %16 = Read borrow [$3] : string
->   %17 = Call std/core/bytes_len[] (%16) : usize
->   %18 = Break L0 %17 : never
->   %19 = Block - : usize
->   %20 = Scope %19 [] : usize
->   %21 = Drop [$3] : ()
->   %22 = Prim Add [%15 %20] : usize
->   %23 = Prim Gt [%22 0:usize] : bool
->   %30 = If %23 [%29 -] : ()
->   %31 = Drop [$0] : ()
+>   %8 = Read copy [$0] : Members[i32]
+>   %9 = Retain %8 Value #0 : ()
+>   %10 = Read copy [$2] : usize
+>   %11 = Call app/main/impl[T] Members[T].position_at[i32] (%8, %10) : usize
+>   %12 = Read move [$1] : List[Wrap[string]]
+>   %13 = Intrinsic Empty [] : ()
+>   %14 = Read copy [$2] : usize
+>   %15 = Call app/main/n_at[string] (%12, %14) : usize
+>   %16 = Prim Add [%11 %15] : usize
+>   %17 = Ref local frame [$3] : &string
+>   %18 = Call std/text/impl string.len[] (%17) : usize
+>   %19 = LoanEnd [%17] : ()
+>   %20 = Drop [$3] : ()
+>   %21 = Prim Add [%16 %18] : usize
+>   %22 = Prim Gt [%21 0:usize] : bool
+>   %29 = If %22 [%28 -] : ()
+>   %30 = Drop [$0] : ()
         return m.y_at(i)
->   %24 = Read move [$0] : Members[i32]
->   %25 = Intrinsic Empty [] : ()
->   %26 = Read copy [$2] : usize
->   %27 = Call app/main/impl[T] Members[T].y_at[i32] (%24, %26) : i64
->   %28 = Return %27 : never
->   %29 = Block - : never
+>   %23 = Read move [$0] : Members[i32]
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Read copy [$2] : usize
+>   %26 = Call app/main/impl[T] Members[T].y_at[i32] (%23, %25) : i64
+>   %27 = Return %26 : never
+>   %28 = Block - : never
 >   exit sub 0 drops [$0 $1]
+>   storage sub 0: $3 slot
     0

@@ -3,79 +3,52 @@ app/main/read_after_finish
   local $0 owner: Owner [param read]
   local $1 owner: Owner [read assigned captured captured-assigned]
   local $2 source: *mut dyn Source [:= read assigned]
-  local $3 count: i64 [read]
-  local $4 self: *mut dyn Source? [read]
-  local $5 message: string [read]
-  local $6 value: *mut dyn Source [read assigned]
-  local $7 $temporary_owner: bool [read assigned]
+  local $3 $temporary_owner: bool [read assigned]
   %0 = Intrinsic ParamOwned [0:i32] : bool
-  %1 = Store [$7] %0 : ()
-  %2 = Retain %58 Cold row #0 : ()
-  %3 = Retain %58 Materialize row #0 : ()
-  %4 = Release %58 FrameDrop row #2 : ()
-  %5 = Release %58 FrameDrop child #2 : ()
+  %1 = Store [$3] %0 : ()
+  %2 = Retain %32 Cold row #0 : ()
+  %3 = Retain %32 Materialize row #0 : ()
+  %4 = Release %32 FrameDrop row #2 : ()
+  %5 = Release %32 FrameDrop child #2 : ()
   %6 = Read move [$0] : Owner
   %7 = Intrinsic Empty [] : ()
-  %8 = FlagClear [$0] #7 : ()
+  %8 = FlagClear [$0] #3 : ()
   %9 = Box #1 #1 : ()
   %10 = Store [$1] %6 : ()
-  %11 = FlagSet [$1] #8 : ()
+  %11 = FlagSet [$1] #4 : ()
   %12 = Ref mut local [$1] : &mut Owner
   %13 = Call app/main/impl Owner.take[] (%12) : *mut dyn Source?
   %14 = LoanEnd [%12] : ()
-  %15 = Store [$4] %13 : ()
-  %16 = Store [$5] "part" : ()
-  %17 = Read borrow [$4] : *mut dyn Source?
-  %18 = Read move [$4 as #1 .0] : *mut dyn Source
+  %15 = Call std/option/impl[T < ?Copy] T?.expect[*mut dyn Source] (%13, "part") : *mut dyn Source
+  %16 = Store [$2] %15 : ()
+  %17 = FlagClear [$1] #4 : ()
+  %18 = Read move [$1] : Owner
   %19 = Intrinsic Empty [] : ()
-  %20 = Block %18 : *mut dyn Source
-  %21 = Read borrow [$5] : string
-  %22 = Call std/core/panic[] (%21) : never
-  %23 = Block - : never
-  %24 = Read borrow [%17 as #1 .0] : *mut dyn Source
-  %25 = Store [$6] %24 : ()
-  %27 = Block - : never
-  %30 = SwitchTag %17 [#1 %27 %29] : never
-  %31 = Block - : never
-  %32 = Match %17 [%31 %20 %23] : *mut dyn Source
-  %33 = Break L1 %32 : never
-  %34 = Block - : *mut dyn Source
-  %35 = Scope %34 [] : *mut dyn Source
-  %36 = Drop [$5] : ()
-  %37 = Store [$2] %35 : ()
-  %38 = FlagClear [$1] #8 : ()
-  %39 = Read move [$1] : Owner
-  %40 = Intrinsic Empty [] : ()
-  %41 = Drop [$1] : ()
-  %42 = Await app/main/impl Owner.finish[] (%39) : ()
-  %43 = Release %42 Operation child #2 : ()
-  %44 = Store [$3] 1:i64 : ()
-  %45 = Read copy [$3] : i64
-  %46 = Call std/time/impl Duration.milliseconds[] (%45) : Duration
-  %47 = Break L0 %46 : never
-  %48 = Block - : Duration
-  %49 = Scope %48 [] : Duration
-  %50 = Await std/time/sleep[] (%49) : ()
-  %51 = Release %50 Operation child #2 : ()
-  %52 = Read borrow [*$2] : Source
-  %53 = LoanBegin %52 #0 : ()
-  %54 = LoanBegin %52 #2 : ()
-  %55 = Call app/main/Source.next for Source [] via TraitValue (%52) : i32
-  %56 = LoanClose %53 : ()
-  %57 = Drop [$2] : ()
-  %58 = Block %55 : i32
-  %65 = Intrinsic ParamOwned [0:i32] : bool
-  %66 = Read copy [$7] : bool
-  %67 = Drop [$0] : ()
-  %68 = Block - : ()
-  %69 = If %66 [%68 -] : ()
-  %70 = Block - : ()
-  %71 = If %65 [%70 -] : ()
-  %72 = Block - : ()
+  %20 = Drop [$1] : ()
+  %21 = Await app/main/impl Owner.finish[] (%18) : ()
+  %22 = Release %21 Operation child #2 : ()
+  %23 = Call std/time/ms[] (1:i64) : Duration
+  %24 = Await std/time/sleep[] (%23) : ()
+  %25 = Release %24 Operation child #2 : ()
+  %26 = Read borrow [*$2] : Source
+  %27 = LoanBegin %26 #0 : ()
+  %28 = LoanBegin %26 #2 : ()
+  %29 = Call app/main/Source.next for Source [] via TraitValue (%26) : i32
+  %30 = LoanClose %27 : ()
+  %31 = Drop [$2] : ()
+  %32 = Block %29 : i32
+  %39 = Intrinsic ParamOwned [0:i32] : bool
+  %40 = Read copy [$3] : bool
+  %41 = Drop [$0] : ()
+  %42 = Block - : ()
+  %43 = If %40 [%42 -] : ()
+  %44 = Block - : ()
+  %45 = If %39 [%44 -] : ()
+  %46 = Block - : ()
   exit sub 0 drops [$0 $2]
-  exit sub 0 nodes: %64 -> out
-  exit sub 0 entries: %59 -> %64, %61 -> %64
+  exit sub 0 nodes: %38 -> out
+  exit sub 0 entries: %33 -> %38, %35 -> %38
   storage sub 0: $1 cell
-  cancel %42 releases [%4294967295]
-  cancel %50 releases [%4294967295]
-  cancel %58 releases [%16 %65]
+  cancel %21 releases [%4294967295]
+  cancel %24 releases [%4294967295]
+  cancel %32 releases [%16 %39]

@@ -1,7 +1,9 @@
 # @dump: own counts
-# A `:=` of a local whose local is read again later borrows it, even when
+# @build: dev | release
+# In release, a `:=` of a local read again later borrows it, even when
 # a consumer takes a part of the binding: that part is copied alone, not
 # all of the binding's value (an inlined `fact` binding its `self`, #165).
+# Dev's outlined calls conservatively copy the whole binding instead.
 # When the binding's read could move, it still copies into the binding.
 struct Facts:
     items: List[string]

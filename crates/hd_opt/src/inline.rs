@@ -76,7 +76,7 @@ pub trait InlineEnv: ProgramEnv {
     /// The run's type pool.
     fn pool(&self) -> &InternPool;
     /// The run's [`Memo`] in a release build; `None` in a dev build,
-    /// which copies only std callees and remembers no copy.
+    /// which copies hinted callees (including derived walks) and remembers no copy.
     fn memo(&self) -> Option<&Memo>;
     /// Release reuse of inlined bodies (#2826): opens a frame of what the
     /// inliner reads of the program (checked bodies, summaries) until the
@@ -93,8 +93,6 @@ pub trait InlineEnv: ProgramEnv {
     fn reads_note(&self, _reads: &CopyReads) {}
     /// Notes reads of the checked bodies of `defs` in the innermost frame.
     fn reads_bodies(&self, _defs: &[DefId]) {}
-    /// The path of the module that declares `def`.
-    fn module_text(&self, def: DefId) -> Cow<'_, str>;
     /// The declaration's inlining choice (`annot.inline.*`).
     fn inline_hint(&self, def: DefId) -> InlineHint;
     /// Whether `def` is a method of a derived implementation: a
@@ -1596,13 +1594,10 @@ impl dyn InlineEnv + '_ {
     /// `@inline(.Never)` or `@cold` (`annot.inline.never`), and that does
     /// not call itself. Driven bang calls use this same preparation path,
     /// but only copies with no remaining suspension point may inline.
-    /// Dev builds consider std functions
-    /// plus explicitly decorated user functions; release builds consider all
-    /// user functions. `fits` applies the selected hint's size and
+    /// Dev builds consider hinted functions, including derived walks;
+    /// release builds consider all functions. `fits` applies the hint's size and
     /// reference policy.
     fn inline_callee(&self, def: DefId) -> Option<(Body, Hash128)> {
-        let module = self.module_text(def);
-        let std = module.starts_with("std.");
         let release = self.memo().is_some();
         let derived = self.derived_walk(def);
         let hint = if derived {
@@ -1612,7 +1607,7 @@ impl dyn InlineEnv + '_ {
         };
         let decorated = matches!(hint, InlineHint::Auto | InlineHint::Always);
         if (hint == InlineHint::Default && INLINE_LIMIT == 0)
-            || !(std || release || decorated)
+            || !(release || decorated)
             || self.intrinsic(def).is_some()
             || hint == InlineHint::Never
         {

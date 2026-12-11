@@ -9,169 +9,108 @@ fn sized!(u: UniqList[i32]) -> usize $ Clock:
     sleep!(ms(1))
 > std/rt_tests.stage_case/sized
 >   local $0 u: UniqList[i32] [param read captured]
->   local $1 count: i64 [read]
->   %0 = Retain %17 Cold row #0 : ()
->   %1 = Retain %17 Materialize row #0 : ()
->   %2 = Release %17 FrameDrop row #2 : ()
->   %3 = Release %17 FrameDrop child #2 : ()
+>   %0 = Retain %12 Cold row #0 : ()
+>   %1 = Retain %12 Materialize row #0 : ()
+>   %2 = Release %12 FrameDrop row #2 : ()
+>   %3 = Release %12 FrameDrop child #2 : ()
 >   %4 = Box #0 #1 : ()
->   %5 = Store [$1] 1:i64 : ()
->   %6 = Read copy [$1] : i64
->   %7 = Call std/time/impl Duration.milliseconds[] (%6) : Duration
->   %8 = Break L0 %7 : never
->   %9 = Block - : Duration
->   %10 = Scope %9 [] : Duration
->   %11 = Await std/time/sleep[] (%10) : ()
->   %12 = Release %11 Operation child #2 : ()
->   %17 = Block %14 : usize
->   %21 = Intrinsic ParamOwned [0:i32] : bool
->   %22 = Drop [$0] : ()
->   %23 = Block - : ()
->   %24 = If %21 [%23 -] : ()
->   %25 = Block - : ()
+>   %5 = Call std/time/ms[] (1:i64) : Duration
+>   %6 = Await std/time/sleep[] (%5) : ()
+>   %7 = Release %6 Operation child #2 : ()
+>   %12 = Block %9 : usize
+>   %16 = Intrinsic ParamOwned [0:i32] : bool
+>   %17 = Drop [$0] : ()
+>   %18 = Block - : ()
+>   %19 = If %16 [%18 -] : ()
+>   %20 = Block - : ()
     u.len()
->   %13 = Ref local [$0] : &UniqList[i32]
->   %14 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[i32] (%13) : usize
->   %15 = LoanEnd [%13] : ()
->   %16 = Drop [$0] : ()
+>   %8 = Ref local [$0] : &UniqList[i32]
+>   %9 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[i32] (%8) : usize
+>   %10 = LoanEnd [%8] : ()
+>   %11 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 cell
->   cancel %11 releases [%2147483648 %4294967295]
->   cancel %17 releases [%16 %21]
+>   cancel %6 releases [%2147483648 %4294967295]
+>   cancel %12 releases [%16 %16]
 
 pub fn main!() -> void $ Console + Clock:
     let mut u = UniqList::[i32].new()
 > std/rt_tests.stage_case/main
 >   local $0 u: UniqList[i32] [read assigned captured captured-assigned]
 >   local $1 a: usize [:= read assigned captured]
->   local $2 at: usize [read]
->   local $3 offset: usize [read]
->   local $4 value: u64 [read]
->   local $5 width: usize [read]
->   local $6 result: string [read]
->   local $7 size: usize [read]
->   local $8 value: u64 [read]
->   local $9 self: &mut UniqList[i32] [read]
->   local $10 value: i32 [read]
->   local $11 size: usize [:= read assigned]
->   local $12 left: usize [read]
->   local $13 right: usize [read]
->   %0 = Retain %112 Cold row #0 : ()
->   %1 = Retain %112 Materialize row #0 : ()
->   %2 = Release %112 FrameDrop row #2 : ()
->   %3 = Release %112 FrameDrop child #2 : ()
->   %4 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[i32] (0:usize) : UniqList[i32]
->   %5 = Break L6 %4 : never
->   %6 = Block - : UniqList[i32]
->   %7 = Scope %6 [] : UniqList[i32]
->   %8 = Box #0 #1 : ()
->   %9 = Store [$0] %7 : ()
->   %10 = FlagSet [$0] #14 : ()
->   %67 = Box #1 #1 : ()
->   %112 = Block - : ()
+>   local $2 self: &mut UniqList[i32] [read]
+>   local $3 value: i32 [read]
+>   local $4 size: usize [:= read assigned]
+>   %0 = Retain %66 Cold row #0 : ()
+>   %1 = Retain %66 Materialize row #0 : ()
+>   %2 = Release %66 FrameDrop row #2 : ()
+>   %3 = Release %66 FrameDrop child #2 : ()
+>   %4 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].new[i32] () : UniqList[i32]
+>   %5 = Box #0 #1 : ()
+>   %6 = Store [$0] %4 : ()
+>   %7 = FlagSet [$0] #5 : ()
+>   %49 = Box #1 #1 : ()
+>   %66 = Block - : ()
     u.push(1)
->   %11 = Ref mut local [$0] : &mut UniqList[i32]
->   %12 = Store [$9] %11 : ()
->   %13 = Store [$10] 1:i32 : ()
->   %14 = Read borrow [$9] : &mut UniqList[i32]
->   %15 = Coerce %14 [Weaken -] : &UniqList[i32]
->   %16 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[i32] (%15) : usize
->   %17 = Store [$11] %16 : ()
->   %18 = Ref local [*$9 .buffer] : &Buffer[i32]
->   %19 = LoanBegin %18 #0 : ()
->   %20 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[i32] (%18) : usize
->   %21 = LoanClose %19 : ()
->   %22 = LoanEnd [%18] : ()
->   %23 = Read copy [$11] : usize
->   %24 = Prim Le [%20 %23] : bool
->   %25 = Read borrow [$9] : &mut UniqList[i32]
->   %26 = Read copy [$11] : usize
->   %27 = Store [$12] %26 : ()
->   %28 = Store [$13] 1:usize : ()
->   %29 = Read copy [$13] : usize
->   %30 = Prim Not [0:usize] : usize
->   %31 = Read copy [$12] : usize
->   %32 = Prim Sub [%30 %31] : usize
->   %33 = Prim Gt [%29 %32] : bool
->   %34 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
->   %35 = Block - : never
->   %36 = If %33 [%35 -] : ()
->   %37 = Read copy [$12] : usize
->   %38 = Read copy [$13] : usize
->   %39 = Prim Add [%37 %38] : usize
->   %40 = Break L4 %39 : never
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[i32] (%25, %42) : ()
->   %44 = Block - : ()
->   %45 = If %24 [%44 -] : ()
->   %46 = Ref local [*$9 .buffer] : &Buffer[i32]
->   %47 = LoanBegin %46 #0 : ()
->   %48 = Read copy [$11] : usize
->   %49 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[i32] (%46, %48) : Ptr[i32]
->   %50 = LoanClose %47 : ()
->   %51 = LoanEnd [%46] : ()
->   %52 = Read copy [$10] : i32
->   %53 = Store [ptr %49] %52 : ()
->   %54 = Read copy [$11] : usize
->   %55 = Prim Add [%54 1:usize] : usize
->   %56 = Store [*$9 .len] %55 : ()
->   %57 = Break L5 - : never
->   %58 = Block - : ()
->   %59 = Scope %58 [] : ()
->   %60 = LoanEnd [$9] : ()
+>   %8 = Ref mut local [$0] : &mut UniqList[i32]
+>   %9 = Store [$2] %8 : ()
+>   %10 = Store [$3] 1:i32 : ()
+>   %11 = Read borrow [$2] : &mut UniqList[i32]
+>   %12 = Coerce %11 [Weaken -] : &UniqList[i32]
+>   %13 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[i32] (%12) : usize
+>   %14 = Store [$4] %13 : ()
+>   %15 = Ref local [*$2 .buffer] : &Buffer[i32]
+>   %16 = LoanBegin %15 #0 : ()
+>   %17 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[i32] (%15) : usize
+>   %18 = LoanClose %16 : ()
+>   %19 = LoanEnd [%15] : ()
+>   %20 = Read copy [$4] : usize
+>   %21 = Prim Le [%17 %20] : bool
+>   %22 = Read borrow [$2] : &mut UniqList[i32]
+>   %23 = Read copy [$4] : usize
+>   %24 = Call std/rt.bytes/collection_capacity_sum[] (%23, 1:usize) : usize
+>   %25 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[i32] (%22, %24) : ()
+>   %26 = Block - : ()
+>   %27 = If %21 [%26 -] : ()
+>   %28 = Ref local [*$2 .buffer] : &Buffer[i32]
+>   %29 = LoanBegin %28 #0 : ()
+>   %30 = Read copy [$4] : usize
+>   %31 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[i32] (%28, %30) : Ptr[i32]
+>   %32 = LoanClose %29 : ()
+>   %33 = LoanEnd [%28] : ()
+>   %34 = Read copy [$3] : i32
+>   %35 = Store [ptr %31] %34 : ()
+>   %36 = Read copy [$4] : usize
+>   %37 = Prim Add [%36 1:usize] : usize
+>   %38 = Store [*$2 .len] %37 : ()
+>   %39 = Break L0 - : never
+>   %40 = Block - : ()
+>   %41 = Scope %40 [] : ()
+>   %42 = LoanEnd [$2] : ()
     a := sized!(u)
->   %61 = FlagClear [$0] #14 : ()
->   %62 = Read move [$0] : UniqList[i32]
->   %63 = Intrinsic Empty [] : ()
->   %64 = Drop [$0] : ()
->   %65 = Await std/rt_tests.stage_case/sized[] (%62) : usize
->   %66 = Release %65 Operation child #2 : ()
->   %68 = Store [$1] %65 : ()
->   %113 = Return - #2 : never
+>   %43 = FlagClear [$0] #5 : ()
+>   %44 = Read move [$0] : UniqList[i32]
+>   %45 = Intrinsic Empty [] : ()
+>   %46 = Drop [$0] : ()
+>   %47 = Await std/rt_tests.stage_case/sized[] (%44) : usize
+>   %48 = Release %47 Operation child #2 : ()
+>   %50 = Store [$1] %47 : ()
+>   %67 = Return - #2 : never
     println("$a")
->   %69 = Ref local [$1] : &usize
->   %70 = Read copy [*%69] : usize
->   %71 = LoanEnd [%69] : ()
->   %72 = Prim Conv [%70] : u64
->   %73 = Drop [$1] : ()
->   %74 = Store [$8] %72 : ()
->   %75 = Read copy [$8] : u64
->   %76 = Call std/rt.bytes/unsigned_width[] (%75) : usize
->   %77 = Break L3 %76 : never
->   %78 = Block - : usize
->   %79 = Scope %78 [] : usize
->   %80 = Prim Add [0:usize %79] : usize
->   %81 = Store [$7] %80 : ()
->   %82 = Read copy [$7] : usize
->   %83 = Call std/rt.memory/new_string[] (%82) : string
->   %84 = Break L2 %83 : never
->   %85 = Block - : string
->   %86 = Scope %85 [] : string
->   %87 = Read borrow [%86] : string
->   %88 = Store [$6] %87 : ()
->   %89 = Read borrow [$6] : string
->   %90 = Call std/rt.memory/string_bytes[] (%89) : Ptr[u8]
->   %91 = Read copy [%90 .address] : usize
->   %92 = Break L1 %91 : never
->   %93 = Block - : usize
->   %94 = Scope %93 [] : usize
->   %95 = Store [$2] %94 : ()
->   %96 = Store [$3] 0:usize : ()
->   %97 = Store [$4] %72 : ()
->   %98 = Store [$5] %79 : ()
->   %99 = Read copy [$4] : u64
->   %100 = Read copy [$2] : usize
->   %101 = Read copy [$3] : usize
->   %102 = Prim Add [%100 %101] : usize
->   %103 = NewStruct [%102] : Ptr[u8]
->   %104 = Read copy [$5] : usize
->   %105 = Call std/rt.bytes/write_unsigned_sized[] (%99, %103, %104) : ()
->   %106 = Break L0 - : never
->   %107 = Block - : ()
->   %108 = Scope %107 [] : ()
->   %109 = Read move [%86] : string
->   %110 = Intrinsic Empty [] : ()
->   %111 = Call std/console/println[string] (%109) : ()
+>   %51 = Ref local [$1] : &usize
+>   %52 = Read copy [*%51] : usize
+>   %53 = LoanEnd [%51] : ()
+>   %54 = Prim Conv [%52] : u64
+>   %55 = Drop [$1] : ()
+>   %56 = Call std/text/impl StringBuilder.unsigned_width[] (%54) : usize
+>   %57 = Prim Add [0:usize %56] : usize
+>   %58 = Call std/text/impl StringBuilder.value_new[] (%57) : string
+>   %59 = Read copy [%58] : string
+>   %60 = Retain %59 Value #0 : ()
+>   %61 = Call std/text/impl StringBuilder.value_at[] (%59) : usize
+>   %62 = Call std/text/impl StringBuilder.room_unsigned[] (%61, 0:usize, %54, %56) : ()
+>   %63 = Read move [%58] : string
+>   %64 = Intrinsic Empty [] : ()
+>   %65 = Call std/console/println[string] (%63) : ()
 >   storage sub 0: $0 cell, $1 cell
->   cancel %65 releases [%4294967295]
+>   cancel %47 releases [%4294967295]

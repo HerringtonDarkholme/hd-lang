@@ -4,7 +4,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $make (result i32 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $original.0 i32) (local $t2 i32)
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     block
@@ -26,7 +26,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 408 ;; &vtable[]
+      i32.const 484 ;; &vtable[]
       local.set $t0
       local.set $original.0
       i32.const 0

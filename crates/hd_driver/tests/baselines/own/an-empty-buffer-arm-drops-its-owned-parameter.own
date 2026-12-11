@@ -18,13 +18,9 @@ impl Bytes:
 > std/rt_tests.stage_case/impl Bytes.take_text
 >   local $0 self: &mut Bytes [param read]
 >   local $1 size: usize [:= read assigned]
->   local $2 bytes: Buffer[u8] [read captured]
->   local $3 len: usize [read]
->   local $4 $temporary_owner: bool [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
 >   %1 = Store [$1] %0 : ()
->   %11 = Box #2 #0 : ()
->   %34 = Block %29 : string
+>   %12 = Block %11 : string
         self.size = 0
 >   %2 = Coerce 0:usize [Weaken -] : usize
 >   %3 = Store [*$0 .size] %2 : ()
@@ -36,29 +32,7 @@ impl Bytes:
 >   %8 = LoanClose %5 : ()
 >   %9 = LoanEnd [%4] : ()
 >   %10 = Read copy [$1] : usize
->   %12 = Store [$2] %7 : ()
->   %13 = FlagSet [$2] #4 : ()
->   %14 = Store [$3] %10 : ()
->   %15 = Ref local frame [$2] : &Buffer[u8]
->   %16 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[u8] (%15) : usize
->   %17 = LoanEnd [%15] : ()
->   %18 = Prim Eq [%16 0:usize] : bool
->   %19 = Block "" : string
->   %20 = FlagClear [$2] #4 : ()
->   %21 = Read move [$2] : Buffer[u8]
->   %22 = Intrinsic Empty [] : ()
->   %23 = Read copy [$3] : usize
->   %24 = Call std/rt.bytes/take_buffer_text[] (%21, %23) : string
->   %25 = Block %24 : string
->   %26 = If %18 [%19 %25] : string
->   %27 = Break L0 %26 : never
->   %28 = Block - : string
->   %29 = Scope %28 [] : string
->   %30 = Read copy [$4] : bool
->   %31 = Drop [$2] : ()
->   %32 = Block - : ()
->   %33 = If %30 [%32 -] : ()
->   storage sub 0: $2 slot
+>   %11 = Call std/rt.bytes/string_from_buffer[] (%7, %10) : string
 == @build: std release
 # @dump: own
 # @build: std checked | std release

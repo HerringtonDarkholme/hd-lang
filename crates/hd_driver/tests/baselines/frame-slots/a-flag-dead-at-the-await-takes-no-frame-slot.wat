@@ -8,12 +8,13 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]" (param i32 i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].at[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] Buffer[T].at[std.rt_tests.stage_case.Item]" (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
-  (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
+  (import "fixture" "ms" (func $ms (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -27,8 +28,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
-  (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t7 i32) (local $value.name.0 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $count i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $wait'1 (param $frame i32) (param $kept.name.0 i32) (param $kept.name.1 i32) (param $bag i32) (param $ready i32) (param $early i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t7 i32) (local $value.name.0 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t4 i64) (local $t2 i32) (local $t1 i32)
     ;; 25 |     if ready:
     global.get $stack
     global.get $stack_limit
@@ -119,7 +119,7 @@
             local.get $kept.name.0
             if
     ;; 26 |         item := Item { name: "x" }
-              i32.const 1020 ;; &"x"
+              i32.const 1026 ;; &"x"
               i32.const 1
               local.set $kept.name.0
               local.set $kept.name.1
@@ -177,9 +177,9 @@
                     i64.load $heap offset=48
                     i64.const 4294967296
                     i64.sub
-                    local.set $count
+                    local.set $t4
                     local.get $t1
-                    local.get $count
+                    local.get $t4
                     i64.store $heap offset=48
                     local.get $t1
                     i64.load $heap offset=48
@@ -202,9 +202,9 @@
                     i64.load $heap offset=48
                     i64.const 1
                     i64.sub
-                    local.set $count
+                    local.set $t4
                     local.get $t1
-                    local.get $count
+                    local.get $t4
                     i64.store $heap offset=48
                     local.get $t1
                     i32.load $heap offset=28
@@ -243,9 +243,9 @@
                 i64.load $heap offset=48
                 i64.const 1
                 i64.add
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=28
@@ -325,9 +325,9 @@
                   i64.load $heap offset=48
                   i64.const 1
                   i64.sub
-                  local.set $count
+                  local.set $t4
                   local.get $t1
-                  local.get $count
+                  local.get $t4
                   i64.store $heap offset=48
                   local.get $t1
                   i32.load $heap offset=28
@@ -354,9 +354,9 @@
                   i64.load $heap offset=48
                   i64.const 4294967296
                   i64.add
-                  local.set $count
+                  local.set $t4
                   local.get $t1
-                  local.get $count
+                  local.get $t4
                   i64.store $heap offset=48
                   local.get $t1
                   i64.load $heap offset=48
@@ -421,86 +421,21 @@
                     local.set $provider0.vtable
                     local.get $provider0.vtable
                     call $"impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]"
-                    local.set $t4
+                    local.set $t5
                     i32.const 0
                     local.set $provider0.vtable
-                    local.get $t4
+                    local.get $t5
                     local.get $provider0
                     i32.le_u
                     local.set $provider0.vtable
                     local.get $provider0.vtable
                     if
+                      local.get $provider0
                       i32.const 1
+                      call $collection_capacity_sum
                       local.set $provider0.vtable
-                      block
-                        block
-                          i32.const 0
-                          i32.const -1
-                          i32.xor
-                          local.set $t4
-                          local.get $t4
-                          i64.extend_i32_u
-                          local.set $count
-                          local.get $provider0
-                          i64.extend_i32_u
-                          local.set $t5
-                          local.get $count
-                          local.get $t5
-                          i64.sub
-                          local.set $count
-                          local.get $count
-                          i64.const 4294967295
-                          i64.gt_u
-                          if
-                            call $rt:panic'4
-                            unreachable
-                          end
-                          local.get $count
-                          i32.wrap_i64
-                          local.set $t4
-                          local.get $provider0.vtable
-                          local.get $t4
-                          i32.gt_u
-                          local.set $t4
-                          local.get $t4
-                          if
-                            i32.const 812 ;; &"heap-exhausted"
-                            i32.const 14
-                            i32.const 1021 ;; &"collection capacity does not fit the address space"
-                            i32.const 50
-                            i32.const 5
-                            call_indirect $table0 (param i32 i32 i32 i32)
-                            unreachable
-                          end
-                          local.get $provider0
-                          i64.extend_i32_u
-                          local.set $count
-                          local.get $provider0.vtable
-                          i64.extend_i32_u
-                          local.set $t5
-                          local.get $count
-                          local.get $t5
-                          i64.add
-                          local.set $count
-                          local.get $count
-                          i64.const 4294967295
-                          i64.gt_u
-                          if
-                            call $rt:panic'4
-                            unreachable
-                          end
-                          local.get $count
-                          i32.wrap_i64
-                          local.set $provider0.vtable
-                          br 0
-                        end
-                        local.get $provider0.vtable
-                        local.set $t4
-                        i32.const 0
-                        local.set $provider0.vtable
-                      end
                       local.get $early
-                      local.get $t4
+                      local.get $provider0.vtable
                       call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
                     end
                     local.get $early
@@ -531,7 +466,7 @@
                     local.get $provider0.vtable
                     local.get $provider0
                     call $"impl[T < ?Copy] Buffer[T].at[std.rt_tests.stage_case.Item]"
-                    local.set $t4
+                    local.set $t5
                     i32.const 0
                     local.set $provider0.vtable
                     local.get $value.name.0
@@ -542,10 +477,10 @@
                     local.set $value.name.0
                     i32.const 0
                     local.set $kept.name.0
-                    local.get $t4
+                    local.get $t5
                     local.get $t6
                     i32.store $heap
-                    local.get $t4
+                    local.get $t5
                     local.get $provider0.vtable
                     i32.store $heap offset=4
                     i32.const 0
@@ -628,9 +563,9 @@
                     i64.load $heap offset=48
                     i64.const 4294967296
                     i64.sub
-                    local.set $count
+                    local.set $t4
                     local.get $t1
-                    local.get $count
+                    local.get $t4
                     i64.store $heap offset=48
                     local.get $t1
                     i64.load $heap offset=48
@@ -653,9 +588,9 @@
                     i64.load $heap offset=48
                     i64.const 1
                     i64.sub
-                    local.set $count
+                    local.set $t4
                     local.get $t1
-                    local.get $count
+                    local.get $t4
                     i64.store $heap offset=48
                     local.get $t1
                     i32.load $heap offset=28
@@ -708,20 +643,11 @@
             end
     ;; 29 |     sleep!(ms(1))
             i64.const 1
-            local.set $count
-            block
-              block
-                local.get $count
-                call $"impl Duration.milliseconds"
-                local.set $count
-                br 0
-              end
-              local.get $t1
-              local.get $count
-              i64.store $heap offset=56
-              i64.const 0
-              local.set $count
-            end
+            call $ms
+            local.set $t4
+            local.get $t1
+            local.get $t4
+            i64.store $heap offset=56
     ;; 25 |     if ready:
           end
     ;; 29 |     sleep!(ms(1))
@@ -847,9 +773,9 @@
                 i64.load $heap offset=48
                 i64.const 4294967296
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i64.load $heap offset=48
@@ -872,9 +798,9 @@
                 i64.load $heap offset=48
                 i64.const 1
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=28
@@ -919,9 +845,9 @@
                 i64.load $heap offset=48
                 i64.const 4294967296
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i64.load $heap offset=48
@@ -944,9 +870,9 @@
                 i64.load $heap offset=48
                 i64.const 1
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=32
@@ -1029,9 +955,9 @@
                 i64.load $heap offset=48
                 i64.const 4294967296
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i64.load $heap offset=48
@@ -1054,9 +980,9 @@
                 i64.load $heap offset=48
                 i64.const 1
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=32
@@ -1095,9 +1021,9 @@
             i64.load $heap offset=48
             i64.const 1
             i64.add
-            local.set $count
+            local.set $t4
             local.get $t1
-            local.get $count
+            local.get $t4
             i64.store $heap offset=48
             local.get $t1
             i32.load $heap offset=32
@@ -1188,9 +1114,9 @@
               i64.load $heap offset=48
               i64.const 1
               i64.sub
-              local.set $count
+              local.set $t4
               local.get $t1
-              local.get $count
+              local.get $t4
               i64.store $heap offset=48
               local.get $t1
               i32.load $heap offset=32
@@ -1217,9 +1143,9 @@
               i64.load $heap offset=48
               i64.const 4294967296
               i64.add
-              local.set $count
+              local.set $t4
               local.get $t1
-              local.get $count
+              local.get $t4
               i64.store $heap offset=48
               local.get $t1
               i64.load $heap offset=48
@@ -1293,77 +1219,12 @@
                 local.set $ready
                 local.get $ready
                 if
+                  local.get $kept.name.1
                   i32.const 1
+                  call $collection_capacity_sum
                   local.set $ready
-                  block
-                    block
-                      i32.const 0
-                      i32.const -1
-                      i32.xor
-                      local.set $provider0
-                      local.get $provider0
-                      i64.extend_i32_u
-                      local.set $count
-                      local.get $kept.name.1
-                      i64.extend_i32_u
-                      local.set $t5
-                      local.get $count
-                      local.get $t5
-                      i64.sub
-                      local.set $count
-                      local.get $count
-                      i64.const 4294967295
-                      i64.gt_u
-                      if
-                        call $rt:panic'4
-                        unreachable
-                      end
-                      local.get $count
-                      i32.wrap_i64
-                      local.set $provider0
-                      local.get $ready
-                      local.get $provider0
-                      i32.gt_u
-                      local.set $provider0
-                      local.get $provider0
-                      if
-                        i32.const 812 ;; &"heap-exhausted"
-                        i32.const 14
-                        i32.const 1021 ;; &"collection capacity does not fit the address space"
-                        i32.const 50
-                        i32.const 5
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
-                      end
-                      local.get $kept.name.1
-                      i64.extend_i32_u
-                      local.set $count
-                      local.get $ready
-                      i64.extend_i32_u
-                      local.set $t5
-                      local.get $count
-                      local.get $t5
-                      i64.add
-                      local.set $count
-                      local.get $count
-                      i64.const 4294967295
-                      i64.gt_u
-                      if
-                        call $rt:panic'4
-                        unreachable
-                      end
-                      local.get $count
-                      i32.wrap_i64
-                      local.set $ready
-                      br 0
-                    end
-                    local.get $ready
-                    local.set $provider0
-                    i32.const 0
-                    local.set $ready
-                  end
                   local.get $bag
-                  local.get $provider0
+                  local.get $ready
                   call $"impl[T < ?Copy] UniqList[T].reserve_for[std.rt_tests.stage_case.Item]"
                 end
                 local.get $bag
@@ -1491,9 +1352,9 @@
                 i64.load $heap offset=48
                 i64.const 4294967296
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i64.load $heap offset=48
@@ -1516,9 +1377,9 @@
                 i64.load $heap offset=48
                 i64.const 1
                 i64.sub
-                local.set $count
+                local.set $t4
                 local.get $t1
-                local.get $count
+                local.get $t4
                 i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=32

@@ -42,3 +42,4 @@ pub fn main!() -> void $ Console + Clock:
 >   release counted reference (last use)
     println("$a")
 >   release counted reference (last use)
+>   retain string (stored)

@@ -1,5 +1,6 @@
 # @dump: wat
-# expected: `to_u32` is the char's i32 value, with no call
+# @build: dev | release
+# expected: dev keeps the ordinary call; release returns the char's i32 value.
 
 fn scalar(c: char) -> u32:
     c.to_u32()

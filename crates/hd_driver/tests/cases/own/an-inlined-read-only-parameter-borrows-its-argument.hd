@@ -1,7 +1,8 @@
 # @dump: own counts
-# Borrow: `string.len` is inlined into the loop, and its `self` binds
+# @build: dev | release
+# Release: `string.len` is inlined into the loop, and its `self` binds
 # the borrowed element `part`. The copy only reads `self`, so the binding
-# borrows too: no retain or release per element.
+# borrows too: no retain or release per element. Dev keeps the ordinary call.
 fn total_len(parts: List[string]) -> usize:
     let total: usize = 0
     # subject

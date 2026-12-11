@@ -2,167 +2,93 @@
 == @build: dev
 (module
   (import "fixture" "impl Slots.get_ref" (func $"impl Slots.get_ref" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "impl[T < ?Copy] T?.expect[&string]" (func $"impl[T < ?Copy] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "table0" (table $table0 6 funcref))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $self i32) (local $message.0 i32) (local $message.1 i32) (local $t0 i32)
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $seen.0 i32) (local $seen.1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
       local.get $p
       call $"impl Slots.get_ref"
-      local.set $self
-      i32.const 483 ;; &"slot"
+      local.set $t0
+      local.get $t0
+      i32.const 521 ;; &"slot"
       i32.const 4
-      local.set $message.1
-      local.set $message.0
-      block
-        block
-          block
-            block
-              block
-                local.get $self
-                if
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
-              local.get $self
-              local.set $t0
-              i32.const 0
-              local.set $self
-              i32.const 448
-              local.set $self
-              br 1
-            end
-            local.get $message.0
-            local.get $message.1
-            i32.const 1
-            call_indirect $table0 (param i32 i32)
-            unreachable
-            br 0
-          end
-          br 0
-        end
-      end
-      local.get $message.0
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $message.0
-      i32.const 0
-      local.set $message.1
+      call $"impl[T < ?Copy] T?.expect[&string]"
+      local.set $t0
       local.get $t0
       call $read
-      local.set $self
-      local.set $message.1
+      local.set $seen.1
+      local.set $seen.0
       i32.const 0
       local.set $t0
     ;; 31 |     alias.push()
       local.get $alias
       call $"impl Slots.push"
     ;; 32 |     seen
-      local.get $message.1
-      local.get $self
-      local.set $message.0
+      local.get $seen.0
+      local.get $seen.1
       local.set $t0
+      local.set $t1
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
       i32.const 0
-      local.set $message.1
+      local.set $seen.0
       i32.const 0
-      local.set $self
+      local.set $seen.1
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_ref
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
+    local.get $t1
     local.get $t0
-    local.get $message.0
   )
 )
 == @build: checked
 (module
   (import "fixture" "impl Slots.get_ref" (func $"impl Slots.get_ref" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "impl[T < ?Copy] T?.expect[&string]" (func $"impl[T < ?Copy] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "table0" (table $table0 6 funcref))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $self i32) (local $message.0 i32) (local $message.1 i32) (local $t0 i32)
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $seen.0 i32) (local $seen.1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
       local.get $p
       call $"impl Slots.get_ref"
-      local.set $self
-      i32.const 899 ;; &"slot"
+      local.set $t0
+      local.get $t0
+      i32.const 862 ;; &"slot"
       i32.const 4
-      local.set $message.1
-      local.set $message.0
-      block
-        block
-          block
-            block
-              block
-                local.get $self
-                if
-                  br 1
-                else
-                  br 2
-                end
-                unreachable
-              end
-              local.get $self
-              local.set $t0
-              i32.const 0
-              local.set $self
-              i32.const 864
-              local.set $self
-              br 1
-            end
-            local.get $message.0
-            local.get $message.1
-            i32.const 1
-            call_indirect $table0 (param i32 i32)
-            unreachable
-            br 0
-          end
-          br 0
-        end
-      end
-      local.get $message.0
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $message.0
-      i32.const 0
-      local.set $message.1
+      call $"impl[T < ?Copy] T?.expect[&string]"
+      local.set $t0
       local.get $t0
       call $read
-      local.set $self
-      local.set $message.1
+      local.set $seen.1
+      local.set $seen.0
       i32.const 0
       local.set $t0
     ;; 31 |     alias.push()
       local.get $alias
       call $"impl Slots.push"
     ;; 32 |     seen
-      local.get $message.1
-      local.get $self
-      local.set $message.0
+      local.get $seen.0
+      local.get $seen.1
       local.set $t0
+      local.set $t1
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
       i32.const 0
-      local.set $message.1
+      local.set $seen.0
       i32.const 0
-      local.set $self
+      local.set $seen.1
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_ref
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
+    local.get $t1
     local.get $t0
-    local.get $message.0
   )
 )
 == @build: release

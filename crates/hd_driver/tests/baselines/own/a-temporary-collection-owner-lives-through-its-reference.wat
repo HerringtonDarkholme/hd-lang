@@ -6,14 +6,14 @@
   (import "fixture" "rt:map_unique" (func $rt:map_unique (param i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 18 |     read(&source(7)["key"])
     block
       i32.const 7
       call $source
       local.set $t0
-      i32.const 426 ;; &"key"
+      i32.const 502 ;; &"key"
       local.set $t1
       i32.const 3
       local.set $t2

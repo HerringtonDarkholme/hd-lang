@@ -25,92 +25,39 @@ fn run() -> string:
 >   local $0 value: Payload [read assigned captured captured-assigned]
 >   local $1 reference: &mut Payload [:= read assigned]
 >   local $2 value: &mut Payload [read]
->   local $3 at: usize [read]
->   local $4 offset: usize [read]
->   local $5 value: u64 [read]
->   local $6 width: usize [read]
->   local $7 at: usize [read]
->   local $8 offset: usize [read]
->   local $9 text: string [read]
->   local $10 result: string [read]
->   local $11 size: usize [read]
->   local $12 value: u64 [read]
 >   %0 = Prim Conv [1:usize] : u64
->   %1 = Store [$12] %0 : ()
->   %2 = Read copy [$12] : u64
->   %3 = Call std/rt.bytes/unsigned_width[] (%2) : usize
->   %4 = Break L5 %3 : never
->   %5 = Block - : usize
->   %6 = Scope %5 [] : usize
->   %7 = Prim Add [0:usize 9:usize] : usize
->   %8 = Prim Add [%7 %6] : usize
->   %9 = Store [$11] %8 : ()
->   %10 = Read copy [$11] : usize
->   %11 = Call std/rt.memory/new_string[] (%10) : string
->   %12 = Break L4 %11 : never
->   %13 = Block - : string
->   %14 = Scope %13 [] : string
->   %15 = Read borrow [%14] : string
->   %16 = Store [$10] %15 : ()
->   %17 = Read borrow [$10] : string
->   %18 = Call std/rt.memory/string_bytes[] (%17) : Ptr[u8]
->   %19 = Read copy [%18 .address] : usize
->   %20 = Break L3 %19 : never
->   %21 = Block - : usize
->   %22 = Scope %21 [] : usize
->   %23 = Store [$7] %22 : ()
->   %24 = Store [$8] 0:usize : ()
->   %25 = Store [$9] "original:" : ()
->   %26 = Read copy [$7] : usize
->   %27 = Read copy [$8] : usize
->   %28 = Prim Add [%26 %27] : usize
->   %29 = Read borrow [$9] : string
->   %30 = Call std/rt.memory/string_bytes[] (%29) : Ptr[u8]
->   %31 = Read copy [%30 .address] : usize
->   %32 = Read borrow [$9] : string
->   %33 = Call std/core/bytes_len[] (%32) : usize
->   %34 = Call std/rt.memory/copy[] (%28, %31, %33) : ()
->   %35 = Break L2 - : never
->   %36 = Block - : ()
->   %37 = Scope %36 [] : ()
->   %38 = Drop [$9] : ()
->   %39 = Store [$3] %22 : ()
->   %40 = Store [$4] %7 : ()
->   %41 = Store [$5] %0 : ()
->   %42 = Store [$6] %6 : ()
->   %43 = Read copy [$5] : u64
->   %44 = Read copy [$3] : usize
->   %45 = Read copy [$4] : usize
->   %46 = Prim Add [%44 %45] : usize
->   %47 = NewStruct [%46] : Ptr[u8]
->   %48 = Read copy [$6] : usize
->   %49 = Call std/rt.bytes/write_unsigned_sized[] (%43, %47, %48) : ()
->   %50 = Break L1 - : never
->   %51 = Block - : ()
->   %52 = Scope %51 [] : ()
->   %53 = Read move [%14] : string
->   %54 = Intrinsic Empty [] : ()
->   %55 = NewStruct [%53] : Payload
->   %56 = Box #0 #0 : ()
->   %57 = Store [$0] %55 : ()
->   %72 = Block %70 : string
+>   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
+>   %2 = Prim Add [0:usize 9:usize] : usize
+>   %3 = Prim Add [%2 %1] : usize
+>   %4 = Call std/text/impl StringBuilder.value_new[] (%3) : string
+>   %5 = Read copy [%4] : string
+>   %6 = Retain %5 Value #0 : ()
+>   %7 = Call std/text/impl StringBuilder.value_at[] (%5) : usize
+>   %8 = Call std/text/impl StringBuilder.room_text[] (%7, 0:usize, "original:") : ()
+>   %9 = Call std/text/impl StringBuilder.room_unsigned[] (%7, %2, %0, %1) : ()
+>   %10 = Read move [%4] : string
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = NewStruct [%10] : Payload
+>   %13 = Box #0 #0 : ()
+>   %14 = Store [$0] %12 : ()
+>   %29 = Block %27 : string
     reference := &mut value
->   %58 = Ref mut local frame [$0] : &mut Payload
->   %59 = Store [$1] %58 : ()
+>   %15 = Ref mut local frame [$0] : &mut Payload
+>   %16 = Store [$1] %15 : ()
     replace(reference)
->   %60 = Read move [$1] : &mut Payload
->   %61 = Intrinsic Empty [] : ()
->   %62 = Store [$2] %60 : ()
->   %63 = NewStruct ["replacement"] : Payload
->   %64 = Store [*$2] %63 : ()
->   %65 = Release %64 Operation #3 : ()
->   %66 = Break L0 - : never
->   %67 = Block - : ()
->   %68 = Scope %67 [] : ()
->   %69 = LoanEnd [$2] : ()
+>   %17 = Read move [$1] : &mut Payload
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Store [$2] %17 : ()
+>   %20 = NewStruct ["replacement"] : Payload
+>   %21 = Store [*$2] %20 : ()
+>   %22 = Release %21 Operation #3 : ()
+>   %23 = Break L0 - : never
+>   %24 = Block - : ()
+>   %25 = Scope %24 [] : ()
+>   %26 = LoanEnd [$2] : ()
     value.text
->   %70 = Read move [$0 .text] : string
->   %71 = Intrinsic Empty [] : ()
+>   %27 = Read move [$0 .text] : string
+>   %28 = Intrinsic Empty [] : ()
 >   storage sub 0: $0 slot
 
 pub fn main() -> void $ Console:
@@ -145,92 +92,39 @@ fn run() -> string:
 >   local $0 value: Payload [read assigned captured captured-assigned]
 >   local $1 reference: &mut Payload [:= read assigned]
 >   local $2 value: &mut Payload [read]
->   local $3 at: usize [read]
->   local $4 offset: usize [read]
->   local $5 value: u64 [read]
->   local $6 width: usize [read]
->   local $7 at: usize [read]
->   local $8 offset: usize [read]
->   local $9 text: string [read]
->   local $10 result: string [read]
->   local $11 size: usize [read]
->   local $12 value: u64 [read]
 >   %0 = Prim Conv [1:usize] : u64
->   %1 = Store [$12] %0 : ()
->   %2 = Read copy [$12] : u64
->   %3 = Call std/rt.bytes/unsigned_width[] (%2) : usize
->   %4 = Break L5 %3 : never
->   %5 = Block - : usize
->   %6 = Scope %5 [] : usize
->   %7 = Prim Add [0:usize 9:usize] : usize
->   %8 = Prim Add [%7 %6] : usize
->   %9 = Store [$11] %8 : ()
->   %10 = Read copy [$11] : usize
->   %11 = Call std/rt.memory/new_string[] (%10) : string
->   %12 = Break L4 %11 : never
->   %13 = Block - : string
->   %14 = Scope %13 [] : string
->   %15 = Read borrow [%14] : string
->   %16 = Store [$10] %15 : ()
->   %17 = Read borrow [$10] : string
->   %18 = Call std/rt.memory/string_bytes[] (%17) : Ptr[u8]
->   %19 = Read copy [%18 .address] : usize
->   %20 = Break L3 %19 : never
->   %21 = Block - : usize
->   %22 = Scope %21 [] : usize
->   %23 = Store [$7] %22 : ()
->   %24 = Store [$8] 0:usize : ()
->   %25 = Store [$9] "original:" : ()
->   %26 = Read copy [$7] : usize
->   %27 = Read copy [$8] : usize
->   %28 = Prim Add [%26 %27] : usize
->   %29 = Read borrow [$9] : string
->   %30 = Call std/rt.memory/string_bytes[] (%29) : Ptr[u8]
->   %31 = Read copy [%30 .address] : usize
->   %32 = Read borrow [$9] : string
->   %33 = Call std/core/bytes_len[] (%32) : usize
->   %34 = Call std/rt.memory/copy[] (%28, %31, %33) : ()
->   %35 = Break L2 - : never
->   %36 = Block - : ()
->   %37 = Scope %36 [] : ()
->   %38 = Drop [$9] : ()
->   %39 = Store [$3] %22 : ()
->   %40 = Store [$4] %7 : ()
->   %41 = Store [$5] %0 : ()
->   %42 = Store [$6] %6 : ()
->   %43 = Read copy [$5] : u64
->   %44 = Read copy [$3] : usize
->   %45 = Read copy [$4] : usize
->   %46 = Prim Add [%44 %45] : usize
->   %47 = NewStruct [%46] : Ptr[u8]
->   %48 = Read copy [$6] : usize
->   %49 = Call std/rt.bytes/write_unsigned_sized[] (%43, %47, %48) : ()
->   %50 = Break L1 - : never
->   %51 = Block - : ()
->   %52 = Scope %51 [] : ()
->   %53 = Read move [%14] : string
->   %54 = Intrinsic Empty [] : ()
->   %55 = NewStruct [%53] : Payload
->   %56 = Box #0 #0 : ()
->   %57 = Store [$0] %55 : ()
->   %72 = Block %70 : string
+>   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
+>   %2 = Prim Add [0:usize 9:usize] : usize
+>   %3 = Prim Add [%2 %1] : usize
+>   %4 = Call std/text/impl StringBuilder.value_new[] (%3) : string
+>   %5 = Read copy [%4] : string
+>   %6 = Retain %5 Value #0 : ()
+>   %7 = Call std/text/impl StringBuilder.value_at[] (%5) : usize
+>   %8 = Call std/text/impl StringBuilder.room_text[] (%7, 0:usize, "original:") : ()
+>   %9 = Call std/text/impl StringBuilder.room_unsigned[] (%7, %2, %0, %1) : ()
+>   %10 = Read move [%4] : string
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = NewStruct [%10] : Payload
+>   %13 = Box #0 #0 : ()
+>   %14 = Store [$0] %12 : ()
+>   %29 = Block %27 : string
     reference := &mut value
->   %58 = Ref mut local frame [$0] : &mut Payload
->   %59 = Store [$1] %58 : ()
+>   %15 = Ref mut local frame [$0] : &mut Payload
+>   %16 = Store [$1] %15 : ()
     replace(reference)
->   %60 = Read move [$1] : &mut Payload
->   %61 = Intrinsic Empty [] : ()
->   %62 = Store [$2] %60 : ()
->   %63 = NewStruct ["replacement"] : Payload
->   %64 = Store [*$2] %63 : ()
->   %65 = Release %64 Operation #3 : ()
->   %66 = Break L0 - : never
->   %67 = Block - : ()
->   %68 = Scope %67 [] : ()
->   %69 = LoanEnd [$2] : ()
+>   %17 = Read move [$1] : &mut Payload
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Store [$2] %17 : ()
+>   %20 = NewStruct ["replacement"] : Payload
+>   %21 = Store [*$2] %20 : ()
+>   %22 = Release %21 Operation #3 : ()
+>   %23 = Break L0 - : never
+>   %24 = Block - : ()
+>   %25 = Scope %24 [] : ()
+>   %26 = LoanEnd [$2] : ()
     value.text
->   %70 = Read move [$0 .text] : string
->   %71 = Intrinsic Empty [] : ()
+>   %27 = Read move [$0 .text] : string
+>   %28 = Intrinsic Empty [] : ()
 >   storage sub 0: $0 slot
 
 pub fn main() -> void $ Console:

@@ -37,7 +37,7 @@
       i32.load $heap offset=16
       call $rt:release_ref
       local.get $values
-      i32.const 661 ;; &"changed"
+      i32.const 709 ;; &"changed"
       i32.store $heap offset=16
       local.get $values
       i32.const 7

@@ -14,7 +14,7 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32) (local $t1 i32)
     ;; 18 |     if change:
@@ -66,7 +66,7 @@
         i32.add
         local.set $t1
         local.get $t1
-        i32.const 617 ;; &"alias"
+        i32.const 693 ;; &"alias"
         i32.store $heap offset=16
         local.get $t1
         i32.const 5
@@ -96,7 +96,7 @@
       local.get $p
       local.set $t0
       local.get $t0
-      i32.const 622 ;; &"held"
+      i32.const 698 ;; &"held"
       i32.store $heap offset=16
       local.get $t0
       i32.const 4
@@ -177,7 +177,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 626 ;; &"after"
+      i32.const 702 ;; &"after"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5
@@ -248,7 +248,7 @@
       i32.add
       local.set $t2
       local.get $t2
-      i32.const 631 ;; &"again"
+      i32.const 707 ;; &"again"
       i32.store $heap offset=16
       local.get $t2
       i32.const 5

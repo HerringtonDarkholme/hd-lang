@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
     ;; 14 |         self.value += amount
     block

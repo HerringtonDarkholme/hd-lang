@@ -9,58 +9,55 @@
 fn parse(raw: string) -> usize:
 > app/main/parse
 >   local $0 raw: string [param read]
->   local $1 rest: string [read assigned mutated]
+>   local $1 rest: string [read assigned mutated captured]
 >   local $2 key: string [assigned]
 >   local $3 after: string [read assigned]
->   local $4 self: string [read]
->   %0 = Retain %44 Entry local $0 #0 : ()
+>   %0 = Retain %41 Entry local $0 #0 : ()
     let rest = raw
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Store [$1] %1 : ()
->   %44 = Block 0:usize : usize
+>   %3 = Box #1 #0 : ()
+>   %4 = Store [$1] %1 : ()
+>   %41 = Block 0:usize : usize
     while !rest.is_empty():
->   %4 = Read borrow [$1] : string
->   %5 = Store [$4] %4 : ()
->   %6 = Read borrow [$4] : string
->   %7 = Call std/core/bytes_len[] (%6) : usize
->   %8 = Prim Eq [%7 0:usize] : bool
->   %9 = Break L1 %8 : never
->   %10 = Block - : bool
->   %11 = Scope %10 [] : bool
->   %12 = Prim Not [%11] : bool
->   %38 = Break L0 - : never
->   %39 = Block - : ()
->   %40 = If %12 [%37 %39] : ()
->   %41 = Block - : ()
->   %42 = Loop %41 - : ()
->   %43 = Drop [$1] : ()
+>   %5 = Ref local frame [$1] : &string
+>   %6 = Call std/text/impl string.is_empty[] (%5) : bool
+>   %7 = LoanEnd [%5] : ()
+>   %8 = Prim Not [%6] : bool
+>   %35 = Break L0 - : never
+>   %36 = Block - : ()
+>   %37 = If %8 [%34 %36] : ()
+>   %38 = Block - : ()
+>   %39 = Loop %38 - : ()
+>   %40 = Drop [$1] : ()
         let .Some((key, after)) = rest.split_once(":") else:
->   %13 = Read move [$1] : string
->   %14 = Intrinsic Empty [] : ()
->   %15 = Call std/text/impl string.split_once[] (%13, ":") : (string, string)?
->   %16 = Block - : ()
->   %18 = Block - : never
->   %19 = Read move [%15 as #1 .0] : (string, string)
+>   %9 = Read move [$1] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Call std/text/impl string.split_once[] (%9, ":") : (string, string)?
+>   %12 = Block - : ()
+>   %14 = Block - : never
+>   %15 = Read move [%11 as #1 .0] : (string, string)
+>   %16 = Intrinsic Empty [] : ()
+>   %17 = Read borrow [%15 .0] : string
+>   %18 = Store [$2] %17 : ()
+>   %19 = Read move [%15 .1] : string
 >   %20 = Intrinsic Empty [] : ()
->   %21 = Read borrow [%19 .0] : string
->   %22 = Store [$2] %21 : ()
->   %23 = Read move [%19 .1] : string
->   %24 = Intrinsic Empty [] : ()
->   %25 = Drop [%19] : ()
->   %26 = Store [$3] %23 : ()
+>   %21 = Drop [%15] : ()
+>   %22 = Store [$3] %19 : ()
+>   %24 = Block - : never
+>   %27 = SwitchTag %11 [#1 %24 %26] : never
 >   %28 = Block - : never
->   %31 = SwitchTag %15 [#1 %28 %30] : never
->   %32 = Block - : never
->   %33 = Match %15 [%32 %16 %18] : ()
->   %37 = Block - : ()
+>   %29 = Match %11 [%28 %12 %14] : ()
+>   %34 = Block - : ()
             panic("no key")
->   %17 = Call std/core/panic[] ("no key") : never
+>   %13 = Call std/core/panic[] ("no key") : never
         rest = after
->   %34 = Read move [$3] : string
->   %35 = Intrinsic Empty [] : ()
->   %36 = Store [$1] %34 : ()
+>   %30 = Read move [$3] : string
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Store [$1] %30 : ()
+>   %33 = Release %32 Operation #3 : ()
 >   exit sub 0 drops [$0]
+>   storage sub 0: $1 slot
     0
 
 pub fn main() -> void $ Console:

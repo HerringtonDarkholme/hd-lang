@@ -2,7 +2,8 @@
 == @build: std dev program
 (module
   (import "fixture" "tick" (func $tick (param i32) (result i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $counter i32) (local $left i32) (local $right i32)
+  (import "fixture" "heap" (memory $heap 129))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $counter i32) (local $left i32) (local $omitted i32)
     ;; ...
     block
       ;; ...
@@ -11,10 +12,10 @@
       local.set $left
       local.get $left
       call $tick
-      local.set $right
+      local.set $omitted
       i32.const 0
       local.set $left
-      local.get $right
+      local.get $omitted
       if
         i32.const 0
         local.set $left
@@ -22,8 +23,10 @@
         i32.const 0
         local.set $left
       end
+      ;; ...
+      local.get $left
       i32.const 0
-      local.set $left
+      i32.store8 $heap
       ;; ...
     end
     ;; ...

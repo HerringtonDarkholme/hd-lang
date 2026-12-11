@@ -43,7 +43,6 @@ fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
 > app/main/option_len
 >   release string (last use)
->   release string (last use)
 
 fn loop_read(text: string, n: usize) -> usize:
     value := Choice.Pair(text, "other" + "word")
@@ -165,7 +164,6 @@ fn first[T](items: List[T]) -> T?:
 fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
 > app/main/option_len
->   release string (last use)
 >   release string (last use)
 
 fn loop_read(text: string, n: usize) -> usize:

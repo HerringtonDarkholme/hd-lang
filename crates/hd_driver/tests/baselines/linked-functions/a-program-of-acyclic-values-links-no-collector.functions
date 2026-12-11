@@ -4,27 +4,45 @@ std/rt.alloc/class_of#0
 std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
+std/text/impl StringBuilder.value_at#0
 std/rt.bytes/write_signed_sized#0
 std/rt.alloc/release_acyclic#0
 std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
+std/text/impl StringBuilder.room_unsigned#0
+std/rt.bytes/signed_width#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/rt.alloc/head#0
+std/text/impl StringBuilder.unsigned_width#0
+std/rt.alloc/class_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.text_width#0
+std/text/impl StringBuilder.value_new#0
+std/text/impl StringBuilder.room_text#0
+std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.alloc/span_pages#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/format/impl Display for string.to_string#0
+std/text/impl StringBuilder.room_signed#0
+std/rt.alloc/lower_hint#0
 std/rt.alloc/init.init#0
+std/text/impl StringBuilder.signed_width#0
 std/rt.bytes/signed_magnitude#0
+std/rt.alloc/allocation_pages#0
 app/main/main#1
+std/rt.alloc/set#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
+std/rt.alloc/set_head#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0

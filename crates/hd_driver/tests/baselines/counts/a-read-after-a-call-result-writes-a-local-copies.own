@@ -30,10 +30,8 @@ fn change_then_read(name: string) -> usize:
 > std/rt_tests.stage_case/change_then_read
 >   local $0 name: string [param read]
 >   local $1 b: Bag [read assigned captured captured-assigned]
->   local $2 kept: string [:= read assigned]
->   local $4 self: &mut Bag [read]
->   local $5 i: usize [read]
->   %0 = Retain %36 Entry local $0 #0 : ()
+>   local $2 kept: string [:= read assigned captured]
+>   %0 = Retain %26 Entry local $0 #0 : ()
     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
@@ -42,37 +40,27 @@ fn change_then_read(name: string) -> usize:
 >   %5 = NewStruct [%1 %4] : Bag
 >   %6 = Box #1 #0 : ()
 >   %7 = Store [$1] %5 : ()
->   %36 = Block %35 : usize
+>   %15 = Box #2 #0 : ()
+>   %26 = Block %25 : usize
     b.item_mut(0).qty = +7
 >   %8 = Ref mut local frame [$1] : &mut Bag
->   %9 = Store [$4] %8 : ()
->   %10 = Store [$5] 0:usize : ()
->   %11 = Read copy [$5] : usize
->   %12 = IsUnique [*$4 .items] : ()
->   %13 = Ref mut local [*$4 .items [%11]] : &mut Item
->   %14 = LoanBegin %13 #1 : ()
->   %15 = LoanClose %14 : ()
->   %16 = Break L1 %13 : never
->   %17 = Block - : &mut Item
->   %18 = Scope %17 [] : &mut Item
->   %19 = Coerce 7:i32 [Weaken -] : i32
->   %20 = Store [*%18 .qty] %19 : ()
->   %21 = LoanEnd [%18] : ()
->   %22 = LoanEnd [$4] : ()
+>   %9 = Call std/rt_tests.stage_case/impl Bag.item_mut[] (%8, 0:usize) : &mut Item
+>   %10 = LoanEnd [%8] : ()
+>   %11 = Coerce 7:i32 [Weaken -] : i32
+>   %12 = Store [*%9 .qty] %11 : ()
+>   %13 = Drop [%9] : ()
     kept := b.label
->   %23 = Read borrow [$1 .label] : string
->   %24 = Store [$2] %23 : ()
+>   %14 = Read borrow [$1 .label] : string
+>   %16 = Store [$2] %14 : ()
     kept.len() + b.items.len()
->   %25 = Read borrow [$2] : string
->   %26 = Call std/core/bytes_len[] (%25) : usize
->   %27 = Break L0 %26 : never
->   %28 = Block - : usize
->   %29 = Scope %28 [] : usize
->   %30 = Read move [$1 .items] : List[Item]
->   %31 = Intrinsic Empty [] : ()
->   %32 = Drop [$1] : ()
->   %33 = Intrinsic ListLen [%30] : usize
->   %34 = Drop [%30] : ()
->   %35 = Prim Add [%29 %33] : usize
+>   %17 = Ref local frame [$2] : &string
+>   %18 = Call std/text/impl string.len[] (%17) : usize
+>   %19 = LoanEnd [%17] : ()
+>   %20 = Read move [$1 .items] : List[Item]
+>   %21 = Intrinsic Empty [] : ()
+>   %22 = Drop [$1] : ()
+>   %23 = Intrinsic ListLen [%20] : usize
+>   %24 = Drop [%20] : ()
+>   %25 = Prim Add [%18 %23] : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $1 slot
+>   storage sub 0: $1 slot, $2 slot

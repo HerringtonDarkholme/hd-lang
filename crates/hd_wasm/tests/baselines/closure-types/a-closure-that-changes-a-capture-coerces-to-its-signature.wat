@@ -3,14 +3,16 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
+  (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
+  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $n i32) (local $bump.0 i32) (local $bump.1 i32) (local $at i32) (local $result.0 i32) (local $value i64) (local $offset i32) (local $t0 i64) (local $t1 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $n i32) (local $bump.0 i32) (local $bump.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i64)
     ;; 9 |     let mut n = 0
     block
       i32.const 4
@@ -30,8 +32,8 @@
     ;; 11 |     run(bump)
       local.get $bump.0
       local.get $bump.1
-      local.set $result.0
-      local.set $at
+      local.set $t0
+      local.set $t1
       i32.const 0
       local.set $bump.0
       i32.const 0
@@ -41,10 +43,10 @@
       call $rt:new/class-1
       local.set $bump.0
       local.get $bump.0
-      local.get $at
+      local.get $t1
       i32.store $heap
       local.get $bump.0
-      local.get $result.0
+      local.get $t0
       i32.store $heap offset=4
       local.get $bump.0
       call $run
@@ -58,71 +60,30 @@
       local.set $n
       local.get $bump.0
       i64.extend_i32_u
-      local.set $value
-      block
-        block
-          local.get $value
-          call $unsigned_width
-          local.set $bump.0
-          br 0
-        end
-      end
+      local.set $t2
+      local.get $t2
+      call $"impl StringBuilder.unsigned_width"
+      local.set $bump.0
       i32.const 0
       local.get $bump.0
       i32.add
       local.set $bump.1
-      block
-        block
-          i32.const 16
-          local.set $result.0
-          local.get $bump.1
-          if
-            local.get $bump.1
-            call $rt:str
-            local.set $result.0
-          end
-          br 0
-        end
-      end
-      block
-        block
-          local.get $result.0
-          local.set $at
-          br 0
-        end
-      end
+      local.get $bump.1
+      call $"impl StringBuilder.value_new"
+      local.set $bump.1
+      local.set $t0
+      local.get $t0
+      call $retain
+      local.get $t0
+      local.get $bump.1
+      call $"impl StringBuilder.value_at"
+      local.set $t1
+      local.get $t1
       i32.const 0
-      local.set $offset
-      block
-        block
-          local.get $at
-          i64.extend_i32_u
-          local.set $t0
-          local.get $offset
-          i64.extend_i32_u
-          local.set $t1
-          local.get $t0
-          local.get $t1
-          i64.add
-          local.set $t0
-          local.get $t0
-          i64.const 4294967295
-          i64.gt_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t0
-          i32.wrap_i64
-          local.set $at
-          local.get $value
-          local.get $at
-          local.get $bump.0
-          call $write_unsigned_sized
-          br 0
-        end
-      end
-      local.get $result.0
+      local.get $t2
+      local.get $bump.0
+      call $"impl StringBuilder.room_unsigned"
+      local.get $t0
       local.get $bump.1
       local.get $provider0
       local.get $provider0.vtable

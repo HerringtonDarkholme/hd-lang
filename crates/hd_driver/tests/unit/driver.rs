@@ -1143,6 +1143,96 @@ mod instantiation_chain_tests {
     }
 
     #[test]
+    fn inline_eligibility_work_is_linear_in_both_namespaces() {
+        use std::fmt::Write as _;
+
+        // Each width adds one fixed four-call body. The shared Always chain
+        // has depth 20, so neither namespace adds a walk per call or depth.
+        for standard in [false, true] {
+            for release in [false, true] {
+                let mut measured = Vec::new();
+                for width in [250, 1000] {
+                    let mut source = String::from("use std.meta.inline\n");
+                    for (name, hint) in [
+                        ("ordinary", ""),
+                        ("preferred", "@inline(.Auto)\n"),
+                        ("required", "@inline(.Always)\n"),
+                        ("outlined", "@inline(.Never)\n"),
+                    ] {
+                        let _ = writeln!(source, "{hint}fn {name}(x: i32) -> i32: x ^ 1");
+                    }
+                    for depth in (0..20).rev() {
+                        let tail = if depth == 19 {
+                            "outlined(x)".to_owned()
+                        } else {
+                            format!("level_{}(x)", depth + 1)
+                        };
+                        let _ = writeln!(
+                            source,
+                            "@inline(.Always)\nfn level_{depth}(x: i32) -> i32: {tail}"
+                        );
+                    }
+                    for i in 0..width {
+                        let _ = writeln!(
+                            source,
+                            "fn part_{i}(x: i32) -> i32: \
+                             level_0(required(preferred(ordinary(x))))"
+                        );
+                    }
+                    let (mut sources, package, file, module) = if standard {
+                        (
+                            hd_testkit::std_sources(),
+                            "std",
+                            "rt_tests/stage_case.hd",
+                            "rt_tests.stage_case",
+                        )
+                    } else {
+                        (MemorySources::default(), "app", "main.hd", "main")
+                    };
+                    sources.insert(file, &source);
+                    let store = MemoryStore::default();
+                    let host = hd_testkit::serial_host(&sources, &store);
+                    let out = build_packages(
+                        &host,
+                        package,
+                        &Packages {
+                            level: if release {
+                                OptLevel::Optimized
+                            } else {
+                                OptLevel::Dev
+                            },
+                            build_profile: if release {
+                                BuildProfile::Release
+                            } else {
+                                BuildProfile::Checked
+                            },
+                            std_leaf: standard.then_some(file),
+                            ..Packages::default()
+                        },
+                        &Goal::Fixture {
+                            module: module.into(),
+                        },
+                    );
+                    assert!(!out.diags.has_errors(), "{}", out.render());
+                    assert!(out.wasm.is_some());
+                    let work = out.counters.inline_work;
+                    eprintln!(
+                        "inline namespace std={standard} release={release} width={width}: {work:?}"
+                    );
+                    assert!(work.rows >= width, "{work:?}");
+                    measured.push(work);
+                }
+                let (small, large) = (measured[0], measured[1]);
+                assert!(large.preparations <= 4 * small.preparations);
+                assert!(large.polls <= 4 * small.polls);
+                assert!(large.rows <= 4 * small.rows);
+                assert!(large.ancestor_queries <= 4 * small.ancestor_queries);
+                assert!(large.depth <= small.depth);
+            }
+        }
+    }
+
+    #[test]
     fn pathological_optimized_chains_have_linear_callee_preparation_work() {
         let mut measured = Vec::new();
         for count in [1000, 10000] {
