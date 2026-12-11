@@ -31,7 +31,7 @@
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 68 funcref))
+  (import "fixture" "table0" (table $table0 69 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     local.get $env

@@ -9,7 +9,7 @@
   (import "fixture" "crossing_frame[(u32, Image)]" (func $"crossing_frame[(u32, Image)]" (param i64 i32 i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32)
     ;; 26 |     println(demo(Image { width: 4, pixels: [1, 2, 3] }, 64))
     i32.const 3

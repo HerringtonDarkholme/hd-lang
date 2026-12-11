@@ -31,6 +31,7 @@
 # listed block back to its page, so a page whose blocks are all free
 # returns to the pool.
 use std.rt.cycle.{keep, suspect}
+use std.rt.hint.inline
 use std.rt.memory.{copy, fill, grow, load_u16, load_u32, load_u64, store_u16, store_u32, store_u64}
 
 PAGE := 65536
@@ -287,6 +288,20 @@ pub fn release(address: usize) -> usize:
     block := block_of(address)
     if block == 0:
         return 0
+    release_block(block)
+
+# Resolve an arbitrary counted address once, keeping the allocator's private
+# static-data cutoff here. Before initialization block_of also returns 0.
+@inline(.Always)
+pub fn owner_of(address: usize) -> usize:
+    if address < heap:
+        return 0
+    block_of(address)
+
+# The nonzero owner already found by release or the collector's release entry.
+# Both callers return before this point when owner_of gives 0.
+@inline(.Always)
+pub fn release_block(block: usize) -> usize:
     count := load_u32(block)
     if count == 1:
         return block

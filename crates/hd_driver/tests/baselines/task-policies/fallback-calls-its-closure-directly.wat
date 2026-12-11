@@ -25,7 +25,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $main#2'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t0 i32)
     ;; 11 |         let failed: Result[i32, string] = .Err("offline")
     local.get $frame

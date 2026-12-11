@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
     block
@@ -141,7 +141,7 @@
     call $retain_known
     block
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-      i32.const 7
+      i32.const 8
       local.get $env
       i32.const 0
       local.set $env
@@ -364,7 +364,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $middle#1'1 (param $env i32) (param $ctx i32) (result i32)
     ;; 12 |     work := fn() -> i32:
     local.get $env
@@ -550,7 +550,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 8
+    i32.const 9
     ;; 15 |     invoke(work)
     local.set $t1
     local.get $callback
@@ -630,7 +630,7 @@
     call $rt:new/class-1
     local.tee $ctx
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-    i32.const 9
+    i32.const 10
     ;; 14 |         invoke(nested)
     i32.store $heap
     local.get $ctx

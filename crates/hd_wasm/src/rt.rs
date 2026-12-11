@@ -4523,9 +4523,13 @@ fn take_last_count(
     on_retained: &impl Fn(&mut Func),
 ) {
     let r = m.runtime;
-    if !m.acyclic {
-        // A drain cannot overlap collector tracing. Nested releases
-        // bypass the collector test; only the outer release visits it.
+    // The unchecked generic entry resolves one owner before dispatching
+    // count or trace in std. Checked observations and known-owner paths
+    // retain their existing entry. Drain releases use the allocator directly.
+    let shared_owner = !known && !m.acyclic && r.checked.is_none();
+    if !m.acyclic && !shared_owner {
+        // Nested drains count their references even in a collector hook.
+        // Only releases outside the drain dispatch to the collector.
         f.op(Instruction::Block(BlockType::Empty));
         f.global_get(Global::Releasing);
         f.op(Instruction::BrIf(0));
@@ -4543,8 +4547,23 @@ fn take_last_count(
         f.op(Instruction::End);
         f.op(Instruction::End);
     }
+    let release = if known { r.release_known } else { r.release };
+    if shared_owner {
+        f.global_get(Global::Releasing);
+        f.op(Instruction::If(BlockType::Result(Val::I32.wasm())));
+        f.get(value);
+        f.call(Sym::Inst(release));
+        f.op(Instruction::Else);
+    }
     f.get(value);
-    f.call(Sym::Inst(if known { r.release_known } else { r.release }));
+    f.call(Sym::Inst(if shared_owner {
+        r.cycle.release
+    } else {
+        release
+    }));
+    if shared_owner {
+        f.op(Instruction::End);
+    }
     f.set(block);
     f.get(block);
     f.op(Instruction::I32Eqz);

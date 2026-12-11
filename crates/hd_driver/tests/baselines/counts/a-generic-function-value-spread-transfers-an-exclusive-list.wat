@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"spread[(std.collections.uniq_list.UniqList[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     callback(arguments...)
     block
@@ -130,7 +130,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"spread[(std.collections.uniq_list.UniqList[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 16 |     callback(arguments...)
     local.get $callback

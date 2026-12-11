@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $"invoke[{open row}]" (param $callback i32) (param $ctx i32) (result i32)
     ;; 6 |     callback()
     block

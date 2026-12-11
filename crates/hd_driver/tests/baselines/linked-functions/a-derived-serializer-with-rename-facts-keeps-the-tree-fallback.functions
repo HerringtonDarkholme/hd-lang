@@ -156,6 +156,7 @@ std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.ObservedText]
 std/hash/key_equal#0 [(usize, usize?)]
+std/rt.cycle/release#0
 std/encoding.serde/uppercase_name#0
 std/float_text_internal/mul_shift#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
@@ -188,6 +189,7 @@ std/encoding.serde/case_name#0
 std/rt.alloc/init.init#0
 std/encoding.serde/Serialize.inline_fields#adapter
 app/main/Pair.structure member facts 0 1#0
+std/rt.cycle/trace_resolved#0
 std/encoding.json/line_break#0
 std/encoding.json/impl Serializer for JsonWriter.end_data#0
 std/rt.bytes/concat_all#0

@@ -287,7 +287,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $callback i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 8

@@ -5,7 +5,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 89 funcref))
+  (import "fixture" "table0" (table $table0 90 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $files i32) (local $self.0'2 i32) (local $message.1 i32) (local $self.15 i32) (local $self.16 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.22 i32) (local $value.23 i32)
     block
       block
@@ -376,7 +376,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 71 funcref))
+  (import "fixture" "table0" (table $table0 72 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $value.0 i32) (local $value.20 i32) (local $error i32) (local $t0 i32) (local $t1 i32)
     block
       ;; ...

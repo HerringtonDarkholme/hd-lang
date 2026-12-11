@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $arm (param $provider.0 i32) (param $provider.1 i32) (result i32) (local $t0 i32)
     ;; 8 |     provider.wait(.Terminate)
     block

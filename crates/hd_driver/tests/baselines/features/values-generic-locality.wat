@@ -7,7 +7,7 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $left_or_right (param $pair i32) (param $left i32) (result i32)
     ;; 19 |     let o: (&User)? = if left: .Some(&pair.left) else: .None
     local.get $left
@@ -107,7 +107,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 5
+    i32.const 6
     i32.store $heap
     local.get $t0
     local.get $value

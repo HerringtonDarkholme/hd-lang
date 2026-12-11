@@ -9,7 +9,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i64)
     ;; 15 |         run(fn() -> i32: n + 1)
     local.get $env
@@ -92,7 +92,7 @@
       call $rt:new/class-2
       local.set $t1
       local.get $t1
-      i32.const 13
+      i32.const 14
       i32.store $heap
       local.get $t1
       local.get $ctx
@@ -236,7 +236,7 @@
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i64)
     ;; 15 |         run(fn() -> i32: n + 1)
     local.get $env
@@ -309,7 +309,7 @@
     i32.const -2147450878
     call $rt:new/class-2
     local.tee $ctx
-    i32.const 10
+    i32.const 11
     i32.store $heap
     local.get $ctx
     i32.const 564 ;; &vtable[make#2]

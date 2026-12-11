@@ -28,7 +28,7 @@
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $run_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args i32) (param $command.env i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)
     ;; 15 |     script.run!(command)
     local.get $script
@@ -1848,7 +1848,7 @@
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $run_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args i32) (param $command.env i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)
     ;; 15 |     script.run!(command)
     local.get $script

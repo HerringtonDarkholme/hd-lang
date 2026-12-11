@@ -48,7 +48,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 39 funcref))
+  (import "fixture" "table0" (table $table0 40 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -3360,7 +3360,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 37 funcref))
+  (import "fixture" "table0" (table $table0 38 funcref))
   (func $checked_point_add (param $t2 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32)
     ;; (no span)
     local.get $t0

@@ -18,7 +18,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $holder (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32)
     ;; 18 |     Holder { store: $.use(Store) }
     local.get $provider0

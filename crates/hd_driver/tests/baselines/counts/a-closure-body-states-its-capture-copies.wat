@@ -17,7 +17,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 23 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $"keep#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |     fn() -> T: value
     local.get $env
@@ -440,7 +440,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $t0
-    i32.const 17
+    i32.const 18
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -473,7 +473,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $t0
-    i32.const 18
+    i32.const 19
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -489,7 +489,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 19
+    i32.const 20
     i32.store $heap
     local.get $t0
     local.get $t1

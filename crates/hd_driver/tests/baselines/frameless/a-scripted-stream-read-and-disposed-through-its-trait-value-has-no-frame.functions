@@ -70,6 +70,7 @@ std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/collections.deque/impl[T] Deque[T].new#0 [std.net.ScriptedConnection]
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/net/impl ScriptedNet.queue_connection#0
 std/rt.hash/impl HashBytes for string.byte#0
 std/rt.alloc/span_pages#0
@@ -82,6 +83,7 @@ std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.to_string#0
 std/rt.alloc/lower_hint#0
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/collections.list/impl[T] List[T].is_empty#0 [u8]
 std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
@@ -469,6 +471,7 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/net/impl ScriptedNet.queue_connection#0
 std/net/impl AsyncDisposable for ScriptedStream.dispose#0
 std/rt.alloc/start#0
@@ -476,6 +479,7 @@ std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/rt.cycle/collection_due#0
 std/net/impl TcpStream for ScriptedStream.read#0
 std/rt.loan/loan_shared#0

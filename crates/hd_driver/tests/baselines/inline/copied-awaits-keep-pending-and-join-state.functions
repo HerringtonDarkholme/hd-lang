@@ -83,6 +83,7 @@ std/rt.cycle/set_item#0
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
@@ -96,6 +97,7 @@ std/text/impl StringBuilder.room_signed#0
 std/rt.alloc/lower_hint#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/format/format_int#0 [i32]
 std/rt.cycle/clear#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
@@ -545,6 +547,7 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
@@ -554,6 +557,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/format/format_int#0 [i32]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0

@@ -28,7 +28,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 34 funcref))
+  (import "fixture" "table0" (table $table0 35 funcref))
   (func $charge#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i64) (local $t1 i64)
     ;; 16 |     cents + 1
     local.get $env
@@ -1687,7 +1687,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 31 funcref))
+  (import "fixture" "table0" (table $table0 32 funcref))
   (func $charge#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32) (local $t0 i64) (local $t1 i64)
     ;; 16 |     cents + 1
     local.get $env

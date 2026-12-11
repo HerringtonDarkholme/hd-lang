@@ -35,7 +35,7 @@
       call $rt:new/class-1
       local.set $callback
       local.get $callback
-      i32.const 15
+      i32.const 16
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -55,7 +55,7 @@
       call $rt:new/class-1
       local.set $callback
       local.get $callback
-      i32.const 16
+      i32.const 17
       i32.store $heap
       local.get $callback
       local.get $t0

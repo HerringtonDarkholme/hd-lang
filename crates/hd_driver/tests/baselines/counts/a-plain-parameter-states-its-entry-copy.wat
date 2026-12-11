@@ -21,7 +21,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 26 funcref))
   (func $"same[i32]" (param $t0 i32) (result i32)
     ;; 20 |     value
     local.get $t0
@@ -538,7 +538,7 @@
     i32.const 2
     call $rt:new/class-2
     local.tee $t0
-    i32.const 20
+    i32.const 21
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -554,7 +554,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 21
+    i32.const 22
     i32.store $heap
     local.get $t0
     local.get $t1

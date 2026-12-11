@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $"later#1[*Point]" (param $env i32) (param $ctx i32) (result i32)
     ;; 28 |     fn() -> T: value
     local.get $env
@@ -99,7 +99,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 9
+    i32.const 10
     i32.store $heap
     local.get $t0
     local.get $value
@@ -151,7 +151,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 10
+    i32.const 11
     i32.store $heap
     local.get $t0
     local.get $value

@@ -6,7 +6,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $bump#1 (param $env i32) (param $ctx i32)
     ;; 14 |     fn() -> void: p.x = p.x + 1
     local.get $env
@@ -105,7 +105,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 5
+    i32.const 6
     i32.store $heap
     local.get $t0
     local.get $p

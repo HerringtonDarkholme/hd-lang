@@ -469,9 +469,9 @@ pub const CHECKED_METRICS_FNS: [&str; 5] = [
 ];
 
 /// The cycle collector (`crates/hd_wasm/DESIGN.md` §23.28), which both
-/// runtimes link: `collect`, `due`, `opaque` and `visit`.
+/// runtimes link, including shared-owner `release` and tracing `visit`.
 pub const CYCLE_MODULE: &str = "std.rt.cycle";
-pub const CYCLE_FNS: [&str; 7] = [
+pub const CYCLE_FNS: [&str; 8] = [
     "collect",
     "due",
     "opaque",
@@ -479,6 +479,7 @@ pub const CYCLE_FNS: [&str; 7] = [
     "marking",
     "adopt_deferred",
     "unregister",
+    "release",
 ];
 
 /// The shared-loan spill (`docs/compiler/ownership.md#the-mechanism-in-detail-formerly-e2`),
@@ -620,6 +621,8 @@ pub struct Cycle {
     pub due: Hash128,
     pub opaque: Hash128,
     pub visit: Hash128,
+    /// Resolves one arbitrary address for either counting or collector tracing.
+    pub release: Hash128,
     pub marking: Hash128,
     /// Removes a buffer from the sender's candidate roots at a crossing.
     pub unregister: Hash128,
@@ -731,6 +734,7 @@ impl Runtime {
             marking,
             adopt_deferred,
             unregister,
+            cycle_release,
         ] = *rest
         else {
             return None;
@@ -765,6 +769,7 @@ impl Runtime {
                 due,
                 opaque,
                 visit,
+                release: cycle_release,
                 marking,
                 unregister,
             },

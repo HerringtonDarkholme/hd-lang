@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: std release | std wasmtime release
+# @helpers: std/rt.cycle/release
+# expected: one block_of lookup, then count or trace using that owner.
+use std.meta.inline
+
+struct Link:
+    next: *mut Link?
+
+@inline(.Never)
+fn copied(value: string) -> string:
+    value
+
+pub fn main() -> void $ Console:
+    let value = box(Link { next: .None })
+    value.next = .Some(value)
+    println(copied("owned ${7}"))

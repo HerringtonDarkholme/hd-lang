@@ -122,7 +122,7 @@
                 i32.store $heap offset=32
                 local.get $t1
                 i32.load $heap offset=32
-                i32.const 9
+                i32.const 10
                 i32.store $heap
     ;; 29 |     a := total(text(1), nap!(first))
                 i32.const 1
