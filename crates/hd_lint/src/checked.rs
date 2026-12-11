@@ -244,6 +244,12 @@ impl<'v> CallView<'v> {
         self.discarded.unbound_disposable
     }
 
+    /// A non-final expression whose checked operations have no effects.
+    #[must_use]
+    pub const fn is_effect_free(self) -> bool {
+        self.discarded.effect_free
+    }
+
     /// For a `std.format.debug` call by a bare name, whether the bare name
     /// `debug` resolves to `std.format.debug` here.
     #[must_use]

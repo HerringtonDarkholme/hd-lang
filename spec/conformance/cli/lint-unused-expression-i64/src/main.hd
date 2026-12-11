@@ -1,0 +1,6 @@
+fn ignored(x: i64) -> void:
+    x + 1
+    _ := x
+
+pub fn main() -> void:
+    ignored(+1)

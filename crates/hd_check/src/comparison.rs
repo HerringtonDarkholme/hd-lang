@@ -72,6 +72,10 @@ pub struct ParameterWrite {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscardedExpression {
     pub node: NodeIdx,
+    /// A non-final, non-void statement whose checked operations have no effect.
+    pub effect_free: bool,
+    /// The expression's rows before the final rooting/reordering step.
+    pub(crate) rows: std::ops::Range<usize>,
     /// The concrete item selected by checking, when the call has one.
     pub selected: Option<DefId>,
     /// Declaration identity, including qualified calls and type arguments.
@@ -106,6 +110,42 @@ pub struct SourceFacts {
 pub(crate) struct FactsMark([usize; 7]);
 
 impl SourceFacts {
+    /// cost: one row prefix and constant work per observation, O(N + F),
+    /// even when nested statements' row ranges overlap. Analysis only.
+    pub(crate) fn settle_discarded_effects(&mut self, body: &hd_tir::Body) {
+        use hd_tir::ir::Tag;
+        if self.discarded.is_empty() {
+            return;
+        }
+        let mut effects = Vec::with_capacity(body.len() + 1);
+        let mut count = 0;
+        effects.push(count);
+        for &tag in &body.tags {
+            let pure = tag.writes_nothing()
+                || matches!(
+                    tag,
+                    Tag::Read
+                        | Tag::Ref
+                        | Tag::Coerce
+                        | Tag::ItemRef
+                        | Tag::NewStruct
+                        | Tag::CopyStruct
+                        | Tag::NewVariant
+                        | Tag::NewTuple
+                        | Tag::Block
+                        | Tag::Scope
+                );
+            count += usize::from(!pure);
+            effects.push(count);
+        }
+        for fact in &mut self.discarded {
+            fact.effect_free &= effects
+                .get(fact.rows.start)
+                .zip(effects.get(fact.rows.end))
+                .is_some_and(|(lo, hi)| lo == hi);
+        }
+    }
+
     pub(crate) const fn mark(&self) -> FactsMark {
         FactsMark([
             self.comparisons.len(),

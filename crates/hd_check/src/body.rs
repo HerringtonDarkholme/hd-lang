@@ -4826,6 +4826,7 @@ impl Ck<'_, '_> {
                 }
                 let direct_call = Self::statement_call_node(*e);
                 let saved_auto = std::mem::replace(&mut self.auto_closing_statement, direct_call);
+                let effect_start = self.cx.source_facts.as_ref().map(|_| self.b.body().len());
                 let checked = self.expr(*e, Some(Ty::VOID));
                 self.auto_closing_statement = saved_auto;
                 let (result, t) = checked?;
@@ -4877,7 +4878,7 @@ impl Ck<'_, '_> {
                     let msg = self.discarded_message(t, call_must_use, type_must_use);
                     self.err(Code::DiscardedMustUseValue, *e, &msg);
                 }
-                if self.cx.source_facts.is_some() {
+                if let Some(start) = effect_start {
                     let unbound_disposable =
                         !auto_closing && self.implements_disposal_protocol(t)?;
                     let bare_debug = prelude_debug
@@ -4890,6 +4891,8 @@ impl Ck<'_, '_> {
                         .discarded
                         .push(crate::comparison::DiscardedExpression {
                             node: e.index(),
+                            effect_free: !void_tail && t != Ty::VOID,
+                            rows: start..self.b.body().len(),
                             selected,
                             prelude_debug,
                             unbound_disposable,
@@ -6377,6 +6380,7 @@ impl Ck<'_, '_> {
                     fact.right = right;
                 }
             }
+            self.tool_facts.settle_discarded_effects(self.b.body());
         }
         self.wire_params_finish();
         let errors = self.diags.has_errors() || self.read_poison_name;
