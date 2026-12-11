@@ -15,7 +15,7 @@ use hd_types::solver::{
     positional_goals,
 };
 use hd_types::unify::TrialMark;
-use hd_types::{ParamRef, Ty, TyData, VarKind};
+use hd_types::{ParamRef, Ty, TyData, TyList, VarKind};
 
 use crate::body::{Ck, ExpectPosition, RowFrame};
 use crate::call::{Args, TraitTarget};
@@ -721,6 +721,120 @@ impl Ck<'_, '_> {
             })
             .collect();
         format!("{}: {}", self.show(self_ty), shown.join(", "))
+    }
+
+    /// A waiting bound that one implementation alone can satisfy takes
+    /// that implementation's head (`types.literal.local.obligation.single`):
+    /// an open literal class, or the unknown parts of a known type, take
+    /// the types the head gives them. None decides anything while several
+    /// heads fit, or while the bound may also hold another way: by a
+    /// clause of the environment the goal fits, a compiler-supplied or
+    /// structural row, a template, or a type not yet known that may become
+    /// a trait value. Whether it unified any type. Cost: one trial
+    /// unification per clause of the trait and per head, stopping at the
+    /// second head that fits.
+    pub(crate) fn single_impl_fixes(&mut self, tref: TraitRef) -> bool {
+        let pool = self.pool();
+        let tr = tref.trait_;
+        let self_ty = self.infer.resolve(pool, tref.self_ty);
+        let args: Vec<Ty> = (pool.list_items(tref.args).iter())
+            .map(|&a| self.infer.resolve(pool, a))
+            .collect();
+        let mut lits = Vec::new();
+        self.open_literals(self_ty, &mut lits);
+        for &a in &args {
+            self.open_literals(a, &mut lits);
+        }
+        let bare = matches!(pool.get(self_ty), TyData::Infer(_));
+        if lits.is_empty() && (bare || !pool.has_infer(self_ty)) {
+            return false;
+        }
+        if bare && !lits.contains(&self.infer.shallow(pool, self_ty)) {
+            return false;
+        }
+        let known = self.cx.names.known;
+        let decls = self.cx.decls(&mut self.inline);
+        let sealed = known.sealed();
+        if sealed.supplies(tr)
+            || tr == known.fn_trait
+            || tr == known.fn_mut_trait
+            || sealed.is_marker(&decls, pool, tr)
+            || std::iter::once(self_ty)
+                .chain(args.iter().copied())
+                .any(|t| self.infer.may_hold(pool, t, hd_types::holds::PROJECTION))
+        {
+            return false;
+        }
+        // A clause of the environment that the goal fits may answer it.
+        let clauses: Vec<(Ty, TyList)> = (0..self.env.clause_trait().len())
+            .filter(|&i| self.env.clause_trait()[i] == tr)
+            .map(|i| (self.env.clause_self()[i], self.env.clause_args()[i]))
+            .collect();
+        for (c, cargs) in clauses {
+            let mark = self.infer.trial_mark();
+            let fits = self.infer.unify(pool, c, self_ty).is_ok()
+                && (pool.list_items(cargs).iter().zip(&args))
+                    .all(|(&h, &a)| self.infer.unify(pool, h, a).is_ok());
+            self.infer.rollback_trial(mark);
+            if fits {
+                return false;
+            }
+        }
+        let view = self.cx.impls.hiding(self.unseen());
+        let open = bare || args.iter().any(|&a| hd_types::lookup::open_arg(pool, a));
+        let mut reads = hd_types::lookup::UniverseReads::default();
+        let rows = Impls::Owned(&view).candidates(pool, tr, self_ty, &args, open, &mut reads);
+        let signed: Vec<Ty> = (lits.iter().copied())
+            .filter(|&l| self.infer.kind_of(pool, l) == Some(VarKind::SignedIntLit))
+            .collect();
+        let mut fit = None;
+        for (at, t) in rows {
+            let r = at.row as usize;
+            if matches!(
+                t.origin[r],
+                ImplOrigin::TupleTemplate | ImplOrigin::UnionTemplate
+            ) {
+                return false;
+            }
+            let def = t.def[r];
+            let vars: Vec<Ty> = (0..t.n_params[r])
+                .map(|_| self.infer.fresh(pool, VarKind::General))
+                .collect();
+            let head = pool.subst_owner(t.head_self[r], def, &vars);
+            let head_args: Vec<Ty> = (pool.list_items(t.head_args[r]).iter())
+                .map(|&h| pool.subst_owner(h, def, &vars))
+                .collect();
+            if std::iter::once(head)
+                .chain(head_args.iter().copied())
+                .any(|t| self.infer.may_hold(pool, t, hd_types::holds::PROJECTION))
+            {
+                return false;
+            }
+            let mark = self.infer.trial_mark();
+            let fits = self.infer.unify(pool, head, self_ty).is_ok()
+                && head_args.len() == args.len()
+                && (head_args.iter().zip(&args))
+                    .all(|(&h, &a)| self.infer.unify(pool, h, a).is_ok())
+                && signed.iter().all(|&l| {
+                    let t = self.infer.resolve(pool, l);
+                    !matches!(pool.get(t), TyData::Prim(p) if p.is_unsigned())
+                });
+            self.infer.rollback_trial(mark);
+            if fits {
+                if fit.is_some() {
+                    return false;
+                }
+                fit = Some((head, head_args));
+            }
+        }
+        let Some((head, head_args)) = fit else {
+            return false;
+        };
+        let _ = self.infer.unify(pool, head, self_ty);
+        for (h, a) in head_args.into_iter().zip(args) {
+            let _ = self.infer.unify(pool, h, a);
+        }
+        true
     }
 
     /// One candidate's impl, a fresh variable for each impl parameter,

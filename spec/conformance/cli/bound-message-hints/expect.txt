@@ -5,14 +5,12 @@ run: hd check --format json add-bound.hd
 exit: 101
 stdout-json: [{"kind":"diagnostic","code":"type-mismatch","message":"in result: expected Element, found Element::Out; constrain `Element < Add[Out = Element]`","line":4,"column":5,"file":"add-bound.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
 run: hd check --format json collect.hd
-exit: 101
-stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"List[(usize, i32)] does not implement FromIterator[(usize, usize)]; integer literals defaulted to `usize`","line":2,"column":15,"file":"collect.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
 run: hd check --format json container-explicit.hd
 exit: 101
 stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"Wrapper[usize] does not implement Container[i32]","line":14,"column":5,"file":"container-explicit.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
 run: hd check --format json container.hd
-exit: 101
-stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"Wrapper[usize] does not implement Container[i32]; integer literals defaulted to `usize`","line":14,"column":5,"file":"container.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
 run: hd check --format json convert-fixed.hd
 stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
 run: hd check --format json convert.hd
@@ -53,4 +51,4 @@ exit: 101
 stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"string? does not implement Display; use `debug(value)` or `unwrap_or(...)`","line":2,"column":8,"fixes":[{"message":"format it, or \"\" when absent","guess":true,"edits":[{"file":"optional.hd","start":41,"end":46,"text":"(value).as_ref().map(fn(value): \"$value\").unwrap_or(\"\")"}]},{"message":"expect a present value","guess":true,"edits":[{"file":"optional.hd","start":41,"end":46,"text":"(value).as_ref().expect(\"missing value\")"}]},{"message":"format with `debug`","guess":true,"edits":[{"file":"optional.hd","start":41,"end":46,"text":"debug(value)"}]}],"file":"optional.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
 run: hd check --format json probe-does-not-learn.hd
 exit: 101
-stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"Wrapper[usize] does not implement Container[i32]; integer literals defaulted to `usize`","line":15,"column":5,"file":"probe-does-not-learn.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]
+stdout-json: [{"kind":"diagnostic","code":"unsatisfied-trait-bound","message":"Wrapper[usize] does not implement Container[i32]; integer literals defaulted to `usize`","line":18,"column":5,"file":"probe-does-not-learn.hd"},{"kind":"summary","errors":1,"warnings":0,"status":101}]

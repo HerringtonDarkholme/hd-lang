@@ -7,6 +7,9 @@ struct Wrapper[T]:
 impl[T] Container[T] for Wrapper[T]:
     pass
 
+impl Container[i32] for Wrapper[u8]:
+    pass
+
 fn describe[C < Container[i32]](value: C) -> void:
     pass
 
