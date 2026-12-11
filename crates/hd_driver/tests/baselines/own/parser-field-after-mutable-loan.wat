@@ -12,38 +12,44 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $"impl Parser.expression" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 21 |         self.whitespace()
-    local.get $self
-    call $"impl Parser.whitespace"
+    loop
+      local.get $self
+      call $"impl Parser.whitespace"
     ;; 22 |         if self.at < self.chars.len():
-    local.get $self
-    i32.load $heap offset=4
-    local.tee $t0
-    local.get $self
-    i32.load $heap
-    i32.load $heap offset=4
-    i32.lt_u
-    if
+      local.get $self
+      i32.load $heap offset=4
+      local.tee $t0
+      local.get $self
+      i32.load $heap
+      i32.load $heap offset=4
+      i32.lt_u
+      if
     ;; 23 |             self.at += 1
-      local.get $self
-      local.get $t0
-      i32.const 1
-      i32.add
-      i32.store $heap offset=4
+        local.get $self
+        local.get $t0
+        i32.const 1
+        i32.add
+        i32.store $heap offset=4
     ;; 24 |             return self.expression()
-      local.get $self
-      return_call $"impl Parser.expression"
+        local.get $self
+        local.set $self
+        br 1
     ;; 22 |         if self.at < self.chars.len():
-    end
+      end
     ;; 21 |         self.whitespace()
-    i32.const 4
-    i32.const 0
-    call $rt:new/class-1
-    local.tee $self
+      i32.const 4
+      i32.const 0
+      call $rt:new/class-1
+      local.tee $self
     ;; 25 |         .Ok(box(+1))
-    i32.const 1
-    i32.store $heap
-    i32.const 0
-    local.get $self
+      i32.const 1
+      i32.store $heap
+      i32.const 0
+      local.get $self
+    ;; 21 |         self.whitespace()
+      return
+    end
+    unreachable
   )
   (func $"impl Parser.whitespace" (param $self i32) (local $t0 i32) (local $point i32)
     ;; 16 |         while self.at < self.chars.len() && self.chars[self.at].is_whitespace():

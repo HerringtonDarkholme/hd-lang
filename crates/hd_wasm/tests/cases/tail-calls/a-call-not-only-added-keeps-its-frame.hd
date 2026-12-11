@@ -1,0 +1,36 @@
+# @dump: wat
+# @build: release
+# Neighbours of #2915 that keep their recursive call: a float sum, whose
+# adds do not reassociate; a result multiplied, or subtracted from; an
+# operand that prints, which a jump would run before the next call's
+# work; an operand read from memory after the call; and an `i8` sum,
+# whose release add is narrowed after it.
+struct Cell:
+    value: i64
+    next: (*Cell)?
+
+fn halves(n: i64) -> f64:
+    if n == 0: 0.0 else: 0.5 + halves(n - 1)
+
+fn powers(n: i64) -> i64:
+    if n == 0: 1 else: 2 * powers(n - 1)
+
+fn less(n: i64) -> i64:
+    if n == 0: 0 else: less(n - 1) - 1
+
+fn noisy(n: i64) -> i64 $ Console:
+    if n == 0:
+        return 0
+    noisy(n - 1) + tick(n)
+
+fn tick(n: i64) -> i64 $ Console:
+    println("tick $n")
+    n
+
+fn total(cell: &Cell) -> i64:
+    match cell.next:
+        .None => cell.value
+        .Some(next) => total(next) + cell.value
+
+fn small(n: i8) -> i8:
+    if n == 0: 0 else: 1 + small(n - 1)

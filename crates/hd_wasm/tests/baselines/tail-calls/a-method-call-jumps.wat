@@ -3,21 +3,28 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Walker.walk" (param $self i32) (param $n i64) (result i64)
     ;; 9 |         if n <= 0:
-    local.get $n
-    i64.const 0
-    i64.le_s
-    if
-    ;; 10 |             return n
+    loop
       local.get $n
-      return
+      i64.const 0
+      i64.le_s
+      if
+    ;; 10 |             return n
+        local.get $n
+        return
     ;; 9 |         if n <= 0:
-    end
+      end
     ;; 11 |         self.walk(n - self.step)
-    local.get $self
-    local.get $n
-    local.get $self
-    i64.load $heap
-    i64.sub
-    return_call $"impl Walker.walk"
+      local.get $self
+      local.get $n
+      local.get $self
+      i64.load $heap
+      i64.sub
+      local.set $n
+      local.set $self
+      br 0
+    ;; 9 |         if n <= 0:
+      return
+    end
+    unreachable
   )
 )

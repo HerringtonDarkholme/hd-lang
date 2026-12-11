@@ -24,6 +24,7 @@ thread_local! {
     static EMPTY_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
     static MAP_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static SWITCHES: Cell<Option<u64>> = const { Cell::new(None) };
+    static TAIL_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the work of branching once on equality chains of one integer
@@ -35,6 +36,18 @@ pub fn count_switches<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn switches(n: usize) {
     add(&SWITCHES, n);
+}
+
+/// Counts the work of turning calls of a function itself into jumps
+/// back to its start (#2915, [`crate::tail`]) on this thread: each
+/// position a pass over a body visits, and each instruction a way out
+/// reads.
+pub fn count_tail_loops<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&TAIL_LOOPS, run)
+}
+
+pub(crate) fn tail_loops(n: usize) {
+    add(&TAIL_LOOPS, n);
 }
 
 /// Counts preceding statements and nested statements inspected by the

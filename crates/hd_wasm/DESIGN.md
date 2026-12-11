@@ -3067,7 +3067,8 @@ A release build lowers a call its function returns at once as
 `return_call` or `return_call_indirect`, so a mutually
 recursive pair, a dispatch loop or a chain of trait-object calls runs
 1,000,000 deep in one frame. It is an optimization, not a language
-guarantee, and it does not turn recursion into a loop. Dev keeps every
+guarantee. A call of the function itself becomes a loop instead, also
+when only wrapping adds take its result (#2915). Dev keeps every
 frame, so a panic's backtrace stays whole.
 
 - **The IR marks** (`hd_tir::own::tail`, `Body::tail_calls`): a `Call`
@@ -3076,7 +3077,12 @@ frame, so a panic's backtrace stays whole.
   cell, of its sub-body's result type, in a sub-body that never
   suspends. This is LLVM's `tail` marker (`TailCallElim`: no alloca of
   the caller escapes to the callee); a future LLVM backend would emit
-  `musttail` where the Wasm one emits `return_call`.
+  `musttail` where the Wasm one emits `return_call`. A call of the
+  body's own function is marked too when its value reaches the result
+  only through adds of a 32- or 64-bit integer that wrap (`+` in a
+  release build, `int_wrapping_add` in any), each the value's only use,
+  with only reads of locals and non-trapping integer operations between
+  (rule 5).
 - **Emission** flags the call's last `Ins::Call` or `Ins::CallIndirect`
   (`Site::tail`), of an instance or through the table, and clears every
   flag of a body whose frame holds a closure image, a drive buffer or
@@ -3094,6 +3100,24 @@ frame, so a panic's backtrace stays whole.
   other flag clears. Running last, every earlier pass sees a plain call;
   Binaryen instead keeps `return_call` through its passes as a call that
   ends its block. Cost: two linear passes per body with a flag.
+- **Loops** (`tail.rs`'s `loop_back`, #2915, before the jumps): a
+  flagged call of the function itself, followed by a run of adds and
+  settled values (`local.get`, constants, integer arithmetic that cannot
+  trap) and then a way out, becomes a jump to a `loop` around the body:
+  tail recursion elimination with an accumulator, as LLVM's
+  `TailRecursionElimination` (`accumulator.tr`) and Pion's `pir_tco`
+  (`__tco_acc`) do. The run computes, before the parameters change, the
+  sum it would add to the result; the jump adds it to a fresh
+  accumulator, sets the parameters, hoists the way out's restores and
+  branches back. Every `return` and the body's end then add the
+  accumulator, so another flagged call there stays a call. Each turn
+  starts by zeroing the locals the body may read before it sets them,
+  as the function's entry did. A tree sum (`check(left) +
+  check(right)`, `fib`) keeps the first call and loops the second.
+  Wasm's `i32.add` and `i64.add` wrap, so the reassociation keeps every
+  result, and nothing that runs can trap. Where LLVM rewrites in its IR,
+  hd marks in TIR and rewrites the final Wasm, so the run's code and the
+  frame's restores are final.
 - **Engines**: V8 runs tail calls by default; Wasmtime enables
   `wasm_tail_call`, which changes no machine code since Cranelift uses
   its `tail` convention for every Wasm function anyway (A/B: identical

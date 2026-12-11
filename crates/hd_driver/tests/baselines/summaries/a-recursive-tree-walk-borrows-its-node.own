@@ -37,7 +37,7 @@ fn walk(n: *Node?) -> i64:
 >   %6 = Retain %5 Operation operand 0 #0 : ()
 >   %7 = Prim Add [%3 %5] : i64
 >   %8 = Read borrow [*$1 .right] : *Node?
->   %9 = Call app/main/walk[] (%8) : i64
+>   %9 = Call app/main/walk[] (%8) tail : i64
 >   %10 = Retain %9 Operation operand 0 #0 : ()
 >   %11 = Prim Add [%7 %9] : i64
 >   %12 = Block %11 : i64
