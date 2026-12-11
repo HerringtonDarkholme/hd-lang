@@ -9,6 +9,7 @@ mod disposables;
 mod flow;
 mod modules;
 mod registry;
+mod unused_expressions;
 mod warm;
 
 use hd_cache::MemoryStore;

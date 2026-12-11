@@ -1,0 +1,16 @@
+use std.ops.Add
+
+struct Amount:
+    value: i64
+
+impl Add for Amount:
+    type Out = i64
+    fn add(self, rhs: Amount) -> i64:
+        self.value + rhs.value
+
+fn ignored(a: Amount, b: Amount) -> void:
+    a + b
+    _ := 0
+
+pub fn main() -> void:
+    ignored(Amount { value: +1 }, Amount { value: +2 })

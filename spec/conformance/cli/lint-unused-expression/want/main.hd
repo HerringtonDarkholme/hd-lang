@@ -1,0 +1,7 @@
+fn poly(z: f64) -> f64:
+    t := (z * 2.0) * z
+    + 5.0
+    t
+
+pub fn main() -> void $ Console:
+    println("${poly(1.0)}")

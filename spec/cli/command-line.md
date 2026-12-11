@@ -1003,6 +1003,10 @@ hd lint --all --allow unused-local-binding
 37. r[cli.lint.unbound-disposable.registered] A `:=` or `let` binding produces no `unbound-disposable` when a `using` or `using!` registration owns its value. A registration owns it when every value the binding takes comes from a registered binding, or when the binding's value reaches the registration's initializer. A value passes on whole through other bindings, `if` and `match` results, block values, `break` values, and `?`. A call's result, a field, and a construction are new values, even when made from a registered value.
 38. r[cli.lint.lifetime-order] A lifetime parameter written before a type parameter in a generic parameter list produces `lifetime-order`, as [`types.lifetime.convention`](../lang/04-type-system.md#r-types.lifetime.convention) states. The finding has no fix-it. Warning: `lifetime-order`.
 39. r[cli.lint.nested-step] A call by name of a step function ([`annot.step.recognized`](../lang/14-annotations.md#r-annot.step.recognized)) or of `step_do!`, written in a step's own body, produces `nested-step`. A step's own body is a step function's body or the body argument of a `step_do!` call, closures written in it included. A call through a function value is left to the run-time check of [`std-durable.step-do.nested`](../std/durable.md#r-std-durable.step-do.nested). The finding has no fix-it. Warning: `nested-step`.
+40. r[cli.lint.unused-expression] A non-final expression statement of non-`void` type with no effect, including arithmetic, a literal, a name or a field read, produces `unused-expression`. Warning: `unused-expression`.
+41. r[cli.lint.unused-expression.effects] Calls, including nested calls and overloaded operators, count as having effects for this lint.
+42. r[cli.lint.unused-expression.exclusions] Assignments, `!` waits, explicit `_ :=` discards and final suite values produce no `unused-expression`.
+43. r[cli.lint.unused-expression.hint] The `unused-expression` message recommends wrapping a continued expression in parentheses.
 
 | Level | Effect |
 | --- | --- |
@@ -1019,6 +1023,19 @@ deny = ["unsigned-comparison-always"]
 
 > **Why.** Choosing advice is a tooling policy. It must not alter program
 > validity, execution, or the compiler errors that every command reports.
+
+The standalone coefficient below is accepted by `hd check`, but `hd lint`
+reports its discarded value:
+
+```hd
+fn poly(z: f64) -> f64:
+    t := (z * 2.0) * z
+    + 5.0  # warning: unused-expression (hd lint)
+    t
+```
+
+> **Why.** A line beginning with unary `+` starts a new statement. Parentheses
+> around the intended continued expression make its grouping explicit.
 
 See also: [Machine Output](#machine-output), [Exit Status](#exit-status),
 [Diagnostics](../README.md#diagnostics).

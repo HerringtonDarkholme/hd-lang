@@ -1,0 +1,9 @@
+fn f() -> i64: +2
+
+fn ignored(a: i64) -> void:
+    a + f()
+    a + i64(+1)
+    _ := a
+
+pub fn main() -> void:
+    ignored(+1)

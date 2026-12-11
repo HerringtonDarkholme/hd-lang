@@ -1442,9 +1442,10 @@ std/time.md	17	type-fragment	-
 std/time.md	18	complete	std/time/serialization/time-serde-forms.hd
 std/validate.md	1	fragment	std/validate/rule-facts/validation-rules.hd
 cli/command-line.md	1	complete	-
-cli/command-line.md	2	fragment	-
+cli/command-line.md	2	complete	cli/lint-unused-expression/src/main.hd
 cli/command-line.md	3	fragment	-
-cli/command-line.md	4	complete	-
+cli/command-line.md	4	fragment	-
+cli/command-line.md	5	complete	-
 std/iter.md	16	complete	std/iter/double-ended-cursors/roots.hd
 std/num.md	32	complete	std/num/float-math/associated-constants.hd|std/num/float-math/full-range-trig.hd|std/num/float-math/exp-ln-power.hd
 std/result.md	7	complete	std/result/borrowed-payloads/result-as-ref-copy-payloads.hd

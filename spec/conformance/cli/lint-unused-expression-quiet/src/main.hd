@@ -1,0 +1,18 @@
+fn pure() -> f64: 4.0
+
+fn waiting!() -> f64: 5.0
+
+fn final_value(x: f64) -> f64:
+    if x > 0.0:
+        x + 1.0
+    else:
+        x - 1.0
+
+pub fn main!() -> void:
+    pass
+    let x = 1.0
+    _ := x + 1.0
+    pure()
+    x = 2.0
+    waiting!()
+    _ := final_value(x)

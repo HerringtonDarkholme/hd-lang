@@ -9,7 +9,7 @@ mod syntax;
 mod tests;
 mod walk;
 
-use checked::CheckedView;
+use checked::{CallView, CheckedView};
 use hd_base::{SliceSort as _, Span};
 use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_driver::Output;
@@ -148,6 +148,12 @@ pub const RULES: &[Rule] = &[
         Level::Warn,
         Events::DERIVATIONS,
         derivation::unused,
+    ),
+    Rule::new(
+        Code::UnusedExpression,
+        Level::Warn,
+        Events::MODULE.union(Events::DISCARD),
+        unused_expression,
     ),
     Rule::new(
         Code::UnusedLocalBinding,
@@ -1030,6 +1036,47 @@ fn unused_debug(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
             "replace discarded `debug` with `dbg`",
             FixSafety::Exact,
             &[(span, "dbg")],
+        );
+    }
+}
+
+fn unused_expression(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
+    if !matches!(event, Event::Module) || !cx.checked.discarded().any(CallView::is_effect_free) {
+        return;
+    }
+    let src = cx.src;
+    // cost: one syntax prefix and one fact scan, O(S + F). The tree
+    // already stores each subtree's preorder interval, including calls.
+    // A source call still counts when checking folded it to a constant.
+    let mut calls = vec![0usize; src.root().end().idx() + 1];
+    for node in src.root().descendants() {
+        if matches!(
+            node.kind(),
+            SyntaxKind::CallExpr | SyntaxKind::TrailingCallExpr
+        ) {
+            calls[node.index().idx() + 1] = 1;
+        }
+    }
+    let mut count = 0;
+    for at in &mut calls {
+        count += *at;
+        *at = count;
+    }
+    for value in cx
+        .checked
+        .discarded()
+        .filter(|value| value.is_effect_free())
+    {
+        let node = value.node();
+        if calls[node.index().idx()] != calls[node.end().idx()] {
+            continue;
+        }
+        out.push(
+            Code::UnusedExpression,
+            Severity::Warning,
+            src.span(node),
+            "this expression has no effect; wrap a continued expression in parentheses",
+            None,
         );
     }
 }

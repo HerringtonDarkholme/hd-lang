@@ -1,0 +1,12 @@
+struct Reading:
+    value: i64
+
+fn ignored(x: i64, reading: Reading) -> void:
+    x
+    reading.value
+    true
+    "discarded"
+    _ := x
+
+pub fn main() -> void:
+    ignored(+1, Reading { value: +2 })

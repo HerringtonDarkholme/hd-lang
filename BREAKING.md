@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd lint` now warns with `unused-expression` on non-final, effect-free
+  expression statements. Existing lint output can gain warnings, and
+  `--deny unused-expression` makes them errors. Use `_ := expression` to
+  discard a value explicitly, or `--allow unused-expression` to suppress
+  the warning.
+
 - `for` and comprehensions now advance through `Iterator.next`, as the
   iteration protocol specifies, even when the cursor has an inherent `next`
   method. Such loops can yield different values from older builds. Call the

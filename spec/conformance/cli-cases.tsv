@@ -515,3 +515,9 @@ doc-include-update	cli.doc.include.update,cli.test.doc.source
 doc-include-change	cli.doc.include.readers,cli.test.doc.source
 doc-include-metadata	cli.doc.include.metadata,cli.doc.name.dependency,cli.doc.include.path,cli.doc.include.readers
 test-property-draw-overruns	cli.test.report.overruns,cli.test.report.overruns-pass,cli.json.test.message-overruns,cli.exit.test-failure
+lint-unused-expression	cli.lint.unused-expression,cli.lint.unused-expression.hint,cli.lint.default,cli.lint.ordinary-errors
+lint-unused-expression-forms	cli.lint.unused-expression
+lint-unused-expression-i64	cli.lint.unused-expression
+lint-unused-expression-nested-call	cli.lint.unused-expression.effects
+lint-unused-expression-user-add	cli.lint.unused-expression.effects
+lint-unused-expression-quiet	cli.lint.unused-expression,cli.lint.unused-expression.effects,cli.lint.unused-expression.exclusions
