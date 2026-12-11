@@ -1,0 +1,21 @@
+# @dump: wat
+# @build: v8 release
+# A capturing closure whose callee stores it or returns it leaves the
+# caller's frame, so its environment stays a counted heap object (#2918):
+# each call allocates it (`rt:new`) and gives it the captured string.
+use std.meta.inline
+
+@inline(.Never)
+fn keep(f: fn() -> i64, fs: &mut List[fn() -> i64]) -> void:
+    fs.push(f)
+
+@inline(.Never)
+fn give(f: fn() -> i64) -> fn() -> i64:
+    f
+
+fn stored(label: string, fs: &mut List[fn() -> i64]) -> void:
+    keep(fn() -> i64: i64(label.len()), fs)
+
+fn returned(label: string) -> i64:
+    g := give(fn() -> i64: i64(label.len()))
+    g()

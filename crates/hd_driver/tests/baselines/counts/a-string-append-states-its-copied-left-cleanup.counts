@@ -24,7 +24,9 @@ fn captured(text: string, suffix: string) -> string:
 >   release string (last use)
 >   release string (overwritten)
     run(append)
->   release fn() -> () (last use)
+>   retain app.main.captured#closure1 [1, 2.0] (conservative: copy read)
+>   release app.main.captured#closure1 [1, 2.0] (last use)
+>   release app.main.captured#closure1 [1, 2.0] (last use)
     current
 >   retain string (stored)
 
@@ -38,7 +40,6 @@ fn dynamic(text: string, suffix: string) -> string:
 >   release string (last use)
 >   release string (overwritten)
     run_with(append, suffix)
->   release fn(string) -> () (last use)
     current
 >   retain string (stored)
 

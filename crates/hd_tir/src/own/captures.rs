@@ -4,7 +4,8 @@
 //!   (`Operation`). Capture modes state which values transfer and which
 //!   fields are copied. The ABI/layout lowers the copied packet: a
 //!   transferred field takes no count, and a scalar or static frame cell
-//!   lowers no count operation.
+//!   lowers no count operation. A frame environment
+//!   (`sub_flags::FRAME_ENV`) copies none: its captured locals outlive it.
 //! - A cold closure's frame copies the fields its environment keeps
 //!   (`Cold`), its reconstructed self environment included, and the
 //!   creator loan cells that counted-pointer captures may carry. Concrete
@@ -38,14 +39,21 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
         let own = recursive.self_local(i);
         let counted =
             |c: usize| b.cap_mode[c].shares() || cx.counted(b.local_ty[b.cap_local[c].idx()]);
-        if caps
-            .clone()
-            .any(|c| Some(b.cap_local[c]) != own && counted(c))
+        let sub = b.data[i][0] as usize;
+        // A frame environment holds its captures with no count of its own
+        // (`sub_flags::FRAME_ENV`): the locals outlive it.
+        let frame_env = b
+            .sub_flags
+            .get(sub)
+            .is_some_and(|f| f & crate::ir::sub_flags::FRAME_ENV != 0);
+        if !frame_env
+            && caps
+                .clone()
+                .any(|c| Some(b.cap_local[c]) != own && counted(c))
         {
             let info = Info::new(At::Operation, Part::Captures, 0);
             fresh.push((Tag::Retain, u32_of(i), info));
         }
-        let sub = b.data[i][0] as usize;
         // A body that runs once takes its environment's counts.
         let once = b.sub_flags[sub] & crate::ir::sub_flags::ONCE != 0;
         if sub == 0 || once || !(own.is_some() || caps.clone().any(counted)) {

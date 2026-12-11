@@ -129,8 +129,8 @@ fn shared_local() -> f64:
 >   %2 = NewList - [%0 %1] : List[f64]
 >   %3 = Box #0 #0 : ()
 >   %4 = Store [$0] %2 : ()
->   %34 = Drop [$0] : ()
->   %35 = Block %30 : f64
+>   %36 = Drop [$0] : ()
+>   %37 = Block %30 : f64
     let get = fn() -> f64: list[0]
 >   %5 = Retain %9 Entry captures #0 : ()
 >   %6 = Read copy [$0 [0:usize]] : f64
@@ -156,13 +156,15 @@ fn shared_local() -> f64:
 >   %25 = LoanClose %14 : ()
 >   %26 = Drop [$2] : ()
     run(get)
->   %27 = Read move [$1] : closure fn() -> f64
->   %28 = Intrinsic Empty [] : ()
->   %29 = Coerce %27 [ClosureToFn -] : fn() -> f64
+>   %27 = Read copy [$1] : closure fn() -> f64
+>   %28 = Retain %27 Value #0 : ()
+>   %29 = Coerce %27 [ClosureToFn %1] : fn() -> f64
 >   %30 = Call app/main/run[] (%29) : f64
 >   %31 = Retain %30 Operation operand 0 #0 : ()
 >   %32 = Drop [%29] : ()
->   %33 = Drop [$0] : ()
+>   %33 = Drop [%27] : ()
+>   %34 = Drop [$1] : ()
+>   %35 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 slot

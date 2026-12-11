@@ -1424,6 +1424,13 @@ impl OwnCx for Env<'_> {
         )
     }
 
+    fn closure_object(&self, ty: Ty) -> bool {
+        // A closure's own type is laid out as its tuple once its creator is
+        // owned (`Env::closure_repr`), which these passes run before: only
+        // a `Closure` of a function type is surely an object.
+        matches!(self.run.pool.get(ty), TyData::Fn { .. })
+    }
+
     fn lends(&self, from: Ty, to: Ty) -> bool {
         !self.is_open(from)
             && !self.is_open(to)

@@ -732,6 +732,11 @@ pub enum Coercion {
     ClosureToFn = 14,
 }
 
+/// The evidence word of a `ClosureToFn` coercion whose object lives in
+/// the maker's frame ([`Body::closure_to_frame_fn`]); the checker writes
+/// `NONE`.
+pub const CLOSURE_IN_FRAME: u32 = 1;
+
 /// A callee's choice: two words, a kind and a full 32-bit value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -1305,6 +1310,13 @@ pub mod sub_flags {
     /// its closure, and the environment it leaves owns none of them. A
     /// copy of it inlined at its call keeps no environment alive after it.
     pub const ONCE: u8 = 8;
+    /// The one `Closure` that makes this sub-body's function value never
+    /// lets it outlive the maker's frame (`own::frame`, rule 8): its
+    /// environment lives in a slot of that frame, with a zero count word
+    /// as a static object's, and holds its captures with no count of its
+    /// own. The ownership passes keep each captured local alive over every
+    /// use of the value, as a frame cell's (`CaptureMode::Frame`).
+    pub const FRAME_ENV: u8 = 16;
 }
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
@@ -1727,6 +1739,25 @@ impl Body {
     pub fn closure_to_fn(&self, i: usize) -> bool {
         self.tags.get(i) == Some(&Tag::Coerce)
             && self.extra.get(self.data[i][1] as usize + 1) == Some(&(Coercion::ClosureToFn as u32))
+    }
+
+    /// Whether [`Body::closure_to_fn`] `i` makes its object in the maker's
+    /// frame (`own::frame`, rule 8): its evidence word is
+    /// [`CLOSURE_IN_FRAME`]. It lends the value, whose counts the object's
+    /// image borrows, rather than taking them.
+    #[must_use]
+    pub fn closure_to_frame_fn(&self, i: usize) -> bool {
+        self.closure_to_fn(i)
+            && self.extra.get(self.data[i][1] as usize + 2) == Some(&CLOSURE_IN_FRAME)
+    }
+
+    /// Makes [`Body::closure_to_fn`] `i` one of
+    /// [`Body::closure_to_frame_fn`], in a record of its own.
+    pub fn set_closure_in_frame(&mut self, i: usize) {
+        let at = u32_of(self.extra.len());
+        self.extra
+            .extend([2, Coercion::ClosureToFn as u32, CLOSURE_IN_FRAME]);
+        self.data[i][1] = at;
     }
 
     /// The checked `(required key K, whole supplier H)` recipe of a row

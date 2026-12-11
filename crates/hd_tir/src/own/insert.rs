@@ -303,7 +303,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     // Rule 3's accesses of a frame local or a cell local include each use
     // of a value or a local that may point into it (`frame`), one through
     // raw addresses alone too: the drop follows it (`UseKind::DropOnly`).
-    super::frame::run(b, topo, cx, &mut scratch.frame, |i, l, _, _| {
+    super::frame::plan(b, topo, cx, &mut scratch.frame, |i, l, _, _| {
         t.acc.push((topo.sub[i as usize], l, i));
     });
     // A lent cold frame's awaits access the locals it refers to (#1355).

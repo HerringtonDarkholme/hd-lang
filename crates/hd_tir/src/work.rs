@@ -12,6 +12,18 @@ thread_local! {
     static FORWARD_USES: Cell<Option<u64>> = const { Cell::new(None) };
     static SHORT_ROOT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static TAIL_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static FRAME_ENV_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the frame environments' planning work (`own::frame`, rule 8) on
+/// this thread: each instruction its scans read, and each worklist step of
+/// the origin solve that decides them.
+pub fn count_frame_env_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&FRAME_ENV_STEPS, run)
+}
+
+pub(crate) fn frame_env_work(n: usize) {
+    charge(&FRAME_ENV_STEPS, n);
 }
 
 /// Count the tail-call marks' work (`own::tail`) on this thread: each

@@ -113,6 +113,10 @@ pub(crate) struct Tables {
     /// a cell count. A whole read immediately before their inserted drop
     /// may still move the slot's payload out.
     frame: Vec<bool>,
+    /// Locals a frame environment copies (`sub_flags::FRAME_ENV`), which
+    /// hold the count its uncounted copy relies on: each use of what may
+    /// point into it reads it ([`frame_uses`]), and `frame` holds them too.
+    lent: Vec<bool>,
     /// Per local: the `borrow` read a binding local holds (the borrow
     /// pass's), or `NONE`; and whether the body owns it (its exit row).
     pub(super) holds: Vec<u32>,
@@ -248,6 +252,7 @@ impl Tables {
         fill(&mut self.keep_v, n, false);
         fill(&mut self.addr, locals, false);
         fill(&mut self.frame, locals, false);
+        fill(&mut self.lent, locals, false);
         fill(&mut self.holds, locals, NONE);
         fill(&mut self.owns, locals, false);
         fill(&mut self.decide, n, UNSEEN);
@@ -581,7 +586,7 @@ fn frame_uses(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
     out.sort_stable();
     out.dedup();
     for l in 0..t.frame.len() {
-        t.frame_read[l] = t.frame[l] && ft.is_frame(l);
+        t.frame_read[l] = t.frame[l] && (ft.is_frame(l) || t.lent[l]);
     }
     t.frame_scratch = ft;
     t.frame_uses = out;
@@ -667,6 +672,28 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool
     for (l, m) in b.cap_local.iter().zip(&b.cap_mode) {
         if m.shares() {
             t.keep_l[l.idx()] = true;
+        }
+    }
+    // A frame environment's copy of a local holds no count: the local
+    // keeps it until the closure's last use, as a frame local's slot.
+    for i in 0..n {
+        if b.tags[i] == Tag::Closure && frame_env(b, i) {
+            let rec = b.record(b.data[i][1]);
+            for c in rec[0] as usize..(rec[0] + rec[1]) as usize {
+                if b.cap_mode[c] == CaptureMode::Copy {
+                    let l = b.cap_local[c].idx();
+                    (t.frame[l], t.lent[l]) = (true, true);
+                }
+            }
+        }
+        // So is the local whose value a closure's object in the frame
+        // copies (`Body::closure_to_frame_fn`).
+        if b.closure_to_frame_fn(i)
+            && let Some(v) = crate::ir::Ref(b.data[i][0]).as_inst()
+            && b.tags[v.0 as usize] == Tag::Read
+            && let Some(l) = b.view(b.data[v.0 as usize][0]).local()
+        {
+            (t.frame[l as usize], t.lent[l as usize]) = (true, true);
         }
     }
     // A local the body owns is in the exit set; the others (a binding
@@ -1152,7 +1179,7 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Tables, edits: &mut splice::
         let i = x as usize;
         let l = b.cap_local[c as usize].raw();
         let start = b.record(b.data[i][1])[0] as usize;
-        if topo.blk[i] == NONE || readers[start] != 1 || t.addr[l as usize] {
+        if topo.blk[i] == NONE || readers[start] != 1 || t.addr[l as usize] || frame_env(b, i) {
             continue;
         }
         let drop = t.next_touch(t.lnum[l as usize], x).filter(|&d| {
@@ -1165,6 +1192,14 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Tables, edits: &mut splice::
             edits.remove(d);
         }
     }
+}
+
+/// Whether `Closure` `i` keeps its environment in the frame
+/// (`sub_flags::FRAME_ENV`): its copies take no count, so none moves.
+fn frame_env(b: &Body, i: usize) -> bool {
+    b.sub_flags
+        .get(b.data[i][0] as usize)
+        .is_some_and(|f| f & crate::ir::sub_flags::FRAME_ENV != 0)
 }
 
 /// Whether instruction `d` is a `Drop` of all of value `v`.

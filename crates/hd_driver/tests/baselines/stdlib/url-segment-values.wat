@@ -2395,7 +2395,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 24 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $std/url_internal/url_encode_component'1 (param $t1 i32) (param $t2 i32) (param $t6 i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t3 i32)
     ;; (no span)
     global.get $stack
@@ -2467,7 +2467,7 @@
           i32.eq
           if
             local.get $t7
-            i32.const 8
+            i32.const 7
             call_indirect $table0 (param i32) (result i32)
             local.set $t7
             local.get $t0
@@ -2530,7 +2530,7 @@
       end
       i32.const 143 ;; &"URI encoding contains only ASCII"
       i32.const 32
-      i32.const 6
+      i32.const 5
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2731,7 +2731,7 @@
       end
       i32.const 239 ;; &"encoded path preserves UTF-8"
       i32.const 28
-      i32.const 6
+      i32.const 5
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2845,7 +2845,7 @@
           i32.eq
           if
             local.get $t7
-            i32.const 8
+            i32.const 7
             call_indirect $table0 (param i32) (result i32)
             local.set $t7
             local.get $t0
@@ -2908,7 +2908,7 @@
       end
       i32.const 143 ;; &"URI encoding contains only ASCII"
       i32.const 32
-      i32.const 6
+      i32.const 5
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3002,7 +3002,7 @@
       i32.const 120
       i32.add
       i32.const 1532 ;; &vtable[rt:dyn_slot]
-      i32.const 18
+      i32.const 17
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3224,7 +3224,7 @@
       i32.const 96
       i32.add
       i32.const 1532 ;; &vtable[rt:dyn_slot]
-      i32.const 18
+      i32.const 17
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3631,7 +3631,7 @@
             i32.eq
             if
               local.get $t4
-              i32.const 8
+              i32.const 7
               call_indirect $table0 (param i32) (result i32)
               local.tee $t4
               local.set $t1
@@ -3675,7 +3675,7 @@
             i32.eq
             if
               local.get $t4
-              i32.const 8
+              i32.const 7
               call_indirect $table0 (param i32) (result i32)
               local.tee $t4
               local.set $t1
@@ -3890,7 +3890,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 12
+              i32.const 11
               call_indirect $table0 
               unreachable
             end
@@ -3926,7 +3926,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 13
+              i32.const 12
               call_indirect $table0 
               unreachable
             end
@@ -4052,7 +4052,7 @@
                 end
                 i32.const 507 ;; &"encoded path segment preserves UTF-8"
                 i32.const 36
-                i32.const 6
+                i32.const 5
                 call_indirect $table0 (param i32 i32)
                 unreachable
               end
@@ -4065,7 +4065,7 @@
               i32.eq
               if
                 local.get $t4
-                i32.const 19
+                i32.const 18
                 call_indirect $table0 (param i32) (result i32)
                 local.tee $t4
                 local.set $t2
@@ -4404,7 +4404,7 @@
             i32.eq
             if
               local.get $t4
-              i32.const 8
+              i32.const 7
               call_indirect $table0 (param i32) (result i32)
               local.tee $t4
               local.set $t1
@@ -4448,7 +4448,7 @@
             i32.eq
             if
               local.get $t4
-              i32.const 8
+              i32.const 7
               call_indirect $table0 (param i32) (result i32)
               local.tee $t4
               local.set $t1

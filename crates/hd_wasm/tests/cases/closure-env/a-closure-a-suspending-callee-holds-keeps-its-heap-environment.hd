@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: v8 release
+# A capturing closure passed to a callee that suspends (`!`) may be held
+# across the suspension in the callee's frame object, so its environment
+# stays a counted heap object (#2918): the call allocates it (`rt:new`).
+fn later!(f: fn() -> i64) -> i64:
+    f()
+
+fn suspended!(label: string) -> i64:
+    # subject
+    later!(fn() -> i64: i64(label.len()))

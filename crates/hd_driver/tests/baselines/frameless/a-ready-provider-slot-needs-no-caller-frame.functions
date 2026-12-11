@@ -86,6 +86,7 @@ std/rt.checked/first_live#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0

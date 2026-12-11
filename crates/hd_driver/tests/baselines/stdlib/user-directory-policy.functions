@@ -14,6 +14,7 @@ std/rt.alloc/block_bytes#0
 std/host/user_directory#0
 std/text/impl string.ends_with#0
 std/rt.checked/retained#0
+std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/path_posix_internal/join#0
 std/rt.hash/hash_bytes_long#0

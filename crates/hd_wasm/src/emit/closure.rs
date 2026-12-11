@@ -15,7 +15,7 @@ use crate::op::Op as I;
 use hd_base::SliceSort as _;
 use hd_base::{LocalId, StageResult};
 use hd_mono::Target;
-use hd_tir::ir::{Body, CaptureMode, NONE, Storage, Tag, box_word, local_flags};
+use hd_tir::ir::{Body, CaptureMode, NONE, Storage, Tag, box_word, local_flags, sub_flags};
 use hd_types::{Ty, TyData};
 use wasm_encoder::BlockType;
 
@@ -472,6 +472,15 @@ impl Em<'_, '_, '_> {
             self.f.push(crate::module::Ins::VTable(k));
             return self.store(i);
         }
+        let sub = self.b.data[i as usize][0] as usize;
+        if self
+            .b
+            .sub_flags
+            .get(sub)
+            .is_some_and(|f| f & sub_flags::FRAME_ENV != 0)
+        {
+            return self.frame_env(i, key, &caps);
+        }
         let (m, parts) = self.env_layout(i as usize, &caps)?;
         let mut srcs = Vec::new();
         for (l, shared) in &caps {
@@ -544,6 +553,46 @@ impl Em<'_, '_, '_> {
         self.store(i)
     }
 
+    /// `Closure` whose environment lives in the frame
+    /// (`sub_flags::FRAME_ENV`): an area of the function's frame of its
+    /// own, a zero count word and a zero descriptor word as a frame slot's,
+    /// so the value's retains and releases do nothing, then the code's
+    /// table slot and each capture as [`Em::closure`] stores them, with no
+    /// count: the ownership passes keep each captured local alive over
+    /// every use of the value, which never leaves the frame. In a loop the
+    /// area is the round's, which no holder outlives. One store per word
+    /// and no allocation.
+    fn frame_env(
+        &mut self,
+        i: u32,
+        key: hd_base::Hash128,
+        caps: &[(LocalId, bool)],
+    ) -> StageResult<()> {
+        ledger!("closure/frame-env");
+        let (m, parts) = self.env_layout(i as usize, caps)?;
+        let mut srcs = Vec::with_capacity(caps.len());
+        for (l, shared) in caps {
+            let l32 = l.raw();
+            srcs.push(Src::Locals(if *shared {
+                vec![self.cell_of(*l)?]
+            } else if self.is_cell(l.idx()) {
+                self.local_value(l32)?
+            } else {
+                self.local(l32)?
+            }));
+        }
+        let at = self.frame_area(m.size)?;
+        self.f.get(at);
+        self.f.table_slot(Sym::Inst(key));
+        self.f
+            .op(I::I32Store(crate::module::mem(crate::module::HEAP, 0, 2)));
+        for (s, p) in srcs.iter().zip(&parts) {
+            self.store_part(at, &m, *p, s)?;
+        }
+        self.f.get(at);
+        self.store(i)
+    }
+
     /// `Coerce` of a closure's own value `a` to its signature's function
     /// value (`fn.closure.coerce`): a closure object whose payload is the
     /// value's image, as its code reads an environment, taking the value's
@@ -552,7 +601,19 @@ impl Em<'_, '_, '_> {
         let pool = self.pool();
         let repr = strip_newtype(pool, self.env(), self.ty_of(a));
         if !matches!(pool.get(repr), TyData::Adt(..)) {
+            // The closure is already an object here (a generic body's
+            // instance). A coercion the passes planned in the frame lends
+            // `a`, so its value is a copy with a count of its own, which
+            // whatever holds it releases.
+            if self.b.closure_to_frame_fn(i as usize) {
+                let src = self.retain_ref(a)?;
+                self.push_src(&src)?;
+                return self.store(i);
+            }
             return self.same_value(i, a);
+        }
+        if self.b.closure_to_frame_fn(i as usize) {
+            return self.frame_object(i, a, repr);
         }
         // The payload is the closure's environment, its table slot at 0.
         let (m, mut parts) = self.closure_env(repr)?;
@@ -573,6 +634,68 @@ impl Em<'_, '_, '_> {
         self.store_src(crate::module::HEAP, at, 0, &m.leaves, &src)?;
         self.f.get(at);
         self.store(i)
+    }
+
+    /// Whether coercion `i` made its object in the frame
+    /// ([`Em::frame_object`]): one the passes planned there, of a closure
+    /// laid out as its tuple. A drop of its value releases nothing.
+    pub(super) fn frame_object_made(&self, i: usize) -> bool {
+        self.b.closure_to_frame_fn(i) && {
+            let pool = self.pool();
+            let repr = strip_newtype(pool, self.env(), self.ty_of(self.b.data[i][0]));
+            matches!(pool.get(repr), TyData::Adt(..))
+        }
+    }
+
+    /// [`Em::closure_to_fn`] made in the frame
+    /// (`Body::closure_to_frame_fn`): a frame area as [`Em::frame_env`]'s
+    /// holding a copy of value `a`'s image, its table slot first, with no
+    /// count. The coercion lends `a`, and the ownership passes keep the
+    /// local it was read from alive over every use of the object.
+    fn frame_object(&mut self, i: u32, a: u32, repr: Ty) -> StageResult<()> {
+        let (m, _) = self.closure_env(repr)?;
+        let at = self.frame_area(m.size)?;
+        self.store_src(crate::module::HEAP, at, 0, &m.leaves, &Src::Ref(a))?;
+        self.f.get(at);
+        self.store(i)
+    }
+
+    /// A new area of the function's frame for an object of `size` payload
+    /// bytes, its count and descriptor words zero as a frame slot's, so no
+    /// count reaches it: a local holding its payload's address. It is the
+    /// instruction's own for the whole body; in a loop each round reuses
+    /// it, which the ownership passes let no holder outlive.
+    fn frame_area(&mut self, size: u32) -> StageResult<u32> {
+        if self.susp.is_some() || self.susp_slots != 0 {
+            return Err(hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                "a frame object in a body that runs over a frame object",
+            ));
+        }
+        let (base, end) = self.frame.unwrap_or((NONE, 0));
+        let off = end.next_multiple_of(8);
+        let end = (off + crate::module::HEADER + size).next_multiple_of(8);
+        self.frame = Some((base, end));
+        self.frame_envs = true;
+        let Some(base) = self.frame_base() else {
+            return Err(hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                "a body with a frame area has no frame",
+            ));
+        };
+        self.f.get(base);
+        self.f.op(I::I64Const(0));
+        self.f.op(I::I64Store(crate::module::mem(
+            crate::module::HEAP,
+            u64::from(off),
+            3,
+        )));
+        let at = self.f.local(Val::I32);
+        self.f.get(base);
+        self.f.u32(off + crate::module::HEADER);
+        self.f.op(I::I32Add);
+        self.f.set(at);
+        Ok(at)
     }
 
     /// The run-time tuple of closure instruction `ci`'s own type

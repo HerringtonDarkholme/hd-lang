@@ -127,6 +127,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0

@@ -27,6 +27,7 @@ std/url/impl Url.push_segment#0
 std/rt.checked/retained#0
 std/rt.scan/utf8_vector_start#5
 std/url_internal/url_encode_component#0
+std/rt.checked/zero_count#0
 std/url_internal/url_hex#0
 std/text/impl StringBuilder.value_at#0
 std/url/impl Url.parse#0
@@ -411,10 +412,8 @@ rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
 rt:retain_coll
-rt:retain_fields
 rt:release_spilled
-rt:drop#0
-rt:drop#1
+rt:drop
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2

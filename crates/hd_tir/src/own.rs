@@ -572,6 +572,14 @@ pub trait OwnCx {
     fn function_value(&self, _ty: Ty) -> bool {
         false
     }
+    /// Whether a `Closure` of type `ty` makes a closure object, an erased
+    /// function value whose environment a count owns, rather than its own
+    /// type's value laid out in place (`fn.closure.own-type`). Only such an
+    /// object's environment may move to the maker's frame (`frame`, rule
+    /// 8). The default answers no.
+    fn closure_object(&self, _ty: Ty) -> bool {
+        false
+    }
     /// Whether a same-value coercion from `from` to `to` lends a counted
     /// reference as a local one (`ref.convert.lend`): the result points
     /// where the counted one does and holds none of its count, so the
@@ -802,9 +810,12 @@ pub(crate) fn owned_value(b: &Body, i: usize) -> bool {
 /// tail, `owner` is the block's owner, `NONE` for a sub-body's root.
 /// Whether instruction `i` is a coercion that lends a counted reference
 /// as a local one ([`OwnCx::lends`]).
+/// A closure's object made in the frame lends the closure's value too
+/// (`Body::closure_to_frame_fn`): the image borrows its counts.
 pub(crate) fn lending_coercion(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
     Ref(b.data[i][0]).as_inst().is_some()
         && ((b.same_value_coercion(i) && cx.lends(b.ty[b.data[i][0] as usize], b.ty[i]))
+            || b.closure_to_frame_fn(i)
             || dyn_view(b, cx, i).is_some())
 }
 

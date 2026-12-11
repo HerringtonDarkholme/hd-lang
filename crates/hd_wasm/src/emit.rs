@@ -711,7 +711,11 @@ fn body_func<'i>(
         // A frame area a call reads by address, which the IR does not see:
         // a closure's image or a drive's buffer in the frame of slots, or
         // a local kept in memory. No call leaves it (`crate::tail`).
-        if em.closure_spill.is_some() || em.drive_buffer.is_some() || em.stack_frame.is_some() {
+        if em.closure_spill.is_some()
+            || em.frame_envs
+            || em.drive_buffer.is_some()
+            || em.stack_frame.is_some()
+        {
             for ins in &mut em.f.body {
                 if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
                     site.tail = false;
@@ -1482,6 +1486,10 @@ struct Em<'i, 'a, 'm> {
     /// type writes its value's image to (`Em::call_value`), sized for the
     /// largest: calls in one body never overlap.
     closure_spill: Option<u32>,
+    /// Whether a closure's environment lives in `frame`
+    /// (`sub_flags::FRAME_ENV`, [`Em::frame_env`]): a call reads it by
+    /// address.
+    frame_envs: bool,
     /// In a suspending body with slots, which live in its frame object:
     /// the end of their area, where the save area starts; else 0.
     susp_slots: u32,
@@ -1701,6 +1709,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             static_cells: hd_base::HashSet::default(),
             frame: None,
             closure_spill: None,
+            frame_envs: false,
             susp_slots: 0,
             drive_buffer: None,
             sub_id: sub,
