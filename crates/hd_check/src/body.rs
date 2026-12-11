@@ -5538,7 +5538,7 @@ impl Ck<'_, '_> {
             return Ok(());
         }
         let set = self.cx.names.known.index_set;
-        self.tuple_key_choice(set, bt, kt)?;
+        self.open_key_choice(set, bt, (kt, key))?;
         if !self.op_fits(set, bt, Some(kt))? {
             self.no_index_set(bt, lhs);
             return Ok(());

@@ -1,0 +1,37 @@
+# test: a list literal key selects the implementation it fits
+# Rules: expr.index.trait.choice, trait.resolve.applies.
+# expect-stdout: 30
+# expect-stdout: 7
+use std.ops.Index
+use std.ops.IndexSet
+
+struct Grid[T]:
+    data: List[T]
+
+impl[T] Index[List[usize]] for Grid[T]:
+    type Out = T
+    fn index(&self, at: List[usize]) -> &T:
+        &self.data[at[0]]
+
+impl[T] Index[usize] for Grid[T]:
+    type Out = T
+    fn index(&self, i: usize) -> &T:
+        &self.data[i]
+
+impl[T] IndexSet[List[usize], T] for Grid[T]:
+    fn index_set(&mut self, at: List[usize], value: T) -> void:
+        self.data[at[0]] = value
+
+impl[T] IndexSet[usize, T] for Grid[T]:
+    fn index_set(&mut self, at: usize, value: T) -> void:
+        self.data[at] = value
+
+fn grid() -> Grid[i64]:
+    Grid { data: [10, 20, 30] }
+
+pub fn main() -> void $ Console:
+    let mut g = grid()
+    let v: i64 = g[[2]]
+    println(v)
+    g[[0]] = 7
+    println(g[0])

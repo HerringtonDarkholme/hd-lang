@@ -2091,22 +2091,32 @@ impl Ck<'_, '_> {
         .map(Some)
     }
 
-    /// The instantiation choice for a tuple key with unsuffixed literal
-    /// elements (`expr.index.trait.choice`, `trait.resolve.literal-arg`),
-    /// made element by element, so the key's type is known before the
-    /// chosen implementation's `Out` is projected
+    /// The instantiation choice for a key or right operand whose type
+    /// holds unsuffixed literals (`expr.index.trait.choice`,
+    /// `trait.resolve.applies`, `trait.resolve.literal-arg`): a tuple of
+    /// literals, a list literal (`g[[2]]`), or a binding of one (`n := 2`
+    /// then `g[n]` or `price + n`). The candidates whose first trait
+    /// argument (the key, or the operand) the type fits are those that
+    /// apply, so one that fits fixes the literals before the chosen
+    /// implementation's `Out` is projected
     /// (`expr.index.trait.shared-place`). The candidates are the
     /// receiver's implementations of `tr`, or a parameter's or opaque
-    /// result's clauses on it. `tr` is `Index`, `IndexMut` or `IndexSet`,
-    /// whose first argument is the key.
-    pub(crate) fn tuple_key_choice(&mut self, tr: DefId, at: Ty, kt: Ty) -> StageResult<()> {
+    /// result's clauses on it. A key or operand written as one literal
+    /// is [`Self::literal_arg_choice`]'s, which checks the literal itself
+    /// against each candidate.
+    pub(crate) fn open_key_choice(
+        &mut self,
+        tr: DefId,
+        at: Ty,
+        (kt, written): (Ty, NodeRef<'_>),
+    ) -> StageResult<()> {
         let pool = self.pool();
         let key = self.infer.resolve(pool, self.resolved(kt));
-        if !matches!(pool.get(key), TyData::Adt(AdtId::Product { .. }, _)) {
+        if written.kind() == SyntaxKind::LiteralExpr {
             return Ok(());
         }
         let mut lits = Vec::new();
-        self.open_tuple_literals(key, &mut lits);
+        self.open_literals(key, &mut lits);
         if lits.is_empty() {
             return Ok(());
         }
@@ -2162,7 +2172,7 @@ impl Ck<'_, '_> {
     fn narrow_keys(&mut self, keys: &[Ty], key: Ty, lits: &[Ty]) {
         let pool = self.pool();
         let all: Vec<usize> = (0..keys.len()).collect();
-        let mut fits = self.fitting_keys(keys, &all, key);
+        let mut fits = self.fitting_keys(keys, &all, key, lits);
         for signed in [true, false] {
             if fits.len() < 2 {
                 break;
@@ -2179,16 +2189,16 @@ impl Ck<'_, '_> {
                     let _ = self.infer.unify(pool, l, d);
                 }
             }
-            fits = self.fitting_keys(keys, &fits, key);
+            fits = self.fitting_keys(keys, &fits, key, lits);
         }
         if let [one] = fits[..] {
             let _ = self.infer.unify(pool, keys[one], key);
         }
     }
 
-    /// The open literal classes among a tuple's elements, nested tuples
-    /// included.
-    fn open_tuple_literals(&self, t: Ty, out: &mut Vec<Ty>) {
+    /// The open literal classes in `t`: itself, or the arguments of a
+    /// tuple, a declared type such as `List`, or a reference, at any depth.
+    fn open_literals(&self, t: Ty, out: &mut Vec<Ty>) {
         let pool = self.pool();
         let t = self.infer.shallow(pool, t);
         match pool.get(t) {
@@ -2202,28 +2212,48 @@ impl Ck<'_, '_> {
                     out.push(t);
                 }
             }
-            TyData::Adt(AdtId::Product { .. }, _)
-                if let Some((elems, _)) = pool.product_parts(t) =>
-            {
-                for &e in elems {
-                    self.open_tuple_literals(e, out);
+            TyData::Adt(_, args) => {
+                for &e in pool.list_items(args) {
+                    self.open_literals(e, out);
                 }
             }
-            // A tuple literal's open literals are its elements; no other
-            // type is a tuple literal's.
-            TyData::Prim(_) | TyData::Adt(..) | TyData::Ref { .. } => {}
-            t => debug_assert!(t.is_inert(), "{t:?}"),
+            TyData::Ref { inner, .. } => self.open_literals(inner, out),
+            // A key or operand written as a literal holds its literals in
+            // the forms above; a function, a closure or a trait value
+            // takes no literal's type by fitting a key.
+            TyData::Prim(_)
+            | TyData::Never
+            | TyData::Poison
+            | TyData::Fn { .. }
+            | TyData::Closure { .. }
+            | TyData::TraitValue { .. }
+            | TyData::Opaque { .. }
+            | TyData::Param(_)
+            | TyData::Const(_)
+            | TyData::Assoc { .. }
+            | TyData::Canon(_)
+            | TyData::Row(_)
+            | TyData::Context(_) => {}
         }
     }
 
     /// The keys among `which` that unify with `key`, each tried without a
     /// trace left behind.
-    fn fitting_keys(&mut self, keys: &[Ty], which: &[usize], key: Ty) -> Vec<usize> {
+    /// A signed literal among `lits` (`+0`, `-1`), written as an `i32`
+    /// value, takes no unsigned key, which unification alone allows.
+    fn fitting_keys(&mut self, keys: &[Ty], which: &[usize], key: Ty, lits: &[Ty]) -> Vec<usize> {
         let pool = self.pool();
+        let signed: Vec<Ty> = (lits.iter().copied())
+            .filter(|&l| self.infer.kind_of(pool, l) == Some(VarKind::SignedIntLit))
+            .collect();
         let mut fits = Vec::new();
         for &i in which {
             let mark = self.infer.trial_mark();
-            let fit = self.infer.unify(pool, keys[i], key).is_ok();
+            let fit = self.infer.unify(pool, keys[i], key).is_ok()
+                && signed.iter().all(|&l| {
+                    let t = self.infer.resolve(pool, l);
+                    !matches!(pool.get(t), TyData::Prim(p) if p.is_unsigned())
+                });
             self.infer.rollback_trial(mark);
             if fit {
                 fits.push(i);
@@ -2275,10 +2305,11 @@ impl Ck<'_, '_> {
             return self.ordering((a, at, la), (c, ct, lc), prim, n, rn);
         }
         // `Eq` has no right operand type to choose by.
-        if tr != k.eq
-            && let Some((v, _)) = self.literal_arg_choice(tr, method, (a, at), (&[rn], ct), n)?
-        {
-            return Ok(v);
+        if tr != k.eq {
+            self.open_key_choice(tr, at, (ct, rn))?;
+            if let Some((v, _)) = self.literal_arg_choice(tr, method, (a, at), (&[rn], ct), n)? {
+                return Ok(v);
+            }
         }
         if let Some(info) = self.op_failure(tr, at, Some(ct))? {
             if let Some(msg) = self.unmet_derived_bound(&info) {
@@ -3139,7 +3170,7 @@ impl Ck<'_, '_> {
         } else {
             self.index_receiver(br, bt, n)
         };
-        self.tuple_key_choice(index, bt, kt)?;
+        self.open_key_choice(index, bt, (kt, key))?;
         if !self.op_fits(index, bt, Some(kt))? {
             let name = if mutable { "IndexMut" } else { "Index" };
             let msg = format!(

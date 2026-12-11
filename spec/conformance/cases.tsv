@@ -4179,6 +4179,7 @@ std/ops/library-defer/defer-closure-propagation.hd	runtime	accept	std/ops.md#r-s
 lang/functions/closures/nested-mutable-captures.hd	runtime	accept	lang/07-functions.md#r-fn.capture.locals
 lang/names/control-flow-binding-scopes/loop-iteration-cells.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.loop.per-iteration
 lang/traits/method-resolution/candidate-closure-selection.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.one-applies
+lang/traits/method-resolution/a-literal-binding-operand-selects-the-instantiation-it-fits.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.applies
 std/task/cleanup-end/cancelling-a-started-suspension-runs-its-defer-once.hd	runtime	accept	std/task.md#cleanup-end
 lang/traits/method-resolution/candidate-closure-selection-reversed.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.one-applies
 lang/traits/method-resolution/candidate-scope-isolation.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.one-applies
@@ -5600,7 +5601,10 @@ lang/expressions/postfix-expressions/indexing/literal-key-stores-by-its-default-
 lang/expressions/postfix-expressions/indexing/a-typed-key-without-an-implementation-is-an-error-signed.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.trait.choice
 lang/expressions/postfix-expressions/indexing/a-typed-key-without-an-implementation-is-an-error-narrow.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.trait.choice
 lang/expressions/postfix-expressions/indexing/a-default-type-without-an-implementation-is-an-error.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.trait.choice
+lang/expressions/postfix-expressions/indexing/a-literal-binding-key-without-an-implementation-is-an-error.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.trait.choice
 lang/expressions/postfix-expressions/indexing/a-tuple-key-reads-as-out.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.choice
+lang/expressions/postfix-expressions/indexing/a-list-literal-key-selects-the-implementation-it-fits.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.choice
+lang/expressions/postfix-expressions/indexing/a-literal-binding-key-selects-the-implementation-it-fits.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.choice
 lang/expressions/postfix-expressions/indexing/a-tuple-key-stores-through-index-set.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.choice
 lang/expressions/postfix-expressions/indexing/a-bound-tuple-key-takes-the-clause-key.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.choice
 lang/expressions/postfix-expressions/indexing/an-opaque-tuple-key-takes-the-clause-key.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.choice

@@ -1,0 +1,26 @@
+# test: a literal binding operand selects the instantiation it fits
+# Rules: trait.resolve.applies, trait.resolve.one-applies.
+# expect-stdout: 6
+# expect-stdout: 11
+use std.ops.Add
+
+struct Money:
+    cents: i64
+
+impl Add[i64] for Money:
+    type Out = Money
+    fn add(self, other: i64) -> Money:
+        Money { cents: self.cents + other }
+
+impl Add[List[i64]] for Money:
+    type Out = Money
+    fn add(self, other: List[i64]) -> Money:
+        Money { cents: self.cents + other[0] }
+
+pub fn main() -> void $ Console:
+    k := 5
+    let price = Money { cents: 1 } + k
+    println(price.cents)
+    let mut total = price
+    total += k
+    println(total.cents)

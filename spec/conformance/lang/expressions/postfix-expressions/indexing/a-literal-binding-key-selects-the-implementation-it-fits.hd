@@ -1,0 +1,39 @@
+# test: a literal binding key selects the implementation it fits
+# Rules: expr.index.trait.choice, trait.resolve.applies.
+# expect-stdout: 2.5
+# expect-stdout: 4.5
+use std.ops.Index
+use std.ops.IndexSet
+
+struct Cells[T]:
+    items: List[T]
+
+impl[T] Index[usize] for Cells[T]:
+    type Out = T
+    fn index(&self, i: usize) -> &T:
+        &self.items[i]
+
+impl[T] Index[(usize, usize)] for Cells[T]:
+    type Out = T
+    fn index(&self, at: (usize, usize)) -> &T:
+        &self.items[at._0 * 2 + at._1]
+
+impl[T] IndexSet[usize, T] for Cells[T]:
+    fn index_set(&mut self, i: usize, value: T) -> void:
+        self.items[i] = value
+
+impl[T] IndexSet[(usize, usize), T] for Cells[T]:
+    fn index_set(&mut self, at: (usize, usize), value: T) -> void:
+        self.items[at._0 * 2 + at._1] = value
+
+fn last(cells: Cells[f64]) -> f64:
+    n := 3
+    cells[n]
+
+pub fn main() -> void $ Console:
+    let mut cells = Cells { items: [1.5, 2.5, 3.5, 4.5] }
+    k := 1
+    println(cells[k])
+    j := 0
+    cells[j] = 0.5
+    println(last(cells))
