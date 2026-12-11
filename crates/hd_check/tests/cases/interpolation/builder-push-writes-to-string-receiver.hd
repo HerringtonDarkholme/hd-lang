@@ -1,7 +1,6 @@
 # @dump: tir
-# `x.to_string()` written to a builder (expr.interp.to-string): std's
-# primitive and string `to_string` makes no string; its receiver is
-# written instead, as `$x` writes it.
+# Explicit calls select their methods and produce string values before
+# interpolation or builder push sees their result (expr.interp.to-string).
 use std.text.StringBuilder
 
 fn direct(b: &mut StringBuilder, n: i32, c: char) -> void:

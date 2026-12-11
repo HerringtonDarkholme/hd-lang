@@ -680,11 +680,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// A method chain's receiver call, already checked: the value its
     /// node stands for when the next link checks it (`Ck::chain_receivers`).
     pub chain_recv: Option<(hd_base::NodeIdx, (Ref, Ty))>,
-    /// An interpolated value, or a pushed argument, whose text is written
-    /// to a builder: a `to_string` call at this node on a std primitive or
-    /// a `string` gives its receiver's value and clears the slot
-    /// (`Ck::display_sink_expr`).
-    pub display_sink: Option<hd_base::NodeIdx>,
     /// The root of a method receiver's projection chain, already checked
     /// by [`Ck::auto_address`]: the value its node stands for when the
     /// receiver is checked, so the root is evaluated once
@@ -1067,7 +1062,6 @@ pub(crate) fn new_ck<'a, 'c>(
         placeholder: None,
         pipe_arg: None,
         chain_recv: None,
-        display_sink: None,
         place_root: None,
         peek_root: None,
         assigned_part: None,
