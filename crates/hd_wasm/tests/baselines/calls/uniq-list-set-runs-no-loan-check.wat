@@ -131,40 +131,71 @@
       end
     end
     ;; 13 |     for i in 0..n:
-    block
-      loop
-        local.get $t3
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t3
-        local.get $t3
-        i32.const 1
-        i32.add
-        local.set $t3
+    local.get $n
+    local.get $xs.len
+    i32.le_u
+    if
+      block
+        loop
+          local.get $t3
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t3
+          local.get $t3
+          i32.const 1
+          i32.add
+          local.set $t3
     ;; 14 |         xs[i] = 1.0
-        local.tee $t1
-        local.get $xs.len
-        i32.ge_u
-        if
-          i32.const 391 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 410 ;; &"uniq list index out of bounds"
-          i32.const 29
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $xs.buffer.ptr
-        local.get $t1
-        i32.const 8
-        i32.mul
-        i32.add
-        f64.const 0x1p+0
-        f64.store $heap
+          local.set $t1
+          local.get $xs.buffer.ptr
+          local.get $t1
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.const 0x1p+0
+          f64.store $heap
     ;; 13 |     for i in 0..n:
-        br 0
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t3
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t3
+          local.get $t3
+          i32.const 1
+          i32.add
+          local.set $t3
+    ;; 14 |         xs[i] = 1.0
+          local.tee $t1
+          local.get $xs.len
+          i32.ge_u
+          if
+            i32.const 391 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 410 ;; &"uniq list index out of bounds"
+            i32.const 29
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $xs.buffer.ptr
+          local.get $t1
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.const 0x1p+0
+          f64.store $heap
+    ;; 13 |     for i in 0..n:
+          br 0
+        end
       end
     end
     ;; 15 |     xs

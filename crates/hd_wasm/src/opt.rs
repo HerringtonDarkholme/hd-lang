@@ -123,7 +123,8 @@ pub fn loop_bases(f: &mut Func, arity: &Arity) -> bool {
     bases::run(f, arity)
 }
 
-/// Select a checked or range-proven copy of an innermost counted loop.
+/// Select a checked or range-proven copy of an innermost counted loop
+/// whose checks read affine values of its counter ([`bounds`]).
 pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {
     bounds::run(f)
 }

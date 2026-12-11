@@ -107,6 +107,24 @@ mod tests {
         let mut head = base.clone();
         assert!(run(&mut head));
         assert_eq!(head.origins.as_ref().map(Vec::len), Some(head.body.len()));
+        node(
+            base,
+            head,
+            r"
+if(JSON.stringify(call(a,[0,8,1,0]))!=='[0,0]') throw Error('early exit must precede the invalid later index');
+if(call(a,[0,8,1,-1])!=='trap' || call(a,[-3,5,5,0])!=='trap') throw Error('reached invalid indices must trap');
+const cases = [
+ [0,8,8,3], [0,8,8,-1], [4,12,12,7],
+ [0,8,1,0], [0,8,1,-1], [2,3,0,-1],
+ [-3,5,5,0], [-3,-1,-1,-3], [0,4,4,-1], [4,4,0,-1]
+];",
+        );
+    }
+
+    /// Runs `cases` (JavaScript that defines `cases` and may test `a`)
+    /// against the base and head modules' `scan` exports, which must
+    /// return the same value or both trap.
+    fn node(base: Func, head: Func, cases: &str) {
         let base = wasm(base);
         let head = wasm(head);
         let script = format!(
@@ -114,13 +132,7 @@ mod tests {
 const a = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array({base:?}))).exports.scan;
 const b = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array({head:?}))).exports.scan;
 const call = (f, args) => {{try {{ return f(...args); }} catch(e) {{ if(e instanceof WebAssembly.RuntimeError) return 'trap'; throw e; }}}};
-if(JSON.stringify(call(a,[0,8,1,0]))!=='[0,0]') throw Error('early exit must precede the invalid later index');
-if(call(a,[0,8,1,-1])!=='trap' || call(a,[-3,5,5,0])!=='trap') throw Error('reached invalid indices must trap');
-const cases = [
- [0,8,8,3], [0,8,8,-1], [4,12,12,7],
- [0,8,1,0], [0,8,1,-1], [2,3,0,-1],
- [-3,5,5,0], [-3,-1,-1,-3], [0,4,4,-1], [4,4,0,-1]
-];
+{cases}
 for (const args of cases) {{const x=call(a,args), y=call(b,args); if(JSON.stringify(x)!==JSON.stringify(y)) throw Error(JSON.stringify({{args,x,y}}));}}
 console.log('ok');
 "
@@ -131,7 +143,7 @@ console.log('ok');
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
-            // cost: the process makes ten bounded scan comparisons, independent of repository size.
+            // cost: the process makes a fixed list of bounded comparisons, independent of repository size.
             .spawn()
             .expect("node");
         child
@@ -147,6 +159,356 @@ console.log('ok');
             String::from_utf8_lossy(&result.stderr)
         );
         assert_eq!(result.stdout, b"ok\n");
+    }
+
+    /// The loop hd emits for `for i in 0..n: acc += xs[a * i + b]`: the
+    /// header tests the counter, the body copies it to `i` and increments
+    /// it first, then checks `a * i + b` against `len`. Params `n` and
+    /// `len`; locals `cur` (2), `i` (3), `idx` (4) and `acc` (5). `nest`
+    /// puts the check inside that many blocks of the body.
+    fn counted_region(a: i32, b: i32, nest: usize, checks: usize) -> Vec<Ins> {
+        let mut body = vec![I::Block(Empty), I::Loop(Empty)];
+        body.extend([
+            I::LocalGet(2),
+            I::LocalGet(0),
+            I::I32LtU,
+            I::I32Eqz,
+            I::BrIf(1),
+            I::LocalGet(2),
+            I::LocalSet(3),
+            I::LocalGet(2),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalSet(2),
+        ]);
+        body.extend(std::iter::repeat_n(I::Block(Empty), nest));
+        for k in 0..checks {
+            let scale = a + i32::try_from(k).expect("small check count");
+            body.extend([
+                I::I32Const(scale),
+                I::LocalGet(3),
+                I::I32Mul,
+                I::I32Const(b),
+                I::I32Add,
+                I::LocalTee(4),
+                I::LocalGet(1),
+                I::I32GeU,
+                I::If(Empty),
+                I::Unreachable,
+                I::End,
+                I::LocalGet(5),
+                I::LocalGet(4),
+                I::I32Add,
+                I::LocalSet(5),
+            ]);
+        }
+        body.extend(std::iter::repeat_n(I::End, nest));
+        body.extend([I::Br(0), I::End, I::End]);
+        body.into_iter().map(Ins::Op).collect()
+    }
+
+    fn counted(a: i32, b: i32) -> Func {
+        let mut f = Module::default().func("scan", vec![Val::I32; 2], vec![Val::I32]);
+        f.locals = vec![Val::I32; 4];
+        f.body = counted_region(a, b, 0, 1);
+        f.op(I::LocalGet(5));
+        f.origins = Some(vec![Some(7); f.body.len()]);
+        f
+    }
+
+    #[test]
+    fn a_copied_affine_index_is_versioned_and_traps_where_the_original_does() {
+        for (a, b) in [(1, 0), (1, 1), (2, 1), (3, 0)] {
+            let mut f = counted(a, b);
+            let (versioned, loops) = hd_wasm::work::count_loop_versions(|| run(&mut f));
+            assert!(versioned);
+            assert_eq!(loops, 1);
+            assert!(
+                !f.body
+                    .iter()
+                    .skip_while(|i| !matches!(i, Ins::Op(I::If(_))))
+                    .skip(1)
+                    .take_while(|i| !matches!(i, Ins::Op(I::Else)))
+                    .any(|i| matches!(i, Ins::Op(I::Unreachable))),
+                "the fast copy keeps no check"
+            );
+            let base = counted(a, b);
+            let mut head = base.clone();
+            assert!(run(&mut head));
+            // `0x80000002` makes `a * (n - 1) + b` wrap in i32: the guard
+            // must still fail, so the original loop traps at once.
+            node(
+                base,
+                head,
+                r"
+const cases = [
+ [0,0], [0,5], [1,0], [1,1], [5,5], [5,6], [5,11], [5,12], [6,11],
+ [4,16], [5,16], [100,1000], [400,1000], [0x80000002,7], [3,-1], [-1,4]
+];",
+            );
+        }
+    }
+
+    /// `counted(1, 0)` with an invariant flag test `if len == 0: trap`
+    /// after its range check; `range` keeps the range check too.
+    fn flagged(range: bool) -> Func {
+        let mut f = counted(1, 0);
+        let check = f
+            .body
+            .iter()
+            .position(|i| matches!(i, Ins::Op(I::LocalTee(4))))
+            .expect("range check");
+        let flag = [
+            I::LocalGet(1),
+            I::I32Eqz,
+            I::If(Empty),
+            I::Unreachable,
+            I::End,
+        ]
+        .map(Ins::Op);
+        if range {
+            f.body.splice(check + 6..check + 6, flag);
+        } else {
+            f.body[check] = Ins::Op(I::LocalSet(4));
+            f.body.splice(check + 1..check + 6, flag);
+        }
+        f.origins = None;
+        f
+    }
+
+    #[test]
+    fn a_flag_test_rides_with_a_range_version_but_versions_no_loop_alone() {
+        let mut alone = flagged(false);
+        let before = format!("{:?}", alone.body);
+        assert!(!run(&mut alone));
+        assert_eq!(format!("{:?}", alone.body), before);
+        let base = flagged(true);
+        let mut head = base.clone();
+        let (versioned, loops) = hd_wasm::work::count_loop_versions(|| run(&mut head));
+        assert!(versioned);
+        assert_eq!(loops, 1);
+        let guard = head
+            .body
+            .iter()
+            .position(|i| matches!(i, Ins::Op(I::If(_))))
+            .expect("guard");
+        assert!(
+            head.body[..guard]
+                .iter()
+                .any(|i| matches!(i, Ins::Op(I::I32Ne))),
+            "the guard tests the flag"
+        );
+        node(
+            base,
+            head,
+            "const cases = [[0,0], [3,0], [3,3], [3,4], [5,2]];",
+        );
+    }
+
+    /// `for i in 0..n: acc += i` checked against the length word at
+    /// `base + 4`, which the function first writes when `init` is set.
+    /// Params `n`, `base`, `len`, `init`; locals `cur` (4), `i` (5),
+    /// `acc` (6). `store` puts a store into the loop body.
+    fn loaded(store: bool) -> Func {
+        let word = wasm_encoder::MemArg {
+            offset: 4,
+            align: 2,
+            memory_index: 0,
+        };
+        let mut f = Module::default().func("scan", vec![Val::I32; 4], vec![Val::I32]);
+        f.locals = vec![Val::I32; 3];
+        let mut ops = vec![
+            I::LocalGet(3),
+            I::If(Empty),
+            I::LocalGet(1),
+            I::LocalGet(2),
+            I::I32Store(word),
+            I::End,
+            I::Block(Empty),
+            I::Loop(Empty),
+            I::LocalGet(4),
+            I::LocalGet(0),
+            I::I32LtU,
+            I::I32Eqz,
+            I::BrIf(1),
+            I::LocalGet(4),
+            I::LocalSet(5),
+            I::LocalGet(4),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalSet(4),
+            I::LocalGet(5),
+            I::LocalGet(1),
+            I::I32Load(word),
+            I::I32GeU,
+            I::If(Empty),
+            I::Unreachable,
+            I::End,
+        ];
+        if store {
+            ops.extend([I::I32Const(0), I::LocalGet(5), I::I32Store(word)]);
+        }
+        ops.extend([
+            I::LocalGet(6),
+            I::LocalGet(5),
+            I::I32Add,
+            I::LocalSet(6),
+            I::Br(0),
+            I::End,
+            I::End,
+            I::LocalGet(6),
+        ]);
+        f.body = ops.into_iter().map(Ins::Op).collect();
+        f.origins = Some(vec![Some(7); f.body.len()]);
+        f
+    }
+
+    #[test]
+    fn a_loaded_length_is_versioned_and_its_guard_never_traps() {
+        let base = loaded(false);
+        let mut head = base.clone();
+        assert!(run(&mut head));
+        // A zero-trip loop and a first-trip load past memory: the guard
+        // must not trap where the loop would not, and must trap nowhere
+        // the loop would not reach.
+        node(
+            base,
+            head,
+            r"
+const cases = [
+ [0,64,0,1], [5,64,5,1], [5,64,6,1], [6,64,5,1], [0,64,0,0], [3,64,0,0],
+ [0,-16,0,0], [0,-8,0,0], [0,65530,0,0], [1,-16,0,0], [1,65530,0,0], [1,65528,0,0]
+];",
+        );
+        // A store in the body can change the length word.
+        let mut f = loaded(true);
+        f.origins = None;
+        assert!(!run(&mut f));
+    }
+
+    /// `loaded(false)` with its limit loaded from the length word just
+    /// before the loop, as hd's `for x in &xs` does; `between` runs
+    /// between that load and the loop.
+    fn loaded_limit(between: &[I]) -> Func {
+        let word = wasm_encoder::MemArg {
+            offset: 4,
+            align: 2,
+            memory_index: 0,
+        };
+        let mut f = loaded(false);
+        let block = f
+            .body
+            .iter()
+            .position(|i| matches!(i, Ins::Op(I::Block(_))))
+            .expect("loop block");
+        let mut preheader = vec![I::LocalGet(1), I::I32Load(word), I::LocalSet(0)];
+        preheader.extend_from_slice(between);
+        f.body
+            .splice(block..block, preheader.into_iter().map(Ins::Op));
+        f.origins = Some(vec![Some(7); f.body.len()]);
+        f
+    }
+
+    #[test]
+    fn a_limit_loaded_from_the_length_word_drops_the_check_without_a_version() {
+        let base = loaded_limit(&[]);
+        let mut head = base.clone();
+        let (changed, loops) = hd_wasm::work::count_loop_versions(|| run(&mut head));
+        assert!(changed);
+        assert_eq!(loops, 0, "the header proves the check: one copy");
+        assert!(
+            !head
+                .body
+                .iter()
+                .any(|i| matches!(i, Ins::Op(I::Unreachable))),
+            "the check is gone"
+        );
+        node(
+            base,
+            head,
+            r"
+const cases = [
+ [0,64,0,1], [9,64,5,1], [0,64,0,0], [0,-16,0,0], [0,65530,0,0], [0,65528,0,0]
+];",
+        );
+        // A store between the load and the loop can change the word: the
+        // loop is versioned on the loaded length instead.
+        let word = wasm_encoder::MemArg {
+            offset: 4,
+            align: 2,
+            memory_index: 0,
+        };
+        let mut f = loaded_limit(&[I::LocalGet(1), I::I32Const(1), I::I32Store(word)]);
+        let (_, loops) = hd_wasm::work::count_loop_versions(|| run(&mut f));
+        assert_eq!(loops, 1);
+    }
+
+    #[test]
+    fn non_affine_negative_and_overflowing_indices_keep_their_checks() {
+        // `i * i`: the product of two counter values.
+        let mut square = counted(1, 0);
+        let at = square
+            .body
+            .windows(3)
+            .position(|w| {
+                matches!(
+                    w,
+                    [
+                        Ins::Op(I::I32Const(1)),
+                        Ins::Op(I::LocalGet(3)),
+                        Ins::Op(I::I32Mul)
+                    ]
+                )
+            })
+            .expect("scale");
+        square.body[at] = Ins::Op(I::LocalGet(3));
+        // `i - 1` wraps at the first trip; a scale of 2^30 can overflow the guard.
+        for mut f in [square, counted(1, -1), counted(1 << 30, 0)] {
+            f.origins = None;
+            assert!(!run(&mut f));
+        }
+        // A length the loop writes.
+        let mut f = counted(1, 0);
+        let end = f
+            .body
+            .iter()
+            .rposition(|x| matches!(x, Ins::Op(I::Br(0))))
+            .expect("backedge");
+        f.body
+            .splice(end..end, [Ins::Op(I::I32Const(0)), Ins::Op(I::LocalSet(1))]);
+        f.origins = None;
+        assert!(!run(&mut f));
+    }
+
+    #[test]
+    fn copied_index_version_work_is_linear_at_width_1000_depth_20() {
+        // Width: loops in a row, and checks in one loop. Depth: blocks
+        // around the checks inside the body.
+        for (loops, checks, depth) in [
+            (1usize, 1usize, 0usize),
+            (1000, 1, 0),
+            (1, 1000, 0),
+            (1, 1, 20),
+            (1000, 1, 20),
+            (1, 1000, 20),
+        ] {
+            let mut f = counted(1, 0);
+            f.body.clear();
+            for _ in 0..loops {
+                f.body.extend(counted_region(1, 1, depth, checks));
+            }
+            f.results.clear();
+            f.origins = Some(vec![Some(7); f.body.len()]);
+            let n = f.body.len();
+            let mut work = 0;
+            let (versioned, versions) =
+                hd_wasm::work::count_loop_versions(|| rewrite(&mut f, &mut || work += 1));
+            assert!(versioned);
+            assert_eq!(versions, u64::try_from(loops).expect("small"));
+            assert!(work <= 8 * n, "{work} > 8*{n}");
+            assert!(f.body.len() <= 3 * n, "{} > 3*{n}", f.body.len());
+            assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
+        }
     }
 
     #[test]

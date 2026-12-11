@@ -83,7 +83,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t5 i32) (local $t7 i32) (local $t2 i32) (local $t4 i32) (local $t6 i32)
+  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t5 i32) (local $t7 i32) (local $t2 i32) (local $t4 i32) (local $t6 i32) (local $t8 i32)
     ;; 8 |     n := xs.len()
     local.get $xs
     i32.load $heap
@@ -201,41 +201,78 @@
     local.tee $xs
     i32.load $heap offset=4
     local.set $t3
-    block
-      local.get $xs
-      i32.const 16
-      i32.add
-      local.set $t6
-      loop
-        local.get $t7
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t7
-        local.get $t7
-        i32.const 1
+    local.get $n
+    local.get $t3
+    i32.le_u
+    if
+      block
+        local.get $xs
+        i32.const 16
         i32.add
-        local.set $t7
+        local.set $t6
+        loop
+          local.get $t7
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t7
+          local.get $t7
+          i32.const 1
+          i32.add
+          local.set $t7
     ;; 16 |         s = s + xs[i]
-        local.tee $t5
-        local.get $t3
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $s
-        local.get $t6
-        local.get $t5
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.add
-        local.set $s
+          local.set $t5
+          local.get $s
+          local.get $t6
+          local.get $t5
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
     ;; 15 |     for i in 0..n:
-        br 0
+          br 0
+        end
+      end
+    else
+      block
+        local.get $xs
+        i32.const 16
+        i32.add
+        local.set $t8
+        loop
+          local.get $t7
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t7
+          local.get $t7
+          i32.const 1
+          i32.add
+          local.set $t7
+    ;; 16 |         s = s + xs[i]
+          local.tee $t5
+          local.get $t3
+          i32.ge_u
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $s
+          local.get $t8
+          local.get $t5
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
+    ;; 15 |     for i in 0..n:
+          br 0
+        end
       end
     end
     ;; 17 |     s

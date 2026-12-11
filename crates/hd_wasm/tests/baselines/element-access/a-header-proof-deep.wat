@@ -3,25 +3,29 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $deep (param $root i32) (param $n i32) (result i32) (local $i i32)
     ;; ...
-    block
-      loop
-        ;; ...
+    if
+      ;; ...
+    else
+      block
+        loop
+          ;; ...
     ;; 27 |         if i >= root.inner.inner.inner.header.length:
-        local.get $i
-        local.get $root
-        i32.ge_u
-        if
+          local.get $i
+          local.get $root
+          i32.ge_u
+          if
     ;; 28 |             panic_with("index", "index")
-          i32.const 159 ;; &"index"
-          i32.const 5
-          i32.const 159 ;; &"index"
-          i32.const 5
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
+            i32.const 159 ;; &"index"
+            i32.const 5
+            i32.const 159 ;; &"index"
+            i32.const 5
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
     ;; 27 |         if i >= root.inner.inner.inner.header.length:
+          end
+          ;; ...
         end
-        ;; ...
       end
     end
     ;; ...

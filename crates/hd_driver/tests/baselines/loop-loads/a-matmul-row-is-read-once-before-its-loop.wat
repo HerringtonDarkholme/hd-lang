@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $dot (param $a i32) (param $t i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t4 i32) (local $t1 i32) (local $k i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t5 f64)
+  (func $dot (param $a i32) (param $t i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t6 i32) (local $t1 i32) (local $k i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t7 f64) (local $t4 i32) (local $t5 i32)
     ;; 9 |     for k in 0..n:
     local.get $a
     i32.load $heap
@@ -37,83 +37,169 @@
       i32.const 1
       local.set $t3
     end
-    block
-      loop
-        local.get $t4
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t4
-        local.set $k
-        local.get $t4
-        i32.const 1
+    local.get $t1
+    i32.const 0
+    i32.ne
+    local.get $t3
+    i32.const 0
+    i32.ne
+    i32.and
+    local.get $t0
+    i32.const 16
+    i32.shr_u
+    i32.const 1
+    i32.add
+    memory.size $heap
+    i32.lt_u
+    if (result i32)
+      local.get $n
+      local.get $t0
+      i32.load $heap offset=4
+      i32.le_u
+    else
+      i32.const 0
+    end
+    i32.and
+    local.get $t2
+    i32.const 16
+    i32.shr_u
+    i32.const 1
+    i32.add
+    memory.size $heap
+    i32.lt_u
+    if (result i32)
+      local.get $n
+      local.get $t2
+      i32.load $heap offset=4
+      i32.le_u
+    else
+      i32.const 0
+    end
+    i32.and
+    if
+      block
+        local.get $t0
+        i32.const 16
         i32.add
         local.set $t4
-    ;; 10 |         total += a[i][k] * t[j][k]
-        local.get $t1
-        i32.eqz
-        if
-          local.get $i
-          local.get $a
-          i32.load $heap
-          i32.load $heap offset=4
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          unreachable
-        end
-        local.get $k
-        local.get $t0
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        local.get $k
-        i32.const 8
-        i32.mul
+        local.get $t2
+        i32.const 16
         i32.add
-        f64.load $heap offset=16
         local.set $t5
-        local.get $t3
-        i32.eqz
-        if
-          local.get $j
-          local.get $t
+        loop
+          local.get $t6
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t6
+          local.set $k
+          local.get $t6
+          i32.const 1
+          i32.add
+          local.set $t6
+    ;; 10 |         total += a[i][k] * t[j][k]
+          local.get $t4
+          local.get $k
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap
+          local.set $t7
+          local.get $total
+          local.get $t7
+          local.get $t5
+          local.get $k
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap
+          f64.mul
+          f64.add
+          local.set $total
+    ;; 9 |     for k in 0..n:
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t6
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t6
+          local.set $k
+          local.get $t6
+          i32.const 1
+          i32.add
+          local.set $t6
+    ;; 10 |         total += a[i][k] * t[j][k]
+          local.get $t1
+          i32.eqz
+          if
+            local.get $i
+            local.get $a
+            i32.load $heap
+            i32.load $heap offset=4
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            unreachable
+          end
+          local.get $k
+          local.get $t0
           i32.load $heap offset=4
           i32.ge_u
           if
             call $rt:panic
             unreachable
           end
-          unreachable
-        end
-        local.get $k
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $total
-        local.get $t5
-        local.get $t2
-        local.get $k
-        i32.const 8
-        i32.mul
-        i32.add
-        f64.load $heap offset=16
-        f64.mul
-        f64.add
-        local.set $total
+          local.get $t0
+          local.get $k
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap offset=16
+          local.set $t7
+          local.get $t3
+          i32.eqz
+          if
+            local.get $j
+            local.get $t
+            i32.load $heap offset=4
+            i32.ge_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            unreachable
+          end
+          local.get $k
+          local.get $t2
+          i32.load $heap offset=4
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $total
+          local.get $t7
+          local.get $t2
+          local.get $k
+          i32.const 8
+          i32.mul
+          i32.add
+          f64.load $heap offset=16
+          f64.mul
+          f64.add
+          local.set $total
     ;; 9 |     for k in 0..n:
-        br 0
+          br 0
+        end
       end
     end
     ;; 11 |     total

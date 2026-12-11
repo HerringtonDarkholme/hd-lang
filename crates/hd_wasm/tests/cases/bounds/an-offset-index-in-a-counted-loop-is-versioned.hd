@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: release
+# The rotation reads `perm[i + 1]` and writes `perm[i]`; both checks
+# fold into one entry guard `r < perm.len()`, the larger offset's, and
+# the fast copy keeps the stores but neither check (#2917).
+fn rotate(perm: &mut List[i64], r: usize) -> void:
+    for i in 0..r:
+        perm[i] = perm[i + 1]
