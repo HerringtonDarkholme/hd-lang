@@ -9,6 +9,7 @@ thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
     static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static LAYOUT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
+    static EFFECT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the collect step's root lookups on this thread: each extra root
@@ -47,6 +48,17 @@ pub fn count_layout_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
 /// One probe of the layout memo, or one entry made.
 pub(crate) fn layout_probe() {
     tally(&LAYOUT_PROBES, 1);
+}
+
+/// Counts the steps of the inliner's resolved effects on this thread
+/// (`Env::resolved_effects`): each call its walk visits or solves.
+pub fn count_effect_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&EFFECT_STEPS, run)
+}
+
+/// One step of the resolved effects' walk.
+pub(crate) fn effect_step() {
+    tally(&EFFECT_STEPS, 1);
 }
 
 #[cfg(feature = "testing")]

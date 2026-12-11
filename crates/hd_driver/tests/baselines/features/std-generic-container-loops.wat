@@ -10,8 +10,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[T < ?Copy & Tuple] Ord for T by Structure.cmp[(i64, usize)]" (func $"impl[T < ?Copy & Tuple] Ord for T by Structure.cmp[(i64, usize)]" (param i32 i32) (result i32)))
   (import "fixture" "rt:list_unique'3" (func $rt:list_unique'3 (param i32) (result i32)))
-  (import "fixture" "std/cmp/impl Ord for string.cmp'1" (func $"std/cmp/impl Ord for string.cmp'1" (param i32 i32) (result i32)))
-  (import "fixture" "std/cmp/impl Ord for string.cmp'2" (func $"std/cmp/impl Ord for string.cmp'2" (param i32 i32 i32) (result i32)))
+  (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -951,7 +950,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Ord] Queue[T].settle[string]" (param $self i32) (param $start i32) (param $value.0 i32) (param $value.1 i32) (local $size i32) (local $t2 i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl[T < Ord] Queue[T].settle[string]" (param $self i32) (param $start i32) (param $value.0 i32) (param $value.1 i32) (local $size i32) (local $t3 i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |         size := self.items.len()
     local.get $self
     i32.load $heap
@@ -1021,9 +1020,19 @@
           i32.const 8
           i32.mul
           i32.add
-          i32.const 16
-          i32.add
-          call $"std/cmp/impl Ord for string.cmp'1"
+          local.tee $t0
+          i32.load $heap offset=16
+          local.get $t0
+          i32.load $heap offset=20
+          local.set $t0
+          local.set $t1
+          local.tee $t2
+          i32.load $heap
+          local.get $t2
+          i32.load $heap offset=4
+          local.get $t1
+          local.get $t0
+          call $string_order
           local.set $t0
           block
             block
@@ -1063,13 +1072,17 @@
         i32.const 8
         i32.mul
         i32.add
-        i32.const 16
-        i32.add
+        local.tee $left
+        i32.load $heap offset=16
+        local.get $left
+        i32.load $heap offset=20
         local.set $left
+        local.set $t0
         local.get $value.0
         local.get $value.1
+        local.get $t0
         local.get $left
-        call $"std/cmp/impl Ord for string.cmp'2"
+        call $string_order
         local.set $left
         block
           block
@@ -1090,6 +1103,16 @@
     ;; 31 |             self.items[parent] = self.items[larger]
         local.get $self
         i32.load $heap
+        local.set $left
+        local.get $larger
+        local.get $left
+        i32.load $heap offset=4
+        i32.ge_u
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $left
         local.get $larger
         i32.const 8
         i32.mul
@@ -1104,22 +1127,22 @@
           local.get $t0
           call $retain
         end
-        local.get $t2
+        local.get $t3
         i32.eqz
         if
           local.get $self
           i32.load $heap
           call $rt:list_unique'1
-          local.set $t2
+          local.set $t3
           local.get $self
-          local.get $t2
+          local.get $t3
           i32.store $heap
-          local.get $t2
+          local.get $t3
           i32.const 1
           i32.or
-          local.set $t2
+          local.set $t3
         end
-        local.get $t2
+        local.get $t3
         i32.const -2
         i32.and
         local.set $t1
@@ -1160,19 +1183,19 @@
     local.get $self
     i32.load $heap
     call $rt:list_unique'1
-    local.set $t2
+    local.set $t3
     local.get $self
-    local.get $t2
+    local.get $t3
     i32.store $heap
     local.get $start
-    local.get $t2
+    local.get $t3
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $t2
+    local.get $t3
     local.get $start
     i32.const 8
     i32.mul

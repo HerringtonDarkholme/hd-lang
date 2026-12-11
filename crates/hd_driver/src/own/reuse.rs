@@ -287,7 +287,7 @@ fn optional(v: Option<u64>) -> Hash128 {
     Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
 }
 
-fn memory_answer(w: Option<Writes>) -> Hash128 {
+pub(super) fn memory_answer(w: Option<Writes>) -> Hash128 {
     let Some(w) = w else {
         return Hash128::default();
     };
@@ -635,15 +635,21 @@ impl Run<'_> {
         encoded
     }
 
-    /// The store key of release node `n`'s inlined body: its identity and
+    /// The store key of release node `n`'s inlined body: its identity,
     /// its key apart from the build's sharing ([`Run::unit_key`]: the
-    /// settings, the declarations and its own body). `None` in dev, or
-    /// when `n` has no key.
+    /// settings, the declarations and its own body), and the digest of
+    /// the resolved effects below it, which the inliner reads
+    /// ([`Env::resolved_effects`]). `None` in dev, or when `n` has no key.
     pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
         self.summaries.as_ref()?;
-        let mut k = StableHasher::new("inlined-release-v2");
+        let mut k = StableHasher::new("inlined-release-v3");
         k.hash(self.stable_id(n));
         k.hash(self.unit_key(env, n)?);
+        // What the inliner reads of every call below `n`.
+        k.hash(
+            env.resolved_effects(n)
+                .map_or(Hash128::default(), |(_, d)| d),
+        );
         Some(k.finish())
     }
 

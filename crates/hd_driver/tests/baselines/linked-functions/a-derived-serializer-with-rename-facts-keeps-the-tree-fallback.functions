@@ -89,26 +89,22 @@ std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encodin
 std/encoding.json/enum_tagging#0
 std/encoding.json/impl Serializer for JsonWriter.key#0
 std/float_text_internal/f64_text#0
-std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.SkipNone[i64]]
 std/encoding.json/impl JsonWriter.open#0
 std/text/impl StringBuilder.push#0
 std/text/impl string.repeat#0
 app/main/Pair.structure handle 0#0
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
-std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Flatten]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rest]
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.alloc/unlink#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.JsonWriter]
 std/encoding.json/JsonWriter.error#0
-std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Skip]
 std/rt.alloc/retain#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_data#0 [std.encoding.json.ObservedText]
 std/float_text_internal/display#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].close#0 [std.encoding.json.ObservedText]
 std/float_text_internal/pow5_divides#0
-std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Rest]
 std/rt.cycle/sweep#0
 std/encoding.json/impl JsonObject.take_metadata#0
 app/main/derive Serialize for Pair.inline_shape#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]

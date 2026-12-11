@@ -203,6 +203,10 @@ pub(super) struct Summaries {
     /// recorded read names its callee so (`reuse`). One missing here has
     /// no entry in any of them.
     nodes: std::sync::Mutex<HashMap<Hash128, Node>>,
+    /// Per instance, what a call of it may write as the inliner reads it,
+    /// and a digest of what lies below ([`Env::resolved_effects`]): whole
+    /// components only, never partial, unlike `memory`.
+    resolved: std::sync::Mutex<HashMap<Node, (hd_tir::own::memory_effects::Writes, Hash128)>>,
 }
 
 /// An instance the summaries describe: an item and its type arguments as
@@ -396,6 +400,29 @@ impl Env<'_> {
             ) => CallMemory::Write(0),
             Some("format_int") => CallMemory::Write(1),
             _ => CallMemory::None,
+        }
+    }
+
+    /// What a call of `callee` may write by its declaration alone: the
+    /// answer of [`OwnCx::call_writes`] where no summary holds one.
+    fn declared_writes(&self, callee: &Callee) -> hd_tir::own::memory_effects::Writes {
+        use hd_tir::own::memory_effects::Writes;
+        if self.keeps_unique(callee) {
+            // A room change changes only the list it is lent (its buffer,
+            // and a shared one's count), dropping no element.
+            Writes::parameter(0).elements()
+        } else if self.declared_may_write(callee) {
+            Writes::EXTERNAL
+        } else {
+            // Reading an address writes nothing, but exposes the argument
+            // beyond the call's checked loan. Keep that shape-only fact.
+            Writes {
+                shapes: match self.declared_call_memory(callee) {
+                    CallMemory::Address(k) => Writes::parameter(u32::from(k)).shapes,
+                    _ => 0,
+                },
+                ..Writes::default()
+            }
         }
     }
 
@@ -1259,23 +1286,7 @@ impl OwnCx for Env<'_> {
                 return effects;
             }
         }
-        if self.keeps_unique(callee) {
-            // A room change changes only the list it is lent (its buffer,
-            // and a shared one's count), dropping no element.
-            Writes::parameter(0).elements()
-        } else if self.declared_may_write(callee) {
-            Writes::EXTERNAL
-        } else {
-            // Reading an address writes nothing, but exposes the argument
-            // beyond the call's checked loan. Keep that shape-only fact.
-            Writes {
-                shapes: match self.declared_call_memory(callee) {
-                    CallMemory::Address(k) => Writes::parameter(u32::from(k)).shapes,
-                    _ => 0,
-                },
-                ..Writes::default()
-            }
-        }
+        self.declared_writes(callee)
     }
 
     fn call_memory(&self, callee: &Callee) -> CallMemory {
@@ -2767,7 +2778,22 @@ impl InlineEnv for Env<'_> {
     }
 
     fn call_may_write(&self, callee: &Callee) -> bool {
-        OwnCx::may_write(self, callee)
+        if self.run.summaries.is_none() {
+            return self.declared_may_write(callee);
+        }
+        // Never the walk's `memory` table, which a body's entry may come
+        // before (#3037): the resolved effects, a function of the program.
+        let node = self.callee_node(callee);
+        if node.is_some_and(|node| ProgramEnv::suspends(self, node.0)) {
+            return true;
+        }
+        if let Some(node) = node
+            && self.intrinsic(node.0).is_none()
+            && let Some((writes, _)) = self.resolved_effects(node)
+        {
+            return writes.any();
+        }
+        self.declared_writes(callee).any()
     }
 
     fn clean_copy(&self, copy: &mut Body) {

@@ -5,6 +5,7 @@ use super::{
     Body, CallMemory, Callee, ChoiceKind, DefId, Env, HashMap, InlineEnv, Node, OwnCx, Pass,
     ProgramEnv, RefCell, StructureEnv, Tri, Ty, TyData, TyList, lock,
 };
+use hd_base::{Hash128, SliceSort as _};
 use hd_tir::ir::Ref;
 use hd_tir::own::EffectIndex;
 use hd_tir::own::memory_effects::{BodyEffects, HandleOrigin, Transfer, ValueSource, Writes};
@@ -397,9 +398,197 @@ impl Env<'_> {
         })
     }
 
+    /// What a call of instance `node` may write, as the inliner reads it,
+    /// with a digest of that answer and of every answer below it: the
+    /// least fixed point of the checked bodies' write equations
+    /// ([`Env::borrowed_equation`]) over the strongly connected
+    /// components of the calls they make, each solved once its callees'
+    /// are. `None` in dev, and for an instance with no equation. #3037.
+    ///
+    /// A pure function of the program, as a query of rustc's is: the walk's
+    /// `memory` table holds a callee's summary only once the walk reaches
+    /// it, which depends on the threads' timing, so the inliner, which
+    /// runs on entry to a body, never reads it. The table here holds only
+    /// whole components, each added in one step after every component it
+    /// calls. A walk that meets a member another thread added uses that
+    /// member's final answer, and the least fixed point of the rest is
+    /// the same. The first answer added is kept, so concurrent walks agree.
+    ///
+    /// The digest goes into each inlined body's store key
+    /// ([`Run::inline_key`]): an answer below a body changes only with it.
+    ///
+    /// Cost: once per run, each reached instance's equation is made once
+    /// and each of its calls visited once (Tarjan's walk, kept on the
+    /// heap), then its component solved (`memory_effects::solve`, linear
+    /// in the calls) and its digest sorted.
+    pub(super) fn resolved_effects(&self, node: Node) -> Option<(Writes, Hash128)> {
+        let all = self.run.summaries.as_ref()?;
+        if let Some(&done) = lock(&all.resolved).get(&node) {
+            return Some(done);
+        }
+        let mut walk = Resolution::default();
+        walk.enter(self, node)?;
+        while let Some(top) = walk.frames.last() {
+            crate::work::effect_step();
+            let (node, next) = (top.node, top.next);
+            let call = (walk.equations.get(&node))
+                .and_then(|effects| effects.calls.get(next))
+                .map(|call| self.resolvable(&call.callee));
+            if let Some(target) = call {
+                if let Some(top) = walk.frames.last_mut() {
+                    top.next += 1;
+                }
+                let Some(target) = target else {
+                    continue;
+                };
+                if let Some(&(index, on_stack)) = walk.seen.get(&target) {
+                    if on_stack && let Some(top) = walk.frames.last_mut() {
+                        top.low = top.low.min(index);
+                    }
+                } else if !lock(&all.resolved).contains_key(&target) {
+                    walk.enter(self, target);
+                }
+                continue;
+            }
+            let Some(done) = walk.frames.pop() else {
+                break;
+            };
+            if done.low == done.index
+                && let Some(at) = walk.stack.iter().rposition(|&n| n == done.node)
+            {
+                let members: Vec<_> = (walk.stack.drain(at..))
+                    .filter_map(|member| {
+                        if let Some(entry) = walk.seen.get_mut(&member) {
+                            entry.1 = false;
+                        }
+                        Some((member, walk.equations.remove(&member)?))
+                    })
+                    .collect();
+                self.solve_component(all, members);
+            }
+            if let Some(parent) = walk.frames.last_mut() {
+                parent.low = parent.low.min(done.low);
+            }
+        }
+        lock(&all.resolved).get(&node).copied()
+    }
+
+    /// The instance a call of `callee` runs, where its effects come from
+    /// a body: not a suspending function's, whose call writes anything,
+    /// nor an intrinsic's, which its declaration answers.
+    fn resolvable(&self, callee: &hd_tir::ir::Callee) -> Option<Node> {
+        let node = self.callee_node(callee)?;
+        (self.intrinsic(node.0).is_none() && !ProgramEnv::suspends(self, node.0)).then_some(node)
+    }
+
+    /// Solves strongly connected component `members` of
+    /// [`Env::resolved_effects`]'s walk, with their equations, and adds
+    /// its answers and digest to the table in one step.
+    fn solve_component(&self, all: &super::Summaries, mut members: Vec<(Node, BodyEffects)>) {
+        use hd_tir::own::memory_effects::{Call, Equation};
+        // Path order makes the digest the component's own, whichever
+        // member the walk entered first.
+        members.sort_stable_by_cached_key(|(n, _)| self.run.stable_id(*n).0);
+        let index: HashMap<Node, usize> = (members.iter().enumerate())
+            .map(|(i, (n, _))| (*n, i))
+            .collect();
+        let mut below = Vec::new();
+        let mut equations = Vec::with_capacity(members.len());
+        for (_, effects) in &mut members {
+            let mut equation = Equation {
+                direct: effects.direct,
+                calls: Vec::new(),
+            };
+            for call in std::mem::take(&mut effects.calls) {
+                crate::work::effect_step();
+                let target = self.callee_node(&call.callee);
+                if target.is_some_and(|n| ProgramEnv::suspends(self, n.0)) {
+                    equation.direct.join(call.transfer.apply(Writes::EXTERNAL));
+                } else if let Some(&callee) = target.and_then(|n| index.get(&n)) {
+                    equation.calls.push(Call {
+                        callee,
+                        transfer: call.transfer,
+                    });
+                } else if let Some(&(writes, digest)) = (self.resolvable(&call.callee))
+                    .and_then(|n| lock(&all.resolved).get(&n).copied())
+                    .as_ref()
+                {
+                    below.push(digest.0);
+                    equation.direct.join(call.transfer.apply(writes));
+                } else {
+                    equation
+                        .direct
+                        .join(call.transfer.apply(self.declared_writes(&call.callee)));
+                }
+            }
+            equations.push(equation);
+        }
+        let solved = hd_tir::own::memory_effects::solve(&equations);
+        let mut digest = hd_base::StableHasher::new("inliner-effects-v1");
+        digest.len(members.len());
+        for ((node, _), &writes) in members.iter().zip(&solved) {
+            digest.hash(self.run.stable_id(*node));
+            digest.hash(super::reuse::memory_answer(Some(writes)));
+        }
+        below.sort_stable();
+        below.dedup();
+        digest.len(below.len());
+        for d in below {
+            digest.hash(Hash128(d));
+        }
+        let digest = digest.finish();
+        let mut resolved = lock(&all.resolved);
+        for ((node, _), writes) in members.iter().zip(solved) {
+            resolved.entry(*node).or_insert((writes, digest));
+        }
+    }
+
     pub(super) fn conditional_equation(&self, body: &Body) -> BodyEffects {
         hd_layout::cached_for_run(self.run.layout_key, || {
             equation(self, body, &EffectIndex::new(body), None)
         })
+    }
+}
+
+/// [`Env::resolved_effects`]'s walk: Tarjan's, kept on the heap.
+#[derive(Default)]
+struct Resolution {
+    /// The instances entered, each by its entry index and whether it is
+    /// still on the stack; one with no equation is never on it.
+    seen: HashMap<Node, (usize, bool)>,
+    /// The entered instances whose component is open.
+    stack: Vec<Node>,
+    /// Their equations.
+    equations: HashMap<Node, BodyEffects>,
+    frames: Vec<Frame>,
+}
+
+/// An instance the walk is visiting the calls of, up to `next`.
+struct Frame {
+    node: Node,
+    next: usize,
+    index: usize,
+    low: usize,
+}
+
+impl Resolution {
+    /// Enters `node`: `None` when it has no equation, which leaves it to
+    /// its declaration.
+    fn enter(&mut self, env: &Env<'_>, node: Node) -> Option<()> {
+        let index = self.seen.len();
+        let Some(effects) = env.borrowed_equation(node) else {
+            self.seen.insert(node, (index, false));
+            return None;
+        };
+        self.seen.insert(node, (index, true));
+        self.stack.push(node);
+        self.equations.insert(node, effects);
+        self.frames.push(Frame {
+            node,
+            next: 0,
+            index,
+            low: index,
+        });
+        Some(())
     }
 }
