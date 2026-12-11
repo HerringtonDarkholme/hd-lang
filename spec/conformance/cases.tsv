@@ -7182,6 +7182,11 @@ lang/lexical/literals/unicode-escape-without-braces.hd	parse	reject:invalid-esca
 lang/lexical/literals/unicode-escape-without-digits.hd	parse	reject:invalid-escape	lang/01-lexical-structure.md#r-lex.escape.unicode
 lang/lexical/identifiers/non-nfc-raw-identifier.hd	parse	reject:invalid-token	lang/01-lexical-structure.md#r-lex.ident.non-nfc
 lang/names/module-scope/unknown-print-hints-println.hd	type	reject:unknown-name	lang/03-names-and-scopes.md#r-names.module.other-module.value
+lang/names/module-scope/two-uses-importing-one-name-from-two-modules.hd	type	reject:duplicate-module-name	lang/03-names-and-scopes.md#r-names.module.unique.use
+lang/names/module-scope/a-single-use-repeating-an-imported-name.hd	type	reject:duplicate-module-name	lang/03-names-and-scopes.md#r-names.module.unique.use
+lang/names/module-scope/a-use-of-a-name-the-module-declares.hd	type	reject:duplicate-module-name	lang/03-names-and-scopes.md#r-names.module.unique.use
+lang/names/module-scope/an-aliased-use-repeating-an-imported-name.hd	type	reject:duplicate-module-name	lang/03-names-and-scopes.md#r-names.module.unique.use
+lang/names/module-scope/importing-one-item-twice-or-renamed-binds-apart.hd	type	accept	lang/03-names-and-scopes.md#r-names.module.unique.use
 lang/requirements/cancellation/join-list-spread-of-plain-values.hd	type	reject:type-mismatch	lang/11-requirements-and-suspension.md#r-req.combinator.all-argument
 lang/expressions/postfix-expressions/calls/calling-a-trait-name.hd	type	reject:not-callable	lang/05-expressions.md#r-expr.call.apply.not-callable
 lang/types/union-construction-and-matching/union-constructor-with-a-non-union-result.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.union.constructor-context

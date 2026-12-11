@@ -1,0 +1,9 @@
+# test: importing one item twice binds one name, and a renamed import binds a name of its own
+# Spec 03 Module Scope: names.module.unique.use (#3029).
+use std.http.{Method}
+use std.http.{Method}
+use std.archive.zip.{Method as ZipMethod}
+
+pub fn main() -> void:
+    _ := Method.Get
+    _ := ZipMethod.Stored

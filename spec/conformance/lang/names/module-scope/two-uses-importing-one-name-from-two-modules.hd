@@ -1,0 +1,7 @@
+# test: two uses that import one name from two modules are a duplicate module name, on the later use
+# Spec 03 Module Scope: names.module.unique.use (#3029).
+use std.http.{Method}
+use std.archive.zip.{Method} # diagnostic: duplicate-module-name
+
+pub fn main() -> void:
+    _ := Method.Get

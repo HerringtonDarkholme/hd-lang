@@ -1030,11 +1030,3 @@ fn canonical(lengths: &List[u8]) -> List[u32]:
         next[l] += 1
         codes.push((u32(l) << 16) | reverse(value, u32(l)))
     codes
-
-fn reverse(code: u32, count: u32) -> u32:
-    let (result, rest, left) = (0u32, code, count)
-    while left > 0:
-        result = (result << 1) | (rest & 1)
-        rest = rest >> 1
-        left -= 1
-    result

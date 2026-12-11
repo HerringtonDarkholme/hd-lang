@@ -1,0 +1,9 @@
+# test: a use that imports a name the module declares is a duplicate module name, on the use
+# Spec 03 Module Scope: names.module.unique.use (#3029).
+use std.http.{Method} # diagnostic: duplicate-module-name
+
+enum Method:
+    Get
+
+pub fn main() -> void:
+    _ := Method.Get

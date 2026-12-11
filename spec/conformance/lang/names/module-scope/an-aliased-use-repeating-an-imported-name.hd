@@ -1,0 +1,7 @@
+# test: an alias that repeats a name an earlier use binds is a duplicate module name
+# Spec 03 Module Scope: names.module.unique.use (#3029).
+use std.http.{Method as M}
+use std.archive.zip.{Method as M} # diagnostic: duplicate-module-name
+
+pub fn main() -> void:
+    _ := M.Get

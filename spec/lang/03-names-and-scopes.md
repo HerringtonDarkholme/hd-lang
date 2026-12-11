@@ -22,7 +22,8 @@ resolve. It does not define type compatibility or which places are writable.
 4. r[names.type.qualified] A type may be named through a module in scope, as `types.User` after `use pkg.user.types`, by the rules of [`expr.name.qualified`](05-expressions.md#r-expr.name.qualified). A missing declaration is an error. Error: `unknown-import`. A private one is an error. Error: `private-import`.
 5. r[names.type-as-value] A name resolved as a value that names a type, a trait, or a type alias and no value is an error. Examples are `let x = User` and `field.metadata(MaxLen)`. Error: `type-used-as-value`.
 6. r[names.module.unique] A module cannot contain two declarations with the same module name, even if they are different kinds of declaration. Error: `duplicate-module-name`.
-7. r[names.module.no-overloading] Function overloading is therefore not permitted.
+7. r[names.module.unique.use] A name a `use` binds is a module name. A `use` that binds a name the module declares, or that an earlier `use` binds to another item or module, is an error on that `use`. Error: `duplicate-module-name`. Importing one item twice binds one name.
+8. r[names.module.no-overloading] Function overloading is therefore not permitted.
 
 ```text
 fn value(input: i32) -> i32: input

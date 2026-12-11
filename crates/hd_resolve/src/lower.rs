@@ -2062,6 +2062,21 @@ fn bind_uses(
                             } else {
                                 Origin::Use
                             };
+                            let item = Binding {
+                                kind: BindingKind::Item,
+                                value: d.raw(),
+                            };
+                            if let Some(first) = imported_elsewhere(scope, local, item, None) {
+                                let rename = g.alias.is_none().then_some((g.span, g.name.as_str()));
+                                report_reimport(
+                                    uses,
+                                    first,
+                                    u,
+                                    (g.span, g.alias.as_deref().unwrap_or(&g.name), rename),
+                                    diags,
+                                );
+                                continue;
+                            }
                             bind_item(scope, local, d, origin, row);
                             kinds.insert(d, k);
                         }
@@ -2106,6 +2121,25 @@ fn bind_uses(
                         bind_poison(scope, local, use_origin(u), row);
                         continue;
                     }
+                    let as_module = Binding {
+                        kind: BindingKind::Module,
+                        value: u32::MAX,
+                    };
+                    if let Some(first) = imported_elsewhere(scope, local, as_module, Some(&module))
+                    {
+                        let rename = u
+                            .alias
+                            .is_none()
+                            .then_some((u.path_span, u.written_path.as_str()));
+                        report_reimport(
+                            uses,
+                            first,
+                            u,
+                            (u.span, u.alias.as_deref().unwrap_or(last.as_str()), rename),
+                            diags,
+                        );
+                        continue;
+                    }
                     let idx = u32::try_from(scope.modules.len()).unwrap_or(u32::MAX);
                     scope.modules.push(module.clone());
                     scope.bind(
@@ -2118,6 +2152,24 @@ fn bind_uses(
                         row,
                     );
                 } else if let Some((d, k)) = as_decl {
+                    let item = Binding {
+                        kind: BindingKind::Item,
+                        value: d.raw(),
+                    };
+                    if let Some(first) = imported_elsewhere(scope, local, item, None) {
+                        let rename = u
+                            .alias
+                            .is_none()
+                            .then_some((u.path_span, u.written_path.as_str()));
+                        report_reimport(
+                            uses,
+                            first,
+                            u,
+                            (u.span, u.alias.as_deref().unwrap_or(last.as_str()), rename),
+                            diags,
+                        );
+                        continue;
+                    }
                     bind_item(scope, local, d, Origin::Use, row);
                     kinds.insert(d, k);
                 } else if parent.is_empty() || !r.module_exists(&parent) {
@@ -2147,6 +2199,109 @@ fn bind_uses(
         }
     }
     r.cx.world.hold_reads(false);
+}
+
+/// What already binds a name a `use` would import: a declaration of the
+/// module, or the earlier `use` at a row of `uses`.
+#[derive(Clone, Copy)]
+enum Bound {
+    Own,
+    Use(u32),
+}
+
+/// What binds `local` to another item or module than `b` (`module` for a
+/// module binding, whose value is only an index). A declaration and an
+/// import of one name, or two imports of it, are two module names
+/// (`names.module.unique`); importing the same thing twice is one.
+/// Cost: one scope lookup.
+fn imported_elsewhere(
+    scope: &ModuleScope,
+    local: Symbol,
+    b: Binding,
+    module: Option<&str>,
+) -> Option<Bound> {
+    let row = *scope.index.get(&local)? as usize;
+    let prev = scope.binding[row];
+    let bound = match scope.origin[row] {
+        Origin::Own => Bound::Own,
+        Origin::Use | Origin::PubUse => Bound::Use(scope.use_row[row]),
+        // The prelude's names have their own rule (`module.prelude.no-shadow`).
+        Origin::Prelude => return None,
+    };
+    let same = match (prev.kind, module) {
+        (BindingKind::Module, Some(m)) => {
+            scope.modules.get(prev.value as usize).map(String::as_str) == Some(m)
+        }
+        (BindingKind::Item, None) => prev == b,
+        (BindingKind::Item | BindingKind::Module, _) => false,
+        // A failed or ambiguous import already reported itself.
+        (BindingKind::Ambiguous | BindingKind::Poison | BindingKind::Prelude, _) => true,
+    };
+    (!same).then_some(bound)
+}
+
+/// The written path of what the `use` `u` binds as `name`: its module and
+/// the name for a grouped use, its whole path for a single one.
+fn imported_path(u: &UseDecl, name: &str) -> String {
+    match &u.group {
+        Some(group) => group
+            .iter()
+            .find(|g| g.alias.as_deref().unwrap_or(&g.name) == name)
+            .map_or_else(
+                || u.written_path.clone(),
+                |g| format!("{}.{}", u.written_path, g.name),
+            ),
+        None => u.written_path.clone(),
+    }
+}
+
+/// Reports the `use` `u`, at `span`, which imports `name` that `bound`
+/// already binds to something else (`names.module.unique`). The use
+/// binds nothing, so the module's code checks against the earlier name.
+/// `rename` is the written name or path at its span, when it has no
+/// alias: the fix-it imports it under its module's name, as `Method as
+/// ZipMethod` from `std.archive.zip`, as rustc's E0252 suggests.
+fn report_reimport(
+    uses: &[UseDecl],
+    bound: Bound,
+    u: &UseDecl,
+    (span, name, rename): (Span, &str, Option<(Span, &str)>),
+    diags: &mut DiagBuf,
+) {
+    let msg = match bound {
+        Bound::Own => format!(
+            "`{name}` is declared in this module; import `{}` under another name",
+            imported_path(u, name)
+        ),
+        Bound::Use(first) => {
+            let earlier = uses.get(first as usize).map(|f| imported_path(f, name));
+            format!(
+                "`{name}` already names `{}`, imported by an earlier `use`; import one of them under another name",
+                earlier.unwrap_or_default()
+            )
+        }
+    };
+    diags.error(Code::DuplicateModuleName, span, &msg);
+    let Some((at, written)) = rename else {
+        return;
+    };
+    let path = imported_path(u, name);
+    let home = path.rsplit_once('.').map_or(path.as_str(), |(m, _)| m);
+    let segment = home.rsplit('.').next().unwrap_or(home);
+    let alias = if name.starts_with(|c: char| c.is_ascii_uppercase()) {
+        let mut chars = segment.chars();
+        chars.next().map_or_else(String::new, |c| {
+            c.to_uppercase()
+                .chain(chars)
+                .filter(|&c| c != '_')
+                .collect::<String>()
+        }) + name
+    } else {
+        format!("{segment}_{name}")
+    };
+    let to = format!("{written} as {alias}");
+    let title = format!("import it as `{alias}`");
+    diags.add_fix(&title, hd_diag::FixSafety::Suggestion, &[(at, &to)]);
 }
 
 /// Reports `code` at `span` for the `name` that `module` does not
