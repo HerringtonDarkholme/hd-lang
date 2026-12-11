@@ -215,6 +215,10 @@ pub trait ProgramEnv: LayoutEnv {
     /// The compiler's lowering key of a body-less std function
     /// (`@intrinsic("key")`, or a compiler-supplied item by name).
     fn intrinsic(&self, def: DefId) -> Option<String>;
+    /// The operation resolved at a compiler-supplied declaration.
+    fn builtin(&self, _def: DefId) -> Option<hd_base::BuiltinOp> {
+        None
+    }
     /// The std items a host boundary calls: the host codecs of a
     /// private-field type and the handle reference wrapper.
     fn host_items(&self) -> HostItems;
@@ -377,7 +381,10 @@ pub enum TargetKind {
     /// N`), or a method of a sealed trait's compiler-supplied impl
     /// (`Inspectable.runtime_type`, `crates/hd_check/DESIGN.md` (trait solver) §3.9):
     /// the method at a concrete self type.
-    Builtin { self_ty: Ty },
+    Builtin {
+        self_ty: Ty,
+        op: Option<hd_base::BuiltinOp>,
+    },
 }
 
 /// Where one call goes: the callee instance's key, its item, arguments and
@@ -2290,6 +2297,7 @@ impl Cx<'_> {
                 ret: subst(self.pool, self.env, def, args, ret),
                 kind: TargetKind::Builtin {
                     self_ty: subst(self.pool, self.env, def, args, head),
+                    op: self.env.builtin(def),
                 },
             });
         }
@@ -2732,7 +2740,10 @@ impl Cx<'_> {
                 self.pool.list(&[&[self_ty], targs].concat()),
                 self.env.ret(method).unwrap_or(Ty::VOID),
             ),
-            kind: TargetKind::Builtin { self_ty },
+            kind: TargetKind::Builtin {
+                self_ty,
+                op: self.env.builtin(method),
+            },
         }
     }
 
@@ -2786,6 +2797,10 @@ impl Cx<'_> {
             }
             Some(m) => Ok(CallTarget {
                 item: m,
+                kind: TargetKind::Builtin {
+                    self_ty,
+                    op: self.env.builtin(m),
+                },
                 ..self.builtin_target(method, self_ty, targs)
             }),
             None => {
@@ -3857,7 +3872,10 @@ impl Cx<'_> {
                                                 item: method,
                                                 args: TyList::EMPTY,
                                                 ret: ty,
-                                                kind: TargetKind::Builtin { self_ty },
+                                                kind: TargetKind::Builtin {
+                                                    self_ty,
+                                                    op: env.builtin(method),
+                                                },
                                             }),
                                         );
                                         continue;

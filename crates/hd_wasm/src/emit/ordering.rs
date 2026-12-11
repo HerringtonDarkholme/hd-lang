@@ -26,11 +26,13 @@ impl Em<'_, '_, '_> {
                 let Target::Call(call) = self.calls.get(&i)? else {
                     return None;
                 };
-                if !matches!(call.kind, TargetKind::Builtin { .. }) {
-                    return None;
-                }
-                let path = (self.input.path)(call.item);
-                if path.rsplit(['.', '/']).next() != Some("cmp") {
+                if !matches!(
+                    call.kind,
+                    TargetKind::Builtin {
+                        op: Some(hd_base::BuiltinOp::Cmp),
+                        ..
+                    }
+                ) {
                     return None;
                 }
                 let ty = self.ty(i);

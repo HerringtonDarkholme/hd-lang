@@ -15808,16 +15808,21 @@ impl ProgramEnv for Env<'_> {
     }
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
         let item = self.p.items.get(method)?;
-        let ItemData::Method { .. } = &item.data else {
+        if !matches!(item.data, ItemData::Method { .. })
+            || !matches!(self.p.items.get(impl_)?.data, ItemData::Impl { .. })
+        {
             return None;
-        };
-        let name = item.name;
-        match &self.p.items.get(impl_)?.data {
-            ItemData::Impl { methods, .. } => {
-                methods.iter().find(|(n, _)| *n == name).map(|(_, d)| *d)
-            }
-            _ => None,
         }
+        // cost: one existing path-index lookup, independent of impl width.
+        // Written and generated methods are interned children of their owner.
+        let path = self.run.paths.find(
+            hd_base::PathId::from_raw(impl_.raw()),
+            hd_intern::PathKind::Member,
+            self.run.syms.resolve(item.name),
+        )?;
+        let def = DefId::from_raw(path.raw());
+        matches!(self.p.items.get(def)?.data, ItemData::Method { owner, .. } if owner == impl_)
+            .then_some(def)
     }
     fn trait_methods(&self, trait_: DefId) -> Vec<DefId> {
         match self.p.items.get(trait_).map(|i| &i.data) {
@@ -15851,6 +15856,9 @@ impl ProgramEnv for Env<'_> {
             .items
             .get(def)
             .is_some_and(|i| i.inline() == hd_resolve::iface::COLD)
+    }
+    fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
+        self.p.items.get(def)?.builtin()
     }
     fn intrinsic(&self, def: DefId) -> Option<String> {
         let k = self.p.items.get(def)?.intrinsic()?;

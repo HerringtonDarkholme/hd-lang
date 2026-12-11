@@ -196,15 +196,20 @@ fn settle_group(
                 args.extend(changed_in_place(b, i, census).map(|r| (sub, u32_of(r))));
                 continue;
             }
-            let path = (input.path)(ct.item);
             let compares = matches!(
-                path.rsplit(['.', '/']).next(),
-                Some("eq" | "cmp" | "partial_cmp")
+                ct.kind,
+                TargetKind::Builtin {
+                    op: Some(
+                        hd_base::BuiltinOp::Eq
+                            | hd_base::BuiltinOp::Cmp
+                            | hd_base::BuiltinOp::PartialCmp
+                    ),
+                    ..
+                }
             );
             let refs = b.call_args(i).iter().filter_map(|&w| Ref(w).as_inst());
             args.extend(refs.map(|a| (sub, a.0)).filter(|&(_, a)| {
                 compares
-                    && matches!(ct.kind, TargetKind::Builtin { .. })
                     && hd_tir::own::promote::promotable_ref(b, a as usize, i)
                     && hd_layout::facts::promotable_referent(pool, env, b.ty[a as usize]).is_some()
             }));

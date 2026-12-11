@@ -346,23 +346,6 @@ const PURE_INTRINSICS: &[&str] = &[
     "panic_message",
 ];
 
-/// A float's body-less methods that read only their arguments, whether
-/// an `@intrinsic` or the compiler's own code (`trait.impl.intrinsic`).
-const PURE_FLOAT_METHODS: &[&str] = &[
-    "sqrt",
-    "abs",
-    "trunc",
-    "floor",
-    "ceil",
-    "round_ties_even",
-    "copysign",
-];
-
-/// Whether item path `path` ends in one of [`PURE_FLOAT_METHODS`].
-fn pure_float_method(path: &str) -> bool {
-    (path.rsplit(['.', '/']).next()).is_some_and(|name| PURE_FLOAT_METHODS.contains(&name))
-}
-
 /// The intrinsics that own their value arguments, as a function's value
 /// parameters do: `string_from_bytes` takes over the list's buffer when its
 /// argument is the buffer's one holder (`crates/hd_wasm/DESIGN.md`
@@ -439,46 +422,30 @@ impl Env<'_> {
     /// The base declaration policy, also used while proving generated
     /// families. It does not enter another generated-family query.
     fn intrinsic_may_write(&self, callee: &Callee) -> bool {
-        // A float's rounding, sign and square-root methods reach nothing
-        // but their arguments ([`PURE_FLOAT_METHODS`]), and the byte reads
-        // of a string only read it ([`PURE_INTRINSICS`]).
-        match callee {
-            // `@intrinsic("sqrt")`, or `f64.sqrt`, `f32.abs` and the other
-            // body-less methods of a float's inherent impl.
-            Callee::Item { def, .. } => {
-                // Whether it has a body, from the body table: decoding
-                // one would read another body.
-                let bodyless = self.run.lazy_body(self.p, *def).is_none();
-                let method = bodyless
-                    && pure_float_method(&self.run.names().path(*def))
-                    && self
-                        .parent(*def)
-                        .and_then(|(owner, _)| self.impl_head(owner))
-                        .is_some_and(|(head, _, _)| {
-                            matches!(self.run.pool.get(head), TyData::Prim(p) if p.is_float())
-                        });
-                !method
-                    && !self
-                        .intrinsic(*def)
-                        .is_some_and(|key| PURE_INTRINSICS.contains(&key.as_str()))
+        let readonly = |def| {
+            self.builtin(def)
+                .is_some_and(|op| op != hd_base::BuiltinOp::RuntimeType)
+                || self
+                    .intrinsic(def)
+                    .is_some_and(|key| PURE_INTRINSICS.contains(&key.as_str()))
+        };
+        match *callee {
+            Callee::Item { def, .. } => !readonly(def),
+            Callee::TraitMethod {
+                method,
+                self_ty,
+                choice: (ChoiceKind::Impl, owner),
+                ..
+            } if matches!(self.run.pool.get(self_ty), TyData::Prim(_)) => {
+                let implementation = self.impl_method(DefId::from_raw(owner), method);
+                !implementation.is_some_and(readonly)
             }
             Callee::TraitMethod {
                 method,
                 self_ty,
-                choice: (ChoiceKind::Impl | ChoiceKind::Builtin, _),
+                choice: (ChoiceKind::Builtin, _),
                 ..
-            } => {
-                // The compiler's own code for a scalar's comparison and a
-                // float's pure methods reads its arguments and nothing else.
-                let names = self.run.names();
-                let name = names.path(*method);
-                let name = name.rsplit(['.', '/']).next();
-                let TyData::Prim(p) = self.run.pool.get(*self_ty) else {
-                    return true;
-                };
-                !(matches!(name, Some("eq" | "cmp" | "partial_cmp"))
-                    || (p.is_float() && pure_float_method(&names.path(*method))))
-            }
+            } if matches!(self.run.pool.get(self_ty), TyData::Prim(_)) => !readonly(method),
             Callee::TraitMethod { .. } => true,
         }
     }
@@ -4002,6 +3969,8 @@ impl Env<'_> {
         owned.push(path);
         drop(counters);
         self.mark_instance(&mut body, args);
+        #[cfg(feature = "testing")]
+        test_hooks::observe_call_effects(self, &body);
         if self.return_loan_layout(body.item, args).is_some() {
             hd_tir::own::return_loan::prepare(&mut body);
         }

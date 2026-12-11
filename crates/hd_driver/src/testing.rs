@@ -273,3 +273,5 @@ pub use crate::contexts::UnitSet;
 #[path = "../tests/support/context_graphs.rs"]
 mod context_graphs;
 pub use context_graphs::unit_contexts;
+
+pub use crate::own::test_hooks::{CallEffect, arm_call_effects, take_call_effects};

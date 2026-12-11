@@ -640,12 +640,16 @@ pub struct TraitData {
     pub relaxed_copy: bool,
 }
 
+pub use hd_base::BuiltinOp;
+
 /// What a callable's own decorators say: a module-level function's or a
 /// method's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct CallAttrs {
     /// `@intrinsic("key")`: the body is the compiler's.
     pub intrinsic: Option<Symbol>,
+    /// The operation of a bare `@intrinsic` or compiler-supplied language method.
+    pub builtin: Option<BuiltinOp>,
     /// The `@inline` or `@cold` line, as one of `INLINE_AUTO`,
     /// `INLINE_ALWAYS`, `INLINE_NEVER` and `COLD`, or 0
     /// (`annot.inline.recognized`).
@@ -959,6 +963,11 @@ impl Item {
     #[must_use]
     pub fn intrinsic(&self) -> Option<Symbol> {
         self.call().and_then(|c| c.intrinsic)
+    }
+    /// The resolved operation supplied by the compiler for this declaration.
+    #[must_use]
+    pub fn builtin(&self) -> Option<BuiltinOp> {
+        self.call().and_then(|c| c.builtin)
     }
     /// A callable's `@inline` or `@cold` choice, or 0.
     #[must_use]
@@ -2464,6 +2473,7 @@ const FILLS_DEFAULTS: u8 = 0x80;
 /// own flags take bits 2 and up.
 fn put_call(w: &mut Writer, t: &mut TableWriter<'_>, c: CallAttrs, flags: u8) {
     w.u32(c.intrinsic.map_or(u32::MAX, |s| t.sym(s)));
+    w.u8(c.builtin.map_or(u8::MAX, |op| op as u8));
     w.u8(c.inline);
     w.u8(flags | u8::from(c.configured) | u8::from(c.step) << 1);
 }
@@ -2472,10 +2482,17 @@ fn put_call(w: &mut Writer, t: &mut TableWriter<'_>, c: CallAttrs, flags: u8) {
 fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
     let i = r.u32();
     let intrinsic = if i == u32::MAX { None } else { Some(t.sym(i)?) };
+    let b = r.u8();
+    let builtin = if b == u8::MAX {
+        None
+    } else {
+        Some(BuiltinOp::from_byte(b)?)
+    };
     let inline = r.u8();
     let flags = r.u8();
     let call = CallAttrs {
         intrinsic,
+        builtin,
         inline,
         configured: flags & 1 != 0,
         step: flags & 2 != 0,
@@ -4277,6 +4294,7 @@ mod tests {
         let attrs = FnAttrs {
             call: CallAttrs {
                 intrinsic: Some(syms.intern("first")),
+                builtin: Some(super::BuiltinOp::Abs),
                 inline: INLINE_NEVER,
                 configured: true,
                 step: true,

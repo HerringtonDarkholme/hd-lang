@@ -10,6 +10,7 @@
 //! around a loop. Integer arithmetic follows §13.15 of
 //! `crates/hd_mono/DESIGN.md`, including its panic checks.
 
+use hd_base::BuiltinOp;
 use hd_base::SliceSort as _;
 use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -3541,11 +3542,16 @@ impl Em<'_, '_, '_> {
                     self.ptr(i, key, ct.args, &args)
                 }
                 TargetKind::Intrinsic(key) => self.intrinsic(i, key, &args),
-                TargetKind::Builtin { self_ty, .. } => {
-                    let path = (self.input.path)(ct.item);
-                    let name = path.rsplit(['.', '/']).next().unwrap_or("").to_owned();
-                    self.builtin(i, &name, *self_ty, &args)
-                }
+                TargetKind::Builtin {
+                    self_ty,
+                    op: Some(op),
+                } => self.builtin(i, *op, *self_ty, &args),
+                // ruled out: checked primitive declarations carry an operation in
+                // CallAttrs, which mono threads into their builtin call target.
+                TargetKind::Builtin { op: None, .. } => Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "a builtin call without a declared operation",
+                )),
             },
             target => {
                 // ruled out: mono::Cx::scan records every direct/trait call
@@ -4919,9 +4925,10 @@ impl Em<'_, '_, '_> {
     /// by reference (`expr.eq.trait.ref`, `expr.ord.trait.ref`) and read the
     /// values they refer to: each such argument stands for its loaded value
     /// while the operation is lowered.
-    fn builtin(&mut self, i: u32, name: &str, self_ty: Ty, args: &[u32]) -> StageResult<()> {
+    fn builtin(&mut self, i: u32, op: BuiltinOp, self_ty: Ty, args: &[u32]) -> StageResult<()> {
         let mut saved: Vec<(u32, usize, Option<Vec<u32>>, Ty)> = Vec::new();
-        let reads: &[u32] = if matches!(name, "eq" | "cmp" | "partial_cmp") {
+        let reads: &[u32] = if matches!(op, BuiltinOp::Eq | BuiltinOp::Cmp | BuiltinOp::PartialCmp)
+        {
             args
         } else {
             &[]
@@ -4946,7 +4953,7 @@ impl Em<'_, '_, '_> {
             self.retyped.insert(a, target);
             saved.push((a, at, old, ty));
         }
-        let done = self.builtin_values(i, name, self_ty, args);
+        let done = self.builtin_values(i, op, self_ty, args);
         for (a, _, old, t) in saved {
             self.retyped.insert(a, t);
             match old {
@@ -4959,36 +4966,42 @@ impl Em<'_, '_, '_> {
 
     /// [`Em::builtin`] on operand values: the operator's lowering or an
     /// `Ordering`.
-    fn builtin_values(&mut self, i: u32, name: &str, self_ty: Ty, args: &[u32]) -> StageResult<()> {
+    fn builtin_values(
+        &mut self,
+        i: u32,
+        builtin: BuiltinOp,
+        self_ty: Ty,
+        args: &[u32],
+    ) -> StageResult<()> {
         let t = hd_mono::layout::strip_newtype(self.pool(), self.env(), self_ty);
         let prim = matches!(self.pool().get(t), TyData::Prim(_));
-        let op = match name {
-            "add" => Some(PrimOp::Add),
-            "sub" => Some(PrimOp::Sub),
-            "mul" => Some(PrimOp::Mul),
-            "div" => Some(PrimOp::Div),
-            "rem" => Some(PrimOp::Rem),
-            "neg" => Some(PrimOp::Neg),
-            "bit_and" => Some(PrimOp::BitAnd),
-            "bit_or" => Some(PrimOp::BitOr),
-            "bit_xor" => Some(PrimOp::BitXor),
-            "not" => Some(PrimOp::Not),
-            "shl" => Some(PrimOp::Shl),
-            "shr" => Some(PrimOp::Shr),
-            "eq" => Some(PrimOp::Eq),
+        let op = match builtin {
+            BuiltinOp::Add => Some(PrimOp::Add),
+            BuiltinOp::Sub => Some(PrimOp::Sub),
+            BuiltinOp::Mul => Some(PrimOp::Mul),
+            BuiltinOp::Div => Some(PrimOp::Div),
+            BuiltinOp::Rem => Some(PrimOp::Rem),
+            BuiltinOp::Neg => Some(PrimOp::Neg),
+            BuiltinOp::BitAnd => Some(PrimOp::BitAnd),
+            BuiltinOp::BitOr => Some(PrimOp::BitOr),
+            BuiltinOp::BitXor => Some(PrimOp::BitXor),
+            BuiltinOp::Not => Some(PrimOp::Not),
+            BuiltinOp::Shl => Some(PrimOp::Shl),
+            BuiltinOp::Shr => Some(PrimOp::Shr),
+            BuiltinOp::Eq => Some(PrimOp::Eq),
             _ => None,
         };
         if prim && let Some(op) = op {
             self.prim_value(op, args, self.ty(i))?;
             return self.store(i);
         }
-        if name == "runtime_type" {
+        if builtin == BuiltinOp::RuntimeType {
             return self.runtime_type(i, self_ty, args[0]);
         }
         let (_, _, float) = self.num(t);
         if prim
             && float
-            && let Some([op32, op64]) = float_unary(name)
+            && let Some([op32, op64]) = float_unary(builtin)
         {
             self.comp(args[0], 0)?;
             self.f.op(if self.vals(t)? == [Val::F32] {
@@ -5001,8 +5014,7 @@ impl Em<'_, '_, '_> {
         // ruled out: mono::Cx::builtin_target and the body-less primitive
         // std declarations select only operators, runtime_type, float
         // unary methods, comparisons or copysign. Earlier cases returned.
-        assert!(prim && (matches!(name, "cmp" | "partial_cmp") || (float && name == "copysign")));
-        if name == "copysign" {
+        if builtin == BuiltinOp::Copysign && prim && float {
             self.comp(args[0], 0)?;
             self.comp(args[1], 0)?;
             self.f.op(if self.vals(t)? == [Val::F32] {
@@ -5011,8 +5023,13 @@ impl Em<'_, '_, '_> {
                 I::F64Copysign
             });
             self.store(i)
+        } else if prim && matches!(builtin, BuiltinOp::Cmp | BuiltinOp::PartialCmp) {
+            self.ordering(i, args, builtin == BuiltinOp::PartialCmp, float)
         } else {
-            self.ordering(i, args, name == "partial_cmp", float)
+            Err(hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                "a primitive builtin operation at a non-primitive self type",
+            ))
         }
     }
 
@@ -6126,15 +6143,15 @@ const fn width_mask(bits: u8) -> i32 {
 
 /// The one-instruction lowering of a float method that takes only its
 /// receiver, at `f32` and at `f64`: Wasm's `abs`, `trunc`, `floor`,
-/// `ceil`, `nearest` (ties to even) and `sqrt`. `None` for any other name.
-fn float_unary(name: &str) -> Option<[I; 2]> {
-    Some(match name {
-        "abs" => [I::F32Abs, I::F64Abs],
-        "trunc" => [I::F32Trunc, I::F64Trunc],
-        "floor" => [I::F32Floor, I::F64Floor],
-        "ceil" => [I::F32Ceil, I::F64Ceil],
-        "round_ties_even" => [I::F32Nearest, I::F64Nearest],
-        "sqrt" => [I::F32Sqrt, I::F64Sqrt],
+/// `ceil`, `nearest` (ties to even) and `sqrt`. `None` for another operation.
+fn float_unary(op: BuiltinOp) -> Option<[I; 2]> {
+    Some(match op {
+        BuiltinOp::Abs => [I::F32Abs, I::F64Abs],
+        BuiltinOp::Trunc => [I::F32Trunc, I::F64Trunc],
+        BuiltinOp::Floor => [I::F32Floor, I::F64Floor],
+        BuiltinOp::Ceil => [I::F32Ceil, I::F64Ceil],
+        BuiltinOp::RoundTiesEven => [I::F32Nearest, I::F64Nearest],
+        BuiltinOp::Sqrt => [I::F32Sqrt, I::F64Sqrt],
         _ => return None,
     })
 }
