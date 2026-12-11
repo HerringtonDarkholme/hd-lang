@@ -22,4 +22,3 @@ mod strip_comments;
 #[path = "../../src/strip_comments.rs"]
 mod strip_comments_src;
 mod support;
-mod switches;

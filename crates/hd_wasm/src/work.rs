@@ -23,18 +23,6 @@ thread_local! {
     static LOOP_VERSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMPTY_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
     static MAP_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
-    static SWITCHES: Cell<Option<u64>> = const { Cell::new(None) };
-}
-
-/// Counts the work of branching once on equality chains of one integer
-/// (#2912) on this thread: each statement and test a chain's or a run's
-/// formation visits, and each table entry its branch writes.
-pub fn count_switches<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&SWITCHES, run)
-}
-
-pub(crate) fn switches(n: usize) {
-    add(&SWITCHES, n);
 }
 
 /// Counts preceding statements and nested statements inspected by the
