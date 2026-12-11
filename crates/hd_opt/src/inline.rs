@@ -39,6 +39,7 @@ pub const AUTO_INLINE_LIMIT: usize = 64;
 /// It is also what one body's derived copies may add together.
 /// Hand-written bodies keep [`AUTO_INLINE_LIMIT`].
 pub const DERIVED_INLINE_LIMIT: usize = 256;
+const LARGE_READER_LIMIT: usize = DERIVED_INLINE_LIMIT;
 
 /// The most times one body's calls are copied in a release build: what a
 /// round's copies call is copied in the next.
@@ -1023,7 +1024,7 @@ impl dyn InlineEnv + '_ {
             // A body's derived copies share one budget, as GCC's
             // `large-function-growth` bounds what inlining adds to one
             // caller: the last sites first, the rest stay calls.
-            if !key.local() && self.derived_walk(def) {
+            if !key.local() && self.large_reader(def) {
                 // Priced as this site's arguments simplify it.
                 let given = arguments
                     .get_or_init(|| crate::known_variant::Arguments::new(body))
@@ -1031,10 +1032,12 @@ impl dyn InlineEnv + '_ {
                 if !given.is_empty() {
                     self.simplify_given(&mut copy, &given);
                 }
-                let Some(size) = hd_tir::inline::lowered_size(&copy, derived_left.get()) else {
-                    continue;
-                };
-                derived_left.set(derived_left.get().saturating_sub(size));
+                if !self.fits_default(key, &copy) {
+                    let Some(size) = hd_tir::inline::lowered_size(&copy, derived_left.get()) else {
+                        continue;
+                    };
+                    derived_left.set(derived_left.get().saturating_sub(size));
+                }
             }
             if by_value != 0 {
                 let referent = |t: Ty| {
@@ -1199,11 +1202,10 @@ impl dyn InlineEnv + '_ {
         // `InlineEnv::prepare_copy`) expose the walk its copy runs. One
         // whose walk stays a call (over the traversal's own budget) keeps
         // its call: its copy would only bind the operands for that call.
-        let derived = !key.local() && self.derived_walk(def);
-        if derived {
-            instance = instance.and_then(|(mut copy, hash, fits)| {
+        if !key.local() && self.large_reader(def) {
+            instance = instance.map(|(mut copy, hash, fits)| {
                 let prepared = self.prepare_copy(&mut copy, hash);
-                (prepared != hash || hd_tir::inline::leaf(&copy)).then_some((copy, prepared, fits))
+                (copy, prepared, fits)
             });
         }
         let nested = if let Some((copy, hash, _)) =
@@ -1242,11 +1244,7 @@ impl dyn InlineEnv + '_ {
                     || !self.memory_value(c.ty[c.sub_root[0] as usize]).0)
                     .then_some((c, nested.as_ref().map_or(hash, |n| n.1)));
             }
-            // A derived walk is judged only once its walk is copied and
-            // cleaned up: as written it is a call of that walk.
             match nested {
-                Some((nested, h)) if derived => self.fits(key, &nested).then_some((nested, h)),
-                _ if derived => None,
                 Some((nested, h)) if fits && hint != InlineHint::Default => Some((nested, h)),
                 Some((nested, h)) if self.fits(key, &nested) => Some((nested, h)),
                 // Charge a tiny one-call forwarding body as well as its
@@ -1574,9 +1572,44 @@ impl dyn InlineEnv + '_ {
     /// limit. The checker has already rejected uncopyable `.Always`
     /// bodies.
     fn fits(&self, key: Key, copy: &Body) -> bool {
-        let result = self.declared(key, copy);
         match self.hint(key) {
             InlineHint::Default => {
+                self.fits_default(key, copy)
+                    || (!key.local()
+                        && self.large_reader(key.def)
+                        && self.fits_size(copy, LARGE_READER_LIMIT)
+                        && self.reference_params(copy, true).is_some()
+                        && self.calls_only_intrinsics(copy))
+            }
+            // A by-value parameter of a type still open waits for the instance:
+            // an erased body cannot bind one in a local.
+            InlineHint::Auto => {
+                self.fits_size(copy, AUTO_INLINE_LIMIT)
+                    && self.reference_params(copy, true).is_some()
+            }
+            InlineHint::Always => hd_tir::inline::copyable(copy),
+            InlineHint::Never => false,
+        }
+    }
+
+    /// Whether every call left in `copy` is of an intrinsic: copying it
+    /// removes the last call boundary on its path rather than moving it.
+    fn calls_only_intrinsics(&self, copy: &Body) -> bool {
+        (0..copy.len()).all(|i| match copy.tags[i] {
+            Tag::Call => match copy.callee(i) {
+                Some(Callee::Item { def, .. }) => self.intrinsic(def).is_some(),
+                _ => false,
+            },
+            Tag::CallValue => false,
+            _ => true,
+        })
+    }
+
+    /// The ordinary rules for an undecorated callee's copy ([`Self::fits`]).
+    fn fits_default(&self, key: Key, copy: &Body) -> bool {
+        let result = self.declared(key, copy);
+        {
+            {
                 let release = self.memo().is_some();
                 (self.fits_size(copy, INLINE_LIMIT)
                     && (!self.takes_reference(result, copy)
@@ -1598,18 +1631,6 @@ impl dyn InlineEnv + '_ {
                                 && self.read_only_refs(copy, u64::MAX)))
                         && self.fits_size(copy, AUTO_INLINE_LIMIT))
             }
-            // A by-value parameter of a type still open waits for the instance:
-            // an erased body cannot bind one in a local.
-            InlineHint::Auto => {
-                let limit = if !key.local() && self.derived_walk(key.def) {
-                    DERIVED_INLINE_LIMIT
-                } else {
-                    AUTO_INLINE_LIMIT
-                };
-                self.fits_size(copy, limit) && self.reference_params(copy, true).is_some()
-            }
-            InlineHint::Always => hd_tir::inline::copyable(copy),
-            InlineHint::Never => false,
         }
     }
 
@@ -1624,12 +1645,8 @@ impl dyn InlineEnv + '_ {
     /// reference policy.
     fn inline_callee(&self, def: DefId) -> Option<(Body, Hash128)> {
         let release = self.memo().is_some();
-        let derived = self.derived_walk(def);
-        let hint = if derived {
-            InlineHint::Auto
-        } else {
-            self.inline_hint(def)
-        };
+        let large = self.large_reader(def);
+        let hint = self.inline_hint(def);
         let decorated = matches!(hint, InlineHint::Auto | InlineHint::Always);
         if (hint == InlineHint::Default && INLINE_LIMIT == 0)
             || !(release || decorated)
@@ -1649,7 +1666,7 @@ impl dyn InlineEnv + '_ {
         }
         // Any other derived body (a generated `structure facts` or
         // handle factory) keeps its call, which the facts folds read.
-        if body.kind == hd_tir::ir::BodyKind::DeriveInstance && !derived {
+        if body.kind == hd_tir::ir::BodyKind::DeriveInstance && !large {
             return None;
         }
         // Defaults that may call other code keep their runtime guard.
@@ -1674,10 +1691,10 @@ impl dyn InlineEnv + '_ {
         let sized = hd_tir::inline::sized;
         let fits = |limit| priced_by(body, limit, sized, |callee| self.retained_call_cost(callee));
         let body_fits = match hint {
+            // A large reader is judged once its calls are copied and
+            // cleaned up (`fits`): as written it may be mostly calls.
+            InlineHint::Default if large => hd_tir::inline::copyable(body),
             InlineHint::Default => self.priced(body, self.declares_local_reference(def), sized),
-            // A derived walk is judged once its calls are copied and
-            // cleaned up (`fits`): as written it is mostly the walk.
-            InlineHint::Auto if derived => hd_tir::inline::copyable(body),
             InlineHint::Auto => fits(AUTO_INLINE_LIMIT),
             InlineHint::Always => hd_tir::inline::copyable(body),
             InlineHint::Never => false,
@@ -1705,8 +1722,6 @@ impl dyn InlineEnv + '_ {
     fn hint(&self, key: Key) -> InlineHint {
         if key.local() {
             InlineHint::Default
-        } else if self.derived_walk(key.def) {
-            InlineHint::Auto
         } else {
             self.inline_hint(key.def)
         }
@@ -1716,14 +1731,19 @@ impl dyn InlineEnv + '_ {
     /// in a release build whose engine asks ([`InlineEnv::derived_inline`]):
     /// `.Auto` under [`DERIVED_INLINE_LIMIT`]. It takes its receiver; a
     /// generated factory, which takes nothing, is not one.
-    fn derived_walk(&self, def: DefId) -> bool {
+    fn large_reader(&self, def: DefId) -> bool {
         self.derived_inline()
             && self.memo().is_some()
             && self.inline_hint(def) == InlineHint::Default
-            && self.derived_method(def)
-            && self
-                .signature(def)
-                .is_some_and(|(params, _, _)| !params.is_empty())
+            && self.signature(def).is_some_and(|(params, _, _)| {
+                !params.is_empty()
+                    && params.iter().all(|&t| {
+                        !matches!(
+                            self.pool().get(t),
+                            TyData::Ref { mutable: true, .. } | TyData::Ref { counted: true, .. }
+                        )
+                    })
+            })
     }
 
     /// `key`'s declared result: a lifted function's or a closure's is its
