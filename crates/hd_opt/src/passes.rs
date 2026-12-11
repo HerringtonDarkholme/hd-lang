@@ -77,6 +77,12 @@ pub mod flags {
     /// faster; V8 ran structure-walk 9% slower, with its validator copied
     /// at eight calls, so only the wasmtime pipeline asks.
     pub const DERIVED_INLINE: u32 = 1024;
+    /// The link writes a float times 2.0 of a local's value as that value
+    /// plus itself (#2934, `hd_wasm` `opt/constant.rs`). Cranelift keeps
+    /// `fmul x, 2.0`; V8's `TurboFan` already rewrites it, and Liftoff ran a
+    /// loop of `x + x` 58% slower than its multiply, so only the
+    /// wasmtime pipeline asks.
+    pub const DOUBLE_ADD: u32 = 2048;
 }
 
 /// A pipeline's tuning values.
@@ -212,7 +218,8 @@ pub static OPTIMIZED_WASMTIME: Pipeline = Pipeline {
         | flags::INLINE_COUNTS
         | flags::MUL_DIVIDE
         | flags::LOCAL_READERS
-        | flags::DERIVED_INLINE,
+        | flags::DERIVED_INLINE
+        | flags::DOUBLE_ADD,
     knobs: Knobs {
         cold_spill: false,
         ..OPTIMIZED.knobs
@@ -486,6 +493,13 @@ mod tests {
             assert!(!pipeline(EngineTarget::Browser, level).has(flags::DERIVED_INLINE));
             assert_eq!(
                 pipeline(EngineTarget::Wasmtime, level).has(flags::DERIVED_INLINE),
+                level == OptLevel::Optimized,
+                "{level:?}"
+            );
+            assert!(!pipeline(EngineTarget::V8, level).has(flags::DOUBLE_ADD));
+            assert!(!pipeline(EngineTarget::Browser, level).has(flags::DOUBLE_ADD));
+            assert_eq!(
+                pipeline(EngineTarget::Wasmtime, level).has(flags::DOUBLE_ADD),
                 level == OptLevel::Optimized,
                 "{level:?}"
             );

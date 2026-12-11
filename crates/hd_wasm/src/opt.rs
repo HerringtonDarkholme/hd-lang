@@ -144,12 +144,14 @@ pub fn delete_empty_loops(f: &mut Func) -> bool {
 
 /// Propagate literal local values after instruction scheduling exposes
 /// them, and fold loads from immutable static data, `words`
-/// ([`constant::StaticWords`]).
+/// ([`constant::StaticWords`]); with `double`, write a float times 2.0
+/// as an add.
 pub fn fold_local_constants(
     f: &mut crate::module::Func,
     words: &constant::StaticWords<'_>,
+    double: bool,
 ) -> bool {
-    constant::run(f, words)
+    constant::run(f, words, double)
 }
 
 use hd_base::SliceSort as _;

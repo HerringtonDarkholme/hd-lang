@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: wasmtime release
+# Only 2.0 becomes an add (#2934): every other constant, 3.0, 2.5, -2.0 and
+# 0.5 among them, stays a multiply.
+fn three(x: f64) -> f64:
+    x * 3.0
+
+fn two_and_a_half(x: f64) -> f64:
+    x * 2.5
+
+fn minus_two(x: f64) -> f64:
+    x * -2.0
+
+fn half(x: f32) -> f32:
+    x * 0.5

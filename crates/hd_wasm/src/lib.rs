@@ -282,6 +282,10 @@ pub struct Input<'a> {
     /// a 64-bit multiply and shift (`hd_opt::passes::flags::MUL_DIVIDE`):
     /// the wasmtime pipeline's choice.
     pub mul_divide: bool,
+    /// Whether a float times 2.0 of a local's value is that value plus
+    /// itself (`hd_opt::passes::flags::DOUBLE_ADD`): the wasmtime
+    /// pipeline's choice.
+    pub double_add: bool,
     pub host_refs: &'a [(Ty, Hash128)],
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
@@ -860,6 +864,7 @@ fn link(
         runtime: input.runtime,
         inline_counts: input.inline_counts,
         mul_divide: input.mul_divide,
+        double_add: input.double_add,
         host_refs: input.host_refs,
         own_cx: input.own_cx,
         mutation_targets: input.mutation_targets,
@@ -914,6 +919,7 @@ fn link_prepared(
     facts.release = input.release;
     facts.optimized = input.optimized;
     facts.inline_counts = input.inline_counts;
+    facts.double_add = input.double_add;
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
         facts.index_instance(key, *id);

@@ -1,5 +1,7 @@
 //! Local constant propagation and executable-arm selection after inlining.
 //! Like LLVM `InstCombine`, fold operations where their operands become literals.
+//! On request, a float times 2.0 of a local's value is that value plus itself
+//! ([`double`]).
 //!
 //! A literal written to a local holds at a later read when the write
 //! dominates it and no other write may reach it, as LLVM's `EarlyCSE`
@@ -34,8 +36,10 @@ struct Frame {
 /// stacks, plus per folded read the open frames and a binary search of its
 /// local's writes. Two input walks and one compaction walk of at most three
 /// times the input; there is no nesting-dependent retry.
-pub fn run(f: &mut Func, words: &StaticWords<'_>) -> bool {
-    run_with(f, words, &mut || {})
+/// With `double`, a float times 2.0 of a local's value becomes an add
+/// ([`double`]).
+pub fn run(f: &mut Func, words: &StaticWords<'_>, double: bool) -> bool {
+    run_with(f, words, double, &mut || {})
 }
 
 /// The `i32` words of immutable static data: word `offset / 4` of static
@@ -44,7 +48,12 @@ pub fn run(f: &mut Func, words: &StaticWords<'_>) -> bool {
 /// `None` where nothing is known.
 pub type StaticWords<'a> = dyn Fn(usize, u64) -> Option<Ins> + Sync + 'a;
 
-pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut()) -> bool {
+pub fn run_with(
+    f: &mut Func,
+    words: &StaticWords<'_>,
+    double: bool,
+    visit: &mut impl FnMut(),
+) -> bool {
     let mut frames = vec![Frame {
         end: f.body.len(),
         ..Frame::default()
@@ -242,6 +251,19 @@ pub fn run_with(f: &mut Func, words: &StaticWords<'_>, visit: &mut impl FnMut())
                     }
                     out.push(value);
                     origins.repeat(source, 1);
+                    at += 1;
+                    changed = true;
+                    continue;
+                }
+                if double && let Some((n, local, add)) = self::double(op, &out) {
+                    let mut source = origins.first(at..at + 1);
+                    for _ in 0..n {
+                        pop_exposed(&mut out, &mut exposed);
+                        source = origins.pop().or(source);
+                    }
+                    out.extend(std::iter::repeat_n(Ins::Op(I::LocalGet(local)), n));
+                    out.push(Ins::Op(add));
+                    origins.repeat(source, n + 1);
                     at += 1;
                     changed = true;
                     continue;
@@ -517,6 +539,34 @@ pub fn evaluate_static(op: I, out: &[Ins]) -> Option<(usize, Ins)> {
         _ => return None,
     };
     Some((2, value))
+}
+
+/// A float multiply by 2.0 of a local's value, on either side, as that
+/// value plus itself, as LLVM's `DAGCombiner` folds `fmul X, 2.0` to
+/// `fadd X, X` and V8's `MachineOperatorReducer` `x * 2.0` to `x + x`.
+/// Exact for every `x`: IEEE 754 rounds both the same real `2x` (an
+/// infinity, a zero's sign and overflow included), and Wasm gives a NaN
+/// operand the same NaN result set under either. A value read twice must
+/// come from a local, so a `local.get` is read again and a `local.tee`'s
+/// value read back; any other operand keeps its multiply. Gives how many
+/// instructions on top of `out` go, each becoming a read of the local,
+/// then the add.
+fn double(op: I, out: &[Ins]) -> Option<(usize, u32, I)> {
+    let (two, add) = match op {
+        I::F64Mul => (Ins::Op(I::F64Const(2.0_f64.into())), I::F64Add),
+        I::F32Mul => (Ins::Op(I::F32Const(2.0_f32.into())), I::F32Add),
+        _ => return None,
+    };
+    let [.., first, last] = out else {
+        return None;
+    };
+    match (*first, *last) {
+        (Ins::Op(I::LocalGet(l)), c) | (c, Ins::Op(I::LocalGet(l))) if same_literal(c, two) => {
+            Some((2, l, add))
+        }
+        (Ins::Op(I::LocalTee(l)), c) if same_literal(c, two) => Some((1, l, add)),
+        _ => None,
+    }
 }
 
 #[must_use]

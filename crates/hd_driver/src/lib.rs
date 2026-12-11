@@ -13510,6 +13510,7 @@ impl Run<'_> {
                 runtime,
                 inline_counts: self.inline_counts,
                 mul_divide: self.planner.has(hd_opt::passes::flags::MUL_DIVIDE),
+                double_add: self.planner.has(hd_opt::passes::flags::DOUBLE_ADD),
                 host_refs: &c.host_refs,
                 own_cx: env,
                 mutation_targets: &mutation_targets,

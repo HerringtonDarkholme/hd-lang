@@ -2260,7 +2260,7 @@ fn direct_body(f: &mut crate::module::Func) {
         f.push(ins);
     });
     f.op(I::Drop);
-    crate::opt::fold_local_constants(f, &|_, _| None);
+    crate::opt::fold_local_constants(f, &|_, _| None, false);
     crate::opt::drops(f);
     f.rebuild_callees();
 }

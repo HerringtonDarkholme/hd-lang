@@ -2513,6 +2513,11 @@ store.
   arm that runs, which keeps every branch depth inside it, in the same
   linear walk that carries a literal a dominating write stored to a read
   of its local (`opt/constant.rs`).
+  For the wasmtime pipeline (`flags::DOUBLE_ADD`), the same walk writes
+  a float times 2.0 of a local's value, on either side, as that value
+  plus itself, as LLVM's `DAGCombiner` does: exact in IEEE 754 for every
+  value, NaN included (#2934). V8's TurboFan already does it, and
+  Liftoff runs the add slower.
 - **Cost.** nbody's `advance` (release, V8 target) goes from 63
   `f64.store`s and 146 `f64.load`s to 9 and 83, from 154 calls to 47, and
   from 3,211 to 1,508 lines of text. The module shrinks from 20,446 bytes

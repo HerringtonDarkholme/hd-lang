@@ -1,0 +1,37 @@
+# @dump: wat
+# @build: wasmtime release | v8 release
+# For wasmtime, a float times 2.0 is the float plus itself (#2934), as
+# LLVM's DAGCombiner rewrites it: f64 and f32, the constant on either side,
+# a value read from memory, and a multiply by a parameter that inlining and
+# constant propagation give 2.0. The V8 build keeps every multiply:
+# TurboFan rewrites it itself, and Liftoff runs the add slower. Each body
+# differs past the multiply, so identical functions do not fold into one.
+use std.meta.inline
+
+struct Point:
+    x: f64
+
+fn right(x: f64) -> f64:
+    x * 2.0
+
+fn left(x: f64) -> f64:
+    2.0 * x - 1.0
+
+fn right32(x: f32) -> f32:
+    x * 2.0
+
+fn left32(x: f32) -> f32:
+    2.0f32 * x - 1.0
+
+fn field(p: &Point) -> f64:
+    p.x * 2.0
+
+@inline(.Always)
+fn scale(x: f64, k: f64) -> f64:
+    x * k
+
+fn inlined(x: f64) -> f64:
+    scale(x, 2.0) + 3.0
+
+fn inlined_left(x: f64) -> f64:
+    scale(2.0, x) + 4.0

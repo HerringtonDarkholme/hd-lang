@@ -1,0 +1,63 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked | wasmtime release | wasmtime release checked
+# A float times 2.0 gives the same bits in every build, computed as the
+# float plus itself in the wasmtime release builds (#2934): NaN, both
+# infinities, both zeros, the largest finite value (it doubles to
+# infinity) and the subnormals, in f64 and f32, with the constant on
+# either side and after inlining.
+use std.meta.inline
+
+@inline(.Never)
+fn right(x: f64) -> f64:
+    x * 2.0
+
+@inline(.Never)
+fn left(x: f64) -> f64:
+    2.0 * x
+
+fn scale(x: f64, k: f64) -> f64:
+    x * k
+
+@inline(.Never)
+fn inlined(x: f64) -> f64:
+    scale(x, 2.0)
+
+@inline(.Never)
+fn right32(x: f32) -> f32:
+    x * 2.0
+
+@inline(.Never)
+fn left32(x: f32) -> f32:
+    2.0 * x
+
+fn show(x: f64) -> string:
+    if x.is_nan(): "nan" else: "${x.to_bits()}"
+
+fn show32(x: f32) -> string:
+    if x.is_nan(): "nan" else: "${x.to_bits()}"
+
+pub fn main() -> void $ Console:
+    # NaN, +inf, -inf, +0, -0, the largest finite, the largest subnormal,
+    # the smallest subnormal, its negative, and 1.5.
+    let wide: List[u64] = [
+        9221120237041090560,
+        9218868437227405312,
+        18442240474082181120,
+        0,
+        9223372036854775808,
+        9218868437227405311,
+        4503599627370495,
+        1,
+        9223372036854775809,
+        4609434218613702656,
+    ]
+    for bits in wide:
+        x := f64::from_bits(bits)
+        println("${show(right(x))} ${show(left(x))} ${show(inlined(x))}")
+    let narrow: List[u32] = [
+        2143289344, 2139095040, 4286578688, 0, 2147483648, 2139095039, 8388607, 1, 2147483649,
+        1069547520,
+    ]
+    for bits in narrow:
+        x := f32::from_bits(bits)
+        println("${show32(right32(x))} ${show32(left32(x))}")

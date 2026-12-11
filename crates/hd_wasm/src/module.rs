@@ -1886,6 +1886,9 @@ pub struct Facts {
     /// Whether [`Module::finish`] inlines the count fast paths
     /// ([`crate::Input::inline_counts`]).
     pub inline_counts: bool,
+    /// Whether [`Module::finish`] writes a float times 2.0 of a local's
+    /// value as an add ([`crate::Input::double_add`]).
+    pub double_add: bool,
     /// A reachable `thread_spawn`, which exports `hd.thread`: the heap is
     /// then a shared memory the host gives (`module.rt.thread.heap`).
     pub threads: bool,
@@ -2085,6 +2088,7 @@ impl Module {
                 rt_insts: BTreeSet::default(),
                 cold_insts: BTreeSet::default(),
                 inline_counts: Default::default(),
+                double_add: false,
                 threads: false,
                 lent: hd_base::HashMap::default(),
                 kept: hd_base::HashSet::default(),
@@ -3496,6 +3500,7 @@ impl Module {
                 skipped: r.checked.map(|c| c.skipped_test),
             },
             inline,
+            double: self.double_add,
             params: Vec::new(),
             free: Vec::new(),
             any_inlined: false,

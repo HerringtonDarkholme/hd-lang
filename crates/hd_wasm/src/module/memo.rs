@@ -82,6 +82,8 @@ pub(super) struct Pipeline<'a> {
     pub(super) counts: crate::count_tests::Counts,
     /// Whether the known counts inline (`opt::inline_counts`).
     pub(super) inline: bool,
+    /// Whether a float times 2.0 is an add (`constant::double`).
+    pub(super) double: bool,
     pub(super) params: Vec<Vec<bool>>,
     pub(super) free: Vec<Option<usize>>,
     pub(super) any_inlined: bool,
@@ -100,6 +102,7 @@ impl Pipeline<'_> {
         h.hash(c.skipped.unwrap_or_default());
         h.u8(u8::from(c.skipped.is_some()));
         h.u8(u8::from(self.inline));
+        h.u8(u8::from(self.double));
         h.finish()
     }
 
@@ -109,7 +112,7 @@ impl Pipeline<'_> {
         let arity = self.arity;
         match seg {
             Seg::Locals => {
-                crate::opt::fold_local_constants(f, &|_, _| None);
+                crate::opt::fold_local_constants(f, &|_, _| None, self.double);
                 crate::opt::locals(f, arity);
             }
             Seg::Counts => {
@@ -155,7 +158,7 @@ impl Pipeline<'_> {
                 if crate::opt::blocks(f, arity) {
                     crate::opt::locals(f, arity);
                 }
-                if crate::opt::fold_local_constants(f, &words) {
+                if crate::opt::fold_local_constants(f, &words, self.double) {
                     crate::opt::locals(f, arity);
                     crate::opt::blocks(f, arity);
                     f.rebuild_callees();

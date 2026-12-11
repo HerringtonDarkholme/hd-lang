@@ -6,7 +6,7 @@ mod tests {
     use hd_wasm::testing::module::Func;
 
     use hd_wasm::testing::module::Val;
-    use wasm_encoder::BlockType;
+    use wasm_encoder::{BlockType, MemArg};
 
     fn function(body: Vec<I>) -> Func {
         let mut f = Func::default();
@@ -15,6 +15,55 @@ mod tests {
         f.body = body.into_iter().map(Ins::Op).collect();
         f.origins = Some((0..f.body.len()).map(|i| u32::try_from(i).ok()).collect());
         f
+    }
+
+    /// A float times 2.0 of a local's value, a tee's among them, is an add
+    /// when the pipeline asks; any other operand or constant, or a
+    /// pipeline that does not ask, keeps the multiply.
+    #[test]
+    fn doubling_a_local_is_an_add_on_request() {
+        let two = I::F64Const(2.0_f64.into());
+        let mut f = function(vec![two, I::LocalGet(1), I::F64Mul]);
+        f.params = vec![Val::I32, Val::F64];
+        assert!(run(&mut f, &|_, _| None, true));
+        let add = [I::LocalGet(1), I::LocalGet(1), I::F64Add];
+        assert_eq!(format!("{:?}", f.body), format!("{:?}", add.map(Ins::Op)));
+        let tee = vec![
+            I::I32Const(8),
+            I::F32Load(MemArg {
+                offset: 0,
+                align: 2,
+                memory_index: 0,
+            }),
+            I::LocalTee(1),
+            I::F32Const(2.0_f32.into()),
+            I::F32Mul,
+        ];
+        let mut f = function(tee.clone());
+        f.params = vec![Val::I32, Val::F32];
+        assert!(run(&mut f, &|_, _| None, true));
+        let read = [I::LocalTee(1), I::LocalGet(1), I::F32Add];
+        assert_eq!(
+            format!("{:?}", &f.body[2..]),
+            format!("{:?}", read.map(Ins::Op))
+        );
+        let load = vec![tee[0], tee[1], tee[3], tee[4]];
+        for (body, double) in [
+            (
+                vec![I::LocalGet(1), I::F64Const(2.5_f64.into()), I::F64Mul],
+                true,
+            ),
+            (load, true),
+            (vec![I::LocalGet(1), two, I::F64Mul], false),
+        ] {
+            let mut f = function(body.clone());
+            f.params = vec![Val::I32, Val::F64];
+            run(&mut f, &|_, _| None, double);
+            assert_eq!(
+                format!("{:?}", f.body),
+                format!("{:?}", body.into_iter().map(Ins::Op).collect::<Vec<_>>())
+            );
+        }
     }
 
     #[test]
@@ -46,7 +95,7 @@ mod tests {
             ),
         ] {
             let mut f = function(vec![value, count, op]);
-            assert!(run(&mut f, &|_, _| None));
+            assert!(run(&mut f, &|_, _| None, true));
             assert_eq!(
                 format!("{:?}", f.body),
                 format!("{:?}", [Ins::Op(expected)])
@@ -57,7 +106,7 @@ mod tests {
             (I::I32Const(-32), I::I32Rotr),
         ] {
             let mut f = function(vec![I::LocalGet(0), count, op]);
-            assert!(run(&mut f, &|_, _| None));
+            assert!(run(&mut f, &|_, _| None, true));
             assert_eq!(
                 format!("{:?}", f.body),
                 format!("{:?}", [Ins::Op(I::LocalGet(0))])
@@ -88,7 +137,7 @@ mod tests {
                 Ins::Op(I::I32Eqz),
             ]);
             f.origins = None;
-            run(&mut f, &|_, _| None);
+            run(&mut f, &|_, _| None, true);
             format!("{:?}", f.body)
         };
         let [short, long] = [body(3), body(40)];
@@ -127,7 +176,7 @@ mod tests {
         ];
         f.origins = Some((0..f.body.len()).map(|i| u32::try_from(i).ok()).collect());
         let words = |k: usize, offset: u64| (k == 3 && offset == 0).then_some(Ins::TableSlot(code));
-        assert!(run(&mut f, &words));
+        assert!(run(&mut f, &words, true));
         assert_eq!(
             f.body
                 .iter()
@@ -170,7 +219,7 @@ mod tests {
             I::I64ExtendI32U,
             I::I64Shl,
         ]);
-        assert!(run(&mut f, &|_, _| None));
+        assert!(run(&mut f, &|_, _| None, true));
         assert!(!f.body.iter().any(|i| matches!(
             i,
             Ins::Op(I::If(_) | I::Else | I::Unreachable | I::I64Shl | I::I32LtU | I::I32GtU)
@@ -209,7 +258,7 @@ mod tests {
                 I::End,
                 I::LocalGet(1),
             ]);
-            run(&mut f, &|_, _| None);
+            run(&mut f, &|_, _| None, true);
             assert!(matches!(f.body.last(), Some(Ins::Op(I::LocalGet(1)))));
         }
         // A no-else conditional joins its skipped path too.
@@ -221,7 +270,7 @@ mod tests {
             I::End,
             I::LocalGet(1),
         ]);
-        run(&mut f, &|_, _| None);
+        run(&mut f, &|_, _| None, true);
         assert!(matches!(f.body.last(), Some(Ins::Op(I::LocalGet(1)))));
     }
 
@@ -237,7 +286,7 @@ mod tests {
             I::LocalGet(0),
             I::Drop,
         ]);
-        assert!(run(&mut f, &|_, _| None));
+        assert!(run(&mut f, &|_, _| None, true));
         assert!(
             !f.body
                 .iter()
@@ -254,7 +303,7 @@ mod tests {
             I::BrIf(0),
             I::End,
         ]);
-        run(&mut f, &|_, _| None);
+        run(&mut f, &|_, _| None, true);
         assert!(matches!(f.body[1], Ins::Op(I::LocalGet(1))));
     }
 
@@ -273,7 +322,7 @@ mod tests {
                 I::End,
                 I::End,
             ]);
-            assert!(run(&mut f, &|_, _| None));
+            assert!(run(&mut f, &|_, _| None, true));
             let body: Vec<String> = f.body.iter().map(|i| format!("{i:?}")).collect();
             let want = if kept {
                 ["Block", "Block", "LocalGet(0)", "BrIf(0)", "End", "End"].as_slice()
@@ -308,7 +357,7 @@ mod tests {
             Some((2, I::I64Const(i64::MAX)))
         ));
         let mut f = function(vec![I::LocalGet(0), I::I32Const(32), I::I32Shl]);
-        assert!(run(&mut f, &|_, _| None));
+        assert!(run(&mut f, &|_, _| None, true));
         assert!(matches!(f.body.as_slice(), [Ins::Op(I::LocalGet(0))]));
         // Keep trapping division for runtime; Wasm MIN % -1 is zero.
         assert!(
@@ -362,7 +411,7 @@ mod tests {
             let mut f = function(body);
             let n = f.body.len();
             let mut visits = 0;
-            assert!(!run_with(&mut f, &|_, _| None, &mut || visits += 1));
+            assert!(!run_with(&mut f, &|_, _| None, true, &mut || visits += 1));
             assert_eq!(f.body.len(), n);
             assert_eq!(
                 f.body
@@ -386,7 +435,7 @@ mod tests {
             I::LocalSet(0),
             I::Drop,
         ]);
-        run(&mut f, &|_, _| None);
+        run(&mut f, &|_, _| None, true);
         assert!(matches!(f.body[3], Ins::Op(I::LocalGet(1))));
         let mut f = function(vec![
             I::I32Const(3),
@@ -394,7 +443,7 @@ mod tests {
             I::LocalGet(1),
             I::I32Eqz,
         ]);
-        run(&mut f, &|_, _| None);
+        run(&mut f, &|_, _| None, true);
         assert!(matches!(f.body.last(), Some(Ins::Op(I::I32Const(0)))));
     }
 
@@ -431,7 +480,7 @@ mod tests {
             let mut f = function(body);
             let n = f.body.len();
             let mut visits = 0;
-            run_with(&mut f, &|_, _| None, &mut || visits += 1);
+            run_with(&mut f, &|_, _| None, true, &mut || visits += 1);
             assert_eq!(visits, 3 * n);
             assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
         }
