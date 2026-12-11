@@ -671,8 +671,8 @@ impl<'s, 'p> Analysis<'s, 'p> {
                 && tokens.kind[end + 1] == T::Comma
                 && self.token_owners[end + 1] == node.index()
             {
-                if self.ends_in_value_if(child) {
-                    // A comma cannot follow a broken value-if suite inside
+                if self.ends_in_inline_suite(child) {
+                    // A comma cannot follow a newly broken inline suite inside
                     // brackets. Keep this non-final element flat so the
                     // formatter's output remains parseable.
                     self.node_flags[child.index().idx()] |= FORCE_FLAT;
@@ -751,11 +751,18 @@ impl<'s, 'p> Analysis<'s, 'p> {
         false
     }
 
-    fn ends_in_value_if(&self, node: NodeRef<'_>) -> bool {
+    fn ends_in_inline_suite(&self, node: NodeRef<'_>) -> bool {
         let end = node.last_token().get();
         let mut current = Some(node);
         while let Some(at) = current {
             if at.kind() == S::IfExpr && self.if_is_value(at) {
+                return true;
+            }
+            if at.kind() == S::ClosureExpr
+                && at
+                    .children()
+                    .any(|child| child.kind() == S::Block && self.block_may_inline(child))
+            {
                 return true;
             }
             current = at
@@ -2162,6 +2169,14 @@ mod tests {
         verify_corpus(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../spec/conformance/cli/fmt-let-else/want"),
+        );
+    }
+
+    #[test]
+    fn nonfinal_inline_closures_preserve_tree_comments_and_fixed_point() {
+        verify_corpus(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../spec/conformance/cli/fmt-closure-arguments"),
         );
     }
 

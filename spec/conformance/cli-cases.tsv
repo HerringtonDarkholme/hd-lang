@@ -504,3 +504,4 @@ durable-run-ordinary	cli.durable.ordinary,cli.resume.none,cli.resume.list.json
 durable-run-finished	cli.durable.start,cli.durable.id.json,cli.durable.store,cli.durable.finished,cli.resume.exit,cli.resume.list.json,cli.resume.list.status,cli.resume.list.detail,cli.resume.refused,cli.durable.clean,cli.json.kind
 durable-unsupported	cli.durable.unsupported,cli.resume.list.detail
 durable-resume-refused	cli.resume.none,cli.resume.refused,cli.resume.cancel.refused,cli.resume.cap,cli.durable.engine
+fmt-closure-arguments	cli.fmt.meaning,cli.fmt.idempotent,cli.fmt.width.unbreakable,cli.fmt.suite.value,cli.fmt.width.comma-groups
