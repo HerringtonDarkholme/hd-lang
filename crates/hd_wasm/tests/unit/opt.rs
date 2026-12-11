@@ -3767,6 +3767,159 @@ mod origin_tests {
             assert!(!batch_branch_shapes(&mut f));
         }
     }
+    /// Rule 5 keeps `if A else br N end` where `N` is a block inside the
+    /// innermost loop around it whose code goes on to the backedge
+    /// (#3040), and rewrites one whose `br` leaves that loop, or is in
+    /// none, to `i32.eqz; br_if`.
+    #[test]
+    fn an_else_branch_that_stays_in_its_loop_keeps_the_if() {
+        let symbols = Symbols::default();
+        let site = |depth: u32| {
+            [
+                Ins::Op(I::LocalGet(0)),
+                Ins::Op(I::If(BlockType::Empty)),
+                Ins::Op(I::LocalGet(0)),
+                Ins::Op(I::Drop),
+                Ins::Op(I::Else),
+                Ins::Op(I::Br(depth)),
+                Ins::Op(I::End),
+            ]
+        };
+        let run = |body: Vec<Ins>| {
+            let mut f = tracked(&symbols, 1, 0, body);
+            validate_void_block_fixture(&f);
+            let changed = batch_branch_shapes(&mut f);
+            validate_void_block_fixture(&f);
+            (changed, f.body)
+        };
+        let open = |kinds: &[I]| kinds.iter().map(|&i| Ins::Op(i)).collect::<Vec<_>>();
+        let block = I::Block(BlockType::Empty);
+        let lp = I::Loop(BlockType::Empty);
+        // `loop; block; if .. else br 1; end; ..; br 0` targets the
+        // block, whose code goes on to the backedge: kept.
+        let mut body = open(&[lp, block]);
+        body.extend(site(1));
+        body.extend(open(&[I::End, I::LocalGet(0), I::Drop, I::Br(0), I::End]));
+        let (changed, kept) = run(body);
+        assert!(!changed);
+        assert!(kept.iter().any(|i| matches!(i, Ins::Op(I::Else))));
+        // `br 2` there is a `continue`; a block whose code falls out of
+        // the loop or branches out of it is an exit; `block; loop; if ..
+        // else br 2` leaves the loop; outside any loop the `br` leaves.
+        for (kinds, depth, after) in [
+            (vec![lp, block], 2, vec![I::End, I::Br(0), I::End]),
+            (vec![lp, block], 1, vec![I::End, I::End]),
+            (vec![lp, block], 1, vec![I::End, I::Br(1), I::End]),
+            (vec![block, lp], 2, vec![I::End, I::End]),
+            (vec![block, block], 1, vec![I::End, I::End]),
+        ] {
+            let mut body = open(&kinds);
+            body.extend(site(depth));
+            body.extend(open(&after));
+            let (changed, body) = run(body);
+            assert!(changed, "{kinds:?} {depth} {after:?}");
+            assert!(body.iter().any(|i| matches!(i, Ins::Op(I::I32Eqz))));
+            assert!(!body.iter().any(|i| matches!(i, Ins::Op(I::If(_)))));
+        }
+        // An arm that ends in a jump does not run on to the join either.
+        let mut body = open(&[lp, block, I::LocalGet(0), I::If(BlockType::Empty)]);
+        body.extend(open(&[
+            I::LocalGet(0),
+            I::Drop,
+            I::Br(2),
+            I::Else,
+            I::Br(1),
+        ]));
+        body.extend(open(&[I::End, I::End, I::Br(0), I::End]));
+        let (changed, body) = run(body);
+        assert!(changed);
+        assert!(!body.iter().any(|i| matches!(i, Ins::Op(I::If(_)))));
+        // `if br 2 else br 1` has no arm that runs on: `i32.eqz; br_if 0;
+        // br 1`, as outside a loop.
+        let mut body = open(&[lp, block]);
+        body.extend(open(&[
+            I::LocalGet(0),
+            I::If(BlockType::Empty),
+            I::Br(2),
+            I::Else,
+            I::Br(1),
+            I::End,
+            I::End,
+            I::Br(0),
+            I::End,
+        ]));
+        let (changed, body) = run(body);
+        assert!(changed);
+        let ops: Vec<_> = body.iter().map(|i| format!("{i:?}")).collect();
+        let expected = open(&[
+            lp,
+            block,
+            I::LocalGet(0),
+            I::I32Eqz,
+            I::BrIf(0),
+            I::Br(1),
+            I::End,
+            I::Br(0),
+            I::End,
+        ]);
+        assert_eq!(
+            ops,
+            expected
+                .iter()
+                .map(|i| format!("{i:?}"))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// Cost: the loop test is a pass over the body each way, so a body of
+    /// `if`s whose `else` arms branch, half kept inside a loop, is linear.
+    #[test]
+    fn kept_else_branches_are_linear_at_width_1000_depth_20() {
+        let symbols = Symbols::default();
+        let mut baseline = 0;
+        for (width, depth) in [(100usize, 20u32), (1000, 20)] {
+            let mut body = Vec::new();
+            for _ in 0..width {
+                body.push(Ins::Op(I::Loop(BlockType::Empty)));
+                body.push(Ins::Op(I::Block(BlockType::Empty)));
+                for _ in 0..depth {
+                    body.extend([Ins::Op(I::LocalGet(0)), Ins::Op(I::If(BlockType::Empty))]);
+                }
+                // Odd levels continue the loop, even ones stay in its block.
+                for level in (1..=depth).rev() {
+                    body.extend([
+                        Ins::Op(I::Else),
+                        Ins::Op(I::Br(level + level % 2)),
+                        Ins::Op(I::End),
+                    ]);
+                }
+                body.extend([Ins::Op(I::End), Ins::Op(I::Br(0)), Ins::Op(I::End)]);
+            }
+            let size = body.len();
+            let mut f = tracked(&symbols, 1, 0, body);
+            validate_void_block_fixture(&f);
+            let (changed, work) = hd_wasm::work::count_control(|| batch_branch_shapes(&mut f));
+            assert!(changed);
+            validate_void_block_fixture(&f);
+            assert!(
+                work <= 6 * size as u64,
+                "{width} x {depth}: {work} for {size} instructions"
+            );
+            let kept = f
+                .body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::If(_))))
+                .count();
+            assert_eq!(kept, width * depth as usize / 2);
+            if width == 100 {
+                baseline = work;
+            }
+            if width == 1000 {
+                assert!(work <= 10 * baseline + baseline / 10);
+            }
+        }
+    }
+
     #[test]
     fn branch_only_compaction_preserves_a_targeted_if_label() {
         let symbols = Symbols::default();

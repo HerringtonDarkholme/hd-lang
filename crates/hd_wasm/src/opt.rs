@@ -16,7 +16,11 @@
 //! 5. `if A else br N end`, with `N` past the `if` and no branch in `A`
 //!    to the `if` itself, is `i32.eqz; br_if N-1; A`, and `if br N else A
 //!    end` is `br_if N-1; A`, `A` empty when there is no `else`: the shape
-//!    of a `while` loop's test;
+//!    of a `while` loop's test. The first form stays an `if` where `A`
+//!    reaches its end and `N` is a block inside the innermost loop around
+//!    it whose code goes on to that loop's backedge: the arms meet before
+//!    it, and the `if` keeps `A` the arm Cranelift lays out next to where
+//!    they meet ([`branch_shapes`], #3040);
 //! 6. `if A; local.set x else B; local.set x end; local.get x`, where
 //!    those are `x`'s only writes and that get its only read and neither
 //!    arm branches to the `if` itself, is `if (result T) A else B end`;
