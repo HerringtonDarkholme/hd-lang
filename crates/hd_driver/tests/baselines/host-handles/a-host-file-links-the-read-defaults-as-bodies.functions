@@ -63,6 +63,7 @@ std/rt.alloc/full#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flatten#0 [std.encoding.json.TrustedText]
 std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.ObservedText]
@@ -89,6 +90,7 @@ std/rt.scan/utf8_vector_start#2
 std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
+std/num/Integer.min_value#0 [usize]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
 std/io/read_to_string#1 [std.fs.File]
 std/format/impl Display for string.write#0
@@ -151,6 +153,7 @@ std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
+std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/rt.cycle/mark#0
@@ -432,6 +435,7 @@ std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flat
 std/text/impl StringBuilder.room#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/scalar_value#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.ObservedText]
@@ -460,6 +464,7 @@ std/rt.scan/utf8_vector_start#2
 std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
+std/num/Integer.min_value#0 [usize]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
 std/io/read_to_string#1 [std.fs.File]
 std/format/impl Display for string.write#0
@@ -531,6 +536,7 @@ std/rt.checked/freeable#0
 std/rt.scan/utf8_vector_start#6
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
+std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/rt.checked/hold#0

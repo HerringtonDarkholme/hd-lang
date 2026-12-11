@@ -55,6 +55,7 @@ std/rt.alloc/full#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flatten#0 [std.encoding.json.TrustedText]
 std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.ObservedText]
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
@@ -76,6 +77,7 @@ std/rt.cycle/sweep#0
 std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/text/impl StringBuilder.unsigned_width#0
 std/path/impl Display for Path.to_string#0
+std/num/Integer.min_value#0 [usize]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
 std/format/impl Display for string.write#0
 std/rt.alloc/class_bytes#0
@@ -129,6 +131,7 @@ std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.
 std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/text/impl StringBuilder.build#0
+std/num/Integer.max_value#0 [usize]
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0
 std/rt.cycle/mark#0
@@ -353,6 +356,7 @@ std/rt.alloc/full#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flatten#0 [std.encoding.json.TrustedText]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].spaced_key#0 [std.encoding.json.TrustedText]
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/fs/impl OpenOptions.read#0
 std/fs/impl OpenOptions.write#0
 std/text/impl StringBuilder.push#0

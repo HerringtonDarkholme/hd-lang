@@ -119,6 +119,7 @@ std/process/ProcessOutput.structure handle 0 2#1
 std/text/impl StringBuilder.room#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
 std/process/ProcessError.structure handle 2#1
@@ -189,6 +190,7 @@ std/process/which#0.cancel
 std/process/which#0.drop
 std/format/impl[T < ?Copy & Debug] Debug for T?.debug#0 [std.path.Path]
 std/text/impl StringBuilder.unsigned_width#0
+std/num/Integer.min_value#0 [usize]
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
@@ -314,6 +316,7 @@ std/rt.checked/skipped_tests#0
 std/process/ProcessOutput.structure walk#0 [std.core.EqualWalker[std.process.ProcessOutput, &()]]
 std/meta/Walker.data_member#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput, i32?]
 std/process/ProcessOutput.structure handle 0 0#1
+std/num/Integer.max_value#0 [usize]
 std/process/impl Drop for Child.drop#0
 std/rt.cycle/drop_root#0
 std/rt.bytes/impl TextBuffer.new#0

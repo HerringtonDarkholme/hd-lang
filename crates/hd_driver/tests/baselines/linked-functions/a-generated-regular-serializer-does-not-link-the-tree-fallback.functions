@@ -34,6 +34,8 @@ std/rt.alloc/full#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].spaced_key#0 [std.encoding.json.TrustedText]
 std/encoding.json/encode#0 [List[app.main.Row]]
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/encoding.json/encode_pretty.indent#0 [List[app.main.Row]]
 std/rt.bytes/impl TextRoom.take_text#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]

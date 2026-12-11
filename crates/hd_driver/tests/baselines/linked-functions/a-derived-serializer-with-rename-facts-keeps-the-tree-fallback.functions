@@ -74,6 +74,7 @@ std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid_flat
 std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].inline_keys#0 [std.encoding.json.ObservedText]
 std/encoding.serde/Serialize.is_absent#0 [i64]
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
@@ -81,6 +82,7 @@ std/float_text_internal/pow5#0
 std/encoding.json/impl Iterator[(string, Json)] for JsonObjectIter.next#0
 std/rt.bytes/impl TextRoom.take_text#0
 std/option/impl[T < ?Copy] T?.as_ref#0 [List[std.encoding.json.WriteEnd]]
+std/encoding.json/render.indent#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]

@@ -29,10 +29,12 @@ std/encoding.json/impl JsonWriter.start_value#0
 std/rt.alloc/full#0
 std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
+std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/float_text_internal/pow5#0
 std/encoding.json/impl Iterator[(string, Json)] for JsonObjectIter.next#0
 std/rt.bytes/impl TextRoom.take_text#0
 app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.JsonWriter]
+std/encoding.json/render.indent#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
 std/encoding.json/encode#0 [app.main.Odd]
