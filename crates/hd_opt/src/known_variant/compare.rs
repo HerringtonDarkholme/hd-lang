@@ -50,8 +50,8 @@
 //! kind (an `if`, a short-circuit operand).
 
 use super::{
-    Body, HashMap, IntrinsicOp, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Set, Step,
-    Tag, Ty, Walk, charge, u32_of,
+    Body, HashMap, IntrinsicOp, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Set, Since,
+    Step, Tag, Ty, Walk, charge, u32_of,
 };
 use hd_tir::ir::Coercion;
 use hd_types::Prim;
@@ -106,7 +106,7 @@ fn integer(t: Ty) -> Option<bool> {
 #[derive(Clone, Copy)]
 struct Pair {
     node: u32,
-    since: u32,
+    since: Since,
     mask: u64,
 }
 
@@ -205,18 +205,22 @@ impl Walk<'_> {
         } else {
             (c, a, mirror(mask))
         };
-        // An operand no write changes (a constant, a value, a fixed local)
-        // holds as of any read: the fact rests on the other's read.
-        let moves = |k: (u32, u32)| {
-            let n = &self.keys.nodes[k.0 as usize];
-            n.loc || n.mem
+        // Each generation rests on the earliest read of an operand that
+        // depends on it: a constant, a value or a fixed local depends on
+        // none, a length behind a reference on memory alone.
+        let nodes = &self.keys.nodes;
+        let entry = &self.tree.entry;
+        let earliest = |depends: fn(&super::Node) -> bool| {
+            [lo, hi]
+                .into_iter()
+                .filter(|k| k.1 != NONE && depends(&nodes[k.0 as usize]))
+                .map(|k| k.1)
+                .min_by_key(|&r| entry[r as usize])
+                .unwrap_or(NONE)
         };
-        let since = match (lo.1, hi.1) {
-            (NONE, s) | (s, NONE) => s,
-            (x, _) if !moves(hi) => x,
-            (_, y) if !moves(lo) => y,
-            (x, y) if self.tree.entry[y as usize] < self.tree.entry[x as usize] => y,
-            (x, _) => x,
+        let since = Since {
+            loc: earliest(|n| n.loc),
+            mem: earliest(|n| n.mem),
         };
         let node = self.keys.child(lo.0, Step::Cmp(hi.0, signed));
         Some(Pair { node, since, mask })
@@ -479,7 +483,7 @@ impl Walk<'_> {
     /// The orderings the fact on `pair` allows at preorder number `p`,
     /// where its operands' reads are still current.
     fn orderings(&mut self, pair: Pair, p: u32) -> Option<u64> {
-        if pair.since != NONE && !self.valid(pair.node, self.stamps[pair.since as usize]) {
+        if !self.current(pair.node, pair.since) {
             return None;
         }
         Some(match self.lookup(pair.node, p)? {

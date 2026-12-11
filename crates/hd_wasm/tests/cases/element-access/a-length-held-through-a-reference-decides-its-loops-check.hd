@@ -1,0 +1,34 @@
+# @dump: wat
+# @build: wasmtime release
+# `n := xs.len()` through a reference, before a loop that stores its
+# index, decides `xs[i]` under `i < n` (#3015): the fact rests on `i`'s
+# read in the loop and on the length's read only for memory, which
+# nothing in held_while's or held_for's loop writes. In pushed_elsewhere
+# the loop pushes to another list behind a reference, a write of memory,
+# so the fold keeps its check; the range-check pass then versions the
+# loop on `m <= xs.len()`, and only the other copy checks.
+fn held_while(xs: &List[i32], m: usize) -> i32:
+    let total = 0
+    n := xs.len()
+    let i: usize = 0
+    while i < m:
+        if i < n:
+            total += xs[i]
+        i += 1
+    total
+
+fn held_for(xs: &List[i32], idx: &List[usize]) -> i32:
+    let total = 0
+    n := xs.len()
+    for i in idx:
+        if i < n:
+            total += xs[i]
+    total
+
+fn pushed_elsewhere(xs: &List[i32], out: &mut List[i32], m: usize) -> void:
+    n := xs.len()
+    let i: usize = 0
+    while i < m:
+        if i < n:
+            out.push(xs[i])
+        i += 1
