@@ -3820,7 +3820,7 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         // Projections with a known base normalize before the goal is
         // solved (`crates/hd_check/DESIGN.md` (trait solver) §4.3, point 3).
-        let mut tref = TraitRef {
+        let tref = TraitRef {
             trait_: tref.trait_,
             self_ty: self.norm_ty(self.infer.resolve(pool, tref.self_ty)),
             args: pool.list(
@@ -3843,25 +3843,7 @@ impl Ck<'_, '_> {
         if let Some(evidence) = self.function_evidence(tref) {
             return Ok(Some(evidence));
         }
-        let mut answer = self.solve(tref)?;
-        // One implementation alone may fix what the bound waits on
-        // (`types.literal.local.obligation.single`); the bound is then
-        // solved once more, and what still waits waits as before.
-        if matches!(answer, Answer::Stalled { .. }) && self.single_impl_fixes(tref) {
-            let resolve = |me: &mut Self, t: Ty| {
-                let t = me.infer.resolve(pool, t);
-                me.norm_ty(t)
-            };
-            let args: Vec<Ty> = (pool.list_items(tref.args).iter())
-                .map(|&a| resolve(self, a))
-                .collect();
-            tref = TraitRef {
-                trait_: tref.trait_,
-                self_ty: resolve(self, tref.self_ty),
-                args: pool.list(&args),
-            };
-            answer = self.solve(tref)?;
-        }
+        let answer = self.solve(tref)?;
         if let Answer::Holds { obligations, .. } = &answer
             && let Some(source) = source.filter(|_| !obligations.is_empty())
         {
@@ -5984,15 +5966,6 @@ impl Ck<'_, '_> {
                 })
                 .collect();
             self.cx.init.borrow_mut().crossing_roots.extend(roots);
-        }
-        // A waiting bound that one implementation alone can satisfy fixes
-        // its open classes before they take their defaults
-        // (`types.literal.local.obligation.single`).
-        for i in 0..self.pending.len() {
-            let g = self.pending[i];
-            if matches!(g.kind, Waiting::Bound { .. }) {
-                self.single_impl_fixes(g.tref);
-            }
         }
         self.settle_held_literals()?;
         let pool = self.pool();
