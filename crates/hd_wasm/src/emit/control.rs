@@ -115,6 +115,7 @@ impl Em<'_, '_, '_> {
                     if self.range(blk).is_some() {
                         self.resume_list(&items)?;
                     } else {
+                        self.int_runs(&items);
                         work.extend(items.into_iter().rev().map(Task::Inst));
                     }
                 }
@@ -127,6 +128,9 @@ impl Em<'_, '_, '_> {
                     self.end_block(blk, dest, tail, labelled)?;
                 }
                 Task::Inst(i) => {
+                    if self.int_skip.contains(&i) {
+                        continue;
+                    }
                     if self.b.tags[i as usize] != Tag::If {
                         self.inst(i)?;
                         continue;
@@ -143,6 +147,16 @@ impl Em<'_, '_, '_> {
                     let [a, bw] = self.b.data[i as usize];
                     let r = self.rec(bw);
                     self.branch_value(i)?;
+                    // A run of tests on one integer, or a chain of them,
+                    // branches once (`int_switch`).
+                    if let Some(run) = self.int_runs.remove(&i) {
+                        self.int_switch(&run, None)?;
+                        continue;
+                    }
+                    if let Some(chain) = self.int_chain(i) {
+                        self.int_switch(&chain, Some(i))?;
+                        continue;
+                    }
                     // Known at link time: only the arm that runs.
                     // As in V8 CommonOperatorReducer::ReduceBranch, a known
                     // condition selects its control edge. Operand effects

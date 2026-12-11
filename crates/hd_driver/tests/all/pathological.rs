@@ -2240,6 +2240,71 @@ fn literal_match_builds_and_runs_ten_thousand_arms_on_a_small_stack() {
     emitted_literal_decisions(literal_match, false);
 }
 
+/// The entries of each `br_table` in `wasm`.
+fn br_table_sizes(wasm: &[u8]) -> Vec<u32> {
+    let mut sizes = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        if let Ok(wasmparser::Payload::CodeSectionEntry(body)) = payload {
+            let mut ops = body.get_operators_reader().expect("operators");
+            while !ops.eof() {
+                if let Ok(wasmparser::Operator::BrTable { targets }) = ops.read() {
+                    sizes.push(targets.len());
+                }
+            }
+        }
+    }
+    sizes
+}
+
+// Emitter: #2912, a `br_table` holds at most V8's 65,520 entries. A
+// dense chain of that many cases is one table; one case more is two,
+// tried in turn, and every value takes its own case through both.
+#[test]
+fn an_equality_chain_wider_than_a_br_table_splits_into_tables() {
+    const MAX: i64 = 65_520;
+    for n in [MAX, MAX + 1] {
+        let mut source = String::from(include_str!("programs/wide_chain/main.hd"));
+        for k in 0..n {
+            let _ = writeln!(source, "        {} => {}", k - 5, k % 7);
+        }
+        let _ = writeln!(source, "        _ => {}\n", -1);
+        source.push_str(&literal_match(usize::try_from(n).expect("a size")));
+        let out = compile_with(
+            &source,
+            &Goal::Program {
+                entry: "main".into(),
+            },
+            &Packages::default(),
+        );
+        assert!(!out.diags.has_errors(), "size {n}: {}", out.render());
+        let wasm = out.wasm.as_deref().expect("the program links");
+        let sizes = br_table_sizes(wasm);
+        assert!(
+            sizes.iter().all(|&s| i64::from(s) <= MAX),
+            "size {n}: {sizes:?}"
+        );
+        let full = sizes.iter().filter(|&&s| i64::from(s) == MAX).count();
+        assert_eq!(full, 2, "size {n}: one full table per function");
+        let ran = crate::release_profile_run::run_wasm("wide-integer-chain", wasm);
+        assert!(
+            ran.status.success(),
+            "size {n}: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        // `run`'s default is `n`, `wide`'s is -1.
+        let mut want = String::new();
+        for a in [-1, 0, MAX - 1, MAX, MAX + 1] {
+            let (r, w) = if (0..n).contains(&a) {
+                (a % 7, a % 7)
+            } else {
+                (n, -1)
+            };
+            let _ = writeln!(want, "{r} {w}");
+        }
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), want, "size {n}");
+    }
+}
+
 #[test]
 fn string_match_builds_and_runs_ten_thousand_arms_on_a_small_stack() {
     emitted_literal_decisions(string_match, true);
