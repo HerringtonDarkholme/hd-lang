@@ -831,8 +831,11 @@ impl OwnCx for Env<'_> {
 
     fn shared_argument(&self, callee: &Callee) -> Option<u8> {
         self.returned_loan(callee).or_else(|| {
-            matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("bytes_slice"))
-                .then_some(0)
+            let Callee::Item { def, .. } = callee else {
+                return None;
+            };
+            self.intrinsic(*def)
+                .and_then(|key| hd_resolve::intrinsics::view_argument(&key))
         })
     }
 

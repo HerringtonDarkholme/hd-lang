@@ -287,7 +287,7 @@ pub trait OwnCx {
     }
     /// The argument whose storage this call's counted result shares: a
     /// returned loan, or a view of the argument's block that the callee
-    /// takes no count for. Its retain is stated after the call
+    /// takes no count for (the intrinsic table's `view`). Its retain is stated after the call
     /// ([`Self::retains_result`]).
     fn shared_argument(&self, callee: &Callee) -> Option<u8> {
         self.returned_loan(callee)
