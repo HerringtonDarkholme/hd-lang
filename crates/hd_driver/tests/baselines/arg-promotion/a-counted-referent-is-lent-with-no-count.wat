@@ -14,44 +14,24 @@
     i32.const 3
     return_call $"shown[string]"
   )
-  (func $label'1 (param $w i32) (result i32) (local $self.1 i32)
+  (func $label'1 (param $w i32) (result i32)
     ;; 23 |     (w.name.len() + 1) * (w.name.len() + 2) * (w.name.len() + 3) / (w.name.len() + 4)
     local.get $w
-    i32.load $heap
-    local.get $w
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 1
     i32.add
     local.get $w
-    i32.load $heap
-    local.get $w
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 2
     i32.add
     i32.mul
     local.get $w
-    i32.load $heap
-    local.get $w
     i32.load $heap offset=4
-    local.set $self.1
-    drop
-    local.get $self.1
     i32.const 3
     i32.add
     i32.mul
     local.get $w
-    i32.load $heap
-    local.get $w
     i32.load $heap offset=4
-    local.set $w
-    drop
-    local.get $w
     i32.const 4
     i32.add
     local.tee $w

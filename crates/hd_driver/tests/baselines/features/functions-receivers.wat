@@ -120,23 +120,12 @@
     i32.const 16
     i32.mul
     i32.add
-    local.tee $xs
-    i32.load $heap offset=16
-    local.get $xs
     i32.load $heap offset=20
-    local.set $xs
-    drop
-    local.get $xs
   )
   (func $"impl Vec2.label_len" (param $self i32) (result i32)
     ;; 15 |         self.name.len()
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self
-    drop
-    local.get $self
   )
   (func $"impl Vec2.shift" (param $self i32) (param $d i64)
     ;; 18 |         self.x += d

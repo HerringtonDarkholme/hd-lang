@@ -23,11 +23,8 @@
             end
     ;; 20 |                 n += c.name.len()
             local.get $head
-            i32.load $heap
-            local.get $head
             i32.load $heap offset=4
             local.set $self.1
-            drop
             local.get $n
             local.get $self.1
             i32.add

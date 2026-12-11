@@ -268,17 +268,14 @@
     i32.const 1
     i32.add
     global.set $forbid
-    i32.const 0
     call $Machine.tape
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
     local.set $machine.tape.cells
-    local.set $machine.tape.position
-    drop
+    local.tee $machine.tape.position
     ;; 21 |     add(&mut machine, 3)
-    local.get $machine.tape.position
     local.get $machine.tape.cells
     call $rt:list_unique
     local.set $machine.tape.cells

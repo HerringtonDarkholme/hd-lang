@@ -23,44 +23,41 @@
         unreachable
       end
       local.get $xs
-      i32.load $heap offset=16
-      local.get $xs
       i32.load $heap offset=20
       local.set $self.1
-      drop
     end
     local.get $self.1
     local.get $xs
     call $checksum'1
     i32.add
   )
-  (func $checksum'1 (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32)
+  (func $checksum'1 (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32) (local $x.1 i32) (local $t1 i32)
     ;; 17 |     for x in xs:
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $xs
+      i32.const 20
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $xs
         local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
-        local.tee $x.1
-        i32.load $heap offset=16
-        local.get $x.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $x.1
-        drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         block
           br 0
           unreachable
@@ -102,12 +99,7 @@
       unreachable
     end
     local.get $xs
-    i32.load $heap offset=16
-    local.get $xs
     i32.load $heap offset=20
-    local.set $xs
-    drop
-    local.get $xs
   )
   (func $unexpected (param $at i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 12 |     "unexpected byte at $at"
@@ -182,7 +174,7 @@
     local.get $at
     local.get $xs
   )
-  (func $checksum'2 (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $x.1 i32)
+  (func $checksum'2 (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t2 i32) (local $x.1 i32) (local $t1 i32)
     ;; 17 |     for x in xs:
     local.get $xs
     i32.load $heap
@@ -190,27 +182,27 @@
     i32.load $heap offset=4
     local.set $t0
     block
+      local.get $xs
+      i32.const 20
+      i32.add
+      local.set $t1
       loop
-        local.get $t1
+        local.get $t2
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $xs
         local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
-        local.tee $x.1
-        i32.load $heap offset=16
-        local.get $x.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $x.1
-        drop
-        local.get $t1
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t2
         block
           br 0
           unreachable

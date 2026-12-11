@@ -39,12 +39,8 @@
     end
     local.set $s.0
     ;; 18 |     copy.name.len() + p.name.len()
-    local.tee $s.1
-    i32.load $heap
-    local.get $s.1
     i32.load $heap offset=4
     local.set $s.1
-    drop
     local.get $t0
     if
       local.get $t0

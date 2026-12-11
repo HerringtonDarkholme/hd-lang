@@ -183,7 +183,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t7 i32) (local $t6 i32)
+  (func $"impl Iterator[string] for Split.next" (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t7 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t6 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
     i32.load8_u $heap offset=44
@@ -193,32 +193,14 @@
       return
     end
     local.get $t0
-    i32.load $heap offset=32
-    local.get $t0
     i32.load $heap offset=36
     local.set $t1
-    drop
-    local.get $t0
-    i32.load8_u $heap
-    local.get $t0
-    i32.load $heap
     local.get $t0
     i32.load $heap offset=4
     local.get $t0
-    i64.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.load $heap offset=20
-    local.get $t0
     i32.load8_u $heap offset=24
     local.set $t2
-    drop
-    drop
-    drop
     local.set $t3
-    local.set $t4
-    drop
     block
       block
         block
@@ -230,10 +212,8 @@
                 i32.sub
                 br_table 2 3 0
               end
-              local.get $t4
               local.get $t3
-              local.set $t5
-              drop
+              local.set $t4
               br 3
             end
             unreachable
@@ -241,16 +221,16 @@
           br 2
         end
         i32.const 1
-        local.set $t5
+        local.set $t4
         br 1
       end
     end
-    local.get $t5
+    local.get $t4
     i32.eqz
     if
       local.get $t0
       i32.load $heap offset=40
-      local.tee $t6
+      local.tee $t5
       local.get $t1
       i32.ge_u
       if
@@ -265,36 +245,36 @@
       i32.load $heap offset=32
       local.get $t0
       i32.load $heap offset=36
-      local.get $t6
+      local.get $t5
       call $scalar_end
-      local.set $t5
+      local.set $t4
       local.get $t0
       i32.load $heap offset=32
       local.get $t0
       i32.load $heap offset=36
-      local.set $t7
-      local.get $t6
+      local.set $t6
       local.get $t5
+      local.get $t4
       i32.gt_u
-      local.get $t5
-      local.get $t7
+      local.get $t4
+      local.get $t6
       i32.gt_u
       i32.or
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t6
+      local.get $t5
       i32.add
       i32.const 16
-      local.get $t6
       local.get $t5
+      local.get $t4
       i32.ne
       select
+      local.get $t4
       local.get $t5
-      local.get $t6
       i32.sub
-      local.set $t7
+      local.set $t6
       local.tee $t1
       if
         local.get $t1
@@ -303,10 +283,10 @@
         call $skipped_test
       end
       local.get $t0
-      local.get $t5
+      local.get $t4
       i32.store $heap offset=40
       local.get $t1
-      local.get $t7
+      local.get $t6
       return
     end
     local.get $t0
@@ -325,7 +305,7 @@
     i32.load8_u $heap offset=24
     local.set $t2
     local.set $t3
-    local.set $t4
+    local.set $t7
     local.set $t8
     local.set $t9
     local.set $t10
@@ -364,38 +344,38 @@
         if (result i32)
           i32.const 1
           local.get $t2
-          local.set $t6
+          local.set $t5
         else
           i32.const 0
         end
-        local.set $t7
+        local.set $t6
         br 1
       end
       local.get $t0
       i32.load $heap offset=32
       local.get $t0
       i32.load $heap offset=36
+      local.set $t5
       local.set $t6
-      local.set $t7
       local.get $t0
       i32.load $heap offset=40
       local.set $t11
       local.get $t10
       local.get $t9
-      local.get $t4
+      local.get $t7
       local.get $t3
       local.get $t2
       local.get $t8
-      local.get $t7
       local.get $t6
+      local.get $t5
       local.get $t11
       call $search_from
+      local.set $t5
       local.set $t6
-      local.set $t7
     end
     block
       block
-        local.get $t7
+        local.get $t6
         i32.eqz
         br_if 1
         br 0
@@ -408,10 +388,10 @@
       local.set $t1
       local.get $t0
       i32.load $heap offset=40
-      local.tee $t7
-      local.get $t6
+      local.tee $t6
+      local.get $t5
       i32.gt_u
-      local.get $t6
+      local.get $t5
       local.get $t1
       i32.gt_u
       i32.or
@@ -419,30 +399,30 @@
         call $rt:panic'1
         unreachable
       end
-      local.get $t7
+      local.get $t6
       i32.add
       i32.const 16
-      local.get $t7
       local.get $t6
+      local.get $t5
       i32.ne
       select
+      local.get $t5
       local.get $t6
-      local.get $t7
       i32.sub
       local.set $t1
-      local.tee $t7
+      local.tee $t6
       if
-        local.get $t7
+        local.get $t6
         call $retain
       else
         call $skipped_test
       end
       local.get $t0
-      local.get $t6
       local.get $t5
+      local.get $t4
       i32.add
       i32.store $heap offset=40
-      local.get $t7
+      local.get $t6
       local.get $t1
       return
     end
@@ -453,14 +433,14 @@
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    local.set $t5
+    local.set $t4
     local.get $t0
     i32.load $heap offset=40
     local.tee $t0
     local.get $t1
     i32.gt_u
     local.get $t1
-    local.get $t5
+    local.get $t4
     i32.gt_u
     i32.or
     if
@@ -478,14 +458,14 @@
     local.get $t0
     i32.sub
     local.set $t0
-    local.tee $t5
+    local.tee $t4
     if
-      local.get $t5
+      local.get $t4
       call $retain
     else
       call $skipped_test
     end
-    local.get $t5
+    local.get $t4
     local.get $t0
   )
   (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)

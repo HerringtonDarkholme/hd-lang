@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: v8 release
+# #2928's neighbours: a field whose value is used keeps its load, and an
+# element read whose index may be out of bounds keeps its bounds check
+# even when its value is unused, since that panic is the program's.
+struct Pair:
+    a: i64
+    b: i64
+
+fn sum(ps: &List[Pair], i: usize) -> i64:
+    p := ps[i]
+    p.a + p.b
+
+fn probe(ps: &List[Pair], i: usize) -> i64:
+    p := ps[i]
+    p.a
+
+fn touch(ps: &List[Pair], i: usize) -> i64:
+    _ := ps[i]
+    0

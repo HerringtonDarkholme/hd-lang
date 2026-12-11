@@ -101,8 +101,6 @@
           local.get $t0
           i32.load $heap offset=12
           local.get $t0
-          i32.load $heap offset=16
-          local.get $t0
           i32.const 0
           i32.store $heap offset=8
           local.get $t0
@@ -111,7 +109,6 @@
           local.get $t0
           i32.const 0
           i32.store $heap offset=16
-          drop
           local.set $xs.buffer.capacity
           local.set $xs.buffer.ptr
         end

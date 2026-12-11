@@ -1719,7 +1719,10 @@ The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
   - once the rules are done, locals of one type that are never live at
     once share one local (`opt::coalesce`);
   - a `drop` takes back the instruction that pushed its value when that
-    instruction has no other effect;
+    instruction has no other effect, also when it stands earlier in the
+    straight-line run, under values sets took off since, as a struct
+    read's unread leaves do; a local whose last read goes so takes its
+    sets with it (`opt::buried`, #2928);
   - a count whose operands are all constants, or held in a local only
     constants are written to, or received by a closed-world function at
     only constant call sites, goes (`opt::static_values`,

@@ -159,10 +159,8 @@
     ;; 15 |         .Completed(value) => value.len()
           local.get $t0
           br_if 1
-          local.get $key.1
           local.get $key.0
           local.set $value.1
-          drop
           br 0
     ;; 14 |     match block_on(fetch(key)):
           unreachable
@@ -277,10 +275,8 @@
     ;; 28 |         .Completed(value) => value.len()
           local.get $t1
           br_if 1
-          local.get $log
           local.get $key.1
           local.set $value.1
-          drop
           br 0
     ;; 27 |     match block_on(pending):
           unreachable
@@ -318,10 +314,8 @@
     ;; 21 |         .Completed(value) => value.len()
           local.get $t0
           br_if 1
-          local.get $key.1
           local.get $key.0
           local.set $value.1
-          drop
           br 0
     ;; 20 |     match block_on(pending):
           unreachable

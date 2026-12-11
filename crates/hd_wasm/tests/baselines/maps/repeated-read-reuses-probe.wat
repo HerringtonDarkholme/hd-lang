@@ -33,7 +33,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -46,7 +45,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -65,7 +63,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -78,7 +75,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -136,7 +132,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -149,7 +144,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -168,7 +162,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -181,7 +174,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -212,7 +204,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -225,7 +216,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -244,7 +234,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -257,7 +246,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -291,7 +279,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -304,7 +291,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -330,7 +316,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -343,7 +328,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -379,7 +363,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -392,7 +375,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -420,7 +402,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -433,7 +414,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -522,7 +502,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -535,7 +514,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -554,7 +532,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -567,7 +544,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -600,7 +576,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -613,7 +588,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -663,7 +637,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -676,7 +649,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -775,7 +747,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -788,7 +759,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -807,7 +777,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -820,7 +789,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -889,7 +857,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -902,7 +869,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -921,7 +887,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -934,7 +899,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -965,7 +929,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -978,7 +941,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -997,7 +959,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -1010,7 +971,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -1044,7 +1004,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -1057,7 +1016,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -1083,7 +1041,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -1096,7 +1053,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -1132,7 +1088,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -1145,7 +1100,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -1173,7 +1127,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -1186,7 +1139,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -1275,7 +1227,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -1288,7 +1239,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -1307,7 +1257,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -1320,7 +1269,6 @@
           i32.add
           i64.load $heap offset=32
           local.set $value'2
-          drop
           br 0
           unreachable
         end
@@ -1353,7 +1301,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $t0
           local.get $t0
           i32.load $heap offset=12
@@ -1366,7 +1313,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'1
-          drop
           br 0
           unreachable
         end
@@ -1427,7 +1373,6 @@
           i32.ge_s
           i32.eqz
           br_if 1
-          i32.const 1
           local.get $values
           local.get $values
           i32.load $heap offset=12
@@ -1440,7 +1385,6 @@
           i32.add
           i64.load $heap offset=40
           local.set $value'2
-          drop
           br 0
           unreachable
         end

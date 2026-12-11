@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[string, std.text.Split]" (func $"impl[T] FromIterator[T] for List[T].from_iter[string, std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $words (param $text.0 i32) (param $text.1 i32) (result i32) (local $count i32) (local $t0 i32) (local $word.1 i32)
+  (func $words (param $text.0 i32) (param $text.1 i32) (result i32) (local $count i32) (local $t1 i32) (local $word.1 i32) (local $t0 i32)
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():
     local.get $text.0
     local.get $text.1
@@ -18,27 +18,27 @@
     i32.load $heap offset=4
     local.set $text.1
     block
+      local.get $text.0
+      i32.const 20
+      i32.add
+      local.set $t0
       loop
-        local.get $t0
+        local.get $t1
         local.get $text.1
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $text.0
         local.get $t0
+        local.get $t1
         i32.const 8
         i32.mul
         i32.add
-        local.tee $word.1
-        i32.load $heap offset=16
-        local.get $word.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $word.1
-        drop
-        local.get $t0
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
         block
           br 0
           unreachable

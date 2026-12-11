@@ -165,13 +165,10 @@
           local.get $t4
           i32.const 0
           i32.store8 $heap offset=272
-          i32.const 16 ;; &""
           local.get $t4
           i32.const 64
           i32.add
-          local.set $t2
-          drop
-          local.get $t2
+          local.tee $t2
           i32.load $heap
           local.get $t2
           i32.const 16 ;; &""

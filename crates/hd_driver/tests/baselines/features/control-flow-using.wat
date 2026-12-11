@@ -120,19 +120,9 @@
     i32.store $heap offset=40
     ;; 21 |     first.name.len() + second.name.len()
     local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
     i32.load $heap offset=12
-    local.set $log
-    drop
-    local.get $t0
-    i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    local.set $a.0
-    drop
-    local.get $log
-    local.get $a.0
     i32.add
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
@@ -182,17 +172,11 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $r i32) (result i32) (local $self.1 i32)
-    ;; 29 |     using held = r
-    local.get $r
-    ;; 30 |     held.name.len()
-    i32.load $heap
+  (func $by_ref (param $r i32) (result i32)
     ;; 29 |     using held = r
     local.get $r
     ;; 30 |     held.name.len()
     i32.load $heap offset=4
-    local.set $self.1
-    drop
     ;; 29 |     using held = r
     global.get $forbid
     i32.const 1
@@ -204,8 +188,6 @@
     i32.const -1
     i32.add
     global.set $forbid
-    ;; 30 |     held.name.len()
-    local.get $self.1
   )
   (func $per_round (param $log i32) (param $xs i32) (local $t1 i32) (local $t2 i32) (local $x.1 i32) (local $x.0 i32) (local $t0 i32)
     ;; 24 |     for x in xs:

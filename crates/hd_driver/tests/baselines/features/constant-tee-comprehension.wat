@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lengths (param $xs i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $x.1 i32) (local $t3 i32)
+  (func $lengths (param $xs i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $x.1 i32) (local $t4 i32) (local $t2 i32)
     ;; 6 |     [for x in xs => x.len()]
     i32.const 336 ;; &empty-buffer
     local.get $xs
@@ -12,43 +12,43 @@
     call $rt:list_room
     local.set $t1
     block
+      local.get $xs
+      i32.const 20
+      i32.add
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t3
         local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $xs
         local.get $t2
+        local.get $t3
         i32.const 8
         i32.mul
         i32.add
-        local.tee $x.1
-        i32.load $heap offset=16
-        local.get $x.1
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $x.1
-        drop
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
         block
           br 0
           unreachable
         end
         local.get $t1
         i32.load $heap offset=4
-        local.set $t3
+        local.set $t4
         local.get $t1
-        local.get $t3
+        local.get $t4
         i32.const 4
         i32.mul
         i32.add
         local.get $x.1
         i32.store $heap offset=16
         local.get $t1
-        local.get $t3
+        local.get $t4
         i32.const 1
         i32.add
         i32.store $heap offset=4

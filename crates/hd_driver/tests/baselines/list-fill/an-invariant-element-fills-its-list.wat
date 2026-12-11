@@ -819,11 +819,9 @@
   )
   (func $ones (param $xs i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     [for _ in 0..xs.len() => -1]
-    i32.const 0
     local.get $xs
     i32.load $heap offset=4
     local.set $xs
-    drop
     i32.const 400 ;; &empty-buffer
     local.get $xs
     i32.const -1

@@ -15,11 +15,8 @@
       i32.load $heap offset=72
       local.set $t1
       local.get $t0
-      i32.load $heap offset=40
-      local.get $t0
       i32.load $heap offset=44
       local.set $t2
-      drop
       local.get $t0
       i32.load $heap offset=60
       local.set $t3

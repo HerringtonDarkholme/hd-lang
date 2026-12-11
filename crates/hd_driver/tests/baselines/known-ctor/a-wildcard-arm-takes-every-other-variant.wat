@@ -12,10 +12,8 @@
         local.get $n
         i32.eqz
         if
-          i32.const 345 ;; &"hello"
           i32.const 5
           local.set $text.1
-          drop
           br 1
         else
           local.get $n
@@ -55,10 +53,8 @@
               local.get $n
               i32.eqz
               if
-                i32.const 345 ;; &"hello"
                 i32.const 5
                 local.set $text.1
-                drop
                 br 1
               else
                 local.get $n

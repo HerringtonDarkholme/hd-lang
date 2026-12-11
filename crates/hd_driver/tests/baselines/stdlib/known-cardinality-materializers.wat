@@ -456,7 +456,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t8 i32) (result i32) (local $t2 i32) (local $t11 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t5 i32)
+  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t8 i32) (result i32) (local $t2 i32) (local $t11 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t13 i32) (local $t5 i32) (local $t12 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -581,27 +581,27 @@
     i32.load $heap offset=4
     local.set $t6
     block
+      local.get $t8
+      i32.const 20
+      i32.add
+      local.set $t12
       loop
-        local.get $t12
+        local.get $t13
         local.get $t6
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t8
         local.get $t12
+        local.get $t13
         i32.const 8
         i32.mul
         i32.add
-        local.tee $t2
-        i32.load $heap offset=16
-        local.get $t2
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $t2
-        drop
-        local.get $t12
+        local.get $t13
         i32.const 1
         i32.add
-        local.set $t12
+        local.set $t13
         block
           br 0
           unreachable
@@ -1674,7 +1674,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t8 i32) (result i32) (local $t2 i32) (local $t11 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t5 i32)
+  (func $"impl[T] List[T].sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t0 i32) (param $t8 i32) (result i32) (local $t2 i32) (local $t11 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t13 i32) (local $t5 i32) (local $t12 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1799,27 +1799,27 @@
     i32.load $heap offset=4
     local.set $t6
     block
+      local.get $t8
+      i32.const 20
+      i32.add
+      local.set $t12
       loop
-        local.get $t12
+        local.get $t13
         local.get $t6
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t8
         local.get $t12
+        local.get $t13
         i32.const 8
         i32.mul
         i32.add
-        local.tee $t2
-        i32.load $heap offset=16
-        local.get $t2
-        i32.load $heap offset=20
+        i32.load $heap
         local.set $t2
-        drop
-        local.get $t12
+        local.get $t13
         i32.const 1
         i32.add
-        local.set $t12
+        local.set $t13
         block
           br 0
           unreachable

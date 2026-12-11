@@ -28,12 +28,7 @@
   (func $"impl Stamp.by_len" (param $self i32) (result i32)
     ;; 13 |         self.by.len()
     local.get $self
-    i32.load $heap
-    local.get $self
     i32.load $heap offset=4
-    local.set $self
-    drop
-    local.get $self
   )
   (func $make (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32 i32 i32 i32)
     ;; 20 |     Post { Stamp: Stamp { by: s }, title: t }

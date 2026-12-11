@@ -84,16 +84,12 @@
         i32.sub
         i32.store $heap
       end
-      local.get $t3
-      i32.const 65536
-      i32.sub
       local.get $t0
       local.get $t0
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
-      drop
       i32.const 1
       local.set $t4
     end
@@ -208,16 +204,12 @@
         i32.sub
         i32.store $heap
       end
-      local.get $t5
-      i32.const 65536
-      i32.sub
       local.get $t4
       local.get $t4
       i32.load $heap
       i32.const 2097152
       i32.add
       i32.store $heap
-      drop
       i32.const 1
       local.set $t6
     end

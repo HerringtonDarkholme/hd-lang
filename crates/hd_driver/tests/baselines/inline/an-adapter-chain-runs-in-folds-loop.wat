@@ -272,11 +272,8 @@
               unreachable
             end
             local.get $t0
-            i32.load $heap offset=16
-            local.get $t0
             i32.load $heap offset=20
             local.set $t2
-            drop
             i32.const 1
             local.get $t1
             local.get $t2

@@ -35,12 +35,9 @@
           br 2
         end
     ;; 18 |         1 => b
-        local.get $b.0
         local.get $b.1
     ;; 16 |     selected := match k:
-        local.set $a.1
-        drop
-        br 1
+        return
       end
     end
     local.get $a.1
