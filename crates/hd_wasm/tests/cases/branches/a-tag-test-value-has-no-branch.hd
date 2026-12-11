@@ -1,0 +1,26 @@
+# @dump: wat
+# @build: wasmtime release
+# A value that only a comparison decides computes with no branch (#3030):
+# a two-way value whose arm reads a parameter under the checker's
+# identity coercion is a `select`, and `a < b` on a generic `T`, a tag
+# test whose arms are `true` and `false`, is the test itself.
+use std.meta.inline
+
+@inline
+fn less[T < Ord](a: &T, b: &T) -> bool:
+    a < b
+
+fn count_below(xs: &List[i64], pivot: &i64) -> usize:
+    let n: usize = 0
+    for i in 0..xs.len():
+        n += if less(&xs[i], pivot): 1 else: 0
+    n
+
+fn slots(xs: &List[i64], pivot: i64, start: usize) -> usize:
+    let back = xs.len()
+    let total: usize = 0
+    for x in xs:
+        goes := x < pivot
+        back -= 1
+        total += if goes: start else: back
+    total

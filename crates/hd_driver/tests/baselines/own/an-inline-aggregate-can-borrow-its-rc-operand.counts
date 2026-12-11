@@ -499,7 +499,6 @@ fn replaced(input: Names) -> usize:
     old + source.second.len() + churn.len()
 >   release app.main.Names [first.0, second.0] (last use)
 >   release string (last use)
->   release string (last use)
 
 fn replaced_optional(input: Names) -> usize:
     let mut source = input

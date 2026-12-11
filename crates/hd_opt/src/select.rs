@@ -20,7 +20,10 @@
 //!   (`FoldTwoEntryPHINode` with nothing to speculate).
 //!
 //! The arms may read locals: a bare local's read has no effect and never
-//! panics, so it runs unconditionally. Anything else in an arm keeps the
+//! panics, so it runs unconditionally. So may a scalar local's read under
+//! an identity coercion, which the checker puts in an arm to give both
+//! arms the `If`'s type and which the backend emits as nothing (#3030:
+//! the sort's `if goes: start else: back`). Anything else in an arm keeps the
 //! branch: a call, an element or field read, a second store, a nested
 //! `if`. The condition is evaluated before the `If` in both forms, so
 //! unlike the arms it may be anything, a call or a checked element read
@@ -59,7 +62,7 @@
 //! ([`hd_tir::own::reorder`]). Linear in the body.
 
 use hd_base::SliceSort as _;
-use hd_tir::ir::{Body, NONE, PrimOp, ReadMode, Ref, Tag, Topology, place, u32_of};
+use hd_tir::ir::{Body, Coercion, NONE, PrimOp, ReadMode, Ref, Tag, Topology, place, u32_of};
 use hd_types::{Prim, Ty};
 
 #[cfg(test)]
@@ -324,15 +327,26 @@ fn plain_block(b: &Body, topo: &Topology, blk: u32) -> bool {
     b.tags.get(blk as usize) == Some(&Tag::Block) && topo.label_of[blk as usize] == NONE
 }
 
-/// Whether value arm `blk` computes nothing but reads of locals, and has
-/// a value.
+/// Whether value arm `blk` computes nothing but reads of locals, each
+/// perhaps under an identity coercion, and has a value.
 fn reads_only(b: &Body, topo: &Topology, blk: u32) -> bool {
     plain_block(b, topo, blk)
         && b.data[blk as usize][1] != NONE
         && b.record(b.data[blk as usize][0]).iter().all(|&m| {
             charge(1);
-            local_read(b, m).is_some()
+            local_read(b, m).is_some() || identity_coerce(b, m)
         })
+}
+
+/// Whether member `m` is an identity coercion of a scalar: the checker's
+/// least-common-type slot for an arm whose value already has the `If`'s
+/// type (`Coercion::Identity`). It emits nothing, so it runs wherever its
+/// operand does: `if c: start else: back` over a parameter and a local.
+fn identity_coerce(b: &Body, m: u32) -> bool {
+    let m = m as usize;
+    b.tags[m] == Tag::Coerce
+        && b.record(b.data[m][1]).first() == Some(&(Coercion::Identity as u32))
+        && scalar(b.ty[m])
 }
 
 /// The local member `m` reads, when it is a `Read` of a bare local of a

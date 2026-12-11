@@ -25,8 +25,9 @@
 //!    goes, `+ a ± b` is one addition, `x == 0` is `i32.eqz`, a test or a
 //!    zero check of `x != 0`, `x >u 0` or `!!x` is one of `x`, a
 //!    multiplication, quotient or remainder by
-//!    a power of two is a shift or a mask, and a constant added to a load's
-//!    address is its offset (a store's is rule 8's);
+//!    a power of two is a shift or a mask, a constant added to a load's
+//!    address is its offset (a store's is rule 8's), and an `if (result
+//!    i32)` whose arms are the constants 1 and 0 is its test as a `bool`;
 //! 8. `i32.const c; i32.add; R; store`, where `R` is a straight-line run
 //!    that pushes one value over what it found, is `R` and the store at
 //!    `c` more offset; through a later `R; i32.add` (`x + c + y` is
@@ -3432,6 +3433,33 @@ pub fn fold(f: &mut Func) -> bool {
             origins.merged(from..k, out.len() - output_start);
             continue;
         }
+        // `if (result i32) i32.const 1 else i32.const 0 end` is its test as
+        // a `bool`: nothing after a comparison, which pushes 0 or 1, else
+        // `x != 0`; with the constants the other way round, `i32.eqz`.
+        // A tag test the emitter writes as a branch to two constant arms
+        // (`a < b` on a generic `T`, `matches`-style) then computes its
+        // value with no branch to mispredict: LLVM's `SimplifyCFG` folds
+        // the two-entry phi to `select c, 1, 0` and `InstCombine` that to
+        // `zext c`.
+        if let (
+            Some(Ins::Op(I::If(BlockType::Result(wasm_encoder::ValType::I32)))),
+            Some(Ins::Op(I::I32Const(yes @ (0 | 1)))),
+            Some(Ins::Op(I::Else)),
+            Some(Ins::Op(I::I32Const(no @ (0 | 1)))),
+            Some(Ins::Op(I::End)),
+        ) = (at(0), at(1), at(2), at(3), at(4))
+            && yes != no
+        {
+            if *yes == 0 {
+                out.push(Ins::Op(I::I32Eqz));
+            } else if !matches!(out.last(), Some(Ins::Op(op)) if pushes_bool(op)) {
+                out.extend([Ins::Op(I::I32Const(0)), Ins::Op(I::I32Ne)]);
+            }
+            k += 5;
+            changed = true;
+            origins.merged(from..k, out.len() - output_start);
+            continue;
+        }
         match (at(0), at(1), at(2), at(3)) {
             // Multiplication by one leaves the existing i32 on the stack.
             (Some(Ins::Op(I::I32Const(1))), Some(Ins::Op(I::I32Mul)), ..) => {
@@ -4098,6 +4126,48 @@ fn op_effect(op: &I) -> Option<(usize, usize)> {
         other if with_offset(other, 0).is_some() => (2, 0),
         _ => return None,
     })
+}
+
+/// Whether `op` pushes an `i32` that is 0 or 1: a comparison or a zero
+/// check.
+fn pushes_bool(op: &I) -> bool {
+    matches!(
+        op,
+        I::I32Eqz
+            | I::I32Eq
+            | I::I32Ne
+            | I::I32LtS
+            | I::I32LtU
+            | I::I32GtS
+            | I::I32GtU
+            | I::I32LeS
+            | I::I32LeU
+            | I::I32GeS
+            | I::I32GeU
+            | I::I64Eqz
+            | I::I64Eq
+            | I::I64Ne
+            | I::I64LtS
+            | I::I64LtU
+            | I::I64GtS
+            | I::I64GtU
+            | I::I64LeS
+            | I::I64LeU
+            | I::I64GeS
+            | I::I64GeU
+            | I::F32Eq
+            | I::F32Ne
+            | I::F32Lt
+            | I::F32Gt
+            | I::F32Le
+            | I::F32Ge
+            | I::F64Eq
+            | I::F64Ne
+            | I::F64Lt
+            | I::F64Gt
+            | I::F64Le
+            | I::F64Ge
+    )
 }
 
 /// The `end` of the block that instruction `at` of `b` opens, when it has

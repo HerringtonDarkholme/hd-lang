@@ -55,11 +55,7 @@
     local.get $t1
     i32.eqz
     i32.or
-    if (result i32)
-      i32.const 0
-    else
-      i32.const 1
-    end
+    i32.eqz
     local.get $t0
     i32.const 32
     i32.add
@@ -80,11 +76,6 @@
     end
     local.get $a.0
     i32.eqz
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 0
-    end
   )
   (func $tuple_gt (param $t1 i32) (param $t2 i32) (param $t3 i64) (param $t4 i32) (param $t5 i32) (param $t6 i64) (result i32) (local $t0 i32)
     ;; 12 |     a > b
@@ -135,11 +126,6 @@
     call $"impl[T < ?Copy & Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]"
     i32.const 2
     i32.eq
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 0
-    end
     local.get $t0
     i32.const 48
     i32.add
@@ -187,11 +173,7 @@
     i32.const 2
     i32.eq
     i32.or
-    if (result i32)
-      i32.const 0
-    else
-      i32.const 1
-    end
+    i32.eqz
     local.get $t0
     i32.const 32
     i32.add

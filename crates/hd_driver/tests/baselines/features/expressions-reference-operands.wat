@@ -41,11 +41,6 @@
     local.get $b
     call $"impl PartialOrd for string.partial_cmp"
     i32.eqz
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 0
-    end
   )
   (func $eq_refs (param $a i32) (param $b i32) (result i32)
     ;; 7 |     a == b

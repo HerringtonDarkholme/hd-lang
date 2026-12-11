@@ -51,8 +51,8 @@ struct DriftByKey:
 
 impl[K < Ord, T < ?Copy] DriftOrder[(K, T)] for DriftByKey:
     @inline
-    fn order(&mut self, left: &(K, T), right: &(K, T)) -> Ordering:
-        left._0.cmp(&right._0)
+    fn less(&mut self, left: &(K, T), right: &(K, T)) -> bool:
+        left._0 < right._0
 
 # The list drops the values it holds; its buffer then frees the room.
 impl[T < ?Copy] Drop for UniqList[T]:

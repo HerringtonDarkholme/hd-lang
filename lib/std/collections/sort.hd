@@ -11,26 +11,34 @@ use std.rt.{Buffer, Ptr, copy_bytes, size_of}
 # this kernel, moving elements between their room and raw scratch storage.
 # One logical run in driftsort's powersort merge tree. An unsorted run is
 # sorted lazily, only when it meets a natural run or reaches the root.
-# Keep Ord/key comparisons static; a generic mutable callback is stored
-# inline in DriftByFn, borrowed once through the existing sort kernel.
-# No comparator environment is retained per comparison.
+# The kernel asks only `less`, as Rust's sorts take `is_less`: `sort` is
+# `T::lt` and `sort_by` is `compare(a, b) == Less`. A `bool` feeds the
+# partition and merge loops' selects, where an `Ordering` would be matched
+# by a branch on every element. Keep Ord comparisons static; a generic
+# mutable callback is stored inline in DriftByFn, borrowed once through the
+# existing sort kernel. No comparator environment is retained per comparison.
 pub trait DriftOrder[T < ?Copy]:
-    fn order(&mut self, left: &T, right: &T) -> Ordering
+    fn less(&mut self, left: &T, right: &T) -> bool
 
 struct DriftByOrd:
     unused: bool
 
 impl[T < ?Copy & Ord] DriftOrder[T] for DriftByOrd:
+    # `<` is the ascending order `Ord` agrees with (trait.cmp.ord-agree),
+    # and a relation with no branch for every primitive.
     @inline
-    fn order(&mut self, left: &T, right: &T) -> Ordering:
-        left.cmp(right)
+    fn less(&mut self, left: &T, right: &T) -> bool:
+        left < right
 
 struct DriftByFn[F < ?Copy]:
     compare: F
 
 impl[T < ?Copy, F < ?Copy & FnMut(&T, &T) -> Ordering] DriftOrder[T] for DriftByFn[F]:
-    fn order(&mut self, left: &T, right: &T) -> Ordering:
-        (self.compare)(left, right)
+    @inline
+    fn less(&mut self, left: &T, right: &T) -> bool:
+        match (self.compare)(left, right):
+            .Less => true
+            _ => false
 
 # The owner keeps these elements alive and unshared, with its traced
 # length hidden until the raw moving range is whole again. Both
@@ -81,28 +89,30 @@ fn drift_less[T < ?Copy, O < ?Copy & DriftOrder[T]](
     left: usize,
     right: usize,
 ) -> bool:
-    match by.order(items.at(left).as_ref(), items.at(right).as_ref()):
-        .Less => true
-        _ => false
+    by.less(items.at(left).as_ref(), items.at(right).as_ref())
 
+# Each loop reads the element address into a local once: a raw store may
+# write any address, so a load through `items` repeats after every store.
 fn drift_insertion_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     start: usize,
     end: usize,
 ) -> void:
+    data := items.data
     let index = start + 1
     while index < end:
+        tail := data.offset(index)
         let hole = index
-        while hole > start && drift_less(items, by, index, hole - 1):
+        while hole > start && by.less(tail.as_ref(), data.offset(hole - 1).as_ref()):
             hole -= 1
         if hole != index:
-            value := items.at(index).read()
+            value := tail.read()
             let at = index
             while at > hole:
-                items.at(at).write(items.at(at - 1).read())
+                data.offset(at).write(data.offset(at - 1).read())
                 at -= 1
-            items.at(hole).write(value)
+            data.offset(hole).write(value)
         index += 1
 
 fn drift_reverse[T < ?Copy](items: &DriftStorage[T], start: usize, end: usize) -> void:
@@ -135,9 +145,12 @@ fn drift_natural_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
             end += 1
     (end - start, descending)
 
-# Stable physical merge. Equal elements come from the left run. The left
-# run moves to scratch first; a panic is unrecoverable (flow.panic.def), so
-# no step needs to keep both runs whole while the comparator runs.
+# Stable physical merge, as Rust 1.81's `merge`: the shorter run moves to
+# scratch, then the runs merge forward from the left or backward from the
+# right. Equal elements come from the left run. Each step moves the element
+# a select picks and steps both cursors by the comparison, with no branch
+# on it (`merge_up`, `merge_down`). A panic is unrecoverable
+# (flow.panic.def), so no step keeps both runs whole while `less` runs.
 fn drift_merge[T < ?Copy, O < ?Copy & DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
@@ -146,27 +159,49 @@ fn drift_merge[T < ?Copy, O < ?Copy & DriftOrder[T]](
     middle: usize,
     end: usize,
 ) -> void:
-    copy_bytes(
-        scratch.at(start).address,
-        items.at(start).address,
-        (middle - start) * size_of::[T](),
-    )
-    let left = start
-    let right = middle
-    let out = start
-    while left < middle && right < end:
-        take_right := match by.order(items.at(right).as_ref(), scratch.at(left).as_ref()):
-            .Less => true
-            _ => false
-        if take_right:
-            items.at(out).write(items.at(right).read())
-            right += 1
-        else:
-            items.at(out).write(scratch.at(left).read())
-            left += 1
-        out += 1
-    # The rest of the right run is already in place.
-    copy_bytes(items.at(out).address, scratch.at(left).address, (middle - left) * size_of::[T]())
+    data := items.data
+    room := scratch.at(0)
+    size := size_of::[T]()
+    if middle - start <= end - middle:
+        copy_bytes(room.offset(start).address, data.offset(start).address, (middle - start) * size)
+        let left = start
+        let right = middle
+        let out = start
+        while left < middle && right < end:
+            from_left := room.offset(left).address
+            from_right := data.offset(right).address
+            take_left := !by.less(
+                Ptr::[T] { address: from_right }.as_ref(),
+                Ptr::[T] { address: from_left }.as_ref(),
+            )
+            from := if take_left: from_left else: from_right
+            data.offset(out).write(Ptr::[T] { address: from }.read())
+            step := if take_left: 1 else: 0
+            left += step
+            right += 1 - step
+            out += 1
+        # The rest of the right run is already in place.
+        copy_bytes(data.offset(out).address, room.offset(left).address, (middle - left) * size)
+        return
+    copy_bytes(room.offset(middle).address, data.offset(middle).address, (end - middle) * size)
+    let left = middle
+    let right = end
+    let out = end
+    while left > start && right > middle:
+        from_left := data.offset(left - 1).address
+        from_right := room.offset(right - 1).address
+        take_left := by.less(
+            Ptr::[T] { address: from_right }.as_ref(),
+            Ptr::[T] { address: from_left }.as_ref(),
+        )
+        from := if take_left: from_left else: from_right
+        out -= 1
+        data.offset(out).write(Ptr::[T] { address: from }.read())
+        step := if take_left: 1 else: 0
+        left -= step
+        right -= 1 - step
+    # The rest of the left run is already in place; the right one fills the gap.
+    copy_bytes(data.offset(left).address, room.offset(middle).address, (right - middle) * size)
 
 fn drift_merge_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
     items: &DriftStorage[T],
@@ -230,52 +265,43 @@ fn drift_sample_median[T < ?Copy, O < ?Copy & DriftOrder[T]](
     else:
         a
 
-# Whether the element at `index` goes left of the pivot copied at `slot`:
-# below it, or with `le` also equal to it.
-@inline
-fn drift_goes_left[T < ?Copy, O < ?Copy & DriftOrder[T]](
-    items: &DriftStorage[T],
-    by: &mut O,
-    pivots: &Buffer[T],
-    index: usize,
-    slot: usize,
-    le: bool,
-) -> bool:
-    match by.order(items.at(index).as_ref(), pivots.at(slot).as_ref()):
-        .Less => true
-        .Equal => le
-        .Greater => false
-
 # Rust 1.81's stable partition: one pass sends left values forward and the
 # rest backward in scratch, then both groups move back, the right one
-# reversed so its order is kept. Returns the size of the left group.
+# reversed so its order is kept. Returns the size of the left group. An
+# element goes left when it is below `pivot`, or with `le` when the pivot
+# is not below it. As `partition_one`, a select picks the slot, so no
+# branch depends on the comparison, which is a coin flip on random input.
 fn drift_partition[T < ?Copy, O < ?Copy & DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
-    pivots: &Buffer[T],
+    pivot: Ptr[T],
     start: usize,
     end: usize,
-    slot: usize,
     le: bool,
 ) -> usize:
+    data := items.data
+    room := scratch.at(0)
     let left: usize = 0
     let back = end
     let index = start
     while index < end:
-        if drift_goes_left(items, by, pivots, index, slot, le):
-            scratch.at(start + left).write(items.at(index).read())
-            left += 1
+        item := data.offset(index)
+        goes := if le:
+            !by.less(pivot.as_ref(), item.as_ref())
         else:
-            back -= 1
-            scratch.at(back).write(items.at(index).read())
+            by.less(item.as_ref(), pivot.as_ref())
+        back -= 1
+        base := if goes: start else: back
+        room.offset(base + left).write(item.read())
+        left += if goes: 1 else: 0
         index += 1
-    copy_bytes(items.at(start).address, scratch.at(start).address, left * size_of::[T]())
+    copy_bytes(data.offset(start).address, room.offset(start).address, left * size_of::[T]())
     let at = start + left
     let from = end
-    while from > back:
+    while at < end:
         from -= 1
-        items.at(at).write(scratch.at(from).read())
+        data.offset(at).write(room.offset(from).read())
         at += 1
     left
 
@@ -314,18 +340,16 @@ fn drift_quick_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
         )
         slot := remaining
         copy_bytes(pivots.at(slot).address, items.at(pivot).address, size_of::[T]())
+        pivot_copy := pivots.at(slot)
         let equal = match left_ancestor:
-            .Some(above) =>
-                match by.order(pivots.at(above).as_ref(), pivots.at(slot).as_ref()):
-                    .Less => false
-                    _ => true
+            .Some(above) => !by.less(pivots.at(above).as_ref(), pivot_copy.as_ref())
             .None => false
         let less: usize = 0
         if !equal:
-            less = drift_partition(items, by, scratch, pivots, first, last, slot, false)
+            less = drift_partition(items, by, scratch, pivot_copy, first, last, false)
             equal = less == 0
         if equal:
-            first += drift_partition(items, by, scratch, pivots, first, last, slot, true)
+            first += drift_partition(items, by, scratch, pivot_copy, first, last, true)
             left_ancestor = .None
             continue
         drift_quick_sort(items, by, scratch, pivots, first + less, last, remaining, .Some(slot))

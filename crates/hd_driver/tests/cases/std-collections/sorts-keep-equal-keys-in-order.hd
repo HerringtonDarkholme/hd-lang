@@ -1,0 +1,89 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# expected: every shape prints `ok`: `sort`, `sort_by` and `sort_by_key`
+# keep equal keys in input order through the small sort, the stable
+# partitions, the forward and backward merges, and the reversed runs.
+
+struct Rec:
+    key: i64
+    serial: usize
+
+# Equal keys compare equal: only stability keeps their serials in order.
+impl Eq for Rec:
+    fn eq(&self, other: &Rec) -> bool:
+        self.key == other.key
+
+impl PartialOrd for Rec:
+    fn partial_cmp(&self, other: &Rec) -> Ordering?:
+        .Some(self.key.cmp(&other.key))
+
+impl Ord for Rec:
+    fn cmp(&self, other: &Rec) -> Ordering:
+        self.key.cmp(&other.key)
+
+fn next(state: &mut u64) -> u64:
+    *state = *state ^ (*state << 13)
+    *state = *state ^ (*state >> 7)
+    *state = *state ^ (*state << 17)
+    *state
+
+# Keys of one shape, `size` of them, from `distinct` values.
+fn keys(shape: string, size: usize, distinct: u64) -> List[i64]:
+    let mut state: u64 = 88172645463325252
+    let mut out: List[i64] = []
+    for at in 0..size:
+        random := i64(next(&mut state) % distinct)
+        key := match shape:
+            "random" => random
+            "ascending" => i64(at) / 3
+            "descending" => i64(size - at) / 3
+            "sorted-prefix" =>
+                if at < size - size / 9: i64(at) / 5 else: random
+            "sorted-suffix" =>
+                if at < size / 9: random else: i64(at) / 5
+            "sawtooth" => i64(at % 97) / 2
+            _ => 0
+        out.push(key)
+    out
+
+fn stable(sorted: &List[Rec], size: usize) -> bool:
+    if sorted.len() != size:
+        return false
+    let mut seen: List[bool] = [for _ in 0..size => false]
+    for at in 0..size:
+        item := sorted[at]
+        if item.serial >= size || seen[item.serial]:
+            return false
+        seen[item.serial] = true
+        if at > 0:
+            before := sorted[at - 1]
+            if before.key > item.key || (before.key == item.key && before.serial > item.serial):
+                return false
+    true
+
+pub fn main() -> void $ Console:
+    shapes := [
+        "random",
+        "ascending",
+        "descending",
+        "sorted-prefix",
+        "sorted-suffix",
+        "sawtooth",
+        "equal",
+    ]
+    for shape in shapes:
+        for size in [15, 33, 200, 5000, 40000]:
+            for distinct in [3u64, 1000u64]:
+                let mut records: List[Rec] = []
+                for (serial, key) in keys(shape, size, distinct).iter().enumerate():
+                    records.push(Rec { key: key, serial: serial })
+                let mut by_ord = records
+                by_ord.sort()
+                let mut by_fn = records
+                by_fn.sort_by(fn(a: &Rec, b: &Rec) -> Ordering: a.key.cmp(&b.key))
+                let mut by_key = records
+                by_key.sort_by_key(fn(r: &Rec) -> i64: r.key)
+                ok := stable(&by_ord, size) && stable(&by_fn, size) && stable(&by_key, size)
+                if !ok:
+                    println("unstable: $shape $size $distinct")
+        println("ok $shape")

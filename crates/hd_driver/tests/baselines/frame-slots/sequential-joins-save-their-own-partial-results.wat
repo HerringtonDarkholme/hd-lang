@@ -1113,11 +1113,7 @@
                   local.get $c.0
                   i32.const 2
                   i32.lt_u
-                  if (result i32)
-                    i32.const 0
-                  else
-                    i32.const 1
-                  end
+                  i32.eqz
                 else
                   i32.const -1
                 end

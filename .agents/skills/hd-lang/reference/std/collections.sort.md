@@ -12,7 +12,7 @@ The stable sort behind `List.sort`: Rust's driftsort.
 
 ```hd
 pub trait DriftOrder[T < ?Copy]:
-    fn order(&mut self, left: &T, right: &T) -> Ordering
+    fn less(&mut self, left: &T, right: &T) -> bool
 ```
 
 <a id="sort_storage"></a>

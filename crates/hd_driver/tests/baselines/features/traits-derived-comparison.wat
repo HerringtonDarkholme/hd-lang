@@ -58,11 +58,6 @@
     i32.add
     call $"derive PartialOrd for Key.partial_cmp"
     i32.eqz
-    if (result i32)
-      i32.const 1
-    else
-      i32.const 0
-    end
     local.get $t0
     i32.const 48
     i32.add

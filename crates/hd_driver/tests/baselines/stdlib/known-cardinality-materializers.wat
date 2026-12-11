@@ -1052,11 +1052,11 @@
         local.get $t0
         local.get $t4
         i32.lt_u
-        if (result i32)
-          local.get $t0
-        else
-          local.get $t4
-        end
+        local.set $t5
+        local.get $t0
+        local.get $t4
+        local.get $t5
+        select
         local.set $t4
         local.get $t3
         local.get $t4
@@ -2274,11 +2274,11 @@
         local.get $t0
         local.get $t4
         i32.lt_u
-        if (result i32)
-          local.get $t0
-        else
-          local.get $t4
-        end
+        local.set $t5
+        local.get $t0
+        local.get $t4
+        local.get $t5
+        select
         local.set $t4
         local.get $t3
         local.get $t4

@@ -1360,6 +1360,54 @@ mod origin_tests {
     }
 
     #[test]
+    fn a_bool_choice_of_one_and_zero_is_its_test() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        let choice = |yes: i32, no: i32| {
+            [
+                op(I::If(BlockType::Result(wasm_encoder::ValType::I32))),
+                op(I::I32Const(yes)),
+                op(I::Else),
+                op(I::I32Const(no)),
+                op(I::End),
+            ]
+        };
+        // After a comparison the choice of 1 or 0 is the comparison.
+        let mut body = vec![op(I::LocalGet(0)), op(I::LocalGet(1)), op(I::I32LtS)];
+        body.extend(choice(1, 0));
+        let mut f = tracked(&symbols, 2, 0, body);
+        assert!(fold(&mut f));
+        assert_eq!(f.body.len(), 3);
+        assert!(matches!(f.body[2], Ins::Op(I::I32LtS)));
+        assert!(!fold(&mut f));
+        // Any other test is normalized to 0 or 1; 0 or 1 the other way
+        // round is the test's zero check.
+        let mut body = vec![op(I::LocalGet(0))];
+        body.extend(choice(1, 0));
+        body.push(op(I::LocalGet(1)));
+        body.extend(choice(0, 1));
+        let mut f = tracked(&symbols, 2, 0, body);
+        assert!(fold(&mut f));
+        assert!(matches!(
+            f.body.as_slice(),
+            [
+                Ins::Op(I::LocalGet(0)),
+                Ins::Op(I::I32Const(0)),
+                Ins::Op(I::I32Ne),
+                Ins::Op(I::LocalGet(1)),
+                Ins::Op(I::I32Eqz),
+            ]
+        ));
+        // Two equal constants, or others than 0 and 1, keep the `if`.
+        let mut body = vec![op(I::LocalGet(0))];
+        body.extend(choice(1, 1));
+        body.push(op(I::LocalGet(1)));
+        body.extend(choice(2, 0));
+        let mut f = tracked(&symbols, 2, 0, body);
+        assert!(!fold(&mut f));
+    }
+
+    #[test]
     fn origins_follow_folds_and_both_control_shapes() {
         let symbols = Symbols::default();
         let op = Ins::Op;

@@ -185,12 +185,10 @@
       local.get $t3
       return
     end
+    i32.const 97
+    i32.const 65
     local.get $t4
-    if (result i32)
-      i32.const 97
-    else
-      i32.const 65
-    end
+    select
     local.tee $t3
     i32.const 25
     i32.add
