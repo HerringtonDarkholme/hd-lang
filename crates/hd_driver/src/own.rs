@@ -430,7 +430,13 @@ impl Env<'_> {
                     .is_some_and(|key| PURE_INTRINSICS.contains(&key.as_str()))
         };
         match *callee {
-            Callee::Item { def, .. } => !readonly(def),
+            Callee::Item { def, .. } => {
+                // Keep the body's existing reuse edge: decoding operation
+                // metadata no longer visits lazy_body to record it for us.
+                // cost: one append to the current reading frame, no lookup.
+                note_reads(&[def]);
+                !readonly(def)
+            }
             Callee::TraitMethod {
                 method,
                 self_ty,
