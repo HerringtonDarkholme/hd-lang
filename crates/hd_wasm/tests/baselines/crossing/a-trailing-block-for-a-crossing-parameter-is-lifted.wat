@@ -24,7 +24,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 26 funcref))
   (func $send (param $words i32) (result i32) (local $shared'1 i32) (local $t0 i32) (local $shared'2 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64)
     ;; 26 |     shared := words
     global.get $stack
@@ -468,7 +468,7 @@
       call $rt:new/class-2
       local.set $t2
       local.get $t2
-      i32.const 18
+      i32.const 19
       i32.store $heap
       local.get $t2
       local.get $words
@@ -524,7 +524,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $send (param $words i32) (result i32) (local $t0 i32) (local $shared i32) (local $t1 i32)
     ;; 26 |     shared := words
     global.get $stack
@@ -788,7 +788,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $code
-    i32.const 12
+    i32.const 13
     i32.store $heap
     local.get $code
     i32.const 632 ;; &vtable[wire#1]

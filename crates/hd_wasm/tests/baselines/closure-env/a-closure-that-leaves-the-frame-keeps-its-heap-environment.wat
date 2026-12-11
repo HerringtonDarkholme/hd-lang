@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $stored (param $label.0 i32) (param $label.1 i32) (param $fs i32) (local $t0 i32)
     ;; 17 |     keep(fn() -> i64: i64(label.len()), fs)
     i32.const 12
@@ -95,7 +95,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 8
+    i32.const 9
     i32.store $heap offset=8
     local.get $t0
     local.get $label.0

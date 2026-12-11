@@ -9,7 +9,7 @@
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     block
@@ -350,7 +350,7 @@
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     local.get $provider0

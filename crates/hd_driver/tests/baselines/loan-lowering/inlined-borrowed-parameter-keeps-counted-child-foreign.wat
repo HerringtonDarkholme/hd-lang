@@ -138,7 +138,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $"impl Node.child_value" (param $self i32) (result i32)
     ;; 15 |         self.value += 1
     local.get $self
@@ -213,7 +213,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |         self.value += 1
     local.get $self

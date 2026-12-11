@@ -23,7 +23,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 31 funcref))
+  (import "fixture" "table0" (table $table0 32 funcref))
   (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     pause!()
     global.get $stack
@@ -1180,7 +1180,7 @@
                 i32.eq
                 if
                   local.get $t3
-                  i32.const 15
+                  i32.const 16
                   call_indirect $table0 (param i32) (result i32)
                   local.set $t3
                 end

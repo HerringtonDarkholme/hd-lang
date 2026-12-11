@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "hd:session:0/hd.session.f.36" (func $hd:session:0/hd.session.f.36 (param i32)))
   (import "fixture" "rt:frame_ensure" (func $rt:frame_ensure (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "hd:session:0/hd.session.f.102" (func $hd:session:0/hd.session.f.102 (param i32)))
+  (import "fixture" "hd:session:0/hd.session.f.104" (func $hd:session:0/hd.session.f.104 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -230,7 +230,7 @@
                   i32.const 0
                   i32.store $heap offset=16
                   local.get $provider0
-                  call $hd:session:0/hd.session.f.102
+                  call $hd:session:0/hd.session.f.104
                 end
               end
               i32.const 0
@@ -255,13 +255,13 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider0
-              call $hd:session:0/hd.session.f.102
+              call $hd:session:0/hd.session.f.104
             end
             i32.const 0
             local.set $t4
             local.get $t1
             i32.load $heap offset=8
-            call $hd:session:0/hd.session.f.102
+            call $hd:session:0/hd.session.f.104
             i32.const 0
             local.set $t5
             local.get $t1
@@ -278,7 +278,7 @@
           end
           local.get $t1
           i32.load $heap offset=8
-          call $hd:session:0/hd.session.f.102
+          call $hd:session:0/hd.session.f.104
           i32.const 0
           local.set $t5
           local.get $t1

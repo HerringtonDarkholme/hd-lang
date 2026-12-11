@@ -26,7 +26,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 28 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $construct (param $key.0 i32) (param $key.1 i32) (result i32)
     ;; 12 |     _ := fetch(key)
     local.get $key.0

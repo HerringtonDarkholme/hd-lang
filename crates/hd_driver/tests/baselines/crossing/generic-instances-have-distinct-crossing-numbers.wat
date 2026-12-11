@@ -9,7 +9,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     block
@@ -310,7 +310,7 @@
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     local.get $t0

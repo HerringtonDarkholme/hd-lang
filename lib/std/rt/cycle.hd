@@ -52,6 +52,8 @@
 # and when the entry's poll answers, so at idle and before checked mode's
 # leak report.
 use std.rt.alloc.{alloc, block_bytes, block_of, free_block, orphan_candidates}
+use std.rt.alloc.{owner_of, release_block}
+use std.rt.hint.{cold, inline}
 use std.rt.memory.{
     atomic_compare_exchange_u32,
     atomic_load_u32,
@@ -178,6 +180,28 @@ pub fn visit(address: usize) -> bool:
     block := block_of(address)
     if block == 0:
         return true
+    visit_resolved(address, block)
+
+# One owner lookup serves both normal counting and collector dispatch. Keep
+# the original interior address: COLLECT can defer that exact reference.
+pub fn release(address: usize) -> usize:
+    block := owner_of(address)
+    if block == 0:
+        return 0
+    if mode != IDLE:
+        trace_resolved(address, block)
+        return 0
+    release_block(block)
+
+# Keep the walk out of ordinary release's hot body without adding a
+# second indirect call to the existing visit entry.
+@cold
+fn trace_resolved(address: usize, block: usize) -> void:
+    _ := visit_resolved(address, block)
+
+# Both entries checked the collector mode and resolved a nonzero owner.
+@inline(.Always)
+fn visit_resolved(address: usize, block: usize) -> bool:
     part := takes_part(block)
     if mode == COLLECT:
         if !part:

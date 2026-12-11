@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $terminal (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 9 |     is_terminal(stream)
     local.get $provider0
@@ -1132,7 +1132,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $terminal (param $stream i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 9 |     is_terminal(stream)
     local.get $provider0

@@ -52,6 +52,7 @@ std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/format/impl Display for usize.to_string#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/console/println#0 [usize]
 std/rt.alloc/span_pages#0
 std/format/format_int#0 [usize]
@@ -65,6 +66,7 @@ app/main/main#1
 std/format/impl Display for string.to_string#0
 std/rt.alloc/lower_hint#0
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/rt.cycle/clear#0
 std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
@@ -325,6 +327,7 @@ std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/console/println#0 [usize]
 std/format/format_int#0 [usize]
 std/rt.alloc/start#0
@@ -335,6 +338,7 @@ app/main/main#1.cancel
 app/main/main#1.drop
 app/main/main#1
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/rt.cycle/collection_due#0
 std/rt.cycle/mark#0
 std/rt.cycle/visit#0

@@ -20,7 +20,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 26 |     println(take!("text"))
     global.get $stack
@@ -743,7 +743,7 @@
             local.set $provider0
             local.get $t4
             local.get $provider0
-            i32.const 12
+            i32.const 13
             call_indirect $table0 (param i32 i32) (result i32)
             local.set $provider0
             i32.const 0
@@ -1215,7 +1215,7 @@
       local.set $t2
       local.get $t1
       local.get $t2
-      i32.const 12
+      i32.const 13
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t2
       i32.const 0
@@ -1341,7 +1341,7 @@
             local.set $provider0
             local.get $t5
             local.get $provider0
-            i32.const 13
+            i32.const 14
             call_indirect $table0 (param i32 i32) (result i32)
             local.set $provider0
             i32.const 0

@@ -125,6 +125,7 @@ std/fs/FsRead.open#0.drop
 std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [string]
 std/rt.hash/impl HashBytes for string.byte#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
@@ -151,6 +152,7 @@ std/path_windows_internal/separator#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
 std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.path.Dialect]
+std/rt.cycle/trace_resolved#0
 std/rt.bytes/concat_all#0
 std/text/slice_inside_character#0
 std/option/impl[T < ?Copy] T?.map#0 [usize, usize, std.text.replace_text#closure2]
@@ -418,6 +420,7 @@ std/fs/FsRead.open#0.drop
 std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/path/impl Path.file_name#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
@@ -436,6 +439,7 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/format/Display.write#0 [std.path.Path]
 std/rt.bytes/concat_all#0
 std/text/slice_inside_character#0

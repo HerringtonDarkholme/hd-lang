@@ -27,7 +27,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 31 funcref))
+  (import "fixture" "table0" (table $table0 32 funcref))
   (func $local#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i64 i32) (local $t4 i32) (local $t5 i32) (local $t6 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 16 |     run := fn!() -> i64:
     global.get $stack
@@ -3956,7 +3956,7 @@
                 call $retain_known
               end
             end
-            i32.const 17
+            i32.const 18
             local.get $t1
             i32.load $heap
             local.set $run.1

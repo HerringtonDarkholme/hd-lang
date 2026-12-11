@@ -104,6 +104,7 @@ std/rt.bytes/impl TextRoom.grow#0
 std/encoding.json/impl TextPolicy for ObservedText.trusted#0
 std/rt.alloc/extend#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.ObservedText]
+std/rt.cycle/release#0
 std/console/println#0 [usize]
 std/rt.alloc/span_pages#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
@@ -123,6 +124,7 @@ std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.e
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].scalar#0 [std.encoding.json.ObservedText]
 std/rt.alloc/init.init#0
 std/encoding.json/impl Serializer for JsonWriter.text#0
+std/rt.cycle/trace_resolved#0
 std/encoding.json/line_break#0
 std/encoding.json/impl TextPolicy for TrustedText.trusted#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].start#0 [std.encoding.json.TrustedText]
@@ -370,6 +372,7 @@ std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
+std/rt.cycle/release#0
 std/console/println#0 [usize]
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/fs/error Display for FsError.to_string#0
@@ -382,6 +385,7 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.alloc/init.init#0
+std/rt.cycle/trace_resolved#0
 std/encoding.json/line_break#0
 std/format/Display.write#0 [std.path.Path]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].invalid#0 [std.encoding.json.TrustedText]

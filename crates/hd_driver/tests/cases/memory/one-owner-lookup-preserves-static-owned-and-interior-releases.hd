@@ -1,0 +1,75 @@
+# @dump: stdout
+# @build: std dev | std release | std wasmtime release | std release checked | std wasmtime release checked
+# Generic release shares its owner lookup with collector dispatch.
+# Interior owned strings keep their owner; checked builds observe both
+# static and owning count operations through their original path.
+use std.meta.inline
+use std.rt.Drop
+use std.rt.alloc.{owner_of, block_of}
+use std.rt.cycle.marking
+use std.rt.memory.{address_of, load_u32}
+use std.testing.{assert, assert_equal}
+
+fn address(value: &string) -> usize:
+    usize(load_u32(address_of(value)))
+
+@inline(.Never)
+fn text(n: usize) -> string:
+    "owned ${n}"
+
+@inline(.Never)
+fn copied(value: string) -> string:
+    value
+
+@inline(.Never)
+fn balance(value: string) -> void:
+    saved := copied(value)
+    assert_equal(saved, value)
+
+let destroyed: usize = 0
+
+trait Label < ?Copy:
+    fn size(&self) -> usize
+
+struct Owner:
+    value: string
+    # Keep collector dispatch reachable so this fixture exercises its guard.
+    next: *mut Owner?
+
+impl !Copy for Owner
+
+impl Label for Owner:
+    fn size(&self) -> usize:
+        self.value.len()
+
+impl Drop for Owner:
+    fn drop(&mut self) -> void:
+        if !marking():
+            destroyed += 1
+
+@inline(.Never)
+fn erased(n: usize) -> usize:
+    let value: *dyn Label = box(Owner { value: text(n), next: .None })
+    value.size()
+
+pub fn main() -> void $ Console:
+    assert_equal(owner_of(0), 0)
+    assert_equal(block_of(0), 0)
+    balance("static before allocation")
+    balance("")
+    owned := text(17)
+    static := "static after allocation"
+    assert_equal(owner_of(0), 0)
+    assert_equal(owner_of(address(&static)), 0)
+    assert(owner_of(address(&owned)) != 0)
+    interior := owned.slice(1, owned.len())
+    assert_equal(block_of(address(&interior)), block_of(address(&owned)))
+    assert(owner_of(address(&interior)) != 0)
+    balance(static.slice(1, static.len()))
+    balance("")
+    balance(interior)
+    assert_equal(owned, "owned 17")
+    assert_equal(interior, "wned 17")
+    assert_equal(erased(23), 8)
+    assert_equal(destroyed, 1, reason="the owned erased value runs its finalizer once")
+    println("static and owning releases preserved")

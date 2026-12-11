@@ -365,7 +365,7 @@
       local.get $t1
       i32.store $heap
     ;; 25 |     change := fn() -> void: ps[0] = box(P { name: "b" })
-      i32.const 8
+      i32.const 9
       local.set $change.0
       local.get $ps
       local.set $t1
@@ -624,7 +624,7 @@
       local.get $change.0
       i32.store $heap
     ;; 32 |     change := fn() -> void: h.p = box(P { name: "f" })
-      i32.const 9
+      i32.const 10
       local.set $change.0
       local.get $h
       local.set $t1
