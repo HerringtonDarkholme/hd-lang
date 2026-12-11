@@ -784,7 +784,7 @@ hd test --seed 42                 # every property test starts from seed 42
 12. r[cli.test.doc.default] `hd test` runs the package's [doc tests](../lang/10-modules.md#doc-tests) with its other test cases. With a FILE, it runs the doc tests of that file's module.
 13. r[cli.test.doc.name] A doc test is named `doc <module>.<item>[i]`, by the table below.
 14. r[cli.test.doc.filter] `--filter` matches a doc test by that name, so `--filter doc` selects every doc test, and `--filter text.slugify` the doc tests of `slugify` in `src/text.hd`.
-15. r[cli.test.doc.location] A diagnostic or a failure of a doc test names the `.hd` source file and a `##` line of the doc test's block.
+15. r[cli.test.doc.source] A diagnostic or failure of a doc test names its block's source file and line, including an included Markdown file.
 16. r[cli.test.doc.json] With `--format json`, a doc test's test object holds that name in `name`, and its diagnostics give that file and line in `file` and `line`.
 17. r[cli.test.doc.name.root] For a block in `src/lib.hd`, `<module>` is `pkg`, which names the package root module by [`module.path.lib-file`](../lang/10-modules.md#r-module.path.lib-file).
 18. r[cli.test.doc.name.member] For a block on a member, `<item>` is `Type.member`, so the first block on `new` of `Slug` in `src/text.hd` is `doc text.Slug.new[0]`.
@@ -1229,10 +1229,23 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 3. r[cli.doc.workspace] In workspace mode, `hd doc` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
 4. r[cli.doc.check] `hd doc` checks the package as `hd check` does. When that reports an error, `hd doc` writes and prints no documentation.
 5. r[cli.doc.markdown] The text of a documentation comment is Markdown, as CommonMark defines it.
-6. r[cli.doc.items] `hd doc` documents each `pub` item of every module under the source root, with the `pub` members of each, as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
-7. r[cli.doc.private] `--private` also documents the private items and members. It applies to the package only, and to `hd doc NAME` as to the pages.
-8. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
-9. r[cli.doc.reexport] A `pub use` of a module is listed under that module, with a link to the page of the module that declares the item. It copies no signature and no doc, since the item keeps its [identity](../lang/10-modules.md#r-module.pub-use.identity).
+6. r[cli.doc.include] A package or dependency documentation-comment line whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
+7. r[cli.doc.include.readers] Package and dependency documentation rendering, named lookup, agent indexes, summaries, links and doc-test collection use the expanded text.
+8. r[cli.doc.include.path] PATH is relative to the package root and must remain inside it, including through symbolic links. Error: `doc-include`.
+9. r[cli.doc.include.read] A missing or unreadable included file is an error of `hd doc` and `hd test`. Error: `doc-include`.
+10. r[cli.doc.include.span] An include error names the source file and span of the originating documentation-comment line.
+11. r[cli.doc.include.nested] An included file's own `@include` lines remain text and are not expanded.
+12. r[cli.doc.include.metadata] The `doc` string of `Member` or `VariantInfo` keeps each include line as written, by [Documentation Comments](../lang/01-lexical-structure.md#r-lex.doc.field).
+13. r[cli.doc.include.update] `hd test --update` rewrites included snapshots at their Markdown lines and indentation, leaving the include directive unchanged.
+14. r[cli.doc.items] `hd doc` documents each `pub` item of every module under the source root, with the `pub` members of each, as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
+15. r[cli.doc.private] `--private` also documents the private items and members. It applies to the package only, and to `hd doc NAME` as to the pages.
+16. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
+17. r[cli.doc.reexport] A `pub use` of a module is listed under that module, with a link to the page of the module that declares the item. It copies no signature and no doc, since the item keeps its [identity](../lang/10-modules.md#r-module.pub-use.identity).
+
+For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
+`## @include("../outside.md")` is invalid. Error: `doc-include`.
+
+> **Why:** A shared Markdown file can document an API and supply its runnable examples without copying the text into source comments.
 
 | Item | The signature block holds |
 | --- | --- |

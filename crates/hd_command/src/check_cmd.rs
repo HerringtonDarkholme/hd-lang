@@ -198,6 +198,10 @@ fn check_one(mut t: Target, o: &Options, store: &dyn CacheStore) -> (Vec<Diag>, 
             &hd_driver::source_flags(&t.program.package, &t.program.sources, store),
             t.only.as_deref(),
         )
+        .unwrap_or_else(|errors| {
+            t.program.problems.extend(errors);
+            Vec::new()
+        })
         .into_iter()
         .filter(|d| d.test.compile_fail.is_none())
         .collect()
@@ -322,6 +326,16 @@ fn stored_report(
     };
     let key = hd_driver::result_key(&host, &t.program.package, &packages, &Goal::Analyze)?;
     let mut client = hd_base::StableHasher::new("cli-check-report-v3");
+    if tests || lint.is_some() {
+        let only = if lint.is_some() {
+            None
+        } else {
+            t.only.as_deref()
+        };
+        client.hash(crate::doc_include::fingerprint(
+            &t.program, store, &key, only,
+        )?);
+    }
     client.u8(u8::from(tests));
     client.str(t.only.as_deref().unwrap_or(""));
     match &t.program.as_written {
@@ -422,15 +436,8 @@ fn check_role(
             let findings = policy.apply_with_source(&out.analysis_diags, &source_policy);
             out.diags.append(&findings);
             if matches!(goal, Goal::Analyze) && !policy.allows(Code::BrokenDocLink) {
-                match crate::doc_cmd::lint_broken_links(
-                    &t.program,
-                    &out,
-                    policy,
-                    reached.as_deref(),
-                ) {
-                    Ok(findings) => command_findings = findings,
-                    Err(message) => command_findings.push(Diag::error(None, &message)),
-                }
+                command_findings =
+                    crate::doc_cmd::lint_broken_links(&t.program, &out, policy, reached.as_deref());
             }
         }
     }
@@ -698,6 +705,37 @@ fn text_report(diags: &[Diag], o: &Options) -> String {
 #[cfg(all(test, unix))]
 mod stored_report_tests {
     use super::*;
+
+    #[test]
+    fn adding_and_removing_an_include_invalidates_the_stored_report() {
+        let dir = Scratch::new(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
+            "check-include-source-change",
+        );
+        write(&dir, "hd.toml", "[package]\nname = \"includes\"\n");
+        let plain = "pub fn answer() -> i32: +42\n";
+        write(&dir, "src/lib.hd", plain);
+        let options = Options {
+            tests: true,
+            ..Options::default()
+        };
+        let store = CountingStore::default();
+        assert!(run(&dir, &store, &options, None).0.is_empty());
+        assert!(run(&dir, &store, &options, None).0.is_empty());
+        write(
+            &dir,
+            "src/lib.hd",
+            &format!("## @include(\"missing.md\")\n{plain}"),
+        );
+        assert!(
+            run(&dir, &store, &options, None)
+                .0
+                .iter()
+                .any(|d| d.code == Some(Code::DocInclude))
+        );
+        write(&dir, "src/lib.hd", plain);
+        assert!(run(&dir, &store, &options, None).0.is_empty());
+    }
     use hd_testkit::{CountingStore, Scratch};
 
     /// `check_one` of the package at `root`, listed now: its report and
@@ -729,7 +767,7 @@ mod stored_report_tests {
         std::fs::write(path, text).expect("write");
     }
 
-    /// `cli.test.doc.location` (#1710): `hd check --tests` reports a doc
+    /// `cli.test.doc.source` (#1710): `hd check --tests` reports a doc
     /// test's diagnostic in its source file, end included: the end line maps
     /// through the `##` lines as the start does, and no column names the
     /// doc program's text. A warm run replays the same position.
@@ -855,10 +893,11 @@ mod stored_report_tests {
                     o.tests,
                     o.lint.is_some()
                 );
-                // The set's stamp table and the stored report.
+                // Stamp table and stored report, plus one include-source-list
+                // lookup for documentation readers, independent of package size.
                 assert_eq!(
                     gets,
-                    2,
+                    2 + usize::from(o.tests || o.lint.is_some()),
                     "tests {}, lint {}, {only:?}",
                     o.tests,
                     o.lint.is_some()
@@ -912,7 +951,7 @@ mod stored_report_tests {
             assert!(gets > 1, "{change} misses");
             assert_ne!(report, last, "{change}");
             let (again, gets) = run(&root, &store, lint, None);
-            assert_eq!((&again, gets), (&report, 2), "after {change}");
+            assert_eq!((&again, gets), (&report, 3), "after {change}");
             last = report;
         }
         assert!(

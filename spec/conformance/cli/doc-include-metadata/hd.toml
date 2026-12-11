@@ -1,0 +1,5 @@
+[package]
+name = "include_metadata"
+
+[dependencies]
+docs_dep = { path = "dependency" }

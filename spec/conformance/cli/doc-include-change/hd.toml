@@ -1,0 +1,6 @@
+[package]
+name = "include_change"
+
+[capabilities]
+FsRead = ["want/"]
+FsWrite = ["docs/"]

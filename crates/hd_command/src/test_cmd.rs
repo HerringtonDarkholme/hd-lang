@@ -290,8 +290,8 @@ pub(crate) struct Frames {
     positions: std::sync::Arc<hd_driver::Positions>,
     table: std::sync::OnceLock<Option<hd_run::frames::LineTable>>,
     /// A doc test's program: its path, its source file, and the source
-    /// line of each of its lines (`cli.test.doc.location`).
-    doc: Option<(String, String, Vec<u32>)>,
+    /// line of each of its lines (`cli.test.doc.source`).
+    doc: Option<(String, Vec<crate::doc_include::Origin>)>,
     /// A workspace member's directory, which its files start with.
     member: Option<String>,
 }
@@ -342,13 +342,10 @@ impl Frames {
             .filter_map(|a| {
                 let (file, line) = self.positions.line(&a.item, a.inst)?;
                 let (file, line) = match &self.doc {
-                    Some((path, source, lines)) if path == file => (
-                        source.clone(),
-                        line.checked_sub(1)
-                            .and_then(|i| lines.get(i as usize))
-                            .copied()
-                            .unwrap_or(1),
-                    ),
+                    Some((path, lines)) if path == file => {
+                        let origin = line.checked_sub(1).and_then(|i| lines.get(i as usize))?;
+                        (src.display(&origin.file), origin.line)
+                    }
                     _ => (src.display(file), line),
                 };
                 let file = match &self.member {
@@ -382,18 +379,23 @@ impl Frames {
     /// to its block's `##` lines (`cli.test.doc.update-prefix`), whose
     /// prefix the update then skips; any other site as it is.
     fn snapshot_site(&self, mut site: Site) -> Option<Site> {
-        if let Some((path, source, lines)) = &self.doc
+        if let Some((path, lines)) = &self.doc
             && *path == site.file
         {
             let back = |(line, column): (u32, u32)| {
-                let line = *lines.get(line.checked_sub(1)? as usize)?;
-                Some((line, column.checked_sub(BODY_INDENT)?))
+                let origin = lines.get(line.checked_sub(1)? as usize)?;
+                Some((origin, column.checked_sub(BODY_INDENT)?))
             };
-            site.line = back((site.line, BODY_INDENT))?.0;
-            site.start = back(site.start)?;
-            site.end = back(site.end)?;
-            site.file.clone_from(source);
-            site.doc = true;
+            let (start, column) = back(site.start)?;
+            let (end, end_column) = back(site.end)?;
+            if start.file != end.file || start.comment != end.comment {
+                return None;
+            }
+            site.line = back((site.line, BODY_INDENT))?.0.line;
+            site.start = (start.line, column);
+            site.end = (end.line, end_column);
+            site.file = start.file.to_string();
+            site.doc = start.comment;
         }
         Some(site)
     }
@@ -539,26 +541,41 @@ pub(crate) struct Doc {
     /// The source file it came from, as the package lists it.
     file: String,
     pub(crate) test: hd_project::DocTest,
+    origins: Vec<crate::doc_include::Origin>,
 }
 
 impl Doc {
-    /// The source line of a line of the program (`cli.test.doc.location`).
+    fn source(&self, program_line: usize) -> &str {
+        program_line
+            .checked_sub(1)
+            .and_then(|i| self.origins.get(i))
+            .map_or(self.file.as_str(), |o| o.file.as_ref())
+    }
+    /// The source line of a line of the program (`cli.test.doc.source`).
     fn line(&self, program_line: usize) -> usize {
         program_line
             .checked_sub(1)
-            .and_then(|i| self.test.lines.get(i))
-            .map_or(1, |&l| l as usize)
+            .and_then(|i| self.origins.get(i))
+            .map_or(1, |o| o.line as usize)
     }
 
     /// Moves a diagnostic of the program to the source file and the `##`
-    /// lines it came from (`cli.test.doc.location`): its start and end lines
+    /// lines it came from (`cli.test.doc.source`): its start and end lines
     /// map alike. Its columns and its fixes name the program's text, so
     /// they go.
     pub(crate) fn relocate(&self, d: &mut report::Diag) {
         if d.file.as_deref() == Some(self.path.as_str()) {
-            d.file = Some(self.file.clone());
-            d.line = d.line.map(|l| self.line(l));
-            d.end_line = d.end_line.map(|l| self.line(l));
+            let start = d
+                .line
+                .and_then(|line| self.origins.get(line.saturating_sub(1)));
+            let end = d
+                .end_line
+                .and_then(|line| self.origins.get(line.saturating_sub(1)));
+            d.file = start.map(|o| o.file.to_string());
+            d.line = start.map(|o| o.line as usize);
+            d.end_line = end
+                .filter(|end| start.is_some_and(|start| start.file == end.file))
+                .map(|o| o.line as usize);
             d.column = None;
             d.end_column = None;
             d.fixes.clear();
@@ -574,11 +591,12 @@ pub(crate) fn doc_tests(
     sources: &disk::DiskSources,
     flags: &[hd_driver::SourceFlags],
     file: Option<&str>,
-) -> Vec<Doc> {
+) -> Result<Vec<Doc>, Vec<report::Diag>> {
     let listed: hd_base::HashSet<String> = sources.list().into_iter().map(|e| e.path).collect();
     let mut out = Vec::new();
+    let mut errors = Vec::new();
     for f in flags {
-        if !f.fences
+        if !(f.fences || f.doc_includes)
             || !f.path.starts_with("src/")
             || file.is_some_and(|only| only != f.path)
             || !listed.contains(&f.path)
@@ -588,15 +606,33 @@ pub(crate) fn doc_tests(
         let Some(text) = sources.read(&f.path) else {
             continue;
         };
-        for test in hd_project::doc_tests(&f.path, &String::from_utf8_lossy(&text)) {
+        let expanded = match sources.doc_text(&f.path, &String::from_utf8_lossy(&text)) {
+            Ok(text) => text,
+            Err(error) => {
+                errors.push((*error).clone());
+                continue;
+            }
+        };
+        for test in hd_project::doc_tests(&f.path, &expanded.text) {
+            let origins: Vec<_> = test
+                .lines
+                .iter()
+                .filter_map(|line| expanded.lines.get(line.saturating_sub(1) as usize).cloned())
+                .collect();
             out.push(Doc {
                 path: format!("tests/$doc{}.hd", out.len()),
                 file: f.path.clone(),
                 test,
+                origins,
             });
         }
     }
-    out
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        report::relocate(&mut errors, |path| sources.display(path));
+        Err(errors)
+    }
 }
 
 /// Tests one package: builds its unit-test program, each integration test
@@ -915,6 +951,7 @@ fn stored_build(
     };
     let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
     let mut client = hd_base::StableHasher::new("cli-test-build-v5");
+    client.hash(crate::doc_include::fingerprint(program, store, &key, file)?);
     // The stored diagnostics name a single file as written.
     for part in [
         file,
@@ -1127,7 +1164,11 @@ fn prepare(
             let task = p
                 .strip_prefix("tasks/")
                 .is_some_and(|rest| !rest.contains('/'));
-            (task || entries.contains(p)) && file != Some(p.as_str()) && !f.tests_block
+            (task || entries.contains(p))
+                && file != Some(p.as_str())
+                && !f.tests_block
+                && !f.fences
+                && !f.doc_includes
         })
         .map(|f| f.path.clone())
         .collect();
@@ -1139,7 +1180,17 @@ fn prepare(
     let docs = if file.is_some_and(integration_file) {
         Vec::new()
     } else {
-        doc_tests(&program.sources, &flags, file)
+        match doc_tests(&program.sources, &flags, file) {
+            Ok(docs) => docs,
+            Err(diags) => {
+                return Prepared {
+                    built: Vec::new(),
+                    selected: Vec::new(),
+                    records: Vec::new(),
+                    diags,
+                };
+            }
+        }
     };
     for d in &docs {
         program.sources.add_synthetic(&d.path, &d.test.program);
@@ -1323,7 +1374,7 @@ fn prepare(
                 program: built.len(),
                 case: TestCase {
                     module: String::new(),
-                    file: d.file.clone(),
+                    file: d.source(1).to_owned(),
                     line: u32::try_from(d.line(1)).unwrap_or(u32::MAX),
                     name: d.test.name.clone(),
                     kind: "it".to_owned(),
@@ -1382,7 +1433,7 @@ fn prepare(
             property |= case.kind.starts_with("it_prop");
             let integration = env_file(&case);
             if let Some(d) = doc {
-                case.file.clone_from(&d.file);
+                d.source(case.line as usize).clone_into(&mut case.file);
                 case.line = u32::try_from(d.line(case.line as usize)).unwrap_or(u32::MAX);
             }
             selected.push(Selected {
@@ -1413,7 +1464,7 @@ fn prepare(
             let frames = Frames {
                 positions: std::sync::Arc::clone(&positions),
                 table: std::sync::OnceLock::new(),
-                doc: doc.map(|d| (d.path.clone(), d.file.clone(), d.test.lines.clone())),
+                doc: doc.map(|d| (d.path.clone(), d.origins.clone())),
                 member: member.map(str::to_owned),
             };
             // Only a property case reads the classes, once per program.
@@ -2375,7 +2426,7 @@ mod stored_build_tests {
     /// module as at 40: the programs, the
     /// cases and the fingerprints' source parts, as the build made them.
     #[test]
-    fn a_warm_test_build_is_one_lookup_at_any_size() {
+    fn a_warm_test_build_has_constant_lookups_at_any_size() {
         let o = parse(&[]).expect("options");
         for n in [1, 40] {
             let dir = package(&format!("test-stored-build-{n}"), n);
@@ -2400,7 +2451,9 @@ mod stored_build_tests {
                 stored_build(&load(), (None, None, false), &o, &store).expect("a key");
             let warm =
                 decode_prepared(&key.read(&store, client).expect("stored"), &dir).expect("decodes");
-            assert_eq!(store.gets(), 2, "{n}: warm");
+            // Stamp table, include-source list, stored test build: fixed at
+            // either width, with no source/Markdown reads when no includes exist.
+            assert_eq!(store.gets(), 3, "{n}: warm");
             assert_eq!(encode_prepared(&warm), Some(bytes), "{n}");
             assert!(warm.built.iter().all(|b| b.frames.is_none()));
         }

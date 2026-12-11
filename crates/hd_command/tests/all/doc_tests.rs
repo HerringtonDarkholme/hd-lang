@@ -2,7 +2,7 @@
 //! `hd` block of a `##` comment as a program of its own beside the
 //! integration test file (`cli.test.doc.default`, `cli.test.program`),
 //! names it `doc <module>.<item>[i]` (`cli.test.doc.name`), reports it at
-//! its `##` line (`cli.test.doc.location`), and judges a compile-fail one
+//! its `##` line (`cli.test.doc.source`), and judges a compile-fail one
 //! by its code; `hd check --tests` leaves that one out
 //! (`cli.check.tests.doc`).
 

@@ -1,0 +1,1 @@
+Rendered documentation, not metadata.

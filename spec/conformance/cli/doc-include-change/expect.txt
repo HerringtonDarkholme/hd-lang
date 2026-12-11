@@ -1,0 +1,14 @@
+run: hd check --tests
+run: hd check --tests
+run: hd test
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+run: hd test
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+# Only the Markdown input changes; the include directive stays byte-identical.
+run: hd run change
+run: hd check --tests --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"unknown-name","file":"docs/example.md","line":2},{"kind":"summary","errors":1,"status":101}]
+run: hd test --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"unknown-name","file":"docs/example.md","line":2},{"kind":"summary","errors":1,"status":101}]

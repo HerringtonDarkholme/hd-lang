@@ -4201,6 +4201,7 @@ pub struct SourceFlags {
     pub path: String,
     pub tests_block: bool,
     pub fences: bool,
+    pub doc_includes: bool,
 }
 
 /// Each file's [`SourceFlags`], from its skim: an unchanged file's from
@@ -4221,6 +4222,7 @@ pub fn source_flags(
                 path: table.sources[m].1.clone(),
                 tests_block: skim.has_tests_block,
                 fences: skim.fences,
+                doc_includes: skim.doc_includes,
             }
         })
         .collect();

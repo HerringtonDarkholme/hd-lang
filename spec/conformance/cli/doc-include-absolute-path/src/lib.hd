@@ -1,0 +1,3 @@
+## @include("/outside.md")
+pub fn answer() -> i32:
+    +42

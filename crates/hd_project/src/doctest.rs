@@ -4,9 +4,24 @@
 //! file's text: the `##` blocks (`lex.doc.*`), the declaration each
 //! documents, and the fences. Each doc test becomes a synthetic program
 //! whose lines map back to the `##` lines they came from
-//! (`cli.test.doc.location`).
+//! (`cli.test.doc.source`).
 
 use std::fmt::Write as _;
+
+/// The literal path of a whole documentation-comment include line. This
+/// recognizes the CLI form only; loading and expansion belong to the CLI.
+#[must_use]
+pub fn doc_include_path(comment: &str) -> Option<&str> {
+    let text = comment.strip_prefix("##")?;
+    doc_include_text_path(text.strip_prefix(' ').unwrap_or(text))
+}
+
+/// The same include form after documentation markers have been removed.
+#[must_use]
+pub fn doc_include_text_path(text: &str) -> Option<&str> {
+    let text = text.trim_end_matches('\r');
+    text.strip_prefix("@include(\"")?.strip_suffix("\")")
+}
 
 /// One doc test.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,10 +141,11 @@ pub fn doc_tests(file: &str, text: &str) -> Vec<DocTest> {
     for (bi, b) in blocks.iter().enumerate() {
         // `lex.doc.module`: the first block, with no token before it and a
         // blank line after it, documents the module.
-        let before_blank = lines[..b.first].iter().all(|l| {
-            l.trim().is_empty()
-                || (l.trim_start().starts_with('#') && !l.trim_start().starts_with("##"))
-        });
+        let before_blank = bi == 0
+            && lines[..b.first].iter().all(|l| {
+                l.trim().is_empty()
+                    || (l.trim_start().starts_with('#') && !l.trim_start().starts_with("##"))
+            });
         let after_blank = lines.get(b.last + 1).is_none_or(|l| l.trim().is_empty());
         let item = if bi == 0 && before_blank && after_blank && b.indent == 0 {
             None

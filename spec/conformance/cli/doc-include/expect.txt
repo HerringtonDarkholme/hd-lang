@@ -1,0 +1,28 @@
+# One expansion feeds pages, agent text, summaries, links and named lookup.
+# The nested include contains a failing block; only the two direct blocks run.
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt
+same-text: site/pkg.html want/pkg.html.txt
+same-text: site/llms-full.txt want/llms-full.txt
+same-text: site/llms.txt want/llms.txt
+run: hd doc pkg.answer
+stdout: ## `answer`
+stdout:
+stdout: ```hd
+stdout: pub fn answer() -> i32
+stdout: ```
+stdout:
+stdout: Included answer summary. More detail.
+stdout:
+stdout: Example `doc pkg.answer[0]`:
+stdout: ```hd
+stdout: use pkg.{answer}
+stdout: use std.testing.assert_equal
+stdout:
+stdout: assert_equal(answer(), +42, reason="the included example runs")
+stdout: ```
+run: hd test --filter doc
+stdout: test result: ok. 2 passed; 0 failed; 0 ignored
+run: hd check --tests
+# The second check exercises the include-dependent stored-report path.
+run: hd check --tests

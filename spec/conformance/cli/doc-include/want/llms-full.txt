@@ -1,0 +1,27 @@
+# Module `pkg`
+
+Included package summary. More detail.
+
+See [`answer`](pkg.md#answer).
+
+@include("docs/nested.md")
+
+- [`answer`](#answer): Included answer summary.
+
+<a id="answer"></a>
+## `answer`
+
+```hd
+pub fn answer() -> i32
+```
+
+Included answer summary. More detail.
+
+Example `doc pkg.answer[0]`:
+```hd
+use pkg.{answer}
+use std.testing.assert_equal
+
+assert_equal(answer(), +42, reason="the included example runs")
+```
+

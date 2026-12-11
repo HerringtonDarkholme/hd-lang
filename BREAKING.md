@@ -29,6 +29,16 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Package and dependency documentation-comment lines of the form `## @include("PATH")` now read
+  Markdown relative to the package root for documentation and doc tests.
+  A missing, unreadable or outside-package path reports `doc-include`
+  instead of rendering that line literally. Remove the directive or use
+  an ordinary Markdown code span when the literal text is intended.
+
+- Documentation text now keeps trailing spaces, including Markdown hard
+  breaks, as `lex.doc.text` requires. Reflected documentation strings can
+  therefore include spaces that older builds removed.
+
 - Optimized checked builds preserve null-release observations during module
   initialization in std as well as user code. Reported no-op count totals
   can increase; update tools or tests that compare those totals exactly.

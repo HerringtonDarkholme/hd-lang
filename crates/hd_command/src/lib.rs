@@ -15,6 +15,7 @@ mod clean_cmd;
 mod dep_cmd;
 mod disk;
 mod doc_cmd;
+mod doc_include;
 mod durable_cmd;
 mod engine;
 mod fix;

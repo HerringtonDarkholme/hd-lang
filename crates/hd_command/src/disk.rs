@@ -39,6 +39,8 @@ pub struct DiskSources {
     /// The bytes read so far, by path: the driver's stamp step and its
     /// texts read a file once per listing (`hd_driver::stamps`).
     read: Arc<std::sync::Mutex<HashMap<String, Arc<[u8]>>>>,
+    /// Documentation-only views never replace compiler or reflection sources.
+    docs: Arc<std::sync::Mutex<crate::doc_include::Cache>>,
 }
 
 impl DiskSources {
@@ -70,6 +72,7 @@ impl DiskSources {
             identity: self.identity,
             partial: true,
             read: Arc::clone(&self.read),
+            docs: Arc::clone(&self.docs),
         }
     }
 
@@ -90,6 +93,9 @@ impl DiskSources {
     /// `hd check --fix` checks an edit before it writes it
     /// (`cli.check.fix.safe`).
     pub fn set_text(&mut self, path: &str, text: &str) {
+        if let Ok(mut docs) = self.docs.lock() {
+            docs.forget(path);
+        }
         if let Some(e) = self.files.iter_mut().find(|e| e.path == path) {
             e.size = text.len() as u64;
             e.stamp = Some(content_stamp(text.as_bytes()));
@@ -108,6 +114,11 @@ impl DiskSources {
 
     /// A listed path as it is on disk, relative to the package directory.
     pub fn display(&self, path: &str) -> String {
+        if Path::new(path).is_absolute()
+            && let Some(display) = self.docs.lock().ok().and_then(|docs| docs.display(path))
+        {
+            return display;
+        }
         match (&self.src, path.strip_prefix("src/")) {
             (Some(dir), Some(rest)) => format!("{dir}/{rest}"),
             _ => path.to_owned(),
@@ -129,6 +140,33 @@ impl DiskSources {
     pub fn disk_path(&self, path: &str) -> PathBuf {
         self.root.join(self.display(path))
     }
+
+    pub(crate) fn doc_text(
+        &self,
+        path: &str,
+        text: &str,
+    ) -> Result<Arc<crate::doc_include::Expanded>, Arc<crate::report::Diag>> {
+        self.docs
+            .lock()
+            .map_err(|e| Arc::new(crate::report::Diag::error(None, &e.to_string())))?
+            .expand(&self.root, path, text)
+    }
+
+    pub(crate) fn documentation(&self, text: &str) -> String {
+        self.docs
+            .lock()
+            .map_or_else(|_| text.to_owned(), |docs| docs.documentation(text))
+    }
+
+    pub(crate) fn with_doc_cache<R>(
+        &self,
+        f: impl FnOnce(&mut crate::doc_include::Cache, &Path) -> R,
+    ) -> Option<R> {
+        self.docs
+            .lock()
+            .ok()
+            .map(|mut docs| f(&mut docs, &self.root))
+    }
 }
 
 impl SourceSet for DiskSources {
@@ -136,6 +174,11 @@ impl SourceSet for DiskSources {
         self.files.clone()
     }
     fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        if Path::new(path).is_absolute()
+            && let Some(text) = self.docs.lock().ok().and_then(|docs| docs.original(path))
+        {
+            return Some(Arc::from(text.as_bytes()));
+        }
         if let Some((_, text)) = self.synthetic.iter().find(|(p, _)| p == path) {
             return Some(text.clone());
         }
