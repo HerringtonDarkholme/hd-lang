@@ -147,6 +147,7 @@ fn site(private: bool) -> Vec<DocFile> {
         scopes: &scopes,
         deps: &[],
         std: &std,
+        documentation: None,
     })
     .files
 }
@@ -294,6 +295,7 @@ fn name(private: bool, name: &str) -> Result<String, Vec<String>> {
             scopes: &[],
             deps: &[],
             std: &std,
+            documentation: None,
         },
         name,
     )
@@ -463,6 +465,7 @@ fn link_files(private: bool) -> super::Rendered {
         scopes: &scopes,
         deps: &[],
         std: &std,
+        documentation: None,
     })
 }
 
@@ -601,6 +604,7 @@ fn reexport_index(modules: &[Module<'_>], check: impl FnOnce(&crate::exports::Ex
         scopes: &[],
         deps: &[("json".to_owned(), "json".to_owned())],
         std: &std,
+        documentation: None,
     };
     check(&crate::exports::Exports::new(&p));
 }
@@ -773,6 +777,7 @@ fn links_and_pages_follow_reexports() {
         scopes: &scopes,
         deps: &[],
         std: &std,
+        documentation: None,
     });
     let pkg = file(&out.files, "pkg.md");
     assert!(

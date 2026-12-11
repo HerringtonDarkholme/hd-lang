@@ -221,8 +221,9 @@ done: the allocation it would save was never measured to matter.
   comments inside it, change no interface key and leave no stale
   position.
 
-- Doc tests map their spans back to the `##` line that holds them
-  ([`cli.test.doc.location`](../../spec/cli/command-line.md#r-cli.test.doc.location)).
+- Doc tests map their spans back to the comment or included Markdown line
+  that holds them
+  ([`cli.test.doc.source`](../../spec/cli/command-line.md#r-cli.test.doc.source)).
 
 ### 3.8 Diagnostic Records
 

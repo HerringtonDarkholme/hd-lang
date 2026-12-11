@@ -1,0 +1,40 @@
+use std.meta.{Structure, Describer, Field, Variant}
+
+struct Docs:
+    values: List[string?]
+
+impl[S] Describer[S] for Docs:
+    type Error = never
+    fn variant(&mut self, value: Variant[S]) -> Result[void, never]:
+        self.values.push(value.info.doc)
+        .Ok(())
+    fn member[F](&mut self, field: Field[S, F]) -> Result[void, never]:
+        self.values.push(field.info.doc)
+        .Ok(())
+
+trait Documentation:
+    fn docs() -> List[string?]
+
+impl[T] Documentation for T by Structure:
+    fn docs() -> List[string?]:
+        let mut result = Docs { values: [] }
+        _ := T::describe(&mut result)
+        result.values
+
+@derive(Documentation)
+enum Choice:
+    ## @include("docs/field.md")
+    Item(
+        ## @include("docs/field.md")
+        value: string,
+    )
+
+tests:
+    use std.testing.assert_equal
+
+    it("include directives stay raw in variant and member metadata"):
+        assert_equal(
+            Choice::docs(),
+            [.Some("@include(\"docs/field.md\")"), .Some("@include(\"docs/field.md\")")],
+            reason="CLI expansion does not rewrite compiler metadata",
+        )

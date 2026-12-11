@@ -1,0 +1,10 @@
+# Warm the ordinary checker report and test-build cache before changing Markdown.
+run: hd check --tests
+run: hd test
+exit: 1
+run: hd test --update
+same-text: docs/example.md want/example.md.txt
+same-text: src/lib.hd want/lib.hd.txt
+run: hd test
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+run: hd check --tests

@@ -150,6 +150,8 @@ pub struct FileSkim {
     /// Whether the text holds a fence (`` ``` ``), so it may hold a doc
     /// test.
     pub fences: bool,
+    /// A documentation include may hold tests even without a source fence.
+    pub doc_includes: bool,
     /// The header span of a top-level `pub fn main` or `main!`, which
     /// `cli.exe.unselected-main` is about.
     pub public_main: Option<(u32, u32)>,
@@ -213,17 +215,19 @@ impl FileSkim {
         };
         let use_paths = sk.uses.iter().map(path_of).collect();
         let use_shapes = sk.uses.iter().map(|&r| UseShape::of(text, r)).collect();
+        let docs = doc_key(text, lexed);
         FileSkim {
             source_hash: sk.source_hash,
             api_text_hash: sk.api_text_hash,
             template_text_hash: sk.template_text_hash,
             token_hash: sk.token_hash,
-            doc_hash: doc_key(text, lexed).0,
+            doc_hash: docs.0,
             len: u32::try_from(text.len()).unwrap_or(u32::MAX),
             has_tests_block: sk.bodies.iter().any(|b| b.kind == HeaderKind::Tests),
             host_marker: text.contains('@') && text.contains("host"),
             derives: text.contains("derive") || text.contains("Structure"),
             fences: text.contains("```"),
+            doc_includes: docs.2,
             public_main: main_header(true),
             private_main: main_header(false),
             newlines: (text.contains("it(") || text.contains("it_")).then(|| {
@@ -273,7 +277,7 @@ impl FileSkim {
         w.u8(u8::from(self.has_tests_block));
         w.u8(u8::from(self.host_marker));
         w.u8(u8::from(self.derives));
-        w.u8(u8::from(self.fences));
+        w.u8(u8::from(self.fences) | (u8::from(self.doc_includes) << 1));
         let span = |w: &mut Writer, span: Option<(u32, u32)>| match span {
             Some((lo, hi)) => {
                 w.u8(1);
@@ -320,7 +324,9 @@ impl FileSkim {
         let has_tests_block = r.u8() != 0;
         let host_marker = r.u8() != 0;
         let derives = r.u8() != 0;
-        let fences = r.u8() != 0;
+        let docs = r.u8();
+        let fences = docs & 1 != 0;
+        let doc_includes = docs & 2 != 0;
         let span = |r: &mut Reader<'_>| (r.u8() != 0).then(|| (r.u32(), r.u32()));
         let public_main = span(r);
         let private_main = span(r);
@@ -352,6 +358,7 @@ impl FileSkim {
             host_marker,
             derives,
             fences,
+            doc_includes,
             public_main,
             private_main,
             newlines,
@@ -390,14 +397,28 @@ fn written_path(line: &str) -> &str {
 /// lines above one token are a run: its documentation is read and hashed
 /// once, at the run's first line, not once per line (#2510). Cost: a
 /// binary search per doc comment, and the text of each documented
-/// token's block once.
-fn doc_key(text: &str, lexed: &Lexed) -> (Hash128, usize) {
+/// token's block once. The same census records whole include directives.
+fn doc_key(text: &str, lexed: &Lexed) -> (Hash128, usize, bool) {
     let mut bytes = 0;
+    let mut includes = false;
     let mut key = hd_base::StableHasher::new("own-docs-v2");
     if text.contains("##") {
         let toks = &lexed.tokens;
         let mut last = None;
         for (i, kind) in toks.com_kind.iter().enumerate() {
+            if matches!(
+                kind,
+                hd_syntax::CommentKind::Doc | hd_syntax::CommentKind::ModuleDoc
+            ) && super::doc_include_path(
+                &text[toks.com_start[i] as usize..toks.com_end[i] as usize],
+            )
+            .is_some()
+            {
+                let start = toks.line_start[toks.line_of(toks.com_start[i])] as usize;
+                includes |= text[start..toks.com_start[i] as usize]
+                    .chars()
+                    .all(char::is_whitespace);
+            }
             if *kind != hd_syntax::CommentKind::Doc {
                 continue;
             }
@@ -414,7 +435,7 @@ fn doc_key(text: &str, lexed: &Lexed) -> (Hash128, usize) {
             }
         }
     }
-    (key.finish(), bytes)
+    (key.finish(), bytes, includes)
 }
 
 /// Whether a top-level function header declares `main` or `main!`, and if
@@ -441,6 +462,22 @@ fn main_visibility(header: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::UseShape;
+
+    #[test]
+    fn include_discovery_uses_doc_comments_and_survives_the_skim_wire() {
+        let source = include_str!("file_skim_doc_include.hd");
+        let skim = super::FileSkim::of(source);
+        assert!(skim.doc_includes);
+        assert!(!skim.fences);
+        let mut w = hd_base::wire::Writer::default();
+        skim.write(&mut w);
+        let mut r = hd_base::wire::Reader::new(&w.bytes);
+        let restored = super::FileSkim::read(&mut r);
+        assert!(r.ok() && r.at_end());
+        assert!(restored.doc_includes);
+        assert!(!restored.fences);
+        assert!(!super::FileSkim::of(include_str!("file_skim_doc_include_string.hd")).doc_includes);
+    }
 
     /// Each attached documentation block is hashed once: the bytes hashed
     /// grow with the block, not with its square (#2510). The inputs are

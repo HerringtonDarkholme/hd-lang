@@ -1,0 +1,6 @@
+run: hd doc --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"doc-include","file":"src/lib.hd","line":1},{"kind":"summary","errors":1,"status":101}]
+run: hd test --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"doc-include","file":"src/lib.hd","line":1},{"kind":"summary","errors":1,"status":101}]

@@ -1,0 +1,4 @@
+## Missing guide.
+## @include("docs/absent.md")
+pub fn answer() -> i32:
+    +42

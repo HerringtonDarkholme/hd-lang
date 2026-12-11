@@ -58,6 +58,9 @@ pub struct Package<'a> {
     /// `hd doc std.…` renders (`cli.doc.name.std`) and what links into
     /// `std` check (`cli.doc.link.external`).
     pub std: &'a [Module<'a>],
+    /// A preloaded, documentation-only text view. Parsing and metadata
+    /// always use the module's original source.
+    pub documentation: Option<&'a dyn Fn(&str) -> String>,
 }
 
 /// One output file, by its path below the output directory.
@@ -396,8 +399,17 @@ fn module_page(
     foreign: bool,
 ) -> (Page, String) {
     let parse = hd_syntax::parse(m.text.as_bytes());
-    let module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
+    let mut module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
     let mut items: Vec<Item> = items::items(m.text, &parse, p.private, foreign);
+    if !foreign && let Some(expand) = p.documentation {
+        module_doc = expand(&module_doc);
+        for item in &mut items {
+            item.section.doc = expand(&item.section.doc);
+            for member in &mut item.members {
+                member.doc = expand(&member.doc);
+            }
+        }
+    }
     let full = if foreign {
         m.path.to_owned()
     } else {

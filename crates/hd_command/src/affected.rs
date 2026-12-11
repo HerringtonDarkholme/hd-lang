@@ -90,6 +90,17 @@ pub(crate) struct Stamps {
     new: std::collections::BTreeMap<String, (Hash128, Hash128)>,
 }
 
+/// A settled metadata match reuses its recorded content hash. Racy files
+/// have no stamp and must be read, for data files and documentation alike.
+pub(crate) fn held_hash(
+    old: Option<(Hash128, Hash128)>,
+    stamp: Option<Hash128>,
+) -> Option<Hash128> {
+    let stamp = stamp?;
+    let (was, hash) = old?;
+    (was == stamp).then_some(hash)
+}
+
 impl Stamps {
     /// The record of the package at `root`; none for a single file.
     pub(crate) fn at(root: &Path, single_file: bool) -> Stamps {
@@ -128,8 +139,7 @@ impl Stamps {
         read: impl FnOnce() -> Vec<u8>,
     ) -> Hash128 {
         if let Some(stamp) = stamp
-            && let Some(&(was, hash)) = self.old.get(rel)
-            && was == stamp
+            && let Some(hash) = held_hash(self.old.get(rel).copied(), Some(stamp))
         {
             self.new.insert(rel.to_owned(), (stamp, hash));
             return hash;

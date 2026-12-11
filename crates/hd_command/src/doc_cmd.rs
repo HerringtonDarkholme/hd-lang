@@ -117,10 +117,10 @@ fn document(
         return with_package(&program, &out, o.private, |package| {
             print_name(&program, package, &out, name, rep)
         })
-        .map_err(|e| rep.fail(&e))?;
+        .map_err(|errors| include_errors(rep, &errors))?;
     }
-    let rendered =
-        with_package(&program, &out, o.private, hd_doc::render).map_err(|e| rep.fail(&e))?;
+    let rendered = with_package(&program, &out, o.private, hd_doc::render)
+        .map_err(|errors| include_errors(rep, &errors))?;
     let files = rendered.files;
     // `cli.doc.dir`: `build/doc`, or `--out DIR` below the working directory.
     let dir = o
@@ -173,6 +173,7 @@ fn std_name(
         scopes: &[],
         deps: &[],
         std: &std,
+        documentation: None,
     };
     match hd_doc::lookup(&p, name) {
         Ok(text) => {
@@ -191,16 +192,17 @@ fn with_package<R>(
     out: &Output,
     private: bool,
     f: impl FnOnce(&hd_doc::Package<'_>) -> R,
-) -> Result<R, String> {
+) -> Result<R, Vec<Diag>> {
     let texts = module_texts(&program.sources, &program.entries, private)?;
     let modules = modules_of(&texts);
     let root_ident = hd_project::package_ident(&program.package);
     let deps = dependency_roots(program);
-    let std_names = std_names()?;
+    let std_names = std_names().map_err(|e| vec![Diag::error(None, &e)])?;
     let std: Vec<hd_doc::Module<'_>> = std_names
         .iter()
         .map(|(path, text)| hd_doc::Module { path, text })
         .collect();
+    let documentation = |text: &str| program.sources.documentation(text);
     Ok(f(&hd_doc::Package {
         name: &program.package,
         root: &root_ident,
@@ -210,6 +212,7 @@ fn with_package<R>(
         scopes: &out.scopes,
         deps: &deps,
         std: &std,
+        documentation: Some(&documentation),
     }))
 }
 
@@ -221,8 +224,11 @@ pub(crate) fn lint_broken_links(
     out: &Output,
     policy: hd_lint::Policy,
     reached: Option<&[bool]>,
-) -> Result<Vec<Diag>, String> {
-    let rendered = with_package(program, out, false, hd_doc::render)?;
+) -> Vec<Diag> {
+    let rendered = match with_package(program, out, false, hd_doc::render) {
+        Ok(rendered) => rendered,
+        Err(errors) => return errors,
+    };
     let mut findings = Vec::new();
     for broken in &rendered.broken {
         let Some(source) = broken_link_source(program, broken) else {
@@ -240,7 +246,7 @@ pub(crate) fn lint_broken_links(
             findings.push(diag.at(&program.sources.display(&source), None));
         }
     }
-    Ok(findings)
+    findings
 }
 
 /// The dependencies' keys with the root module of each package.
@@ -279,7 +285,7 @@ fn module_texts(
     sources: &disk::DiskSources,
     entries: &[String],
     main: bool,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<Vec<(String, String)>, Vec<Diag>> {
     let mut texts = Vec::new();
     for entry in sources.list() {
         let path = &entry.path;
@@ -294,8 +300,18 @@ fn module_texts(
             continue;
         }
         let Some(bytes) = sources.read(path) else {
-            return Err(format!("{}: cannot be read", sources.display(path)));
+            return Err(vec![
+                Diag::error(None, "cannot be read").at(&sources.display(path), None),
+            ]);
         };
+        let expanded = sources
+            .doc_text(path, &String::from_utf8_lossy(&bytes))
+            .map_err(|error| {
+                let mut errors = vec![(*error).clone()];
+                crate::report::relocate(&mut errors, |path| sources.display(path));
+                errors
+            })?;
+        let _ = expanded;
         texts.push((module, String::from_utf8_lossy(&bytes).into_owned()));
     }
     Ok(texts)
@@ -355,9 +371,11 @@ fn print_name(
                     .collect();
                 return Err(missing(name, &keys, rep));
             };
-            let texts = module_texts(&dep.sources, &[], false).map_err(|e| rep.fail(&e))?;
+            let texts = module_texts(&dep.sources, &[], false)
+                .map_err(|errors| include_errors(rep, &errors))?;
             let modules = modules_of(&texts);
             let root = hd_project::package_ident(&dep.name);
+            let documentation = |text: &str| dep.sources.documentation(text);
             let dep_package = hd_doc::Package {
                 name: &dep.name,
                 root: &root,
@@ -367,6 +385,7 @@ fn print_name(
                 scopes: &[],
                 deps: &[],
                 std: package.std,
+                documentation: Some(&documentation),
             };
             let prefix = format!("dep.{key}.");
             if item.is_empty() {
@@ -418,6 +437,11 @@ fn missing(name: &str, candidates: &[String], rep: &mut Reporter) -> ExitCode {
     rep.fail(&format!(
         "`hd doc {name}`: no documented item has this name{tail}"
     ))
+}
+
+fn include_errors(rep: &mut Reporter, errors: &[Diag]) -> ExitCode {
+    rep.diags(errors);
+    rep.finish(crate::HD_FAILURE)
 }
 
 /// `cli.doc.open`: opens the entry page with the platform's default program.

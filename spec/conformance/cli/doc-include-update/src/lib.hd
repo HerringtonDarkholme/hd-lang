@@ -1,0 +1,3 @@
+## @include("docs/example.md")
+pub fn answer() -> i32:
+    +42

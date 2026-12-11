@@ -1,0 +1,11 @@
+run: hd test
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+# This file exists only under the dependency root, not the caller root.
+run: hd doc dep.docs_dep.answer
+stdout: ## `answer`
+stdout:
+stdout: ```hd
+stdout: pub fn answer() -> i32
+stdout: ```
+stdout:
+stdout: Dependency guide resolved from its own package root.

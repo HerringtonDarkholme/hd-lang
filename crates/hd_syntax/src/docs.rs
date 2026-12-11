@@ -59,7 +59,9 @@ pub(crate) fn column_of(src: &str, toks: &TokenBuf, start: u32) -> u16 {
 fn line_text<'s>(src: &'s str, toks: &TokenBuf, comment: usize) -> &'s str {
     let text = &src[toks.com_start[comment] as usize..toks.com_end[comment] as usize];
     let text = text.strip_prefix("##").unwrap_or(text);
-    text.strip_prefix(' ').unwrap_or(text).trim_end()
+    text.strip_prefix(' ')
+        .unwrap_or(text)
+        .trim_end_matches('\r')
 }
 
 fn joined(src: &str, toks: &TokenBuf, comments: impl Iterator<Item = usize>) -> String {
@@ -97,6 +99,23 @@ pub fn module_doc_text(src: &str, toks: &TokenBuf) -> String {
 mod tests {
     use super::{doc_text, module_doc_text};
     use crate::{Decl, parse};
+
+    #[test]
+    fn documentation_keeps_markdown_hard_break_spaces() -> Result<(), &'static str> {
+        let source = include_str!("docs_hard_break.hd");
+        let parsed = parse(source.as_bytes());
+        let declaration = parsed
+            .tree
+            .root()
+            .children()
+            .find_map(Decl::cast)
+            .ok_or("missing declaration")?;
+        assert_eq!(
+            doc_text(source, &parsed.tokens, declaration.node().first_token()),
+            "First line.  \nSecond line."
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_distant_doc_does_not_attach_across_many_declarations() {

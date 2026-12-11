@@ -1,0 +1,3 @@
+## @include("docs/guide.md")
+pub fn answer() -> i32:
+    +7

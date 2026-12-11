@@ -505,3 +505,11 @@ durable-run-finished	cli.durable.start,cli.durable.id.json,cli.durable.store,cli
 durable-unsupported	cli.durable.unsupported,cli.resume.list.detail
 durable-resume-refused	cli.resume.none,cli.resume.refused,cli.resume.cancel.refused,cli.resume.cap,cli.durable.engine
 fmt-closure-arguments	cli.fmt.meaning,cli.fmt.idempotent,cli.fmt.width.unbreakable,cli.fmt.suite.value,cli.fmt.width.comma-groups
+doc-include	cli.doc.include,cli.doc.include.readers,cli.doc.include.nested,cli.doc.summary,cli.doc.html,cli.doc.name,cli.doc.llms-full,cli.test.doc.default
+doc-include-missing	cli.doc.include.read,cli.doc.include.span
+doc-include-parent-path	cli.doc.include.path,cli.doc.include.span
+doc-include-absolute-path	cli.doc.include.path
+doc-include-unreadable	cli.doc.include.read
+doc-include-update	cli.doc.include.update,cli.test.doc.source
+doc-include-change	cli.doc.include.readers,cli.test.doc.source
+doc-include-metadata	cli.doc.include.metadata,cli.doc.name.dependency,cli.doc.include.path,cli.doc.include.readers
