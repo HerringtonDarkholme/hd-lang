@@ -2250,6 +2250,20 @@ impl Body {
         &self.extra[start..start + r.len as usize]
     }
 
+    /// Sub-body `sub` keeps its id with no parameters, and its parameter
+    /// locals stop being parameters, so no pass places them. Used where a
+    /// deleted closure's sub-body stays as an empty block
+    /// (`ir::copy`'s renumbering, `hd_opt::dead`). Cost: its parameters.
+    pub fn clear_sub_params(&mut self, sub: usize) {
+        let r = self.sub_params[sub];
+        let start = r.start as usize + 1;
+        for i in start..start + r.len as usize {
+            let l = self.extra[i] as usize;
+            self.local_flags[l] &= !local_flags::PARAM;
+        }
+        self.sub_params[sub] = hd_base::Range32::default();
+    }
+
     /// Whether sub-body `sub` is a generic local function's
     /// ([`sub_flags::GENERIC`]).
     #[must_use]
