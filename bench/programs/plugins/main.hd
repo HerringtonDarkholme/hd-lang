@@ -20,7 +20,7 @@ impl Score for DepthBias:
     fn value(&self, value: i64, depth: usize) -> i64:
         value + i64(depth) * self.bias
 
-trait Sink:
+trait Sink < ?Copy:
     fn emit(&mut self, value: i64, depth: usize) -> void
 
 struct Totals:

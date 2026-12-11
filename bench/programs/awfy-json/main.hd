@@ -50,7 +50,7 @@ impl HashIndexTable:
     fn get(&self, name: string) -> i32:
         i32(self.table[self.slot(name)]) - 1
 
-trait JsonValue:
+trait JsonValue < ?Copy:
     fn is_object(&self) -> bool:
         false
     fn is_array(&self) -> bool:
