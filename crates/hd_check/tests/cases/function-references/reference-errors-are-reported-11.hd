@@ -1,0 +1,12 @@
+# @dump: diagnostics
+# A variant is `Enum.Variant`: `::` names no variant, and the error says
+# how to write one, for a unit variant and one with fields.
+enum Index:
+    All
+    One(i32)
+
+fn every() -> Index:
+    Index::All
+
+fn one() -> Index:
+    Index::One(3)
