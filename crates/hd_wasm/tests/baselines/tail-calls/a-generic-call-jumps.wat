@@ -2,21 +2,28 @@
 (module
   (func $"count[usize]" (param $x i32) (param $n i64) (result i64)
     ;; 6 |     if n == 0:
-    local.get $n
-    i64.const 0
-    i64.eq
-    if
-    ;; 7 |         return 0
+    loop
+      local.get $n
       i64.const 0
-      return
+      i64.eq
+      if
+    ;; 7 |         return 0
+        i64.const 0
+        return
     ;; 6 |     if n == 0:
-    end
+      end
     ;; 8 |     count(x, n - 1)
-    local.get $x
-    local.get $n
-    i64.const 1
-    i64.sub
-    return_call $"count[usize]"
+      local.get $x
+      local.get $n
+      i64.const 1
+      i64.sub
+      local.set $n
+      local.set $x
+      br 0
+    ;; 6 |     if n == 0:
+      return
+    end
+    unreachable
   )
   (func $count_ints (param $n i64) (result i64)
     ;; 11 |     count(1, n)

@@ -3,7 +3,8 @@
 //! LLVM's `TailCallElim` marks a call `tail` and its instruction
 //! selection then checks the call is in tail position
 //! (`isInTailCallPosition`). The mark is an optimization, never a
-//! language guarantee, and it does not turn recursion into a loop.
+//! language guarantee. A backend turns a marked call of the body's own
+//! function into a jump back to its start (`hd_wasm::tail`, #2915).
 //!
 //! A `Call` or `CallValue` is marked when all of these hold, each read
 //! from what the passes already wrote:
@@ -34,6 +35,22 @@
 //!    callee does (no `return_word::BORROWED`, no borrowed root result
 //!    of a counted type).
 //! 4. **No state machine:** the sub-body never suspends.
+//! 5. **Or, for a call of the body's own item, its value reaches the
+//!    result through wrapping adds** (#2915): tail recursion modulo
+//!    addition, as LLVM's `TailRecursionElimination` accumulator and
+//!    Pion's `pir_tco` do. The call's value is one operand of an add of a
+//!    32- or 64-bit integer that wraps, `+` in a build where it wraps
+//!    (`types.arith.release`) or `int_wrapping_add` in any
+//!    (`types.arith.always`), and of nothing else; the add's value
+//!    reaches the result by rules 1 and 5. Between the call and the add
+//!    only quiet statements and settled ones run ([`settled`]): reads of
+//!    locals no call can write and `Prim`s on integers that never trap in
+//!    the build, which a backend may compute before the call. Since
+//!    wrapping addition is associative and commutative, a backend may
+//!    sum the add's other operands into an accumulator, jump back, and
+//!    add the accumulator where the function returns; no add can trap,
+//!    so the panics and their order stay. A tree sum such as
+//!    `check(left) + check(right)` marks the call evaluated last.
 //!
 //! The backend adds its own frame (`crates/hd_wasm/DESIGN.md` §23.42):
 //! it lowers a marked call only where its exit adds nothing but popping
@@ -41,30 +58,35 @@
 //! agree. Release only: dev keeps every frame, so a panic's backtrace
 //! stays whole.
 //!
-//! Cost: one census of the block lists and the count records, O(N), and
-//! one walk up the blocks per instruction asked, memoized, so O(N) in
-//! all; [`super::frame::uses`] once, only for a body with a frame slot
-//! or frame cell and a call in tail position.
+//! Cost: one census of the block lists, the count records and the
+//! operands of `Prim`s and calls, O(N), and one walk up the blocks per
+//! instruction asked, memoized, so O(N) in all; [`super::frame::uses`]
+//! once, only for a body with a frame slot or frame cell and a call in
+//! tail position.
 
 use super::{OwnCx, Tri};
 use crate::ir::count::{At, Info, Part};
 use crate::ir::{
-    Body, BodyKind, CaptureMode, IntrinsicOp, NONE, Storage, Tag, Topology, return_word, sub_flags,
-    u32_of,
+    Body, BodyKind, Callee, CaptureMode, IntrinsicOp, NONE, PrimOp, Ref, Storage, Tag, Topology,
+    return_word, sub_flags, u32_of,
 };
+use hd_types::{Prim, Ty};
 
 /// Whether each instruction's value is its sub-body's result with nothing
-/// run after it: not asked yet, being asked, yes or no.
+/// run after it: not asked yet, being asked, yes, through wrapping adds
+/// only (rule 5), or no.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tail {
     Unknown,
     Asking,
     Yes,
+    Sum,
     No,
 }
 
-/// Writes `b.tail_calls` for elaborated body `b` (`Phase::Elaborated`).
-pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
+/// Writes `b.tail_calls` for elaborated body `b` (`Phase::Elaborated`);
+/// `wraps` says the build's integer `+` wraps (`types.arith.release`).
+pub fn mark(b: &mut Body, cx: &dyn OwnCx, wraps: bool) {
     b.tail_calls.clear();
     let n = b.len();
     if n == 0 {
@@ -75,6 +97,9 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
     if !roots.contains(&true) {
         return;
     }
+    // The five passes below over the instructions; the block lists and
+    // operand records they read are charged where read.
+    crate::work::tail_work(5 * n);
     // Per local, whether its drop runs nothing: a value that counts
     // nothing and has no `Drop` hook, in a register or a frame slot. The
     // frame's slots go when the frame does (rule 2).
@@ -101,7 +126,9 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
             continue;
         }
         let mut after = NONE;
-        for &x in b.record(b.data[blk][0]).iter().rev() {
+        let list = b.record(b.data[blk][0]);
+        crate::work::tail_work(list.len());
+        for &x in list.iter().rev() {
             if let Some(slot) = next.get_mut(x as usize) {
                 *slot = after;
                 if !quiet(x as usize) {
@@ -121,12 +148,64 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
             *c = true;
         }
     }
+    // Rule 5: the locals a call cannot write, held in no cell, slot or
+    // capture; and how often each value is an operand of a `Prim` or a
+    // call, so a value an add takes is used nowhere else.
+    let mut held = vec![false; b.local_ty.len()];
+    for &(_, l, _) in &b.storage {
+        held[l.idx()] = true;
+    }
+    for l in &b.cap_local {
+        held[l.idx()] = true;
+    }
+    let mut uses = vec![0u8; n];
+    let mut taker = vec![NONE; n];
+    for i in 0..n {
+        let operands = match b.tags[i] {
+            Tag::Prim => b.record(b.data[i][1]),
+            Tag::Call => b.call_args(i),
+            _ => &[],
+        };
+        crate::work::tail_work(operands.len());
+        for &v in operands {
+            if v & Ref::CONST_BIT == 0
+                && let Some(u) = uses.get_mut(v as usize)
+            {
+                *u = u.saturating_add(1);
+                taker[v as usize] = u32_of(i);
+            }
+        }
+    }
+    // Per listed instruction, its place in its list and how many
+    // statements before it there block rule 5: they run code and are not
+    // settled. No statement between two of a list blocks when the later
+    // one's count is the earlier one's, plus one if that one blocks.
+    let mut place = vec![(0u32, 0u32); n];
+    for blk in 0..n {
+        if b.tags[blk] != Tag::Block {
+            continue;
+        }
+        let mut count = 0;
+        let list = b.record(b.data[blk][0]);
+        crate::work::tail_work(list.len());
+        for (k, &x) in (0u32..).zip(list) {
+            if let Some(slot) = place.get_mut(x as usize) {
+                *slot = (k, count);
+                count += u32::from(!quiet(x as usize) && !settled(b, &held, wraps, x as usize));
+            }
+        }
+    }
     let mut walk = Walk {
         b,
+        cx,
+        wraps,
+        taker: &taker,
+        place: &place,
         topo: &topo,
         next: &next,
         roots: &roots,
         chain_quiet: &chain_quiet,
+        uses: &uses,
         memo: vec![Tail::Unknown; n],
     };
     let mut marked = Vec::new();
@@ -135,13 +214,14 @@ pub fn mark(b: &mut Body, cx: &dyn OwnCx) {
             continue;
         }
         let sub = topo.sub[c] as usize;
-        if !roots.get(sub).copied().unwrap_or(false)
-            || b.ty[c] != b.ty[b.sub_root[sub] as usize]
-            || !in_tail(&mut walk, u32_of(c))
-        {
+        if !roots.get(sub).copied().unwrap_or(false) || b.ty[c] != b.ty[b.sub_root[sub] as usize] {
             continue;
         }
-        marked.push(u32_of(c));
+        let tail = in_tail(&mut walk, u32_of(c));
+        let own = || matches!(b.callee(c), Some(Callee::Item { def, .. }) if def == b.item);
+        if tail == Tail::Yes || (tail == Tail::Sum && b.tags[c] == Tag::Call && own()) {
+            marked.push(u32_of(c));
+        }
     }
     if marked.is_empty() {
         return;
@@ -253,32 +333,38 @@ fn param_owned(b: &Body, op: u32, i: usize) -> bool {
 /// it, per the chain of rule 1: a value to the next statement of its list
 /// (a plain `Return` of it, a `Break` with it to a target in tail
 /// position, or none, where it is its block's tail), a block to its
-/// owner. Each step goes to an enclosing instruction, so the chain ends;
-/// every instruction on it takes the answer, so each is walked once.
-fn in_tail(w: &mut Walk<'_>, x: u32) -> bool {
+/// owner, or by rule 5 a value to the wrapping add that takes it. Each
+/// step goes to a later or enclosing instruction, so the chain ends;
+/// every instruction on it takes the answer, `Sum` from the first add
+/// back, so each is walked once.
+fn in_tail(w: &mut Walk<'_>, x: u32) -> Tail {
     let mut chain = Vec::new();
     let mut at = x;
-    let answer = loop {
+    let mut answer = loop {
         match w.memo[at as usize] {
-            Tail::Yes => break true,
-            Tail::No | Tail::Asking => break false,
             Tail::Unknown => {}
+            Tail::Asking => break Tail::No,
+            known => break known,
         }
         w.memo[at as usize] = Tail::Asking;
-        chain.push(at);
+        crate::work::tail_work(1);
         let step = if w.b.tags[at as usize] == Tag::Block {
             block_step(w.b, w.topo, w.roots, at)
         } else {
             value_step(w, at)
         };
+        chain.push((at, matches!(step, Step::Sum(_))));
         match step {
-            Step::Exit => break true,
-            Step::Out => break false,
-            Step::To(up) => at = up,
+            Step::Exit => break Tail::Yes,
+            Step::Out => break Tail::No,
+            Step::To(up) | Step::Sum(up) => at = up,
         }
     };
-    for k in chain {
-        w.memo[k as usize] = if answer { Tail::Yes } else { Tail::No };
+    for (k, sum) in chain.into_iter().rev() {
+        if sum && answer != Tail::No {
+            answer = Tail::Sum;
+        }
+        w.memo[k as usize] = answer;
     }
     answer
 }
@@ -286,10 +372,17 @@ fn in_tail(w: &mut Walk<'_>, x: u32) -> bool {
 /// What the chain of rule 1 reads, and its memo.
 struct Walk<'a> {
     b: &'a Body,
+    cx: &'a dyn OwnCx,
+    wraps: bool,
+    taker: &'a [u32],
+    /// Per listed instruction, its place in its list and how many
+    /// statements before it there block rule 5.
+    place: &'a [(u32, u32)],
     topo: &'a Topology,
     next: &'a [u32],
     roots: &'a [bool],
     chain_quiet: &'a [bool],
+    uses: &'a [u8],
     memo: Vec<Tail>,
 }
 
@@ -300,6 +393,8 @@ enum Step {
     Out,
     /// It is the value of this enclosing instruction.
     To(u32),
+    /// It is an operand of this wrapping add (rule 5).
+    Sum(u32),
 }
 
 fn value_step(w: &Walk<'_>, x: u32) -> Step {
@@ -309,6 +404,18 @@ fn value_step(w: &Walk<'_>, x: u32) -> Step {
         return Step::Out;
     }
     let after = w.next[x as usize];
+    // Rule 5: the add that takes it, later in its list, past values that
+    // read no memory and cannot trap.
+    let add = w.taker[x as usize];
+    if add != NONE
+        && topo.blk.get(add as usize) == Some(&blk)
+        && let ((at, before), (end, until)) = (w.place[x as usize], w.place[add as usize])
+        && at < end
+        && until == before + u32::from(b.tags[x as usize] == Tag::Call)
+        && sums(w, x, add)
+    {
+        return Step::Sum(add);
+    }
     if after == NONE {
         // The last statement that runs: the block's value, or a value of
         // the unit type its unit block ends with.
@@ -344,6 +451,82 @@ fn value_step(w: &Walk<'_>, x: u32) -> Step {
     }
 }
 
+/// Whether `a` is a wrapping add of integer `v` and one other value
+/// (rule 5): `+` in a build where it wraps, or `int_wrapping_add`, of a
+/// 32- or 64-bit integer, with `v` an operand of nothing else.
+fn sums(w: &Walk<'_>, v: u32, a: u32) -> bool {
+    let b = w.b;
+    let (vi, ai) = (v as usize, a as usize);
+    let ty = b.ty[ai];
+    let wide = [Prim::I32, Prim::I64, Prim::U32, Prim::U64, Prim::Usize]
+        .into_iter()
+        .any(|p| ty == Ty::prim(p));
+    let ops = match b.tags[ai] {
+        Tag::Prim if w.wraps && PrimOp::from_u32(b.data[ai][0]) == Some(PrimOp::Add) => {
+            b.record(b.data[ai][1])
+        }
+        Tag::Call if b.callee(ai).is_some_and(|c| w.cx.wrapping_add(&c)) => b.call_args(ai),
+        _ => return false,
+    };
+    wide && b.ty[vi] == ty
+        && w.uses.get(vi) == Some(&1)
+        && ops.len() == 2
+        && ops.iter().filter(|&&o| o == v).count() == 1
+}
+
+/// Whether statement `i` computes a value from constants and locals no
+/// call writes, reads no memory and cannot trap (rule 5), so a backend
+/// may compute it before a call it follows: a read of such a local, or a
+/// `Prim` whose operator never traps in this build.
+fn settled(b: &Body, held: &[bool], wraps: bool, i: usize) -> bool {
+    match b.tags[i] {
+        Tag::Read => {
+            let place = b.view(b.data[i][0]);
+            place.whole()
+                && place
+                    .local()
+                    .is_some_and(|l| held.get(l as usize) == Some(&false))
+        }
+        // On integers and `bool` only: a string's `==` reads memory.
+        Tag::Prim
+            if !(b.record(b.data[i][1]).iter()).all(|&o| {
+                o & Ref::CONST_BIT != 0 || b.ty.get(o as usize).is_some_and(|&t| scalar(t))
+            }) =>
+        {
+            false
+        }
+        Tag::Prim => match PrimOp::from_u32(b.data[i][0]) {
+            Some(
+                PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Neg | PrimOp::Shl | PrimOp::Shr,
+            ) => wraps,
+            Some(
+                PrimOp::BitAnd
+                | PrimOp::BitOr
+                | PrimOp::BitXor
+                | PrimOp::Not
+                | PrimOp::Eq
+                | PrimOp::Ne
+                | PrimOp::Lt
+                | PrimOp::Le
+                | PrimOp::Gt
+                | PrimOp::Ge
+                | PrimOp::Conv
+                | PrimOp::Min
+                | PrimOp::Max,
+            ) => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether `t` is an integer or `bool`.
+fn scalar(t: Ty) -> bool {
+    Prim::ALL
+        .into_iter()
+        .any(|p| (p.is_integer() || p == Prim::Bool) && t == Ty::prim(p))
+}
+
 fn block_step(b: &Body, topo: &Topology, roots: &[bool], blk: u32) -> Step {
     if topo.is_root[blk as usize] {
         let sub = topo.sub[blk as usize] as usize;
@@ -370,5 +553,110 @@ fn block_step(b: &Body, topo: &Topology, roots: &[bool], blk: u32) -> Step {
         Step::To(owner)
     } else {
         Step::Out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{OwnCx, Pass};
+    use super::mark;
+    use crate::ir::{Body, BodyKind, Callee, PrimOp, Providers, Ref, Tag, TirBuilder};
+    use hd_base::{DefId, NodeIdx};
+    use hd_types::{Prim, Ty, TyList};
+
+    const I64: Ty = Ty::prim(Prim::I64);
+    const F64: Ty = Ty::prim(Prim::F64);
+    const ME: u32 = 1;
+
+    /// A body that never suspends and counts nothing.
+    struct Plain;
+
+    impl OwnCx for Plain {
+        fn temporary_owner_name(&self) -> hd_base::Symbol {
+            hd_base::Symbol::NONE
+        }
+        fn suspending(&self, _: DefId) -> bool {
+            false
+        }
+        fn counted(&self, _: Ty) -> bool {
+            false
+        }
+        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
+            Pass::Lent
+        }
+        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
+            Pass::Lent
+        }
+        fn may_write(&self, _: &Callee) -> bool {
+            true
+        }
+        fn parts(&self, _: Ty, _: Option<u32>, _: &mut Vec<Ty>) -> bool {
+            false
+        }
+        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
+            Pass::Lent
+        }
+        fn holds_coll(&self, _: Ty) -> bool {
+            false
+        }
+    }
+
+    /// `if c: (if c: ... callee() + 0 + 1 + ... ) else: 0`, `depth` deep,
+    /// with `width` adds of constants after the call, of type `ty`.
+    fn nested(callee: u32, width: u64, depth: usize, ty: Ty) -> (Body, u32) {
+        fn level(b: &mut TirBuilder, callee: u32, width: u64, d: usize, ty: Ty) -> (Ref, u32) {
+            let n = NodeIdx::NONE;
+            if d == 0 {
+                let def = DefId::from_raw(callee);
+                let targs = TyList::EMPTY;
+                let call = b.call(&Callee::Item { def, targs }, &[], Providers::None, ty, n);
+                let mut v = call;
+                for k in 0..width {
+                    let c = b.const_value(ty, k);
+                    v = b.prim(PrimOp::Add as u32, &[v, c], ty, n);
+                }
+                return (v, call.0);
+            }
+            let yes = b.const_value(Ty::BOOL, 1);
+            let then = b.open_block();
+            let (inner, call) = level(b, callee, width, d - 1, ty);
+            let then = b.close_block(then, Some(inner), ty, n);
+            let other = b.open_block();
+            let zero = b.const_value(ty, 0);
+            let other = b.close_block(other, Some(zero), ty, n);
+            let arms = b.refs_record(&[then, other]);
+            (b.emit(Tag::If, yes.0, arms, ty, n), call)
+        }
+        let mut b = TirBuilder::new(DefId::from_raw(ME), BodyKind::Fn);
+        let root = b.open_block();
+        let (value, call) = level(&mut b, callee, width, depth, ty);
+        let root = b.close_block(root, Some(value), ty, NodeIdx::NONE);
+        let body = b.finish(root, &[]).unwrap_or_else(|e| panic!("{e:?}"));
+        (body, call)
+    }
+
+    #[test]
+    fn a_call_of_itself_that_wrapping_adds_take_is_marked() {
+        let (mut b, call) = nested(ME, 3, 2, I64);
+        mark(&mut b, &Plain, true);
+        assert_eq!(b.tail_calls, [call]);
+        // Where `+` panics on overflow, another function's call, and a
+        // float sum: no mark.
+        for (wraps, callee, ty) in [(false, ME, I64), (true, ME + 1, I64), (true, ME, F64)] {
+            let (mut b, _) = nested(callee, 3, 2, ty);
+            mark(&mut b, &Plain, wraps);
+            assert_eq!(b.tail_calls, [], "{wraps} {callee}");
+        }
+    }
+
+    #[test]
+    fn marking_work_is_linear_at_width_1000_and_depth_20() {
+        for (width, depth) in [(1, 0), (1000, 0), (1, 20), (1000, 20)] {
+            let (mut b, call) = nested(ME, width, depth, I64);
+            let n = b.len() as u64;
+            let ((), work) = crate::work::count_tail_work(|| mark(&mut b, &Plain, true));
+            assert_eq!(b.tail_calls, [call]);
+            assert!(work <= 12 * n, "{width} x {depth}: {work} for {n}");
+        }
     }
 }

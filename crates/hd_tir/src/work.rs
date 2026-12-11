@@ -11,6 +11,17 @@ thread_local! {
     static HOIST_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
     static FORWARD_USES: Cell<Option<u64>> = const { Cell::new(None) };
     static SHORT_ROOT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static TAIL_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the tail-call marks' work (`own::tail`) on this thread: each
+/// instruction a census reads, and each step of the walk to the exit.
+pub fn count_tail_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&TAIL_STEPS, run)
+}
+
+pub(crate) fn tail_work(n: usize) {
+    charge(&TAIL_STEPS, n);
 }
 
 /// Runs `run` with `key` counting from zero, then restores the caller's.

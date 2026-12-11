@@ -1007,6 +1007,10 @@ impl OwnCx for Env<'_> {
         matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("ptr_ref"))
     }
 
+    fn wrapping_add(&self, callee: &Callee) -> bool {
+        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("int_wrapping_add"))
+    }
+
     fn raw_addresses(&self, callee: &Callee) -> u32 {
         let Callee::Item { def, .. } = callee else {
             return 0;
@@ -2387,7 +2391,8 @@ impl Env<'_> {
         // The calls a release build may lower as tail calls, last: every
         // statement after a call is final (`hd_tir::own::tail`, #2422).
         if self.run.level == hd_base::OptLevel::Optimized {
-            hd_tir::own::tail::mark(&mut body, self);
+            let wraps = self.run.build_profile == hd_base::BuildProfile::Release;
+            hd_tir::own::tail::mark(&mut body, self, wraps);
         }
         // The form a backend emits and the store keeps, held to the owned
         // verifier as the passes' output is, with the elaborated phase's

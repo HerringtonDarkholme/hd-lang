@@ -380,6 +380,11 @@ pub trait OwnCx {
     fn list_element(&self, _ty: Ty) -> Option<Ty> {
         None
     }
+    /// Whether a call of `callee` adds its two integer arguments and
+    /// wraps in every build (`int_wrapping_add`, `types.arith.always`).
+    fn wrapping_add(&self, _callee: &Callee) -> bool {
+        false
+    }
     /// Whether `callee` is a pointer's `as_ref` (`ptr_ref`).
     fn pointer_ref(&self, _callee: &Callee) -> bool {
         false

@@ -3868,9 +3868,10 @@ impl Module {
                 Ins::CallIndirect(sig, _) => Some(symbols.signature(sig).1.clone()),
                 _ => None,
             };
-            hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+            hd_sched::par_each_mut(&mut self.funcs, |k, f| {
                 if let Some(f) = f {
-                    crate::tail::lower(f, &results);
+                    let me = SymId(u32::try_from(k).unwrap_or(u32::MAX));
+                    crate::tail::lower(f, me, &results);
                 }
             });
         }

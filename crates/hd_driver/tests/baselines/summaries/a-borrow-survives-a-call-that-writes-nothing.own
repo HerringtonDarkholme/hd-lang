@@ -55,7 +55,7 @@ fn depth(node: &Node) -> usize:
         .Some(left) => 1 + depth(left)
 >   %2 = Ref local [*$1] : &Node
 >   %3 = LoanBegin %2 #0 : ()
->   %4 = Call app/main/depth[] (%2) : usize
+>   %4 = Call app/main/depth[] (%2) tail : usize
 >   %5 = LoanClose %3 : ()
 >   %6 = LoanEnd [%2] : ()
 >   %7 = Prim Add [1:usize %4] : usize
@@ -89,7 +89,7 @@ fn check(node: &Node) -> i64:
                 .None => 1 + check(left)
 >   %3 = Ref local [*$1] : &Node
 >   %4 = LoanBegin %3 #0 : ()
->   %5 = Call app/main/check[] (%3) : i64
+>   %5 = Call app/main/check[] (%3) tail : i64
 >   %6 = LoanClose %4 : ()
 >   %7 = LoanEnd [%3] : ()
 >   %8 = Prim Add [1:i64 %5] : i64
@@ -105,7 +105,7 @@ fn check(node: &Node) -> i64:
 >   %15 = Prim Add [1:i64 %12] : i64
 >   %16 = Ref local [*$2] : &Node
 >   %17 = LoanBegin %16 #0 : ()
->   %18 = Call app/main/check[] (%16) : i64
+>   %18 = Call app/main/check[] (%16) tail : i64
 >   %19 = LoanClose %17 : ()
 >   %20 = LoanEnd [%16] : ()
 >   %21 = Prim Add [%15 %18] : i64

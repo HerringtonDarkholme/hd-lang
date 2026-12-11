@@ -1,0 +1,72 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Recursion that adds to its own call's result (#2915) loops in a
+# release build and recurses in dev; every build prints the same. A
+# linear sum, a tree sum and `fib`, each of i64, u32 and usize; a sum
+# that ends exactly at `i64::max_value()` by `+`, which adds in a
+# different order when it loops; `wrapping_add` past the edge, which
+# wraps in every build; a later operand read after the call; a plain
+# self tail call that counts down; and a function that keeps its call
+# because an operand prints.
+use std.num.Integer
+
+struct Node:
+    left: (*Node)?
+    right: (*Node)?
+
+fn make(depth: i32) -> *Node:
+    if depth == 0:
+        box(Node { left: .None, right: .None })
+    else:
+        box(Node { left: .Some(make(depth - 1)), right: .Some(make(depth - 1)) })
+
+fn check(node: &Node) -> i64:
+    match node.left:
+        .None => 1
+        .Some(left) =>
+            match node.right:
+                .None => 1 + check(left)
+                .Some(right) => check(left) + check(right) + 1
+
+fn fib(n: i32) -> i32:
+    if n < 2: n else: fib(n - 1) + fib(n - 2)
+
+fn sum_to(n: i64) -> i64:
+    if n == 0: 0 else: n + sum_to(n - 1)
+
+fn sum_u32(n: u32) -> u32:
+    if n == 0: 0 else: sum_u32(n - 1) + n * 2
+
+fn count_usize(n: usize) -> usize:
+    if n == 0:
+        return 0
+    1 + count_usize(n - 1)
+
+fn to_edge(n: i64, step: i64) -> i64:
+    if n == 0: i64::max_value() - 1000 * step else: step + to_edge(n - 1, step)
+
+fn wrap(n: i64) -> i64:
+    if n == 0: 0 else: (i64::max_value() / 3).wrapping_add(wrap(n - 1))
+
+fn countdown(n: i64) -> i64:
+    if n <= 0: n else: countdown(n - 3)
+
+fn noisy(n: i64) -> i64 $ Console:
+    if n == 0:
+        return 0
+    noisy(n - 1) + tick(n)
+
+fn tick(n: i64) -> i64 $ Console:
+    println("tick $n")
+    n
+
+pub fn main() -> void $ Console:
+    println("check ${check(make(10))}")
+    println("fib ${fib(20)}")
+    println("sum_to ${sum_to(5000)}")
+    println("sum_u32 ${sum_u32(5000)}")
+    println("count_usize ${count_usize(5000)}")
+    println("to_edge ${to_edge(1000, 3)} ${to_edge(1000, 3) == i64::max_value()}")
+    println("wrap ${wrap(7)}")
+    println("countdown ${countdown(5000)}")
+    println("noisy ${noisy(3)}")

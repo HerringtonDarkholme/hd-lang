@@ -1,0 +1,39 @@
+# @dump: wat
+# @build: release
+# A call of the function itself whose result only wrapping adds take on
+# the way out is a jump back to the function's start (#2915): the adds'
+# other operands go into an accumulator that every `return` adds. A
+# linear sum; `fib` and a tree sum, which keep the first call and loop
+# the second; an operand read after the call (`n * 2`), which the jump
+# computes before the parameters change; an early `return`; and
+# `wrapping_add`, which wraps in every build.
+use std.num.Integer
+
+struct Node:
+    left: (*Node)?
+    right: (*Node)?
+
+fn sum_to(n: i64) -> i64:
+    if n == 0: 0 else: n + sum_to(n - 1)
+
+fn fib(n: i32) -> i32:
+    if n < 2: n else: fib(n - 1) + fib(n - 2)
+
+fn check(node: &Node) -> i64:
+    match node.left:
+        .None => 1
+        .Some(left) =>
+            match node.right:
+                .None => 1 + check(left)
+                .Some(right) => check(left) + check(right) + 1
+
+fn doubled(n: u32) -> u32:
+    if n == 0: 0 else: doubled(n - 1) + n * 2
+
+fn count(n: usize) -> usize:
+    if n == 0:
+        return 0
+    1 + count(n - 1)
+
+fn wrap(n: i64) -> i64:
+    if n == 0: 0 else: (i64::max_value() / 3).wrapping_add(wrap(n - 1))
