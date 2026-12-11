@@ -1,0 +1,3 @@
+# A grouped use that spans lines stays above the doc test's body, so the test passes.
+run: hd test
+exit: 0

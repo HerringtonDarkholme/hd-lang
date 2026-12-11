@@ -214,11 +214,21 @@ pub const BODY_INDENT: u32 = 4;
 /// The synthetic program of one doc test: its leading `use` lines, then
 /// the rest as the trailing body of `it(NAME)`, indented by [`BODY_INDENT`].
 fn program(name: &str, body: &[(String, u32)]) -> DocTest {
+    // A grouped `use` may span lines: its lines stay with the header until
+    // its braces close. One pass; a `#` comment's braces do not count.
+    let mut open = 0usize;
     let split = body
         .iter()
         .position(|(l, _)| {
             let t = l.trim();
-            !(t.is_empty() || t.starts_with("use ") || t.starts_with("pub use "))
+            let header =
+                open > 0 || t.is_empty() || t.starts_with("use ") || t.starts_with("pub use ");
+            if header {
+                let code = t.split_once('#').map_or(t, |(c, _)| c);
+                let opens = code.matches('{').count();
+                open = (open + opens).saturating_sub(code.matches('}').count());
+            }
+            !header
         })
         .unwrap_or(body.len());
     let mut text = String::new();

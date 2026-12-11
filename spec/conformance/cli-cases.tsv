@@ -236,6 +236,7 @@ toolchain-minimum-met	cli.manifest.toolchain-keys,cli.exit.success
 toolchain-dependency-too-old	cli.manifest.toolchain-keys,cli.dep.reached
 integration-shared-copy	cli.test.every-case,cli.exit.success
 doc-test-compile-fail-compiles	cli.test.doc.default,cli.exit.test-failure
+doc-test-multiline-use	cli.test.doc.default,cli.exit.success
 entry-err-dyn	cli.file.run,cli.exit.program
 entry-exit-code-map	cli.file.run,cli.exit.program
 cli-automatic-help	cli.file.run,cli.exit.program

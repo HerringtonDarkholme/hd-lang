@@ -1,0 +1,16 @@
+## Adds one.
+##
+## ```hd
+## use pkg.{
+##     bump,  # a { in a comment does not hold the use open
+## }
+## use std.testing.{assert_equal}
+##
+## assert_equal(bump(1), 2)
+## ```
+pub fn bump(value: i32) -> i32:
+    value + 1
+
+# Spec 10 Doc Tests: module.test.doc.uses. A doc test's use declarations
+# come first in its block, including a grouped use written over several
+# lines (#3050), with a brace in a comment that does not count.
