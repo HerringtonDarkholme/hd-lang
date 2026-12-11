@@ -151,7 +151,7 @@ fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
 >   %65 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $12 slot
->   summary kept [$0 $1]
+>   summary kept [$0 $1] writes
 
 fn grow(c: &mut Photo, s: string) -> void:
 > app/main/grow

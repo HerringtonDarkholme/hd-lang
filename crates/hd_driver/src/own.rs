@@ -375,22 +375,10 @@ impl Env<'_> {
     /// The compiler-known raw-memory relation of an intrinsic. This names
     /// intrinsic semantics, never an ordinary hd function: a body such as
     /// `concat_all` earns its summary from the write walk over its code.
-    /// The allocator's entries are named too (#2530): `alloc` and `room`
-    /// return a fresh block, and `free_block` and `hold_room` write only
-    /// through theirs, besides the allocator's and collector's own state,
-    /// which no value reaches (LLVM's `allockind` and
-    /// `inaccessiblememonly`).
     fn declared_call_memory(&self, callee: &Callee) -> CallMemory {
         let Callee::Item { def, .. } = callee else {
             return CallMemory::None;
         };
-        let known = &self.run.known;
-        if *def == known.alloc || *def == known.room {
-            return CallMemory::Allocate;
-        }
-        if *def == known.free_block || *def == known.hold_room {
-            return CallMemory::Write(0);
-        }
         match self.intrinsic(*def).as_deref() {
             Some("mem_new_string") => CallMemory::Allocate,
             Some("mem_string_bytes" | "ptr_offset") => CallMemory::Derive(0),

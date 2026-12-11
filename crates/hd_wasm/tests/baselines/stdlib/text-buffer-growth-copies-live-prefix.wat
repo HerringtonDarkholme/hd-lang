@@ -153,56 +153,56 @@
       local.get $t0
       local.get $t1
       i32.load $heap offset=4
-      local.tee $t2
       i32.le_u
       br_if 0
       local.get $t0
       i32.const 1
       call $room
-      local.set $t3
-      local.get $t2
+      local.set $t2
+      local.get $t1
+      i32.load $heap offset=4
+      local.tee $t3
       if
-        local.get $t3
+        local.get $t2
         local.get $t1
         i32.load $heap
-        local.get $t2
+        local.get $t3
         call $rt:memory_copy/0/0
       end
       local.get $t1
       i32.load $heap
-      local.set $t2
+      local.set $t3
       block
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 0
-        local.get $t2
+        local.get $t3
         i32.const 8
         i32.sub
-        local.tee $t2
+        local.tee $t3
         call $hold_room
         i32.eqz
         if
-          local.get $t2
+          local.get $t3
           call $free_block
         end
       end
       local.get $t1
-      local.get $t3
+      local.get $t2
       i32.store $heap
       local.get $t1
       local.get $t0
       i32.store $heap offset=4
     end
   )
-  (func $"impl TextBuffer #2.grow_bytes" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl TextBuffer #2.grow_bytes" (param $t0 i32) (param $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
-    local.set $t2
-    local.get $t3
-    i32.const -1
+    local.set $t1
     local.get $t2
+    i32.const -1
+    local.get $t1
     i32.sub
     i32.gt_u
     if
@@ -214,50 +214,52 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
+    local.get $t1
     local.get $t2
-    local.get $t3
     i32.add
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.load $heap offset=4
-    local.tee $t2
+    local.tee $t1
     i32.eqz
     if
       i32.const 4
-      local.set $t2
+      local.set $t1
     end
     block
       loop
+        local.get $t1
         local.get $t2
-        local.get $t3
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         i32.const 2147418112
         i32.gt_u
         if
-          local.get $t3
-          local.set $t2
+          local.get $t2
+          local.set $t1
           br 2
         end
-        local.get $t2
+        local.get $t1
         i32.const 2
         i32.mul
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
-    local.get $t2
+    local.get $t1
     i32.const 1
     call $room
-    local.set $t3
-    local.get $t1
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t3
     if
-      local.get $t3
+      local.get $t2
       local.get $t0
       i32.load $heap
-      local.get $t1
+      local.get $t3
       call $rt:memory_copy/0/0
     end
     local.get $t0
@@ -265,10 +267,10 @@
     local.get $t0
     i32.load $heap offset=4
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=4
     call $rt:release_spilled
   )
