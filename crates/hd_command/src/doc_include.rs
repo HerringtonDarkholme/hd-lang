@@ -75,7 +75,7 @@ impl Cache {
                 .strip_prefix(root)
                 .ok()?
                 .to_string_lossy()
-                .into_owned(),
+                .replace(std::path::MAIN_SEPARATOR, "/"),
         )
     }
     pub(crate) fn forget(&mut self, file: &str) {
@@ -398,6 +398,11 @@ mod tests {
                 assert_eq!(
                     text.lines.iter().map(|o| o.line).collect::<Vec<_>>(),
                     [1, 2, 2]
+                );
+                let included = text.lines.first().ok_or("missing include origin")?;
+                assert_eq!(
+                    cache.display(&included.file),
+                    Some(format!("{deep}/guide.md"))
                 );
                 assert!(text.text.contains("## @include(\"missing.md\")"));
             }
