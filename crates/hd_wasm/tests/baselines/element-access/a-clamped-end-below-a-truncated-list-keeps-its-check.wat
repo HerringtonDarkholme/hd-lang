@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $truncated (param $n i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t5 i32) (local $t0 i32) (local $found i32) (local $t3 i32) (local $t2 i32)
+  (func $truncated (param $n i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t0 i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t6 i32)
     ;; ...
     ;; 14 |     for x in 0..e:
     local.get $t0
@@ -11,39 +11,74 @@
     local.tee $n
     i32.load $heap offset=4
     local.set $t1
-    block
-      local.get $n
-      i32.const 16
-      i32.add
-      local.set $t2
-      loop
-        local.get $t3
-        local.get $t4
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t3
-        local.get $t3
-        i32.const 1
+    local.get $t2
+    local.get $t1
+    i32.le_u
+    if
+      block
+        local.get $n
+        i32.const 16
         i32.add
         local.set $t3
+        loop
+          local.get $t4
+          local.get $t2
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t4
+          local.get $t4
+          i32.const 1
+          i32.add
+          local.set $t4
     ;; 15 |         found += usize(counts[x])
-        local.tee $t5
-        local.get $t1
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $found
-        local.get $t2
-        local.get $t5
-        i32.add
-        i32.load8_u $heap
-        i32.add
-        local.set $found
+          local.set $t5
+          local.get $found
+          local.get $t3
+          local.get $t5
+          i32.add
+          i32.load8_u $heap
+          i32.add
+          local.set $found
     ;; 14 |     for x in 0..e:
-        br 0
+          br 0
+        end
+      end
+    else
+      block
+        local.get $n
+        i32.const 16
+        i32.add
+        local.set $t6
+        loop
+          local.get $t4
+          local.get $t2
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t4
+          local.get $t4
+          i32.const 1
+          i32.add
+          local.set $t4
+    ;; 15 |         found += usize(counts[x])
+          local.tee $t5
+          local.get $t1
+          i32.ge_u
+          if
+            call $rt:panic
+            unreachable
+          end
+          local.get $found
+          local.get $t6
+          local.get $t5
+          i32.add
+          i32.load8_u $heap
+          i32.add
+          local.set $found
+    ;; 14 |     for x in 0..e:
+          br 0
+        end
       end
     end
     local.get $t0

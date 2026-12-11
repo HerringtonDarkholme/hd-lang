@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: release
+# The rows `a[i]` and `b[j]` are fixed before the loop, and the loop
+# stores nothing, so each row's length word reads the same on every
+# trip. The entry guard reads both words, each only when it lies inside
+# memory, and selects a copy without the two `[k]` checks (#2917).
+fn dot(a: &List[List[f64]], b: &List[List[f64]], i: usize, j: usize, n: usize) -> f64:
+    let s = 0.0
+    for k in 0..n:
+        s += a[i][k] * b[j][k]
+    s

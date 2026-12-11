@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# A `while` loop over `ops` reads `args` at the same `pc`: the loop test
+# already proves `ops[pc]`, and the guard `ops.len() <= args.len()`
+# proves `args[pc]`, so the fast copy checks neither (#2917).
+fn run(ops: &List[i64], args: &List[i64]) -> i64:
+    let (pc, acc) = (0usize, 0i64)
+    while pc < ops.len():
+        op := ops[pc]
+        arg := args[pc]
+        acc += op * arg
+        pc += 1
+    acc

@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: release
+# `xs[2 * i + 1]` for `i` below `n` stays below `2 * (n - 1) + 2`: the
+# entry guard computes `2 * n - 1 < xs.len()` in i64, so the index
+# cannot wrap in the fast copy (#2917).
+fn odd(xs: &List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[2 * i + 1]
+    s

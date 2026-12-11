@@ -1,0 +1,39 @@
+# @dump: wat
+# @build: release
+# expected: every loop here keeps its per-iteration check and gets no
+# version (#2917). `square` indexes by `i * i`, which is not affine in
+# `i`. `grow` pushes, so the length changes inside the loop. `huge`
+# scales by more than the guard can multiply without overflow, and
+# `before` reads `xs[i - 1]`, which wraps at `i = 0`. `shrink` pops in
+# the body, so the array changes under the read.
+fn square(xs: &List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[i * i]
+    s
+
+fn grow(xs: &mut List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[i]
+        xs.push(s)
+    s
+
+fn huge(xs: &List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[i * 2000000000]
+    s
+
+fn before(xs: &List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[i - 1]
+    s
+
+fn shrink(xs: &mut List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[i]
+        _ := xs.pop()
+    s

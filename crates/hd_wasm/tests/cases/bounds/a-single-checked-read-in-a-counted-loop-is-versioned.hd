@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: release
+# The loop increments its counter before the body and reads a copy of
+# it. The read of `xs` is the loop's only check, against a length the
+# loop never writes: one entry guard `n <= xs.len()` selects a copy
+# without it, and the original loop runs otherwise (#2917).
+fn sum(xs: &List[i64], n: usize) -> i64:
+    let s: i64 = 0
+    for i in 0..n:
+        s += xs[i]
+    s

@@ -195,7 +195,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $a i32) (param $i i32) (param $n i32) (result i64) (local $s i64) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
+  (func $total (param $a i32) (param $i i32) (param $n i32) (result i64) (local $s i64) (local $t4 i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32)
     ;; 12 |     for k in 0..n:
     local.get $a
     i32.load $heap
@@ -215,53 +215,106 @@
       i32.const 1
       local.set $t2
     end
-    block
-      loop
-        local.get $t3
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t3
-        local.get $t3
-        i32.const 1
+    local.get $t2
+    i32.const 0
+    i32.ne
+    local.get $t1
+    i32.const 16
+    i32.shr_u
+    i32.const 1
+    i32.add
+    memory.size $heap
+    i32.lt_u
+    if (result i32)
+      local.get $n
+      local.get $t1
+      i32.load $heap offset=4
+      i32.le_u
+    else
+      i32.const 0
+    end
+    i32.and
+    if
+      block
+        local.get $t1
+        i32.const 16
         i32.add
         local.set $t3
+        loop
+          local.get $t4
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t4
+          local.get $t4
+          i32.const 1
+          i32.add
+          local.set $t4
     ;; 13 |         s += a[i][k]
-        local.set $t0
-        local.get $t2
-        i32.eqz
-        if
-          local.get $i
-          local.get $a
-          i32.load $heap
+          local.set $t0
+          local.get $s
+          local.get $t3
+          local.get $t0
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
+    ;; 12 |     for k in 0..n:
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t4
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t4
+          local.get $t4
+          i32.const 1
+          i32.add
+          local.set $t4
+    ;; 13 |         s += a[i][k]
+          local.set $t0
+          local.get $t2
+          i32.eqz
+          if
+            local.get $i
+            local.get $a
+            i32.load $heap
+            i32.load $heap offset=4
+            i32.ge_u
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            unreachable
+          end
+          local.get $t0
+          local.get $t1
           i32.load $heap offset=4
           i32.ge_u
           if
             call $rt:panic'2
             unreachable
           end
-          unreachable
-        end
-        local.get $t0
-        local.get $t1
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $s
-        local.get $t1
-        local.get $t0
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap offset=16
-        i64.add
-        local.set $s
+          local.get $s
+          local.get $t1
+          local.get $t0
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap offset=16
+          i64.add
+          local.set $s
     ;; 12 |     for k in 0..n:
-        br 0
+          br 0
+        end
       end
     end
     ;; 14 |     s

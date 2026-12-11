@@ -1,0 +1,17 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# The loop's entry guard `2 * n - 1 < xs.len()` fails, so the original
+# checked loop runs: every build prints the indices up to 5 and then
+# panics at `xs[11]` with the same message (#2917). The first call
+# passes the guard and runs the copy without checks.
+fn odd(xs: &List[i64], n: usize) -> i64 $ Console:
+    let s: i64 = 0
+    for i in 0..n:
+        println("$i")
+        s += xs[2 * i + 1]
+    s
+
+pub fn main() -> void $ Console:
+    xs := [for i in 0..10 => i64(i)]
+    println("${odd(&xs, 5)}")
+    println("${odd(&xs, 8)}")

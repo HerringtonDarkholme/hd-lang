@@ -118,59 +118,113 @@
         i32.load $heap offset=68
         local.set $t7
         local.set $t8
-        block
-          loop
-            local.get $t6
-            local.get $t1
-            i32.lt_u
-            i32.eqz
-            br_if 1
-            local.get $t6
-            local.get $t7
-            i32.ge_u
-            if
-              call $rt:panic'1
-              unreachable
+        local.get $t1
+        local.get $t7
+        i32.le_u
+        if
+          block
+            loop
+              local.get $t6
+              local.get $t1
+              i32.lt_u
+              i32.eqz
+              br_if 1
+              local.get $t8
+              local.get $t6
+              i32.add
+              i32.load8_u $heap
+              local.tee $t9
+              i32.const 6
+              i32.shr_u
+              local.get $t0
+              i32.load $heap offset=56
+              local.set $t10
+              local.tee $t11
+              local.get $t10
+              i32.load $heap offset=4
+              i32.ge_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t10
+              local.get $t11
+              i32.const 8
+              i32.mul
+              i32.add
+              i64.load $heap offset=16
+              local.get $t9
+              i32.const 63
+              i32.and
+              i64.extend_i32_u
+              i64.shr_u
+              i64.const 1
+              i64.and
+              i64.const 0
+              i64.ne
+              br_if 1
+              local.get $t6
+              i32.const 1
+              i32.add
+              local.set $t6
+              br 0
             end
-            local.get $t8
-            local.get $t6
-            i32.add
-            i32.load8_u $heap
-            local.tee $t9
-            i32.const 6
-            i32.shr_u
-            local.get $t0
-            i32.load $heap offset=56
-            local.set $t10
-            local.tee $t11
-            local.get $t10
-            i32.load $heap offset=4
-            i32.ge_u
-            if
-              call $rt:panic'2
-              unreachable
+          end
+        else
+          block
+            loop
+              local.get $t6
+              local.get $t1
+              i32.lt_u
+              i32.eqz
+              br_if 1
+              local.get $t6
+              local.get $t7
+              i32.ge_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              local.get $t8
+              local.get $t6
+              i32.add
+              i32.load8_u $heap
+              local.tee $t9
+              i32.const 6
+              i32.shr_u
+              local.get $t0
+              i32.load $heap offset=56
+              local.set $t10
+              local.tee $t11
+              local.get $t10
+              i32.load $heap offset=4
+              i32.ge_u
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t10
+              local.get $t11
+              i32.const 8
+              i32.mul
+              i32.add
+              i64.load $heap offset=16
+              local.get $t9
+              i32.const 63
+              i32.and
+              i64.extend_i32_u
+              i64.shr_u
+              i64.const 1
+              i64.and
+              i64.const 0
+              i64.ne
+              br_if 1
+              local.get $t6
+              i32.const 1
+              i32.add
+              local.set $t6
+              br 0
             end
-            local.get $t10
-            local.get $t11
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap offset=16
-            local.get $t9
-            i32.const 63
-            i32.and
-            i64.extend_i32_u
-            i64.shr_u
-            i64.const 1
-            i64.and
-            i64.const 0
-            i64.ne
-            br_if 1
-            local.get $t6
-            i32.const 1
-            i32.add
-            local.set $t6
-            br 0
           end
         end
         local.get $t6

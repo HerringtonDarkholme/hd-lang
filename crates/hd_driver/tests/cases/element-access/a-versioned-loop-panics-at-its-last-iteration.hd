@@ -1,0 +1,14 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Only the last iteration's `perm[i + 1]` is out of bounds: the entry
+# guard `r < perm.len()` fails, and the original loop rotates every
+# element before it and then panics at `perm[5]` in every build (#2917).
+fn rotate(perm: &mut List[i64], r: usize) -> void $ Console:
+    for i in 0..r:
+        perm[i] = perm[i + 1]
+        println("${perm[i]}")
+
+pub fn main() -> void $ Console:
+    let mut perm = [for i in 0..5 => i64(i)]
+    rotate(&mut perm, 4)
+    rotate(&mut perm, 5)

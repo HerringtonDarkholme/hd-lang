@@ -21,42 +21,75 @@
     local.get $h
     i32.load $heap
     local.set $h
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 34 |         s = s + h.at(i)
-        local.tee $key
-        local.get $t0
-        i32.ge_u
-        if
-          i32.const 16 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 35 ;; &"uniq list index out of bounds"
-          i32.const 29
+    local.get $n
+    local.get $t0
+    i32.le_u
+    if
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
           i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $s
-        local.get $h
-        local.get $key
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.add
-        local.set $s
+          i32.add
+          local.set $t1
+    ;; 34 |         s = s + h.at(i)
+          local.set $key
+          local.get $s
+          local.get $h
+          local.get $key
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
     ;; 33 |     for i in 0..n:
-        br 0
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
+    ;; 34 |         s = s + h.at(i)
+          local.tee $key
+          local.get $t0
+          i32.ge_u
+          if
+            i32.const 16 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 35 ;; &"uniq list index out of bounds"
+            i32.const 29
+            i32.const 1
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $s
+          local.get $h
+          local.get $key
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
+    ;; 33 |     for i in 0..n:
+          br 0
+        end
       end
     end
     ;; 35 |     s
@@ -72,42 +105,75 @@
     local.get $h
     i32.load $heap
     local.set $h
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 28 |         s = s + h.at(i)
-        local.tee $key
-        local.get $t0
-        i32.ge_u
-        if
-          i32.const 16 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 35 ;; &"uniq list index out of bounds"
-          i32.const 29
+    local.get $n
+    local.get $t0
+    i32.le_u
+    if
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
           i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $s
-        local.get $h
-        local.get $key
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.add
-        local.set $s
+          i32.add
+          local.set $t1
+    ;; 28 |         s = s + h.at(i)
+          local.set $key
+          local.get $s
+          local.get $h
+          local.get $key
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
     ;; 27 |     for i in 0..n:
-        br 0
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
+    ;; 28 |         s = s + h.at(i)
+          local.tee $key
+          local.get $t0
+          i32.ge_u
+          if
+            i32.const 16 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 35 ;; &"uniq list index out of bounds"
+            i32.const 29
+            i32.const 1
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $s
+          local.get $h
+          local.get $key
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
+    ;; 27 |     for i in 0..n:
+          br 0
+        end
       end
     end
     ;; 29 |     s
@@ -149,42 +215,75 @@
     local.get $t0
     i32.load $heap
     local.set $u.buffer.capacity
-    block
-      loop
-        local.get $t1
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 41 |         s = s + h.store[i]
-        local.tee $u.len
-        local.get $u.buffer.ptr
-        i32.ge_u
-        if
-          i32.const 16 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 35 ;; &"uniq list index out of bounds"
-          i32.const 29
+    local.get $n
+    local.get $u.buffer.ptr
+    i32.le_u
+    if
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
           i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $s
-        local.get $u.buffer.capacity
-        local.get $u.len
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.add
-        local.set $s
+          i32.add
+          local.set $t1
+    ;; 41 |         s = s + h.store[i]
+          local.set $u.len
+          local.get $s
+          local.get $u.buffer.capacity
+          local.get $u.len
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
     ;; 40 |     for i in 0..n:
-        br 0
+          br 0
+        end
+      end
+    else
+      block
+        loop
+          local.get $t1
+          local.get $n
+          i32.lt_u
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.get $t1
+          i32.const 1
+          i32.add
+          local.set $t1
+    ;; 41 |         s = s + h.store[i]
+          local.tee $u.len
+          local.get $u.buffer.ptr
+          i32.ge_u
+          if
+            i32.const 16 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 35 ;; &"uniq list index out of bounds"
+            i32.const 29
+            i32.const 1
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $s
+          local.get $u.buffer.capacity
+          local.get $u.len
+          i32.const 8
+          i32.mul
+          i32.add
+          i64.load $heap
+          i64.add
+          local.set $s
+    ;; 40 |     for i in 0..n:
+          br 0
+        end
       end
     end
     local.get $t0
