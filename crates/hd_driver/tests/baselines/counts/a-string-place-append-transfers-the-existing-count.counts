@@ -4,6 +4,13 @@
 # Reference and cell appends transfer the destination's existing count to
 # str_append, leaving a zero value for the following replacement store.
 # A call that writes the destination on the RHS keeps the old left value.
+# `run_with` keeps the closure a value, so `current` keeps its cell.
+use std.meta.inline
+
+@inline(.Never)
+fn run_with(f: fn(string) -> void, suffix: string) -> void:
+    f(suffix)
+
 fn through_reference(text: &mut string, suffix: string) -> void:
     *text += suffix
 > app/main/through_reference
@@ -14,10 +21,12 @@ fn through_cell(text: string) -> string:
 > app/main/through_cell
 >   release string (last use)
     let mut append = fn(suffix: string) -> void: current += suffix
-    append("!")
+> app/main/through_cell
 >   retain string (conservative: copy read)
 >   release string (last use)
 >   release string (overwritten)
+    run_with(append, "!")
+>   release fn(string) -> () (last use)
     current
 >   retain string (stored)
 

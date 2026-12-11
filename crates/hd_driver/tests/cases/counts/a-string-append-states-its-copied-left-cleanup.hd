@@ -1,16 +1,28 @@
 # @dump: own counts wat
 # @build: v8 release
 # expected: a single-use copied left read states its conditional append cleanup; cell appends retire that copy before transferring the place, borrowed reads count nothing, and a RHS call that writes the place prevents transfer.
+# `run` and `run_with` keep each closure a value, so `current` keeps its
+# cell; an inlined closure would leave it none (#3018).
+use std.meta.inline
+
+@inline(.Never)
+fn run(f: fn() -> void) -> void:
+    f()
+
+@inline(.Never)
+fn run_with(f: fn(string) -> void, suffix: string) -> void:
+    f(suffix)
+
 fn captured(text: string, suffix: string) -> string:
     let current = text
     let mut append = fn() -> void: current += suffix
-    append()
+    run(append)
     current
 
 fn dynamic(text: string, suffix: string) -> string:
     let current = text
     let mut append = fn(suffix: string) -> void: current += suffix
-    append(suffix)
+    run_with(append, suffix)
     current
 
 fn borrowed(text: &mut string, suffix: string) -> void:

@@ -299,14 +299,6 @@
     i32.const 3
     i32.add
     local.set $t0
-    local.get $machine.tape.position
-    local.get $machine.tape.cells
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
     local.get $machine.tape.cells
     local.get $machine.tape.position
     i32.const 4

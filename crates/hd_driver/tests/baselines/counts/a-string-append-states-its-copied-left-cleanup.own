@@ -2,49 +2,98 @@
 # @dump: own counts wat
 # @build: v8 release
 # expected: a single-use copied left read states its conditional append cleanup; cell appends retire that copy before transferring the place, borrowed reads count nothing, and a RHS call that writes the place prevents transfer.
+# `run` and `run_with` keep each closure a value, so `current` keeps its
+# cell; an inlined closure would leave it none (#3018).
+use std.meta.inline
+
+@inline(.Never)
+fn run(f: fn() -> void) -> void:
+    f()
+> app/main/run
+>   local $0 f: fn() -> () [param read]
+>   %0 = Read borrow [$0] : fn() -> ()
+>   %1 = CallValue %0 [] tail : ()
+>   %2 = Intrinsic ParamOwned [0:i32] : bool
+>   %3 = Drop [$0] : ()
+>   %4 = Block - : ()
+>   %5 = If %2 [%4 -] : ()
+>   %6 = Release %7 Exit local $0 #2 : ()
+>   %7 = Block - : ()
+>   summary kept [] borrows [$0] writes
+
+@inline(.Never)
+fn run_with(f: fn(string) -> void, suffix: string) -> void:
+    f(suffix)
+> app/main/run_with
+>   local $0 f: fn(string) -> () [param read]
+>   local $1 suffix: string [param read]
+>   %0 = Read borrow [$0] : fn(string) -> ()
+>   %1 = Read borrow [$1] : string
+>   %2 = CallValue %0 [%1] tail : ()
+>   %3 = Intrinsic ParamOwned [0:i32] : bool
+>   %4 = Drop [$0] : ()
+>   %5 = Block - : ()
+>   %6 = If %3 [%5 -] : ()
+>   %7 = Release %13 Exit local $0 #2 : ()
+>   %8 = Intrinsic ParamOwned [1:i32] : bool
+>   %9 = Drop [$1] : ()
+>   %10 = Block - : ()
+>   %11 = If %8 [%10 -] : ()
+>   %12 = Release %13 Exit local $1 #2 : ()
+>   %13 = Block - : ()
+>   summary kept [] borrows [$0 $1] writes
+
 fn captured(text: string, suffix: string) -> string:
 > app/main/captured
 >   local $0 text: string [param read]
->   local $1 suffix: string [param read]
+>   local $1 suffix: string [param read captured]
 >   local $2 current: string [read assigned captured captured-assigned]
 >     frame cell [$2]
->   %0 = Retain %29 Entry local $0 #0 : ()
+>   local $3 append: closure fn() -> () [read assigned]
+>   %0 = Retain %34 Entry local $0 #0 : ()
+>   %1 = Retain %34 Entry local $1 #0 : ()
     let current = text
->   %1 = Read move [$0] : string
->   %2 = Intrinsic Empty [] : ()
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %1 : ()
->   %23 = Drop [$2] : ()
->   %24 = Intrinsic ParamOwned [1:i32] : bool
->   %25 = Drop [$1] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $1 #2 : ()
->   %29 = Block %20 : string
+>   %2 = Read move [$0] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Box #2 #0 : ()
+>   %5 = Store [$2] %2 : ()
+>   %32 = Drop [$1] : ()
+>   %33 = Drop [$2] : ()
+>   %34 = Block %29 : string
     let mut append = fn() -> void: current += suffix
-    append()
->   %5 = Read copy [$2] : string
->   %6 = Retain %5 Value #0 : ()
->   %7 = Read borrow [$1] : string
->   %8 = Intrinsic StrConcat [%5 %7] : string
->   %9 = Release %8 Operation operand 0 #2 : ()
->   %10 = Drop [%5] : ()
->   %11 = Store [$2] %8 : ()
->   %12 = Release %11 Operation #3 : ()
->   %13 = Read borrow [$1] : string
->   %14 = Read borrow [$2] : string
->   %15 = Block - : ()
->   %16 = Scope %15 [] : ()
->   %17 = Break L0 - : never
->   %18 = Block - : ()
->   %19 = Scope %18 [] : ()
+>   %6 = Retain %19 Entry captures #0 : ()
+>   %7 = Read copy [$2] : string
+>   %8 = Retain %7 Value #0 : ()
+>   %9 = Read move [$1] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Intrinsic StrConcat [%7 %9] : string
+>   %12 = Release %11 Operation operand 0 #2 : ()
+>   %13 = Drop [%9] : ()
+>   %14 = Drop [%7] : ()
+>   %15 = Store [$2] %11 : ()
+>   %16 = Release %15 Operation #3 : ()
+>   %17 = Drop [$2] : ()
+>   %18 = Drop [$2] : ()
+>   %19 = Block - : ()
+>   %20 = Closure #1 : closure fn() -> ()
+>   %21 = Retain %20 Operation captures #0 : ()
+>   %22 = Store [$3] %20 : ()
+    run(append)
+>   %23 = Read move [$3] : closure fn() -> ()
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Coerce %23 [ClosureToFn -] : fn() -> ()
+>   %26 = Call app/main/run[] (%25) : ()
+>   %27 = Retain %26 Operation operand 0 #0 : ()
+>   %28 = Drop [%25] : ()
     current
->   %20 = Read copy [$2] : string
->   %21 = Retain %20 Value #0 : ()
->   %22 = Drop [$2] : ()
->   exit sub 0 drops [$0 $2]
+>   %29 = Read copy [$2] : string
+>   %30 = Retain %29 Value #0 : ()
+>   %31 = Drop [$2] : ()
+>   exit sub 0 drops [$0 $1 $2]
+>   exit sub 1 drops [$1 $2]
 >   storage sub 0: $2 slot
->   summary kept [$0] borrows [$1]
+>   storage sub 1: $2 cell
+>   summary kept [$0 $1] writes
 
 fn dynamic(text: string, suffix: string) -> string:
 > app/main/dynamic
@@ -52,42 +101,58 @@ fn dynamic(text: string, suffix: string) -> string:
 >   local $1 suffix: string [param read]
 >   local $2 current: string [read assigned captured captured-assigned]
 >     frame cell [$2]
->   %0 = Retain %28 Entry local $0 #0 : ()
+>   local $3 suffix: string [param read]
+>   local $4 append: closure fn(string) -> () [read assigned]
+>   %0 = Retain %40 Entry local $0 #0 : ()
     let current = text
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #2 #0 : ()
 >   %4 = Store [$2] %1 : ()
->   %22 = Drop [$2] : ()
->   %23 = Intrinsic ParamOwned [1:i32] : bool
->   %24 = Drop [$1] : ()
->   %25 = Block - : ()
->   %26 = If %23 [%25 -] : ()
->   %27 = Release %28 Exit local $1 #2 : ()
->   %28 = Block %19 : string
+>   %34 = Drop [$2] : ()
+>   %35 = Intrinsic ParamOwned [1:i32] : bool
+>   %36 = Drop [$1] : ()
+>   %37 = Block - : ()
+>   %38 = If %35 [%37 -] : ()
+>   %39 = Release %40 Exit local $1 #2 : ()
+>   %40 = Block %31 : string
     let mut append = fn(suffix: string) -> void: current += suffix
-    append(suffix)
->   %5 = Read copy [$2] : string
->   %6 = Retain %5 Value #0 : ()
->   %7 = Read borrow [$1] : string
->   %8 = Intrinsic StrConcat [%5 %7] : string
->   %9 = Release %8 Operation operand 0 #2 : ()
->   %10 = Drop [%5] : ()
->   %11 = Store [$2] %8 : ()
->   %12 = Release %11 Operation #3 : ()
->   %13 = Read borrow [$2] : string
->   %14 = Block - : ()
->   %15 = Scope %14 [] : ()
->   %16 = Break L0 - : never
->   %17 = Block - : ()
->   %18 = Scope %17 [] : ()
+>   %5 = Retain %19 Entry captures #0 : ()
+>   %6 = Retain %19 Entry local $3 #0 : ()
+>   %7 = Read copy [$2] : string
+>   %8 = Retain %7 Value #0 : ()
+>   %9 = Read move [$3] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Intrinsic StrConcat [%7 %9] : string
+>   %12 = Release %11 Operation operand 0 #2 : ()
+>   %13 = Drop [%9] : ()
+>   %14 = Drop [%7] : ()
+>   %15 = Store [$2] %11 : ()
+>   %16 = Release %15 Operation #3 : ()
+>   %17 = Drop [$2] : ()
+>   %18 = Drop [$2] : ()
+>   %19 = Block - : ()
+>   %20 = Closure #1 : closure fn(string) -> ()
+>   %21 = Retain %20 Operation captures #0 : ()
+>   %22 = Store [$4] %20 : ()
+    run_with(append, suffix)
+>   %23 = Read move [$4] : closure fn(string) -> ()
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Coerce %23 [ClosureToFn -] : fn(string) -> ()
+>   %26 = Read borrow [$1] : string
+>   %27 = Call app/main/run_with[] (%25, %26) : ()
+>   %28 = Retain %27 Operation operand 0 #0 : ()
+>   %29 = Retain %27 Operation operand 1 #0 : ()
+>   %30 = Drop [%25] : ()
     current
->   %19 = Read copy [$2] : string
->   %20 = Retain %19 Value #0 : ()
->   %21 = Drop [$2] : ()
+>   %31 = Read copy [$2] : string
+>   %32 = Retain %31 Value #0 : ()
+>   %33 = Drop [$2] : ()
 >   exit sub 0 drops [$0 $2]
+>   exit sub 1 drops [$2 $3]
 >   storage sub 0: $2 slot
->   summary kept [$0] borrows [$1]
+>   storage sub 1: $2 cell
+>   summary kept [$0] borrows [$1] writes
 
 fn borrowed(text: &mut string, suffix: string) -> void:
     *text += suffix

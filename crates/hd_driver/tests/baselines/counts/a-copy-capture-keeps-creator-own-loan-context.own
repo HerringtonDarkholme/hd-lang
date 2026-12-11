@@ -24,8 +24,8 @@ fn run_plain(f: fn() -> void) -> void:
 fn probe() -> (string, string):
     p := box(Cell { value: "a", other: "o" })
 > app/main/probe
->   local $0 $ref: Cell [read assigned mutated]
->   local $1 p: *mut Cell [:= read assigned]
+>   local $0 $ref: Cell [read assigned captured captured-assigned]
+>   local $1 p: *mut Cell [:= read assigned captured]
 >   local $2 r: &string [:= read assigned]
 >   local $3 p: *mut Cell [read assigned]
 >   %0 = NewStruct ["a" "o"] : Cell

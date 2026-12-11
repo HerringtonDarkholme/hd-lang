@@ -80,7 +80,7 @@ fn add(tape: &mut Tape, amount: i32) -> void:
 pub fn main() -> void $ Console:
     let mut tape = Tape {}
 > app/main/main
->   local $0 tape: Tape [read assigned captured captured-assigned]
+>   local $0 tape: Tape [read assigned mutated]
 >   local $2 amount: i32 [read]
 >   %0 = DefaultCall [app/main/Tape.position []] [] : usize
 >   %1 = NewList - [0:i32] : List[i32]

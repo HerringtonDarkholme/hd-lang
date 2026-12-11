@@ -14,7 +14,7 @@ use std.rt.memory.{Buffer, copy, size_of}
 pub fn main() -> void:
     slots := Buffer::[Buffer[u8]].new(2)
 > std/rt_tests.stage_case/main
->   local $0 slots: Buffer[Buffer[u8]] [:= read assigned captured]
+>   local $0 slots: Buffer[Buffer[u8]] [:= read assigned]
 >   local $2 index: usize [read]
 >   local $4 index: usize [read]
 >   local $6 index: usize [read]

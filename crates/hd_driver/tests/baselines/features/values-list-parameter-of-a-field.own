@@ -74,7 +74,7 @@ pub fn main() -> void $ Console:
 >   local $1 $cur: usize [assigned]
 >   local $2 $end: usize [assigned]
 >   local $4 i: usize [read assigned]
->   local $5 local: List[i64] [read assigned captured captured-assigned]
+>   local $5 local: List[i64] [read assigned mutated]
 >   local $6 saved: List[i64] [:= read assigned]
 >   local $7 at: usize [read]
 >   local $8 offset: usize [read]

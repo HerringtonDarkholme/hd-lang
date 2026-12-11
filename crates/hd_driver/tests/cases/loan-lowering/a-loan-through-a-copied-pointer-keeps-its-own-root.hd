@@ -1,0 +1,22 @@
+# @dump: own stdout
+# @build: release
+# ref.excl.alias.conflict: inlined `next(&mut self)` loans `cursor`,
+# and reads through `cursor` or its copy `self` are that loan's own.
+# `cursor` is a copy of `start` too, but the loan checks a read through
+# `start`: `.at` and `.end` stay read through `self` (`$4`), and `main`
+# prints 3.
+use std.iter.ListIter
+
+fn last_of(start: *mut ListIter[i32]) -> i32?:
+    let mut cursor = start
+    let found: i32? = .None
+    while true:
+        match cursor.next():
+            .Some(item) => found = .Some(item)
+            .None => return found
+    found
+
+pub fn main() -> void $ Console:
+    shared := box([+1, 2, 3].iter())
+    _ := shared.next()
+    println("${last_of(shared).unwrap_or(0)}")

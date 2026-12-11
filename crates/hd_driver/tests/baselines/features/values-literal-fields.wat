@@ -102,16 +102,7 @@
         local.set $value'1
         local.get $h
         call $rt:list_unique
-        local.set $h
-        local.get $at
-        local.get $h
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $h
+        local.tee $h
         local.get $at
         i32.const 8
         i32.mul

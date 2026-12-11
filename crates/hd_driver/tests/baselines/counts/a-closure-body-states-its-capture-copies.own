@@ -11,7 +11,7 @@ struct Named:
 fn word(i: i32) -> string:
     "held$i"
 > app/main/word
->   local $0 i: i32 [param read captured]
+>   local $0 i: i32 [param read]
 >   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: i64 [read]

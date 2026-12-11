@@ -24,7 +24,7 @@ fn temp_ref(s: string) -> usize:
     n := &make(s)
 > app/main/temp_ref
 >   local $0 s: string [param read]
->   local $1 $ref: Named [read assigned captured captured-assigned]
+>   local $1 $ref: Named [read assigned mutated]
 >   local $3 self: string [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = NewStruct [%0] : Named
@@ -54,7 +54,7 @@ fn new_mut(s: string, t: string) -> usize:
 > app/main/new_mut
 >   local $0 s: string [param read]
 >   local $1 t: string [param read]
->   local $2 $ref: Named [read assigned captured captured-assigned]
+>   local $2 $ref: Named [read assigned mutated]
 >   local $4 self: string [read]
 >   %0 = Retain %21 Entry local $0 #0 : ()
 >   %1 = Retain %21 Entry local $1 #0 : ()
@@ -88,7 +88,7 @@ fn field_ref(s: string, t: string) -> usize:
 > app/main/field_ref
 >   local $0 s: string [param read]
 >   local $1 t: string [param read]
->   local $2 p: Named [read assigned captured captured-assigned]
+>   local $2 p: Named [read assigned mutated]
 >   local $4 self: string [read]
 >   %0 = Retain %19 Entry local $0 #0 : ()
 >   %1 = Retain %19 Entry local $1 #0 : ()

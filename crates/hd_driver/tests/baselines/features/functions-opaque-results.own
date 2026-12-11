@@ -27,9 +27,9 @@ fn names(xs: &List[string]) -> impl Iterator[string]:
 fn count_long(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/count_long
->   local $0 xs: List[string] [param read captured]
+>   local $0 xs: List[string] [param read]
 >   local $1 n: usize [read assigned mutated]
->   local $2 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $2 $ref: ListIter[string] [read assigned mutated]
 >   local $4 x: string [read assigned]
 >   local $9 item: string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
@@ -94,3 +94,4 @@ fn count_long(xs: List[string]) -> usize:
     n
 >   %51 = Read copy [$1] : usize
 >   summary kept [] borrows [$0]
+>   loop %50 keeps [$2 .items] (%11..-)

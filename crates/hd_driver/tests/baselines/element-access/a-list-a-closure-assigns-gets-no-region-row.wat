@@ -5,17 +5,20 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
+  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $s i64) (local $t3 i32) (local $t4 i32) (local $value'1 i64) (local $value'2 i64) (local $t5 i32) (local $t6 i32) (local $destination i32)
-    ;; 7 |     let mut xs = [1i64, 2, 3]
+  (import "fixture" "table0" (table $table0 4 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $s i64) (local $t3 i32) (local $t4 i32) (local $value i64) (local $t5 i32) (local $t6 i32)
+    ;; 14 |     let mut xs = [1i64, 2, 3]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -53,7 +56,7 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=8
-    ;; 10 |     n := xs.len()
+    ;; 16 |     n := xs.len()
     local.get $t0
     i32.load $heap offset=8
     local.tee $t1
@@ -71,7 +74,7 @@
         call $rt:release_ref'1
       end
     end
-    ;; 12 |     for i in 0..n:
+    ;; 18 |     for i in 0..n:
     local.set $t1
     block
       loop
@@ -85,7 +88,7 @@
         i32.const 1
         i32.add
         local.set $t3
-    ;; 13 |         s = s + xs[i]
+    ;; 19 |         s = s + xs[i]
         local.get $t0
         i32.load $heap offset=8
         local.set $t2
@@ -106,25 +109,25 @@
         i64.load $heap offset=16
         i64.add
         local.set $s
-    ;; 12 |     for i in 0..n:
+    ;; 18 |     for i in 0..n:
         br 0
       end
     end
-    ;; 14 |     reset()
-    i32.const 1
-    call $rt:list_buf
+    ;; 20 |     run(reset)
+    i32.const 8
+    i32.const 0
+    call $rt:new/class-1
     local.tee $t3
-    i32.const 1
+    i32.const 2
+    i32.store $heap
+    local.get $t3
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.store $heap offset=4
     local.get $t3
-    i64.const 9
-    i64.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
+    call $run
     local.get $t3
-    i32.store $heap offset=8
-    local.tee $t3
     if
       local.get $t3
       i32.const 8
@@ -135,25 +138,12 @@
         call $rt:release_ref'1
       end
     end
-    ;; 15 |     println("$s ${xs.len()}")
+    ;; 21 |     println("$s ${xs.len()}")
     local.get $s
-    local.tee $value'1
-    local.tee $value'2
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'2
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'2
-    end
+    local.tee $value
+    call $signed_magnitude
     call $unsigned_width
-    local.get $value'1
+    local.get $value
     i64.const 0
     i64.lt_s
     i32.add
@@ -189,7 +179,7 @@
       end
     end
     i64.extend_i32_u
-    local.tee $value'1
+    local.tee $value
     call $unsigned_width
     local.set $t1
     local.get $t3
@@ -206,28 +196,17 @@
       call $rt:str
       local.set $t5
     end
+    local.get $s
     local.get $t5
     local.tee $t6
-    local.set $destination
-    local.get $s
-    call $signed_magnitude
-    local.get $destination
     local.get $t3
-    call $write_unsigned_sized
-    local.get $s
-    i64.const 0
-    i64.lt_s
-    if
-      local.get $destination
-      i32.const 45
-      i32.store8 $heap
-    end
+    call $write_signed_sized
     local.get $t6
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $value'1
+    local.get $value
     local.get $t6
     local.get $t2
     i32.add
@@ -238,7 +217,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 7 |     let mut xs = [1i64, 2, 3]
+    ;; 14 |     let mut xs = [1i64, 2, 3]
     local.get $t5
     if
       local.get $t5
@@ -248,5 +227,42 @@
     i32.const 16
     i32.add
     global.set $stack
+  )
+  (func $run (param $f i32)
+    ;; 11 |     f()
+    local.get $f
+    i32.const 0
+    local.get $f
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32)
+  )
+  (func $main#1 (param $env i32) (param $ctx i32)
+    ;; 15 |     let mut reset = fn() -> void: xs = [9i64]
+    local.get $env
+    i32.load $heap offset=4
+    local.tee $env
+    i32.const 1
+    call $rt:list_buf
+    local.tee $ctx
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $ctx
+    i64.const 9
+    i64.store $heap offset=16
+    i32.load $heap
+    local.get $env
+    local.get $ctx
+    i32.store $heap
+    local.tee $env
+    if
+      local.get $env
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $env
+        call $rt:release_ref'1
+      end
+    end
   )
 )

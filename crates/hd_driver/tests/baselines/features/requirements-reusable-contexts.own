@@ -26,7 +26,7 @@ impl Tag for Named:
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
->   local $0 $ref: string [read assigned captured captured-assigned]
+>   local $0 $ref: string [read assigned mutated]
 >   %0 = ProviderGet #0 : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
@@ -79,7 +79,7 @@ fn run(ctx: $.Context[$ Tag]) -> usize:
     $.with(ctx...):
 > app/main/run
 >   local $0 ctx: $.Context[$ Tag] [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [$0] : $.Context[$ Tag]
 >   %17 = With [$.Context[$ Tag] %0] %16 : usize
 >   %18 = Intrinsic ParamOwned [0:i32] : bool

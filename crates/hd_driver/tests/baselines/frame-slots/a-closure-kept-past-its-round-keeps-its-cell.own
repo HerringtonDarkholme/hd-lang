@@ -3,8 +3,8 @@
 # @build: v8 release
 # Each round reuses a frame slot, so `total` lives in a heap cell when `kept`,
 # declared outside the loop, holds the closure past the round: one
-# `rt:new` per round. `fresh`'s `total` stays in a slot: its closure ends with
-# the round.
+# `rt:new` per round. `fresh`'s closure ends with the round and is inlined,
+# so its `total` needs no cell at all (#3018).
 fn kept(n: i32) -> i32:
     let mut f: fn() -> i32 = fn() -> i32: +0
 > app/main/kept
@@ -97,11 +97,9 @@ fn fresh(n: i32) -> i32:
 >   local $3 $end: i32 [assigned]
 >   local $4 $incl: bool [assigned]
 >   local $5 i: i32 [read assigned]
->   local $6 total: i32 [read assigned captured captured-assigned]
->     frame cell [$6]
+>   local $6 total: i32 [read assigned mutated]
 >   %0 = Store [$1] 0:i32 : ()
->   %43 = Drop [$6] : ()
->   %44 = Block %42 : i32
+>   %39 = Block %38 : i32
     for i in +0..n:
 >   %1 = Read copy [$0] : i32
 >   %2 = NewStruct [0:i32 %1 0:bool] : Range[i32]
@@ -119,38 +117,32 @@ fn fresh(n: i32) -> i32:
 >   %14 = Read copy [$2] : i32
 >   %15 = Prim Add [%14 1:i32] : i32
 >   %16 = Store [$2] %15 : ()
->   %18 = Box #6 #0 : ()
+>   %32 = Block - : ()
+>   %33 = Break L1 - : never
+>   %34 = Block - : ()
+>   %35 = If %11 [%32 %34] : ()
 >   %36 = Block - : ()
->   %37 = Break L1 - : never
->   %38 = Block - : ()
->   %39 = If %11 [%36 %38] : ()
->   %40 = Block - : ()
->   %41 = Loop %40 - : ()
+>   %37 = Loop %36 - : ()
         let total = i
 >   %17 = Read copy [$5] : i32
->   %19 = Store [$6] %17 : ()
->   %20 = Release %19 Operation #3 : ()
+>   %18 = Store [$6] %17 : ()
         let mut step = fn() -> i32:
             total = total + 1
             total
         out += step()
->   %21 = Read copy [$1] : i32
->   %22 = Read copy [$6] : i32
->   %23 = Prim Add [%22 1:i32] : i32
->   %24 = Store [$6] %23 : ()
->   %25 = Release %24 Operation #3 : ()
->   %26 = Read copy [$6] : i32
->   %27 = Read borrow [$6] : i32
->   %28 = Block - : ()
->   %29 = Scope %28 [] : ()
->   %30 = Break L0 %26 : never
->   %31 = Block - : i32
->   %32 = Scope %31 [] : i32
->   %33 = Drop [$6] : ()
->   %34 = Prim Add [%21 %32] : i32
->   %35 = Store [$1] %34 : ()
+>   %19 = Read copy [$1] : i32
+>   %20 = Read copy [$6] : i32
+>   %21 = Prim Add [%20 1:i32] : i32
+>   %22 = Store [$6] %21 : ()
+>   %23 = Read copy [$6] : i32
+>   %24 = Read borrow [$6] : i32
+>   %25 = Block - : ()
+>   %26 = Scope %25 [] : ()
+>   %27 = Break L0 %23 : never
+>   %28 = Block - : i32
+>   %29 = Scope %28 [] : i32
+>   %30 = Prim Add [%19 %29] : i32
+>   %31 = Store [$1] %30 : ()
     out
->   %42 = Read copy [$1] : i32
->   exit sub 0 drops [$6]
->   storage sub 0: $6 slot
+>   %38 = Read copy [$1] : i32
 >   summary kept []

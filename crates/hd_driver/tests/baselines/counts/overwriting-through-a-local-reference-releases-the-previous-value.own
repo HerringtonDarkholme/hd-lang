@@ -263,7 +263,7 @@ fn replace(value: &mut Payload) -> void:
 fn run() -> string:
     let mut value = Payload { text: "original:${1}" }
 > app/main/run
->   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $0 value: Payload [read assigned mutated]
 >   local $3 at: usize [read]
 >   local $4 offset: usize [read]
 >   local $5 value: u64 [read]
@@ -405,7 +405,7 @@ fn replace(value: &mut Payload) -> void:
 fn run() -> string:
     let mut value = Payload { text: "original:${1}" }
 > app/main/run
->   local $0 value: Payload [read assigned captured captured-assigned]
+>   local $0 value: Payload [read assigned mutated]
 >   local $3 at: usize [read]
 >   local $4 offset: usize [read]
 >   local $5 value: u64 [read]

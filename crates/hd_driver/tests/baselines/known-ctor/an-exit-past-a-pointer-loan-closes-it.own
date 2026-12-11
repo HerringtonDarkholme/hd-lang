@@ -366,7 +366,7 @@ fn drain(c: *mut Cur) -> usize:
     let mut via = Via { inner: c }
 > app/main/drain
 >   local $0 c: *mut Cur [param read]
->   local $1 via: Via [read assigned captured captured-assigned]
+>   local $1 via: Via [read assigned mutated]
 >   local $2 total: usize [read assigned mutated]
 >   local $3 item: usize [read assigned]
 >   local $5 self: *mut Cur [read]
@@ -440,7 +440,7 @@ fn drain_local(end: usize) -> usize:
     let mut cur = Cur { at: 0, end: end }
 > app/main/drain_local
 >   local $0 end: usize [param read]
->   local $1 cur: Cur [read assigned captured captured-assigned]
+>   local $1 cur: Cur [read assigned mutated]
 >   local $2 total: usize [read assigned mutated]
 >   local $3 item: usize [read assigned]
 >   local $5 v: usize [:= read assigned]
@@ -644,7 +644,7 @@ fn drain(c: *mut Cur) -> usize:
     let mut via = Via { inner: c }
 > app/main/drain
 >   local $0 c: *mut Cur [param read]
->   local $1 via: Via [read assigned captured captured-assigned]
+>   local $1 via: Via [read assigned mutated]
 >   local $2 total: usize [read assigned mutated]
 >   local $3 item: usize [read assigned]
 >   local $5 self: *mut Cur [read]
@@ -718,7 +718,7 @@ fn drain_local(end: usize) -> usize:
     let mut cur = Cur { at: 0, end: end }
 > app/main/drain_local
 >   local $0 end: usize [param read]
->   local $1 cur: Cur [read assigned captured captured-assigned]
+>   local $1 cur: Cur [read assigned mutated]
 >   local $2 total: usize [read assigned mutated]
 >   local $3 item: usize [read assigned]
 >   local $5 v: usize [:= read assigned]

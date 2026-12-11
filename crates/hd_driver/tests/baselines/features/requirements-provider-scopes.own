@@ -30,7 +30,7 @@ impl Tag for Named:
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
->   local $0 $ref: string [read assigned captured captured-assigned]
+>   local $0 $ref: string [read assigned mutated]
 >   %0 = ProviderGet #0 : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
@@ -49,7 +49,7 @@ fn read_tag() -> usize $ Tag:
 fn by_value(s: string) -> usize:
 > app/main/by_value
 >   local $0 s: string [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   local $3 provider: Named [read]
 >   local $4 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %37 Entry local $0 #0 : ()
@@ -101,10 +101,10 @@ fn nested(a: string, b: string) -> usize:
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $2 outer: usize [:= read assigned]
->   local $3 $ref: string [read assigned captured captured-assigned]
+>   local $3 $ref: string [read assigned mutated]
 >   local $5 provider: Named [read]
 >   local $6 $ref: Named [read assigned captured captured-assigned]
->   local $7 $ref: string [read assigned captured captured-assigned]
+>   local $7 $ref: string [read assigned mutated]
 >   local $9 provider: Named [read]
 >   local $10 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %77 Entry local $0 #0 : ()
@@ -212,7 +212,7 @@ fn lexical(s: string) -> usize:
 >   local $0 s: string [param read]
 >   local $1 tag: &dyn Tag [:= read assigned]
 >   local $2 provider: Named [read]
->   local $3 $ref: Named [read assigned mutated]
+>   local $3 $ref: Named [read assigned captured captured-assigned]
 >   local $4 tag: &dyn Tag [read assigned]
 >   local $5 $ref: string [read assigned mutated]
 >   %0 = Retain %47 Entry local $0 #0 : ()
@@ -275,7 +275,7 @@ fn unrelated_provider(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/unrelated_provider
 >   local $0 s: string [param read]
->   local $3 $ref: string [read assigned captured captured-assigned]
+>   local $3 $ref: string [read assigned mutated]
 >   local $5 provider: Named [read]
 >   local $6 $ref: Named [read assigned captured captured-assigned]
 >   %48 = Intrinsic ParamOwned [0:i32] : bool

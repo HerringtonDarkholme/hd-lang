@@ -1080,7 +1080,9 @@ fn remove_unused(
         }
     }
     erase_definitions(body, &topo, &definitions, &mut edits, recursive);
-    splice::apply(body, &topo, &mut edits)
+    splice::apply(body, &topo, &mut edits)?;
+    super::settle_captures(body);
+    Ok(())
 }
 
 /// Sub IDs are code identities used by collection. Keep those identities,
@@ -1189,57 +1191,13 @@ fn erase_definitions(
             }
         }
     }
-    let old_locals = std::mem::take(&mut body.cap_local);
-    let old_modes = std::mem::take(&mut body.cap_mode);
-    let mut spans = HashMap::default();
-    let mut records = HashSet::default();
-    for (i, &dead) in dead_inst.iter().enumerate() {
-        work!(1);
-        if body.tags[i] != Tag::Closure || removed.contains(&u32_of(i)) || dead {
-            continue;
-        }
-        let record = body.data[i][1];
-        if !records.insert(record) {
-            continue;
-        }
-        let cap = body.record(record);
-        let key = (cap[0], cap[1]);
-        let next = if let Some(&next) = spans.get(&key) {
-            next
-        } else {
-            let next = u32_of(body.cap_local.len());
-            let range = key.0 as usize..(key.0 + key.1) as usize;
-            body.cap_local.extend_from_slice(&old_locals[range.clone()]);
-            body.cap_mode.extend_from_slice(&old_modes[range]);
-            spans.insert(key, next);
-            next
-        };
-        body.extra[record as usize + 1] = next;
-    }
+    // Rows only: `remove_unused` settles `cap_local` and the flags once
+    // the removed closures are gone (`settle_captures`).
     let mut seen = HashSet::default();
     for (sub, capture) in logical {
         work!(1);
-        let c = capture as usize;
-        if dead_sub[sub.idx()] || !seen.insert((sub, old_locals[c])) {
-            continue;
-        }
-        let next = u32_of(body.cap_local.len());
-        body.cap_local.push(old_locals[c]);
-        body.cap_mode.push(old_modes[c]);
-        body.inlined.shared.push((sub, next));
-    }
-    let mut captured = vec![false; body.local_ty.len()];
-    for local in &body.cap_local {
-        work!(1);
-        captured[local.idx()] = true;
-    }
-    for (local, flag) in body.local_flags.iter_mut().enumerate() {
-        work!(1);
-        if !captured[local] {
-            if *flag & local_flags::CAPTURED_ASSIGNED != 0 {
-                *flag |= local_flags::MUTATED;
-            }
-            *flag &= !(local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED);
+        if !dead_sub[sub.idx()] && seen.insert((sub, body.cap_local[capture as usize])) {
+            body.inlined.shared.push((sub, capture));
         }
     }
 }
@@ -1503,8 +1461,11 @@ mod tests {
         use crate::ir::{Callee, Providers};
         use hd_types::TyList;
 
-        let mut copy = generated(1, 1, 20);
-        copy.cap_mode.fill(CaptureMode::Shared);
+        use crate::inline::captures::tests::{Before, body};
+
+        // A loan over the copied write keeps the eliminated cell observable
+        // (`settle_captures`), in the copy and in its caller.
+        let (mut copy, _) = body(1, CaptureMode::Shared, Before::LoanOverCall);
         assert_eq!(
             inline_local_closures(&mut copy, 16, &|_, _, _| true),
             Ok(true)

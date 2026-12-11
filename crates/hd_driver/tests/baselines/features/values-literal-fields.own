@@ -64,11 +64,11 @@ impl Shelf:
 pub fn main() -> void $ Console:
     let mut h = histogram()
 > app/main/main
->   local $0 h: Histogram [read assigned captured captured-assigned]
+>   local $0 h: Histogram [read assigned mutated]
 >   local $1 $cur: usize [assigned]
 >   local $2 $end: usize [assigned]
 >   local $4 i: usize [read assigned]
->   local $5 s: Shelf [read assigned captured captured-assigned]
+>   local $5 s: Shelf [read assigned mutated]
 >   local $6 at: usize [read]
 >   local $7 offset: usize [read]
 >   local $8 value: i64 [read]
@@ -414,3 +414,4 @@ pub fn main() -> void $ Console:
 >   %296 = Retain %295 Operation operand 0 #0 : ()
 >   %297 = Drop [%164] : ()
 >   summary kept [] writes
+>   loop %38 keeps len [$0 .buckets] (%5..%48)

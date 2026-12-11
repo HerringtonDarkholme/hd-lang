@@ -16,7 +16,7 @@ struct Named:
 fn word(i: i32) -> string:
     "held$i"
 > app/main/word
->   local $0 i: i32 [param read captured]
+>   local $0 i: i32 [param read]
 >   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: i64 [read]
@@ -173,8 +173,8 @@ pub fn main() -> void $ Console:
 >   local $1 call: fn(string) -> string [:= read assigned]
 >   local $2 $ref: Named [read assigned captured captured-assigned]
 >   local $3 shared: *mut Named [:= read assigned]
->   local $4 items: UniqList[i32] [read assigned captured captured-assigned]
->   local $5 $ref: UniqList[i32] [read assigned captured captured-assigned]
+>   local $4 items: UniqList[i32] [read assigned mutated]
+>   local $5 $ref: UniqList[i32] [read assigned mutated]
 >   local $8 value: i32 [read]
 >   local $9 size: usize [:= read assigned]
 >   local $11 index: usize [read]

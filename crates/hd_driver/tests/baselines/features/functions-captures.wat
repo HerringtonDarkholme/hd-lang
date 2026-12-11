@@ -3,17 +3,13 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 12 funcref))
   (func $through_ptr (param $items i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
-    ;; 30 |     fn() -> void: items.push(s)
+    ;; 31 |     fn() -> void: items.push(s)
     i32.const 16
     i32.const -2147483647
     call $rt:new/class-2
@@ -32,7 +28,7 @@
     local.get $t0
   )
   (func $through_ptr#1 (param $env i32) (param $ctx i32) (local $s.0 i32) (local $t1 i32) (local $t0 i32)
-    ;; 30 |     fn() -> void: items.push(s)
+    ;; 31 |     fn() -> void: items.push(s)
     local.get $env
     i32.load $heap offset=4
     local.set $ctx
@@ -87,167 +83,85 @@
     i32.store $heap offset=4
   )
   (func $copied (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 12 |     f() + s.len()
+    ;; 13 |     f() + s.len()
     local.get $s.1
     local.get $s.1
     ;; (no span)
     i32.add
   )
-  (func $copy_shares (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $s.0
-    global.set $stack
-    local.get $s.0
-    i64.const 0
-    i64.store $heap
-    local.get $s.0
-    ;; 22 |     let n: usize = 0
-    i32.const 0
-    ;; (no span)
-    i32.store $heap offset=8
-    ;; 26 |     again()
-    local.get $s.0
-    local.get $s.0
-    i32.load $heap offset=8
-    local.get $s.1
-    i32.add
-    i32.store $heap offset=8
-    ;; 22 |     let n: usize = 0
-    local.get $s.0
-    local.get $s.0
-    i32.load $heap offset=8
-    local.get $s.1
-    i32.add
-    i32.store $heap offset=8
-    ;; (no span)
-    local.get $s.0
-    i32.load $heap offset=8
-    local.get $s.0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    ;; 15 |     let mut xs: List[string] = []
-    i32.const 448 ;; &empty-buffer
-    ;; (no span)
-    i32.store $heap offset=8
-    ;; 18 |     add()
+  (func $shared_list (param $s.0 i32) (param $s.1 i32) (result i32) (local $xs i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 16 |     let mut xs: List[string] = []
+    i32.const 376 ;; &empty-buffer
+    local.set $xs
+    ;; 19 |     add()
     local.get $s.0
     if
       local.get $s.0
       call $retain
     end
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    call $rt:list_unique
-    i32.store $heap offset=8
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t1
+    local.get $xs
+    local.tee $t0
     i32.load $heap offset=4
-    local.tee $t2
-    local.get $t1
+    local.tee $t1
+    i32.const 376 ;; &empty-buffer
     i32.load $heap
     i32.eq
     if
-      local.get $t1
+      i32.const 376 ;; &empty-buffer
       i32.const 7
       call_indirect $table0 (param i32) (result i32)
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=8
+      local.tee $t0
+      local.set $xs
     end
+    local.get $t0
     local.get $t1
-    local.get $t2
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t3
+    local.tee $t2
     local.get $s.0
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t2
     local.get $s.1
     i32.store $heap offset=20
+    local.get $t0
     local.get $t1
-    local.get $t2
     i32.const 1
     i32.add
     i32.store $heap offset=4
-    ;; 19 |     xs.len()
+    ;; 20 |     xs.len()
     local.get $s.0
     if
       local.get $s.0
       call $retain
     end
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    call $rt:list_unique
-    i32.store $heap offset=8
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t1
+    local.get $xs
+    local.tee $t0
     i32.load $heap offset=4
-    local.tee $t2
-    local.get $t1
+    local.tee $t1
+    local.get $t0
     i32.load $heap
     i32.eq
     if
-      local.get $t1
+      local.get $t0
       i32.const 7
       call_indirect $table0 (param i32) (result i32)
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=8
+      local.tee $t0
+      local.set $xs
     end
+    local.get $t0
     local.get $t1
-    local.get $t2
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t3
+    local.tee $t2
     local.get $s.0
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t2
     local.get $s.1
     i32.store $heap offset=20
+    local.get $t0
     local.get $t1
-    local.get $t2
     i32.const 1
     i32.add
     i32.store $heap offset=4
@@ -256,45 +170,24 @@
       local.get $s.0
       call $rt:release_ref'1
     end
-    ;; 15 |     let mut xs: List[string] = []
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $s.0
-    call $retain_known
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $s.1
-    if
-      local.get $s.1
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $s.1
-        call $rt:release_ref'2
-      end
-    end
+    ;; 16 |     let mut xs: List[string] = []
+    local.get $xs
     ;; (no span)
-    local.get $s.0
     i32.load $heap offset=4
-    local.get $s.0
+    ;; 16 |     let mut xs: List[string] = []
+    local.get $xs
     if
-      local.get $s.0
+    ;; (no span)
+      local.get $xs
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $s.0
+        local.get $xs
         call $rt:release_ref'2
       end
     end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

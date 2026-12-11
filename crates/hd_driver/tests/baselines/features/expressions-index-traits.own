@@ -130,7 +130,7 @@ fn generic_first(xs: List[string]) -> usize:
     first(xs).len()
 > app/main/generic_first
 >   local $0 xs: List[string] [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   local $3 items: List[string] [read captured]
 >   local $4 self: &List[string] [read]
 >   local $5 key: usize [read]

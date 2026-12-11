@@ -4,7 +4,8 @@
 # Feature: closures: capture, call, escape and a shared cell (#1364).
 # expected: a capture at the value's last use moves it into the
 # environment; calling a local closure takes no count; no release of a
-# plain reference.
+# plain reference; `shared`'s closure is inlined, so `t` needs no cell
+# and its append counts nothing (#3018).
 fn capture_call(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/capture_call

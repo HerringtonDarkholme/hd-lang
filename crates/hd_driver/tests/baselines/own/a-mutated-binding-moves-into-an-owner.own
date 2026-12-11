@@ -385,7 +385,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 > std/rt_tests.stage_case/own_after_mutation
 >   local $0 p: Record [param read]
 >   local $1 root: usize [param read]
->   local $2 s: Record [read assigned mutated captured captured-assigned]
+>   local $2 s: Record [read assigned mutated]
 >   local $5 size: usize [:= read assigned]
 >   local $6 index: usize [read assigned mutated]
 >   local $7 byte: u8 [:= read assigned]

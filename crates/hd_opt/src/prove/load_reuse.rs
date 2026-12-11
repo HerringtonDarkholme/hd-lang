@@ -93,7 +93,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
     let f = super::BodyFacts::new(b);
     let (topo, sets, n) = (&f.topo, &f.sets, b.len());
     let stored = |sub, local| super::stored(b, sub, local);
-    let defs = Defs::new(b, topo, &f.nest, sets, &stored);
+    let defs = Defs::new(b, topo, &f.nest, sets, &stored, Some(cx));
     // A collection change's operand reads its place from its root right
     // after the place's `IsUnique` (invariant 23): it restarts at no read.
     let mut operand = vec![false; n];

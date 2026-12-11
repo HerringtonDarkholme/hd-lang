@@ -41,7 +41,7 @@ fn name_len(s: string) -> usize:
     Name::from(s).text.len()
 > app/main/name_len
 >   local $0 s: string [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [$0] : string
 >   %1 = NewStruct [%0] : Name
 >   %2 = Break L1 %1 : never
