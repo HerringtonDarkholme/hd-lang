@@ -1,0 +1,21 @@
+# @dump: wat
+# @build: release
+# #3022's neighbours: an allocation goes only when nothing reads it.
+# `escapes` returns its closure, and `called` passes one to a function
+# that is never inlined, so both build the environment that holds `x`.
+# `summed` reads its list, which stays.
+use std.meta.inline
+
+@inline(.Never)
+fn holds(f: fn() -> bool) -> bool:
+    f()
+
+fn escapes(x: i64) -> fn() -> bool:
+    fn(): x > 0
+
+fn called(x: i64) -> bool:
+    holds(fn(): x > 0)
+
+fn summed(x: i64) -> i64:
+    xs := [x, x + 1]
+    xs[0] + xs[1]

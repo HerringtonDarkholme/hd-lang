@@ -146,3 +146,103 @@ fn a_loan_another_name_may_reach_stays() {
     assert_eq!(loaned(Lent::Captured), 3);
     assert_eq!(loaned(Lent::Deref), 3);
 }
+
+/// A closure's type in these bodies; the pass reads none.
+const FN: Ty = Ty(1_000_000);
+
+/// `width` times: `$x := 1`, then `$c := <closure>` with `$c` never
+/// read, where the closure makes a closure `depth` deep whose innermost
+/// body reads `$x`. With `statement`, each closure instead stands alone
+/// as a block member, as a local function's defining `Closure` does.
+fn closures(width: usize, depth: usize, statement: bool) -> Body {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    for k in 0..width {
+        // ruled out: a test body has a few tens of thousands of locals.
+        let name = |j: usize| Symbol::from_raw(u32::try_from(2 * k + j).expect("few locals"));
+        let x = b.local(Ty::I32, name(0), local_flags::ASSIGNED, N);
+        let c = b.local(FN, name(1), local_flags::ASSIGNED, N);
+        let one = b.const_value(Ty::I32, 1);
+        b.set(x, one, N);
+        // Open `depth` closures, each inside the last; the innermost
+        // reads `$x`, and each outer one ends with the closure it made.
+        let mut open = Vec::new();
+        for _ in 0..depth {
+            let sub = b.open_sub(&[]);
+            b.capture(sub, x);
+            open.push((sub, b.open_block()));
+        }
+        let mut tail = b.get(x, Ty::I32, N);
+        let mut ty = Ty::I32;
+        while let Some((sub, block)) = open.pop() {
+            let root = b.close_block(block, Some(tail), ty, N);
+            tail = b.close_sub(sub, root, FN, N);
+            ty = FN;
+        }
+        if !statement {
+            b.set(c, tail, N);
+        }
+    }
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: each local is stored before it is read.
+    b.finish(root, &[]).expect("the body builds")
+}
+
+/// The `Closure` rows, and the reads of a captured local, left after
+/// the run of [`closures`], and its work. `drops` says an `i32` holds a
+/// `Drop` value.
+fn closures_left(
+    width: usize,
+    depth: usize,
+    statement: bool,
+    drops: bool,
+) -> (usize, usize, usize) {
+    let mut b = closures(width, depth, statement);
+    WORK.with(|w| w.set(0));
+    run(&mut b, &|_, _| false, &|t| drops && t == Ty::I32);
+    let work = WORK.with(std::cell::Cell::get);
+    let count = |t: Tag| b.tags.iter().filter(|&&x| x == t).count();
+    (count(Tag::Closure), count(Tag::Read), work)
+}
+
+#[test]
+fn a_closure_nothing_reads_goes_with_its_body() {
+    // #3022: the closure, the store of its unread local, every closure
+    // nested in it and the read of `$x` they made go.
+    let (made, reads, _) = closures_left(3, 4, false, false);
+    assert_eq!((made, reads), (0, 0));
+}
+
+#[test]
+fn a_closure_holding_a_drop_value_stays() {
+    // Going, it would not take `$x`, whose `Drop` would then run where
+    // `$x` dies, not where the closure did.
+    let (made, reads, _) = closures_left(3, 4, false, true);
+    assert_eq!((made, reads), (12, 3));
+}
+
+#[test]
+fn a_defining_closure_stays() {
+    // A `Closure` that makes no value is a local function's definition,
+    // whose function the backend emits on its own.
+    let (made, reads, _) = closures_left(3, 1, true, false);
+    assert_eq!((made, reads), (3, 3));
+}
+
+/// The work per closure stays flat from 1,000 closures 20 deep to
+/// 10,000, and from 1 deep to 20 deep per nested closure.
+#[test]
+fn dead_closures_cost_linear_work_at_width_10000_and_depth_20() {
+    let (_, _, small) = closures_left(1000, 20, false, false);
+    let (made, _, large) = closures_left(10_000, 20, false, false);
+    assert_eq!(made, 0);
+    assert!(large <= 10 * small + 64, "1000: {small}; 10000: {large}");
+    let (_, _, shallow) = closures_left(1000, 1, false, false);
+    assert!(
+        small <= 20 * shallow + 64,
+        "depth 1: {shallow}; depth 20: {small}"
+    );
+    // About a dozen units per nested closure: its two rows counted, judged
+    // and deleted, its capture read, its sub-body pushed once.
+    assert!(large <= 16 * 20 * 10_000, "{large}");
+}
