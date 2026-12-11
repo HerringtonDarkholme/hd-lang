@@ -27,7 +27,7 @@ impl Tag for Named:
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
->   local $0 $ref: string [read assigned captured captured-assigned]
+>   local $0 $ref: string [read assigned mutated]
 >   %0 = ProviderGet #0 : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
@@ -91,7 +91,7 @@ fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
 fn run(s: string) -> usize:
 > app/main/run
 >   local $0 s: string [param read]
->   local $3 $ref: string [read assigned captured captured-assigned]
+>   local $3 $ref: string [read assigned mutated]
 >   local $5 provider: Named [read]
 >   local $6 $ref: Named [read assigned captured captured-assigned]
 >   %0 = Retain %43 Entry local $0 #0 : ()

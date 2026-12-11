@@ -90,7 +90,7 @@ fn str_slice_len(s: string, n: usize) -> usize:
 > app/main/str_slice_len
 >   local $0 s: string [param read]
 >   local $1 n: usize [param read]
->   local $2 $ref: string [read assigned captured captured-assigned]
+>   local $2 $ref: string [read assigned mutated]
 >   local $5 start: usize [read]
 >   local $6 end: usize [read]
 >   local $7 size: usize [:= read assigned]

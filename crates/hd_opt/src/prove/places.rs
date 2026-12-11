@@ -27,7 +27,7 @@
 //! Cost: O(1) per definition plus O(1) per projection step, each hashed
 //! once; a key's projections are listed in O(its length).
 
-use super::{Nest, Sets, Topology, scans};
+use super::{Cx, Nest, Sets, Topology, scans};
 use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, u32_of};
 use std::cell::RefCell;
 
@@ -69,6 +69,9 @@ pub(super) struct Defs<'a> {
     sets: &'a Sets,
     /// Whether a local lives in a cell or slot of a sub-body.
     stored: &'a dyn Fn(u32, usize) -> bool,
+    /// The pointer kinds, to tell a counted pointer's loan
+    /// (`Sets::loan_roots`); with none, every loan root counts.
+    cx: Option<&'a dyn Cx>,
     nodes: RefCell<Vec<Node>>,
     children: RefCell<hd_base::HashMap<(u32, Proj), u32>>,
     roots: RefCell<Vec<u32>>,
@@ -83,6 +86,7 @@ impl<'a> Defs<'a> {
         nest: &'a Nest,
         sets: &'a Sets,
         stored: &'a dyn Fn(u32, usize) -> bool,
+        cx: Option<&'a dyn Cx>,
     ) -> Self {
         Self {
             b,
@@ -90,6 +94,7 @@ impl<'a> Defs<'a> {
             nest,
             sets,
             stored,
+            cx,
             nodes: RefCell::new(Vec::new()),
             children: RefCell::default(),
             roots: RefCell::new(vec![NONE; b.local_ty.len()]),
@@ -214,7 +219,9 @@ impl<'a> Defs<'a> {
     }
 
     /// The value local `k`'s one store gives it where `at` reads it: a
-    /// local no reference, cell or capture can change behind its store.
+    /// local no reference, cell or capture can change behind its store,
+    /// and not a counted pointer a run-time loan goes through
+    /// (`Sets::loan_roots`).
     fn single(&self, k: usize, at: usize) -> Option<u32> {
         let b = self.b;
         let [(set, value)] = &self.sets.stores[k] else {
@@ -222,10 +229,17 @@ impl<'a> Defs<'a> {
         };
         (*value != NONE
             && !self.sets.referenced[k]
+            && !self.counted_loan_root(k)
             && !(self.stored)(self.topo.sub[at], k)
             && b.local_flags[k] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED) == 0
             && self.nest.dominates(self.topo, *set, u32_of(at)))
         .then_some(*value)
+    }
+
+    /// Whether a run-time loan goes through local `k`, a counted pointer.
+    fn counted_loan_root(&self, k: usize) -> bool {
+        self.sets.loan_roots[k]
+            && (self.cx).is_none_or(|cx| super::counted_pointer(cx, self.b.local_ty[k]))
     }
 
     /// Instruction `i`'s definition, or the earlier instruction it needs.
@@ -343,7 +357,7 @@ mod tests {
         let nest = Nest::new(&body, &topo);
         let sets = Sets::new(&body);
         let stored = |_: u32, _: usize| false;
-        let defs = Defs::new(&body, &topo, &nest, &sets, &stored);
+        let defs = Defs::new(&body, &topo, &nest, &sets, &stored, None);
         assert!(matches!(defs.parent(constant.0, body.len()), Ok(None)));
         defs.resolve(converted.0 as usize);
         assert!(matches!(defs.parent(converted.0, body.len()), Ok(None)));

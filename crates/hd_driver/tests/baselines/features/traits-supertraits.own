@@ -36,7 +36,7 @@ fn name_of(a: &dyn Animal) -> usize:
     a.name().len()
 > app/main/name_of
 >   local $0 a: &dyn Animal [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [*$0] : Animal
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/Animal.name for Animal [] via TraitValue (%0) : string
@@ -56,7 +56,7 @@ fn widen(d: &dyn Dog) -> usize:
 > app/main/widen
 >   local $0 d: &dyn Dog [param read]
 >   local $1 $ref: &dyn Dog [read assigned captured]
->   local $2 $ref: string [read assigned captured captured-assigned]
+>   local $2 $ref: string [read assigned mutated]
 >   %0 = Read borrow [$0] : &dyn Dog
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read borrow [*$1] : Dog
@@ -83,8 +83,8 @@ fn widen(d: &dyn Dog) -> usize:
 fn loud[T < Dog](d: T) -> usize:
 > app/main/loud
 >   local $0 d: T [param read captured]
->   local $1 $ref: string [read assigned captured captured-assigned]
->   local $2 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
+>   local $2 $ref: string [read assigned mutated]
 >   %0 = Retain %28 Entry local $0 #0 : ()
     d.name().len() + d.bark().len()
 >   %1 = Box #0 #0 : ()

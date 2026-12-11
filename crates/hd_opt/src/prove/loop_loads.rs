@@ -210,7 +210,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     }
     let f = super::BodyFacts::new(b);
     let stored = |sub, local| super::stored(b, sub, local);
-    let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored);
+    let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored, Some(cx));
     // `kills[i]`: how many instructions before `i` may write memory.
     let mut kills = vec![0u32; b.len() + 1];
     let mut unscoped_kills = vec![0u32; b.len() + 1];

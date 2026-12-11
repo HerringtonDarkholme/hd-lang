@@ -88,7 +88,7 @@ fn temp_receiver(s: string) -> usize:
     make(s).label_len()
 > app/main/temp_receiver
 >   local $0 s: string [param read]
->   local $1 $ref: Vec2 [read assigned captured captured-assigned]
+>   local $1 $ref: Vec2 [read assigned mutated]
 >   local $3 self: string [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = NewStruct [%0 0:i64] : Vec2
@@ -176,7 +176,7 @@ fn place_receiver(s: string) -> i64:
     let mut p = make(s)
 > app/main/place_receiver
 >   local $0 s: string [param read]
->   local $1 p: Vec2 [read assigned captured captured-assigned]
+>   local $1 p: Vec2 [read assigned mutated]
 >   local $3 d: i64 [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = NewStruct [%0 0:i64] : Vec2

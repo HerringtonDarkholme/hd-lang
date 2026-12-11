@@ -92,9 +92,9 @@ fn twice(xs: List[string]) -> usize:
 > app/main/twice
 >   local $0 xs: List[string] [param read]
 >   local $1 n: usize [read assigned mutated]
->   local $2 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $2 $ref: ListIter[string] [read assigned mutated]
 >   local $4 x: string [read assigned]
->   local $5 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $5 $ref: ListIter[string] [read assigned mutated]
 >   local $7 x: string [read assigned]
 >   local $10 item: string [:= read assigned]
 >   local $14 item: string [:= read assigned]
@@ -206,3 +206,5 @@ fn twice(xs: List[string]) -> usize:
     n
 >   %95 = Read copy [$1] : usize
 >   summary kept [] borrows [$0]
+>   loop %47 keeps [$2 .items] (%8..-)
+>   loop %94 keeps [$5 .items] (%55..-)

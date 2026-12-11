@@ -205,7 +205,7 @@ fn run_plain(f: fn() -> void) -> void:
 pub fn main!() -> void $ Console:
     p := box(Cell { value: "a", other: "o" })
 > app/main/main
->   local $0 $ref: Cell [read assigned mutated]
+>   local $0 $ref: Cell [read assigned captured captured-assigned]
 >   local $1 p: *mut Cell [:= read assigned captured]
 >   local $2 r: &string [:= read assigned]
 >   local $4 p: *mut Cell [read assigned]

@@ -11,11 +11,11 @@ use std.collections.UniqList
 pub fn main() -> void $ Console:
     let mut held: UniqList[i32]? = .None
 > app/main/main
->   local $0 held: UniqList[i32]? [read assigned mutated]
+>   local $0 held: UniqList[i32]? [read assigned captured captured-assigned]
 >   local $1 list: &mut UniqList[i32] [:= assigned]
 >   local $2 replaced: &mut UniqList[i32] [:= assigned]
->   local $3 taken: UniqList[i32]? [:= read assigned]
->   local $4 old: UniqList[i32]? [:= read assigned]
+>   local $3 taken: UniqList[i32]? [:= read assigned captured]
+>   local $4 old: UniqList[i32]? [:= read assigned captured]
 >   local $7 at: usize [read]
 >   local $8 offset: usize [read]
 >   local $9 text: string [read]

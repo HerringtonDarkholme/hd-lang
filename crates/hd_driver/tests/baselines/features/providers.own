@@ -24,7 +24,7 @@ impl Namer for Fixed:
 fn ask() -> usize $ Namer:
     $.use(Namer).name().len()
 > app/main/ask
->   local $0 $ref: string [read assigned captured captured-assigned]
+>   local $0 $ref: string [read assigned mutated]
 >   %0 = ProviderGet #0 : Namer
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Namer
 >   %2 = Read borrow [*%1] : Namer
@@ -48,7 +48,7 @@ fn install(s: string) -> usize:
 >   local $1 $ref: Fixed [read assigned captured captured-assigned]
 >   local $2 f: *mut Fixed [:= read assigned]
 >   local $3 $ref: *Fixed [read assigned captured]
->   local $4 $ref: string [read assigned captured captured-assigned]
+>   local $4 $ref: string [read assigned mutated]
 >   %0 = Retain %40 Entry local $0 #0 : ()
     f := box(Fixed { n: s })
 >   %1 = Read move [$0] : string

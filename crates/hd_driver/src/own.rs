@@ -3535,6 +3535,7 @@ impl Env<'_> {
         } else {
             None
         };
+        let changed = folded.is_some();
         if let Some(specialized) = folded {
             *body = specialized;
         }
@@ -3563,6 +3564,12 @@ impl Env<'_> {
                     )
             };
             hd_opt::dead::run(body, &quiet, &drops);
+        }
+        // Copies, folds and sweeps leave capture facts behind the closures
+        // and references they removed: recompute them from what is left
+        // (`hd_tir::inline::settle_captures`), once, for every later pass.
+        if inlined || known || changed {
+            hd_tir::inline::settle_captures(body);
         }
         // Those folds can decide what read a copied walk's handle record.
         let hash = if inlined {

@@ -9,8 +9,8 @@ fn digest(value: usize) -> u64:
     hash_of(value)
 > app/main/digest
 >   local $0 value: usize [param read]
->   local $1 value: usize [read captured]
->   local $2 hasher: DefaultHasher [read assigned captured captured-assigned]
+>   local $1 value: usize [read]
+>   local $2 hasher: DefaultHasher [read assigned mutated]
 >   local $3 self: DefaultHasher [read]
 >   local $4 self: FoldHasher [read]
 >   local $5 x: u64 [read]

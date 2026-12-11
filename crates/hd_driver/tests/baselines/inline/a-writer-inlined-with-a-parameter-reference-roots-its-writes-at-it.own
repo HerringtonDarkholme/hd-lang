@@ -87,7 +87,7 @@ fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
 >   local $4 r: &mut List[Big] [read assigned mutated]
 >   local $5 xs: &mut List[Big] [read]
 >   local $6 i: usize [read]
->   local $7 c: Big [read assigned captured captured-assigned]
+>   local $7 c: Big [read assigned mutated]
 >   %0 = Read copy [$0] : &mut List[Big]
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Store [$4] %0 : ()
@@ -132,9 +132,9 @@ fn via_value(xs: List[Big], i: usize) -> List[Big]:
 > app/main/via_value
 >   local $0 xs: List[Big] [param read]
 >   local $1 i: usize [param read]
->   local $2 v: List[Big] [read assigned captured captured-assigned]
+>   local $2 v: List[Big] [read assigned mutated]
 >   local $4 i: usize [read]
->   local $5 c: Big [read assigned captured captured-assigned]
+>   local $5 c: Big [read assigned mutated]
 >   %0 = Retain %26 Entry local $0 #0 : ()
     let mut v = xs
 >   %1 = Read move [$0] : List[Big]

@@ -4,7 +4,6 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -12,13 +11,13 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $smaller (param $n i32) (param $m i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 14 |     out.reserve(m)
+    ;; 13 |     out.reserve(m)
     i32.const 520 ;; &empty-buffer
     local.get $m
     i32.const -1
     call $rt:list_room
     local.set $m
-    ;; 15 |     for i in 0..n:
+    ;; 14 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -31,7 +30,7 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 16 |         out.push(i)
+    ;; 15 |         out.push(i)
         local.set $t1
         local.get $m
         local.tee $t2
@@ -59,21 +58,21 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 15 |     for i in 0..n:
+    ;; 14 |     for i in 0..n:
         br 0
       end
     end
-    ;; 17 |     out
+    ;; 16 |     out
     local.get $m
   )
   (func $pushed_before (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    ;; 21 |     out.reserve(n)
+    ;; 20 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room
     local.tee $out
-    ;; 22 |     out.push(0)
+    ;; 21 |     out.push(0)
     local.tee $t0
     i32.load $heap offset=4
     local.tee $t1
@@ -99,7 +98,7 @@
     i32.const 1
     i32.add
     i32.store $heap offset=4
-    ;; 23 |     for i in 0..n:
+    ;; 22 |     for i in 0..n:
     block
       loop
         local.get $t2
@@ -112,7 +111,7 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 24 |         out.push(i)
+    ;; 23 |         out.push(i)
         local.set $t0
         local.get $out
         local.tee $t1
@@ -140,25 +139,25 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 23 |     for i in 0..n:
+    ;; 22 |     for i in 0..n:
         br 0
       end
     end
-    ;; 25 |     out
+    ;; 24 |     out
     local.get $out
   )
   (func $copied (param $n i32) (result i32) (local $out i32) (local $snap i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
-    ;; 29 |     out.reserve(n)
+    ;; 28 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room
     local.tee $out
-    ;; 30 |     snap := out
+    ;; 29 |     snap := out
     call $retain_known
     local.get $out
     local.tee $snap
-    ;; 31 |     for i in 0..n:
+    ;; 30 |     for i in 0..n:
     i32.load $heap offset=4
     local.set $t0
     block
@@ -173,7 +172,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 32 |         out.push(i + snap.len())
+    ;; 31 |         out.push(i + snap.len())
         local.get $t0
         i32.add
         local.set $t2
@@ -216,7 +215,7 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 31 |     for i in 0..n:
+    ;; 30 |     for i in 0..n:
         br 0
       end
     end
@@ -248,17 +247,17 @@
         end
       end
     end
-    ;; 33 |     out
+    ;; 32 |     out
     local.get $out
   )
   (func $skipped (param $n i32) (result i32) (local $out i32) (local $i i32) (local $t0 i32) (local $t1 i32)
-    ;; 75 |     out.reserve(n)
+    ;; 74 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room
     local.set $out
-    ;; 77 |     while i < n:
+    ;; 76 |     while i < n:
     block
       loop
         local.get $i
@@ -266,21 +265,21 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 78 |         if i == 3:
+    ;; 77 |         if i == 3:
         local.get $i
         i32.const 3
         i32.eq
         if
-    ;; 79 |             i += 2
+    ;; 78 |             i += 2
           local.get $i
           i32.const 2
           i32.add
           local.set $i
-    ;; 80 |             continue
+    ;; 79 |             continue
           br 1
-    ;; 78 |         if i == 3:
+    ;; 77 |         if i == 3:
         end
-    ;; 81 |         out.push(i)
+    ;; 80 |         out.push(i)
         local.get $out
         local.tee $t0
         i32.load $heap offset=4
@@ -307,35 +306,26 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 82 |         i += 1
+    ;; 81 |         i += 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 77 |     while i < n:
+    ;; 76 |     while i < n:
         br 0
       end
     end
-    ;; 83 |     out
+    ;; 82 |     out
     local.get $out
   )
-  (func $captured (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $i i32) (local $t2 i32) (local $t1 i32)
-    ;; 52 |     let mut out: List[usize] = []
-    i32.const 4
-    i32.const 32769
-    call $rt:new/class-1
-    local.tee $out
+  (func $captured (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $i i32) (local $t1 i32) (local $t2 i32)
+    ;; 52 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
-    i32.store $heap
-    ;; 53 |     out.reserve(n)
-    local.get $out
-    local.get $out
-    i32.load $heap
     local.get $n
     i32.const -1
     call $rt:list_room
-    i32.store $heap
-    ;; 55 |     for i in 0..n:
+    local.set $out
+    ;; 54 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -349,25 +339,8 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 56 |         f(i)
+    ;; 55 |         f(i)
         local.get $out
-        local.get $out
-        i32.load $heap
-        local.tee $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if (result i32)
-          local.get $t1
-        else
-          local.get $t1
-          call $rt:list_unique
-        end
-        i32.store $heap
-        local.get $out
-        i32.load $heap
         local.tee $t1
         i32.load $heap offset=4
         local.tee $t2
@@ -378,10 +351,8 @@
           local.get $t1
           i32.const 0
           call_indirect $table0 (param i32) (result i32)
-          local.set $t1
-          local.get $out
-          local.get $t1
-          i32.store $heap
+          local.tee $t1
+          local.set $out
         end
         local.get $t1
         local.get $t2
@@ -395,25 +366,8 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 57 |         out.push(i)
+    ;; 56 |         out.push(i)
         local.get $out
-        local.get $out
-        i32.load $heap
-        local.tee $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if (result i32)
-          local.get $t1
-        else
-          local.get $t1
-          call $rt:list_unique
-        end
-        i32.store $heap
-        local.get $out
-        i32.load $heap
         local.tee $t1
         i32.load $heap offset=4
         local.tee $t2
@@ -424,10 +378,8 @@
           local.get $t1
           i32.const 0
           call_indirect $table0 (param i32) (result i32)
-          local.set $t1
-          local.get $out
-          local.get $t1
-          i32.store $heap
+          local.tee $t1
+          local.set $out
         end
         local.get $t1
         local.get $t2
@@ -441,48 +393,15 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 55 |     for i in 0..n:
+    ;; 54 |     for i in 0..n:
         br 0
       end
     end
-    ;; 58 |     out
+    ;; 57 |     out
     local.get $out
-    i32.load $heap
-    local.tee $n
-    call $retain_known
-    ;; 52 |     let mut out: List[usize] = []
-    local.get $out
-    local.set $t1
-    block
-      local.get $t1
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.const 8
-      i32.sub
-      local.tee $t0
-      i32.load $heap
-      local.tee $out
-      i32.const 1
-      i32.gt_u
-      if
-        local.get $t0
-        local.get $out
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $out
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
-      end
-    end
-    local.get $n
   )
   (func $inserted (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $i i32) (local $t3 i32) (local $t2 i32)
-    ;; 44 |     let mut out: List[usize] = []
+    ;; 43 |     let mut out: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -503,7 +422,7 @@
     local.get $t0
     i32.const 520 ;; &empty-buffer
     i32.store $heap offset=8
-    ;; 45 |     out.reserve(n)
+    ;; 44 |     out.reserve(n)
     local.get $t0
     local.get $t0
     i32.load $heap offset=8
@@ -511,7 +430,7 @@
     i32.const -1
     call $rt:list_room
     i32.store $heap offset=8
-    ;; 46 |     for i in 0..n:
+    ;; 45 |     for i in 0..n:
     block
       loop
         local.get $t1
@@ -525,7 +444,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 47 |         out.push(i)
+    ;; 46 |         out.push(i)
         local.get $t0
         i32.load $heap offset=8
         local.tee $t2
@@ -573,21 +492,21 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 48 |         out.insert(0, i)
+    ;; 47 |         out.insert(0, i)
         local.get $t0
         i32.const 8
         i32.add
         i32.const 0
         local.get $i
         call $"impl[T] List[T].insert[usize]"
-    ;; 46 |     for i in 0..n:
+    ;; 45 |     for i in 0..n:
         br 0
       end
     end
-    ;; 49 |     out
+    ;; 48 |     out
     local.get $t0
     i32.load $heap offset=8
-    ;; 44 |     let mut out: List[usize] = []
+    ;; 43 |     let mut out: List[usize] = []
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -597,7 +516,7 @@
     global.set $stack
   )
   (func $wide (param $a i64) (param $n i64) (result i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32)
-    ;; 61 |     [for i in a..n => i]
+    ;; 60 |     [for i in a..n => i]
     i32.const 520 ;; &empty-buffer
     local.set $t0
     block
@@ -645,13 +564,13 @@
     local.get $t0
   )
   (func $twice (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $i i32) (local $t1 i32) (local $t2 i32)
-    ;; 37 |     out.reserve(n)
+    ;; 36 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room
     local.set $out
-    ;; 38 |     for i in 0..n:
+    ;; 37 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -665,6 +584,33 @@
         i32.const 1
         i32.add
         local.set $t0
+    ;; 38 |         out.push(i)
+        local.get $out
+        local.tee $t1
+        i32.load $heap offset=4
+        local.tee $t2
+        local.get $t1
+        i32.load $heap
+        i32.eq
+        if
+          local.get $t1
+          i32.const 0
+          call_indirect $table0 (param i32) (result i32)
+          local.tee $t1
+          local.set $out
+        end
+        local.get $t1
+        local.get $t2
+        i32.const 4
+        i32.mul
+        i32.add
+        local.get $i
+        i32.store $heap offset=16
+        local.get $t1
+        local.get $t2
+        i32.const 1
+        i32.add
+        i32.store $heap offset=4
     ;; 39 |         out.push(i)
         local.get $out
         local.tee $t1
@@ -692,48 +638,21 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 40 |         out.push(i)
-        local.get $out
-        local.tee $t1
-        i32.load $heap offset=4
-        local.tee $t2
-        local.get $t1
-        i32.load $heap
-        i32.eq
-        if
-          local.get $t1
-          i32.const 0
-          call_indirect $table0 (param i32) (result i32)
-          local.tee $t1
-          local.set $out
-        end
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $i
-        i32.store $heap offset=16
-        local.get $t1
-        local.get $t2
-        i32.const 1
-        i32.add
-        i32.store $heap offset=4
-    ;; 38 |     for i in 0..n:
+    ;; 37 |     for i in 0..n:
         br 0
       end
     end
-    ;; 41 |     out
+    ;; 40 |     out
     local.get $out
   )
   (func $some_rounds (param $n i32) (param $c i32) (result i32) (local $out i32) (local $i i32) (local $t0 i32) (local $t1 i32)
-    ;; 65 |     out.reserve(n)
+    ;; 64 |     out.reserve(n)
     i32.const 520 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room
     local.set $out
-    ;; 67 |     while i < n:
+    ;; 66 |     while i < n:
     block
       loop
         local.get $i
@@ -741,7 +660,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 68 |         out.push(i)
+    ;; 67 |         out.push(i)
         local.get $out
         local.tee $t0
         i32.load $heap offset=4
@@ -768,18 +687,18 @@
         i32.const 1
         i32.add
         i32.store $heap offset=4
-    ;; 70 |             i += 1
+    ;; 69 |             i += 1
         local.get $i
-    ;; 69 |         if c:
+    ;; 68 |         if c:
         local.get $c
-    ;; 70 |             i += 1
+    ;; 69 |             i += 1
         i32.add
         local.set $i
-    ;; 67 |     while i < n:
+    ;; 66 |     while i < n:
         br 0
       end
     end
-    ;; 71 |     out
+    ;; 70 |     out
     local.get $out
   )
 )

@@ -2,7 +2,7 @@
 (module
   (func $shared (result i64)
     ;; ...
-    ;; 14 |     let mut tally = Tally { n: 0 }
+    ;; 20 |     let mut tally = Tally { n: 0 }
     i64.const 0
     ;; ...
   )

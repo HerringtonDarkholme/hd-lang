@@ -1,0 +1,22 @@
+# @dump: own counts
+# @build: release
+# Inlining removes `run`, the only closure capturing `list`, and no loan
+# on `list` meets another access, so `list` keeps no cell and no captured
+# flags (#3018). `on_list`, inlined into `main`, then writes `list` itself:
+# its loop reads the length once and, the list being fresh, checks no
+# uniqueness, where the standalone `on_list` checks once before its loop.
+fn on_list(buf: &mut List[f64], n: usize) -> void:
+    let mut i = 0
+    while i < n:
+        a := buf[i]
+        c := buf[i + 2]
+        buf[i] = a + c
+        buf[i + 2] = a - c
+        i += 4
+
+pub fn main() -> void $ Console:
+    let mut list = [for i in 0..64 => f64(i)]
+    let mut run = fn() -> f64:
+        on_list(&mut list, 60)
+        list[3]
+    println("${run()}")

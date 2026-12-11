@@ -2,12 +2,13 @@
 # @build: release
 # expected: a changed parameter cell's `Box` stands at the root's start,
 # before the `IsUnique` of a change in the first statement, which stays
-# right before the change's read (invariant 23, #2200). Each reader sees
-# the later change: 2 four times.
+# right before the change's read (invariant 23, #2200). `escaping`'s
+# reader outlives the call, so its `items` keeps the cell; the others'
+# readers are inlined and leave no cell (#3018). Each reader sees the
+# later change: 2 four times.
 use std.meta.inline
 
 @inline(.Never)
-# subject
 fn list_size(mut items: List[usize]) -> usize:
     read := fn() -> usize: items.len()
     items.push(91)
@@ -20,6 +21,7 @@ fn map_size(mut items: Map[string, usize]) -> usize:
     read()
 
 @inline(.Never)
+# subject
 fn escaping(mut items: List[usize]) -> fn() -> usize:
     read := fn() -> usize: items.len()
     items.push(91)

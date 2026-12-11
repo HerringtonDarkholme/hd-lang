@@ -74,7 +74,7 @@ pub fn aliased(start: Shape) -> i64:
     let mut s = start
 > app/main/aliased
 >   local $0 start: Shape [param read]
->   local $1 s: Shape [read assigned captured captured-assigned]
+>   local $1 s: Shape [read assigned mutated]
 >   local $2 r: i64 [read assigned]
 >   %0 = Read copy [$0] : Shape
 >   %1 = Store [$1] %0 : ()

@@ -65,8 +65,8 @@ impl[T] HasFacts for T by Structure:
 >   %0 = Retain %13 Entry local $0 #0 : ()
         let mut reader = Reader::[T] { found: false }
 > app/main/impl HasFacts for Record by Structure.has_facts
->   local $0 self: Record [param read captured]
->   local $1 reader: Reader[Record] [read assigned captured captured-assigned]
+>   local $0 self: Record [param read]
+>   local $1 reader: Reader[Record] [read assigned mutated]
 >   %0 = NewStruct [0:bool] : Reader[Record]
 >   %1 = Store [$1] %0 : ()
 >   %46 = Intrinsic ParamOwned [0:i32] : bool

@@ -24,7 +24,7 @@ fn call_dyn(x: &dyn Named) -> usize:
     x.name().len()
 > app/main/call_dyn
 >   local $0 x: &dyn Named [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [*$0] : Named
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/Named.name for Named [] via TraitValue (%0) : string

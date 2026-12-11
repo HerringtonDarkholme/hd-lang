@@ -12,7 +12,7 @@ use std.meta.{InlineHint, cold, inline}
 fn unexpected(at: usize) -> string:
     "unexpected byte at $at"
 > app/main/unexpected
->   local $0 at: usize [param read captured]
+>   local $0 at: usize [param read]
 >   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: u64 [read]

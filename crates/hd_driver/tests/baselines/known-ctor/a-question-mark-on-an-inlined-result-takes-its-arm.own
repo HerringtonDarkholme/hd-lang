@@ -12,7 +12,7 @@ use std.meta.inline
 fn parse(a: i64) -> Result[i64, string]:
     if a < 0:
 > app/main/parse
->   local $0 a: i64 [param read captured]
+>   local $0 a: i64 [param read]
 >   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: i64 [read]
@@ -130,7 +130,7 @@ pub fn sum(a: i64, b: i64) -> Result[i64, string]:
 >   local $0 a: i64 [param read]
 >   local $1 b: i64 [param read]
 >   local $2 x: i64 [:= read assigned]
->   local $4 a: i64 [read captured]
+>   local $4 a: i64 [read]
 >   local $5 at: usize [read]
 >   local $6 offset: usize [read]
 >   local $7 value: i64 [read]
@@ -142,7 +142,7 @@ pub fn sum(a: i64, b: i64) -> Result[i64, string]:
 >   local $13 size: usize [read]
 >   local $14 value: i64 [read]
 >   local $15 value: i64 [read]
->   local $16 a: i64 [read captured]
+>   local $16 a: i64 [read]
 >   local $17 at: usize [read]
 >   local $18 offset: usize [read]
 >   local $19 value: i64 [read]
@@ -453,7 +453,7 @@ fn shown(r: Result[i64, string]) -> string:
     match r:
 > app/main/shown
 >   local $0 r: Result[i64, string] [param read]
->   local $1 v: i64 [read assigned captured]
+>   local $1 v: i64 [read assigned]
 >   local $2 e: string [read assigned]
 >   local $3 at: usize [read]
 >   local $4 offset: usize [read]
@@ -559,7 +559,7 @@ fn optional(r: i64?) -> string:
     match r:
 > app/main/optional
 >   local $0 r: i64? [param read]
->   local $1 v: i64 [read assigned captured]
+>   local $1 v: i64 [read assigned]
 >   local $2 at: usize [read]
 >   local $3 offset: usize [read]
 >   local $4 value: i64 [read]

@@ -4,10 +4,9 @@
 # before it: a smaller count, a push between the reservation and the
 # loop, a copy that shares the buffer, two pushes a round, an insert a
 # round, a closure that pushes too, a step only some rounds take, and a
-# loop a `continue` can send round without the step. Current cost in
-# `captured`: the borrowed reserve binding replaces a 16-byte stack slot
-# with one 4-byte-payload heap cell, not an intended improvement.
-# A comprehension over an `i64` range keeps it
+# loop a `continue` can send round without the step. In `captured` the
+# inlined closure leaves `out` no cell (#3018), and its push and the
+# loop's are two pushes a round. A comprehension over an `i64` range keeps it
 # too: its count `e - a` may wrap in release.
 pub fn smaller(n: usize, m: usize) -> List[usize]:
     let mut out: List[usize] = []

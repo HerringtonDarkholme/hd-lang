@@ -46,7 +46,7 @@ fn first_len(c: Constant) -> usize:
     first(c).len()
 > app/main/first_len
 >   local $0 c: Constant [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [$0 .value] : string
 >   %1 = Break L1 %0 : never
 >   %2 = Block - : string
@@ -72,7 +72,7 @@ fn read(source: &dyn Supplier[Item = string]) -> usize:
     source.get().len()
 > app/main/read
 >   local $0 source: &dyn Supplier [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   %0 = Read borrow [*$0] : Supplier
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call app/main/Supplier.get for Supplier [] via TraitValue (%0) : string

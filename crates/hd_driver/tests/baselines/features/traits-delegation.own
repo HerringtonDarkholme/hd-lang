@@ -45,7 +45,7 @@ fn delegated(s: Service) -> usize:
     s.describe().len()
 > app/main/delegated
 >   local $0 s: Service [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   local $4 self: Logger [read]
 >   %0 = Read borrow [$0 .Logger] : Logger
 >   %1 = LoanBegin %0 #0 : ()
@@ -76,7 +76,7 @@ fn explicit(s: Service) -> usize:
     s.Logger.describe().len()
 > app/main/explicit
 >   local $0 s: Service [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   local $3 self: Logger [read]
 >   %0 = Read borrow [$0 .Logger] : Logger
 >   %1 = Store [$3] %0 : ()

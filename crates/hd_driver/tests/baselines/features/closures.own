@@ -4,7 +4,8 @@
 # Feature: closures: capture, call, escape and a shared cell (#1364).
 # expected: a capture at the value's last use moves it into the
 # environment; calling a local closure takes no count; no release of a
-# plain reference.
+# plain reference; `shared`'s closure is inlined, so `t` needs no cell
+# and its append counts nothing (#3018).
 fn capture_call(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/capture_call
@@ -86,35 +87,27 @@ fn call_value(f: fn(string) -> usize, s: string) -> usize:
 fn shared(s: string) -> string:
 > app/main/shared
 >   local $0 s: string [param read]
->   local $1 t: string [read assigned captured captured-assigned]
->     frame cell [$1]
->   %0 = Retain %22 Entry local $0 #0 : ()
+>   local $1 t: string [read assigned mutated]
+>   %0 = Retain %16 Entry local $0 #0 : ()
     let mut t = s
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Box #1 #0 : ()
->   %4 = Store [$1] %1 : ()
->   %21 = Drop [$1] : ()
->   %22 = Block %18 : string
+>   %3 = Store [$1] %1 : ()
+>   %16 = Block %14 : string
     let mut add = fn() -> void: t += "x"
     add()
->   %5 = Read copy [$1] : string
->   %6 = Retain %5 Value #0 : ()
->   %7 = Intrinsic StrConcat [%5 "x"] : string
->   %8 = Release %7 Operation operand 0 #2 : ()
->   %9 = Drop [%5] : ()
->   %10 = Store [$1] %7 : ()
->   %11 = Release %10 Operation #3 : ()
->   %12 = Read borrow [$1] : string
->   %13 = Block - : ()
->   %14 = Scope %13 [] : ()
->   %15 = Break L0 - : never
->   %16 = Block - : ()
->   %17 = Scope %16 [] : ()
+>   %4 = Read borrow [$1] : string
+>   %5 = Intrinsic StrConcat [%4 "x"] : string
+>   %6 = Store [$1] %5 : ()
+>   %7 = Release %6 Operation #3 : ()
+>   %8 = Read borrow [$1] : string
+>   %9 = Block - : ()
+>   %10 = Scope %9 [] : ()
+>   %11 = Break L0 - : never
+>   %12 = Block - : ()
+>   %13 = Scope %12 [] : ()
     t
->   %18 = Read copy [$1] : string
->   %19 = Retain %18 Value #0 : ()
->   %20 = Drop [$1] : ()
->   exit sub 0 drops [$0 $1]
->   storage sub 0: $1 slot
+>   %14 = Read move [$1] : string
+>   %15 = Intrinsic Empty [] : ()
+>   exit sub 0 drops [$0]
 >   summary kept [$0]

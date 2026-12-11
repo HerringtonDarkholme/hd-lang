@@ -52,7 +52,7 @@ fn promoted(p: Post) -> usize:
     p.by.len() + p.by_len() + p.title.len()
 > app/main/promoted
 >   local $0 p: Post [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
+>   local $1 $ref: string [read assigned mutated]
 >   local $2 self: string [read]
 >   local $3 self: Stamp [read]
 >   local $4 self: string [read]

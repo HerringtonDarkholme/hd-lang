@@ -94,7 +94,7 @@ fn total!(c: bool) -> i64 $ Clock:
 pub fn main!() -> void $ Console + Clock:
     a := total!(true)
 > app/main/main
->   local $0 a: i64 [:= read assigned captured]
+>   local $0 a: i64 [:= read assigned]
 >   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: i64 [read]

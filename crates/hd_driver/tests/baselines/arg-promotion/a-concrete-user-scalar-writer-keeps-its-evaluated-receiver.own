@@ -117,7 +117,7 @@ fn digest(value: u32) -> u64:
     let mut state = State { value: 14695981039346656037 }
 > app/main/digest
 >   local $0 value: u32 [param read]
->   local $1 state: State [read assigned captured captured-assigned]
+>   local $1 state: State [read assigned mutated]
 >   local $3 value: u32 [read]
 >   local $4 bits: u64 [read assigned mutated]
 >   local $5 index: usize [read assigned mutated]

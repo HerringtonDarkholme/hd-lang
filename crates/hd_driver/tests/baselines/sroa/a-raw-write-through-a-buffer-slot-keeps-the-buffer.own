@@ -14,7 +14,7 @@ use std.rt.memory.Buffer
 fn last_write() -> usize:
     buf := Buffer::[usize].new(2)
 > std/rt_tests.stage_case/last_write
->   local $0 buf: Buffer[usize] [:= read assigned captured]
+>   local $0 buf: Buffer[usize] [:= read assigned]
 >   local $1 first: usize [:= read assigned]
 >   local $3 index: usize [read]
 >   local $5 index: usize [read]

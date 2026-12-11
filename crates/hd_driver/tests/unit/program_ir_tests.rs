@@ -89,36 +89,50 @@ fn copied_program_projections_and_shared_cells_keep_checked_metadata() {
 
 #[test]
 fn a_shared_capture_of_an_immutable_callback_keeps_its_environment_live() {
-    use hd_tir::ir::CaptureMode;
+    use hd_tir::ir::{CaptureMode, local_flags};
     let Checked { mut body, .. } = checked_source(
         include_str!("../cases/functions/closure-copy-refusal-paths.hd"),
         "nested",
     );
-    let closures = body
-        .tags
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &tag)| (tag == Tag::Closure).then_some(i))
-        .collect::<Vec<_>>();
-    assert_eq!(closures.len(), 2);
-    let captures = body.record(body.data[closures[1]][1]);
+    let closures = |body: &Body| {
+        body.tags
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &tag)| (tag == Tag::Closure).then_some(i))
+            .collect::<Vec<_>>()
+    };
+    let found = closures(&body);
+    assert_eq!(found.len(), 2);
+    // `callback`'s own closure captures `seed`; `local` captures `callback`.
+    let environment = body.cap_local[body.record(body.data[found[0]][1])[0] as usize];
+    let captures = body.record(body.data[found[1]][1]);
     assert_eq!(captures[1], 1);
     let capture = captures[0] as usize;
+    let callback = body.cap_local[capture];
     // Sharing the immutable callback cell is equivalent to copying its value.
-    // Retain that logical alias after the immediately-called closure is erased.
     body.cap_mode[capture] = CaptureMode::Shared;
     assert!(hd_tir::ir::verify_checked(&body).is_empty());
     assert!(
         hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
             .expect("copy the callback's immediate consumer")
     );
-    assert!(!body.inlined.shared.is_empty());
-    hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
-        .expect("respect the surviving logical capture");
+    // Erasing `local` erases the only capture of `callback`. The body takes
+    // no reference to it and no loan, so its cell has no observer: no
+    // logical shared row stays, and the local is no longer captured.
+    assert!(!body.tags.contains(&Tag::Ref) && !body.tags.contains(&Tag::LoanBegin));
+    assert!(body.inlined.shared.is_empty());
     assert_eq!(
-        body.tags.iter().filter(|&&tag| tag == Tag::Closure).count(),
-        1
+        body.local_flags[callback.idx()] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED),
+        0
     );
+    hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
+        .expect("revisit the remaining callback");
+    // The callback's environment stays live: its closure, capturing `seed`.
+    let found = closures(&body);
+    assert_eq!(found.len(), 1);
+    let record = body.record(body.data[found[0]][1]);
+    assert_eq!(record[1], 1);
+    assert_eq!(body.cap_local[record[0] as usize], environment);
     let errors = hd_tir::ir::verify_checked(&body)
         .into_iter()
         .filter(|error| error.invariant != 22)

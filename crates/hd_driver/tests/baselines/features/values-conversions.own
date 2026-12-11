@@ -124,7 +124,7 @@ fn local(s: string) -> usize:
     let mut origin = Point { name: s, n: 0 }
 > app/main/local
 >   local $0 s: string [param read]
->   local $1 origin: Point [read assigned captured captured-assigned]
+>   local $1 origin: Point [read assigned mutated]
 >   local $3 p: Point [read]
 >   local $4 self: string [read]
 >   %0 = Read borrow [$0] : string

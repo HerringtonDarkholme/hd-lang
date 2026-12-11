@@ -242,6 +242,7 @@
       unreachable
     end
     local.get $tape.cells
+    local.get $tape.cells
     local.get $t0
     i32.const 4
     i32.mul
@@ -249,17 +250,6 @@
     i32.load $heap offset=16
     i32.const 3
     i32.add
-    local.set $t0
-    i32.const 0
-    local.get $tape.cells
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $tape.cells
-    local.get $t0
     i32.store $heap offset=16
     ;; 18 |     println(tape.cells[0])
     i32.const 0

@@ -16,7 +16,7 @@ struct P:
 fn make(n: i32) -> string:
     "s$n"
 > app/main/make
->   local $0 n: i32 [param read captured]
+>   local $0 n: i32 [param read]
 >   local $1 at: usize [read]
 >   local $2 offset: usize [read]
 >   local $3 value: i64 [read]
@@ -185,7 +185,7 @@ fn declared(c: bool) -> usize:
     u := fresh()
 > app/main/declared
 >   local $0 c: bool [param read]
->   local $1 u: UniqList[i32] [:= read assigned captured]
+>   local $1 u: UniqList[i32] [:= read assigned]
 >   local $3 $temporary_owner: bool [read assigned]
 >   %0 = Call app/main/fresh[] () : UniqList[i32]
 >   %1 = Store [$1] %0 : ()

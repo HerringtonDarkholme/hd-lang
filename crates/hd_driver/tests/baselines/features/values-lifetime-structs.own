@@ -87,7 +87,7 @@ fn token(text: string, other: string) -> usize:
     word(Token.Word(&text), &other).len()
 > app/main/token
 >   local $0 text: string [param read captured]
->   local $1 other: string [param read captured]
+>   local $1 other: string [param read]
 >   local $2 t: Token[string] [read]
 >   local $4 w: &string [read assigned]
 >   %0 = Box #0 #0 : ()

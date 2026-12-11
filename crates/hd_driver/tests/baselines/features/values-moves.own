@@ -73,7 +73,7 @@ fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
 > app/main/uniq
 >   local $0 xs: UniqList[string] [param read]
 >   local $1 s: string [param read]
->   local $2 ys: UniqList[string] [read assigned captured captured-assigned]
+>   local $2 ys: UniqList[string] [read assigned mutated]
 >   local $5 size: usize [:= read assigned]
 >   local $7 index: usize [read]
 >   local $8 left: usize [read]

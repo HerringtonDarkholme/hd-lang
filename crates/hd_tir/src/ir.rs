@@ -1561,7 +1561,9 @@ pub struct Inlined {
     pub origins: Vec<[u32; 2]>,
     /// Logical shared captures whose function values were eliminated by
     /// inlining: (creation sub-body, row in `cap_local`/`cap_mode`). Their
-    /// cell alias/loan contract survives the environment.
+    /// cell alias/loan contract survives the environment while a live
+    /// closure or a run-time loan may still observe the cell
+    /// ([`crate::inline::settle_captures`]).
     pub shared: Vec<(SubId, u32)>,
     /// Copy-capture provenance after literal elimination: (creation
     /// sub-body, snapshot local, creator local). Only captures share

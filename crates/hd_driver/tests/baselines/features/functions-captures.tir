@@ -4,8 +4,9 @@
 # Feature: Captures, Copied And Shared Captures, Plain Closures, Mutable
 # Closures (spec/lang/07-functions.md, #1364).
 # expected: `copied` reads `s` from a closure that never escapes (no
-# environment allocation, no count); `shared_list` shares `xs` in one
-# cell and retains `s` once per push; `copy_shares` copies no cell;
+# environment allocation, no count); `shared_list` and `copy_shares`
+# inline their closures, so `xs` and `n` need no cell (#3018) and each
+# push retains `s` once;
 # `through_ptr` retains `items` and `s` into the escaping
 # environment once each.
 fn copied(s: string) -> usize:

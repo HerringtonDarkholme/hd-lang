@@ -43,7 +43,7 @@ use hd_base::LocalId;
 use hd_base::SliceSort as _;
 use hd_tir::ir::{
     Body, Callee, Coercion, IntrinsicOp, LocalStores, NONE, Nest, Place, PlaceRoot, PrimOp, Proj,
-    ReadMode, Ref, Step, Tag, Topology, local_flags,
+    ReadMode, Ref, Step, Tag, Topology, loan_word, local_flags,
 };
 use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
@@ -405,6 +405,15 @@ struct Sets {
     /// instruction order.
     empties: Vec<Vec<u32>>,
     referenced: Vec<bool>,
+    /// The pointer locals an exclusive loan goes through (a `LoanBegin`
+    /// with `EXCL`, or a two-phase one's `ACTIVATE`). For a counted
+    /// pointer only a read through that local is the loan's own; a read
+    /// through another pointer conflicts with it
+    /// (`ref.excl.alias.conflict`). A key must not swap the local for
+    /// the one its one store copied, an equal pointer the run-time loan
+    /// would then reject (`*mut I.next` inlined into `Iterator.last`).
+    /// A shared loan conflicts with no read.
+    loan_roots: Vec<bool>,
     /// Each block's number of `Break`s to its label.
     breaks: Vec<u32>,
     index_reads: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
@@ -420,6 +429,7 @@ impl Sets {
         let locals = b.local_ty.len();
         let mut empties = vec![Vec::new(); locals];
         let mut referenced = vec![false; locals];
+        let mut loan_roots = vec![false; locals];
         let mut breaks = vec![0; b.len()];
         let mut shapes = hd_base::HashMap::default();
         for i in 0..b.len() {
@@ -433,6 +443,12 @@ impl Sets {
                 || b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Move as u32;
             if empties_place && let Some(l) = b.view(b.data[i][0]).local() {
                 empties[l as usize].push(hd_tir::ir::u32_of(i));
+            }
+            if b.tags[i] == Tag::LoanBegin
+                && b.data[i][1] & (loan_word::EXCL | loan_word::ACTIVATE) != 0
+                && let Some(l) = hd_tir::own::loans::site_pointer(b, b.data[i][0], true)
+            {
+                loan_roots[l as usize] = true;
             }
             if b.tags[i] == Tag::Ref {
                 scans(1);
@@ -456,6 +472,7 @@ impl Sets {
             stores: LocalStores::new(b),
             empties,
             referenced,
+            loan_roots,
             breaks,
             index_reads: std::sync::OnceLock::new(),
             accesses: std::sync::OnceLock::new(),
@@ -570,6 +587,13 @@ impl BodyFacts {
             sets,
         }
     }
+}
+
+/// Whether `t` is a counted pointer, `*T`: the one kind whose loans the
+/// run time checks at each access through another pointer
+/// (`ref.excl.alias.counted-access`). A local reference's are static.
+fn counted_pointer(cx: &dyn Cx, t: Ty) -> bool {
+    cx.ref_target(t).is_some() && !cx.shared_ref(t) && !cx.mutable_ref(t)
 }
 
 /// A new local of type `ty` named `name`, at syntax `syn`, that a pass
@@ -1589,7 +1613,7 @@ mod tests {
         let nest = Nest::new(&body, &topo);
         let sets = Sets::new(&body);
         let stored = |_: u32, _: usize| false;
-        let defs = places::Defs::new(&body, &topo, &nest, &sets, &stored);
+        let defs = places::Defs::new(&body, &topo, &nest, &sets, &stored, None);
         let key = |l, f| {
             let proj = vec![Proj::Deref, Proj::Field(f)];
             let p = Place {

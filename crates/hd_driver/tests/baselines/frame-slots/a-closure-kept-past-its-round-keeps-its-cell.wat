@@ -3,14 +3,11 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $i i32) (local $total i32) (local $step.0 i32) (local $t1 i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
-    i32.const 320 ;; &vtable[kept#1]
+    i32.const 244 ;; &vtable[kept#1]
     local.set $f
     ;; 9 |     for i in +0..n:
     block
@@ -140,54 +137,26 @@
     local.get $env
     i32.load $heap
   )
-  (func $fresh (param $n i32) (result i32) (local $out i32) (local $t1 i32) (local $i i32) (local $t0 i32)
-    ;; 19 |     let mut out = +0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
+  (func $fresh (param $n i32) (result i32) (local $out i32) (local $t0 i32)
     ;; 20 |     for i in +0..n:
     block
       loop
-        local.get $t1
+        local.get $t0
         local.get $n
         i32.lt_s
         i32.eqz
         br_if 1
-        local.get $t1
-        local.set $i
-        local.get $t1
-        i32.const 1
-        i32.add
-        local.set $t1
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-    ;; 21 |         let total = i
-        local.get $i
-    ;; 20 |     for i in +0..n:
-        i32.store $heap offset=8
     ;; 25 |         out += step()
+        local.get $out
+    ;; 20 |     for i in +0..n:
         local.get $t0
         local.get $t0
-        i32.load $heap offset=8
         i32.const 1
         i32.add
-        i32.store $heap offset=8
-        local.get $out
-        local.get $t0
-        i32.load $heap offset=8
+        local.set $t0
+    ;; 25 |         out += step()
+        i32.const 1
+        i32.add
         i32.add
         local.set $out
     ;; 20 |     for i in +0..n:
@@ -196,11 +165,6 @@
     end
     ;; 26 |     out
     local.get $out
-    ;; 19 |     let mut out = +0
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $kept#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0

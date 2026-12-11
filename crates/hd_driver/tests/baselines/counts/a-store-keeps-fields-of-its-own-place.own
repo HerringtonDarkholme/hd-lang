@@ -160,7 +160,7 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   local $0 items: List[Item] [read assigned captured captured-assigned]
 >   local $1 shared: List[Item] [:= read assigned]
->   local $2 o: Outer [read assigned captured captured-assigned]
+>   local $2 o: Outer [read assigned mutated]
 >   local $3 p: &mut Item [read]
 >   local $5 p: &mut Item [read]
 >   local $7 i: usize [read]

@@ -87,7 +87,7 @@ fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
 pub fn main() -> void $ Console:
     let mut rows = [Row {}, Row {}]
 > app/main/main
->   local $0 rows: List[Row] [read assigned captured captured-assigned]
+>   local $0 rows: List[Row] [read assigned mutated]
 >   local $2 row: usize [read]
 >   local $3 at: usize [read]
 >   local $4 amount: i32 [read]

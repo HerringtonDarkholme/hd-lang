@@ -96,7 +96,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
     }
     let f = BodyFacts::new(b);
     let stored = |sub, local| super::super::stored(b, sub, local);
-    let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored);
+    let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored, Some(cx));
     let mut blocked = dominated::captured(b);
     for &(_, local, _) in &b.storage {
         blocked[local.idx()] = true;

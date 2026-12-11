@@ -52,7 +52,7 @@ impl Bytes:
 > std/rt_tests.stage_case/impl Bytes.take_text
 >   local $0 self: &mut Bytes [param read]
 >   local $1 size: usize [:= read assigned]
->   local $2 bytes: Buffer[u8] [read captured]
+>   local $2 bytes: Buffer[u8] [read]
 >   local $3 len: usize [read]
 >   local $5 $temporary_owner: bool [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
