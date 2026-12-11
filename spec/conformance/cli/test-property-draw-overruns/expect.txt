@@ -1,0 +1,11 @@
+run: hd test health.hd --format json --seed 1
+exit: 1
+stdout-json: [{"kind":"test","name":"oversized generator","outcome":"failed","message":null},{"kind":"summary","passed":0,"failed":1,"status":1}]
+run: hd test report.hd --seed 1
+stdout: PASS report.hd:14: later overrun (1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes)
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+run: hd test report.hd --format json --seed 1
+stdout-json: [{"kind":"test","name":"later overrun","outcome":"passed","message":"1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes"},{"kind":"summary","passed":1,"failed":0,"status":0}]
+
+# std/testing.md#r-std-testing.prop.draw-overrun-report
+# std/testing.md#r-std-testing.prop.draw-overrun-health.message

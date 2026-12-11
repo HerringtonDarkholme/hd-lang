@@ -845,7 +845,7 @@ IGNORED tests/cart.hd:28: calls the live service (needs credentials)
 test result: FAILED. 1 passed; 2 failed; 1 ignored
 ```
 
-1. r[cli.test.report.pass] In text output, a passing test case has no result line.
+1. r[cli.test.report.pass-without-overruns] In text output, a passing test case has no result line unless it reports draw-limit overruns.
 2. r[cli.test.report.heading] A failed case starts with `FAIL` or `PANIC`, its registration's file and line, and its name.
 3. r[cli.test.report.failure] A `FAIL` block prints the failure message, indented by four spaces.
 4. r[cli.test.report.repro] Each failure block ends with `repro: hd test FILE --filter "NAME"`, indented by four spaces and command-line escaped.
@@ -856,6 +856,9 @@ test result: FAILED. 1 passed; 2 failed; 1 ignored
 9. r[cli.test.report.filter] Result blocks and summary counts include only cases selected by `--filter`.
 10. r[cli.test.report.order] Result blocks use file-path order, then registration order, then row-index order, regardless of completion order.
 11. r[cli.test.report.stream] A ready result block is written once every earlier selected case has finished, without waiting for the whole run.
+12. r[cli.test.report.overruns] A property's result line reports the number of cases dropped past their draw limit and the draw and buffer-byte limits.
+13. r[cli.test.report.overruns-pass] A passing property that reports draw-limit overruns starts its result line with `PASS`.
+14. r[cli.test.report.overruns-text] `(COUNT cases dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes)` follows the case's name, with `case` for one.
 
 See also: [Machine Output](#machine-output), [Exit Status](#exit-status).
 
@@ -1410,21 +1413,22 @@ hd check --format json
 6. r[cli.json.diagnostic] Each diagnostic is one object, with its stable code, its severity, and its file and position.
 7. r[cli.json.diagnostic.fields] A diagnostic object has the fields `code`, `severity`, `message`, `file`, `line`, and `column`.
 8. r[cli.json.test.result] Each test case's result is one object, with the test case's name and its outcome: passed, failed, or ignored.
-9. r[cli.json.test.result.fields] A test object has the fields `name`, `outcome`, and `message`. `outcome` is `"passed"`, `"failed"`, or `"ignored"`, and `message` holds the failure or ignore reason, or `""` when there is none.
-10. r[cli.json.test.order] `hd test` lists the test objects in the order of the files' paths, and within one file in declaration order.
-11. r[cli.json.summary.command-result] The last object is a summary, with error and warning counts and the command's exit status, on success too.
-12. r[cli.json.summary.common-fields] Every summary object has `errors`, `warnings`, and `status`, the command's exit status.
-13. r[cli.json.summary.check-counters] The summary of `hd check` and `hd lint` omits `passed`, `failed`, and `ignored`.
-14. r[cli.json.summary.test-counters] Other commands' summary objects also have `passed`, `failed`, and `ignored` counts.
-15. r[cli.json.summary.modules-checked] The summary object of `hd check` also has the count `modules_checked`: the modules whose bodies this run checked, rather than loaded from the [compiled cache](#compiled-cache).
-16. r[cli.json.diagnostic.nonempty-fixes] A diagnostic with fix-its has a nonempty `fixes` list; a diagnostic without fix-its omits `fixes`.
-17. r[cli.json.fix.object.v2] A fix-it is an object with fields `message` (what it does), `guess` (a boolean), and `edits` (its edits).
-18. r[cli.json.fix.edit] An edit is an object with the fields `file`, `start`, `end`, and `text`. It replaces the bytes of `file` from offset `start` up to offset `end` with `text`.
-19. r[cli.json.fix.offsets] `start` and `end` count bytes of the file's UTF-8 text from 0, and the byte at `end` is not replaced. `file` is a path as [`cli.diagnostic.file`](#r-cli.diagnostic.file) gives it.
-20. r[cli.json.fix.disjoint] The edits of one fix-it never overlap, so applying them together applies the fix-it.
-21. r[cli.json.fix.ranked] When a diagnostic has two or more plausible repairs, `fixes` lists them in order, likeliest first.
-22. r[cli.json.fix.guess] `guess` is `true` for an uncertain repair, including the first alternative when several repairs are plausible.
-23. r[cli.json.diagnostic.no-position] A diagnostic that no source text causes, such as `denied-capability`, has `null` for `file`, `line`, and `column`.
+9. r[cli.json.test.result.fields-with-overruns] A test object has `name`, `outcome`, and `message`; its outcome is `"passed"`, `"failed"`, or `"ignored"`.
+10. r[cli.json.test.message-overruns] Its `message` holds the failure or ignore reason, followed by any overrun summary, or an empty string when neither applies.
+11. r[cli.json.test.order] `hd test` lists the test objects in the order of the files' paths, and within one file in declaration order.
+12. r[cli.json.summary.command-result] The last object is a summary, with error and warning counts and the command's exit status, on success too.
+13. r[cli.json.summary.common-fields] Every summary object has `errors`, `warnings`, and `status`, the command's exit status.
+14. r[cli.json.summary.check-counters] The summary of `hd check` and `hd lint` omits `passed`, `failed`, and `ignored`.
+15. r[cli.json.summary.test-counters] Other commands' summary objects also have `passed`, `failed`, and `ignored` counts.
+16. r[cli.json.summary.modules-checked] The summary object of `hd check` also has the count `modules_checked`: the modules whose bodies this run checked, rather than loaded from the [compiled cache](#compiled-cache).
+17. r[cli.json.diagnostic.nonempty-fixes] A diagnostic with fix-its has a nonempty `fixes` list; a diagnostic without fix-its omits `fixes`.
+18. r[cli.json.fix.object.v2] A fix-it is an object with fields `message` (what it does), `guess` (a boolean), and `edits` (its edits).
+19. r[cli.json.fix.edit] An edit is an object with the fields `file`, `start`, `end`, and `text`. It replaces the bytes of `file` from offset `start` up to offset `end` with `text`.
+20. r[cli.json.fix.offsets] `start` and `end` count bytes of the file's UTF-8 text from 0, and the byte at `end` is not replaced. `file` is a path as [`cli.diagnostic.file`](#r-cli.diagnostic.file) gives it.
+21. r[cli.json.fix.disjoint] The edits of one fix-it never overlap, so applying them together applies the fix-it.
+22. r[cli.json.fix.ranked] When a diagnostic has two or more plausible repairs, `fixes` lists them in order, likeliest first.
+23. r[cli.json.fix.guess] `guess` is `true` for an uncertain repair, including the first alternative when several repairs are plausible.
+24. r[cli.json.diagnostic.no-position] A diagnostic that no source text causes, such as `denied-capability`, has `null` for `file`, `line`, and `column`.
 
 24. r[cli.json.diagnostic.labels] A diagnostic with secondary source labels has a nonempty `labels` array; a diagnostic without labels omits it.
 25. r[cli.json.label.fields] A label has `message`, `file`, `line`, `column`, `end_line`, and `end_column` fields.

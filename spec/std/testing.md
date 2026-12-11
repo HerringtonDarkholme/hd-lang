@@ -95,16 +95,20 @@ trait Arbitrary:
 31. r[std-testing.prop.discard] A case that `assume` discards, or that draws past its limit, does not count toward `cases`. The runner generates another case in its place.
 32. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
 33. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded or draw past their limit, as Hypothesis's `filter_too_much` health check does.
-34. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk nodes in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
-35. r[std-testing.prop.regression-format] The file starts with the line `hd-choices 2`, its format and version, then a space and the failure's panic category. One line follows for each node, in order: `i` and the integer's value in decimal, or `f` and the float's bits as `0x` and 16 hex digits.
-36. r[std-testing.prop.regression-unsupported] A file without that first line is in another format. The runner ignores it, and the property's report notes: "Ignoring a regression entry from an unsupported format. The property will run with normal generation." Nothing promises that the old failure is found again.
-37. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved nodes exactly, by [`std-testing.replay.exact`](#r-std-testing.replay.exact), before it generates new cases.
-38. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
-39. r[std-testing.prop.shrink-fresh] A shrink attempt runs in a fresh program instance, except one that follows a passing attempt, which reuses that attempt's instance as later cases do. A failure from a reused instance becomes the shrunk failure only after it fails again in a fresh one; when it does not, every later attempt runs fresh. Every attempt runs fresh when the failure's reproduction found state dependence, and with [`hd test --shrink-fresh`](../cli/command-line.md#r-cli.test.shrink-fresh).
-40. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
-41. r[std-testing.prop.shrink-timeout] A shrink attempt that runs past its time limit ends shrinking, on every host. The property reports and saves the smallest failure that shrinking had kept, or the failure it started from.
-42. r[std-testing.prop.validate] Before it reports a shrunk failure, the runner replays its nodes exactly in a fresh instance. When that replay does not fail at the same origin, the runner walks back through the earlier improvements, newest first, and reports the first that does, or else the failure shrinking started from.
-43. r[std-testing.prop.counters] The report of a shrunk failure shows the shrink session's counters after the input, as `shrink: attempts A, improvements I, cache hits C, validation runs V`. A counts every shrink attempt run, fresh confirmations included, and I the improvements kept. C counts the attempts a cache answered without running, none before the engine has a cache. V counts the fresh replays that reproduced or validated the failure.
+34. r[std-testing.prop.draw-overrun-health] A property test fails on its twentieth generated draw-limit overrun before ten generated cases pass.
+35. r[std-testing.prop.draw-overrun-health.message] The diagnostic names the draw limits and overrun count, and advises raising the limit or drawing less per case.
+36. r[std-testing.prop.draw-overrun-report] Whenever a case ends past its draw limit, the property's result line reports the overrun count and draw limits.
+37. r[std-testing.prop.draw-overrun-phases] Replay and shrink overruns contribute to that report, but not to the generation health check.
+38. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk nodes in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
+39. r[std-testing.prop.regression-format] The file starts with the line `hd-choices 2`, its format and version, then a space and the failure's panic category. One line follows for each node, in order: `i` and the integer's value in decimal, or `f` and the float's bits as `0x` and 16 hex digits.
+40. r[std-testing.prop.regression-unsupported] A file without that first line is in another format. The runner ignores it, and the property's report notes: "Ignoring a regression entry from an unsupported format. The property will run with normal generation." Nothing promises that the old failure is found again.
+41. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved nodes exactly, by [`std-testing.replay.exact`](#r-std-testing.replay.exact), before it generates new cases.
+42. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
+43. r[std-testing.prop.shrink-fresh] A shrink attempt runs in a fresh program instance, except one that follows a passing attempt, which reuses that attempt's instance as later cases do. A failure from a reused instance becomes the shrunk failure only after it fails again in a fresh one; when it does not, every later attempt runs fresh. Every attempt runs fresh when the failure's reproduction found state dependence, and with [`hd test --shrink-fresh`](../cli/command-line.md#r-cli.test.shrink-fresh).
+44. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
+45. r[std-testing.prop.shrink-timeout] A shrink attempt that runs past its time limit ends shrinking, on every host. The property reports and saves the smallest failure that shrinking had kept, or the failure it started from.
+46. r[std-testing.prop.validate] Before it reports a shrunk failure, the runner replays its nodes exactly in a fresh instance. When that replay does not fail at the same origin, the runner walks back through the earlier improvements, newest first, and reports the first that does, or else the failure shrinking started from.
+47. r[std-testing.prop.counters] The report of a shrunk failure shows the shrink session's counters after the input, as `shrink: attempts A, improvements I, cache hits C, validation runs V`. A counts every shrink attempt run, fresh confirmations included, and I the improvements kept. C counts the attempts a cache answered without running, none before the engine has a cache. V counts the fresh replays that reproduced or validated the failure.
 
 ```text
 use std.testing.{Arbitrary, Choices}
@@ -156,10 +160,13 @@ so the example above is an error.
 
 ## Draw Limit
 
-1. r[std-testing.limit] Each case has a draw limit. A case that tries to draw past it stops drawing: that draw and every later one return their simplest values, and the body does not run. A case that draws exactly the limit runs its body.
-2. r[std-testing.limit.no-api] No member of `Choices` reads or changes the limit.
-3. r[std-testing.limit.bytes] A case whose next node or span does not fit its [draw buffer](#r-std-testing.runner.buffer) stops drawing, as when it draws past the limit.
-4. r[std-testing.limit.every-draw] The limit applies to every draw from the case's `Choices`, including a hand-written generator's. So a recursive generator whose simplest draws choose a leaf ends.
+1. r[std-testing.limit.nodes] Each case draws at most 256 choice nodes.
+2. r[std-testing.limit.buffer-bytes] Each case's draw buffer holds at most 16,384 bytes, including its header.
+3. r[std-testing.limit] Each case has a draw limit. A case that tries to draw past it stops drawing: that draw and every later one return their simplest values, and the body does not run. A case that draws exactly the limit runs its body.
+4. r[std-testing.limit.no-api] No member of `Choices` reads or changes the limit.
+5. r[std-testing.limit.bytes] A case whose next node or span does not fit its [draw buffer](#r-std-testing.runner.buffer) stops drawing, as when it draws past the limit.
+6. r[std-testing.limit.every-draw] The limit applies to every draw from the case's `Choices`, including a hand-written generator's. So a recursive generator whose simplest draws choose a leaf ends.
+7. r[std-testing.limit.recursive-values] The recursive stopping point is half of the [draw limit](#r-std-testing.limit) consumed by a case.
 
 | Rule | Draw | Simplest value |
 | --- | --- | --- |
@@ -242,6 +249,7 @@ through the template of `Arbitrary`.
 7. r[std-testing.arbitrary.derive.simplest] A derived enum's simplest choice is its first non-recursive variant, whatever the declaration order.
 8. r[std-testing.arbitrary.derive.recursive] A variant is recursive when its `self_ref` is `.Required`, as [Self References](../lang/14-annotations.md#self-references) computes it from the member types.
 9. r[std-testing.arbitrary.derive.recursive.containers] A `List`, `Map`, or optional member does not make its variant recursive. Its `self_ref` is at most `.Optional`: its simplest value is empty or `.None`.
+10. r[std-testing.arbitrary.derive.recursive.stop] At the [recursive stopping point](#r-std-testing.limit.recursive-values), a recursive member takes its simplest value, and a container in that member stops at its next continuation.
 9. r[std-testing.arbitrary.derive.no-finite] When every variant of a derived enum is recursive, the derived `arbitrary` panics on the property's first case, with a message that names the type. Panic: `explicit-panic`.
 10. r[std-testing.arbitrary.derive.no-finite.message] The message is `"${T::name()} has no finite value"`, where [`T::name()`](../lang/14-annotations.md#r-annot.structure.name) is the type's declared name.
 11. r[std-testing.arbitrary.derive.no-finite.data] When a member of a derived struct has `self_ref` `.Required`, its derived `arbitrary` panics the same way. The compiler does not reject the type either. Panic: `explicit-panic`.

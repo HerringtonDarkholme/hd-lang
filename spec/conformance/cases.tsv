@@ -8278,6 +8278,8 @@ lang/lexical/comments/a-doc-comment-documents-a-private-module-binding.hd	parse	
 lang/lexical/comments/a-doc-comment-on-a-local-let-has-no-target.hd	parse	reject:doc-comment-without-target	lang/01-lexical-structure.md#r-lex.doc.unattached
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	runtime	accept	std/contract.md#r-std-contract.require.read-refs
 std/num/float-parsing/heap-float-text-keeps-its-source.hd	runtime	accept	std/num.md#r-std-num.parse.float64-round-trip
+std/testing/property-tests/property-draw-overrun-after-valid-window.hd	runtime	accept	std/testing.md#r-std-testing.prop.draw-overrun-health
+std/testing/draw-limit/property-draws-exactly-node-limit.hd	runtime	accept	std/testing.md#r-std-testing.limit.nodes
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

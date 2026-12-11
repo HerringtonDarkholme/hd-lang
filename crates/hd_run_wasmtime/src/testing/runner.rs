@@ -214,10 +214,53 @@ fn emit_report(
     result.failure = report.failure;
     result.skipped = report.skipped;
     result.notice = report.notice;
+    result.overruns = report.overruns;
     result.shrink = report.shrink;
     if let (Some(text), Some(path)) = (&report.regression, &case.regression) {
         save_regression(path, text)?;
     }
     emit(result);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overrun_summary_reaches_native_records_and_json() -> Result<(), String> {
+        let summary = "1 case dropped past the draw limits: 256 draws or 16,384 draw-buffer bytes";
+        for failed in [false, true] {
+            let report = PropertyReport {
+                keep: false,
+                failed,
+                run: None,
+                panicked: false,
+                stderr: String::new(),
+                input: None,
+                skipped: None,
+                failure: None,
+                notice: Some("existing notice".to_owned()),
+                overruns: Some(summary.to_owned()),
+                regression: None,
+                shrink: None,
+            };
+            let mut emitted = Vec::new();
+            emit_report(
+                &TestCase::default(),
+                report,
+                &[],
+                BodyResult::default(),
+                0,
+                &mut |record| emitted.push(record),
+            )?;
+            assert_eq!(emitted.len(), 1);
+            let record = &emitted[0];
+            assert_eq!(record.overruns.as_deref(), Some(summary));
+            assert_eq!(record.notice.as_deref(), Some("existing notice"));
+            assert_eq!(record.status, i64::from(failed));
+            assert_eq!(CaseRun::from_json_line(&record.to_json_line())?, *record);
+        }
+        Ok(())
+    }
 }

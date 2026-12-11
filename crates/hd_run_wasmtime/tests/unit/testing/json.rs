@@ -23,6 +23,7 @@ mod tests {
                 text: "a\tb\n\"".into(),
             }],
             notice: Some("a notice".into()),
+            overruns: Some("1 case dropped past the draw limits".into()),
             skipped: Some("runtime reason".into()),
             shrink: Some("attempts 1".into()),
         };
@@ -35,6 +36,9 @@ mod tests {
         different.frames.clear();
         assert!(result.equivalent(&different));
         different.input = None;
+        assert!(!result.equivalent(&different));
+        let mut different = result.clone();
+        different.overruns = None;
         assert!(!result.equivalent(&different));
         let mut different = result.clone();
         different.panic = None;

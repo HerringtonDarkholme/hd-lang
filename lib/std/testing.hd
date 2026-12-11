@@ -103,6 +103,12 @@ pub trait TestExecution:
 # (spec/std/testing.md#draw-limit). The fresh nodes of the first generated
 # cases take edge values (spec/std/testing.md#edge-values).
 ## The source of one case's drawn values, which the runner records so it can replay and shrink the case.
+## A case has limits of 256 draws or 16,384 draw-buffer bytes. An overrun drops
+## the case without running the property body, and the result reports it.
+## Twenty overruns before ten valid cases fail the generation health check.
+## For long inputs, draw a seed and expand it with a deterministic generator.
+## After half the draw limit, recursive members and their containers stop growing.
+## The limit cannot be changed through `Choices`.
 ## See [std-testing.choices.declare-ref](../../spec/std/testing.md#r-std-testing.choices.declare-ref).
 pub struct Choices:
     runner: *mut dyn TestExecution
@@ -120,6 +126,8 @@ pub struct Choices:
     buffer: Buffer[u8]
     used: usize
     status: u32
+    # Only derived recursive members borrow the draw-based stopping context.
+    recursive_member: bool
     # The edge the case's fresh draws take: 0 low, 1 high, 2 zero, 3 none
     # (r-std-testing.edge.plan).
     edge: i64
@@ -398,6 +406,9 @@ fn draw_label() -> u64:
     0xab0b26efb8ba65cc
 
 impl Choices:
+    fn recursive_spent(&self) -> bool:
+        self.recursive_member && self.draws >= 256 / 2
+
     # Whether the case has stopped drawing: a node past the draw limit of
     # 256 nodes stops it as `DrawLimitExceeded` (Q10), so a case that uses
     # exactly the limit runs its body. No public member reads it
@@ -606,7 +617,7 @@ impl Choices:
     # average of min(5, max / 2) elements, Hypothesis's average for a
     # collection with no minimum; the low edge stops at once.
     fn more(&mut self, count: usize, max: usize) -> bool:
-        if count >= max || self.spent():
+        if self.recursive_spent() || count >= max || self.spent():
             return false
         at := self.room(4)
         if at == 0:
@@ -899,6 +910,16 @@ struct ArbitrarySource[S, 'a]:
 # The one way an `ArbitrarySource` fails: every variant is recursive.
 struct NoFiniteValue: pass
 
+# A derived member alone borrows the recursive context; unrelated members
+# restore ordinary draws, even inside a nested derived value. Each call is
+# constant work; the case's existing draw count decides when growth stops.
+fn arbitrary_member[F](c: &mut Choices, recursive: bool, gen: fn(&mut Choices) -> F) -> F:
+    outer := c.recursive_member
+    c.recursive_member = recursive
+    value := gen(c)
+    c.recursive_member = outer
+    value
+
 impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
     type Error = NoFiniteValue
 
@@ -922,7 +943,7 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
         for v in choices:
             if v.info.index != first:
                 ordered.push(v)
-        if ordered.len() == 1:
+        if ordered.len() == 1 || self.c.recursive_spent():
             return .Ok(ordered[0])
         .Ok(ordered[self.c.int(0..=ordered.len() - 1)])
 
@@ -939,9 +960,13 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
     # with the generator of its typed `With[F]` fact, read through the
     # handle (r-std-testing.arbitrary.with.typed-read).
     fn member[F < Arbitrary](&mut self, h: Field[S, F], previous: F?) -> Result[F, NoFiniteValue]:
-        match h.fact::[With[F]]():
-            .None => .Ok(F::arbitrary(&mut *self.c))
-            .Some(tuned) => .Ok((tuned.gen)(&mut *self.c))
+        recursive := match h.info.self_ref:
+            .Absent => false
+            _ => true
+        let gen: fn(&mut Choices) -> F = match h.fact::[With[F]]():
+            .None => F::arbitrary
+            .Some(tuned) => tuned.gen
+        .Ok(arbitrary_member(&mut *self.c, recursive, gen))
 
     fn missing[F](&mut self, h: Field[S, F]) -> Result[F, NoFiniteValue]:
         panic("an arbitrary source names every member")
@@ -1021,12 +1046,12 @@ impl[K < Arbitrary & Eq & Hash, V < Arbitrary] Arbitrary for Map[K, V]:
 # The simplest is `.None` (r-std-testing.limit.simplest.optional).
 impl[T < Arbitrary] Arbitrary for T?:
     fn arbitrary(c: &mut Choices) -> T?:
-        if c.bool(): .Some(T::arbitrary(c)) else: .None
+        if !c.recursive_spent() && c.bool(): .Some(T::arbitrary(c)) else: .None
 
 # The simplest is `.Ok` of `T`'s simplest (r-std-testing.limit.simplest.result).
 impl[T < Arbitrary, E < Arbitrary] Arbitrary for Result[T, E]:
     fn arbitrary(c: &mut Choices) -> Result[T, E]:
-        if c.bool(): .Err(E::arbitrary(c)) else: .Ok(T::arbitrary(c))
+        if !c.recursive_spent() && c.bool(): .Err(E::arbitrary(c)) else: .Ok(T::arbitrary(c))
 
 # A reference refers to a new object holding a drawn value
 # (r-std-testing.arbitrary.counted-reference).
@@ -1068,6 +1093,8 @@ pub fn it_each[A, T < Termination, $ R](
     panic("std.testing: it_each registers test cases only in test position")
 
 ## Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
+## After half the draw limit, derived recursive members take their simplest
+## values, and containers in those members stop at their next continuation.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
 pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
     name: string,
@@ -1082,6 +1109,10 @@ pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
     panic("std.testing: it_prop registers a test case only in test position")
 
 ## Registers one property test case, whose inputs `gen` draws.
+## Each generated case has limits of 256 draws or 16,384 draw-buffer bytes. An overrun drops
+## that case; the result names the dropped count and limits. Twenty overruns
+## before ten valid cases fail the test. Draw a seed and expand it into a
+## long input when the input needs more than 256 choices.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
 pub fn it_prop_with[T < Debug, R < Termination, $ Q](
     name: string,
@@ -1217,6 +1248,7 @@ fn choices(runner: *mut dyn TestExecution, current: CaseRequest) -> Choices:
         buffer: buffer,
         used: 0,
         status: 0,
+        recursive_member: false,
     }
 
 # The edge of a generated case (r-std-testing.edge.plan): the first four
@@ -1502,6 +1534,159 @@ tests:
             runner,
             CaseRequest { example: .None, seed: 1, size: 9, replay: replay, mode: mode },
         )
+
+    it("draw-buffer overflow stops before reaching the node limit"):
+        let mut c = replaying(0, [])
+        assert_equal(c.room(draw_bytes() / 8), 0)
+        assert_equal(c.draws, 0)
+        assert_equal(c.status, 2)
+
+    @derive(Arbitrary)
+    enum RecursiveChoice:
+        Branch(next: *RecursiveChoice)
+        Leaf
+
+    it("the half-draw stop affects only the derived recursive member"):
+        let mut c = replaying(1, [1, 0])
+        c.draws = 256 / 2
+        stopped := arbitrary_member(&mut c, true, fn(c):
+            c.list(8, fn(_c): 7)
+        )
+        assert_equal(stopped.len(), 0)
+        assert_equal(c.draws, 256 / 2)
+        assert_equal(c.at, 0)
+        assert(!c.recursive_member)
+        assert_equal(c.list(8, fn(_c): 7), [7])
+        c.recursive_member = true
+        c.replay = [1]
+        c.at = 0
+        assert_equal(arbitrary_member(&mut c, true, fn(c): c.draw::[i32?]()), .None)
+        assert_equal(c.at, 0)
+        assert_equal(arbitrary_member(&mut c, false, fn(c): c.bool()), true)
+        assert(c.recursive_member)
+        c.replay = [1]
+        c.at = 0
+        before := c.draws
+        chosen := arbitrary_member(&mut c, true, fn(c): c.draw::[RecursiveChoice]())
+        leaf := match chosen:
+            .Leaf => true
+            _ => false
+        assert(leaf)
+        assert_equal(c.draws, before)
+        assert_equal(c.at, 0)
+
+    # The same helper and standard container paths as the derive template,
+    # with controlled structural depths rather than a probabilistic timeout.
+    fn recursive_lists(c: &mut Choices, depth: usize) -> usize:
+        if depth == 0:
+            return 1
+        let nodes = 1
+        for _ in 0..3:
+            children := arbitrary_member(c, true, fn(c):
+                c.list(8, fn(c): recursive_lists(c, depth - 1))
+            )
+            for child in children:
+                nodes += child
+        nodes
+
+    fn recursive_tuple_list(c: &mut Choices, depth: usize) -> usize:
+        if depth == 0:
+            return 1
+        children := arbitrary_member(c, true, fn(c):
+            c.list(
+                8,
+                fn(c): (recursive_tuple_list(c, depth - 1), recursive_tuple_list(c, depth - 1))
+            )
+        )
+        let nodes = 1
+        for pair in children:
+            nodes += pair._0 + pair._1
+        nodes
+
+    it("recursive sibling and tuple containers have bounded counted draws"):
+        for depth in [1, 5, 20]:
+            let lists_draws: usize = 0
+            let tuples_draws: usize = 0
+            for seed in 0..64:
+                let mut lists = replaying(0, [])
+                lists.random = SeededRandom::new(u64(seed))
+                list_nodes := recursive_lists(&mut lists, depth)
+                assert(list_nodes >= 1 && list_nodes <= 1 + lists.draws)
+                assert(lists.draws <= 256 / 2)
+                assert_equal(lists.status, 0)
+                lists_draws += lists.draws
+                let mut tuples = replaying(0, [])
+                tuples.random = SeededRandom::new(u64(seed))
+                tuple_nodes := recursive_tuple_list(&mut tuples, depth)
+                assert(tuple_nodes >= 1 && tuple_nodes <= 1 + 2 * tuples.draws)
+                assert(tuples.draws <= 256 / 2)
+                assert_equal(tuples.status, 0)
+                tuples_draws += tuples.draws
+            assert(lists_draws <= 64 * (256 / 2))
+            assert(tuples_draws <= 64 * (256 / 2))
+
+    @derive(Arbitrary)
+    enum RecursiveIndex:
+        Entries(entries: Map[string, RecursiveIndex])
+
+    fn index_nodes(index: &RecursiveIndex) -> usize:
+        match index:
+            .Entries(entries) =>
+                let count: usize = 1
+                for (_, child) in entries:
+                    count += index_nodes(child)
+                count
+
+    # #3016: the original seeds and sizes that produced nine valid cases and
+    # twenty map overruns. Count actual derived values, not a helper model.
+    it("derived recursive maps stay within the draw limit over the original seeds"):
+        sizes := [
+            +0,
+            +1,
+            +2,
+            +2,
+            +2,
+            +3,
+            +3,
+            +4,
+            +4,
+            +4,
+            +5,
+            +5,
+            +5,
+            +5,
+            +6,
+            +7,
+            +8,
+            +8,
+            +8,
+            +8,
+            +8,
+            +9,
+            +9,
+            +9,
+            +9,
+            +9,
+            +9,
+            +9,
+            +9,
+        ]
+        for seed in 0..sizes.len():
+            let mut c = choices(
+                box(Quiet {}),
+                CaseRequest {
+                    example: .None,
+                    seed: i64(seed),
+                    size: sizes[seed],
+                    replay: [],
+                    mode: 0,
+                },
+            )
+            value := RecursiveIndex::arbitrary(&mut c)
+            assert_equal(c.status, 0, reason="seed $seed, size ${sizes[seed]}, draws ${c.draws}")
+            assert(c.draws <= 256, reason="seed $seed")
+            nodes := index_nodes(&value)
+            assert(nodes >= 1 && nodes <= 1 + c.draws, reason="seed $seed, nodes $nodes")
 
     # r-std-testing.replay.exact: Hegel's exact replay stops (`Rescue::Stop`).
     it("an exact replay keeps a value its range holds and is invalid at any other node"):

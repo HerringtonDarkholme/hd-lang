@@ -128,6 +128,10 @@ impl CaseRun {
                 .contains_key("notice")
                 .then(|| string("notice"))
                 .transpose()?,
+            overruns: object
+                .contains_key("overruns")
+                .then(|| string("overruns"))
+                .transpose()?,
             shrink: object
                 .contains_key("shrink")
                 .then(|| string("shrink"))
@@ -170,6 +174,7 @@ impl CaseRun {
         for (key, text) in [
             ("input", &self.input),
             ("notice", &self.notice),
+            ("overruns", &self.overruns),
             ("shrink", &self.shrink),
             ("skipped", &self.skipped),
         ] {
@@ -222,6 +227,7 @@ impl CaseRun {
             && self.stderr == other.stderr
             && self.row == other.row
             && self.input == other.input
+            && self.overruns == other.overruns
             && self.shrink == other.shrink
             && self
                 .snapshots

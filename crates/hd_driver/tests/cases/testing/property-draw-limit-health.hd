@@ -1,0 +1,13 @@
+# @dump: wat tests
+# @build: dev | checked | release | wasmtime release
+# expected: the draw-limit health check fails at 20 overruns before 10 valid cases.
+use std.testing.{Choices, it_prop_with}
+
+# subject
+fn oversized(c: &mut Choices) -> usize:
+    for _ in 0..257:
+        _ := c.bool()
+    0
+
+tests:
+    it_prop_with("oversized generator", gen=oversized, cases=100, prop=fn!(n: usize): pass)

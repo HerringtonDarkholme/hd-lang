@@ -1,0 +1,21 @@
+# test: ten valid generated cases close the draw-overrun health window
+# std-testing.prop.draw-overrun-health, .draw-overrun-report, and std-testing.limit.nodes.
+use std.testing.{Choices, assert_equal, it_prop_with}
+
+let generated: usize = 0
+
+fn occasional_overrun(c: &mut Choices) -> usize:
+    generated = generated + 1
+    if generated == 11:
+        generated = 0
+        for _ in 0..257:
+            _ := c.bool()
+    c.int(0..=1)
+
+tests:
+    it_prop_with(
+        "later overruns remain visible without failing",
+        gen=occasional_overrun,
+        cases=20,
+        prop=fn!(n: usize): assert_equal(n <= 1, true)
+    )

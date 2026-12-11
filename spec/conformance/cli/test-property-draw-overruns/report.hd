@@ -1,0 +1,19 @@
+use std.testing.{Choices, assert, it_prop_with}
+
+let generated: usize = 0
+
+fn occasional_overrun(c: &mut Choices) -> usize:
+    generated = generated + 1
+    if generated == 11:
+        generated = 0
+        for _ in 0..257:
+            _ := c.bool()
+    c.int(0..=1)
+
+tests:
+    it_prop_with(
+        "later overrun",
+        gen=occasional_overrun,
+        cases=20,
+        prop=fn!(n: usize): assert(n <= 1)
+    )

@@ -162,6 +162,7 @@ export const PropertyReport = data({
   skipped: option(str),
   failure: option(str),
   notice: option(str),
+  overruns: option(str),
   regression: option(str),
   shrink: option(str),
 });

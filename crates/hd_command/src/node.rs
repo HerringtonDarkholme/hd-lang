@@ -925,6 +925,8 @@ pub struct CaseRun {
     /// A notice for the case's report, such as an ignored regression file
     /// (`std-testing.prop.regression-unsupported`).
     pub notice: Option<String>,
+    /// Cases dropped past the property draw limit.
+    pub overruns: Option<String>,
 }
 
 /// A failing `snapshot` call that an update run recorded instead of
@@ -1601,6 +1603,7 @@ fn parse_case(line: &str) -> Option<CaseRun> {
             "shrink" => r.shrink = text(),
             "failure" => r.failure = text(),
             "notice" => r.notice = text(),
+            "overruns" => r.overruns = text(),
             "skipped" => r.skipped = text(),
             "updates" => {
                 r.snapshots = text()?
