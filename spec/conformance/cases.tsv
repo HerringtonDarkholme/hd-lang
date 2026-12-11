@@ -788,6 +788,7 @@ lang/traits/trait-implementations/comparison-traits/partial-ordering-dispatch.hd
 lang/expressions/unary-and-binary-operators/structural-equality.hd	runtime	accept	lang/05-expressions.md#unary-and-binary-operators
 lang/expressions/unary-and-binary-operators/structural-ordering.hd	runtime	accept	lang/05-expressions.md#unary-and-binary-operators
 std/iter/collection-cursors/list-cursor-retains-source-and-counted-values.hd	runtime	accept	std/iter.md#r-std-iter.cursor.list
+lang/control-flow/for-loops/for-selects-the-iterator-implementation.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.iterator.next.trait
 lang/control-flow/for-loops/list-iterator.hd	runtime	accept	lang/06-control-flow.md#for-loops
 lang/control-flow/for-loops/map-iterator.hd	runtime	accept	lang/06-control-flow.md#for-loops
 lang/control-flow/for-loops/for-loop-snapshot-push.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.snapshot

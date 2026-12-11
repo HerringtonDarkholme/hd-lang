@@ -1,0 +1,12 @@
+# @dump: diagnostics
+# @build: std
+# @std-module: rt/bytes.hd
+# The runtime module imports no Iterator trait. A cursor parameter still
+# advances through the language protocol, without lexical method lookup.
+use std.ops.RangeIter
+
+fn stage_cursor_total(cursor: RangeIter[usize]) -> usize:
+    let total: usize = 0
+    for value in cursor:
+        total += value
+    total

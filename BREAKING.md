@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `for` and comprehensions now advance through `Iterator.next`, as the
+  iteration protocol specifies, even when the cursor has an inherent `next`
+  method. Such loops can yield different values from older builds. Call the
+  inherent method explicitly when that traversal is intended; explicit
+  `cursor.next()` calls keep ordinary method lookup.
+
 - Package and dependency documentation-comment lines of the form `## @include("PATH")` now read
   Markdown relative to the package root for documentation and doc tests.
   A missing, unreadable or outside-package path reports `doc-include`

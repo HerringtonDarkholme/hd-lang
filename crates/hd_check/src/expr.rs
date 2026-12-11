@@ -4570,17 +4570,11 @@ impl Ck<'_, '_> {
         let lp = self.b.open_loop();
         let lb = self.b.open_block();
         let cur = self.b.get(itl, it_ref, e.index());
-        if matches!(pool.get(self.resolved(it_ty)), TyData::TraitValue { .. }) {
-            self.dyn_recv = Some((true, e.index()));
-        }
-        let (next, nt) = self.method_on(
-            cur,
-            it_ty,
-            "next",
-            &crate::call::Args::empty(),
-            (e, false),
-            None,
-        )?;
+        // The language protocol calls Iterator.next, independently of
+        // lexical method imports or unrelated inherent methods with that name
+        // (flow.for.iterator.next.trait), as `iter` above calls Iterable.iter.
+        let (next, nt) =
+            self.trait_call_args(self.cx.names.known.iterator, "next", cur, it_ty, &[], e)?;
         let _ = nt;
         let opt = self.optional(item_ty);
         let result = els.map(|(_, t)| t);

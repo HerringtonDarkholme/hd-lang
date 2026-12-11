@@ -1,0 +1,52 @@
+# test: for selects Iterator.next rather than an inherent next method
+# Spec 06 Iteration Protocols: flow.for.iterator.next.trait.
+# expect: test
+struct Cursor:
+    at: usize
+    end: usize
+
+impl Iterator[usize] for Cursor:
+    fn next(&mut self) -> usize?:
+        if self.at == self.end:
+            return .None
+        value := self.at
+        self.at += 1
+        .Some(value)
+
+impl Cursor:
+    fn next(&mut self) -> usize?:
+        if self.at == self.end:
+            return .None
+        self.at = self.end
+        .Some(99)
+
+fn total[I < Iterator[usize]](source: I) -> usize:
+    let result: usize = 0
+    for value in source:
+        result += value
+    result
+
+tests:
+    use std.testing.assert_equal
+
+    it("a concrete loop ignores an inherent next but an explicit call uses it"):
+        let result: usize = 0
+        for value in Cursor { at: 0, end: 3 }:
+            result += value
+        assert_equal(result, 3)
+        let mut cursor = Cursor { at: 0, end: 3 }
+        assert_equal(cursor.next(), .Some(99))
+
+    it("a generic loop uses its Iterator bound"):
+        assert_equal(total(Cursor { at: 0, end: 3 }), 3)
+
+    it("a comprehension also ignores an inherent next"):
+        values := [for value in Cursor { at: 0, end: 3 } => value]
+        assert_equal(values, [0, 1, 2])
+
+    it("a trait-value cursor dispatches through its Iterator slot"):
+        let source: &mut dyn Iterator[usize] = &mut Cursor { at: 0, end: 3 }
+        let result: usize = 0
+        for value in source:
+            result += value
+        assert_equal(result, 3)
