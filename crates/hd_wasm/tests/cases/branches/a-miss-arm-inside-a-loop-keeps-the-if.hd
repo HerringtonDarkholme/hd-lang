@@ -1,0 +1,23 @@
+# @dump: wat
+# @build: wasmtime release
+# Inside a loop, an `if A else br N` whose `br` stays in the loop keeps
+# its `if` (#3040): Cranelift lays out an `if`'s `then` arm next to the
+# join, so the hit arm falls through, where `i32.eqz; br_if` would put the
+# miss arm's code there and make the hit arm jump over it. The map probe's
+# tag test still threads (#2926). In `until_missing`, the miss arm leaves
+# the loop, and the shorter `i32.eqz; br_if` stays.
+fn sum_hits(values: &Map[i32, i32], n: i32) -> i32:
+    let total = +0
+    for i in 0..n:
+        total += values.get(i).unwrap_or(+0)
+    total
+
+fn until_missing(values: &Map[i32, i32]) -> i32:
+    let total = +0
+    let i = +0
+    while true:
+        let .Some(v) = values.get(i) else:
+            break
+        total += v
+        i += 1
+    total
