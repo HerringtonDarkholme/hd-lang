@@ -1,10 +1,10 @@
 # test: a Deque pushes and pops at both ends, reads by index from the front, wraps and grows, iterates front to back, and compares like a list
 # Spec std/collections Deque: std-collections.deque.order, std-collections.deque.len, std-collections.deque.push, std-collections.deque.pop, std-collections.deque.ends-copy, std-collections.deque.get-copy, std-collections.deque.iter, std-collections.deque.eq (COLLECTIONS-DATES-SURFACE; task #225).
 use std.collections.Deque
-fn contents(queue: Deque[i32]) -> List[i32]:
+fn contents(queue: &Deque[i32]) -> List[i32]:
     let mut seen: List[i32] = []
     for item in queue:
-        seen.push(item)
+        seen.push(*item)
     seen
 
 tests:
@@ -18,12 +18,12 @@ tests:
         queue.push_front(1)
         queue.push_front(0)
         assert_equal(queue.len(), 4, reason="four elements")
-        assert_equal(contents(queue), [0, 1, 2, 3], reason="front to back")
+        assert_equal(contents(&queue), [0, 1, 2, 3], reason="front to back")
         assert_equal(queue.front(), .Some(0), reason="front")
         assert_equal(queue.back(), .Some(3), reason="back")
         assert_equal(queue.pop_back(), .Some(3), reason="pop_back")
         assert_equal(queue.pop_front(), .Some(0), reason="pop_front")
-        assert_equal(contents(queue), [1, 2], reason="what is left")
+        assert_equal(contents(&queue), [1, 2], reason="what is left")
 
     it("get counts from the front"):
         let mut queue: Deque[string] = Deque::new()
