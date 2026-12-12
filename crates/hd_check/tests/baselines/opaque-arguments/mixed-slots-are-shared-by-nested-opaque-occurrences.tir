@@ -12,7 +12,7 @@ fn make[T, $ R, N < const i32](value: T) -> (impl Eq, List[impl Eq]):
 >   %5 = NewTuple - [1:i32 %4] : (i32, List[i32])
 >   %6 = Block %5 : (i32, List[i32])
 
-fn same[T < ?Copy](left: T, right: T) -> void:
+fn same[T](left: T, right: T) -> void:
     pass
 > app/main/same
 >   %0 = Block - : ()

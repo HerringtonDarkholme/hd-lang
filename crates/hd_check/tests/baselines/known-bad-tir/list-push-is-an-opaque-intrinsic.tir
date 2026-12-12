@@ -2,5 +2,5 @@
 app/main/append
   local $0 items: &mut List[i32] [param read]
   %0 = Read [$0] : &mut List[i32]
-  %1 = Call std/collections.list/impl[T < ?Copy] List[T].push[i32] (%0, 7:i32) : ()
+  %1 = Call std/collections.list/impl[T] List[T].push[i32] (%0, 7:i32) : ()
   %2 = Block - : ()

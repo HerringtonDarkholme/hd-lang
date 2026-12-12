@@ -610,7 +610,7 @@ fn body_func<'i>(
         }
     }
     if sub == 0 && b.kind == BodyKind::Init {
-        em.slot_constants()?;
+        em.slot_constants(own.key)?;
     }
     if suspending {
         em.f.op(Instruction::End);
@@ -4230,7 +4230,9 @@ impl Em<'_, '_, '_> {
             // `std-remote.steps.run.named`: a host leaf frame whose `hd:rt`
             // `step` runs the frame in a new step instance.
             "task_step_frame" => {
-                let leaf = crate::boundary::step_leaf(self.input, self.m, self.ty_of(args[0]))?;
+                let answer = self.susp_inner(self.ty_of(i));
+                let leaf =
+                    crate::boundary::step_leaf(self.input, self.m, self.ty_of(args[0]), answer)?;
                 self.f.i32(0);
                 self.push(args[0])?;
                 self.f.helper(leaf);

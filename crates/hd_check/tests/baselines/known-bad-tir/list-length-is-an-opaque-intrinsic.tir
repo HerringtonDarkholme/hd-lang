@@ -2,5 +2,5 @@
 app/main/length
   local $0 items: List[i32] [param read captured]
   %0 = Ref local [$0] : &List[i32]
-  %1 = Call std/collections.list/impl[T < ?Copy] List[T].len[i32] (%0) : usize
+  %1 = Call std/collections.list/impl[T] List[T].len[i32] (%0) : usize
   %2 = Block %1 : usize

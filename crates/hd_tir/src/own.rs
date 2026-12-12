@@ -1103,11 +1103,19 @@ pub struct Uncopied {
 /// and no closure captures one by copy, since a copy is a retain of what
 /// the value owns. Nor does any stated `Retain` count a non-copyable value
 /// directly, in a generated body (a once-cell's cached result) as in any
-/// other: only a counted reference `*T` to one shares it. Every finding
-/// goes to `out`, in instruction order. One pass over the body's
-/// instructions and captures.
+/// other: only a counted reference `*T` to one shares it. A copy into
+/// the frame takes no count, so it is no such copy: a frame environment's
+/// capture, and the read a closure's object made in the frame copies
+/// (`Body::closure_to_frame_fn`), whose local keeps the counts. Every
+/// finding goes to `out`, in instruction order. Two passes over the
+/// body's instructions, one over its captures.
 pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
     out.clear();
+    // The reads a frame-made object copies: few, so a list.
+    let imaged: Vec<u32> = (0..b.len())
+        .filter(|&i| b.closure_to_frame_fn(i))
+        .filter_map(|i| Ref(b.data[i][0]).as_inst().map(|v| v.0))
+        .collect();
     let mut last = (Ty::VOID, Tri::Yes);
     let mut copies = |t: Ty| {
         if last.0 != t {
@@ -1117,7 +1125,7 @@ pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
     };
     for i in 0..b.len() {
         match b.tags[i] {
-            Tag::Read if b.data[i][1] == ReadMode::Copy as u32 => {
+            Tag::Read if b.data[i][1] == ReadMode::Copy as u32 && !imaged.contains(&u32_of(i)) => {
                 let c = copies(b.ty[i]);
                 if c != Tri::Yes {
                     out.push(Uncopied {
@@ -1129,7 +1137,7 @@ pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
                     });
                 }
             }
-            Tag::Closure => {
+            Tag::Closure if !moves::frame_env(b, i) => {
                 let rec = b.record(b.data[i][1]);
                 let (start, len) = (rec[0], rec[1]);
                 for k in start..start + len {

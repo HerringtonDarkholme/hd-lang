@@ -1826,6 +1826,12 @@ pub struct Facts {
     /// Collected initializer identities, including fixture roots without an
     /// entry helper. Only closed-world links use them for constant storage.
     pub init_insts: Vec<Hash128>,
+    /// The constant-initialized bindings in static slots
+    /// (`module.init.constant`), by the init instance whose start stores
+    /// them: each binding's path hash, type and value bits. A module
+    /// cycle's are its first run's, so each has its value before any
+    /// statement of the cycle runs ([`crate::const_globals`]).
+    pub slot_consts: BTreeMap<Hash128, Vec<(Hash128, hd_types::Ty, u64)>>,
     /// Initialized session interfaces can receive callers from later modules.
     pub open_world: bool,
     /// The bang methods that some call awaits at once through a trait
@@ -2071,6 +2077,7 @@ impl Module {
                 #[cfg(feature = "checked-report")]
                 allocation_kind_reporting: true,
                 init_insts: Vec::default(),
+                slot_consts: BTreeMap::default(),
                 open_world: Default::default(),
                 driven: hd_base::HashSet::default(),
                 blocking_driven: hd_base::HashSet::default(),

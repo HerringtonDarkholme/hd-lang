@@ -1174,6 +1174,13 @@ impl Ck<'_, '_> {
                 // A row adapter consumes its source into a new capture, rather
                 // than passing the same value on to the wrapper's users.
                 if b.tags[i] == Tag::Coerce && b.row_adaptation(i).is_none() {
+                    // A closure that is not copied moves into the function
+                    // value its coercion makes (`fn.closure.coerce`), as
+                    // Rust's closure moves into a `Box<dyn Fn>`: the object
+                    // takes its captures, so the closure is not used again.
+                    if b.closure_to_fn(i) {
+                        return true;
+                    }
                     // A coercion to `&T` reborrows; one that keeps a type
                     // that is not copied passes the value on.
                     if !cx.copied[i] {

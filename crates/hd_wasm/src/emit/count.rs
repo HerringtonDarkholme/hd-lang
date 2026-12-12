@@ -447,7 +447,7 @@ impl Em<'_, '_, '_> {
 
     /// One count more (`retain`) or less on each counted reference of the
     /// value in locals `ls` of type `t`; a collection's is a count on its
-    /// buffer (`types.coll.value`). On retain, `ls` holds borrowed bits to
+    /// buffer (`types.coll.clone`). On retain, `ls` holds borrowed bits to
     /// which the new count gives an owner; the reserved word stays 0.
     pub(super) fn count_locals(&mut self, ls: &[u32], t: Ty, retain: bool) -> StageResult<()> {
         self.count_value(Lies::Locals(ls), t, retain)

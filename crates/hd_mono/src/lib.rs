@@ -224,6 +224,12 @@ pub trait ProgramEnv: LayoutEnv {
     /// The compiler's lowering key of a body-less std function
     /// (`@intrinsic("key")`, or a compiler-supplied item by name).
     fn intrinsic(&self, def: DefId) -> Option<String>;
+    /// Whether intrinsic `key` lowers to a host operation whose arguments
+    /// leave hd and whose result (a `Suspend[T]`'s `T`) enters it through
+    /// their boundary codecs (`hd_resolve::intrinsics::crosses_host`).
+    fn host_intrinsic(&self, _key: &str) -> bool {
+        false
+    }
     /// The operation resolved at a compiler-supplied declaration.
     fn builtin(&self, _def: DefId) -> Option<hd_base::BuiltinOp> {
         None
@@ -1640,6 +1646,9 @@ struct Cx<'a> {
     step_arms: Vec<Hash128>,
     /// Whether a body runs a step in an instance of its own (`step_sent`).
     step_sends: bool,
+    /// The host-operation intrinsics noted so far, at their arguments
+    /// ([`Cx::note_host_intrinsic`]).
+    host_intrinsics: HashSet<(DefId, TyList)>,
     /// [`ProgramEnv::step_items`], resolved once.
     steps: Option<(DefId, DefId)>,
     /// `crossing_run`, once a body calls it: its body waits for every
@@ -2262,6 +2271,9 @@ impl Cx<'_> {
                 self.out.threads = true;
                 self.work.append(&mut self.unthreaded);
             }
+            if self.env.host_intrinsic(&key) && self.host_intrinsics.insert((def, args)) {
+                self.note_host_intrinsic(def, args)?;
+            }
             return Ok(CallTarget {
                 key: Hash128(0),
                 item: def,
@@ -2705,6 +2717,41 @@ impl Cx<'_> {
         }
         self.out.boundary.entry(ty).or_default().table = Some(table.clone());
         Ok(Some(vec![key, value]))
+    }
+
+    /// Records the host codecs of an intrinsic lowered as a host operation
+    /// ([`ProgramEnv::host_intrinsic`]), at its instance arguments `args`:
+    /// its parameters leave hd and its result's payload enters it, the
+    /// same directions a host row's method takes
+    /// (`module.boundary.direction`, [`Cx::note_boundary_codecs`]), so
+    /// the backend's codec for each finds its instances in
+    /// [`Collected::boundary`] as any host row's does. The component
+    /// model's canonical ABI likewise derives a lift and a lower from the
+    /// value's type wherever a value crosses, whatever import crosses it.
+    /// Cost: one boundary walk per parameter and the result, once per
+    /// instance.
+    fn note_host_intrinsic(&mut self, def: DefId, args: TyList) -> StageResult<()> {
+        let (pool, env) = (self.pool, self.env);
+        let mut handles = Vec::new();
+        for p in env.params(def).unwrap_or_default() {
+            let p = subst(pool, env, def, args, p);
+            self.note_boundary_value(p, true, false, &mut handles)?;
+        }
+        let ret = subst(pool, env, def, args, env.ret(def).unwrap_or(Ty::VOID));
+        let ret = match pool.get(ret) {
+            TyData::Adt(AdtId::Declared(s), inner) if s == env.suspend_def() => {
+                match *pool.list_items(inner) {
+                    [payload] => payload,
+                    _ => return err("a `Suspend` without one payload type"),
+                }
+            }
+            _ => ret,
+        };
+        self.note_boundary_value(ret, false, false, &mut handles)?;
+        if !handles.is_empty() {
+            return err("a host-operation intrinsic that crosses a trait value");
+        }
+        Ok(())
     }
 
     fn note_private_boundary(&mut self, ty: Ty, out: bool, package: bool) -> StageResult<()> {
@@ -4508,6 +4555,7 @@ fn collect_roots(
         step_pick: None,
         step_arms: Vec::new(),
         step_sends: false,
+        host_intrinsics: HashSet::default(),
         steps: env.step_items(),
         crossing_run: None,
         crossing_arms: Vec::new(),
@@ -4586,10 +4634,12 @@ impl Cx<'_> {
         let mut next = 0;
         self.drain(&mut next)?;
         // A program that sends to a worker holds the worker's root, which a
-        // second instance runs (`std-remote.workers.serve`).
+        // second instance runs (`std-remote.workers.serve`). Its row is an
+        // entry row: its host providers' values cross the boundary.
         if self.worker_sends
             && let Some((.., serve, _)) = self.crossing
         {
+            self.note_boundary_codecs(&[(serve, TyList::EMPTY)])?;
             let key = self.push(serve, Sub::Body(0), TyList::EMPTY, InstId::NONE)?;
             self.out.worker = Some((serve, key));
             self.drain(&mut next)?;
@@ -4601,6 +4651,7 @@ impl Cx<'_> {
             && let Some((_, serve)) = self.steps
         {
             let open = self.pool.list(&[open_row(self.pool)]);
+            self.note_boundary_codecs(&[(serve, open)])?;
             let key = self.push(serve, Sub::Body(0), open, InstId::NONE)?;
             self.out.step = Some((serve, key));
             self.drain(&mut next)?;

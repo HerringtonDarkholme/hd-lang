@@ -9,7 +9,7 @@ enum Value:
 fn keys() -> List[string]:
     ["name", "tags", "nested"]
 
-fn count(v: Value) -> i32:
+fn count(v: &Value) -> i32:
     match v:
         .Items(items) =>
             let n = +1
@@ -19,13 +19,13 @@ fn count(v: Value) -> i32:
         .Fields(fields) =>
             let n = +1
             for key in keys():
-                match fields.get(key):
+                match fields.get_ref(key):
                     .Some(inner) => n = n + count(inner)
                     .None => pass
             n
         _ => 1
 
-fn render(v: Value) -> string:
+fn render(v: &Value) -> string:
     match v:
         .Null => "null"
         .Flag(on) =>
@@ -40,7 +40,7 @@ fn render(v: Value) -> string:
         .Fields(fields) =>
             let mut parts: List[string] = []
             for key in keys():
-                match fields.get(key):
+                match fields.get_ref(key):
                     .Some(inner) => parts.push(key + ":" + render(inner))
                     .None => pass
             "{" + parts.join(",") + "}"
@@ -53,6 +53,6 @@ pub fn main() -> void $ Console:
     fields["tags"] = Value.Items([Value.Flag(true), Value.Null, Value.Num(25)])
     fields["nested"] = Value.Fields(inner)
     doc := Value.Fields(fields)
-    println(count(doc))
-    println(render(doc))
-    println(render(Value.Items([])))
+    println(count(&doc))
+    println(render(&doc))
+    println(render(&Value.Items([])))

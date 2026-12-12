@@ -51,7 +51,7 @@
 //!   dereference or rooted at a local a `&mut`, a closure or a cell can
 //!   reach. A local nothing lends mutably keeps its facts across a call:
 //!   only its own stores change it. A list in such a local keeps its
-//!   elements too: a list is a value (`types.coll.value`), so writing an
+//!   elements too: a list is a value (`types.coll.clone`), so writing an
 //!   element of another copy changes that copy alone.
 //!
 //! Drops write nothing the caller reads (`module.rt.drop.caller-read`), so
@@ -1909,7 +1909,7 @@ fn diverges(b: &Body, blk: u32) -> bool {
 /// any other local. A read the store dominates sees that value.
 ///
 /// Before ownership a list's elements are its local's value
-/// (`types.coll.value`), so a store to `[$l [i]]` writes `$l` as a store
+/// (`types.coll.element-place`), so a store to `[$l [i]]` writes `$l` as a store
 /// to `[$l .f]` does, and so does a move out of any part of it. A store
 /// through a dereference writes the referent, not `$l`.
 fn single_stores(b: &Body, tree: &Tree, exposed: &[bool]) -> Vec<(u32, u32)> {

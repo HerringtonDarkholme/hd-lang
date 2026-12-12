@@ -1,0 +1,34 @@
+# test: a coerced closure that outlives the function making it, returned, stored in a field or in a list, owns the list it captures
+# Spec 07 Closure Types: fn.closure.coerce; Copied And Shared Captures: fn.capture.copy.value, fn.capture.cell.
+# expect-stdout: 3 3
+# expect-stdout: 4 5
+# expect-stdout: 2
+
+struct Holder:
+    f: fn() -> usize
+
+fn returned() -> fn() -> usize:
+    names := ["a", "b", "c"]
+    count := fn() -> usize: names.len()
+    count
+
+fn stored(into: &mut Holder) -> void:
+    let mut values = [1, 2, 3]
+    grow := fn() -> usize:
+        values.push(0)
+        values.len()
+    into.f = grow
+
+fn listed() -> List[fn() -> usize]:
+    pair := [7, 8]
+    size := fn() -> usize: pair.len()
+    [size]
+
+pub fn main() -> void $ Console:
+    f := returned()
+    println("${f()} ${f()}")
+    let mut h = Holder { f: fn() -> usize: 0 }
+    stored(&mut h)
+    println("${(h.f)()} ${(h.f)()}")
+    fs := listed()
+    println("${fs[0]()}")

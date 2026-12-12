@@ -293,9 +293,8 @@ pub fn summary(
 /// `body` with only the root-block instructions in `insts`, the
 /// instructions of a run of consecutive statements, under the item
 /// `item`. The other statements' instructions stay, unreached. The
-/// module's constant-initialized bindings go with its first run, whose
-/// start gives a binding in a static slot its value
-/// (`module.init.constant`).
+/// module's constant-initialized bindings go with its first run, so the
+/// backend finds each once (`module.init.constant`).
 #[must_use]
 pub fn init_segment(body: &Body, item: DefId, insts: std::ops::Range<u32>) -> Body {
     let mut b = body.clone();

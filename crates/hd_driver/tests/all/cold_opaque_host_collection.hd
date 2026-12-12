@@ -25,7 +25,7 @@ fn values!() -> (u32, u32, u32) $ Child:
     let mut values = ["one"]
     let mut owner = List::new()
     owner.push(9)
-    payload := Payload { values: values, owner: owner }
+    payload := Payload { values: values.clone(), owner: owner }
     waiting := child.child("pending${inherited}", payload)
     values.push("two")
     own := waiting!()

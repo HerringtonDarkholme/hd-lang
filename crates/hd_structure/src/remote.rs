@@ -10,7 +10,7 @@ use hd_resolve::known::REMOTE_MODULE as REMOTE;
 use hd_tir::Body;
 use hd_tir::ir::{
     Callee, ChoiceKind, Coercion, NONE, Place, PlaceRoot, PrimOp, Proj, Providers, ReadMode, Ref,
-    Tag, local_flags,
+    Tag, local_flags, ref_word,
 };
 use hd_types::{ParamRef, Prim, Ty, TyData, TyList};
 
@@ -360,7 +360,11 @@ impl Gen<'_, '_> {
             let arg_tys: Vec<Ty> = sig.params[1..].iter().map(|p| p.1).collect();
             let args_ty = tuple(pool, &arg_tys);
             let arm = self.b.open_block();
-            let h = self.b.get(head, head_ty, SYN);
+            // `serve_args` decodes from the frame in place, `&mut head`;
+            // `serve_ran` takes the head itself, its last use.
+            let word = self.b.place(&Place::local(head));
+            let lent = pool.reference(head_ty, true, false);
+            let h = (self.b).emit(Tag::Ref, word, ref_word::LOCAL | ref_word::MUT, lent, SYN);
             let decoded = self.adt(names.known.option, &[args_ty]);
             let a = self.std_call("serve_args", &[args_ty], &[h], decoded);
             let some = self.b.open_block();

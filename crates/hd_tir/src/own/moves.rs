@@ -1205,7 +1205,7 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Tables, edits: &mut splice::
 
 /// Whether `Closure` `i` keeps its environment in the frame
 /// (`sub_flags::FRAME_ENV`): its copies take no count, so none moves.
-fn frame_env(b: &Body, i: usize) -> bool {
+pub(crate) fn frame_env(b: &Body, i: usize) -> bool {
     b.sub_flags
         .get(b.data[i][0] as usize)
         .is_some_and(|f| f & crate::ir::sub_flags::FRAME_ENV != 0)

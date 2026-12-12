@@ -141,12 +141,12 @@ it("scripted process records host sources without transferring their resources")
         )
         child := started!(Command::new("tool").input(source).stdout(source).stderr(source))
         assert_equal(child.wait!().expect("wait").status, 0)
-    recorded := processes.received()[0]
+    recorded := &processes.received()[0]
     assert_equal(
         (recorded.input, recorded.stdout, recorded.stderr),
         (.Some(source), .Some(source), .Some(source)),
     )
-    spawned := processes.spawned()[0].command
+    spawned := &processes.spawned()[0].command
     assert_equal(
         (spawned.input, spawned.stdout, spawned.stderr),
         (.Some(source), .Some(source), .Some(source)),

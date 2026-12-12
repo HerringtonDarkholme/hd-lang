@@ -5,9 +5,9 @@
 tests:
     it("swap removal keeps snapshots and returns the selected value"):
         let mut items = ["a", "b", "c", "d"]
-        saved := items
+        saved := items.clone()
         assert_equal(items.swap_remove(1), "b")
-        assert_equal(items, ["a", "d", "c"])
+        assert_equal(&items, &["a", "d", "c"])
         assert_equal(items.swap_remove(2), "c")
         assert_equal(items.swap_remove(0), "a")
         assert_equal(items.swap_remove(0), "d")
@@ -43,13 +43,13 @@ tests:
 
     it("resize_with calls only for new elements and preserves copies"):
         let mut items = ["a"]
-        saved := items
+        saved := items.clone()
         let calls: usize = 0
         items.resize_with(4, fn() -> string:
             calls += 1
             "item$calls"
         )
-        assert_equal(items, ["a", "item1", "item2", "item3"])
+        assert_equal(&items, &["a", "item1", "item2", "item3"])
         assert_equal(calls, 3)
         items.resize_with(2, fn() -> string:
             calls += 1

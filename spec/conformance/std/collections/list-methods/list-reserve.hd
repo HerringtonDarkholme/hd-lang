@@ -7,7 +7,7 @@ tests:
 
     it("list-reserve"):
         let mut items = ["a", "b"]
-        snapshot := items
+        snapshot := items.clone()
         items.reserve(50)
         items.reserve(0)
         items.push("c")

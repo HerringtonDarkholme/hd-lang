@@ -951,7 +951,7 @@ fn link_prepared(
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
-    const_globals(input, &mut m)?;
+    const_globals(input, &mut m, session.is_some())?;
     drive::collect(input, &mut m);
     emit::collect_loans(input, &mut m, layouts);
     emit::prepare_body_facts(input, &mut m);
@@ -1295,15 +1295,40 @@ fn address_globals(
     Ok(())
 }
 
-/// The constant-initialized bindings (`module.init.constant`) that live in
-/// Wasm globals, each of which starts with its value
-/// ([`module::Module::const_inits`]); one in a static slot takes it at its
-/// init's start (`Em::slot_constants`). Cost: one look at each init's
-/// rows; the runs of one split init share its body.
-fn const_globals(input: &Input<'_>, m: &mut module::Module) -> StageResult<()> {
+/// The constant-initialized bindings (`module.init.constant`): one in a
+/// Wasm global starts with its value ([`module::Module::const_inits`]); one
+/// in a static slot takes it at the start of the first init of its module
+/// cycle ([`module::Facts::slot_consts`]), as no statement of the cycle
+/// waits for it, so a cycle-mate that runs first reads its value.
+///
+/// A test program's units are its cycles, and each runs its first init
+/// whenever it runs. A program runs every init once, in order, so its
+/// first non-runtime init takes them all: an init before a binding's
+/// cycle cannot name it, as only a module that imports the binding's runs
+/// after it. A runtime module's go with its own init, which every thread's
+/// instance runs again, and a session's with their module's.
+/// Cost: one look at each init's rows.
+fn const_globals(input: &Input<'_>, m: &mut module::Module, session: bool) -> StageResult<()> {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
+    let first = (!session)
+        .then(|| {
+            (input.collected.inits.iter())
+                .find(|k| !m.rt_insts.contains(*k))
+                .copied()
+        })
+        .flatten();
+    let mut unit_of: hd_base::HashMap<Hash128, Hash128> = hd_base::HashMap::default();
+    if let Entry::Tests { units, .. } = &input.entry {
+        for unit in units {
+            for &k in unit {
+                unit_of.insert(k, unit[0]);
+            }
+        }
+    }
+    let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
     for id in input.order {
-        if !inits.contains(&input.collected.table.key[id.idx()]) {
+        let key = input.collected.table.key[id.idx()];
+        if !inits.contains(&key) {
             continue;
         }
         let Some(b) = (input.body)(*id) else {
@@ -1311,7 +1336,16 @@ fn const_globals(input: &Input<'_>, m: &mut module::Module) -> StageResult<()> {
         };
         for &(def, ty, [lo, hi]) in &b.const_inits {
             let h = input.env.path_hash(def);
+            let bits = u64::from(lo) | u64::from(hi) << 32;
+            let reset = !runtime_item(&(input.path)(def));
             if m.addressed.contains_key(&h) {
+                let at = match (reset, unit_of.get(&key), first) {
+                    (false, ..) => key,
+                    (true, Some(&unit), _) => unit,
+                    (true, None, Some(first)) if unit_of.is_empty() => first,
+                    _ => key,
+                };
+                slots.entry(at).or_default().push((h, ty, bits));
                 continue;
             }
             // ruled out: the checker gives a constant initializer only to
@@ -1319,11 +1353,10 @@ fn const_globals(input: &Input<'_>, m: &mut module::Module) -> StageResult<()> {
             let Ok([v]) = <[_; 1]>::try_from(layout::vals(input.pool, input.env, ty)?) else {
                 continue;
             };
-            let reset = !runtime_item(&(input.path)(def));
-            m.const_inits
-                .insert(h, (v, u64::from(lo) | u64::from(hi) << 32, reset));
+            m.const_inits.insert(h, (v, bits, reset));
         }
     }
+    m.facts_mut().slot_consts = slots;
     Ok(())
 }
 

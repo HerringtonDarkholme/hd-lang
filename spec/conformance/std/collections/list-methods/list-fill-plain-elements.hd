@@ -21,7 +21,7 @@ tests:
     it("list-fill-plain-elements"):
         for count in [0, 1, 2, 3, 5, 63, 64, 65, 1000]:
             let mut bytes: List[u8] = [for i in 0..count => u8(i % 251)]
-            snapshot := bytes
+            snapshot := bytes.clone()
             bytes.fill(7)
             assert_equal(bytes, [for _ in 0..count => u8(7)])
             assert_equal(snapshot, [for i in 0..count => u8(i % 251)])

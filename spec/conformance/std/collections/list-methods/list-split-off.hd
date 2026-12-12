@@ -7,10 +7,10 @@ tests:
 
     it("list-split-off"):
         let mut items = ["a", "b", "c"]
-        snapshot := items
+        snapshot := items.clone()
         let mut tail = items.split_off(1)
-        assert_equal(items, ["a"])
-        assert_equal(tail, ["b", "c"])
+        assert_equal(&items, &["a"])
+        assert_equal(&tail, &["b", "c"])
         tail[0] = "changed"
         assert_equal(snapshot, ["a", "b", "c"])
         assert(items.split_off(1).is_empty())

@@ -4,7 +4,7 @@
 use std.ops.Tuple
 use std.meta.{Structure, Field, Variant, Walker}
 
-trait Encode < ?Copy:
+trait Encode:
     fn encode(self) -> string
 
 impl Encode for i64:

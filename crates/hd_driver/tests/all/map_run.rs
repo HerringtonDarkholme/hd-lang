@@ -32,13 +32,11 @@ fn leb(out: &mut Vec<u8>, value: u32) {
     hd_base::leb::put(out, u64::from(value));
 }
 
-/// Whether a function is one of the map runtime's that `hd_wasm::map`
-/// emits, one per entry type: `rt:map_find`, `rt:map_put`, `rt:map_grow`
-/// and the loopless `rt:map_hash`, `rt:map_table` and `rt:map_seed`.
+/// The map implementation's loops, including the ordinary std map that
+/// replaced the builtin runtime. Matching its module keeps all key/value
+/// instantiations under the same work counter.
 fn map_runtime(name: &str) -> bool {
-    name.split('#')
-        .next()
-        .is_some_and(|n| n.starts_with("rt:map_"))
+    name.starts_with("rt:map_") || name.starts_with("std/collections.map/")
 }
 
 /// `wasm` with one more global, a mutable `i64` exported as `loops`, that

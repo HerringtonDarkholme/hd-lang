@@ -1,0 +1,8 @@
+# test: an aliased read inside a closure conflicts with the live splice receiver borrow
+pub fn main() -> void:
+    shared := box([1, 2])
+    alias := shared
+    size := fn(): alias.len() # panic: borrow-conflict
+    let mut cursor = shared.splice(0..1, [3])
+    _ := size()
+    _ := cursor.next()

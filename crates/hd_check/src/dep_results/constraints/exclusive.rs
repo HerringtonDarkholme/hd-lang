@@ -11,7 +11,7 @@
 //! block's statements, and a loop's body runs again, so a read earlier in
 //! a loop follows a write later in it when the binding outlives one
 //! iteration. An element reference is a loan of its whole collection
-//! (`ref.elem.access.length`, `ref.elem.access.mut`): a `&` one conflicts
+//! (`ref.elem.access.length`, `ref.elem.access.exclusive`): a `&` one conflicts
 //! with a change of the collection or of a place holding it, and with a
 //! `&mut` into it; a `&mut` one also with any use of the collection or of
 //! a place holding it, and with any reference into it. Reads and stores

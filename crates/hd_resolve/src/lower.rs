@@ -5176,7 +5176,7 @@ impl Lower<'_, '_, '_> {
                     let st = if by_ref || counted {
                         pool.reference(st, mutable, counted)
                     } else {
-                        // `fn.method.mut-self-struct`: `mut self` is the
+                        // `fn.method.mut-self-value`: `mut self` is the
                         // method's own changeable copy, of type `Self`.
                         mut_self = mutable;
                         st

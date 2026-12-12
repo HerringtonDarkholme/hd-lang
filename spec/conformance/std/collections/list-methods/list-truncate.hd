@@ -7,11 +7,11 @@ tests:
 
     it("list-truncate"):
         let mut items = ["a", "b", "c"]
-        snapshot := items
+        snapshot := items.clone()
         items.truncate(9)
-        assert_equal(items, snapshot)
+        assert_equal(&items, &snapshot)
         items.truncate(1)
-        assert_equal(items, ["a"])
+        assert_equal(&items, &["a"])
         assert_equal(snapshot, ["a", "b", "c"])
         items.truncate(0)
         items.truncate(0)

@@ -1180,17 +1180,21 @@ impl Em<'_, '_, '_> {
         self.m.addressed.get(&self.env().path_hash(def)).copied()
     }
 
-    /// Stores the value of each constant-initialized binding of this init
-    /// body that lives in a static slot (`module.init.constant`), before
-    /// its first statement: one in a Wasm global starts with its value
-    /// ([`crate::module::Module::const_inits`]).
-    pub(super) fn slot_constants(&mut self) -> StageResult<()> {
-        for (def, ty, [lo, hi]) in self.b.const_inits.clone() {
-            let Some(at) = self.def_slot(def) else {
+    /// Stores, before the first statement of init instance `key`, the
+    /// value of each constant-initialized binding in a static slot that
+    /// its start gives one (`module.init.constant`,
+    /// [`crate::module::Facts::slot_consts`]): one in a Wasm global starts
+    /// with its value ([`crate::module::Module::const_inits`]).
+    pub(super) fn slot_constants(&mut self, key: hd_base::Hash128) -> StageResult<()> {
+        let Some(slots) = self.m.slot_consts.get(&key).cloned() else {
+            return Ok(());
+        };
+        for (h, ty, bits) in slots {
+            let Some(&at) = self.m.addressed.get(&h) else {
                 continue;
             };
             let m = mem_of(self.pool(), self.env(), ty)?;
-            let values = self.scalar_ops(ty, u64::from(lo) | u64::from(hi) << 32)?;
+            let values = self.scalar_ops(ty, bits)?;
             for (leaf, ops) in m.leaves.iter().zip(values) {
                 self.f.address(at);
                 for op in ops {

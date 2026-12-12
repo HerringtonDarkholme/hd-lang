@@ -1573,18 +1573,24 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
 }
 
 /// [`Tables::owner`] of a value made from the addresses of more than one
-/// local, `if c: xs.buffer.ptr else: ys.buffer.ptr`: no one local owns
-/// what it addresses.
+/// local, `if c: xs.buffer.ptr else: ys.buffer.ptr`, or from one no
+/// local is known to own: no one local owns what it addresses.
 const MANY_OWNERS: u32 = NONE - 1;
 
-/// [`Tables::owner`]: each raw address read out of a local's own storage
-/// names that local, and each value made from such an address names it
-/// too, along [`addresses`]' edges; one made from two locals' names
-/// [`MANY_OWNERS`]. A store through the address writes memory that local
-/// owns, which then holds what is stored (`ref.dep.scope`).
+/// [`Tables::owner`], a must-analysis: the local whose own storage owns
+/// the memory each address value reaches, where that is certain.
+///
+/// A seed is a raw address read out of a field path of a local whose type
+/// owns a drop (`[$xs .buffer .ptr]` of a `List`): the local owns that
+/// memory. A plain index or count (`usize`) and a copy of a raw pointer
+/// held in a local of its own (`[$p]` of a `Ptr`) own nothing, so they are
+/// no seeds. A value made along [`addresses`]' edges owns what all of its
+/// sources own: their meet, where a source that is no seed and made from
+/// nothing is unknown ([`MANY_OWNERS`]). A wrong owner would hold a store
+/// in the wrong local, so every doubt gives none.
 /// Cost: O(instructions + edges): the edges are bucketed by source once,
-/// and each value's owner changes at most twice (`NONE`, a local,
-/// `MANY_OWNERS`), each change following its edges once.
+/// and each value's owner falls at most twice (unset, a local,
+/// `MANY_OWNERS`), each fall following its edges once.
 fn owners(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     let n = b.len();
     fill(&mut t.owner, n, NONE);
@@ -1599,35 +1605,50 @@ fn owners(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         t.edge_start[k] += t.edge_start[k - 1];
     }
     fill(&mut t.edge_to, t.edges.len(), NONE);
+    // Whether a value is made from another: no such value is a leaf.
+    let mut made = vec![false; n];
     for &(to, from) in &t.edges {
         t.edge_start[from as usize] -= 1;
         t.edge_to[t.edge_start[from as usize] as usize] = to;
+        made[to as usize] = true;
     }
     let mut queue = Vec::new();
     for i in 0..n {
-        let a = b.data[i][0];
-        if b.tags[i] == Tag::Read
-            && t.addr[i]
-            && raw_address(cx, b.ty[i])
-            && b.view(a).in_place(b)
-            && let Some(l) = b.view(a).local()
-        {
-            t.owner[i] = l;
-            queue.push(u32_of(i));
+        let (lo, hi) = (t.edge_start[i], t.edge_start[i + 1]);
+        if lo == hi || made[i] {
+            continue;
         }
+        // A leaf source: a seed, or unknown.
+        let a = b.data[i][0];
+        let view = b.view(a);
+        t.owner[i] = match view.local() {
+            Some(l)
+                if b.tags[i] == Tag::Read
+                    && t.addr[i]
+                    && raw_address(cx, b.ty[i])
+                    && b.ty[i] != hd_types::Ty::prim(hd_types::Prim::Usize)
+                    && view.in_place(b)
+                    && !view.whole()
+                    && cx.holds_drop(b.local_ty[l as usize]) == super::Tri::Yes =>
+            {
+                l
+            }
+            _ => MANY_OWNERS,
+        };
+        queue.push(u32_of(i));
     }
     while let Some(v) = queue.pop() {
         let (lo, hi) = (t.edge_start[v as usize], t.edge_start[v as usize + 1]);
         let from = t.owner[v as usize];
         for k in lo..hi {
             let to = t.edge_to[k as usize] as usize;
-            let joined = match t.owner[to] {
+            let met = match t.owner[to] {
                 NONE => from,
                 l if l == from => continue,
                 _ => MANY_OWNERS,
             };
-            if t.owner[to] != joined {
-                t.owner[to] = joined;
+            if t.owner[to] != met {
+                t.owner[to] = met;
                 queue.push(u32_of(to));
             }
         }

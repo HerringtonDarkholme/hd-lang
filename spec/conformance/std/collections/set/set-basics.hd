@@ -9,7 +9,7 @@ fn unique(words: List[string]) -> List[string]:
             kept.push(word)
     kept
 
-fn listed(set: Set[string]) -> List[string]:
+fn listed(set: &Set[string]) -> List[string]:
     let mut items: List[string] = []
     for item in set:
         items.push(item)
@@ -33,8 +33,8 @@ tests:
         _ := set.insert("b")
         _ := set.remove("a")
         _ := set.insert("a")
-        assert_equal(listed(set).sorted(), ["a", "b"], reason="each element once")
-        assert_equal(listed(set), listed(set), reason="a deterministic order")
+        assert_equal(listed(&set).sorted(), ["a", "b"], reason="each element once")
+        assert_equal(listed(&set), listed(&set), reason="a deterministic order")
     it("equal sets have the same elements in any order"):
         let mut left: Set[i32] = Set::new()
         let mut right: Set[i32] = Set::new()

@@ -41,7 +41,7 @@ fn pick(p: *mut Slots, q: *mut Slots) -> string:
 >   %12 = Ref mut local [*$1 .items] : &mut List[string]
 >   %13 = LoanBegin %12 #0 : ()
 >   %14 = LoanBegin %12 #2 : ()
->   %15 = Call std/collections.list/impl[T < ?Copy] List[T].push[string] (%12, "x") : ()
+>   %15 = Call std/collections.list/impl[T] List[T].push[string] (%12, "x") : ()
 >   %16 = LoanClose %13 : ()
     *first
 >   %17 = Read [*$2] : string

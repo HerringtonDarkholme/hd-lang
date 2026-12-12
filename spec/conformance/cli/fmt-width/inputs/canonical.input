@@ -91,9 +91,9 @@ fn f(c: &Clock, o: Item, store: Store[Item = string]):
 # negative impls and relaxed bounds keep their markers
 impl !Copy for Photo
 impl[T] !Copy for Pair[T]
-fn hold[T < Eq & ?Copy](x: T):
+fn hold[T < Eq](x: T):
     pass
-trait Disposable < ?Copy:
+trait Disposable:
     fn dispose(&mut self)
 fn f!():
     g!(1)

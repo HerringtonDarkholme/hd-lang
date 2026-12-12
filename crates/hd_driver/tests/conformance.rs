@@ -1824,13 +1824,18 @@ struct TestRun {
     failed: bool,
 }
 
-/// The verdict of a build that reports an error: unsupported when the
-/// first error is `unsupported`, else a failure with its code.
+/// The verdict of a build that reports an error: a failure for an
+/// internal error (a compiler bug is never an unsupported construct, so a
+/// crash cannot pass as one), unsupported when the first error is
+/// `unsupported`, else a failure with its code.
 fn build_error(built: &Output) -> Option<Verdict> {
     if !built.diags.has_errors() {
         return None;
     }
     let index = first_error(built);
+    if built.diags.is_internal(index) {
+        return Some(Verdict::Fail("internal-error".to_owned()));
+    }
     if built.diags.code[index].as_str() == "unsupported" {
         return Some(Verdict::Unsupported(
             first_unsupported(&built.report, true).unwrap_or_else(|| "Build".to_owned()),
@@ -2139,6 +2144,9 @@ fn scenario_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -
     let built = &runnable.out;
     if built.diags.has_errors() {
         let index = first_error(built);
+        if built.diags.is_internal(index) {
+            return Verdict::Fail("internal-error".to_owned());
+        }
         if built.diags.code[index].as_str() == "unsupported" {
             return Verdict::Unsupported(
                 first_unsupported(&built.report, true).unwrap_or_else(|| "Build".to_owned()),
