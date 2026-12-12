@@ -740,7 +740,7 @@ impl OwnCx for Env<'_> {
             return false;
         }
         let value = self.ref_target_or(self_ty);
-        (hd_mono::is_trait_value(pool, value) || self.is_open(value))
+        (hd_mono::dispatches_through_table(pool, self, self_ty, trait_) || self.is_open(value))
             && self.trait_method_dispatches(trait_, method)
             && self.sig(method).is_none_or(|sig| sig.generics.is_empty())
     }
@@ -1908,7 +1908,7 @@ impl Env<'_> {
             ..
         } = &mut out
         {
-            if hd_mono::is_trait_value(&self.run.pool, self.ref_target_or(*self_ty)) {
+            if hd_mono::dispatches_through_table(&self.run.pool, self, *self_ty, *trait_) {
                 *choice = (ChoiceKind::TraitValue, 0);
             } else if let Some(d) = InlineEnv::select_impl(self, *trait_, *self_ty, *targs) {
                 *choice = (ChoiceKind::Impl, d.raw());
@@ -2835,16 +2835,13 @@ impl InlineEnv for Env<'_> {
         let def = match *callee {
             Callee::Item { def, .. } => def,
             Callee::TraitMethod {
+                trait_,
                 method,
                 self_ty,
                 choice: (ChoiceKind::Impl, owner),
                 ..
             } => {
-                let receiver = match self.run.pool.get(self_ty) {
-                    TyData::Ref { inner, .. } => inner,
-                    _ => self_ty,
-                };
-                if hd_mono::is_trait_value(&self.run.pool, receiver) {
+                if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
                     return 0;
                 }
                 let Some(item) = self.p.items.get(method) else {
@@ -3070,11 +3067,7 @@ impl InlineEnv for Env<'_> {
         let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
         // A trait value receiver dispatches through its table, and a
         // derived newtype impl forwards to its base's, whatever the choice.
-        let value = match pool.get(self_ty) {
-            TyData::Ref { inner, .. } => inner,
-            _ => self_ty,
-        };
-        if hd_mono::is_trait_value(pool, value)
+        if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
             || self.intrinsic(method).is_some()
             || self.is_derived_newtype_impl(impl_)
         {
@@ -3114,7 +3107,7 @@ impl InlineEnv for Env<'_> {
     /// any other closed receiver runs the impl or builtin the solver
     /// selects.
     fn select_choice(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<Chosen> {
-        if hd_mono::is_trait_value(&self.run.pool, self.ref_target_or(self_ty)) {
+        if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
             return None;
         }
         if ProgramEnv::private_templates(self)

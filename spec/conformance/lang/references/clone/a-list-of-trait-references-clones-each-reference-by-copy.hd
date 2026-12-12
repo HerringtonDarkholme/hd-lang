@@ -1,0 +1,18 @@
+# expect-stdout: 2 5 2 2
+# test: a `*dyn Tr` is Copy, so a list of them clones each reference by copy, also through a trait-object element type with no `Clone` of its own
+# Spec lang/13 ref.clone.copy.
+trait Show:
+    fn show(&self) -> i32
+
+struct Note:
+    n: i32
+
+impl Show for Note:
+    fn show(&self) -> i32:
+        self.n
+
+pub fn main() -> void $ Console:
+    let shown: List[*dyn Show] = [box(Note { n: 2 }), box(Note { n: 5 })]
+    copied := shown.clone()
+    one := (&shown[0]).clone()
+    println("${copied[0].show()} ${copied[1].show()} ${one.show()} ${shown.len()}")
