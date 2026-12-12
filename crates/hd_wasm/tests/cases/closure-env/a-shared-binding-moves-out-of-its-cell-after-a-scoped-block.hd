@@ -1,0 +1,29 @@
+# @dump: wat
+# A trailing block shares `photo` through a cell (`fn.capture.cell`);
+# the block's capture ends with the call it is passed to
+# (`ref.move.capture.live`), so `show(photo)` moves the value out of the
+# frame cell: no retain of its name, and the zeros the move leaves in the
+# cell release nothing at the cell's drop.
+use std.meta.inline
+use std.ops.Fn
+
+pub struct Photo:
+    n: i64
+    name: string
+
+impl !Copy for Photo
+
+fn require[F < Fn() -> bool](message: string, condition: F) -> void:
+    if !condition():
+        panic(message)
+
+fn show(p: Photo) -> string:
+    p.name
+
+@inline(.Never)
+fn scoped(photo: Photo) -> string:
+    require("positive"):
+        photo.n > 0
+    show(photo)
+
+println(scoped(Photo { n: 1, name: "a" }))

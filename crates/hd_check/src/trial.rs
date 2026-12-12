@@ -48,6 +48,8 @@ pub(crate) enum BodyUndo {
     RowEdge(usize),
     /// A captured-reference diagnostic first recorded by this trial.
     RefCaptured(LocalId),
+    /// A scoped closure literal first recorded by this trial.
+    ScopedClosure(hd_base::NodeIdx),
     /// A bound receiver's escape first reported by this trial.
     BoundEscape(u32),
     /// A projection's cycle or depth error first reported by this trial.
@@ -211,6 +213,9 @@ impl Ck<'_, '_> {
                 }
                 BodyUndo::RefCaptured(l) => {
                     self.ref_captured.remove(&l);
+                }
+                BodyUndo::ScopedClosure(n) => {
+                    self.scoped_closures.remove(&n);
                 }
                 BodyUndo::BoundEscape(lo) => {
                     self.bound_escapes.remove(&lo);

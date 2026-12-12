@@ -27,6 +27,7 @@ use hd_types::{CopyDecl, ParamRef, Ty, TyData, Types};
 
 use crate::body::Ck;
 
+mod captures;
 mod cleanup;
 mod out_of_place;
 
@@ -394,6 +395,8 @@ pub(crate) struct Uses {
     /// Whether a sub-body's result moves its value: the caller takes it.
     /// Use-after-move needs no such move, since nothing runs after it.
     root_result_moves: bool,
+    /// How long each shared capture lives ([`captures`]), made on first use.
+    life: Option<captures::CaptureLife>,
 }
 
 impl Uses {
@@ -426,6 +429,8 @@ struct Walk<'x> {
     move_bit: &'x [u32],
     /// The bits each crossing closure's creation sets.
     closure_moves: &'x HashMap<u32, Vec<u32>>,
+    /// The shared bindings whose closures each instruction uses.
+    life: &'x captures::CaptureLife,
     /// The binding and path of each bit.
     bits: &'x [(LocalId, Vec<u32>)],
     of_local: &'x HashMap<LocalId, Vec<u32>>,
@@ -462,6 +467,10 @@ impl Forward for Walk<'_> {
 
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) {
         let i = x as usize;
+        // `ref.move.capture.live`: a use of a closure uses what it shares.
+        for &l in self.life.uses(x) {
+            self.use_of(l, &[], false, x, s, st);
+        }
         match b.tags[i] {
             tag @ (Tag::Read | Tag::Ref | Tag::Store) => {
                 let Some(a) = &self.acc[i] else {
@@ -717,6 +726,18 @@ impl Ck<'_, '_> {
         }
     }
 
+    /// The body's [`captures::CaptureLife`], made once and kept in `cx`
+    /// by the caller that gives it back: the bindings closures share
+    /// through a cell are those of [`out_of_place::shared_of`].
+    pub(crate) fn capture_life_in(&mut self, cx: &mut Uses) -> captures::CaptureLife {
+        if let Some(life) = cx.life.take() {
+            return life;
+        }
+        let crossing: Vec<u32> = self.crossing_closures.iter().map(|c| c.0).collect();
+        let shared = out_of_place::shared_of(self.b.body(), self.pool(), &crossing);
+        self.capture_life(&mut cx.q, &shared)
+    }
+
     /// The body's [`Uses`]; `None` for a body with an error, whose
     /// poison values say nothing about moves.
     pub(crate) fn move_base(&mut self) -> Option<Uses> {
@@ -733,6 +754,7 @@ impl Ck<'_, '_> {
             hidden_reads: HashMap::default(),
             twin: self.guard_twins_of(self.b.body()),
             root_result_moves: false,
+            life: None,
         })
     }
 
@@ -754,6 +776,7 @@ impl Ck<'_, '_> {
         if !(0..held.len()).any(|l| held[l] && !cx.hidden[l]) {
             return Ok(facts);
         }
+        let life = self.capture_life_in(cx);
         let b = self.b.body();
         let n = b.len();
         cx.follow(b, false);
@@ -856,6 +879,7 @@ impl Ck<'_, '_> {
             }
         }
         if bits.is_empty() {
+            cx.life = Some(life);
             return Ok(facts);
         }
         facts.moves = (0..n).filter(|&i| move_bit[i] != NONE).map(w).collect();
@@ -871,6 +895,7 @@ impl Ck<'_, '_> {
                 acc: &acc,
                 link: &link,
                 closure_moves: &closure_moves,
+                life: &life,
                 move_bit: &move_bit,
                 bits: &bits,
                 of_local: &of_local,
@@ -902,6 +927,12 @@ impl Ck<'_, '_> {
                 format!(
                     "`{name}` is a crossing parameter, which runs once; an earlier call moved it"
                 )
+            } else if acc[x as usize].as_ref().is_none_or(|a| a.local.idx() != l)
+                && life.uses(x).iter().any(|c| c.idx() == l)
+            {
+                format!(
+                    "`{name}` was moved before this use of a closure that captures it; move `{name}` after the closure's last use"
+                )
             } else if is_mut_ref(self.pool(), b.local_ty[l]) {
                 format!(
                     "`{name}` was moved before this use; pass `&mut *{name}` where it moves to keep using it"
@@ -931,6 +962,7 @@ impl Ck<'_, '_> {
                 }
             }
         }
+        cx.life = Some(life);
         Ok(facts)
     }
 

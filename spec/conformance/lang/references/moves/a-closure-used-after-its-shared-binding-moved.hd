@@ -1,0 +1,24 @@
+# test: a closure used after the binding it shares moved uses the moved binding
+# Spec 13 Moves: ref.move.capture.live.
+use std.ops.Fn
+
+struct Photo:
+    n: i64
+
+impl !Copy for Photo
+
+struct Kept[F]:
+    f: F
+
+fn take(p: Photo) -> i64:
+    p.n
+
+fn call[F < Fn() -> i64](f: &F) -> i64:
+    (*f)()
+
+fn keep[F < Fn() -> i64](f: F) -> Kept[F]:
+    Kept { f }
+
+fn in_result(photo: Photo) -> i64:
+    kept := keep(fn() -> i64: photo.n)
+    take(photo) + call(&kept.f) # diagnostic: use-of-moved-value
