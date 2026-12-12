@@ -8,7 +8,7 @@ struct Bag:
 fn f(name: string) -> usize:
     let mut b = Bag { label: name, items: ["one${1}"] }
     r := &b.items
-    x := b.items
+    x := &b.items
     n := r.len() + r[0].len()
     n + x.len() + b.label.len() - 3
 
