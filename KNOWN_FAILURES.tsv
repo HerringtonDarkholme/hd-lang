@@ -1,5 +1,4 @@
 path	issue	engine	reason
-lang/annotations/typed-derivation/facts/structure-member-facts-run-once-when-the-handle-is-first-built.hd	#3076	wasmtime@dev	#3059 migration: move-out-of-place
 lang/annotations/typed-derivation/handles/tuple-handle-instances.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
 lang/annotations/typed-derivation/handles/tuple-handle-instances.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 lang/control-flow/for-loops/a-borrowing-loop-can-replace-a-pointer-after-its-dependent-loan-ends.hd	#3076		#3059 migration: conflicting-access
@@ -182,7 +181,6 @@ std/collections/uniqmap/uniq-map-basic-api.hd	#3081	node@dev	#3059 migration: un
 std/collections/uniqmap/uniq-map-basic-api.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3081	node@dev	#3059 migration: stdout
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3081	node@optimized+checked	#3059 migration: stdout
-std/crypto-cipher/gcm.hd	#3076		#3059 migration: use-of-moved-value
 std/error/root-cause-and-find/error-root-cause.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/hash/default-hasher/map-index-groups-keep-order-and-lookups.hd	#3081		#3059 migration: type-mismatch
 std/hash/default-hasher/map-many-string-keys.hd	#3081		#3059 migration: type-mismatch
@@ -196,11 +194,7 @@ std/host/user-directories/directory-root-dialects.hd	#3081	node@dev	#3059 migrat
 std/host/user-directories/directory-root-dialects.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/host/user-directories/user-directory-policy.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/host/user-directories/user-directory-policy.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
-std/http/client/http-client.hd	#3076		#3059 migration: use-of-moved-value
 std/http/scripted-http/http-scripted-replies.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/io/cursor-positioning/u64-position.hd	#3076		#3059 migration: use-of-moved-value
-std/io/seeking/seekable-streams.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/io/seeking/seekable-streams.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/iter/collection-cursors/list-cursor-retains-source-and-counted-values.hd	#3081		#3059 migration: unknown-import
 std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	#3081	node@dev	#3059 migration: unknown-method
 std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	#3081	node@optimized	#3059 migration: unknown-method
