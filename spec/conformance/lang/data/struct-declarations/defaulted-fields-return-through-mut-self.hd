@@ -1,4 +1,5 @@
 # expect-stdout: 1
+@derive(Clone)
 struct File:
     old_path: string
     new_path: string
@@ -21,7 +22,7 @@ struct Parser:
 
 impl Parser:
     fn finish(&mut self) -> List[File]:
-        [self.current]
+        [self.current.clone()]
 
 fn parse() -> List[File]:
     let mut parser = Parser {}

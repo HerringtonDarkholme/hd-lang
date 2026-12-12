@@ -6,7 +6,7 @@ struct Sku:
     code: string
 
 fn stock_of(value: *dyn Inspectable) -> i32:
-    match value.downcast_ref::[Map[string, i32]]().map(fn(found): *found):
+    match value.downcast_ref::[Map[string, i32]]():
         .Some(stock) => stock["apple"]
         .None => -1
 
@@ -16,7 +16,7 @@ fn pair_of(value: *dyn Inspectable) -> string:
         .None => "none"
 
 fn words_of(value: *dyn Inspectable) -> usize:
-    match value.downcast_ref::[List[string]]().map(fn(found): *found):
+    match value.downcast_ref::[List[string]]():
         .Some(words) => words.len()
         .None => 0
 
