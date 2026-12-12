@@ -1,0 +1,57 @@
+# test: a binding that closures share moves once no closure that captures it runs again
+# Spec 13 Moves: ref.move.capture.live.
+# expect-stdout: 1 a
+# expect-stdout: 25 b
+# expect-stdout: 3 c
+# expect-stdout: 0
+use std.ops.{Fn, FnMut}
+
+struct Photo:
+    n: i64
+    name: string
+
+impl !Copy for Photo
+
+struct Kept[F]:
+    f: F
+
+fn require[F < Fn() -> bool](message: string, condition: F) -> void:
+    if !condition():
+        panic(message)
+
+fn twice[F < FnMut() -> void](mut f: F) -> void:
+    f()
+    f()
+
+fn call[F < Fn() -> i64](f: &F) -> i64:
+    (*f)()
+
+fn keep[F < Fn() -> i64](f: F) -> Kept[F]:
+    Kept { f }
+
+fn show(p: Photo) -> string:
+    "${p.n} ${p.name}"
+
+# A trailing block's closure ends with the call it is passed to.
+fn scoped(photo: Photo) -> string:
+    require("positive"):
+        photo.n > 0
+    show(photo)
+
+# A closure that writes the binding ends with its call; its writes stay.
+fn local(mut photo: Photo) -> string:
+    twice(fn(): photo.n += 10)
+    photo.n += 3
+    show(photo)
+
+# A call's result that holds the closure keeps it until its last use.
+fn through_result(photo: Photo, flag: bool) -> string:
+    kept := keep(fn() -> i64: photo.n)
+    if call(&kept.f) > 0 && flag:
+        return show(photo)
+    "0"
+
+println(scoped(Photo { n: 1, name: "a" }))
+println(local(Photo { n: 2, name: "b" }))
+println(through_result(Photo { n: 3, name: "c" }, true))
+println(through_result(Photo { n: 4, name: "d" }, false))
