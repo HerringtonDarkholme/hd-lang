@@ -7,13 +7,14 @@ struct Echo:
 impl WireHttp for Echo:
     fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]:
         self.received.push(request)
+        request := &self.received[self.received.len() - 1]
         if request.url == "fail":
             return .Err(.Other("transport failed"))
         .Ok(
             WireResponse {
                 status: 201,
-                headers: request.headers,
-                body: request.body,
+                headers: request.headers.clone(),
+                body: request.body.clone(),
                 url: request.url,
             },
         )

@@ -10,12 +10,12 @@ use std.testing.{assert_equal, temp_dir}
 fn exercise!(root: Path) -> void $ FsRead + FsWrite:
     path := root.join("data.bin")
     bytes := [for i in 0..300000 => u8((i * 7 + i / 256) % 256)]
-    write_bytes!(path, bytes).expect("seed the file")
+    write_bytes!(path, bytes.clone()).expect("seed the file")
     using! file = open!(path).expect("open")
     assert_equal(file.size!(), .Ok(300000), reason="size")
     assert_equal(file.read!(4), .Ok(bytes.slice(0, 4)), reason="read! first")
     assert_equal(file.read_at!(1000, 5), .Ok(bytes.slice(1000, 1005)), reason="an inner range")
-    assert_equal(file.read_at!(0, 300000), .Ok(bytes), reason="the whole file in one call")
+    assert_equal(file.read_at!(0, 300000), .Ok(bytes.clone()), reason="the whole file in one call")
     assert_equal(
         file.read_at!(299998, 10),
         .Ok(bytes.slice(299998, 300000)),
