@@ -1,0 +1,19 @@
+# test: collection validation visits an invalid deque element
+use std.collections.Deque
+use std.testing.assert_equal
+use std.validate.{Validate, ValidationContext}
+
+@derive(Eq, Hash)
+struct Invalid:
+    pass
+
+impl Validate for Invalid:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        context.reject("invalid-element", "element must fail")
+
+pub fn main() -> void:
+    assert_equal(Invalid {}.validated().is_err(), true, reason="element validation fails directly")
+    let mut values = Deque::[Invalid]::new()
+    values.push_back(Invalid {})
+    issues := values.validated().err().expect("invalid element").issues()
+    assert_equal(issues.len(), 1, reason="collection visits the invalid element")
