@@ -23,6 +23,7 @@ mod opaque;
 mod pat;
 mod persistent;
 mod regions;
+mod render;
 mod results;
 mod rows;
 mod stages;

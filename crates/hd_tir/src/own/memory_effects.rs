@@ -11,10 +11,6 @@ pub struct Writes {
     pub parameters: u64,
     /// Unknown writes discharged only by proved generated-handle arguments.
     pub handles: u64,
-    /// Parameters whose container extent may change or escape. This channel
-    /// is independent of external memory writes: an exclusive loan cannot
-    /// be changed through an unrelated alias on a normally returning call.
-    pub shapes: u64,
 }
 
 impl Writes {
@@ -22,7 +18,6 @@ impl Writes {
         external: true,
         parameters: 0,
         handles: 0,
-        shapes: u64::MAX,
     };
 
     #[must_use]
@@ -32,7 +27,6 @@ impl Writes {
                 external: false,
                 parameters,
                 handles: 0,
-                shapes: parameters,
             })
     }
 
@@ -43,7 +37,6 @@ impl Writes {
                 external: false,
                 parameters: 0,
                 handles,
-                shapes: 0,
             })
     }
 
@@ -52,42 +45,18 @@ impl Writes {
         self.external || self.parameters != 0 || self.handles != 0
     }
 
-    /// Only exact element storage/uniqueness can discharge a shape change.
-    /// An unknown alias remains external/top even for an element write.
-    #[must_use]
-    pub fn elements(mut self) -> Self {
-        if !self.external {
-            self.shapes = 0;
-        }
-        self
-    }
-
-    #[must_use]
-    pub fn keeps_shape(self, parameter: usize) -> bool {
-        self.handles == 0
-            && u32::try_from(parameter)
-                .ok()
-                .and_then(|k| 1u64.checked_shl(k))
-                .is_some_and(|bit| self.shapes & bit == 0)
-    }
-
-    fn has_facts(self) -> bool {
-        self.any() || self.shapes != 0
-    }
-
-    /// External memory is top only for memory, not for exclusive shapes.
+    /// External memory is top: it subsumes every parameter write and
+    /// handle requirement.
     pub fn join(&mut self, other: Self) -> bool {
         let before = *self;
         self.external |= other.external;
         if self.external {
             self.parameters = 0;
+            self.handles = 0;
         } else {
             self.parameters |= other.parameters;
+            self.handles |= other.handles;
         }
-        // A handle requirement can still invalidate shapes after unrelated
-        // memory has reached top. Keep it until its actual handle discharges it.
-        self.handles |= other.handles;
-        self.shapes |= other.shapes;
         before != *self
     }
 
@@ -96,7 +65,6 @@ impl Writes {
             external: self.external && !sent.external,
             parameters: self.parameters & !sent.parameters,
             handles: self.handles & !sent.handles,
-            shapes: self.shapes & !sent.shapes,
         }
     }
 }
@@ -145,14 +113,6 @@ fn through(writes: Writes, arguments: &[Origin], handles: &[HandleOrigin]) -> Wr
     super::flow::charge(1);
     let mut out = Writes {
         external: writes.external,
-        // MAX also represents unbounded raw/escaping effects and a formal
-        // past the existing mask width. Private first-64 arguments cannot
-        // discharge that top, even when every stored argument is private.
-        shapes: if writes.shapes == u64::MAX {
-            u64::MAX
-        } else {
-            0
-        },
         ..Writes::default()
     };
     let mut parameters = writes.parameters;
@@ -160,12 +120,7 @@ fn through(writes: Writes, arguments: &[Origin], handles: &[HandleOrigin]) -> Wr
         super::flow::charge(1);
         let index = parameters.trailing_zeros() as usize;
         parameters &= parameters - 1;
-        // Map memory writes independently; shape invalidations follow below.
-        let memory = arguments.get(index).copied().unwrap_or_default().writes();
-        out.join(Writes {
-            shapes: 0,
-            ..memory
-        });
+        out.join(arguments.get(index).copied().unwrap_or_default().writes());
         if out.external {
             break;
         }
@@ -181,23 +136,11 @@ fn through(writes: Writes, arguments: &[Origin], handles: &[HandleOrigin]) -> Wr
             HandleOrigin::Unknown => Writes::EXTERNAL,
         });
     }
-    let mut shapes = writes.shapes;
-    while shapes != 0 && out.shapes != u64::MAX {
-        super::flow::charge(1);
-        let index = shapes.trailing_zeros() as usize;
-        shapes &= shapes - 1;
-        out.shapes |= arguments
-            .get(index)
-            .copied()
-            .unwrap_or_default()
-            .writes()
-            .shapes;
-    }
     out
 }
 
-/// A call's contribution, including a conditional immutable-element loan.
-/// The latter becomes a write if the consumer ceases to be read-only.
+/// A call's contribution: its arguments' origins, or one fixed effect
+/// that applies whenever the callee writes anything.
 pub enum Transfer {
     Arguments(Vec<Origin>),
     WithHandles {
@@ -221,14 +164,7 @@ impl Transfer {
                 if effects.any() {
                     *writes
                 } else {
-                    Writes {
-                        shapes: if effects.shapes == 0 {
-                            0
-                        } else {
-                            writes.shapes
-                        },
-                        ..Writes::default()
-                    }
+                    Writes::default()
                 }
             }
         }
@@ -259,7 +195,7 @@ impl BodyEffects {
     pub fn evaluate(&self, mut policy: impl FnMut(&crate::ir::Callee) -> Writes) -> Writes {
         let mut out = self.direct;
         for call in &self.calls {
-            if out.external && out.shapes == u64::MAX {
+            if out.external {
                 break;
             }
             out.join(call.transfer.apply(policy(&call.callee)));
@@ -274,10 +210,9 @@ pub struct Equation {
     pub calls: Vec<Call>,
 }
 
-/// Each node gains at most 64 parameter, 64 handle and 64 shape bits, plus
-/// external memory. Shapes can grow after memory reaches top. Each edge
-/// transfers each gained bit once. Work is
-/// O(V + E + 193E), space O(V + E+A),
+/// Each node gains at most 64 parameter and 64 handle bits, plus external
+/// memory, which subsumes them. Each edge transfers each gained bit once.
+/// Work is O(V + E + 129E), space O(V + E+A),
 /// for nodes V, calls E and stored argument roots A. No native recursion.
 #[must_use]
 pub fn solve(equations: &[Equation]) -> Vec<Writes> {
@@ -289,7 +224,7 @@ pub fn solve(equations: &[Equation]) -> Vec<Writes> {
     for (caller, equation) in equations.iter().enumerate() {
         super::flow::charge(1);
         values.push(equation.direct);
-        if equation.direct.has_facts() {
+        if equation.direct.any() {
             queued[caller] = true;
             todo.push_back(caller);
         }
@@ -325,71 +260,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn external_memory_can_gain_shape_bits_after_it_was_sent() {
-        let external = Writes {
-            shapes: 0,
-            ..Writes::EXTERNAL
-        };
-        let escape = Writes {
-            shapes: 1,
-            ..Writes::default()
-        };
-        let mut combined = external;
-        assert!(combined.keeps_shape(0));
-        assert!(combined.join(escape));
-        assert_eq!(combined.delta(external), escape);
-        assert_eq!(
-            Transfer::Arguments(vec![Origin::Parameter(2)]).apply(combined),
-            Writes {
-                shapes: 4,
-                ..external
-            }
-        );
-        let out = solve(&[
-            Equation {
-                direct: external,
-                calls: vec![Call {
-                    callee: 1,
-                    transfer: Transfer::Arguments(vec![Origin::Parameter(0)]),
-                }],
-            },
-            Equation {
-                direct: escape,
-                calls: vec![],
-            },
-            Equation {
-                direct: Writes::default(),
-                calls: vec![Call {
-                    callee: 0,
-                    transfer: Transfer::Arguments(vec![Origin::Parameter(3)]),
-                }],
-            },
-        ]);
-        assert_eq!(out[0], combined);
-        assert_eq!(
-            out[2],
-            Writes {
-                shapes: 8,
-                ..external
-            }
-        );
-        for external in [false, true] {
-            let top = Writes {
-                external,
-                shapes: u64::MAX,
-                ..Writes::default()
-            };
-            assert_eq!(
-                Transfer::Arguments(vec![Origin::Private; 64]).apply(top),
-                top
-            );
-        }
-        let mut conditional = external;
-        assert!(conditional.join(Writes::handle(0)));
-        assert!(!conditional.keeps_shape(0));
-        assert_eq!(conditional.delta(external), Writes::handle(0));
+    fn external_memory_subsumes_handle_requirements() {
+        let mut conditional = Writes::handle(0);
+        assert!(conditional.any());
+        assert_eq!(conditional.delta(Writes::default()), Writes::handle(0));
         for (handle, expected) in [
-            (HandleOrigin::Trusted, external),
+            (HandleOrigin::Trusted, Writes::default()),
+            (HandleOrigin::Parameter(2), Writes::handle(2)),
             (HandleOrigin::Unknown, Writes::EXTERNAL),
         ] {
             let transfer = Transfer::WithHandles {
@@ -398,104 +275,27 @@ mod tests {
             };
             assert_eq!(transfer.apply(conditional), expected);
         }
-    }
-
-    #[test]
-    fn element_writes_and_escaping_shapes_are_independent() {
-        let elements = Writes::parameter(0).elements();
-        assert!(elements.any());
-        assert!(elements.keeps_shape(0));
-        assert!(!elements.keeps_shape(64));
-        assert!(!Writes::EXTERNAL.elements().keeps_shape(0));
-        let escape = Writes {
-            shapes: 1,
-            ..Writes::default()
-        };
-        assert!(!escape.any());
-        let mapped = Transfer::Arguments(vec![Origin::Parameter(1)]);
-        assert_eq!(mapped.apply(elements), Writes::parameter(1).elements());
-        assert_eq!(
-            mapped.apply(escape),
-            Writes {
-                shapes: 2,
-                ..Writes::default()
-            }
-        );
-        assert_eq!(
-            Transfer::Arguments(vec![Origin::Private]).apply(escape),
-            Writes::default()
-        );
-        assert!(
-            !Transfer::Arguments(vec![Origin::External])
-                .apply(escape)
-                .keeps_shape(3)
-        );
+        assert!(conditional.join(Writes::EXTERNAL));
+        assert_eq!(conditional, Writes::EXTERNAL);
+        assert!(!conditional.join(Writes::handle(3)));
+        assert!(!conditional.join(Writes::parameter(1)));
         let out = solve(&[
             Equation {
-                direct: escape,
-                calls: vec![],
-            },
-            Equation {
-                direct: elements,
+                direct: Writes::default(),
                 calls: vec![Call {
-                    callee: 0,
-                    transfer: mapped,
+                    callee: 1,
+                    transfer: Transfer::WithHandles {
+                        references: vec![],
+                        handles: vec![HandleOrigin::Parameter(1)],
+                    },
                 }],
             },
+            Equation {
+                direct: Writes::handle(0),
+                calls: vec![],
+            },
         ]);
-        assert_eq!(out[1].parameters, 1);
-        assert_eq!(out[1].shapes, 2);
-        assert!(out[1].keeps_shape(0));
-        assert!(!out[1].keeps_shape(1));
-    }
-
-    #[test]
-    fn separate_shape_deltas_count_linear_scc_width_and_depth_work() {
-        let run = |width: usize, depth: usize, external: bool| {
-            let mut equations = Vec::with_capacity(width * depth);
-            for layer in 0..depth {
-                for column in 0..width {
-                    let edge = |callee| Call {
-                        callee,
-                        transfer: Transfer::Arguments(vec![
-                            Origin::Parameter(0),
-                            Origin::Parameter(1),
-                        ]),
-                    };
-                    let mut calls = vec![edge(layer * width + (column + 1) % width)];
-                    if layer != 0 {
-                        calls.push(edge((layer - 1) * width + column));
-                    }
-                    equations.push(Equation {
-                        direct: match (layer, column) {
-                            (0, 0) => Writes {
-                                shapes: 1,
-                                ..Writes::default()
-                            },
-                            (0, 1) if external => Writes {
-                                shapes: 0,
-                                ..Writes::EXTERNAL
-                            },
-                            (0, 1) => Writes::parameter(1).elements(),
-                            _ => Writes::default(),
-                        },
-                        calls,
-                    });
-                }
-            }
-            let (out, work) = super::super::flow::work::measure(|| solve(&equations));
-            assert!(out.iter().all(|effect| effect.external == external
-                && effect.parameters == if external { 0 } else { 2 }
-                && effect.shapes == 1));
-            assert!(work <= 24 * width * depth, "{width}x{depth}: {work}");
-            work
-        };
-        for external in [false, true] {
-            let n = run(250, 20, external);
-            let four_n = run(1_000, 20, external);
-            assert!(four_n <= 5 * n, "n: {n}; 4n: {four_n}");
-            run(20, 1_000, external);
-        }
+        assert_eq!(out, [Writes::handle(1), Writes::handle(0)]);
     }
 
     #[test]
@@ -558,7 +358,6 @@ mod tests {
                 external: false,
                 parameters: u64::MAX,
                 handles: 0,
-                shapes: u64::MAX,
             }));
         assert!(work <= 260 * width, "64 bits over {width} calls: {work}");
     }

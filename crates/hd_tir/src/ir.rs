@@ -2141,6 +2141,23 @@ impl Body {
         outlined.then(|| slot_words(self, i, |s| matches!(s, Word::Value(_))))
     }
 
+    /// A `CellFlag` instruction's constant row and the place word it
+    /// holds ([`IntrinsicOp::CellFlag`]); `None` for any other instruction.
+    #[must_use]
+    pub fn cell_flag_place(&self, i: usize) -> Option<(usize, u32)> {
+        if self.tags[i] != Tag::Intrinsic
+            || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::CellFlag)
+        {
+            return None;
+        }
+        let arg = Ref(*self.extra.get(self.data[i][1] as usize + 1)?);
+        if arg.as_inst().is_some() {
+            return None;
+        }
+        let c = (arg.0 & !Ref::CONST_BIT) as usize;
+        Some((c, u32::try_from(self.consts.get(c)?.1).ok()?))
+    }
+
     /// Decodes a place word ([`place`]); `None` when it is malformed: a
     /// record out of range, an unknown root kind, or a projection with
     /// stray payload bits or of the unused kind.

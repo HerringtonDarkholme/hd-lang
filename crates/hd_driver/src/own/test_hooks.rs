@@ -664,7 +664,6 @@ pub struct CallEffect {
     pub operation: Option<hd_base::BuiltinOp>,
     pub declared: bool,
     pub owned: bool,
-    pub shapes: u64,
     pub inliner: bool,
 }
 
@@ -715,7 +714,6 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
                 operation: env.builtin(def),
                 declared: env.declared_may_write(&callee),
                 owned: effects.any(),
-                shapes: effects.shapes,
                 inliner: hd_opt::inline::InlineEnv::call_may_write(env, &callee),
             }
         })

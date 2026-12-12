@@ -40,8 +40,7 @@ fn corrupt_ownership_metadata_from_a_real_program_is_rejected() {
         for source in [
             include_str!("../cases/counts/local-reference-alias-adaptations.hd"),
             include_str!("../cases/counts/returned-call-owner-handoffs.hd"),
-            include_str!("../cases/own/conditional-match-uniqueness.hd"),
-            include_str!("../cases/own/deferred-uniqueness-sequences.hd"),
+            include_str!("../cases/own/list-sort-keeps-its-list-in-both-loops.hd"),
             LOOP_MATCH,
         ] {
             let packages = Packages {
