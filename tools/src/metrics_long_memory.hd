@@ -37,9 +37,9 @@ fn measure!(
     program := fixture!(&builder, &mut catalog, &programs, hd, "long-run-memory/service")?
     result := capture!(
         &HdCommand { argv: program.argv, display: "service" },
-        [],
+        &[],
         program.dir,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         seconds=seconds,
         sample_interval_ms=seconds * 1000 / 30,
     )?

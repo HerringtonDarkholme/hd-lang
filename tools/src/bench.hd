@@ -10,7 +10,15 @@ use pkg.spec_rules.{pattern, group}
 use pkg.metrics_json.number_text
 use pkg.json_decode.fixed_two
 use std.encoding.{Serialize, Deserialize, skip_none}
-use std.encoding.json.{Json, JsonObject, decode, encode, encode_pretty, to_json, from_json}
+use std.encoding.json.{
+    Json,
+    JsonObject,
+    decode,
+    encode as raw_encode,
+    encode_pretty as raw_encode_pretty,
+    to_json as raw_to_json,
+    from_json,
+}
 use std.fs.{
     FsRead,
     FsWrite,
@@ -27,6 +35,25 @@ use std.process.Process
 use std.time.{Clock, monotonic, elapsed}
 use std.console.eprintln
 use std.cmp.Ordering
+
+fn json_value[T < Serialize](value: &T) -> Result[Json, ToolError]:
+    raw_to_json(value).map_err(fn(error): ToolError.Host("$error"))
+
+fn json_text[T < Serialize](value: &T) -> Result[string, ToolError]:
+    raw_encode(value).map_err(fn(error): ToolError.Host("$error"))
+
+fn json_pretty[T < Serialize](value: &T) -> Result[string, ToolError]:
+    raw_encode_pretty(value).map_err(fn(error): ToolError.Host("$error"))
+
+fn quoted(value: string) -> string:
+    raw_encode(value).expect("ruled out: a string is valid JSON")
+
+fn with_arguments(prefix: List[string], tail: &List[string]) -> List[string]:
+    let mut result = prefix
+    result.reserve(tail.len())
+    for value in tail:
+        result.push(*value)
+    result
 
 struct Options:
     runs: usize = 5
@@ -137,7 +164,8 @@ fn options(root: Path, args: List[string]) -> Result[Options, ToolError] $ Env:
         i += 1
     if quick && explicit_runs.is_some():
         result.runs = explicit_runs.expect("explicit runs")
-    for language in result.languages:
+    for language_ref in &result.languages:
+        language := *language_ref
         if !["hd", "rs", "go", "js", "mbt"].contains(&language):
             return .Err(.Host("unknown language $language"))
     if result.runs == 0:
@@ -149,14 +177,15 @@ fn options(root: Path, args: List[string]) -> Result[Options, ToolError] $ Env:
 fn command!(
     root: Path,
     argv: List[string],
-    environment: List[(string, string?)] = [],
+    environment: &List[(string, string?)] = &[],
 ) -> Result[Captured, ToolError] $ Process + Clock:
-    capture!(&HdCommand { argv, display: argv.join(" ") }, [], root, environment, seconds=300)
+    display := argv.join(" ")
+    capture!(&HdCommand { argv, display }, &[], root, environment, seconds=300)
 
 fn required!(
     root: Path,
     argv: List[string],
-    environment: List[(string, string?)] = [],
+    environment: &List[(string, string?)] = &[],
 ) -> Result[string, ToolError] $ Process + Clock:
     result := command!(root, argv, environment)?
     if result.timed_out || result.status != .Some(0):
@@ -165,11 +194,16 @@ fn required!(
 
 fn timed!(
     root: Path,
-    argv: List[string],
-    environment: List[(string, string?)],
+    argv: &List[string],
+    environment: &List[(string, string?)],
 ) -> Result[Sample, ToolError] $ Process + Clock:
     start := monotonic()
-    output := command!(root, ["/usr/bin/time", "-l", argv...], environment)?
+    let mut measured: List[string] = List::with_capacity(argv.len() + 2)
+    measured.push("/usr/bin/time")
+    measured.push("-l")
+    for value in argv:
+        measured.push(*value)
+    output := command!(root, measured, environment)?
     ms := f64(elapsed(start).as_milliseconds())
     rss := pattern("([0-9]+)\\s+maximum resident set size")?
         .captures(output.stderr)
@@ -190,17 +224,17 @@ fn validate(sample: &Sample, expected: string) -> string?:
             "exit ${sample.status.map(fn(code): "$code").unwrap_or("null")}: ${suffix(sample.err, 400)}"
         )
     if sample.out != expected:
-        return .Some("output ${encode(excerpt(sample.out, 200))}")
+        return .Some("output ${quoted(excerpt(sample.out, 200))}")
     .None
 
 fn summarize(samples: List[f64]) -> Measurement:
     let low = 1.0 / 0.0
     let high = -1.0 / 0.0
-    for value in samples:
-        if value < low:
-            low = value
-        if value > high:
-            high = value
+    for value in &samples:
+        if *value < low:
+            low = *value
+        if *value > high:
+            high = *value
     Measurement {
         runs: .Some(samples.len()),
         ms: .Some(median(samples)),
@@ -215,19 +249,19 @@ fn measure!(
     environment: List[(string, string?)] = [],
     preflight: bool = true,
 ) -> Result[Measurement, ToolError] $ Process + Clock:
-    first := timed!(root, argv, environment)?
+    first := timed!(root, &argv, &environment)?
     wanted_output := expected.unwrap_or(first.out)
     if (error := validate(&first, wanted_output)).is_some():
         return .Ok(Measurement { error })
     let mut samples: List[Sample] = if !preflight: [first] else: []
     count := runs
     while samples.len() < count:
-        value := timed!(root, argv, environment)?
+        value := timed!(root, &argv, &environment)?
         if (failure := validate(&value, wanted_output)).is_some():
             return .Ok(Measurement { error: failure })
         samples.push(value)
     let peak = 0.0
-    for sample in samples:
+    for sample in &samples:
         if sample.rss.unwrap_or(0.0) > peak:
             peak = sample.rss.unwrap_or(0.0)
     .Ok(
@@ -274,7 +308,12 @@ fn rust_reference!(
             ],
         )?
     build_ms := f64(elapsed(build_start).as_milliseconds())
-    measurement := measure!(root, [string(bin), item.referenceArgs...], opts.runs, expected)?
+    measurement := measure!(
+        root,
+        with_arguments([string(bin)], &item.referenceArgs),
+        opts.runs,
+        expected,
+    )?
     .Ok(Measurement { ...measurement, buildMs: .Some(build_ms) })
 
 fn build!(
@@ -287,7 +326,7 @@ fn build!(
     backend: string?,
     checked: bool = false,
     files: Map[string, string] = {},
-    input: RunInput = RunInput {},
+    input: &RunInput = &RunInput {},
 ) -> Result[Path, ToolError] $ FsRead + FsWrite + Process + Clock:
     flat := name.replace("/", "-").replace("_", "-")
     dir := work.join("pkgs/$flat-$engine")
@@ -295,7 +334,7 @@ fn build!(
     let mut tree = files
     tree["hd.toml"] = manifest(flat, ["Console", "Clock", "Args"])
     if !input.read.is_empty():
-        tree["hd.toml"] += "FsRead = ${encode(to_json(input.read))}\n"
+        tree["hd.toml"] += "FsRead = ${json_text(&json_value(&input.read)?)?}\n"
     tree["src/main.hd"] = source
     write_tree!(dir, tree)?
     extra := backend.map(fn(value): ["--backend", value]).unwrap_or([])
@@ -307,15 +346,15 @@ fn build!(
     _ := required!(
         dir,
         [hd, "build", "--release", "--engine", engine, format..., extra...],
-        environment,
+        &environment,
     )?
     artifact := dir.join("build/release/$flat.$extension")
     let mut grants = JsonObject::new()
-    grants.set("FsRead", to_json(input.read))
+    grants.set("FsRead", json_value(&input.read)?)
     let mut config = JsonObject::new()
-    config.set("program", to_json(input.program))
+    config.set("program", json_value(&input.program)?)
     config.set("grants", Json.Object(grants))
-    write_text!(config_path(artifact), encode(Json.Object(config)))
+    write_text!(config_path(artifact), json_text(&Json.Object(config))?)
         .map_err(fn(error): ToolError.Host("$error"))?
     .Ok(artifact)
 
@@ -334,7 +373,7 @@ fn js_command(root: Path, item: &Case) -> List[string]:
     if item.jsMain:
         ["node", "--input-type=module", "-e", "import(process.argv[1]).then(m => m.main())", file]
     else:
-        ["node", file, item.referenceArgs...]
+        with_arguments(["node", file], &item.referenceArgs)
 
 fn program_files!(root: Path, item: &Case) -> Result[Map[string, string], ToolError] $ FsRead:
     let mut result: Map[string, string] = {}
@@ -372,7 +411,7 @@ fn warm!(
     wasm: Path,
     runs: usize,
     expected: string,
-    input: RunInput = RunInput {},
+    input: &RunInput = &RunInput {},
 ) -> Result[Measurement, ToolError] $ Process + Clock + Console:
     using! worker = &mut Worker::new()
     worker.start!(root, root.join("host/bench-engine.ts"))?
@@ -400,7 +439,7 @@ fn warm!(
         },
     )
 
-fn get(row: Json, key: string) -> Measurement?:
+fn get(row: &Json, key: string) -> Measurement?:
     row.get(key).and_then(fn(value): from_json::[Measurement](value).ok())
 
 fn cell(value: Measurement?) -> string:
@@ -445,17 +484,19 @@ fn checked!(
             .None,
             true,
             files=program_files!(root, &item)?,
-            input=runtime_input(root, &item, item.referenceArgs),
+            input=&runtime_input(root, &item, &item.referenceArgs),
         )?
         output := command!(
             root,
-            [
-                "node",
-                string(root.join("host/bench-checked.ts")),
-                string(wasm),
-                string(config_path(wasm)),
-                item.referenceArgs...,
-            ],
+            with_arguments(
+                [
+                    "node",
+                    string(root.join("host/bench-checked.ts")),
+                    string(wasm),
+                    string(config_path(wasm)),
+                ],
+                &item.referenceArgs,
+            ),
         )?
         expected := read_text!(
             root.join(
@@ -492,15 +533,15 @@ fn checked!(
         )
     .Ok(lines.join("\n") + "\n")
 
-fn pretty_one(value: List[Json]) -> string:
-    lines := encode_pretty(value).split("\n")
+fn pretty_one(value: &List[Json]) -> Result[string, ToolError]:
+    lines := json_pretty(value)?.split("\n")
     let mut output: List[string] = []
     for line in lines:
         let spaces = 0
         while spaces < line.len() && line[spaces] == 32:
             spaces += 1
         output.push(" ".repeat(spaces / 2) + line.slice(spaces, line.len()))
-    output.join("\n")
+    .Ok(output.join("\n"))
 
 pub fn run!(
     root: Path,
@@ -511,27 +552,30 @@ pub fn run!(
     catalogue := load_catalogue!(root)?
     let mut selected: Map[string, bool] = {}
     let mut known: Map[string, bool] = {}
-    for item in catalogue.cases:
+    for item in &catalogue.cases:
         if known.contains_key(item.name):
             return .Err(.Host("duplicate program ${item.name}"))
         known[item.name] = true
-    for name in opts.only.unwrap_or([]):
-        if !known.contains_key(name):
-            return .Err(.Host("unknown program $name"))
-        selected[name] = true
-    cases := catalogue.cases.filter(fn(item):
-        (
+    match &opts.only:
+        .Some(names) =>
+            for name in names:
+                if !known.contains_key(*name):
+                    return .Err(.Host("unknown program $name"))
+                selected[*name] = true
+        .None => pass
+    let mut cases: List[Case] = []
+    # cost: one pass; move each selected case, copying only its chosen argument list.
+    for item in catalogue.cases:
+        if (
             (opts.only.is_none() || selected.contains_key(item.name))
             && (if opts.quick:
                 item.tags.contains(&"quick")
             else:
                 opts.only.is_some() || opts.tag.is_some() || item.tags.contains(&"default"))
             && opts.tag.map(fn(tag): item.tags.contains(&tag)).unwrap_or(true)
-        )
-    )
-        .map(fn(item):
-            Case { ...*item, referenceArgs: if opts.quick: item.quick else: item.full }
-        )
+        ):
+            reference_args := if opts.quick: item.quick.clone() else: item.full.clone()
+            cases.push(Case { ...item, referenceArgs: reference_args })
     if cases.is_empty():
         return .Err(.Host("no matching program"))
     create_dir_all!(opts.work.join("go")).map_err(fn(error): ToolError.Host("$error"))?
@@ -542,8 +586,8 @@ pub fn run!(
     for original in cases:
         item := original
         let mut row = JsonObject::new()
-        row.set("name", to_json(item.name))
-        row.set("input", to_json(if opts.quick: item.quickInput else: item.fullInput))
+        row.set("name", json_value(&item.name)?)
+        row.set("input", json_value(&(if opts.quick: item.quickInput else: item.fullInput))?)
         let expected: string? = .Some(
             read_text!(
                 root.join(
@@ -559,7 +603,7 @@ pub fn run!(
             if item.js.is_some() && opts.languages.contains(&"js"):
                 row.set(
                     "js",
-                    to_json(measure!(root, js_command(root, &item), opts.runs, expected)?),
+                    json_value(&measure!(root, js_command(root, &item), opts.runs, expected)?)?,
                 )
             if (go := item.go).is_some() && opts.languages.contains(&"go"):
                 build_start := monotonic()
@@ -568,33 +612,38 @@ pub fn run!(
                     root,
                     ["go", "build", "-o", string(bin), string(root.join(go.expect("Go")))],
                 )?
-                row.set("goBuildMs", to_json(f64(elapsed(build_start).as_milliseconds())))
+                row.set("goBuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
                 row.set(
                     "goBytes",
-                    to_json(
-                        stat!(bin)
+                    json_value(
+                        &stat!(bin)
                             .map_err(fn(error): ToolError.Host("$error"))?
                             .ok_or(ToolError.Host("Go build wrote no native artifact"))?
                             .size
-                    )
+                    )?
                 )
                 row.set(
                     "go",
-                    to_json(
-                        measure!(root, [string(bin), item.referenceArgs...], opts.runs, expected)?,
-                    ),
+                    json_value(
+                        &measure!(
+                            root,
+                            with_arguments([string(bin)], &item.referenceArgs),
+                            opts.runs,
+                            expected,
+                        )?,
+                    )?,
                 )
             if item.rust.is_some() && opts.languages.contains(&"rs"):
-                row.set("rust", to_json(rust_reference!(root, &opts, &item, expected)?))
+                row.set("rust", json_value(&rust_reference!(root, &opts, &item, expected)?)?)
                 binary := opts.work.join("rust/${item.name}/release/${item.name}")
                 row.set(
                     "rustBytes",
-                    to_json(
-                        stat!(binary)
+                    json_value(
+                        &stat!(binary)
                             .map_err(fn(error): ToolError.Host("$error"))?
                             .ok_or(ToolError.Host("Rust build wrote no native artifact"))?
                             .size
-                    )
+                    )?
                 )
         if opts.refs && opts.languages.contains(&"mbt") && item.mbt.is_some():
             directory := opts.work.join("moonbit/${item.name}")
@@ -626,31 +675,34 @@ pub fn run!(
                     "program",
                 ],
             )?
-            row.set("mbtBuildMs", to_json(f64(elapsed(build_start).as_milliseconds())))
+            row.set("mbtBuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
             executable := native_artifact(output)?
-            row.set("mbtTarget", to_json("native"))
+            row.set("mbtTarget", json_value(&"native")?)
             row.set(
                 "mbtBytes",
-                to_json(
-                    stat!(executable)
+                json_value(
+                    &stat!(executable)
                         .map_err(fn(error): ToolError.Host("$error"))?
                         .ok_or(ToolError.Host("MoonBit build wrote no native artifact"))?
                         .size
-                )
+                )?
             )
             row.set(
                 "mbt",
-                to_json(
-                    measure!(
+                json_value(
+                    &measure!(
                         root,
-                        [string(executable), item.referenceArgs...],
+                        with_arguments([string(executable)], &item.referenceArgs),
                         opts.runs,
                         expected,
                     )?,
-                ),
+                )?,
             )
-        for engine in (if !opts.languages.contains(&"hd"): [] else: opts.engines):
-            input := runtime_input(root, &item, item.referenceArgs)
+        for engine_ref in &opts.engines:
+            if !opts.languages.contains(&"hd"):
+                break
+            engine := *engine_ref
+            input := runtime_input(root, &item, &item.referenceArgs)
             build_start := monotonic()
             wasm := build!(
                 root,
@@ -661,33 +713,33 @@ pub fn run!(
                 engine,
                 opts.backend,
                 files=program_files!(root, &item)?,
-                input=input,
+                input=&input,
             )?
-            row.set("${engine}BuildMs", to_json(f64(elapsed(build_start).as_milliseconds())))
-            row.set("${engine}Format", to_json(if engine == "wasmtime": "cwasm" else: "wasm"))
+            row.set("${engine}BuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
+            row.set(
+                "${engine}Format",
+                json_value(&(if engine == "wasmtime": "cwasm" else: "wasm"))?
+            )
             bytes := stat!(wasm)
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("build wrote no artifact"))?
                 .size
-            row.set("${engine}Bytes", to_json(bytes))
+            row.set("${engine}Bytes", json_value(&bytes)?)
             argv := if engine == "node":
-                [
-                    "node",
-                    string(root.join("host/run.ts")),
-                    string(wasm),
-                    string(config_path(wasm)),
-                    item.referenceArgs...,
-                ]
+                with_arguments(
+                    [
+                        "node",
+                        string(root.join("host/run.ts")),
+                        string(wasm),
+                        string(config_path(wasm)),
+                    ],
+                    &item.referenceArgs,
+                )
             else:
-                [
-                    opts.hd,
-                    string(wasm),
-                    "--engine",
-                    "wasmtime",
-                    native_grants(&input)...,
-                    "--",
-                    item.referenceArgs...,
-                ]
+                with_arguments(
+                    [opts.hd, string(wasm), "--engine", "wasmtime", native_grants(&input)..., "--"],
+                    &item.referenceArgs,
+                )
             measurement := measure!(
                 root,
                 argv,
@@ -695,23 +747,23 @@ pub fn run!(
                 expected,
                 [("NODE_COMPILE_CACHE", .Some(string(opts.work.join("node-cache"))))],
             )?
-            row.set(engine, to_json(measurement))
+            row.set(engine, json_value(&measurement)?)
             if engine == "node" && opts.warm && measurement.error.is_none():
                 row.set(
                     "warmModule",
-                    to_json(
-                        warm!(
+                    json_value(
+                        &warm!(
                             root,
                             wasm,
                             opts.runs,
                             expected.unwrap_or(measurement.out.unwrap_or("")),
-                            input,
+                            &input,
                         )?,
-                    ),
+                    )?,
                 )
-        full := Json.Object(row)
         let mut short = JsonObject::new()
-        for (key, value) in row:
+        for key in row.keys():
+            value := row.get(key).expect("ruled out: key came from this unchanged object")
             match value:
                 .Object(fields) =>
                     let mut filtered = JsonObject::new()
@@ -719,13 +771,14 @@ pub fn run!(
                         if name != "out" && name != "err":
                             filtered.set(name, v)
                     short.set(key, Json.Object(filtered))
-                _ => short.set(key, value)
-        eprintln(encode(Json.Object(short)))
+                other => short.set(key, other)
+        eprintln(json_text(&Json.Object(short))?)
+        full := Json.Object(row)
         for key in ["node", "wasmtime", "js", "go", "rust", "mbt", "warmModule"]:
-            if get(full, key).map(fn(m): m.error.is_some()).unwrap_or(false):
+            if get(&full, key).map(fn(m): m.error.is_some()).unwrap_or(false):
                 failed = true
         rows.push(full)
-    write_text!(opts.work.join("results.json"), pretty_one(rows))
+    write_text!(opts.work.join("results.json"), pretty_one(&rows)?)
         .map_err(fn(error): ToolError.Host("$error"))?
     metadata := decode::[Json](
         required!(
@@ -741,12 +794,12 @@ pub fn run!(
         "| Program | hd, V8 Wasm | hd, Wasmtime AOT | JS/V8 | Go native | Rust native | MoonBit native | hd/Node | hd/Go | hd/Rust | RSS MB: hd V8, Wasmtime, JS/V8, Go, Rust, MoonBit |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
-    for row in rows:
+    for row in &rows:
         name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
         lines.push(
             "| $name | ${cell(get(row, "node"))} | ${cell(get(row, "wasmtime"))} | ${cell(get(row, "js"))} | ${cell(get(row, "go"))} | ${cell(get(row, "rust"))} | ${cell(get(row, "mbt"))} | ${ratio(get(row, "node"), get(row, "js"))} | ${ratio(get(row, "node"), get(row, "go"))} | ${ratio(get(row, "node"), get(row, "rust"))} | ${["node", "wasmtime", "js", "go", "rust", "mbt"].map(fn(key): rss(get(row, *key))).join(", ")} |"
         )
-    for row in rows:
+    for row in &rows:
         name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
         for key in ["node", "wasmtime", "js", "go", "rust", "mbt"]:
             if (error := get(row, key).and_then(fn(m): m.error)).is_some():
@@ -760,7 +813,7 @@ pub fn run!(
                 "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
             ],
         )
-        for row in rows:
+        for row in &rows:
             name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
             warm := get(row, "warmModule")
             valid := warm.map(fn(m): m.error.is_none()).unwrap_or(false)
@@ -769,7 +822,7 @@ pub fn run!(
             )
             if (error := warm.and_then(fn(m): m.error)).is_some():
                 lines.push("- $name warm-module: ${error.expect("error")}")
-    for row in rows:
+    for row in &rows:
         if row.get("name").and_then(fn(value): value.as_text()) != .Some("dyn-iter"):
             continue
         for key in ["node", "wasmtime", "go"]:
@@ -878,8 +931,8 @@ tests:
             assert_equal(seen.len(), 3)
             assert_equal(seen[0].command.program, "cargo")
             assert_equal(
-                seen[0].command.args,
-                [
+                &seen[0].command.args,
+                &[
                     "build",
                     "--release",
                     "--locked",
@@ -896,8 +949,8 @@ tests:
             for sample in [1, 2]:
                 assert_equal(seen[sample].command.program, "/usr/bin/time")
                 assert_equal(
-                    seen[sample].command.args,
-                    ["-l", "/work/rust/probe/release/probe", "value with spaces", "7"],
+                    &seen[sample].command.args,
+                    &["-l", "/work/rust/probe/release/probe", "value with spaces", "7"],
                 )
 
     it("study Rust build failure starts no reference process"):

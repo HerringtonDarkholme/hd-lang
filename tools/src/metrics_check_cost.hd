@@ -65,7 +65,7 @@ fn timings!(
             index := if round % 2 == 0: position else: cases.len() - 1 - position
             let (command, rounds, directory) = cases[index]
             start := monotonic()
-            output := capture!(hd, [command, "--release"], directory, environment, seconds=120)?
+            output := capture!(hd, &[command, "--release"], directory, &environment, seconds=120)?
             milliseconds := f64(elapsed(start).as_milliseconds())
             if (failure := problem(
                 &output,
@@ -112,7 +112,7 @@ fn measure!(
         )?
         packages.push(directory)
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(suite)))]
-    help := capture!(hd, ["help", "test"], packages[0], environment, seconds=30)?
+    help := capture!(hd, &["help", "test"], packages[0], &environment, seconds=30)?
     whitespace := space()
     flag := pattern("(^|[$whitespace])--release([$whitespace]|=|,|\$)")?
     if help.status != .Some(0) || !flag.is_match(help.stdout):

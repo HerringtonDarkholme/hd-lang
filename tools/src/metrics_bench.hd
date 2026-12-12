@@ -102,9 +102,9 @@ pub fn run_program!(
     start := monotonic()
     result := capture!(
         &HdCommand { argv: program.argv, display: program.argv.join(" ") },
-        [],
+        &[],
         program.dir,
-        [("HD_CACHE", .Some(string(cache))), environment...],
+        &[("HD_CACHE", .Some(string(cache))), environment...],
         seconds,
     )?
     wall := f64(elapsed(start).as_milliseconds())
@@ -241,9 +241,9 @@ pub fn command_times!(
             start := monotonic()
             result := capture!(
                 hd,
-                args,
+                &args,
                 cwd,
-                [("HD_CACHE", .Some(string(cache)))],
+                &[("HD_CACHE", .Some(string(cache)))],
                 seconds=seconds,
             )?
             wall := f64(elapsed(start).as_milliseconds())

@@ -122,7 +122,7 @@ fn unused_std!(
     if bare.how == "wasm" && bare.artifact.is_some():
         bytes := read_bytes!(bare.artifact.expect("artifact"))
             .map_err(fn(error): ToolError.Host("$error"))?
-        named := std_names(external_names(bytes)?, std_modules!(root)?)?
+        named := std_names(external_names(&bytes)?, std_modules!(root)?)?
         if !named.is_empty():
             problems.push(
                 "std names in the module: ${named.slice(0, if named.len() < 5: named.len() else: 5).join(", ")}"

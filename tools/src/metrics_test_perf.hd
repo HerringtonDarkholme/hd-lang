@@ -180,7 +180,13 @@ fn property!(
     dirs: &Directories,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
     probe := dirs.create!("seed-probe")?
-    help := capture!(hd, ["help", "test"], probe, [("HD_CACHE", .Some(string(cache)))], seconds=30)
+    help := capture!(
+        hd,
+        &["help", "test"],
+        probe,
+        &[("HD_CACHE", .Some(string(cache)))],
+        seconds=30,
+    )
     args := match help:
         .Ok(result) =>
             if result.status == .Some(0) && result.stdout.contains("--seed"):

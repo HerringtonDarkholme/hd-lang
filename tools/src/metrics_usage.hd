@@ -95,7 +95,7 @@ impl Timer:
     ) -> Result[Measured, ToolError] $ FsRead + FsWrite + Process + Clock:
         if !self.available!():
             start := monotonic()
-            output := capture!(hd, args, cwd, environment, seconds)?
+            output := capture!(hd, &args, cwd, &environment, seconds)?
             return .Ok(
                 Measured { output, wall_ms: f64(elapsed(start).as_milliseconds()), usage: .None },
             )
@@ -114,7 +114,7 @@ impl Timer:
         # cost: one timed child, one report read and one directory removal per
         # call; report parsing is five fixed linear scans. No accumulated reports.
         start := monotonic()
-        output := capture!(&command, args, cwd, environment, seconds)?
+        output := capture!(&command, &args, cwd, &environment, seconds)?
         wall_ms := f64(elapsed(start).as_milliseconds())
         usage := if stat!(report).unwrap_or(.None).is_some():
             self.parse(

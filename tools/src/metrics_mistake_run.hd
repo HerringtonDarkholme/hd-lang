@@ -79,9 +79,9 @@ fn check_case!(
     )?
     text_run := capture!(
         hd,
-        [mistake.tool, "--tests", file],
+        &[mistake.tool, "--tests", file],
         directory,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         30,
     )?
     reported := diagnostics.find(fn(item):

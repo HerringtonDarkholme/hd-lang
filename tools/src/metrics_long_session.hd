@@ -121,9 +121,9 @@ fn query!(
 ) -> string? $ Process + Clock:
     result := capture!(
         &HdCommand { argv: [command], display: command },
-        args,
+        &args,
         root,
-        environment,
+        &environment,
         seconds=10,
     )
         .ok()?
@@ -149,7 +149,7 @@ fn measure!(
     cache := directories.create!("long-session-cache")?
     output := capture!(
         &HdCommand { argv: ["cargo"], display: "cargo" },
-        [
+        &[
             "test",
             "-q",
             "-p",
@@ -162,7 +162,7 @@ fn measure!(
             "--nocapture",
         ],
         root,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         seconds=1800,
     )?
     .Ok(judged(page, output, &Parser::new()?))

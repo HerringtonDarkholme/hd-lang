@@ -69,15 +69,9 @@ pub fn parse_command!(text: string, base: Path) -> Result[HdCommand, ToolError] 
 @error
 pub enum InvocationError:
     @error("$error")
-    Start(
-        @from
-        error: ProcessError,
-    )
+    Start(@from error: ProcessError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 fn attempt!(
     hd: &HdCommand,
@@ -110,7 +104,7 @@ pub fn invoke!(
     hd: &HdCommand,
     args: List[string],
     cwd: Path,
-    env: List[(string, string)] = [],
+    env: &List[(string, string)] = &[],
     what: string = "",
 ) -> Result[ProcessOutput, ToolError] $ Process + Clock:
     first := args.get(0).unwrap_or("")

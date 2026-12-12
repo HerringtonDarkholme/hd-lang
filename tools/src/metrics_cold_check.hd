@@ -52,9 +52,9 @@ fn measure!(
         start := monotonic()
         output := capture!(
             hd,
-            ["check"],
+            &["check"],
             directory,
-            [("HD_CACHE", .Some(string(cache)))],
+            &[("HD_CACHE", .Some(string(cache)))],
             seconds=30,
         )?
         milliseconds := elapsed(start).as_milliseconds()

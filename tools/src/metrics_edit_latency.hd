@@ -53,7 +53,7 @@ fn measure!(
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
     settle!([directory])?
     eprintln("  $NAME: ${package.lines} lines, ${package.modules.len()} modules; warm-up check")
-    warm := capture!(hd, ["check"], directory, environment, seconds=60)?
+    warm := capture!(hd, &["check"], directory, &environment, seconds=60)?
     if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
         return .Ok(failed(reason))
     editors := Editors::new()?
@@ -66,7 +66,7 @@ fn measure!(
         original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
         write_text!(path, editors.body(original)?).map_err(fn(error): ToolError.Host("$error"))?
         start := monotonic()
-        output := capture!(hd, ["check"], directory, environment, seconds=10)?
+        output := capture!(hd, &["check"], directory, &environment, seconds=10)?
         milliseconds := elapsed(start).as_milliseconds()
         if (failure := problem(&output, 10, "check after edit ${index + 1}")?).is_some():
             return .Ok(failed(failure))

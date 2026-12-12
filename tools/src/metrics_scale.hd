@@ -150,9 +150,9 @@ fn measure!(
     args := if command == "fmt": ["fmt", "--check"] else: [command]
     result := capture!(
         hd,
-        args,
+        &args,
         dir,
-        [
+        &[
             ("HD_JOBS", .Some("1")),
             ("HD_CACHE", .Some(string(run_cache))),
             ("HD_WORK", .Some(string(work))),
@@ -237,7 +237,7 @@ fn coverage!(
         write_tree!(dir, scale_package!(&mut catalog, item.name, 1)?)?
         dump := capture!(
             &HdCommand { argv: [parser], display: parser },
-            ["--tree", string(dir)],
+            &["--tree", string(dir)],
             dir,
             seconds=120,
         )?
@@ -300,9 +300,9 @@ pub fn run!(
     for args in [["check"], ["build"]]:
         result := capture!(
             hd,
-            args,
+            &args,
             warm,
-            [("HD_JOBS", .Some("1")), ("HD_CACHE", .Some(string(warm_cache)))],
+            &[("HD_JOBS", .Some("1")), ("HD_CACHE", .Some(string(warm_cache)))],
             seconds=120,
         )?
         if result.status != .Some(0):

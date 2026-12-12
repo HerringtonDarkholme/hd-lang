@@ -84,7 +84,7 @@ fn check!(
     environment: List[(string, string?)],
     what: string,
 ) -> Result[Checked, ToolError] $ Process + Clock:
-    output := capture!(hd, ["check", "--format", "json"], directory, environment, seconds=60)?
+    output := capture!(hd, &["check", "--format", "json"], directory, &environment, seconds=60)?
     .Ok(Checked { problem: problem(&output, 60, what)?, count: count(output.stdout)? })
 
 fn measure!(

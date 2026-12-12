@@ -149,8 +149,8 @@ fn compare!(
     using! dirs = Directories::new(keep)
     fresh := dirs.copy!(working, "clean")?
     clean_cache := dirs.create!("cache")?
-    a := capture!(hd, args, working, [("HD_CACHE", .Some(string(cache)))], seconds=120)?
-    b := capture!(hd, args, fresh, [("HD_CACHE", .Some(string(clean_cache)))], seconds=120)?
+    a := capture!(hd, &args, working, &[("HD_CACHE", .Some(string(cache)))], seconds=120)?
+    b := capture!(hd, &args, fresh, &[("HD_CACHE", .Some(string(clean_cache)))], seconds=120)?
     if a.timed_out || b.timed_out:
         return .Ok(.Some("hd ${args.join(" ")} timed out"))
     .Ok(difference(outcome(a.status, a.stdout, working)?, outcome(b.status, b.stdout, fresh)?))
@@ -174,7 +174,13 @@ fn script!(
     let matched = 0
     let total = 0
     let mismatch: string? = .None
-    _ := capture!(hd, ["check", "--tests"], dir, [("HD_CACHE", .Some(string(cache)))], seconds=120)?
+    _ := capture!(
+        hd,
+        &["check", "--tests"],
+        dir,
+        &[("HD_CACHE", .Some(string(cache)))],
+        seconds=120,
+    )?
     kinds := ["body", "body", "signature", "break", "repair", "break-test", "repair-test", "add"]
     for step in 1..edits + 1:
         let applied: string? = .None

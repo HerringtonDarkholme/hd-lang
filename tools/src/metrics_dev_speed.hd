@@ -74,7 +74,7 @@ fn measure!(
             "dev-speed/empty-test",
         )?,
     )?
-    help := capture!(hd, ["help", "test"], empty)?
+    help := capture!(hd, &["help", "test"], empty)?
     if help.status != .Some(0) || !(help.stdout + help.stderr).contains("--release"):
         return .Ok(
             [

@@ -13,7 +13,7 @@ pub struct Diagnostic:
     pub line: string
     pub position: f64
 
-pub fn describe(found: List[Diagnostic]) -> string:
+pub fn describe(found: &List[Diagnostic]) -> string:
     if found.is_empty():
         return "none"
     [for item in found => "${item.code}@${(if item.file.is_empty(): "" else: "${item.file}:")}${item.line}"].join(
@@ -37,10 +37,10 @@ pub fn value_text(value: Json?) -> string:
                     break
                 match next:
                     .Array(children) =>
-                        for at in 0..children.len():
+                        for (at, child) in children.into_iter().rev().enumerate():
                             if at > 0:
                                 todo.push(.Text(","))
-                            todo.push(children[children.len() - at - 1])
+                            todo.push(child)
                     .Null => pass
                     .Bool(value) => parts.push("$value")
                     .Text(value) => parts.push(value)
@@ -58,7 +58,7 @@ fn value_number(value: Json?) -> f64:
             text := value_text(value).trim()
             if text.is_empty(): 0.0 else: f64::parse(text).unwrap_or(0.0 / 0.0)
 
-fn truthy(value: Json?) -> bool:
+fn truthy(value: &(Json?)) -> bool:
     match value:
         .None => false
         .Some(.Null) => false
@@ -82,31 +82,33 @@ pub fn diagnostics(text: string) -> Result[List[Diagnostic], ToolError]:
         found.push(
             Diagnostic {
                 code: value_text(value.get("code")),
-                file: if truthy(file): value_text(file) else: "",
+                file: if truthy(&file): value_text(file) else: "",
                 line: value_text(value.get("line")),
                 position: value_number(value.get("line")),
             }
         )
     .Ok(found)
 
-pub fn clean(found: List[Diagnostic]) -> string?:
+pub fn clean(found: &List[Diagnostic]) -> string?:
     if found.is_empty(): .None else: .Some("expected a clean check, got ${describe(found)}")
 
-pub fn mistake_problem(mistake: &Mistake, found: List[Diagnostic]) -> string?:
+pub fn mistake_problem(mistake: &Mistake, found: &List[Diagnostic]) -> string?:
     let mut allowed: Map[string, bool] = {}
     let mut names: List[string] = []
-    for code in [mistake.code, mistake.cascade...]:
-        if !allowed.contains_key(code):
-            names.push(code)
-            allowed[code] = true
+    names.push(mistake.code)
+    allowed[mistake.code] = true
+    for code in &mistake.cascade:
+        if !allowed.contains_key(*code):
+            names.push(*code)
+            allowed[*code] = true
     if !found.any(fn(item): item.code == mistake.code):
         return .Some("expected ${mistake.code}, got ${describe(found)}")
-    other := [for item in found if !allowed.contains_key(item.code) => item]
+    other := [for item in found if !allowed.contains_key(item.code) => *item]
     if !other.is_empty():
-        return .Some("expected ${names.join(", ")} only, also got ${describe(other)}")
+        return .Some("expected ${names.join(", ")} only, also got ${describe(&other)}")
     .None
 
-pub fn marker_problem(text: string, found: List[Diagnostic]) -> Result[string?, ToolError]:
+pub fn marker_problem(text: string, found: &List[Diagnostic]) -> Result[string?, ToolError]:
     mark := pattern("# (?:diagnostic|warning): ([a-z0-9-]+)[${space()}]*\$")?
     let mut marks: Map[usize, string] = {}
     let mut ordered: List[(usize, string)] = []
@@ -133,9 +135,9 @@ pub fn marker_problem(text: string, found: List[Diagnostic]) -> Result[string?, 
             seen[at] = true
             if marks.get(at).map(fn(code): code == item.code).unwrap_or(false):
                 continue
-        stray.push(item)
+        stray.push(*item)
     if !stray.is_empty():
-        return .Ok(.Some("unmarked or wrong diagnostics: ${describe(stray)}"))
+        return .Ok(.Some("unmarked or wrong diagnostics: ${describe(&stray)}"))
     missing := [for (line, code) in ordered if !seen.contains_key(line) => "$code@$line"]
     .Ok(if missing.is_empty(): .None else: .Some("marked lines not reported: ${missing.join(" ")}"))
 

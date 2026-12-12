@@ -51,9 +51,9 @@ fn check_worktrees!(
     for index in 0..4:
         output := capture!(
             hd,
-            ["check"],
+            &["check"],
             directories.copy!(source, NAME)?,
-            environment,
+            &environment,
             seconds=60,
         )?
         if (reason := problem(&output, 60, "hd check in worktree ${index + 1}")?).is_some():

@@ -9,18 +9,12 @@ use std.path.Path
 @error
 enum InvocationError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("process deadline exceeded")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 pub fn mismatch(directory: string, expected: string, actual: string) -> string:
-    "${directory}: stdout differs from expected.out\nexpected: ${encode(expected)}\nactual: ${encode(actual)}"
+    "${directory}: stdout differs from expected.out\nexpected: ${encode(expected).expect("ruled out: a string is valid JSON")}\nactual: ${encode(actual).expect("ruled out: a string is valid JSON")}"
 
 ## Run one package operation, forwarding output and reporting failed commands.
 pub fn invoke!(
@@ -40,7 +34,7 @@ pub fn invoke!(
             .Ok(ProcessOutput { status })
     match result:
         .Err(error) =>
-            eprintln("${label}: hd ${arguments.join(" ")} failed: $error")
+            eprintln("${label}: hd ${command.args.join(" ")} failed: $error")
             .Ok(.None)
         .Ok(output) =>
             if !output.stderr.is_empty():
@@ -49,7 +43,7 @@ pub fn invoke!(
             if output.status != 0:
                 if capture && !output.stdout.is_empty():
                     print(output.stdout)
-                eprintln("${label}: hd ${arguments.join(" ")} failed: ${output.status}")
+                eprintln("${label}: hd ${command.args.join(" ")} failed: ${output.status}")
                 .Ok(.None)
             else:
                 .Ok(.Some(output.stdout))
@@ -75,7 +69,7 @@ tests:
                 .Some(.Some("answer\n")),
             )
         assert_equal(process.received_status()[0].current_dir, .Some(Path("/repo/bench/a")))
-        assert_equal(process.received()[0].args, ["run"])
+        assert_equal(&process.received()[0].args, &["run"])
         assert_equal(console.error_output().join(""), "note\n")
 
     it("prints captured failed output before the command failure diagnostic"):

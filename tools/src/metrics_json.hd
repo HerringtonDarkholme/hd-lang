@@ -52,7 +52,7 @@ pub fn bytes(value: Json) -> usize:
             .Null => total += 4
             .Bool(value) =>
                 total += if value: 4 else: 5
-            .Text(value) => total += encode(value).len()
+            .Text(value) => total += encode(value).expect("ruled out: a string is valid JSON").len()
             .Number(value) => total += number_text(value.as_f64().unwrap_or(0.0 / 0.0)).len()
             .Array(items) =>
                 total += 2 + (if items.is_empty(): 0 else: items.len() - 1)
@@ -60,7 +60,7 @@ pub fn bytes(value: Json) -> usize:
             .Object(fields) =>
                 total += 2 + (if fields.is_empty(): 0 else: fields.len() - 1)
                 for (key, item) in fields:
-                    total += encode(key).len() + 1
+                    total += encode(key).expect("ruled out: a string is valid JSON").len() + 1
                     todo.push(item)
     total
 

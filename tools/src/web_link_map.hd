@@ -72,7 +72,7 @@ tests:
         assert_equal(map.sections.len(), 2)
         assert_equal(map.sections[1].bytes, 20.0)
         assert_equal(map.linked.len(), 2)
-        assert_equal(map.linked[0].names, ["hd_web::inner", "hd_web::alias"])
+        assert_equal(&map.linked[0].names, &["hd_web::inner", "hd_web::alias"])
         assert_equal(map.linked[1].linkerOffset, 74.0)
 
     it("web link map: unmatched symbols fail and non-code rows stay out"):

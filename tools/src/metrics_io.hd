@@ -87,7 +87,7 @@ pub fn run!(
     tracer := ["strace", "-f", "-qq", "-e", "trace=%file", "-e", "signal=none", "-o"]
     probe := capture!(
         &HdCommand { argv: [tracer..., "/dev/null", "--", "true"], display: "strace" },
-        [],
+        &[],
         root,
     )
     let result = match probe:
@@ -108,7 +108,7 @@ pub fn run!(
     cache_dir := dirs.create!("cache")?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache_dir)))]
     settle!([dir])?
-    warm := capture!(hd, ["check"], dir, environment)?
+    warm := capture!(hd, &["check"], dir, &environment)?
     if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
         return .Ok([failed("io-per-check", LABEL, "≤ 1", reason.expect("warm problem"))])
     module := package.modules[package.modules.len() / 2]
@@ -120,7 +120,7 @@ pub fn run!(
         argv: [tracer..., string(log), "--", hd.argv...],
         display: "traced check",
     }
-    traced := capture!(&command, ["check"], dir, environment)?
+    traced := capture!(&command, &["check"], dir, &environment)?
     if (trace_reason := problem(&traced, 60, "the traced check")?).is_some():
         return .Ok([failed("io-per-check", LABEL, "≤ 1", trace_reason.expect("trace problem"))])
     access := parse_strace(read_text!(log).map_err(fn(error): ToolError.Host("$error"))?)?

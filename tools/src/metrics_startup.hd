@@ -93,7 +93,7 @@ fn run_groups!(
     let version = ["help"]
     let label = "hd help (no version command)"
     for args in [["--version"], ["version"]]:
-        result := capture!(hd, args, cwd, environment, seconds=10)?
+        result := capture!(hd, &args, cwd, &environment, seconds=10)?
         if result.status == .Some(0):
             version = args
             label = "hd ${args[0]}"

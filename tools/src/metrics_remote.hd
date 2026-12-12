@@ -75,9 +75,9 @@ pub fn prepare!(
     cache := directories.create!("cache")?
     output := capture!(
         hd,
-        ["add", "$HOST_PATH@$VERSION"],
+        &["add", "$HOST_PATH@$VERSION"],
         dir,
-        [remote.env..., ("HD_CACHE", .Some(string(cache)))],
+        &[remote.env..., ("HD_CACHE", .Some(string(cache)))],
     )?
     if (reason := problem(&output, 60, "hd add of a local dependency")?).is_some():
         return .Ok(.Failed(reason.expect("add failure")))

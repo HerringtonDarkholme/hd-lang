@@ -66,7 +66,9 @@ fn generate_module!(
             "word": .Text(word),
             "test": .Text("t${k:03}"),
             "deps": .Rows(
-                [for j in deps => { "j": .Number(f64(j)), "jname": .Text(module_name(j)) }],
+                box::[List[Map[string, Value]]](
+                    [for j in deps => { "j": .Number(f64(j)), "jname": .Text(module_name(j)) }],
+                ),
             ),
             "helpers": .Text(helpers.join("\n")),
             "int": int,
@@ -140,11 +142,13 @@ pub fn reach_every_module!(
         "package/reach-all.hd.tmpl",
         {
             "modules": .Rows(
-                [for k in 0..package.modules.len() => {
-                    "k": .Number(f64(k)),
-                    "name": .Text(package.modules[k].name),
-                    "price": .Number(f64(k + 1)),
-                }],
+                box::[List[Map[string, Value]]](
+                    [for k in 0..package.modules.len() => {
+                        "k": .Number(f64(k)),
+                        "name": .Text(package.modules[k].name),
+                        "price": .Number(f64(k + 1)),
+                    }],
+                ),
             ),
         },
     )
@@ -177,19 +181,28 @@ pub fn unit_package!(
             {
                 "k": .Number(f64(k)),
                 "factor": .Number(factor),
-                "cases": .Rows(unit_cases(0.0, half, factor)),
+                "cases": .Rows(box::[List[Map[string, Value]]](unit_cases(0.0, half, factor))),
             },
         )?
         files["src/m${k}_test.hd"] = catalog.render!(
             "unit-test-perf/module_test.hd.tmpl",
-            { "k": .Number(f64(k)), "cases": .Rows(unit_cases(half, per_module, factor)) },
+            {
+                "k": .Number(f64(k)),
+                "cases": .Rows(
+                    box::[List[Map[string, Value]]](unit_cases(half, per_module, factor)),
+                ),
+            },
         )?
     .Ok(files)
 
 fn integration_lib!(catalog: &mut Catalog, docs: usize) -> Result[string, ToolError] $ FsRead:
     catalog.render!(
         "integration-test-perf/lib.hd.tmpl",
-        { "docs": .Rows([for d in 0..docs => { "d": .Number(f64(d)) }]) },
+        {
+            "docs": .Rows(
+                box::[List[Map[string, Value]]]([for d in 0..docs => { "d": .Number(f64(d)) }]),
+            ),
+        },
     )
 
 pub fn integration_package!(
@@ -203,7 +216,12 @@ pub fn integration_package!(
     for p in 0..programs:
         files["tests/export$p.hd"] = catalog.render!(
             "integration-test-perf/export.hd.tmpl",
-            { "p": .Number(f64(p)), "cases": .Rows([for c in 0..2 => { "c": .Number(f64(c)) }]) },
+            {
+                "p": .Number(f64(p)),
+                "cases": .Rows(
+                    box::[List[Map[string, Value]]]([for c in 0..2 => { "c": .Number(f64(c)) }]),
+                ),
+            },
         )?
     .Ok(files)
 

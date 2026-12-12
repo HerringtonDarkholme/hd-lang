@@ -47,7 +47,7 @@ fn check_all!(
     results := map_join!([for index in 0..directories.len() => index], COUNT, fn!(
         index: usize,
     ) -> Result[string?, ToolError] $ Process + Clock:
-        output := capture!(&owned, ["check"], directories[index], environment, seconds=60)?
+        output := capture!(&owned, &["check"], directories[index], &environment, seconds=60)?
         problem(&output, 60, "$what ${index + 1} of ${directories.len()}")
     )
     for outcome in results:

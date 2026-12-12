@@ -104,9 +104,9 @@ fn check!(
     start := monotonic()
     output := capture!(
         hd,
-        ["check", control.args(threads)...],
+        &["check", control.args(threads)...],
         directory,
-        environment,
+        &environment,
         seconds=150,
     )?
     .Ok(Timed { output, milliseconds: f64(elapsed(start).as_milliseconds()) })

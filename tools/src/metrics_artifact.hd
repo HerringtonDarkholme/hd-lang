@@ -135,7 +135,13 @@ impl Builder:
             (if portable: ["--format", "wasm"] else: [])...,
             engine_flags...,
         ]
-        output := capture!(hd, args, dir, [("HD_CACHE", .Some(string(self.state.cache)))], seconds)?
+        output := capture!(
+            hd,
+            &args,
+            dir,
+            &[("HD_CACHE", .Some(string(self.state.cache)))],
+            seconds,
+        )?
         what := "hd ${args.join(" ")} ($label)"
         if output.timed_out:
             return .Err(.Host("$what timed out after $seconds s"))

@@ -68,7 +68,7 @@ function measure(fn) {
             argv: [env("HD_METRICS_NODE").unwrap_or("node"), string(file)],
             display: "node $name.ts",
         },
-        [],
+        &[],
         dir,
         seconds=120,
     )?

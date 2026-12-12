@@ -55,9 +55,9 @@ fn measure!(
     eprintln("  $NAME: ${package.lines} lines; warm-up test")
     warm := capture!(
         hd,
-        ["test", "--filter", package.modules[0].test_name],
+        &["test", "--filter", package.modules[0].test_name],
         directory,
-        environment,
+        &environment,
         seconds=60,
     )?
     if (reason := problem(&warm, 60, "the warm-up test")?).is_some():
@@ -74,9 +74,9 @@ fn measure!(
         start := monotonic()
         output := capture!(
             hd,
-            ["test", "--filter", module.test_name, "--format", "json"],
+            &["test", "--filter", module.test_name, "--format", "json"],
             directory,
-            environment,
+            &environment,
             seconds=10,
         )?
         milliseconds := elapsed(start).as_milliseconds()

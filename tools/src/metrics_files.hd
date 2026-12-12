@@ -56,7 +56,7 @@ impl Catalog:
         self.engine.render(text, scope, path)
 
     pub fn used(&self) -> List[string]:
-        [for (key, _value) in self.texts => *key]
+        [for (key, _value) in &self.texts => key]
 
     pub fn trim_end(&self, text: string) -> string:
         self.engine.trim_end(text)
@@ -70,8 +70,9 @@ impl Catalog:
         self.engine.render(text, scope, where)
 
     pub fn helpers!(&mut self) -> Result[List[string], ToolError] $ FsRead:
-        if (saved := self.helper_cache).is_some():
-            return .Ok(saved.unwrap_or([]))
+        match &self.helper_cache:
+            .Some(saved) => return .Ok(saved.clone())
+            .None => pass
         text := self.fixture!("package/helpers.hd.tmpl")?
         let mut helpers: List[string] = []
         for paragraph in self.paragraph.split(text):
@@ -79,7 +80,7 @@ impl Catalog:
             helper := self.engine.trim(lines.join("\n"))
             if !helper.is_empty():
                 helpers.push(helper)
-        self.helper_cache = .Some(helpers)
+        self.helper_cache = .Some(helpers.clone())
         .Ok(helpers)
 
     fn parameter(&self, line: string, where: string) -> Result[Parameter?, ToolError]:
