@@ -47,7 +47,7 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   local $2 v: string [read assigned captured]
 >   %0 = Ref local [$0] : &Map[Key, string]
 >   %1 = Read [$1] : Key
->   %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string] (%0, %1) : string?
+>   %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string] (%0, %1) : string?
 >   %14 = Block - : never
 >   %15 = Match %2 [%14 %5 %6] : usize
 >   %16 = Block %15 : usize
@@ -70,6 +70,6 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %0 = Ref local [$0] : &Map[(string, i32), i32]
 >   %1 = Read [$1] : string
 >   %2 = NewTuple - [%1 1:i32] : (string, i32)
->   %3 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32] (%0, %2) : i32?
+>   %3 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32] (%0, %2) : i32?
 >   %4 = Call std/option/impl[T] T?.unwrap_or[i32] (%3, 0:i32) : i32
 >   %5 = Block %4 : i32

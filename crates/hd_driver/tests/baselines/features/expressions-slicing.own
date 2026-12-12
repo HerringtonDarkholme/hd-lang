@@ -172,7 +172,7 @@ fn list_slice(xs: List[string]) -> List[string]:
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
 >   %5 = Ref local frame [$0] : &List[string]
->   %6 = Call std/collections.list/impl[T < Copy] List[T] #2.slice[string] (%5, 1:usize, %4) : List[string]
+>   %6 = Call std/collections.list/impl[T < Clone] List[T] #2.slice[string] (%5, 1:usize, %4) : List[string]
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
 >   %9 = Block %6 : List[string]
@@ -190,7 +190,7 @@ fn list_full(xs: List[string]) -> List[string]:
 >   %3 = Block - : usize
 >   %4 = Scope %3 [] : usize
 >   %5 = Ref local frame [$0] : &List[string]
->   %6 = Call std/collections.list/impl[T < Copy] List[T] #2.slice[string] (%5, 0:usize, %4) : List[string]
+>   %6 = Call std/collections.list/impl[T < Clone] List[T] #2.slice[string] (%5, 0:usize, %4) : List[string]
 >   %7 = LoanEnd [%5] : ()
 >   %8 = Drop [$0] : ()
 >   %9 = Block %6 : List[string]
@@ -205,7 +205,7 @@ fn list_slice_len(xs: List[string]) -> usize:
 >   local $1 $ref: List[string] [read assigned mutated]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &List[string]
->   %2 = Call std/collections.list/impl[T < Copy] List[T] #2.slice[string] (%1, 0:usize, 2:usize) : List[string]
+>   %2 = Call std/collections.list/impl[T < Clone] List[T] #2.slice[string] (%1, 0:usize, 2:usize) : List[string]
 >   %3 = LoanEnd [%1] : ()
 >   %4 = Drop [$0] : ()
 >   %5 = Store [$1] %2 : ()

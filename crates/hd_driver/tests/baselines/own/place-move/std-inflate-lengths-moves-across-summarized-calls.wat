@@ -9,7 +9,7 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i64 i32)))
   (import "fixture" "impl Inflater.need" (func $"impl Inflater.need" (param i32 i64) (result i32)))
   (import "fixture" "impl Inflater.bits_of" (func $"impl Inflater.bits_of" (param i32 i64) (result i32)))
-  (import "fixture" "impl[T < Copy] List[T] #2.resize[u8]" (func $"impl[T < Copy] List[T] #2.resize[u8]" (param i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.resize[u8]" (func $"impl[T < Clone] List[T] #2.resize[u8]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "code_order" (func $code_order (param i32) (result i32)))
   (import "fixture" "build" (func $build (param i32 i32 i32 i32 i32) (result i32)))
@@ -265,7 +265,7 @@
       i32.add
       i32.const 19
       i32.const 0
-      call $"impl[T < Copy] List[T] #2.resize[u8]"
+      call $"impl[T < Clone] List[T] #2.resize[u8]"
       block
         loop
           local.get $t11

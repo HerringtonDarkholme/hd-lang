@@ -239,7 +239,7 @@ pub fn get(&self, key: K) -> V?
 ```
 
 Returns a copy of the value for `key`, or `.None` when absent.
-See [std-collections.map.get](../../../spec/std/collections.md#r-std-collections.map.get).
+See [std-collections.map.get.clone-elements](../../../spec/std/collections.md#r-std-collections.map.get.clone-elements).
 
 <a id="Map.entries"></a>
 ### `Map.entries`
@@ -249,7 +249,7 @@ pub fn entries(&self) -> List[(K, V)]
 ```
 
 A new list of copies of the `(key, value)` pairs, in the map's iteration order.
-See [std-collections.map.entries](../../../spec/std/collections.md#r-std-collections.map.entries).
+See [std-collections.map.entries.clone-elements](../../../spec/std/collections.md#r-std-collections.map.entries.clone-elements).
 
 <a id="Map.most_common"></a>
 ### `Map.most_common`

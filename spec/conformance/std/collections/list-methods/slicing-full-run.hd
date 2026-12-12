@@ -1,5 +1,5 @@
 # test: explicit slice methods select independent list values and string byte ranges
-# Spec std/collections List Slices: std-collections.list.slice; Spec 10: module.string.slice.
+# Spec std/collections List Slices: std-collections.list.slice.clone-elements; Spec 10: module.string.slice.
 tests:
     use std.testing.assert_equal
 

@@ -1,0 +1,15 @@
+# test: deque-front clones non-Copy collection elements independently
+# Spec std/collections: std-collections.deque.ends-copy.clone-elements.
+# expect: test
+
+use std.collections.Deque
+
+tests:
+    use std.testing.assert_equal
+
+    it("deque-front with non-Copy elements"):
+        let mut source = Deque::[List[i32]].new()
+        source.push_back([+3])
+        result := source.front().unwrap()
+        _ := source.pop_front()
+        assert_equal(result, [+3])

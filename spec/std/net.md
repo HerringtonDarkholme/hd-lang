@@ -112,7 +112,7 @@ pub trait TcpStream < AsyncDisposable:
 pub trait TcpListener < AsyncDisposable:
     fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(self) -> Result[(string, u16), NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 
 pub struct Datagram:
@@ -124,11 +124,11 @@ pub trait UdpSocket < AsyncDisposable:
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
     fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(self) -> Result[(string, u16), NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 ```
 
-1. r[std-net.handles.decl-ref] `std.net` declares `TcpStream`, `TcpListener`, `Datagram`, and `UdpSocket` as above. `Datagram` is a struct value: a copy is independent of the value it was copied from. Code imports them, as in `use std.net.TcpStream`.
+1. r[std-net.handles.decl-borrowed-address] `std.net` declares `TcpStream`, `TcpListener`, `Datagram`, and `UdpSocket` as above. `Datagram` is a struct value: a copy is independent of the value it was copied from. Code imports them, as in `use std.net.TcpStream`.
 2. r[std-net.handles.ref] A method that opens a handle returns it as a trait value reference: `&mut dyn TcpStream`, `&mut dyn TcpListener`, or `&mut dyn UdpSocket`. Every copy of the reference reaches the one socket, so a helper that takes it changes the caller's socket, and `is` tells whether two refer to the same one.
 3. r[std-net.handles.closed] Each handle is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), so every operation after `close` or a dispose returns `.Err(NetError.Closed)`.
 4. r[std-net.close.release] `close` on a `TcpStream` releases its socket at once, as a full close of both directions.

@@ -13,7 +13,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] Map[K, V].get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Copy & Eq & Hash, V] Map[K, V].get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -657,7 +657,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 2217 ;; &"heap-exhausted"
+        i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
         i32.const 2420 ;; &"collection capacity does not fit the address space"
         i32.const 50
@@ -809,7 +809,7 @@
         end
         local.get $t0
         local.get $t5
-        call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]"
+        call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]"
         local.set $t36
         local.set $t37
         block
@@ -2124,7 +2124,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 2217 ;; &"heap-exhausted"
+        i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
         i32.const 2420 ;; &"collection capacity does not fit the address space"
         i32.const 50
@@ -2274,7 +2274,7 @@
         end
         local.get $t2
         local.get $t1
-        call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]"
+        call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]"
         local.set $t39
         local.set $t40
         block
@@ -2508,7 +2508,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] Map[K, V].get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Copy & Eq & Hash, V] Map[K, V].get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -3199,7 +3199,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 2217 ;; &"heap-exhausted"
+        i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
         i32.const 2420 ;; &"collection capacity does not fit the address space"
         i32.const 50
@@ -3341,7 +3341,7 @@
         i32.add
         local.get $t0
         local.get $t5
-        call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]"
+        call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]"
         local.set $t36
         local.set $t37
         block
@@ -4727,7 +4727,7 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 2217 ;; &"heap-exhausted"
+        i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
         i32.const 2420 ;; &"collection capacity does not fit the address space"
         i32.const 50
@@ -4867,7 +4867,7 @@
         i32.add
         local.get $t2
         local.get $t1
-        call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, usize]"
+        call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, usize]"
         local.set $t40
         local.set $t41
         block

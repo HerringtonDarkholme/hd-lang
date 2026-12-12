@@ -1,0 +1,15 @@
+# test: resize clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.resize.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("resize with non-Copy elements"):
+        let mut result = [[+1]]
+        result.resize(3, [+7])
+        result[1].push(9)
+        assert_equal(result, [[+1], [7, 9], [7]])
+        let mut empty: List[List[i32]] = []
+        empty.resize(0, [+9])
+        assert_equal(empty.len(), 0)

@@ -1,3 +1,4 @@
+# expected: Copy Clone wrapper remains a call rather than a copy (#3069)
 # @dump: wat
 # @build: wasmtime release
 # #2882: in release, an element access whose list and index an identical

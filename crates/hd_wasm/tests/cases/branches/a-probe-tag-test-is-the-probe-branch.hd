@@ -1,3 +1,4 @@
+# expected: Copy Clone wrapper remains a call rather than a copy (#3069)
 # @dump: wat
 # @build: wasmtime release
 # A map probe or a checked list read sets an optional's tag from its

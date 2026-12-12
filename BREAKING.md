@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Collection helpers that duplicate elements now use `Clone` rather than requiring `Copy`. A `Copy` element with a written `Clone` implementation observes that implementation in these helpers. (#3083)
+
+- `TcpListener.local_address` and `UdpSocket.local_address` now borrow
+  their receiver as `&self` (#3076). Implementers change
+  `fn local_address(self)` to `fn local_address(&self)`; callers keep
+  `handle.local_address()`. Reading an address keeps the socket handle.
+
 - `Heap.peek()` now returns `(&T)?`, and Heap operations accept non-Copy
   elements with `T < Ord` (#3071). Use `.peek().copied()` to retain the
   old result for Copy elements, or borrow the returned element.

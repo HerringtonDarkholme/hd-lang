@@ -4,7 +4,7 @@
   (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (func $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.map.Map[string, string]]" (func $"release_value[std.collections.map.Map[string, string]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -20,11 +20,11 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 273 ;; &"index-out-of-bounds"
+      i32.const 248 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 292 ;; &"list index out of bounds"
+      i32.const 267 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -155,7 +155,7 @@
     i32.add
     local.get $k.0
     local.get $k.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]"
     local.set $t1
     local.set $t2
     block
@@ -230,7 +230,7 @@
     ;; 34 |         .None => panic("index")
       i32.const 581 ;; &"index"
       i32.const 5
-      i32.const 0
+      i32.const 1
       call_indirect $table0 (param i32 i32)
       unreachable
     ;; 32 |     match xs.get_mut(i):

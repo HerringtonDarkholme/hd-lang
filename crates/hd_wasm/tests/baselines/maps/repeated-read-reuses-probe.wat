@@ -2,12 +2,12 @@
 == @build: release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]" (param i32 i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]" (param i32 i32 i32) (result i32 i64)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (func $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (param i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]" (param i32 i64) (result i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]" (param i32 i32) (result i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]" (param i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]" (param i32 i64) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]" (param i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]" (param i32 i32) (result i32 i64)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, i64]" (func $"impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, i64]" (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $update_after_reads (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i64) (local $t1 i32) (local $t0 i64) (local $value'1 i64) (local $value'2 i64)
@@ -20,7 +20,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -46,7 +46,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -90,7 +90,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -111,7 +111,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $values
     block
@@ -139,7 +139,7 @@
     ;; 18 |     first := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]"
     local.set $t0
     local.set $t1
     block
@@ -159,7 +159,7 @@
     ;; 19 |     second := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]"
     local.set $key
     local.set $values
     block
@@ -190,7 +190,7 @@
     local.get $first_key.0
     local.get $first_key.1
     ;; 44 |     first := values.get(key).unwrap_or(0)
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $first_key.0
     block
@@ -213,7 +213,7 @@
     local.get $second_key.0
     local.get $second_key.1
     ;; 46 |     second := values.get(key).unwrap_or(0)
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $values
     block
@@ -241,7 +241,7 @@
     ;; 54 |     first := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]"
     local.set $t0
     local.set $t1
     block
@@ -261,7 +261,7 @@
     ;; 55 |     second := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]"
     local.set $t0
     local.set $values
     block
@@ -295,18 +295,18 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]"
     ;; 24 |     second := values.get(key)
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]"
   )
   (func $integer (param $values i32) (param $key i32) (result i64) (local $t1 i32) (local $t0 i64) (local $value'1 i64) (local $value'2 i64)
     ;; 8 |     first := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]"
     local.set $t0
     local.set $t1
     block
@@ -326,7 +326,7 @@
     ;; 9 |     second := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]"
     local.set $t0
     local.set $values
     block
@@ -360,7 +360,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -396,7 +396,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $values
     block
@@ -442,12 +442,12 @@
 )
 == @build: wasmtime release
 (module
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]" (param i32 i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]" (param i32 i32 i32) (result i32 i64)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (func $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (param i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]" (param i32 i64) (result i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]" (param i32 i32) (result i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]" (param i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]" (param i32 i64) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]" (param i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]" (param i32 i32) (result i32 i64)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, i64]" (func $"impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, i64]" (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -456,7 +456,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -477,7 +477,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -516,7 +516,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -537,7 +537,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $values
     block
@@ -565,7 +565,7 @@
     ;; 18 |     first := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]"
     local.set $t0
     local.set $t1
     block
@@ -585,7 +585,7 @@
     ;; 19 |     second := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[u64, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[u64, i64]"
     local.set $key
     local.set $values
     block
@@ -616,7 +616,7 @@
     local.get $first_key.0
     local.get $first_key.1
     ;; 44 |     first := values.get(key).unwrap_or(0)
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $first_key.0
     block
@@ -639,7 +639,7 @@
     local.get $second_key.0
     local.get $second_key.1
     ;; 46 |     second := values.get(key).unwrap_or(0)
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $values
     block
@@ -667,7 +667,7 @@
     ;; 54 |     first := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]"
     local.set $t0
     local.set $t1
     block
@@ -687,7 +687,7 @@
     ;; 55 |     second := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, i64]"
     local.set $t0
     local.set $values
     block
@@ -716,18 +716,18 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]"
     ;; 24 |     second := values.get(key)
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, *std.collections.list.List[string]]"
   )
   (func $integer (param $values i32) (param $key i32) (result i64) (local $t1 i32) (local $t0 i64) (local $value'1 i64) (local $value'2 i64)
     ;; 8 |     first := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]"
     local.set $t0
     local.set $t1
     block
@@ -747,7 +747,7 @@
     ;; 9 |     second := values.get(key).unwrap_or(0)
     local.get $values
     local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[i32, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, i64]"
     local.set $t0
     local.set $values
     block
@@ -776,7 +776,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -812,7 +812,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $values
     block

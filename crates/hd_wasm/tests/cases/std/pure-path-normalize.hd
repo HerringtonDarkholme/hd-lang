@@ -1,3 +1,4 @@
+# expected: Copy-element List.last Clone wrapper is not inlined (#3069)
 # @dump: wat
 # @build: v8 release | wasmtime release
 # @helper: std/path_posix_internal/normalize

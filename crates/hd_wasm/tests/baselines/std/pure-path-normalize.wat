@@ -15,7 +15,7 @@
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "impl[T < Copy] List[T].last[string]" (func $"impl[T < Copy] List[T].last[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
@@ -29,7 +29,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
-    ;; 12 |     posix.normalize(path)
+    ;; 13 |     posix.normalize(path)
     local.get $path.0
     local.get $path.1
     return_call $std/path_posix_internal/normalize
@@ -483,7 +483,7 @@
             i32.and
             if
               local.get $t4
-              call $"impl[T < Copy] List[T].last[string]"
+              call $"impl[T < Clone] List[T].last[string]"
               local.set $t3
               local.set $t5
               block
@@ -785,7 +785,7 @@
               local.get $t0
               i32.const 8
               i32.add
-              call $"impl[T < Copy] List[T].last[string]"
+              call $"impl[T < Clone] List[T].last[string]"
               local.set $t4
               local.set $t5
               block
@@ -988,7 +988,7 @@
     global.set $stack
   )
   (func $windows_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
-    ;; 15 |     windows.normalize(path)
+    ;; 16 |     windows.normalize(path)
     local.get $path.0
     local.get $path.1
     return_call $std/path_windows_internal/normalize
@@ -1010,6 +1010,7 @@
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T].last[string]" (func $"impl[T < Clone] List[T].last[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[(usize, usize)]" (func $"impl[T] List[T].reserve_for[(usize, usize)]" (param i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
@@ -1022,7 +1023,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
-    ;; 12 |     posix.normalize(path)
+    ;; 13 |     posix.normalize(path)
     local.get $path.0
     local.get $path.1
     return_call $std/path_posix_internal/normalize
@@ -1475,42 +1476,18 @@
             i32.eq
             i32.and
             if
+              local.get $t4
+              call $"impl[T < Clone] List[T].last[string]"
+              local.set $t3
+              local.set $t5
               block
                 block
                   block
-                    local.get $t4
-                    i32.load $heap offset=8
+                    local.get $t5
                     i32.eqz
                     br_if 1
-                    local.get $t4
-                    i32.load $heap offset=8
-                    i32.const 1
-                    i32.sub
-                    local.set $t3
-                    block
-                      local.get $t3
-                      local.get $t4
-                      i32.load $heap offset=8
-                      i32.ge_u
-                      br_if 2
-                      local.get $t4
-                      i32.load $heap
-                      local.get $t3
-                      i32.const 8
-                      i32.mul
-                      i32.add
-                      local.tee $t3
-                      i32.load $heap
-                      local.get $t3
-                      i32.load $heap offset=4
-                      local.set $t3
-                      local.tee $t5
-                      if
-                        local.get $t5
-                        call $retain
-                      end
-                      br 1
-                    end
+                    br 0
+                    unreachable
                   end
                   local.get $t3
                   i32.const 2
@@ -1561,13 +1538,13 @@
                       br 7
                     end
                   end
-                  local.get $t5
-                  if
-                    local.get $t5
-                    call $rt:release_ref
-                  end
                   br 1
                 end
+              end
+              local.get $t5
+              if
+                local.get $t5
+                call $rt:release_ref
               end
               local.get $t7
               if
@@ -1799,42 +1776,20 @@
             i32.eq
             i32.and
             if
+              local.get $t0
+              i32.const 8
+              i32.add
+              call $"impl[T < Clone] List[T].last[string]"
+              local.set $t4
+              local.set $t5
               block
                 block
                   block
-                    local.get $t0
-                    i32.load $heap offset=16
+                    local.get $t5
                     i32.eqz
                     br_if 1
-                    local.get $t0
-                    i32.load $heap offset=16
-                    i32.const 1
-                    i32.sub
-                    local.set $t4
-                    block
-                      local.get $t4
-                      local.get $t0
-                      i32.load $heap offset=16
-                      i32.ge_u
-                      br_if 2
-                      local.get $t0
-                      i32.load $heap offset=8
-                      local.get $t4
-                      i32.const 8
-                      i32.mul
-                      i32.add
-                      local.tee $t4
-                      i32.load $heap
-                      local.get $t4
-                      i32.load $heap offset=4
-                      local.set $t4
-                      local.tee $t5
-                      if
-                        local.get $t5
-                        call $retain
-                      end
-                      br 1
-                    end
+                    br 0
+                    unreachable
                   end
                   local.get $t4
                   i32.const 2
@@ -1872,13 +1827,13 @@
                     end
                     br 6
                   end
-                  local.get $t5
-                  if
-                    local.get $t5
-                    call $rt:release_ref
-                  end
                   br 1
                 end
+              end
+              local.get $t5
+              if
+                local.get $t5
+                call $rt:release_ref
               end
               local.get $t3
               if
@@ -2027,7 +1982,7 @@
     global.set $stack
   )
   (func $windows_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
-    ;; 15 |     windows.normalize(path)
+    ;; 16 |     windows.normalize(path)
     local.get $path.0
     local.get $path.1
     return_call $std/path_windows_internal/normalize

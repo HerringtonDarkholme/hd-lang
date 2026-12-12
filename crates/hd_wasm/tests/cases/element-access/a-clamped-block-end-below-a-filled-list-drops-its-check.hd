@@ -1,3 +1,4 @@
+# expected: Filled-list range needs an extra runtime header and bounds guard (#3069)
 # @dump: wat
 # @build: v8 release
 # expected: infer that raw buffer fill keeps the extent (#3038). Without

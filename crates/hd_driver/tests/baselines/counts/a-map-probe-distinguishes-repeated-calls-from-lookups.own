@@ -39,7 +39,7 @@ fn lookup(items: Map[string, i32], key: string) -> i32?:
 >   %2 = Ref local frame [$0] : &Map[string, i32]
 >   %3 = Read move [$1] : string
 >   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i32] (%2, %3) : i32?
+>   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i32] (%2, %3) : i32?
 >   %6 = LoanEnd [%2] : ()
 >   %7 = Drop [$0] : ()
 >   %8 = Block %5 : i32?

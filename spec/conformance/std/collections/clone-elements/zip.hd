@@ -1,0 +1,14 @@
+# test: zip clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.zip.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("zip with non-Copy elements"):
+        let mut source = [[+3], [1]]
+        result := source.zip(&[[+8], [9]])
+        source[0].push(9)
+        source[1].push(9)
+        assert_equal(result, [([+3], [+8]), ([+1], [+9])])
+        assert_equal(source, [[+3, 9], [1, 9]])

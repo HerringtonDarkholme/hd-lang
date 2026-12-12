@@ -1,0 +1,14 @@
+# test: filter clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.filter.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("filter with non-Copy elements"):
+        let mut source = [[+3], [1]]
+        result := source.filter(fn(item: &List[i32]) -> bool: item[0] > 1)
+        source[0].push(9)
+        source[1].push(9)
+        assert_equal(result, [[+3]])
+        assert_equal(source, [[+3, 9], [1, 9]])
