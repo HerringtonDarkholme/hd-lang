@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: program
+# @helpers: entry_init
+# A top-level binding whose initializer is a constant expression is
+# constant-initialized (`module.init.constant`): its global starts with
+# the value, so the init stores nothing and `hd.init` calls no init, though
+# a function writes the binding. `LIMIT` no function writes, so its reads
+# are the constant.
+let count = 10 - 3 * 3
+LIMIT := 1 << 4
+
+fn bump() -> void:
+    count += 1
+
+pub fn main() -> void:
+    bump()
+    if count != 2 || LIMIT != 16:
+        panic("wrong")

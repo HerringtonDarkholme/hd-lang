@@ -551,6 +551,7 @@ word_rows! {
     NodeIdx: |x, _t| x.raw(), Some(NodeIdx::from_raw(x));
     Ty: |x, t| t.ty(x)?, t.ty(x);
     Symbol: |x, t| t.sym(x), t.sym(x);
+    DefId: |x, t| t.def(x), t.def(x);
     CaptureMode: |x, _t| x as u32, [
         CaptureMode::Copy,
         CaptureMode::Move,
@@ -869,6 +870,7 @@ columns! {
         label: Text,
         held_args: Col<(u32, u32)>,
         loan_slots: LoanSlots,
+        const_inits: Col<(DefId, Ty, [u32; 2])>,
     }
     locations {
         syn: Col<NodeIdx>,

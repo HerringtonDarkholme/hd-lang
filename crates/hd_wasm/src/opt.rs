@@ -195,10 +195,13 @@ use crate::rt::Helper;
 /// zeroes each binding after the program ends; that store is not a write
 /// the program reads, so it does not keep a binding from folding. Returns
 /// the bindings it folded, whose teardown then has nothing to release.
+/// A constant-initialized binding in `starts` (`module.init.constant`,
+/// [`crate::module::Module::const_inits`]) that no function writes holds
+/// the value its global starts with, so its reads read that.
 pub fn constants(
     funcs: &mut [Option<Func>],
     symbols: &Symbols,
-    inits: &[Hash128],
+    (inits, starts): (&[Hash128], &crate::module::ConstInits),
     arity: &Arity,
 ) -> Vec<Global> {
     // The init keys, indexed once: every key the caller and the entry
@@ -290,11 +293,29 @@ pub fn constants(
             }
         }
     }
+    // A constant-initialized binding has one value, and so one global.
+    let start = |g: &Global| match g {
+        Global::Storage(h, 0, v) if !sets.contains_key(g) => {
+            starts.get(h).map(|&(_, bits, _)| match v {
+                crate::module::Val::I64 => Ins::Op(I::I64Const(bits.cast_signed())),
+                _ => Ins::Op(I::I32Const(crate::emit::low_u32(bits).cast_signed())),
+            })
+        }
+        _ => None,
+    };
+    let unwritten: Vec<Global> = starts
+        .iter()
+        .map(|(h, &(v, ..))| Global::Storage(*h, 0, v))
+        .filter(|g| !sets.contains_key(g))
+        .collect();
+    // A constant-initialized binding's one init write is no
+    // initialization: code before it reads the start value.
     let known = hd_base::btree_map(
-        sets.into_iter()
-            .filter_map(|(g, (n, at))| (n == 1).then_some(at).flatten().map(|at| (g, at))),
+        sets.iter()
+            .filter(|(g, _)| !matches!(g, Global::Storage(h, ..) if starts.contains_key(h)))
+            .filter_map(|(g, &(n, at))| (n == 1).then_some(at).flatten().map(|at| (*g, at))),
     );
-    if known.is_empty() {
+    if known.is_empty() && unwritten.is_empty() {
         return Vec::new();
     }
     // A top-level binding's literal, still unplaced (its symbol
@@ -306,6 +327,10 @@ pub fn constants(
         let Some(f) = f else { continue };
         for (k, i) in f.body.iter_mut().enumerate() {
             if let Ins::GlobalGet(g) = i
+                && let Some(c) = start(&symbols.global(*g))
+            {
+                *i = c;
+            } else if let Ins::GlobalGet(g) = i
                 && let Some(&(init, store, _, c)) = known.get(&symbols.global(*g))
             {
                 let pending = crate::module::PENDING;
@@ -320,7 +345,7 @@ pub fn constants(
             }
         }
     }
-    let folded = known.keys().copied().collect();
+    let folded = known.keys().copied().chain(unwritten).collect();
     let mut drops = vec![Vec::new(); funcs.len()];
     for (id, store, producer, _) in known.into_values() {
         drops[id.idx()].extend([store, producer]);

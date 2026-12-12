@@ -2112,7 +2112,9 @@ fn free_tables(f: &mut Func, m: &Module) {
 }
 
 /// [`Helper::Teardown`]: each binding [`Module::stored`] names releases
-/// its values, from its globals or its static slot, and is zeroed.
+/// its values, from its globals or its static slot, and is zeroed; each
+/// written constant-initialized one ([`Module::const_inits`]) is given its
+/// start value back.
 fn teardown(m: &Module) -> Func {
     let mut f = m.func("rt:teardown", vec![], vec![]);
     for (h, s) in &m.stored {
@@ -2143,6 +2145,20 @@ fn teardown(m: &Module) -> Func {
                 f.global_set(g);
             }
         }
+    }
+    // A written constant-initialized binding gets back the value it
+    // started with, as a test's re-init gives no statement to it
+    // (`module.init.constant`).
+    for (h, &(v, bits, reset)) in &m.const_inits {
+        if !reset || m.const_folded.contains(h) {
+            continue;
+        }
+        if v == Val::I64 {
+            f.op(Instruction::I64Const(bits.cast_signed()));
+        } else {
+            f.i32(crate::emit::low_u32(bits).cast_signed());
+        }
+        f.global_set(Global::Storage(*h, 0, v));
     }
     f
 }

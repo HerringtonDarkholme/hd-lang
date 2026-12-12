@@ -1,0 +1,8 @@
+# test: a top-level binding's constant initializer that overflows its type is a compile error
+# Spec 10 Module Initialization: module.init.constant. `200 + 100` is a constant expression
+# of type `u8`, so the checker evaluates it, as const evaluation does, and 300 does not fit.
+let limit: u8 = 200 + 100 # diagnostic: const-evaluation-failed
+let wide: i64 = 1 << 62
+
+pub fn main() -> void $ Console:
+    println("${limit} ${wide}")

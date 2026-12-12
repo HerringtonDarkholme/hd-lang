@@ -224,6 +224,51 @@ pub fn const_argument<'a>(
         return Err(mismatch_error(want, v.prim()));
     }
     Ok(ConstArg::Value(match v {
+        V::Str(s) => {
+            ConstValue::Str(paths.intern(hd_base::PathId::NONE, hd_intern::PathKind::Text, &s))
+        }
+        // ruled out: every value but a string is a scalar.
+        v => match scalar(&v) {
+            Some(c) => c,
+            None => return Ok(ConstArg::Poison),
+        },
+    }))
+}
+
+/// Evaluates `init`, a top-level binding's initializer, as a constant
+/// expression of the binding's scalar type `want` (`module.init.constant`):
+/// the closed const evaluation a const generic argument has, so both share
+/// one definition. `Ok(None)` when it is not one, or its value is a
+/// string, whose bytes are static data.
+///
+/// # Errors
+///
+/// Evaluation fails, as an overflow or a division by zero does
+/// (`ConstEvaluationFailed`).
+pub fn const_initializer<'a>(
+    src: &Src<'a>,
+    init: NodeRef<'a>,
+    want: Prim,
+    lookup: &mut dyn FnMut(&str, bool) -> ConstName<'a>,
+) -> Result<Option<ConstValue>, ConstError> {
+    let mut ev = Eval {
+        lookup,
+        active: HashSet::default(),
+        typing: HashSet::default(),
+        values: HashMap::default(),
+        naturals: HashMap::default(),
+    };
+    match ev.eval(src, init, Some(want)) {
+        Ok(v) if v.prim() == want => Ok(scalar(&v)),
+        Err(Fail::Error(e)) if e.code == Code::ConstEvaluationFailed => Err(e),
+        _ => Ok(None),
+    }
+}
+
+/// A scalar's value: an integer's bits sign-extended (signed types) or
+/// zero-extended to 64; `None` for a string.
+fn scalar(v: &V) -> Option<ConstValue> {
+    Some(match *v {
         // In range for `prim`, so a negative value fits `i64` and any
         // other `u64`.
         V::Int(i, prim) => ConstValue::Int {
@@ -235,10 +280,8 @@ pub fn const_argument<'a>(
         },
         V::Bool(b) => ConstValue::Bool(b),
         V::Char(c) => ConstValue::Char(c),
-        V::Str(s) => {
-            ConstValue::Str(paths.intern(hd_base::PathId::NONE, hd_intern::PathKind::Text, &s))
-        }
-    }))
+        V::Str(_) => return None,
+    })
 }
 
 /// The name an argument is when it is one bare name.

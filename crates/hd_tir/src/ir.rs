@@ -1407,6 +1407,12 @@ pub struct Body {
     /// Per-call origin groups and value-relative reference fragments,
     /// exported after generic argument/result dependencies are lined up.
     pub loan_slots: Vec<LoanSlot>,
+    /// An init body's constant-initialized bindings
+    /// (`module.init.constant`): per row, the binding, its scalar type
+    /// and its value's bits, low word first. The backend gives the binding
+    /// that value before any statement runs, so the body stores none of
+    /// them. The checker's output, hashed.
+    pub const_inits: Vec<(DefId, Ty, [u32; 2])>,
     /// The ownership passes' exit set (`docs/compiler/tir-v2.md`,
     /// "Ownership statements"): per row, a sub-body and an owned local of
     /// it that may still hold a value at the sub-body's one exit, which

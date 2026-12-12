@@ -1,0 +1,23 @@
+# test: a dynamic initializer in a module cycle reads another module's constant-initialized bindings before that module's statements run
+# Spec 10 Module Initialization: module.init.constant, module.init.cycle.dependency. The tree's
+# src/pair/two.hd and this module use each other, so they form one cycle. `total` reads
+# `twice`, whose initializer reads `BASE` and `start`, declared after `total`: their constant
+# initializers give them their values before any statement runs, so no statement waits.
+# fixture-package-tree: init-constant/src/pair/one.hd
+use pkg.pair.two.{doubled}
+
+let total = doubled() + 1
+BASE := 20 - 3 * 3
+let start = 7
+
+pub fn base() -> usize:
+    BASE
+
+pub fn start() -> usize:
+    start
+
+tests:
+    use std.testing.assert_equal
+
+    it("the cycle's statements read the constants"):
+        assert_equal(total, 30, reason="twice is 11 * 2 + 7")

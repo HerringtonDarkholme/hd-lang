@@ -1,0 +1,8 @@
+use pkg.pair.one.{base, start}
+
+# A dynamic initializer that reads the other module's constant bindings
+# through its functions, before that module's statements run.
+let twice = base() * 2 + start()
+
+pub fn doubled() -> usize:
+    twice

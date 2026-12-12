@@ -1180,6 +1180,28 @@ impl Em<'_, '_, '_> {
         self.m.addressed.get(&self.env().path_hash(def)).copied()
     }
 
+    /// Stores the value of each constant-initialized binding of this init
+    /// body that lives in a static slot (`module.init.constant`), before
+    /// its first statement: one in a Wasm global starts with its value
+    /// ([`crate::module::Module::const_inits`]).
+    pub(super) fn slot_constants(&mut self) -> StageResult<()> {
+        for (def, ty, [lo, hi]) in self.b.const_inits.clone() {
+            let Some(at) = self.def_slot(def) else {
+                continue;
+            };
+            let m = mem_of(self.pool(), self.env(), ty)?;
+            let values = self.scalar_ops(ty, u64::from(lo) | u64::from(hi) << 32)?;
+            for (leaf, ops) in m.leaves.iter().zip(values) {
+                self.f.address(at);
+                for op in ops {
+                    self.f.op(op);
+                }
+                self.f.op(leaf.store(0));
+            }
+        }
+        Ok(())
+    }
+
     /// `Read [@g]` `i` of a binding in static slot `at`.
     pub(super) fn slot_get(&mut self, i: u32, at: crate::module::Address) -> StageResult<()> {
         let m = mem_of(self.pool(), self.env(), self.ty(i))?;

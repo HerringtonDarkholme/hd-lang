@@ -28,7 +28,6 @@ app/main/identity#0
 std/hash_crc32_internal/init.init#0
 std/iter/impl[T < ?Copy] FromListLiteral[T] for List[T].literal_with_capacity#0 [u32]
 std/iter/impl[T < ?Copy] FromListLiteral[T] for List[T].literal_push#0 [u32]
-std/rt.cycle/init.init.run23#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
@@ -39,10 +38,8 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/hold_room#0
 std/rt.alloc/lower_hint#0
-std/rt.alloc/init.init#0
 std/iter/impl[T < ?Copy] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/num/Integer.max_value#0 [usize]
-std/rt.cycle/init.init.run0#0
 std/num/impl Num for usize.zero#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].new#0 [u32]
 std/rt.alloc/allocation_pages#0

@@ -191,7 +191,8 @@ pub struct StmtSummary {
 pub struct InitSummary {
     /// The top-level executable statements, in source order.
     pub stmts: Vec<StmtSummary>,
-    /// Each top-level binding and the statement that initializes it.
+    /// Each top-level binding and the statement that initializes it; not
+    /// a constant-initialized one, which none does (`module.init.constant`).
     pub globals: Vec<(DefId, u32)>,
     /// The top-level bindings only their statement stores: one bound
     /// with `:=` (`expr.bind.one-name`), and one bound with a plain `let`
@@ -224,7 +225,10 @@ pub fn summary(
     shared: bool,
 ) -> InitSummary {
     let init = cx.init.borrow();
-    let mut globals: Vec<(DefId, u32)> = init.globals.values().map(|g| (g.def, g.stmt)).collect();
+    let mut globals: Vec<(DefId, u32)> = (init.globals.values())
+        .filter(|g| !init.constant.contains(&g.def))
+        .map(|g| (g.def, g.stmt))
+        .collect();
     globals.sort_stable_by_cached_key(|(d, s)| (*s, cx.names.path(*d)));
     // Another module never writes a binding (`module.vis.pub.binding.read-only`)
     // and a template body names none (`module.package.template-private.no-binding`),
@@ -288,13 +292,20 @@ pub fn summary(
 /// One run of a split `Init` body (spec 10 `module.init.cycle.step`):
 /// `body` with only the root-block instructions in `insts`, the
 /// instructions of a run of consecutive statements, under the item
-/// `item`. The other statements' instructions stay, unreached.
+/// `item`. The other statements' instructions stay, unreached. The
+/// module's constant-initialized bindings go with its first run, whose
+/// start gives a binding in a static slot its value
+/// (`module.init.constant`).
 #[must_use]
 pub fn init_segment(body: &Body, item: DefId, insts: std::ops::Range<u32>) -> Body {
     let mut b = body.clone();
     b.item = item;
     let root = b.sub_root[0] as usize;
     let at = b.data[root][0] as usize;
+    // The driver starts only a module's first run at 0.
+    if insts.start != 0 {
+        b.const_inits.clear();
+    }
     let kids: Vec<u32> = b
         .record(b.data[root][0])
         .iter()
@@ -328,6 +339,10 @@ pub struct ModuleInit {
     /// for an earlier statement reads them before they have a type
     /// (`names.init.references`).
     pub(crate) pending: HashMap<Symbol, (DefId, u32)>,
+    /// The constant-initialized bindings (`module.init.constant`): each
+    /// has its value before any statement runs, so no statement of a
+    /// module cycle waits for one.
+    pub(crate) constant: HashSet<DefId>,
     /// The methods of the module's own trait impls; built on first use
     /// (`module.init.definite.dispatch`).
     impl_methods: Option<ImplMethods>,
@@ -450,6 +465,7 @@ impl ModuleInit {
             declared_by: self.declared_by.clone(),
             facts: HashMap::default(),
             pending: self.pending.clone(),
+            constant: self.constant.clone(),
             impl_methods: self.impl_methods.clone(),
             top_bindings: self.top_bindings.clone(),
             crossing_roots: Vec::new(),
@@ -705,9 +721,11 @@ fn init_steps(
         }
     }
     let mut per_stmt = Vec::new();
+    ck.init_vars.1 = top != TopLevel::Input;
     for (i, s) in (0u32..).zip(stmts.iter()) {
         ck.init_stmt = i;
         let start = ck.infer.var_count();
+        ck.init_vars.0 = start;
         let first_inst = hd_tir::ir::u32_of(ck.b.body_mut().tags.len());
         ck.top_level(*s).map_err(|e| e.at(cx.src.span(*s)))?;
         // A top-level statement is a body of its own: its open literal
@@ -980,7 +998,7 @@ impl Ck<'_, '_> {
             && pat.children().next().is_none()
             && els.is_none()
         {
-            self.top_binding(s, pat, ty_node, rhs)?;
+            self.top_binding(s, pat, ty_node, rhs, true)?;
             return Ok(());
         }
         self.top_pattern(s, (pat, ty_node, rhs, els), at)
@@ -1039,12 +1057,15 @@ impl Ck<'_, '_> {
 
     /// One top-level binding: a global set from its initializer. A chain
     /// declares its inner binding first and returns the global it declared.
+    /// `outer`: the statement's own binding, not a chain's inner one, whose
+    /// type the outer binding may still settle.
     fn top_binding(
         &mut self,
         s: NodeRef<'_>,
         pat: NodeRef<'_>,
         ty_node: Option<NodeRef<'_>>,
         rhs: NodeRef<'_>,
+        outer: bool,
     ) -> StageResult<(DefId, Ty)> {
         // A name pattern: the caller's, or a chain's inner one, which the
         // parser builds as a name (`:=` binds one name).
@@ -1075,11 +1096,20 @@ impl Ck<'_, '_> {
         if let (Some(t), Some(n)) = (annot, ty_node) {
             self.top_level_annotation(t, n);
         }
+        // A constant initializer's instructions are rolled back
+        // (`module.init.constant`): the binding has its value before any
+        // statement runs, so its statement computes nothing.
+        let mark = (
+            self.b.checkpoint(),
+            self.lit_nodes.len(),
+            self.overflow_lits.len(),
+            self.neg_nodes.len(),
+        );
         // `grammar.stmt.chain`: `a := b := e` binds `b` to `e`, then `a` to
         // the value of that binding, in order.
         let (r, t) = match chain {
             Some((inner_pat, inner_rhs)) => {
-                let (def, ty) = self.top_binding(s, inner_pat, None, inner_rhs)?;
+                let (def, ty) = self.top_binding(s, inner_pat, None, inner_rhs, false)?;
                 (self.b.read_global(def, ty, rhs.index()), ty)
             }
             None => self.expr(rhs, annot)?,
@@ -1091,7 +1121,8 @@ impl Ck<'_, '_> {
             ),
             None => (r, t),
         };
-        if !statics.is_empty() {
+        let has_statics = !statics.is_empty();
+        if has_statics {
             self.static_values.push((r, statics.into()));
         }
         // `let mut` is judged by `let_mut_binding` (types.value.let-mut).
@@ -1114,8 +1145,67 @@ impl Ck<'_, '_> {
                 mutable,
             },
         );
-        self.store_global(def, t, r, s.index());
+        if outer && !has_statics && self.const_init(def, t, rhs) {
+            // Every literal of it is in range, as its evaluation found.
+            self.b.rollback(mark.0);
+            self.lit_nodes.truncate(mark.1);
+            self.overflow_lits.truncate(mark.2);
+            self.neg_nodes.truncate(mark.3);
+        } else {
+            self.store_global(def, t, r, s.index());
+        }
         Ok((def, t))
+    }
+
+    /// Whether binding `def` of type `t` is constant-initialized
+    /// (`module.init.constant`): `rhs` is a constant expression of a
+    /// scalar type other than a float or a string, as a const generic
+    /// argument is (`types.generic.const.evaluate`). The body then gives
+    /// the binding that value before any statement runs, and stores none.
+    /// An evaluation that fails, as an overflow does, is an error; a
+    /// literal out of its type's range already has its own. Only the
+    /// statement's own binding asks, so its literals take their types now
+    /// as the statement's end would.
+    fn const_init(&mut self, def: DefId, t: Ty, rhs: NodeRef<'_>) -> bool {
+        use hd_resolve::const_eval::{ConstName, const_initializer};
+        if !self.init_vars.1 {
+            return false;
+        }
+        self.close_literals(self.init_vars.0);
+        let pool = self.pool();
+        let hd_types::TyData::Prim(want) = pool.get(self.infer.resolve(pool, t)) else {
+            return false;
+        };
+        if want.is_float() || want == hd_types::Prim::String {
+            return false;
+        }
+        let src = self.cx.src;
+        let tops = self.cx.init.borrow_mut().top_bindings(&src);
+        let mut lookup = |name: &str, _: bool| tops.get(&src, name).unwrap_or(ConstName::Runtime);
+        match const_initializer(&src, rhs, want, &mut lookup) {
+            Ok(Some(v)) => {
+                let bits = v.bits();
+                #[expect(clippy::cast_possible_truncation, reason = "the value's two words")]
+                let words = [bits as u32, (bits >> 32) as u32];
+                let t = pool.intern_ty(&hd_types::TyData::Prim(want));
+                self.b.body_mut().const_inits.push((def, t, words));
+                self.cx.init.borrow_mut().constant.insert(def);
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                let mut n = rhs;
+                while let (SyntaxKind::ParenExpr | SyntaxKind::UnaryExpr, Some(k)) =
+                    (n.kind(), n.children().next())
+                {
+                    n = k;
+                }
+                if n.kind() != SyntaxKind::LiteralExpr {
+                    self.err(e.code, rhs, &e.message);
+                }
+                false
+            }
+        }
     }
 
     /// An enum's shared constructor data (`data.shared.module-init`): each

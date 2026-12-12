@@ -1,0 +1,24 @@
+# test: a written constant-initialized binding starts every test at its constant value
+# Spec 10 Module Initialization: module.init.constant. Each test changes `count`, which
+# no statement initializes; the next test still starts with 5.
+let count = 5
+let ticks: u64 = 1 << 40
+
+fn tick() -> void:
+    count += 1
+    ticks += 1
+
+tests:
+    use std.testing.assert_equal
+
+    it("the first test changes it"):
+        assert_equal(count, 5, reason="the binding starts at its value")
+        tick()
+        assert_equal(count, 6, reason="a function wrote it")
+        assert_equal(ticks, 1099511627777, reason="a 64-bit binding was written")
+
+    it("the second test starts again"):
+        assert_equal(count, 5, reason="the binding starts at its value")
+        assert_equal(ticks, 1099511627776, reason="a 64-bit binding starts at its value")
+        tick()
+        assert_equal(count, 6, reason="a function wrote it")

@@ -593,6 +593,11 @@ pub(crate) struct Ck<'a, 'c> {
     pub module_init: Option<String>,
     /// The top-level statement being checked.
     pub init_stmt: u32,
+    /// The first inference variable of the top-level statement being
+    /// checked, and whether its simple bindings may be constant-initialized
+    /// (`module.init.constant`): not in a REPL input, whose bindings a
+    /// later input may reassign.
+    pub init_vars: (usize, bool),
     /// The simple bindings the module's top-level statements declare, by
     /// the first statement that does: a read of one from an earlier
     /// statement is a read before initialization.
@@ -1035,6 +1040,7 @@ pub(crate) fn new_ck<'a, 'c>(
         lit_arg: None,
         module_init: None,
         init_stmt: 0,
+        init_vars: (0, false),
         later_names: hd_base::HashMap::default(),
         shown: None,
         facts: crate::init::InitFacts::default(),

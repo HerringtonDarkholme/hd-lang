@@ -4,7 +4,10 @@
 # A module whose top-level binding a function writes keeps its init: the
 # store is no constant the fold can take, so `hd.init` calls the init
 # (#1719).
-let COUNT = 0
+let COUNT = seed()
+
+fn seed() -> usize:
+    0
 
 fn bump() -> void:
     COUNT += 1

@@ -609,6 +609,9 @@ fn body_func<'i>(
             em.param_cell(hd_base::LocalId::from_raw(l), &ls)?;
         }
     }
+    if sub == 0 && b.kind == BodyKind::Init {
+        em.slot_constants()?;
+    }
     if suspending {
         em.f.op(Instruction::End);
         // A frame owns its reference parameters

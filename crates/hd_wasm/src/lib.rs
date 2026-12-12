@@ -951,6 +951,7 @@ fn link_prepared(
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
+    const_globals(input, &mut m)?;
     drive::collect(input, &mut m);
     emit::collect_loans(input, &mut m, layouts);
     emit::prepare_body_facts(input, &mut m);
@@ -1289,6 +1290,38 @@ fn address_globals(
                 m.facts_mut().objects.insert(h);
             }
             m.facts_mut().addressed.insert(h, address);
+        }
+    }
+    Ok(())
+}
+
+/// The constant-initialized bindings (`module.init.constant`) that live in
+/// Wasm globals, each of which starts with its value
+/// ([`module::Module::const_inits`]); one in a static slot takes it at its
+/// init's start (`Em::slot_constants`). Cost: one look at each init's
+/// rows; the runs of one split init share its body.
+fn const_globals(input: &Input<'_>, m: &mut module::Module) -> StageResult<()> {
+    let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
+    for id in input.order {
+        if !inits.contains(&input.collected.table.key[id.idx()]) {
+            continue;
+        }
+        let Some(b) = (input.body)(*id) else {
+            continue;
+        };
+        for &(def, ty, [lo, hi]) in &b.const_inits {
+            let h = input.env.path_hash(def);
+            if m.addressed.contains_key(&h) {
+                continue;
+            }
+            // ruled out: the checker gives a constant initializer only to
+            // an integer, a `bool` or a `char`, one Wasm value each.
+            let Ok([v]) = <[_; 1]>::try_from(layout::vals(input.pool, input.env, ty)?) else {
+                continue;
+            };
+            let reset = !runtime_item(&(input.path)(def));
+            m.const_inits
+                .insert(h, (v, u64::from(lo) | u64::from(hi) << 32, reset));
         }
     }
     Ok(())

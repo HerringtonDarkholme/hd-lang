@@ -2016,6 +2016,16 @@ pub struct Module {
     /// program that sleeps on no `ManualClock`, or a module that holds
     /// only constants.
     pub quiet_inits: BTreeSet<Hash128>,
+    /// The constant-initialized top-level bindings in Wasm globals
+    /// (`module.init.constant`), by path hash: the global's type, the bits
+    /// it starts with, as no init stores it, and whether a checked build's
+    /// teardown gives it back that value for a test's re-init: not a
+    /// runtime binding, which the audit after the teardown reads and
+    /// whose init no re-init runs again.
+    pub const_inits: ConstInits,
+    /// Those of them [`crate::opt::constants`] folded: no function writes
+    /// one, so the teardown has nothing to give back.
+    pub const_folded: BTreeSet<Hash128>,
     /// In a program that runs steps in step instances, every key a
     /// context can hold, by id, with its trait's name: entries record
     /// their roots' providers (`rt::Roots`), and `rt:step_foreign`
@@ -2125,6 +2135,8 @@ impl Module {
             stored: BTreeMap::default(),
             acyclic: Default::default(),
             quiet_inits: BTreeSet::default(),
+            const_inits: BTreeMap::default(),
+            const_folded: BTreeSet::default(),
             step_keys: None,
             shims: hd_base::HashMap::default(),
             shim_queue: Vec::new(),
@@ -3400,7 +3412,12 @@ impl Module {
         } else {
             &self.facts.init_insts
         };
-        let folded = crate::opt::constants(&mut self.funcs, &self.symbols, inits, arity);
+        let starts = if session || self.open_world {
+            BTreeMap::new()
+        } else {
+            self.const_inits.clone()
+        };
+        let folded = crate::opt::constants(&mut self.funcs, &self.symbols, (inits, &starts), arity);
         self.forget_folded(&folded);
         !folded.is_empty()
     }
@@ -3409,12 +3426,16 @@ impl Module {
     /// count covers: a checked build's teardown neither releases nor zeroes
     /// it, so a program that never reads a std table pays no call for it at
     /// exit. Only a binding whose every value folded leaves
-    /// [`Module::stored`]; the teardown is built again once, if emitted.
+    /// [`Module::stored`], and a folded constant-initialized one needs no
+    /// value back ([`Module::const_folded`]); the teardown is built again
+    /// once, if emitted.
     fn forget_folded(&mut self, folded: &[Global]) {
         let mut values: hd_base::HashMap<Hash128, usize> = hd_base::HashMap::default();
+        let mut constants = false;
         for g in folded {
             if let Global::Storage(h, ..) = g {
                 *values.entry(*h).or_default() += 1;
+                constants |= self.const_inits.contains_key(h) && self.const_folded.insert(*h);
             }
         }
         let before = self.stored.len();
@@ -3423,7 +3444,7 @@ impl Module {
                 .get(h)
                 .is_none_or(|n| *n < s.vals.len() || s.slot.is_some())
         });
-        if self.stored.len() == before {
+        if self.stored.len() == before && !constants {
             return;
         }
         let id = self.symbols.intern(Sym::Helper(Helper::Teardown));
@@ -3463,7 +3484,7 @@ impl Module {
                 let folded = crate::opt::constants(
                     &mut self.funcs,
                     &self.symbols,
-                    &self.facts.init_insts,
+                    (&self.facts.init_insts, &self.const_inits),
                     arity,
                 );
                 self.forget_folded(&folded);
@@ -4630,6 +4651,11 @@ impl Module {
                         ConstExpr::i32_const(at.cast_signed())
                     }
                 }
+                (Global::Storage(h, 0, _), v)
+                    if let Some(&(_, bits, _)) = self.const_inits.get(h) =>
+                {
+                    const_value(v, bits)
+                }
                 (Global::HeapTop, _) => ConstExpr::i32_const(heap_base.cast_signed()),
                 (Global::HeapEnd, _) => ConstExpr::i32_const((heap_pages << 16).cast_signed()),
                 (Global::Stack, _) => ConstExpr::i32_const(heap_base.cast_signed()),
@@ -5013,6 +5039,22 @@ fn function_origin(
     out.statics = statics.into_iter().collect();
     out.globals = globals_named.into_iter().collect();
     Ok(())
+}
+
+/// [`Module::const_inits`]: per binding's path hash, its global's type,
+/// the bits it starts with, and whether the teardown gives them back.
+pub type ConstInits = BTreeMap<Hash128, (Val, u64, bool)>;
+
+/// The initializer of a global of type `v` that starts with `bits`, a
+/// constant-initialized binding's (`module.init.constant`): an `i32` its
+/// low word. Only an integer, a `bool` or a `char` is one, so `v` is an
+/// integer type.
+fn const_value(v: Val, bits: u64) -> ConstExpr {
+    if v == Val::I64 {
+        ConstExpr::i64_const(bits.cast_signed())
+    } else {
+        ConstExpr::i32_const(crate::emit::low_u32(bits).cast_signed())
+    }
 }
 
 /// A global's name for development tools: a top-level binding's or
