@@ -61,7 +61,7 @@ impl Lru:
 
     # cost: one expected O(1) hash lookup and at most one record relink.
     fn get(&mut self, key: u32) -> u32?:
-        let .Some(index) = self.keys.get(key) else:
+        let .Some(index) = self.keys.get(&key).copied() else:
             return .None
         value := self.entries[index].value
         self.move_to_end(index)
@@ -70,7 +70,7 @@ impl Lru:
     # cost: expected O(1) lookup/update, initializing one slot only while
     # filling; once full, reuse the evicted head's slot. O(capacity) total space.
     fn put(&mut self, key: u32, value: u32) -> void:
-        match self.keys.get(key):
+        match self.keys.get(&key).copied():
             .Some(index) =>
                 self.entries[index].value = value
                 self.move_to_end(index)
@@ -79,7 +79,7 @@ impl Lru:
                     # ruled out: capacity is nonzero and each first insertion
                     # attaches its new slot, so a full cache has a head.
                     oldest := self.head.expect("a full nonzero cache has a head")
-                    _ := self.keys.remove(self.entries[oldest].key)
+                    _ := self.keys.remove(&self.entries[oldest].key)
                     self.entries[oldest].key = key
                     self.entries[oldest].value = value
                     self.move_to_end(oldest)

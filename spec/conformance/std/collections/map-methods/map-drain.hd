@@ -23,7 +23,7 @@ tests:
 
     it("yields every live entry once and handles an empty map"):
         let mut items = { "a": +1, "b": 2, "c": 3 }
-        _ := items.remove("b")
+        _ := items.remove(&"b")
         let mut found: List[(string, i32)] = []
         for entry in items.drain():
             found.push(entry)

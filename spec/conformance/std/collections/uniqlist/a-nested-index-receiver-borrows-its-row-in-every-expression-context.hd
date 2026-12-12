@@ -18,34 +18,34 @@ fn first_len(rows: &List[List[i32]]) -> usize:
     rows[0].len()
 
 fn entry_len(table: &Map[string, List[i32]]) -> usize:
-    return table["x"].len()
+    return table[&"x"].len()
 
 pub fn main() -> void:
     rnest := rows()
     rm := table()
-    assert_equal("${rnest[0].len()} ${rm["x"].len()}", "2 3", reason="interpolation")
+    assert_equal("${rnest[0].len()} ${rm[&"x"].len()}", "2 3", reason="interpolation")
     let matched = match rnest[0].len():
         2 => true
         _ => false
     assert_equal(matched, true, reason="match scrutinee")
-    let full = match rm["x"].is_empty():
+    let full = match rm[&"x"].is_empty():
         true => false
         false => true
     assert_equal(full, true, reason="match scrutinee through a map")
     let mut both = false
-    if rnest[1].is_empty() && rm["x"].len() == 3:
+    if rnest[1].is_empty() && rm[&"x"].len() == 3:
         both = true
     assert_equal(both, true, reason="if condition")
-    f := fn() -> usize: rnest[0].len() + rm["x"].len()
+    f := fn() -> usize: rnest[0].len() + rm[&"x"].len()
     assert_equal(f(), 5, reason="closure body")
     assert_equal(first_len(&rnest), 2, reason="return value")
     assert_equal(entry_len(&rm), 3, reason="return statement")
     assert_equal(plus(rnest[0].len()), 102, reason="argument")
-    assert_equal(plus(rm["x"].len()), 103, reason="argument through a map")
+    assert_equal(plus(rm[&"x"].len()), 103, reason="argument through a map")
     assert_equal(rnest[0].iter().count(), 2, reason="chained method")
-    assert_equal(rm["x"].iter().count(), 3, reason="chained method through a map")
-    assert_equal(rnest[0].len() + rm["x"].len(), 5, reason="operand")
-    assert_equal(rnest[0][1] + rm["x"][2], +8, reason="nested element read")
-    t := (rnest[0].len(), rm["x"].len())
+    assert_equal(rm[&"x"].iter().count(), 3, reason="chained method through a map")
+    assert_equal(rnest[0].len() + rm[&"x"].len(), 5, reason="operand")
+    assert_equal(rnest[0][1] + rm[&"x"][2], +8, reason="nested element read")
+    t := (rnest[0].len(), rm[&"x"].len())
     assert_equal(t._0 + t._1, 5, reason="tuple element")
     assert_equal(rnest.len() + rm.len(), 3, reason="no row moved out")

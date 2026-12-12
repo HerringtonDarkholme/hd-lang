@@ -5,7 +5,7 @@ struct Stock:
     count: i32
 
 fn count_of(shelves: &Map[string, Stock], name: string) -> i32:
-    match shelves.get(name):
+    match shelves.get(&name):
         .Some(stock) => stock.count
         .None => 0
 
@@ -19,22 +19,22 @@ tests:
 
     it("copies with get and lends through an element place"):
         let mut tags: Map[string, List[string]] = { "fruit": ["pear"] }
-        copy := tags.get("fruit").expect("fruit")
-        lent := &tags["fruit"]
+        copy := tags.get(&"fruit").expect("fruit").clone()
+        lent := &tags[&"fruit"]
         assert_equal(lent.len(), 1)
-        tags["fruit"].push("fig")
+        tags[&"fruit"].push("fig")
         assert_equal(copy, ["pear"], reason="the copy is its own list")
-        assert_equal(tags.get("fruit"), .Some(["pear", "fig"]))
+        assert_equal(tags.get(&"fruit"), .Some(&["pear", "fig"]))
 
     it("a miss after a hit gives .None"):
         let mut counts: Map[string, i32] = { "a": +1, "c": 3 }
         let total = +0
         let misses = +0
         for key in ["a", "b", "c", "d"]:
-            match counts.get(key):
+            match counts.get(&key):
                 .Some(n) => total += n
                 .None => misses += 1
         counts["b"] = 2
         assert_equal(total, 4)
         assert_equal(misses, 2)
-        assert_equal(counts.get("b"), .Some(2), reason="an insert after earlier lookups")
+        assert_equal(counts.get(&"b").copied(), .Some(2), reason="an insert after earlier lookups")

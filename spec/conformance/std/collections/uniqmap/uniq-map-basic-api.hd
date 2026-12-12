@@ -13,7 +13,7 @@ struct Stock:
     items: Map[string, Item]
 
 fn item(label: string) -> Item:
-    Item { label: label, payload: List::[i32].from_list([+1, 2]) }
+    Item { label: label, payload: [+1, 2] }
 
 fn drain_one(items: &mut Map[string, Item]) -> string:
     for (key, value) in items.drain():
@@ -27,7 +27,7 @@ tests:
     it("starts at zero or arbitrary capacity, reserves and preserves entries after deletions"):
         let mut empty = Map::[string, Item].with_capacity(0)
         assert(empty.is_empty())
-        assert_equal(empty.contains_key("absent"), false)
+        assert_equal(empty.contains_key(&"absent"), false)
         _ := empty.insert("first", item("a"))
         assert_equal(empty.len(), 1)
         let mut items = Map::[string, Item].with_capacity(13)
@@ -37,11 +37,11 @@ tests:
             index += 1
         index = 0
         while index < 25:
-            _ := items.remove("k$index")
+            _ := items.remove(&"k$index")
             index += 1
         items.reserve(50)
         assert_equal(items.len(), 5)
-        assert_equal(items.get_ref("k29").map(fn(v: &Item) -> string: v.label), .Some("v29"))
+        assert_equal(items.get_ref(&"k29").map(fn(v: &Item) -> string: v.label), .Some("v29"))
         items.reserve(0)
         index = 30
         while index < 80:
@@ -62,7 +62,7 @@ tests:
         )
         assert_equal(visited, 3)
         assert_equal(items.len(), 2)
-        assert_equal(items.contains_key("b"), false)
+        assert_equal(items.contains_key(&"b"), false)
         let mut labels: List[string] = []
         for value in items.values():
             labels.push(value.label)
@@ -84,7 +84,7 @@ tests:
         source.push(("a", item("last")))
         items.extend(source)
         assert_equal(items.len(), 2)
-        assert_equal(items.get_ref("a").map(fn(v: &Item) -> string: v.label), .Some("last"))
+        assert_equal(items.get_ref(&"a").map(fn(v: &Item) -> string: v.label), .Some("last"))
         let mut labels: List[string] = []
         for (key, value) in items.drain():
             labels.push("$key=${value.label}")
@@ -101,7 +101,7 @@ tests:
         _ := items.insert("f", item("f"))
         _ := items.drain()
         assert(items.is_empty())
-        assert_equal(items.contains_key("f"), false)
+        assert_equal(items.contains_key(&"f"), false)
         _ := items.insert("f", item("reused"))
         assert_equal(items.len(), 1)
         _ := items.drain()

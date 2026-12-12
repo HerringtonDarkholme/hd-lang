@@ -12,6 +12,6 @@ tests:
         bag := box(Bag { items: Map::[string, string].new() })
         _ := bag.items.insert("key", "original")
         alias := bag
-        match bag.items.get_mut("key"):
+        match bag.items.get_mut(&"key"):
             .Some(first) => change(first, alias)
             .None => panic("missing value")

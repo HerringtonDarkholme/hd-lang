@@ -8,18 +8,18 @@ tests:
         assert_equal(values.len(), 0)
         for key in 0..10:
             values[key] = "before"
-        _ := values.remove(3)
-        _ := values.remove(7)
-        saved := values
-        let order: List[usize] = saved.keys().collect()
+        _ := values.remove(&3)
+        _ := values.remove(&7)
+        saved := values.clone()
+        let order: List[usize] = saved.keys().map(fn(value): *value).collect()
         values.reserve(100)
-        assert_equal(values.keys().collect::[List[usize]](), order)
+        assert_equal(values.keys().map(fn(value): *value).collect::[List[usize]](), order)
         assert_equal(values.entries(), saved.entries())
         for key in 10..110:
             values[key] = "after"
         values[0] = "changed"
         assert_equal(saved.len(), 8)
-        assert_equal(saved.get(0), .Some("before"))
+        assert_equal(saved.get(&0).copied(), .Some("before"))
         assert_equal(values.len(), 108)
         values.reserve(0)
         assert_equal(values.len(), 108)
@@ -27,8 +27,8 @@ tests:
     it("preserves a shared copy when existing room is sufficient"):
         let mut values: Map[string, List[usize]] = Map::with_capacity(100)
         values["one"] = [1]
-        saved := values
+        saved := values.clone()
         values.reserve(1)
-        values["one"].push(2)
-        assert_equal(saved.get("one"), .Some([1]))
-        assert_equal(values.get("one"), .Some([1, 2]))
+        values[&"one"].push(2)
+        assert_equal(saved.get(&"one"), .Some(&[1]))
+        assert_equal(values.get(&"one"), .Some(&[1, 2]))

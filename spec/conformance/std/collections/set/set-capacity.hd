@@ -12,7 +12,7 @@ tests:
             assert(values.insert("key-$index"))
             assert_equal(values.capacity(), previous)
         saved := values.clone()
-        assert(values.remove("key-3"))
+        assert(values.remove(&"key-3"))
         values.reserve(100)
         assert(values.capacity() >= values.len() + 100)
         assert(saved.contains(&"key-3"))

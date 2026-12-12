@@ -8423,6 +8423,7 @@ std/validate/coverage/deque-validation-visits-invalid-elements.hd	runtime	accept
 std/collections/set-deque-and-heap-values/collection-clone-bounds.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
 std/collections/heap/heap-noncopy-hole-sift.hd	runtime	accept	std/collections.md#r-std-collections.heap.surface-borrowed
 std/collections/map-methods/noncopy-keys-and-values.hd	runtime	accept	std/collections.md#r-std-collections.map.type
+lang/annotations/typed-derivation/handles/metadata-record-clones-own-their-collections.hd	runtime	accept	lang/14-annotations.md#r-annot.structure.decl
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

@@ -1,7 +1,8 @@
-# test: a copy stored back into its element stays a copy: changing it afterwards leaves the element alone
+# test: storing an explicit clone leaves the local value independent, so changing it afterwards leaves the stored element alone
 # Spec 04 Value Types: types.value.copied.
 # expect-stdout: 2 a 7 1 | 3 b 7 2 | 5 m 2 1
 
+@derive(Clone)
 struct Big:
     a: i64
     name: string
@@ -12,9 +13,9 @@ struct Holder:
     big: Big
 
 fn element(xs: &mut List[Big]) -> Big:
-    let mut c = xs[0]
+    let mut c = xs[0].clone()
     c.a += 1
-    xs[0] = c
+    xs[0] = c.clone()
     c.a += 1
     c.name = "b"
     c.items.push("y")
@@ -23,13 +24,13 @@ fn element(xs: &mut List[Big]) -> Big:
 fn field(h: &mut Holder) -> void:
     let mut c = h.big.clone()
     c.a = 5
-    h.big = c
+    h.big = c.clone()
     c.name = "later"
 
 fn map_value(m: &mut Map[string, Big]) -> void:
-    let mut c = m["k"]
+    let mut c = m[&"k"].clone()
     c.n += 1
-    m["k"] = c
+    m["k"] = c.clone()
     c.items.clear()
 
 pub fn main() -> void $ Console:
@@ -40,8 +41,8 @@ pub fn main() -> void $ Console:
     let mut m: Map[string, Big] = {}
     m["k"] = Big { a: 0, name: "", n: 1, items: ["x"] }
     map_value(&mut m)
-    x := xs[0]
-    k := m["k"]
+    x := &xs[0]
+    k := &m[&"k"]
     println(
         "${x.a} ${x.name} ${x.n} ${x.items.len()} | ${c.a} ${c.name} ${c.n} ${c.items.len()} | ${h.big.a} ${h.big.name} ${k.n} ${k.items.len()}",
     )

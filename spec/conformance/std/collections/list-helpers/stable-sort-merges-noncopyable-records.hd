@@ -29,7 +29,7 @@ tests:
                         MovingEntry {
                             key: (serial * stride) % 64,
                             serial: serial,
-                            payload: List::[string].from_list([label]),
+                            payload: [label],
                         },
                     )
                 sorted := original.sorted_by(
@@ -67,11 +67,7 @@ tests:
                 let mut moving = List::[MovingEntry].new()
                 for serial in 0..size:
                     moving.push(
-                        MovingEntry {
-                            key: serial,
-                            serial: serial,
-                            payload: List::[string].from_list(["record_$serial"]),
-                        },
+                        MovingEntry { key: serial, serial: serial, payload: ["record_$serial"] },
                     )
                 moving.sort_by(fn(_left: &MovingEntry, _right: &MovingEntry) -> Ordering: ordering)
                 let mut seen: List[bool] = [for _ in 0..size => false]

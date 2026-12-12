@@ -3,22 +3,26 @@
 use std.collections.{Set, Difference, SymmetricDifference}
 use std.testing.assert_equal
 
-fn collect_difference[T < Eq & Hash](left: &Set[T], right: &Set[T]) -> List[T]:
-    left.difference(right).collect()
+fn collect_difference[T < Clone & Eq & Hash](left: &Set[T], right: &Set[T]) -> List[T]:
+    left.difference(right).map(fn(value): value.clone()).collect()
 
 pub fn main() -> void:
     let mut left: Set[i32] = [+3, +1, +2].into_iter().collect()
     let mut right: Set[i32] = [+4, +2, +5].into_iter().collect()
-    let mut only_left: Difference[i32] = left.difference(&right)
-    let mut exclusive: SymmetricDifference[i32] = left.symmetric_difference(&right)
+    left_snapshot := left.clone()
+    right_snapshot := right.clone()
+    let mut only_left: Difference[i32] = left_snapshot.difference(&right_snapshot)
+    let mut exclusive: SymmetricDifference[i32] = left_snapshot.symmetric_difference(
+        &right_snapshot,
+    )
     left.clear()
     right.extend([+1, +3])
-    assert_equal(only_left.next(), .Some(+3))
-    assert_equal(only_left.next(), .Some(+1))
-    assert_equal(only_left.next(), .None)
-    assert_equal(only_left.next(), .None)
-    assert_equal(exclusive.next(), .Some(+3))
-    assert_equal(exclusive.collect::[List[i32]](), [+1, +4, +5])
+    assert_equal(only_left.next().copied(), .Some(+3))
+    assert_equal(only_left.next().copied(), .Some(+1))
+    assert_equal(only_left.next().copied(), .None)
+    assert_equal(only_left.next().copied(), .None)
+    assert_equal(exclusive.next().copied(), .Some(+3))
+    assert_equal(exclusive.map(fn(value): *value).collect::[List[i32]](), [+1, +4, +5])
     assert_equal(collect_difference(&right, &left), [+4, +2, +5, +1, +3])
     assert_equal(left.is_subset(&right), true)
     assert_equal(right.is_superset(&left), true)
@@ -44,8 +48,10 @@ pub fn main() -> void:
             assert_equal(first.is_subset(&second), a & b == a)
             assert_equal(first.is_superset(&second), a & b == b)
             assert_equal(first.is_disjoint(&second), a & b == 0)
-            difference := first.difference(&second).collect::[Set[usize]]()
-            symmetric := first.symmetric_difference(&second).collect::[Set[usize]]()
+            difference := first.difference(&second).map(fn(value): *value).collect::[Set[usize]]()
+            symmetric := first.symmetric_difference(&second)
+                .map(fn(value): *value)
+                .collect::[Set[usize]]()
             for index in 0usize..4:
                 bit := 1usize << index
                 assert_equal(difference.contains(&index), a & bit != 0 && b & bit == 0)

@@ -13,7 +13,7 @@ fn total[T](items: &Map[string, T], read: fn(&T) -> usize) -> usize:
     result
 
 fn change[T](items: &mut Map[string, T], write: fn(&mut T) -> void) -> void:
-    for (_, value) in &mut items:
+    for (_, value) in items:
         write(value)
 
 fn quantity(stock: &Stock) -> usize:
@@ -31,5 +31,5 @@ pub fn main() -> void:
     assert_equal(total(&items, quantity), 3)
     change(&mut items, restock)
     assert_equal(total(&items, quantity), 5)
-    assert_equal(items["one"].label, "first!")
-    assert_equal(items["two"].label, "second!")
+    assert_equal(items[&"one"].label, "first!")
+    assert_equal(items[&"two"].label, "second!")

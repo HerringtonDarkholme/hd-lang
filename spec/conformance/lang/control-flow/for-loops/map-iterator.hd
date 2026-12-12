@@ -26,4 +26,4 @@ tests:
         let original: i32 = if later == "first": 1 else: 2
         let snapshot: (string, i32)? = (later, original)
         assert(iterator.next() == snapshot, reason="the iterator yields the clone's entry")
-        assert(values[later] == 42, reason="the map itself has the replacement")
+        assert(values[&later] == 42, reason="the map itself has the replacement")

@@ -36,7 +36,7 @@ impl Arbitrary for Operation:
             2 => .Read(key)
             _ => .Reinsert(key, value)
 
-@derive(Debug)
+@derive(Debug, Clone)
 struct Script:
     ops: List[Operation]
 
@@ -64,11 +64,11 @@ fn model_put(model: &mut List[(i32, i32)], key: i32, value: i32) -> void:
 fn model_remove(model: &mut List[(i32, i32)], key: i32) -> i32?:
     let found: i32? = .None
     let mut kept: List[(i32, i32)] = []
-    for pair in *model:
+    for pair in &*model:
         if pair._0 == key:
             found = .Some(pair._1)
         else:
-            kept.push(pair)
+            kept.push(*pair)
     *model = kept
     found
 
@@ -89,10 +89,10 @@ fn apply_map(values: &mut Map[CollisionKey, i32], op: Operation) -> i32?:
         .Put(key, value) =>
             values[CollisionKey { id: key }] = value
             .None
-        .Remove(key) => values.remove(CollisionKey { id: key })
-        .Read(key) => values.get(CollisionKey { id: key })
+        .Remove(key) => values.remove(&CollisionKey { id: key })
+        .Read(key) => values.get(&CollisionKey { id: key }).copied()
         .Reinsert(key, value) =>
-            _ := values.remove(CollisionKey { id: key })
+            _ := values.remove(&CollisionKey { id: key })
             values[CollisionKey { id: key }] = value
             .None
 
@@ -117,18 +117,18 @@ fn check_map(values: &Map[CollisionKey, i32], model: &List[(i32, i32)]) -> void:
     for expected in model:
         key := CollisionKey { id: expected._0 }
         assert_equal(
-            values.get(key),
+            values.get(&key).copied(),
             .Some(expected._1),
             reason="each reference key is reachable with its current value",
         )
-        assert(values.contains_key(key), reason="each reference key is present")
+        assert(values.contains_key(&key), reason="each reference key is present")
         let occurrences: usize = 0
-        for found in actual:
+        for found in &actual:
             if found._0 == expected._0:
                 occurrences += 1
                 assert_equal(found._1, expected._1, reason="iteration has the current value")
         assert_equal(occurrences, 1, reason="iteration never duplicates or omits a key")
-    for found in actual:
+    for found in &actual:
         assert_equal(
             model_get(model, found._0),
             .Some(found._1),
@@ -137,23 +137,23 @@ fn check_map(values: &Map[CollisionKey, i32], model: &List[(i32, i32)]) -> void:
     for key in i32(-16)..i32(17):
         expected := model_get(model, key)
         assert_equal(
-            values.get(CollisionKey { id: key }),
+            values.get(&CollisionKey { id: key }).copied(),
             expected,
             reason="lookup agrees for present and absent colliding keys",
         )
         assert_equal(
-            values.contains_key(CollisionKey { id: key }),
+            values.contains_key(&CollisionKey { id: key }),
             expected.is_some(),
             reason="membership agrees for present and absent keys",
         )
     assert_equal(
-        values.values().collect::[List[i32]](),
-        [for pair in actual => pair._1],
+        values.values().map(fn(value): *value).collect::[List[i32]](),
+        [for pair in &actual => pair._1],
         reason="values follows actual iteration order",
     )
     assert_equal(
         key_ids(values),
-        [for pair in actual => pair._0],
+        [for pair in &actual => pair._0],
         reason="keys follows actual iteration order",
     )
     entries := values.entries()
@@ -218,7 +218,7 @@ fn colliding_growth(size: usize) -> void:
         if index % 2 == 0:
             key := i32(index)
             assert_equal(
-                actual.remove(CollisionKey { id: key }),
+                actual.remove(&CollisionKey { id: key }),
                 model_remove(&mut model, key),
                 reason="removing alternate collision-chain entries",
             )
@@ -241,19 +241,19 @@ fn removal_churn(size: usize) -> void:
     for index in 0..size:
         key := i32(index)
         assert_equal(
-            actual.remove(key),
+            actual.remove(&key),
             .Some(key * 3 + 7),
             reason="every removal returns its own stored value",
         )
     assert_equal(actual.len(), 0, reason="all old entries are gone")
     assert_equal(actual.entries(), [], reason="removed entries never appear in iteration")
-    assert_equal(actual.remove(0), .None, reason="a second removal is absent")
+    assert_equal(actual.remove(&0), .None, reason="a second removal is absent")
     for index in 0..size:
         key := i32(size + index)
         actual[key] = key * 3 + 7
     assert_equal(actual.len(), size, reason="new inserts fill the emptied map")
     let mut seen: List[bool] = [for _ in 0..size => false]
-    for (key, value) in actual:
+    for (key, value) in &actual:
         assert(key >= i32(size) && key < i32(size * 2), reason="only the new key range is present")
         offset := usize(*key) - size
         assert(!seen[offset], reason="each new key is visited once")
@@ -262,21 +262,33 @@ fn removal_churn(size: usize) -> void:
     for index in 0..size:
         assert(seen[index], reason="no new key is omitted")
         assert_equal(
-            actual.get(i32(size + index)),
+            actual.get(&i32(size + index)).copied(),
             .Some(i32(size + index) * 3 + 7),
             reason="each new key is reachable",
         )
-        assert_equal(actual.get(i32(index)), .None, reason="an old removed key stays absent")
+        assert_equal(
+            actual.get(&i32(index)).copied(),
+            .None,
+            reason="an old removed key stays absent",
+        )
     actual[0] = 42
-    assert_equal(actual.get(0), .Some(42), reason="an old key can be reinserted after the churn")
-    before := actual.keys().collect::[List[i32]]()
+    assert_equal(
+        actual.get(&0).copied(),
+        .Some(42),
+        reason="an old key can be reinserted after the churn",
+    )
+    before := actual.keys().map(fn(value): *value).collect::[List[i32]]()
     actual[0] = 43
     assert_equal(
-        actual.keys().collect::[List[i32]](),
+        actual.keys().map(fn(value): *value).collect::[List[i32]](),
         before,
         reason="replacement after a rebuild retains order",
     )
-    assert_equal(actual.get(0), .Some(43), reason="replacement after a rebuild has the new value")
+    assert_equal(
+        actual.get(&0).copied(),
+        .Some(43),
+        reason="replacement after a rebuild has the new value",
+    )
 
 tests:
     it_prop(

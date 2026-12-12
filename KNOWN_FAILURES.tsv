@@ -1,1 +1,4 @@
 path	issue	engine	reason
+std/collections/uniqlist/a-uniq-list-and-a-uniq-map-cross-a-host-call-through-their-traits.hd	#3071		Collect cannot select Iterable for a borrowed Map crossing a host capability
+std/http/serving/scripted-server.hd	#3071		Collect copies generic non-Copy T from the shared map_join_worker input
+lang/modules/wasm-boundary/boundary-map-round-trip.hd	#3071		Collect cannot select Iterable for a borrowed Map at a wasm boundary

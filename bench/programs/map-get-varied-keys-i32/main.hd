@@ -15,7 +15,7 @@ pub fn main() -> void:
     while n < 5000000:
         key := keys[(n % 1000) * 7919 % 1000]
         # subject
-        found := values.get(key)
+        found := values.get(&key).copied()
         total += found.unwrap_or(+0)
         n += 1
     if total != 14985000:

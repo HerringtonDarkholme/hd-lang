@@ -12,7 +12,7 @@ fn grow(queue: &mut Deque[i32]) -> void:
 fn shift(set: &mut Set[i32]) -> void:
     for item in set.clone():
         _ := set.insert(item + 10)
-        _ := set.remove(item)
+        _ := set.remove(&item)
 
 fn total(queue: Deque[i32]) -> i32:
     let sum = +0

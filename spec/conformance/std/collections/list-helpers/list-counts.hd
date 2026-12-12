@@ -9,10 +9,10 @@ tests:
 
     it("tallies elements"):
         found := tally(["a", "b", "a"])
-        assert_equal(found.get("a"), .Some(2), reason="a twice")
-        assert_equal(found.get("b"), .Some(1), reason="b once")
+        assert_equal(found.get(&"a").copied(), .Some(2), reason="a twice")
+        assert_equal(found.get(&"b").copied(), .Some(1), reason="b once")
         assert_equal(
-            found.keys().collect::[List[string]]().sorted(),
+            found.keys().map(fn(value): *value).collect::[List[string]]().sorted(),
             ["a", "b"],
             reason="one key per distinct element",
         )

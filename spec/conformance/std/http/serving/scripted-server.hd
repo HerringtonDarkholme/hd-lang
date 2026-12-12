@@ -27,7 +27,7 @@ pub struct MemoryStore:
 
 impl Store for MemoryStore:
     fn get!(&mut self, id: string) -> Todo?:
-        self.todos.get(id)
+        self.todos.get(&id).copied()
 
     fn put!(&mut self, todo: Todo) -> void:
         self.todos[todo.id] = todo
@@ -123,7 +123,7 @@ tests:
                 Response::status(.Ok)
             )
                 .expect("queue")
-        assert_equal(*seen, ["/first"], reason="no handler runs for a refused request")
+        assert_equal(&*seen, &["/first"], reason="no handler runs for a refused request")
         answers := server.responses()
         assert_equal(
             answers[1].status.code(),
@@ -177,7 +177,7 @@ tests:
                 Response::status(.Ok)
             )
                 .expect("queue")
-        answer := server.responses()[0]
+        answer := &server.responses()[0]
         assert_equal(answer.status.code(), 504, reason="deadline")
         assert_equal(answer.text(), .Ok("request timed out"), reason="the stable timeout body")
         assert_equal(clock.now().unix_milliseconds(), 2000, reason="the limit in force")

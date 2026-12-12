@@ -222,7 +222,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
 
     # The index of `key`, borrowing every probed slot rather than moving it.
     fn find_index(&self, key: &K) -> usize?:
-        if self.entry_capacity == 0:
+        if self.size == 0:
             return .None
         gmask := self.group_mask()
         base := self.index_base()

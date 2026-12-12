@@ -27,13 +27,13 @@ pub fn main() -> void $ Vault:
     tags[Tag { id: +2, name: "two" }] = []
     kept := $.use(Vault).keep(Shelf { counts, tags })
     assert_equal(kept.counts.len(), 40, reason="every entry crosses")
-    assert_equal(kept.counts["k17"], +17, reason="a decoded key finds its value")
+    assert_equal(kept.counts[&"k17"], +17, reason="a decoded key finds its value")
     let mut names: List[string] = []
     for (k, _) in &kept.tags:
         names.push(k.name)
     assert_equal(names.sorted(), ["one", "two"], reason="each struct key crosses once")
     assert_equal(
-        kept.tags[Tag { id: +1, name: "one" }].len(),
+        kept.tags[&Tag { id: +1, name: "one" }].len(),
         2,
         reason="a struct key hashes and compares through its impls",
     )

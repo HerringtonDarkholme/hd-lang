@@ -7,10 +7,10 @@ tests:
     use std.testing.assert_equal
 
     it("entries follow the map's order"):
-        stock := { "tea": 3, "milk": 1, "jam": 2 }
+        let stock: Map[string, i32] = { "tea": 3, "milk": 1, "jam": 2 }
         pairs := stock.entries()
-        keys := stock.keys().collect::[List[string]]()
-        values := stock.values().collect::[List[i32]]()
+        keys := stock.keys().map(fn(key): *key).collect::[List[string]]()
+        values := stock.values().map(fn(value): *value).collect::[List[i32]]()
         assert_equal(
             pairs.sorted(),
             [("jam", 2), ("milk", 1), ("tea", 3)],

@@ -15,10 +15,10 @@ pub fn main() -> void:
         .Other,
     ]
     let mut counts: Map[EntryKind, u32] = {}
-    for kind in kinds:
-        counts[kind] = 1
-    for kind in kinds:
+    for kind in &kinds:
+        counts[*kind] = 1
+    for kind in &kinds:
         counts[kind] += 1
     assert_equal(counts.len(), 8)
-    for kind in kinds:
-        assert_equal(counts.get(kind), .Some(2))
+    for kind in &kinds:
+        assert_equal(counts.get(kind).copied(), .Some(2))

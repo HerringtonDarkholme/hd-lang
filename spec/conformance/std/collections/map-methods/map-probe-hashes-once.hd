@@ -38,38 +38,38 @@ tests:
 
         *found.get_or_insert(key, 10) += 1
         assert_equal(calls.count, 1)
-        assert_equal(found.get(key), .Some(11))
+        assert_equal(found.get(&key).copied(), .Some(11))
 
         *found.get_or_insert(key, 99) += 1
         assert_equal(calls.count, 3)
-        assert_equal(found.get(key), .Some(12))
+        assert_equal(found.get(&key).copied(), .Some(12))
 
         *found.get_or_insert(key, 99) += 1
         assert_equal(calls.count, 5)
-        assert_equal(found.get(key), .Some(13))
+        assert_equal(found.get(&key).copied(), .Some(13))
 
         missing := Key { value: +8, calls: calls }
         *found.get_or_insert(missing, 20) += 1
         assert_equal(calls.count, 7)
-        assert_equal(found.get(missing), .Some(21))
+        assert_equal(found.get(&missing).copied(), .Some(21))
 
     it("preserves copy-on-write maps and writes through field references"):
         let mut left: Map[string, i32] = { "tea": +2 }
-        right := left
+        right := left.clone()
         *left.get_or_insert("tea", +9) += 1
-        assert_equal(left["tea"], +3)
-        assert_equal(right["tea"], +2)
+        assert_equal(left[&"tea"], +3)
+        assert_equal(right[&"tea"], +2)
 
         let mut holder = Holder { values: {} }
         *holder.values.get_or_insert("name", "first") = "changed"
-        assert_equal(holder.values["name"], "changed")
+        assert_equal(holder.values[&"name"], "changed")
         *holder.values.get_or_insert("name", "ignored") = "again"
-        assert_equal(holder.values["name"], "again")
+        assert_equal(holder.values[&"name"], "again")
 
         let mut wide: Map[string, Wide] = {}
         value := wide.get_or_insert("wide", Wide { a: 1, b: 2, c: 3, d: 4, e: 5 })
         value.e += 1
-        assert_equal(wide["wide"].e, 6)
+        assert_equal(wide[&"wide"].e, 6)
 
     it("returns the inserted entry after compacting tombstones"):
         let mut values: Map[string, i32] = {}
@@ -77,11 +77,11 @@ tests:
         _ := values.get_or_insert("b", +2)
         _ := values.get_or_insert("c", +3)
         _ := values.get_or_insert("d", +4)
-        _ := values.remove("b")
-        _ := values.remove("c")
-        _ := values.remove("d")
+        _ := values.remove(&"b")
+        _ := values.remove(&"c")
+        _ := values.remove(&"d")
 
         inserted := values.get_or_insert("e", +5)
         *inserted += 1
         assert_equal(*inserted, +6)
-        assert_equal(values["e"], +6)
+        assert_equal(values[&"e"], +6)

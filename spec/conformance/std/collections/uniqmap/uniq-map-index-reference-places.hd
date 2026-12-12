@@ -7,18 +7,19 @@ struct Conn:
 
 impl !Copy for Conn
 
-fn selected[C < IndexMut[usize]](pool: &mut C) -> &mut C::Out:
-    &mut pool[0]
+fn selected['a, C < IndexMut[&'a usize]](pool: &'a mut C, key: &'a usize) -> &'a mut C::Out:
+    &mut pool[key]
 
 pub fn main() -> void:
     let mut by_id = Map::[usize, Conn].new()
     by_id[0] = Conn { qty: 3 }
-    by_id[0].qty = 5
-    entry := selected(&mut by_id)
+    by_id[&0].qty = 5
+    let key: usize = 0
+    entry := selected(&mut by_id, &key)
     entry.qty += 2
-    assert_equal(by_id[0].qty, 7)
+    assert_equal(by_id[&0].qty, 7)
     by_id[0] = Conn { qty: 17 }
     by_id[1] = Conn { qty: 19 }
-    assert_equal(by_id[0].qty, 17)
-    assert_equal((&by_id[1]).qty, 19)
+    assert_equal(by_id[&0].qty, 17)
+    assert_equal((&by_id[&1]).qty, 19)
     assert_equal(by_id.len(), 2)

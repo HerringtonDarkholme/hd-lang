@@ -35,7 +35,7 @@ tests:
         assert_equal([1, 2].take(5), [1, 2], reason="take past the end")
         assert_equal([1, 2, 3].reversed(), [3, 2, 1], reason="reversed")
         assert_equal(
-            [1, 2, 3].zip(["a", "b"]),
+            [1, 2, 3].zip(&["a", "b"]),
             [(1, "a"), (2, "b")],
             reason="zip stops at the shorter",
         )
@@ -43,7 +43,7 @@ tests:
     it("grows a list"):
         assert_equal(merged([3, -1, 1], [2]), [3, 2, 1], reason="filter, extend, sort descending")
         let mut items: List[i32] = [1, 2]
-        items.extend(items)
+        items.extend(items.clone())
         assert_equal(items, [1, 2, 1, 2], reason="extend by itself doubles")
 
     it("sorts stably"):

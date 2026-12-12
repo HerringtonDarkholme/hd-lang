@@ -12,7 +12,7 @@ tests:
         let mut stock: Map[string, i32] = { "tea": +4 }
         adjust(&mut items, &mut stock)
         assert_equal(items, [1, 12, 3])
-        assert_equal(stock["tea"], 5)
+        assert_equal(stock[&"tea"], 5)
 
     it("updates the first and last elements"):
         let mut items = [+1, 2, 3]
@@ -23,4 +23,4 @@ tests:
     it("inserts a missing map element"):
         let mut stock: Map[string, i32] = {}
         *stock.get_or_insert("tea", +4) += 1
-        assert_equal(stock["tea"], +5)
+        assert_equal(stock[&"tea"], +5)

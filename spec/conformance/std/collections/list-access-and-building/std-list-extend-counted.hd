@@ -1,6 +1,6 @@
 # test: extend appends counted elements with their own counts in order, by itself doubles, and copies a shared receiver first
 # std Collections, List Access And Building: std-collections.access.extend, std-collections.access.extend, std-collections.value.own-copy.
-@derive(Eq, Debug)
+@derive(Eq, Debug, Clone)
 struct Bag:
     name: string
     items: List[i32]
@@ -9,7 +9,7 @@ struct Holder:
     words: List[string]
 
 fn grow(words: &mut List[string], more: List[string]) -> void:
-    words.extend(more)
+    words.extend(more.clone())
 
 tests:
     use std.testing.assert_equal
@@ -17,28 +17,28 @@ tests:
     it("strings extend and keep their sources"):
         let mut words = ["a", "b"]
         more := ["c" + "d", "e"]
-        words.extend(more)
-        assert_equal(words, ["a", "b", "cd", "e"], reason="appended in order")
+        words.extend(more.clone())
+        assert_equal(&words, &["a", "b", "cd", "e"], reason="appended in order")
         assert_equal(more, ["cd", "e"], reason="the source is unchanged")
 
     it("a counted list extended by itself doubles"):
         let mut words = ["x" + "y", "z"]
-        words.extend(words)
-        assert_equal(words, ["xy", "z", "xy", "z"], reason="the elements before the call")
-        words.extend(words)
+        words.extend(words.clone())
+        assert_equal(&words, &["xy", "z", "xy", "z"], reason="the elements before the call")
+        words.extend(words.clone())
         assert_equal(words.len(), 8, reason="doubles again")
 
     it("a shared receiver is copied first"):
         first := ["p", "q"]
-        let mut second = first
+        let mut second = first.clone()
         second.extend(["r"])
         assert_equal(first, ["p", "q"], reason="the other copy keeps its elements")
         assert_equal(second, ["p", "q", "r"], reason="the receiver changed")
 
     it("a shared list extended by itself"):
         let mut first = ["p" + "1", "q"]
-        keep := first
-        first.extend(first)
+        keep := first.clone()
+        first.extend(first.clone())
         assert_equal(first, ["p1", "q", "p1", "q"], reason="doubled")
         assert_equal(keep, ["p1", "q"], reason="the copy is unchanged")
 
@@ -47,32 +47,32 @@ tests:
         items.extend([])
         assert_equal(items.len(), 0, reason="nothing appended")
         items.extend(["a"])
-        assert_equal(items, ["a"], reason="into an empty list")
+        assert_equal(&items, &["a"], reason="into an empty list")
         items.extend([])
-        assert_equal(items, ["a"], reason="nothing appended to a non-empty list")
+        assert_equal(&items, &["a"], reason="nothing appended to a non-empty list")
 
     it("structs holding lists copy their lists"):
         let mut bags = [Bag { name: "one", items: [+1] }]
         others := [Bag { name: "two", items: [+2] }]
-        bags.extend(others)
+        bags.extend(others.clone())
         bags[1].items.push(3)
-        assert_equal(others[0].items, [+2], reason="the source's nested list is unchanged")
-        assert_equal(bags[1].items, [+2, 3], reason="the copy changed")
-        bags.extend(bags)
+        assert_equal(&others[0].items, &[+2], reason="the source's nested list is unchanged")
+        assert_equal(&bags[1].items, &[+2, 3], reason="the copy changed")
+        bags.extend(bags.clone())
         bags[2].items.push(9)
-        assert_equal(bags[0].items, [+1], reason="the self copy is independent")
+        assert_equal(&bags[0].items, &[+1], reason="the self copy is independent")
         assert_equal(bags.len(), 4, reason="doubled")
 
     it("through a reference, a map value and a field"):
         let mut words = ["a"]
         grow(&mut words, ["b", "c"])
-        assert_equal(words, ["a", "b", "c"], reason="through &mut")
+        assert_equal(&words, &["a", "b", "c"], reason="through &mut")
         let mut groups: Map[string, List[i32]] = { "k": [+1] }
-        groups["k"].extend([+2, 3])
-        assert_equal(groups["k"], [+1, 2, 3], reason="where it is stored")
+        groups[&"k"].extend([+2, 3])
+        assert_equal(&groups[&"k"], &[+1, 2, 3], reason="where it is stored")
         holder := &mut Holder { words: ["h"] }
         holder.words.extend(["i"])
-        assert_equal(holder.words, ["h", "i"], reason="a field through a reference")
+        assert_equal(&holder.words, &["h", "i"], reason="a field through a reference")
 
     it("many appends grow the buffer"):
         let mut all: List[i32] = []

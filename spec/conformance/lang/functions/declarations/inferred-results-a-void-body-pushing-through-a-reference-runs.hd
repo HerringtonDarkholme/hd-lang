@@ -27,7 +27,7 @@ fn put_either(out: &mut List[u8], value: u8, push: bool):
     if push: out.push(value) else: out.reserve(4)
 
 fn put_in_map(groups: &mut Map[string, List[u8]], key: string, value: u8):
-    groups[key].push(value)
+    groups[&key].push(value)
 
 fn put_in_field(acc: &mut Acc, value: u8):
     acc.items.push(value)
@@ -56,4 +56,4 @@ pub fn main() -> void $ Console:
     let mut groups: Map[string, List[u8]] = { "a": [] }
     put_in_map(&mut groups, "a", 1)
     put_in_map(&mut groups, "a", 2)
-    println(groups["a"].len())
+    println(groups[&"a"].len())

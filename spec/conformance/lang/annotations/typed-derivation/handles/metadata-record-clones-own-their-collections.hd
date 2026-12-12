@@ -1,0 +1,25 @@
+# test: plain metadata records clone their owned collections independently
+# Spec Typed Derivation: annot.structure.decl; Cloning: ref.clone.derive.
+use std.meta.{Annotate, Facts, VariantInfo}
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    original := Annotate { kinds: [.Data] }
+    let mut copied = original.clone()
+    copied.kinds.push(.Enum)
+    assert_equal(original.kinds.len(), 1)
+    assert_equal(copied.kinds.len(), 2)
+    info := VariantInfo {
+        name: "Only",
+        index: 0,
+        facts: Facts { items: box([]) },
+        doc: .None,
+        of_data: true,
+        shared: [],
+        self_ref: .Absent,
+    }
+    let mut other = info.clone()
+    other.shared.push(("fact", box(+1)))
+    assert_equal(info.shared.len(), 0)
+    assert_equal(other.shared.len(), 1)
+    assert_equal(other.name, "Only")

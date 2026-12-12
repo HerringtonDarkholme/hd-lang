@@ -1,5 +1,5 @@
 # test: a shared unique map element access requires a present key
 pub fn main() -> void:
     values := Map::[usize, usize].new()
-    value := &values[0] # panic: index-out-of-bounds
+    value := &values[&0] # panic: index-out-of-bounds
     _ := *value
