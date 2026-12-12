@@ -728,7 +728,7 @@ impl[F < ?Copy & Validate] Rule[F] for Pattern[F]:
             .None =>
                 context.definition("pattern requires text")
                 return
-        regex := match self.compiled:
+        regex := match &self.compiled:
             .Ok(regex) => regex
             .Err(error) =>
                 context.definition("invalid pattern: $error")

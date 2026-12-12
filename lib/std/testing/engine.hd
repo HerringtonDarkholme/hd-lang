@@ -1834,7 +1834,7 @@ fn ran(p: *mut Prop, r: Run) -> EngineStep:
         if r.outcome == 4:
             return found(p, r)
         if r.outcome == 1 || r.outcome == 2:
-            generated := match r.request:
+            generated := match &r.request:
                 .Some(q) => q.example.is_none() && q.mode == 0
                 .None => false
             return discard(p, r.outcome == 2 && generated)
@@ -1912,7 +1912,7 @@ fn found(p: *mut Prop, r: Run) -> EngineStep:
 fn reproduced(p: *mut Prop, r: Run) -> EngineStep:
     p.replays = p.replays + 1
     f := p.runs[p.found]
-    seed := match f.request:
+    seed := match &f.request:
         .Some(q) => q.seed
         .None => 0
     input := "input ${f.shown.unwrap_or("")} (seed $seed)"
