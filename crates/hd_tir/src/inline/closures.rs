@@ -34,7 +34,7 @@ impl Index {
             work!(1);
             rows[sub as usize].push(i);
         }
-        work!(body.fallback.len() + body.held_args.len());
+        work!(body.fallback.len() + body.held_args.len() + body.call_deps.len());
         work!(
             body.loan_slots
                 .iter()
@@ -88,6 +88,7 @@ impl Index {
                 + captures.len()
                 + side.fallback.len() * 2
                 + side.held.len() * 2
+                + side.call_deps.len() * 3
                 + (side.loan_slots.iter())
                     .map(|row| 4 + row.path.len())
                     .sum::<usize>()
@@ -1151,6 +1152,8 @@ fn erase_definitions(
     body.held_args.retain(|row| !dead_inst[row.0 as usize]);
     body.loan_slots
         .retain(|row| !dead_inst[row.call as usize] && !dead_inst[row.value as usize]);
+    body.call_deps
+        .retain(|row| !dead_inst[row[0] as usize] && !dead_inst[row[1] as usize]);
     let mut labels = vec![NONE; body.label_inst.len()];
     let mut kept = Vec::new();
     for (old, &inst) in body.label_inst.iter().enumerate() {

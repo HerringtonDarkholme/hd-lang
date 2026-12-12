@@ -870,6 +870,7 @@ columns! {
         label: Text,
         held_args: Col<(u32, u32)>,
         loan_slots: LoanSlots,
+        call_deps: Col<[u32; 3]>,
         const_inits: Col<(DefId, Ty, [u32; 2])>,
     }
     locations {

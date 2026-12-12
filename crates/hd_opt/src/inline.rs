@@ -2976,6 +2976,7 @@ fn bounded_inline_metadata_with(body: &Body, mut visit: impl FnMut()) -> Option<
         body.fallback.len(),
         body.held_args.len(),
         body.loan_slots.len().saturating_mul(4),
+        body.call_deps.len().saturating_mul(3),
         body.inlined.frames.len(),
         body.inlined.origins.len(),
         body.inlined.shared.len(),

@@ -1079,6 +1079,28 @@ pub mod box_word {
     pub const ZERO: u32 = 0x100;
 }
 
+/// The bits of a [`Body::call_deps`] row: where a call's result may point
+/// through that argument. No bit: nowhere the argument reaches.
+pub mod call_dep {
+    /// Where the argument points: a reference slot at its top, outside
+    /// any other reference, as the `&mut` of `f(&mut xs) -> &T` or a
+    /// by-value argument's own references.
+    pub const POINTS: u32 = 1;
+    /// What the argument's referents hold: a reference slot behind
+    /// another, as the list a `&mut ListIter['a, T]` walks.
+    pub const HOLDS: u32 = 2;
+    /// The row word of argument position `k` with `bits`.
+    #[must_use]
+    pub const fn word(k: u32, bits: u32) -> u32 {
+        k << 2 | bits
+    }
+    /// The argument position of row word `w`.
+    #[must_use]
+    pub const fn position(w: u32) -> u32 {
+        w >> 2
+    }
+}
+
 /// The data word b of a `Ref` (`docs/compiler/tir-v2.md`, "Reads, stores
 /// and references").
 pub mod ref_word {
@@ -1412,6 +1434,16 @@ pub struct Body {
     /// Per-call origin groups and value-relative reference fragments,
     /// exported after generic argument/result dependencies are lined up.
     pub loan_slots: Vec<LoanSlot>,
+    /// What each call's result may point into, from its callee's signature
+    /// as the checker lined it up (`ref.dep.call`, `ref.generic.call`,
+    /// `fn.type.lifetime.result.param`): per row, the call, the value it
+    /// passes at an argument position, and that position with the
+    /// [`call_dep`] bits ([`call_dep::word`]). A call the checker mapped
+    /// has a row for each argument value it passes; an argument with no
+    /// row for its value at its position, as one a later pass put there,
+    /// or a call with none, may be pointed into wherever it reaches.
+    /// Sorted by call. The checker's output, hashed.
+    pub call_deps: Vec<[u32; 3]>,
     /// An init body's constant-initialized bindings
     /// (`module.init.constant`): per row, the binding, its scalar type
     /// and its value's bits, low word first. The backend gives the binding
@@ -3617,6 +3649,15 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                 invariant: 1,
                 inst: row.call,
                 what: "a call-loan fragment names an invalid value or path".into(),
+            });
+        }
+    }
+    for row in &b.call_deps {
+        if row[0] >= n || row[1] >= n {
+            errs.push(VerifyError {
+                invariant: 1,
+                inst: row[0],
+                what: "a call-dependency row names an invalid call or argument".into(),
             });
         }
     }

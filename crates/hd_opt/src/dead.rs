@@ -360,6 +360,7 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     b.fallback.retain(|f| live(f[0]));
     b.held_args.retain(|r| live(r.0) && live(r.1));
     b.loan_slots.retain(|r| live(r.call) && live(r.value));
+    b.call_deps.retain(|r| live(r[0]) && live(r[1]));
     b.stable_lists.retain(|r| live(r[0]));
     true
 }

@@ -2404,6 +2404,9 @@ impl Ck<'_, '_> {
             if only_mut {
                 self.fn_mut_callee(f, n);
             }
+            if matches!(pool.get(ft), TyData::Param(_) | TyData::Opaque { .. }) {
+                self.fn_bounds.insert(ft, bound);
+            }
             ft = bound;
         }
         // A literal callee takes its class's default type

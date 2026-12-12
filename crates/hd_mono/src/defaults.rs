@@ -1084,6 +1084,8 @@ fn specialize_swept(
         .retain(|r| live[r.0 as usize] && live[r.1 as usize]);
     out.loan_slots
         .retain(|r| live[r.call as usize] && live[r.value as usize]);
+    out.call_deps
+        .retain(|r| live[r[0] as usize] && live[r[1] as usize]);
     out.stable_lists.retain(|r| live[r[0] as usize]);
     Some(out)
 }

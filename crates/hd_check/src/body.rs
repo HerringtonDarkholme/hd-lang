@@ -673,6 +673,13 @@ pub(crate) struct Ck<'a, 'c> {
     /// written-argument count. Its call is indirect, so no `Callee`
     /// record keeps these for the local-reference escape check.
     pub local_ref_call_targs: Vec<(hd_base::NodeIdx, Vec<Ty>, usize)>,
+    /// The function type a callee of a type that is no function type,
+    /// as an `impl FnMut(&mut T) -> R` parameter, is called as: the one
+    /// its `Fn` or `FnMut` bound gives (`fn_bound_type`), whose map the
+    /// call's dependent results line up (`fn.type.lifetime.call`). An
+    /// environment clause fixes it for the body, so a rolled-back trial
+    /// leaves no wrong entry.
+    pub fn_bounds: HashMap<Ty, Ty>,
     /// The checkpoints taken and not yet rolled back or committed.
     pub open_trials: u32,
     /// The promoted variables of open recursive-row trials, keyed by
@@ -1061,6 +1068,7 @@ pub(crate) fn new_ck<'a, 'c>(
         local_inits: HashMap::default(),
         declared_tys: HashSet::default(),
         local_ref_call_targs: Vec::new(),
+        fn_bounds: HashMap::default(),
         open_trials: 0,
         row_banks: Vec::new(),
         row_sources: Vec::new(),

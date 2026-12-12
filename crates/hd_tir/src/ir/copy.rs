@@ -488,13 +488,14 @@ pub(crate) fn local_words(b: &Body, i: usize, f: &mut dyn FnMut(u32)) {
 }
 
 /// Side rows that name instructions: `fallback`, `held_args`,
-/// and `loan_slots`.
+/// `loan_slots` and `call_deps`.
 #[derive(Clone, Default)]
 pub(crate) struct SideRows {
     pub borrowed: Vec<(LocalId, u32)>,
     pub fallback: Vec<[u32; 2]>,
     pub held: Vec<(u32, u32)>,
     pub loan_slots: Vec<LoanSlot>,
+    pub call_deps: Vec<[u32; 3]>,
 }
 
 impl SideRows {
@@ -521,6 +522,9 @@ impl SideRows {
         for row in &b.loan_slots {
             out[group(row.call)].loan_slots.push(row.clone());
         }
+        for &row in &b.call_deps {
+            out[group(row[0])].call_deps.push(row);
+        }
         out
     }
 
@@ -531,6 +535,7 @@ impl SideRows {
             fallback: std::mem::take(&mut b.fallback),
             held: std::mem::take(&mut b.held_args),
             loan_slots: std::mem::take(&mut b.loan_slots),
+            call_deps: std::mem::take(&mut b.call_deps),
         }
     }
 
@@ -584,6 +589,13 @@ impl SideRows {
                 out.loan_slots.push(row);
             }
         }
+        // A call copied without one of its argument values keeps no row
+        // for it, which reads as the conservative answer.
+        for &[call, arg, bits] in &self.call_deps {
+            if let (Some(call), Some(arg)) = (kept(call), kept(arg)) {
+                out.call_deps.push([call, arg, bits]);
+            }
+        }
         Ok(())
     }
 }
@@ -611,6 +623,7 @@ mod tests {
         for i in 0..3 {
             b.fallback.push([i, 0]);
             b.held_args.push((i, i));
+            b.call_deps.push([i, i, crate::ir::call_dep::POINTS]);
         }
         b
     }
@@ -639,6 +652,8 @@ mod tests {
         .unwrap();
         assert_eq!(b.fallback, [[0, 0], [1, 0]]);
         assert_eq!(b.held_args, [(0, 0), (1, 1)]);
+        let points = crate::ir::call_dep::POINTS;
+        assert_eq!(b.call_deps, [[0, 0, points], [1, 1, points]]);
         assert_eq!(b.inlined.borrowed, [(direct, 0), (direct, 1)]);
         assert_eq!(b.stable_lists, [[1, word, 1, 0, 1], [1, word, NONE, 1, 0]]);
     }
@@ -720,6 +735,11 @@ mod tests {
         assert_eq!(out.record(out.data[root][0]), [1, 2, 3]);
         assert_eq!(out.fallback, [[1, 0], [2, 0], [3, 0]]);
         assert_eq!(out.held_args, [(1, 1), (2, 2), (3, 3)]);
+        let points = crate::ir::call_dep::POINTS;
+        assert_eq!(
+            out.call_deps,
+            [[1, 1, points], [2, 2, points], [3, 3, points]]
+        );
         // A second copy has records of its own.
         let first = out.extra.len();
         let mut again = out.clone();

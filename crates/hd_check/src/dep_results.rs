@@ -3145,9 +3145,14 @@ impl Ck<'_, '_> {
             Some(def) => Some(self.sig_of(def)?),
             None => None,
         };
-        let dep = match &sig {
-            Some(sig) => self.with_wholes(ls, self.call_dep(ls, sig)),
-            None => DepSig::of_fn(ls, *b.ty.get(b.data[i][0] as usize)?)?,
+        // A callee of a type parameter or an opaque type is called as its
+        // `Fn` bound's function type, and maps as that type does.
+        let dep = if let Some(sig) = &sig {
+            self.with_wholes(ls, self.call_dep(ls, sig))
+        } else {
+            let callee = *b.ty.get(b.data[i][0] as usize)?;
+            DepSig::of_fn(ls, callee)
+                .or_else(|| DepSig::of_fn(ls, *self.fn_bounds.get(&callee)?))?
         };
         let is_trait_self = |p: ParamRef| trait_.is_some_and(|tr| p.owner == tr && p.index == 0);
         // A slot of the trait's `Self` that the implementation target's
