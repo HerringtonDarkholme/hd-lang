@@ -9,7 +9,7 @@ The SHA-512 hash of bytes, per FIPS 180-4.
 ## `sha512`
 
 ```hd
-pub fn sha512(bytes: List[u8]) -> Digest
+pub fn sha512(bytes: &List[u8]) -> Digest
 ```
 
 The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
@@ -50,7 +50,7 @@ See [std-crypto-sha512.hmac](../../../spec/std/crypto-sha512.md#r-std-crypto-sha
 ### `Sha512.update`
 
 ```hd
-pub fn update(*mut self, bytes: List[u8]) -> *mut Sha512
+pub fn update(*mut self, bytes: &List[u8]) -> *mut Sha512
 ```
 
 Adds bytes to the message and returns the same hasher.

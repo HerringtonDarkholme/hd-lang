@@ -24,7 +24,7 @@ wrapping methods of [Num](num.md#wrapping-arithmetic) and the shifts of
 use std.crypto.sha256.sha256
 
 fn digest_of(text: string) -> string:
-    sha256(text.bytes().collect()).to_hex()
+    sha256(&text.bytes().collect()).to_hex()
 ```
 
 ## Digest
@@ -57,7 +57,7 @@ use std.encoding.hex.hex_decode
 
 fn signature_matches(body: List[u8], sent_hex: string) -> bool:
     match hex_decode(sent_hex):
-        .Ok(sent) => sha256(body) == Digest { bytes: sent }
+        .Ok(sent) => sha256(&body) == Digest { bytes: sent }
         .Err(_) => false
 ```
 
@@ -73,15 +73,15 @@ fn signature_matches(body: List[u8], sent_hex: string) -> bool:
 use std.crypto.sha256.sha256
 
 fn checksum(text: string) -> string:
-    sha256(text.bytes().collect()).to_hex()
+    sha256(&text.bytes().collect()).to_hex()
 
 fn same_content(left: List[u8], right: List[u8]) -> bool:
-    sha256(left) == sha256(right)
+    sha256(&left) == sha256(&right)
 ```
 
 | Rule | Function | Result |
 | --- | --- | --- |
-| r[std-crypto.sha256] `sha256` | `pub fn sha256(bytes: List[u8]) -> Digest` | the SHA-256 digest of `bytes` |
+| r[std-crypto.sha256] `sha256` | `pub fn sha256(bytes: &List[u8]) -> Digest` | the SHA-256 digest of `bytes` |
 
 1. r[std-crypto.sha256.fips] The digest is SHA-256 as FIPS 180-4 defines it, of the message that `bytes` holds in order.
 2. r[std-crypto.sha256.length] The result's `bytes` holds 32 bytes: the eight words of the final hash value in order, each written high byte first.
@@ -117,7 +117,7 @@ pub struct Sha256: ...
 
 impl Sha256:
     pub fn new() -> *mut Sha256
-    pub fn update(*mut self, bytes: List[u8]) -> *mut Sha256
+    pub fn update(*mut self, bytes: &List[u8]) -> *mut Sha256
     pub fn finish(&self) -> Digest
 ```
 
@@ -128,13 +128,13 @@ use std.crypto.sha256.{Sha256}
 fn digest_of_chunks(chunks: List[List[u8]]) -> Digest:
     hasher := Sha256::new()
     for chunk in chunks:
-        hasher.update(chunk)
+        hasher.update(&chunk)
     hasher.finish()
 ```
 
 1. r[std-crypto.sha256.decl-struct] `Sha256` is a struct with private fields, used behind `*mut`. Code cannot build one except with `Sha256::new`.
 2. r[std-crypto.sha256.new-ref] `Sha256::new() -> &mut Sha256` returns a new object, a hasher that has seen no bytes. Copies of the reference share it.
-3. r[std-crypto.sha256.update-ref] `h.update(bytes: List[u8]) -> *mut Sha256` adds `bytes` to the end of the message and returns `h`, so calls chain; it takes `*mut self`. The message is the bytes of all calls in call order, so how it is split across calls does not change the digest.
+3. r[std-crypto.sha256.update-ref] `h.update(bytes: &List[u8]) -> *mut Sha256` adds `bytes` to the end of the message and returns `h`, so calls chain; it takes `*mut self`. The message is the bytes of all calls in call order, so how it is split across calls does not change the digest.
 4. r[std-crypto.sha256.finish] `h.finish() -> Digest` returns the digest of the message added so far, as [`sha256`](#r-std-crypto.sha256) defines it. It takes `self`, so it leaves `h` as it was: `h` takes more `update` calls, and a second `finish` returns the same digest.
 5. r[std-crypto.sha256.memory] `Sha256` keeps at most one partial block of the message, fewer than 64 bytes. `update` hashes each full block as it arrives, and `finish` pads only the last block.
 
@@ -161,7 +161,7 @@ use std.encoding.hex.hex_decode
 fn signature_ok(secret: string, body: string, sent_hex: string) -> bool:
     match hex_decode(sent_hex):
         .Ok(sent) =>
-            expected := Sha256::hmac(secret.bytes().collect()).update(body.bytes().collect()).finish()
+            expected := Sha256::hmac(secret.bytes().collect()).update(&body.bytes().collect()).finish()
             expected == Digest { bytes: sent }
         .Err(_) => false
 ```
@@ -191,17 +191,17 @@ use std.crypto.md5.md5
 use std.crypto.sha1.Sha1
 
 fn etag_matches(part: List[u8], etag: Digest) -> bool:
-    md5(part) == etag
+    md5(&part) == etag
 
 fn git_blob_id(content: List[u8]) -> string:
     let header: List[u8] = "blob ${content.len()}\0".bytes().collect()
-    Sha1::new().update(header).update(content).finish().to_hex()
+    Sha1::new().update(&header).update(&content).finish().to_hex()
 ```
 
 1. r[std-crypto.md5-sha1.import] `std.crypto.md5` declares `md5` and `Md5`, and `std.crypto.sha1` declares `sha1` and `Sha1`. `std.crypto` re-exports both modules; none is a prelude name.
-2. r[std-crypto.md5] `md5(bytes: List[u8]) -> Digest` is the MD5 digest of RFC 1321 of the message that `bytes` holds in order.
+2. r[std-crypto.md5] `md5(bytes: &List[u8]) -> Digest` is the MD5 digest of RFC 1321 of the message that `bytes` holds in order.
 3. r[std-crypto.md5.length] An MD5 digest holds 16 bytes: the four words of the final state in order, each written low byte first.
-4. r[std-crypto.sha1] `sha1(bytes: List[u8]) -> Digest` is the SHA-1 digest of FIPS 180-4 of the message that `bytes` holds in order.
+4. r[std-crypto.sha1] `sha1(bytes: &List[u8]) -> Digest` is the SHA-1 digest of FIPS 180-4 of the message that `bytes` holds in order.
 5. r[std-crypto.sha1.length] A SHA-1 digest holds 20 bytes: the five words of the final state in order, each written high byte first.
 6. r[std-crypto.md5.hasher] `Md5` has `new`, `update` and `finish` with the rules of `Sha256`'s, from [`decl-struct`](#r-std-crypto.sha256.decl-struct) to [`memory`](#r-std-crypto.sha256.memory), and gives MD5 digests.
 7. r[std-crypto.sha1.hasher] `Sha1` has `new`, `update` and `finish` with the same rules, and gives SHA-1 digests.

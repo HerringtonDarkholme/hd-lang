@@ -90,20 +90,20 @@ See [std-hash.default.finish-digest](spec/std/hash.md#r-std-hash.default.finish-
 ## `crc32`
 
 ```hd
-pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32
+pub fn crc32(bytes: &List[u8], start: u32 = 0) -> u32
 ```
 
-The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(b, crc32(a))` equals `crc32(a + b)`.
+The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(&b, crc32(&a))` equals `crc32(&(a + b))`.
 See [std-hash.crc32.value](spec/std/hash.md#r-std-hash.crc32.value).
 
 <a id="adler32"></a>
 ## `adler32`
 
 ```hd
-pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32
+pub fn adler32(bytes: &List[u8], start: u32 = 1) -> u32
 ```
 
-The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(b, adler32(a))` equals `adler32(a + b)`.
+The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(&b, adler32(&a))` equals `adler32(&(a + b))`.
 See [std-hash.adler32.value](spec/std/hash.md#r-std-hash.adler32.value).
 
 Reference: [std.hash](spec/std/hash.md)

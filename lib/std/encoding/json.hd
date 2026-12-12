@@ -1419,7 +1419,7 @@ impl Deserialize for Json:
                     .Some(number) => .Ok(Json.Number(number))
                     .None => .Ok(Json.Null)
             .Text => .Ok(Json.Text(input.text("string")?))
-            .Bytes => .Ok(Json.Text(Base64.Standard.encode(input.bytes("bytes")?)))
+            .Bytes => .Ok(Json.Text(Base64.Standard.encode(&input.bytes("bytes")?)))
             .List =>
                 input.begin_list()?
                 let mut items: List[Json] = []
@@ -1707,7 +1707,7 @@ impl Serializer for JsonWriter:
         self.put(.Text(value))
 
     fn bytes(&mut self, value: List[u8]) -> Result[void, JsonWriteError]:
-        self.text(Base64.Standard.encode(value))
+        self.text(Base64.Standard.encode(&value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, JsonWriteError]:
         self.open(0, "", false, Facts { items: [] }, .List)
@@ -2263,7 +2263,7 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
         .Ok(())
 
     fn bytes(&mut self, value: List[u8]) -> Result[void, Irregular]:
-        self.text(Base64.Standard.encode(value))
+        self.text(Base64.Standard.encode(&value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, Irregular]:
         self.open(FrameKind.Items, "", Facts { items: [] }, .List)

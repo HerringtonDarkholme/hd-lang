@@ -9,7 +9,7 @@ The SHA-256 hash of bytes, per FIPS 180-4.
 ## `sha256`
 
 ```hd
-pub fn sha256(bytes: List[u8]) -> Digest
+pub fn sha256(bytes: &List[u8]) -> Digest
 ```
 
 The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
@@ -50,7 +50,7 @@ See [std-crypto.hmac-ref](../../../spec/std/crypto.md#r-std-crypto.hmac-ref).
 ### `Sha256.update`
 
 ```hd
-pub fn update(*mut self, bytes: List[u8]) -> *mut Sha256
+pub fn update(*mut self, bytes: &List[u8]) -> *mut Sha256
 ```
 
 Adds `bytes` to the message and returns the hasher, so calls chain.

@@ -14,13 +14,13 @@ fn inflate_hex(stream: string) -> string:
     let mut decoder = Decompressor::new(.Deflate)
     match decoder.decompress(hex_decode(stream).unwrap(), 1 << 20):
         .Ok(out) =>
-            if decoder.eof(): hex_encode(out) else: "end"
+            if decoder.eof(): hex_encode(&out) else: "end"
         .Err(.Corrupt(_)) => "fail"
         .Err(error) => "$error"
 
 fn inflate_text(stream: List[u8]) -> (string, string):
     match decompress(stream, .Deflate, 1 << 20):
-        .Ok(out) => ("ok", hex_encode(out))
+        .Ok(out) => ("ok", hex_encode(&out))
         .Err(error) => ("$error", "")
 
 tests:
@@ -131,7 +131,7 @@ tests:
         )
             .unwrap()
         assert_equal(
-            decompress(stream, .Deflate, 100),
+            decompress(stream.clone(), .Deflate, 100),
             .Err(.Corrupt(43)),
             reason="one unused byte",
         )
@@ -147,6 +147,7 @@ tests:
 
     it("a stream cut anywhere before its end is an unexpected end"):
         let hello: List[u8] = "hello, world".bytes().collect()
+        expected := hex_encode(&hello)
         let data: List[u8] = [0x00, 0x0c, 0x00, 0xf3, 0xff, hello..., 0x01, 0x00, 0x00, 0xff, 0xff]
         for cut in 0..data.len() - 1:
             assert_equal(
@@ -154,7 +155,7 @@ tests:
                 "compressed data ends early",
                 reason="cut at $cut",
             )
-        assert_equal(inflate_text(data)._1, hex_encode(hello), reason="whole")
+        assert_equal(inflate_text(data)._1, expected, reason="whole")
 
     it("a truncated stream ends early whatever it decoded first"):
         for stream in ["00", "000c", "000c00", "000cf3ff", "f248cd", "02"]:

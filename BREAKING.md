@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Byte encoders and hash functions now borrow their input. Pass
+  `&bytes` to `Base64.encode`, `hex_encode`, `crc32`, `adler32`, `md5`,
+  `sha1`, `sha256`, `sha512` and each digest's `update` method. For
+  example, `codec.encode(bytes.clone())` becomes `codec.encode(&bytes)`.
+
 - `Iterable`'s consuming method is renamed from `iter(self)` to
   `into_iter(self)`, as Rust's `IntoIterator` names it, so `iter` can mean
   a borrowing cursor on every type. A `for` loop calls `into_iter`, so

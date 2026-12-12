@@ -190,9 +190,9 @@ impl Hasher for DefaultHasher:
 # byte at a time for the rest (simpleUpdate). The tables are static data
 # (std.hash_crc32_internal). cost: about 0.55 ns per byte in release.
 # A fold continues from `start` by complementing it first and last.
-## The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(b, crc32(a))` equals `crc32(a + b)`.
+## The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(&b, crc32(&a))` equals `crc32(&(a + b))`.
 ## See [std-hash.crc32.value](../../spec/std/hash.md#r-std-hash.crc32.value).
-pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32:
+pub fn crc32(bytes: &List[u8], start: u32 = 0) -> u32:
     tables := crc32_tables
     let crc = ~start
     n := bytes.len()
@@ -234,9 +234,9 @@ pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32:
 # waits for its end. The rest runs the byte loop. Below 64 bytes, a
 # tuning constant, the byte loop runs alone: the vector setup would cost
 # more than it saves. cost: O(n / 32) vector steps, no copy of the input.
-## The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(b, adler32(a))` equals `adler32(a + b)`.
+## The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(&b, adler32(&a))` equals `adler32(&(a + b))`.
 ## See [std-hash.adler32.value](../../spec/std/hash.md#r-std-hash.adler32.value).
-pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
+pub fn adler32(bytes: &List[u8], start: u32 = 1) -> u32:
     n := bytes.len()
     if n >= 64:
         return adler32_vectors(bytes, start)
@@ -264,7 +264,7 @@ pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
 # the byte loop over the rest. Kept out of line, so the byte loop's
 # caller does not take its body.
 @inline(.Never)
-fn adler32_vectors(bytes: List[u8], start: u32) -> u32:
+fn adler32_vectors(bytes: &List[u8], start: u32) -> u32:
     let a = start & 65535
     let b = start >> 16
     n := bytes.len()
@@ -285,8 +285,8 @@ fn adler32_vectors(bytes: List[u8], start: u32) -> u32:
         let prefix = Simd::[u32, 4]::splat(0)
         let weighted = Simd::[i32, 4]::splat(0)
         for _ in 0..steps:
-            low := Simd::[u8, 16]::load(&items, at)
-            high := Simd::[u8, 16]::load(&items, at + 16)
+            low := Simd::[u8, 16]::load(items, at)
+            high := Simd::[u8, 16]::load(items, at + 16)
             prefix = prefix + sums
             sums = sums + low.sum_pairs().sum_pairs() + high.sum_pairs().sum_pairs()
             let (w0, w1) = low.widen()
@@ -311,7 +311,7 @@ fn adler32_vectors(bytes: List[u8], start: u32) -> u32:
 
 tests:
     # The loop of `adler32` before SIMD stage 5, kept as the oracle.
-    fn oracle(bytes: List[u8], start: u32) -> u32:
+    fn oracle(bytes: &List[u8], start: u32) -> u32:
         let a = start & 65535
         let b = start >> 16
         n := bytes.len()
@@ -342,11 +342,11 @@ tests:
     it("adler32 equals the byte loop at every length to 300 and at 1 MiB"):
         for count in 0..301:
             bytes := random_bytes(count, u64(count))
-            assert_equal(adler32(bytes), oracle(bytes, 1), reason="length $count")
+            assert_equal(adler32(&bytes), oracle(&bytes, 1), reason="length $count")
             start := u32(count).wrapping_mul(2654435761)
-            assert_equal(adler32(bytes, start), oracle(bytes, start), reason="start at $count")
+            assert_equal(adler32(&bytes, start), oracle(&bytes, start), reason="start at $count")
         big := random_bytes(1 << 20, 1)
-        assert_equal(adler32(big), oracle(big, 1), reason="1 MiB")
+        assert_equal(adler32(&big), oracle(&big, 1), reason="1 MiB")
 
     it("adler32 holds at the NMAX bounds with the largest sums"):
         # 5552 is NMAX and 5536 one vector block of 173 steps; 0xff bytes
@@ -357,13 +357,13 @@ tests:
             ones := List::[u8]::filled(count, 255)
             for start in [1u32, 0xfff0fff0, 0xffffffff]:
                 assert_equal(
-                    adler32(ones, start),
-                    oracle(ones, start),
+                    adler32(&ones, start),
+                    oracle(&ones, start),
                     reason="0xff x $count from $start",
                 )
             bytes := random_bytes(count, u64(count))
             assert_equal(
-                adler32(bytes, 0xfff0fff0),
-                oracle(bytes, 0xfff0fff0),
+                adler32(&bytes, 0xfff0fff0),
+                oracle(&bytes, 0xfff0fff0),
                 reason="random x $count",
             )

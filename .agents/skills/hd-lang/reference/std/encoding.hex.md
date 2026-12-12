@@ -9,7 +9,7 @@ Bytes as hex text, and back.
 ## `hex_encode`
 
 ```hd
-pub fn hex_encode(bytes: List[u8]) -> string
+pub fn hex_encode(bytes: &List[u8]) -> string
 ```
 
 The bytes as lowercase hex text, two digits per byte.

@@ -7,7 +7,7 @@ use std.encoding.hex.hex_decode
 
 fn signature_matches(body: List[u8], sent_hex: string) -> bool:
     match hex_decode(sent_hex):
-        .Ok(sent) => sha256(body) == Digest { bytes: sent }
+        .Ok(sent) => sha256(&body) == Digest { bytes: sent }
         .Err(_) => false
 
 tests:
@@ -16,14 +16,14 @@ tests:
     it("equal digests"):
         assert(Digest { bytes: [1, 2, 3] } == Digest { bytes: [1, 2, 3] }, reason="same bytes")
         assert(Digest { bytes: [] } == Digest { bytes: [] }, reason="both empty")
-        assert(sha256([97, 98, 99]) == sha256([97, 98, 99]), reason="same message")
+        assert(sha256(&[97, 98, 99]) == sha256(&[97, 98, 99]), reason="same message")
 
     it("a difference in any position is unequal"):
         assert(Digest { bytes: [1, 2, 3] } != Digest { bytes: [9, 2, 3] }, reason="first byte")
         assert(Digest { bytes: [1, 2, 3] } != Digest { bytes: [1, 9, 3] }, reason="middle byte")
         assert(Digest { bytes: [1, 2, 3] } != Digest { bytes: [1, 2, 9] }, reason="last byte")
         assert(Digest { bytes: [0, 0, 0] } != Digest { bytes: [128, 0, 0] }, reason="one high bit")
-        assert(!(sha256([97, 98, 99]) == sha256([97, 98, 100])), reason="different messages")
+        assert(!(sha256(&[97, 98, 99]) == sha256(&[97, 98, 100])), reason="different messages")
 
     it("different lengths are unequal"):
         assert(Digest { bytes: [1, 2, 3] } != Digest { bytes: [1, 2] }, reason="shorter")

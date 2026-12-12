@@ -9,7 +9,7 @@ The SHA-1 digest of bytes, per FIPS 180-4.
 ## `sha1`
 
 ```hd
-pub fn sha1(bytes: List[u8]) -> Digest
+pub fn sha1(bytes: &List[u8]) -> Digest
 ```
 
 The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
@@ -40,7 +40,7 @@ See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hashe
 ### `Sha1.update`
 
 ```hd
-pub fn update(*mut self, bytes: List[u8]) -> *mut Sha1
+pub fn update(*mut self, bytes: &List[u8]) -> *mut Sha1
 ```
 
 Adds `bytes` to the message and returns the hasher, so calls chain.

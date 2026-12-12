@@ -24,7 +24,7 @@ fn summary!(gzipped: List[string]) -> List[string]:
         match archive.next!():
             .Some(.Ok(h)) =>
                 body := match read_to_end!(&mut archive):
-                    .Ok(b) => "${b.len()}:${md5(b).to_hex().slice(0, 8)}"
+                    .Ok(b) => "${b.len()}:${md5(&b).to_hex().slice(0, 8)}"
                     .Err(error) => "$error"
                 lines.push(
                     "${h.name}|${debug(h.kind)}|${h.size}|${h.mode:o}|${h.modified.unix_milliseconds()}|${h.uid}|${h.gid}|$body",
