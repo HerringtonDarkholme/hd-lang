@@ -2,39 +2,39 @@
 # types.map.order.deterministic. Lookup agrees across growth, deletion,
 # reinsertion and a retained value copy for every primitive key layout.
 
-fn exercise[K < Eq & Hash](keys: List[K], missing: K) -> bool:
+fn exercise[K < Eq & Hash & Clone](keys: List[K], missing: &K) -> bool:
     let mut values: Map[K, i32] = {}
     for i in 0..keys.len():
-        values[keys[i]] = i32(i) + +1
-    saved := values
+        values[keys[i].clone()] = i32(i) + +1
+    saved := values.clone()
     for i in 0..keys.len():
-        if values.get(keys[i]).unwrap_or(-1) != i32(i) + +1:
+        if values.get(&keys[i]).copied().unwrap_or(-1) != i32(i) + +1:
             return false
         if i % 2 == 0:
-            if values.remove(keys[i]).unwrap_or(-1) != i32(i) + +1:
+            if values.remove(&keys[i]).unwrap_or(-1) != i32(i) + +1:
                 return false
     if values.get(missing).is_some():
         return false
     for i in 0..keys.len():
         expected := if i % 2 == 0: -1 else: i32(i) + +1
-        if values.get(keys[i]).unwrap_or(-1) != expected:
+        if values.get(&keys[i]).copied().unwrap_or(-1) != expected:
             return false
-        values[keys[i]] = values.get(keys[i]).unwrap_or(+0) + +10
+        values[keys[i].clone()] = values.get(&keys[i]).copied().unwrap_or(+0) + +10
     for i in 0..keys.len():
         expected := if i % 2 == 0: +10 else: i32(i) + +11
-        if values.get(keys[i]).unwrap_or(-1) != expected:
+        if values.get(&keys[i]).copied().unwrap_or(-1) != expected:
             return false
-        if saved.get(keys[i]).unwrap_or(-1) != i32(i) + +1:
+        if saved.get(&keys[i]).copied().unwrap_or(-1) != i32(i) + +1:
             return false
-    for key in keys:
+    for key in &keys:
         _ := values.remove(key)
     if values.get(missing).is_some():
         return false
-    for key in keys:
+    for key in &keys:
         if values.get(key).is_some():
             return false
-        values[key] = +42
-        if values.get(key).unwrap_or(-1) != +42:
+        values[key.clone()] = +42
+        if values.get(key).copied().unwrap_or(-1) != +42:
             return false
         _ := values.remove(key)
     true
@@ -59,6 +59,6 @@ tests:
             numbers := [for i in 0..size => i32(i) * +7 - +17]
             wide := [for i in 0..size => i64(i) * 4294967296i64 - 17i64]
             strings := [for i in 0..size => words[i]]
-            assert(exercise(numbers, +999997))
-            assert(exercise(wide, 999997i64))
-            assert(exercise(strings, "a-missing-key-z"))
+            assert(exercise(numbers, &+999997))
+            assert(exercise(wide, &999997i64))
+            assert(exercise(strings, &"a-missing-key-z"))

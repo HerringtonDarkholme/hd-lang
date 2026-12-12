@@ -9,10 +9,10 @@ fn main() -> i32:
     values["d"] = 4
     values["e"] = 5
     values["f"] = 27
-    removed := match values.remove(key="c"):
+    removed := match values.remove(key=&"c"):
         .Some(value) => value
         .None => 0
-    missing := match values.get("c"):
+    missing := match values.get(&"c").copied():
         .Some(value) => value
         .None => 0
     let remaining = +0

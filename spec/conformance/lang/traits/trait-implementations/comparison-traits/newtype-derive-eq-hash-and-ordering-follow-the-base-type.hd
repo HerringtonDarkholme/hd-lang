@@ -26,5 +26,5 @@ pub fn main() -> void $ Console:
     println(Rank(5).cmp(&Rank(5)) == .Equal)
     println(Name("a") == Name("a"))
     distances := { Mile(5): "short", Mile(50): "far" }
-    println(debug(distances.get(Mile(50))))
-    println(debug(distances.get(Mile(7))))
+    println(debug(distances.get(&Mile(50)).copied()))
+    println(debug(distances.get(&Mile(7)).copied()))

@@ -7,7 +7,7 @@ impl[K < Eq & Hash, V] Catalog for Map[K, V]:
     fn catalog_name(self) -> string:
         "inventory"
 
-fn stock_of[K < Eq & Hash, V](stock: Map[K, V], item: K) -> V?:
+fn stock_of['a, K < Eq & Hash, V](stock: &'a Map[K, V], item: &K) -> (&'a V)?:
     stock.get(item)
 
 struct Index[K < Eq & Hash, V]:
@@ -15,14 +15,14 @@ struct Index[K < Eq & Hash, V]:
     entries: Map[K, V]
 
 impl[K < Eq & Hash, V] Index[K, V]:
-    fn lookup(self, key: K) -> V?:
+    fn lookup['a](&'a self, key: &K) -> (&'a V)?:
         self.entries.get(key)
 
 fn apples_in_stock() -> i32?:
     let counts: Map[string, i32] = { "apple": 3, "pear": 5 }
     index := Index { name: "fruit", entries: counts }
-    index.lookup("apple")
+    index.lookup(&"apple").copied()
 
 fn pears_in_stock() -> i32?:
     let counts: Map[string, i32] = { "apple": 3, "pear": 5 }
-    stock_of(counts, "pear")
+    stock_of(&counts, &"pear").copied()

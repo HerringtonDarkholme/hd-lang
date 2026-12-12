@@ -6,6 +6,6 @@ pub fn main() -> void $ Console:
     level := box(+1)
     let mut seen: Map[*mut i32, string] = {}
     seen[level] = "one"
-    println(seen.get(level).is_some())
+    println(seen.get(&level).is_some())
     *level = 2
-    println("${seen.get(level).is_some()} ${seen.len()}")
+    println("${seen.get(&level).is_some()} ${seen.len()}")

@@ -21,7 +21,7 @@ pub fn main() -> void $ Console:
     println(m.len())
     let mut ids: Map[(Id, char), i32] = {}
     ids[(Id { value: "k" }, 'c')] = +3
-    println(ids[(Id { value: "k" }, 'c')])
+    println(ids[&(Id { value: "k" }, 'c')])
     println(count("q"))
     let t = (+1, "two", (true, 2.5))
     println("$t")
