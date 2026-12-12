@@ -64,6 +64,11 @@ pub struct Shape {
     /// through its boundary codec, and the result, a `Suspend[T]`'s `T`,
     /// enters hd through its own ([`crosses_host`]).
     pub host: bool,
+    /// Whether the compiler supplies the intrinsic's code as an ordinary
+    /// body at each instance, which takes its arguments by its declared
+    /// parameters as any function does ([`supplies_body`]), rather than
+    /// a lowering in place.
+    pub body: bool,
 }
 
 use Kind::{Any, Fn, Is, Named, Opt, Tuple};
@@ -110,6 +115,16 @@ const fn s(generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
         addresses: 0,
         view: None,
         host: false,
+        body: false,
+    }
+}
+
+/// [`s`] for an intrinsic whose code the compiler supplies as an ordinary
+/// body ([`Shape::body`]).
+const fn body(generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
+    Shape {
+        body: true,
+        ..s(generics, params, ret)
     }
 }
 
@@ -144,7 +159,7 @@ const fn view(arg: u8, generics: u8, params: &'static [Kind], ret: Kind) -> Shap
 /// A static table: nothing builds it at run time.
 pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("block_on", &[s(1, &[SUSPEND], Named("BlockOn"))]),
-    ("build_id", &[s(0, &[], U64)]),
+    ("build_id", &[body(0, &[], U64)]),
     ("bytes_at", &[s(0, &[STR, USIZE], U8)]),
     ("bytes_index", &[s(0, &[STR, USIZE, U8], USIZE)]),
     (
@@ -164,12 +179,12 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("char_scalar", &[s(0, &[CHAR], U32)]),
     ("count_release", &[s(1, &[Any], VOID)]),
     ("count_retain", &[s(1, &[Any], VOID)]),
-    ("crossing_run", &[s(0, &[U32, LIST], Opt)]),
-    ("crossing_sent", &[s(1, &[Any], LIST)]),
-    ("crossing_unique", &[s(1, &[REF_MUT], VOID)]),
-    ("dbg_printer", &[s(1, &[], Fn)]),
+    ("crossing_run", &[body(0, &[U32, LIST], Opt)]),
+    ("crossing_sent", &[body(1, &[Any], LIST)]),
+    ("crossing_unique", &[body(1, &[REF_MUT], VOID)]),
+    ("dbg_printer", &[body(1, &[], Fn)]),
     ("dbg_write", &[s(0, &[STR], VOID)]),
-    ("debug_texts", &[s(1, &[Any, LIST], LIST)]),
+    ("debug_texts", &[body(1, &[Any, LIST], LIST)]),
     ("descriptor_glue_mask", &[s(0, &[], USIZE)]),
     ("downcast_mut", &[s(1, &[REF_MUT], Opt)]),
     ("downcast_ref", &[s(1, &[REF], Opt)]),
@@ -200,7 +215,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("int_wrapping_add", &[s(0, &[Any, Any], Any)]),
     ("int_wrapping_mul", &[s(0, &[Any, Any], Any)]),
     ("int_wrapping_sub", &[s(0, &[Any, Any], Any)]),
-    ("interface_of", &[s(1, &[], U64)]),
+    ("interface_of", &[body(1, &[], U64)]),
     ("map_hash_seed", &[s(0, &[], U64)]),
     ("mem_atomic_add_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
     ("mem_atomic_add_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
@@ -262,7 +277,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("ptr_write", &[raw(0b1, 0, &[PTR, Any], VOID)]),
     ("ref_identity", &[s(1, &[REF], Named("RefIdentity"))]),
     ("repl_write", &[s(0, &[STR], VOID)]),
-    ("serve", &[s(1, &[REF_MUT, Named("Served")], LIST)]),
+    ("serve", &[body(1, &[REF_MUT, Named("Served")], LIST)]),
     ("simd_all", &[s(0, &[MASK], BOOL)]),
     ("simd_any", &[s(0, &[MASK], BOOL)]),
     ("simd_bitcast", &[s(2, &[SIMD], SIMD)]),
@@ -311,8 +326,8 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("snapshot_update", &[s(0, &[STR], BOOL)]),
     ("step_foreign", &[s(1, &[], STR)]),
     ("step_mode", &[s(0, &[], U8)]),
-    ("step_pick", &[s(1, &[U32, LIST], Opt)]),
-    ("step_sent", &[s(2, &[Any], LIST)]),
+    ("step_pick", &[body(1, &[U32, LIST], Opt)]),
+    ("step_sent", &[body(2, &[Any], LIST)]),
     (
         "string_from_bytes",
         &[
@@ -322,7 +337,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ),
     ("string_lower", &[s(0, &[STR], STR)]),
     ("string_upper", &[s(0, &[STR], STR)]),
-    ("stub_as", &[s(1, &[COUNTED_MUT], COUNTED_MUT)]),
+    ("stub_as", &[body(1, &[COUNTED_MUT], COUNTED_MUT)]),
     ("task_abandon", &[s(1, &[SUSPEND], VOID)]),
     ("task_all_frame", &[s(1, &[REF_MUT, PTR, USIZE], SUSPEND)]),
     ("task_cleanup_frame", &[s(1, &[SUSPEND], SUSPEND)]),
@@ -337,9 +352,9 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("thread_spawn", &[s(1, &[USIZE, Fn, Fn], BOOL)]),
     ("threads_reachable", &[s(0, &[], BOOL)]),
     ("type_id_of", &[s(1, &[], Named("TypeId"))]),
-    ("type_number", &[s(1, &[], U64)]),
-    ("wire_put", &[s(1, &[], Fn)]),
-    ("wire_take", &[s(1, &[], Fn)]),
+    ("type_number", &[body(1, &[], U64)]),
+    ("wire_put", &[body(1, &[], Fn)]),
+    ("wire_take", &[body(1, &[], Fn)]),
 ];
 
 /// The shapes of `key`, or `None` when no intrinsic has that key.
@@ -380,6 +395,15 @@ pub fn view_argument(key: &str) -> Option<u8> {
 #[must_use]
 pub fn crosses_host(key: &str) -> bool {
     shapes(key).is_some_and(|shapes| shapes.iter().all(|shape| shape.host))
+}
+
+/// Whether the compiler supplies intrinsic `key`'s code as an ordinary
+/// body ([`Shape::body`]): every shape of it does; `false` for any other
+/// key. A call of one passes its arguments as a call of any function
+/// does, by the declared parameters.
+#[must_use]
+pub fn supplies_body(key: &str) -> bool {
+    shapes(key).is_some_and(|shapes| shapes.iter().all(|shape| shape.body))
 }
 
 /// Whether `t` has kind `k`.

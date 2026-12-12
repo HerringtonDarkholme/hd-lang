@@ -514,16 +514,16 @@ impl[K < Copy & Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V]:
 # A clone keeps the table's layout and seed, as hashbrown's `RawTable`
 # clone does: each slot is cloned in place and the probe index is copied
 # as bytes, so nothing is rehashed. Cost: O(capacity) bytes plus one
-# value clone per entry.
-impl[K < Copy & Eq & Hash, V < Clone] Clone for Map[K, V]:
-    ## Returns a map with the same entries, in the same order, each value cloned.
-    ## See [std-collections.map.clone](../../../spec/std/collections.md#r-std-collections.map.clone).
+# key and value clone per entry.
+impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V]:
+    ## Returns a map with the same entries, in the same order, each key and value cloned.
+    ## See [std-collections.map.clone-members](../../../spec/std/collections.md#r-std-collections.map.clone-members).
     fn clone(&self) -> Map[K, V]:
         let mut out = Map::[K, V].allocate_seeded(self.entry_capacity, self.seed)
         let index: usize = 0
         while index < self.used:
             let slot: MapSlot[K, V] = match self.slots.at(index).as_ref():
-                .Occupied(hash, key, value) => .Occupied(hash, key, value.clone())
+                .Occupied(hash, key, value) => .Occupied(hash, key.clone(), value.clone())
                 .Deleted => .Deleted
             out.slots.at(index).write(slot)
             index += 1

@@ -1,0 +1,14 @@
+# test: a crossing's scalar and text captures reach the worker, which takes their encoded bytes
+# Spec std Remote, Workers: std-remote.workers.run, std-remote.workers.loopback, std-remote.workers.answer.
+# expect-stdout: 64
+# expect-stdout: 7
+# expect-stdout: abc7
+use std.remote.{LoopbackWorkers, Workers}
+
+pub fn main!() -> void $ Console:
+    let mut workers: *mut dyn Workers = box(LoopbackWorkers {})
+    side := u32(64)
+    name := "abc"
+    println("${workers.run!(fn() -> u32: side).unwrap_or(0)}")
+    println("${workers.run!(fn() -> u64: u64(side) / 9).unwrap_or(0)}")
+    println(workers.run!(fn() -> string: "${name}${side / 9}").unwrap_or(""))

@@ -4,25 +4,25 @@
 # expect-stdout: new 10 old:a,old:bb,old:ccc,old:dddd
 use std.ops.FnMut
 
-fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
+fn each[F < FnMut(string) -> void](xs: List[string], f: &mut F) -> void:
     for x in xs:
-        f(x)
+        f.call_mut((x,))
 
 struct Saved:
     run: fn(string) -> void
 
 fn exercise() -> string:
     let mut source = ["old"]
-    snapshot := source
+    snapshot := source.clone()
     let total: usize = 0
     let mut seen: List[string] = []
-    visit := fn(word: string) -> void:
+    let mut visit = fn(word: string) -> void:
         total += word.len()
         seen.push("${snapshot[0]}:$word")
     source[0] = "new"
-    each(["a", "bb"], visit)
-    each([], visit)
-    alias := visit
+    each(["a", "bb"], &mut visit)
+    each([], &mut visit)
+    alias := &mut visit
     each(["ccc"], alias)
     saved := Saved { run: visit }
     (saved.run)("dddd")

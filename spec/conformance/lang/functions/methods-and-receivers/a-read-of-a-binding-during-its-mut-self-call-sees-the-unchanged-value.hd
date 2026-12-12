@@ -17,5 +17,5 @@ tests:
     use std.testing.assert_equal
 
     it("the callback reads the binding the call copied"):
-        assert_equal(seen.visit(count), 3, reason="the callback sees 1 element, the copy 2")
-        assert_equal(seen, [1], reason="the binding is unchanged after the call")
+        assert_equal(seen.clone().visit(count), 3, reason="the callback sees 1 element, the copy 2")
+        assert_equal(&seen, &[1], reason="the binding is unchanged after the call")

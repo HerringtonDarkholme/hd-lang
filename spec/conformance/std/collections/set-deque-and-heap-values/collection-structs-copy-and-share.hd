@@ -17,6 +17,7 @@ fn add_all(heap: &mut Heap[i32], values: List[i32]) -> void:
     for value in values:
         heap.push(value)
 
+@derive(Clone)
 struct Board:
     waiting: Deque[string]
 
@@ -26,7 +27,7 @@ tests:
     it("a copied deque is independent"):
         let mut first: Deque[i32] = Deque::new()
         first.push_back(1)
-        let mut second = first
+        let mut second = first.clone()
         second.push_back(2)
         _ := first.pop_front()
         assert_equal(first.len(), 0, reason="the original lost its element")
@@ -36,7 +37,7 @@ tests:
     it("a deque passed by value is the callee's copy"):
         let mut queue: Deque[string] = Deque::new()
         queue.push_back("ana")
-        assert_equal(with_last(queue).len(), 2, reason="the callee grew its copy")
+        assert_equal(with_last(queue.clone()).len(), 2, reason="the callee grew its copy")
         assert_equal(queue.len(), 1, reason="the caller's deque is unchanged")
 
     it("a &mut deque is shared"):
@@ -50,7 +51,7 @@ tests:
     it("a deque in a struct field copies with the struct"):
         let mut board = Board { waiting: Deque::new() }
         board.waiting.push_back("ana")
-        let mut later = board
+        let mut later = board.clone()
         later.waiting.push_back("bo")
         assert_equal(board.waiting.len(), 1, reason="the original board")
         assert_equal(later.waiting.len(), 2, reason="the copied board")
@@ -58,7 +59,7 @@ tests:
     it("a copied set is independent"):
         let mut first: Set[string] = Set::new()
         _ := first.insert("a")
-        let mut second = first
+        let mut second = first.clone()
         _ := second.insert("b")
         _ := first.remove("a")
         assert_equal(first.len(), 0, reason="the original lost its element")
@@ -75,7 +76,7 @@ tests:
         let mut first: Heap[i32] = Heap::new()
         first.push(4)
         first.push(9)
-        let mut second = first
+        let mut second = first.clone()
         assert_equal(second.pop(), .Some(9), reason="the copy pops its largest")
         assert_equal(first.peek(), .Some(9), reason="the original keeps it")
         assert_equal(first.len(), 2, reason="the original's size")

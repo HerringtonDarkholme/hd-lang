@@ -198,6 +198,28 @@ impl Em<'_, '_, '_> {
         retain: bool,
         portion: hd_layout::shims::Portion,
     ) -> StageResult<()> {
+        // A value that holds a `Drop` value by value is unique: no count
+        // makes a second owner of it, so a retain of it is a no-op, and
+        // the release that pairs with it runs the hook a second time.
+        // Ownership hands such a value on by a move or a `clone`
+        // (rustc's MIR has no copy of a `Drop` value either), so a body's
+        // retain of one is a mis-stated pass convention: a build error,
+        // never a no-op. A count shim's body (`Phase::Lowered`) is
+        // generated per shape and only runs where a body's retain asks.
+        if retain
+            && self.b.phase != hd_tir::ir::Phase::Lowered
+            && portion != hd_layout::shims::Portion::Thin
+            && crate::layout::holds_drop(self.pool(), self.env(), t)
+        {
+            return Err(hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                format!(
+                    "a retain of the unique `{}` in `{}`: its type holds a `Drop` value, so it must move or clone",
+                    hd_mono::shown_type(self.pool(), self.env(), t),
+                    (self.input.path)(self.item),
+                ),
+            ));
+        }
         let counted = crate::rt::counted_of_portion(self.input, self.m, t, portion)?;
         match lies {
             Lies::Locals(ls) => {

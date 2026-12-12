@@ -103,7 +103,7 @@ pub fn main() -> void $ Console:
     let px = 0.0
     let py = 0.0
     let pz = 0.0
-    for b in bodies:
+    for b in &bodies:
         px = px + b.vx * b.mass
         py = py + b.vy * b.mass
         pz = pz + b.vz * b.mass

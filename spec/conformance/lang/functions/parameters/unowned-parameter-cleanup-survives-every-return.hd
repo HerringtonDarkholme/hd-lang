@@ -7,6 +7,6 @@ fn length(parts: List[string], early: bool) -> usize:
 
 pub fn main() -> void $ Console:
     parts := ["a${1}", "b${2}"]
-    first := length(parts, true)
-    second := length(parts, false)
+    first := length(parts.clone(), true)
+    second := length(parts.clone(), false)
     println("$first $second ${parts.join(" ")}")
