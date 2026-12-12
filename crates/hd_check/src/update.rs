@@ -30,14 +30,17 @@ impl Ck<'_, '_> {
     }
 
     /// Reads the ordinary fields of `src` that `skip` does not replace,
-    /// now, into `vals` (`expr.update.copy-time`), so an explicit field
-    /// expression that changes the source does not show in the copy.
+    /// now, into `vals` (`expr.update.copy-time`): every such field when
+    /// `all`, so an explicit field expression that changes the source
+    /// does not show in the copy, else only those that are not copied.
+    /// Such a field moves out of the source (`expr.update.copy-fields`,
+    /// `ref.move.field`); `CopyStruct` copies the rest.
     pub(crate) fn copy_fields_now(
         &mut self,
         src: (Ref, Ty),
         skip: &[bool],
         vals: &mut [Ref],
-        at: NodeRef<'_>,
+        (at, all): (NodeRef<'_>, bool),
     ) {
         let pool = self.pool();
         let (sr, st) = src;
@@ -57,6 +60,9 @@ impl Ck<'_, '_> {
             let Some((idx, ft)) = self.field_of(st, &name) else {
                 continue;
             };
+            if !all && self.copies(ft) {
+                continue;
+            }
             vals[i] = self.b.field(sr, idx, ft, at.index());
         }
     }

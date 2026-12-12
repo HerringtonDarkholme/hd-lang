@@ -807,7 +807,7 @@ renamed := User {
 3. r[expr.update.spread-first] The spread expression is evaluated first.
 4. r[expr.update.copy-time] Each field not explicitly replaced is read from the spread value when the spread is evaluated, before any explicit field expression runs.
 5. r[expr.update.exact-type] The spread expression must have the exact struct type being constructed.
-6. r[expr.update.copy-fields] Copy-update is shallow: each field not explicitly replaced is a copy of the spread value's field. A reference field's copy refers to the same object as the source's field.
+6. r[expr.update.copy-fields] Copy-update is shallow: each field not explicitly replaced is a copy of the spread value's field. A reference field's copy refers to the same object as the source's field. A kept field whose type is not copied moves out of the spread value instead, as [`ref.move.field`](13-values-and-references.md#r-ref.move.field) moves a field, so a spread binding is partly moved after it.
 
 See also: [Copy-Update Literals](08-data-and-enums.md#copy-update-literals).
 

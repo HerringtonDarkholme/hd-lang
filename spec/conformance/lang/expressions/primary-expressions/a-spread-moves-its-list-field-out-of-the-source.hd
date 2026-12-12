@@ -1,0 +1,13 @@
+# test: a copy-update keeps a list field by moving it out of the spread binding, which is then partly moved; a copied field stays readable
+# Spec 05 Copy-Update Expressions: expr.update.copy-fields; Spec 13 Moves: ref.move.field.
+struct Rec:
+    name: string
+    tags: List[string]
+
+fn renamed(r: Rec, name: string) -> (Rec, string):
+    next := Rec { ...r, name }
+    (next, r.name)
+
+fn both(r: Rec, name: string) -> (Rec, Rec):
+    next := Rec { ...r, name }
+    (r, next) # diagnostic: use-of-moved-value

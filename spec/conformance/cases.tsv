@@ -1824,6 +1824,7 @@ lang/expressions/primary-expressions/copy-update-source-order-observed.hd	runtim
 lang/expressions/primary-expressions/copy-update-reads-source-at-spread.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-time
 lang/expressions/primary-expressions/a-store-keeping-its-own-fields-sees-every-write-before-it.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-time
 lang/expressions/primary-expressions/a-store-keeping-its-own-fields-leaves-other-owners-alone.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-fields
+lang/expressions/primary-expressions/a-spread-moves-its-list-field-out-of-the-source.hd	type	reject:use-of-moved-value	lang/05-expressions.md#r-expr.update.copy-fields
 lang/data/construction-and-access/copy-update-shallow.hd	runtime	accept	lang/08-data-and-enums.md#construction-and-access
 std/text/string-methods/empty-string-operations.hd	runtime	accept	std/text.md#string-methods
 std/text/string-methods/split-empty-input-nonempty-separator.hd	runtime	accept	std/text.md#r-std-text.string.split.absent-piece

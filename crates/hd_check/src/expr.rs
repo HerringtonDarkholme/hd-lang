@@ -3707,12 +3707,13 @@ impl Ck<'_, '_> {
                 if !self.copy_source_fits(st, target, inner) {
                     return Ok((Ref(NONE), Ty::POISON));
                 }
-                // `expr.update.copy-time`: the copied fields are read now,
+                // `expr.update.copy-time`: the kept fields are read now,
                 // when an explicit field expression could change the
-                // source before construction.
-                if inits.iter().any(|f| may_run_code(*f)) {
-                    self.copy_fields_now((sr, st), &replaced, &mut vals, *a);
-                }
+                // source before construction. A kept field that is not
+                // copied is always read now, so it moves out of the
+                // source as a field does (`expr.update.copy-fields`).
+                let all = inits.iter().any(|f| may_run_code(*f));
+                self.copy_fields_now((sr, st), &replaced, &mut vals, (*a, all));
                 source = Some((sr, st));
                 continue;
             }
