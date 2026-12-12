@@ -88,13 +88,13 @@ tests:
         http.reply(target.to_string(), .Ok(Response {}))
         let mut client = Client::new()
         $.with(Http=http, Clock=clock()):
-            _ := client.send!(&Request::get(target)).expect("set")
+            _ := client.send!(&Request::get(target.clone())).expect("set")
             assert_equal(
                 client.jar.cookies_for(&target, Timestamp::from_unix_milliseconds(0)),
                 [("token", "two")],
                 reason="latest value",
             )
-            _ := client.send!(&Request::get(target)).expect("delete")
+            _ := client.send!(&Request::get(target.clone())).expect("delete")
             assert_equal(
                 client.jar.cookies_for(&target, Timestamp::from_unix_milliseconds(0)),
                 [],
@@ -115,8 +115,8 @@ tests:
         http.reply(target.to_string(), .Ok(Response {}))
         let mut client = Client::new()
         $.with(Http=http, Clock=clock()):
-            _ := client.send!(&Request::get(target)).expect("set")
-            _ := client.send!(&Request::get(target).set_header(.Cookie, "token=manual"))
+            _ := client.send!(&Request::get(target.clone())).expect("set")
+            _ := client.send!(&Request::get(target.clone()).set_header(.Cookie, "token=manual"))
                 .expect("manual")
         assert_equal(
             http.received()[1].header(.Cookie),

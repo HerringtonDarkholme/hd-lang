@@ -56,7 +56,7 @@ it("MemoryFs length changes preserve snapshots, hard links and current open inod
     files.write_bytes!(Path("file"), [1, 2, 3, 4]).unwrap()
     files.hard_link!(Path("file"), Path("alias")).unwrap()
     files.set_modified(Path("file"), Timestamp::from_unix_milliseconds(123)).unwrap()
-    snapshot := *files
+    snapshot := (*files).clone()
     $.with(FsRead=files, FsWrite=files):
         using! file = OpenOptions::new().read(true).write(true).open!(Path("file")).unwrap()
         assert_equal(file.set_len!(2), .Ok(()))

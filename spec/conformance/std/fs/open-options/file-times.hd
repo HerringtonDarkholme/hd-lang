@@ -52,7 +52,7 @@ it("FileTimes match on both hosts and both MemoryFs dialects"):
 it("MemoryFs timestamp mutations retain snapshots and update current inode metadata"):
     files := MemoryFs::new()
     files.write_bytes!(Path("file"), [1]).unwrap()
-    snapshot := *files
+    snapshot := (*files).clone()
     $.with(FsRead=files, FsWrite=files):
         using! file = OpenOptions::new().write(true).open!(Path("file")).unwrap()
         time := Timestamp::from_unix_milliseconds(-1230)

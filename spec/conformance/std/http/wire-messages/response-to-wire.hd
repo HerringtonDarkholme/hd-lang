@@ -7,7 +7,7 @@ tests:
 
     it("a converted body is consumed once across response copies"):
         response := Response { body: Body::from_bytes([1, 2]) }
-        copy := response
+        copy := response.clone()
         assert(response_to_wire(&response).is_ok(), reason="the first conversion reads the body")
         match response_to_wire(&copy):
             .Err(.Body(.Used)) => pass

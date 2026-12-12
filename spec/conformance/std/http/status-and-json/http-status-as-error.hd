@@ -19,12 +19,16 @@ tests:
             .set_header(.Other("X-Trace"), "private-header")
             .set_text("{\"message\":\"unknown user\"}")
         http := ScriptedHttp::new()
-        http.reply(target, .Ok(response))
+        http.reply(target, .Ok(response.clone()))
         $.with(Http=http):
             match get!(target):
                 .Err(.Status(found)) =>
                     assert_equal(found.status, .NotFound, reason="failure status retained")
-                    assert_equal(found.url, .Some(url(target)), reason="full URL retained as data")
+                    assert_equal(
+                        &found.url,
+                        &.Some(url(target)),
+                        reason="full URL retained as data",
+                    )
                     assert_equal(
                         found.header(.Other("x-trace")),
                         .Some("private-header"),
@@ -66,12 +70,16 @@ tests:
             }.set_text("body")
             if status >= 400 && status <= 599:
                 assert_equal(
-                    response.ok(),
-                    .Err(HttpError.Status(response)),
+                    response.clone().ok(),
+                    .Err(HttpError.Status(response.clone())),
                     reason="failure carries the whole response",
                 )
             else:
-                assert_equal(response.ok(), .Ok(response), reason="outside the failure range")
+                assert_equal(
+                    response.clone().ok(),
+                    .Ok(response.clone()),
+                    reason="outside the failure range",
+                )
             assert_equal(
                 response.text(),
                 .Ok("body"),
@@ -149,5 +157,5 @@ tests:
         $.with(Http=http):
             response := get!("https://example.test/").expect("successful response")
             assert_equal(response.status, .Ok, reason="default status")
-            assert_equal(response.headers, Headers::new(), reason="empty default headers")
+            assert_equal(&response.headers, &Headers::new(), reason="empty default headers")
             assert_equal(response.bytes(), .Ok([]), reason="fresh empty body")

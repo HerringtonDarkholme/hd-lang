@@ -53,7 +53,7 @@ tests:
                 Response::status(.Ok)
             )
                 .expect("queue")
-        assert_equal(*log, ["handler", "parent", "child"], reason="added work joins the same set")
+        assert_equal(&*log, &["handler", "parent", "child"], reason="added work joins the same set")
         assert_equal(server.responses().len(), 1, reason="answered before the work ended")
 
     it("cancels work still running `after` past the response"):
@@ -68,7 +68,7 @@ tests:
                 Response::status(.Ok)
             )
                 .expect("queue")
-        assert_equal(*log, ["early"], reason="the long work was cancelled")
+        assert_equal(&*log, &["early"], reason="the long work was cancelled")
         assert_equal(
             clock.now().unix_milliseconds(),
             4000,

@@ -252,20 +252,6 @@ std/error/root-cause-and-find/error-root-cause.hd	#3081	node@optimized+checked	#
 std/fs/file-system-errors/entry-kind-hash.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/fs/file-system-errors/entry-kind-hash.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/fs/file-system-errors/file-identities.hd	#3076		#3059 migration: move-out-of-place
-std/fs/memory-file-system/memory-fs-handle-shared.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/fs/memory-file-system/memory-fs-handle-shared.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/fs/memory-file-system/memory-fs.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/fs/memory-file-system/memory-fs.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/fs/memory-file-system/provider-entry-names.hd	#3076		#3059 migration: use-of-moved-value
-std/fs/memory-file-system/scripted-entry-kinds.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/fs/memory-file-system/scripted-entry-kinds.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/fs/open-options/file-times.hd	#3076		#3059 migration: move-out-of-place
-std/fs/open-options/length-and-sync.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/fs/open-options/length-and-sync.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/fs/open-options/memory-files.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/fs/open-options/memory-files.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	#3081	node@dev	#3059 migration: internal-error
 std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	#3081	node@optimized	#3059 migration: internal-error
 std/hash/bytes-written/hash-bytes-result.hd	#3076	node@dev	#3059 migration: invalid-assignment-target
@@ -291,43 +277,13 @@ std/host/user-directories/directory-root-dialects.hd	#3081	node@dev	#3059 migrat
 std/host/user-directories/directory-root-dialects.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/host/user-directories/user-directory-policy.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/host/user-directories/user-directory-policy.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
-std/http/client/http-client-cookies.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/http/client/http-client-cookies.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/http/client/http-client-redirects.hd	#3076		#3059 migration: move-out-of-place
 std/http/client/http-client.hd	#3076		#3059 migration: use-of-moved-value
-std/http/client/http-cookie-jar.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/http/client/http-cookie-jar.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/http/header-collections/http-headers-collection.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/http/header-collections/http-headers-collection.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/http/message-conversion-errors/http-core-errors.hd	#3076		#3059 migration: use-of-moved-value
-std/http/parsed-urls/http-url-parts.hd	#3076		#3059 migration: use-of-moved-value
-std/http/request-builder/http-request-builder.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/http/request-builder/http-request-builder.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/http/request-builder/http-send-validation.hd	#3076		#3059 migration: move-out-of-place
-std/http/request-builder/http-typed-request-bodies.hd	#3076		#3059 migration: use-of-moved-value
 std/http/requests-and-responses/http-reviewed-examples.hd	#3076		#3059 migration: move-out-of-place
-std/http/response-cookies/http-response-cookies.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/http/response-cookies/http-response-cookies.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/http/scripted-http/http-handles-and-values.hd	#3076		#3059 migration: move-out-of-place
-std/http/scripted-http/http-scripted-body-deliveries.hd	#3076		#3059 migration: use-of-moved-value
 std/http/scripted-http/http-scripted-replies.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/http/serving/request-info.hd	#3076		#3059 migration: move-out-of-place
 std/http/serving/scripted-server.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/http/serving/scripted-server.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/http/serving/serve-leases.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/http/serving/serve-leases.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/http/serving/serve-request-providers.hd	#3076		#3059 migration: move-out-of-place
-std/http/serving/serve-workers.hd	#3076		#3059 migration: move-out-of-place
-std/http/status-and-json/http-json.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/http/status-and-json/http-json.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/http/status-and-json/http-status-as-error.hd	#3076		#3059 migration: use-of-moved-value
-std/http/streamed-bodies/body-pipe.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/http/streamed-bodies/body-pipe.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/http/streamed-bodies/serve-streams.hd	#3081		#3059 migration: internal-error
-std/http/wire-host-contract/wire-http-host.hd	#3076		#3059 migration: move-out-of-place
-std/http/wire-messages/response-to-wire.hd	#3076		#3059 migration: use-of-moved-value
-std/http/wire-server/wire-server-host.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/http/wire-server/wire-server-host.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/io/buffered-reading/buf-reader-lines.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/io/buffered-reading/buf-reader-lines.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/io/cursor-positioning/u64-position.hd	#3076		#3059 migration: use-of-moved-value
@@ -416,9 +372,6 @@ std/process/scripted-process/process-scripted-received.hd	#3076	node@optimized	#
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3081		#3059 migration: type-mismatch
 std/regex/searching/regex-prefilter-matches-plain-vm.hd	#3081	node@dev	#3059 migration: type-mismatch
 std/regex/searching/regex-prefilter-matches-plain-vm.hd	#3081	node@optimized	#3059 migration: type-mismatch
-std/remote/homes/a-factory-runs-for-each-call.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/remote/homes/a-factory-runs-for-each-call.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/remote/homes/a-fixed-home-accepts-each-call-record.hd	#3076		#3059 migration: move-out-of-place
 std/remote/homes/a-home-keeps-the-random-and-clock-providers.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/remote/homes/a-home-keeps-the-random-and-clock-providers.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3076	node@dev	#3059 migration: move-out-of-place
@@ -426,12 +379,6 @@ std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3076	node@opti
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3076		#3059 migration: move-out-of-place
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/remote/http/a-handler-reply-decodes-as-the-root-result.hd	#3076		#3059 migration: move-out-of-place
-std/remote/http/an-unreadable-request-body-is-bad-request.hd	#3076	node@dev	#3059 migration: move-out-of-place
-std/remote/http/an-unreadable-request-body-is-bad-request.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/remote/http/refusal-precedes-reading-the-frame.hd	#3076		#3059 migration: move-out-of-place
-std/remote/workers/a-large-reply-comes-back-whole.hd	#3076		#3059 migration: use-of-moved-value
-std/remote/workers/worker-answer-refuses-other-builds-and-invalid-closures.hd	#3076		#3059 migration: use-of-moved-value
 std/serde/map-keys/serde-map-key-round-trip.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
 std/serde/map-keys/serde-map-key-round-trip.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/simd/memory/simd-load-or-at-usize-max-is-all-fill.hd	#3081	node@dev	#3059 migration: unknown-method
@@ -469,3 +416,7 @@ std/time/clock/a-cancelled-cleanup-scope-releases-a-moved-temporary-once.hd	#308
 std/time/clock/a-point-cancelled-after-an-earlier-point-releases-none-of-its-temporaries.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	wasmtime@dev	#3059 migration: runtime-exit
+std/http/serving/request-info.hd	#3081		Collect copies non-Copy T in std/task/map_join_worker; fixture move errors migrated
+std/http/serving/serve-leases.hd	#3081		Collect copies non-Copy T in std/task/map_join_worker; fixture move errors migrated
+std/http/serving/serve-request-providers.hd	#3081		Collect copies non-Copy T in std/task/map_join_worker; fixture move errors migrated
+std/http/serving/serve-workers.hd	#3081		Collect copies non-Copy T in std/task/map_join_worker; fixture move errors migrated

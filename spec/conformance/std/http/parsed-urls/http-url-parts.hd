@@ -15,8 +15,8 @@ tests:
         assert_equal(url.port, .Some(8443), reason="explicit port")
         assert_equal(url.path, "/a/b", reason="decoded path")
         assert_equal(
-            url.query,
-            [("q", "one two"), ("q", "three+four"), ("empty", "")],
+            &url.query,
+            &[("q", "one two"), ("q", "three+four"), ("empty", "")],
             reason="form-style decoded pairs in order",
         )
         assert_equal(url.fragment, .Some("frag ment"), reason="decoded fragment")
@@ -72,7 +72,7 @@ tests:
     it("encoded question marks stay in the path and UTF-8 is encoded once"):
         url := parsed("https://x/a%3Fb")
         assert_equal(url.path, "/a?b", reason="decoded question mark")
-        assert_equal(url.query, [], reason="escaped question mark is not a separator")
+        assert_equal(&url.query, &[], reason="escaped question mark is not a separator")
         assert_equal(url.to_string(), "https://x/a%3Fb", reason="path meaning survives round-trip")
         unicode := parsed("https://x/caf%C3%A9/茶")
         assert_equal(unicode.path, "/café/茶", reason="valid UTF-8 decode")
@@ -84,7 +84,7 @@ tests:
 
     it("an explicit empty query survives until a query writer replaces it"):
         let mut url = parsed("https://x/a?")
-        assert_equal(url.query, [], reason="public list stays empty")
+        assert_equal(&url.query, &[], reason="public list stays empty")
         assert_equal(url.to_string(), "https://x/a?", reason="empty and absent query stay distinct")
         url.add_param("n", 42)
         assert_equal(

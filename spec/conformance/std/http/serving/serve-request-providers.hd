@@ -143,8 +143,8 @@ tests:
             reason="the request cleanup",
         )
         assert_equal(
-            *server.finished,
-            ["RequestEnd.Completed 1", "RequestEnd.Completed 1"],
+            &*server.finished,
+            &["RequestEnd.Completed 1", "RequestEnd.Completed 1"],
             reason="each cleanup logs before its release",
         )
 
@@ -157,7 +157,7 @@ tests:
         )
         $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)), HttpServer=server):
             serve!(clocked).expect("source")
-        assert_equal(*replies, ["1234", "1234"], reason="the request clock replaces the caller's")
+        assert_equal(&*replies, &["1234", "1234"], reason="the request clock replaces the caller's")
 
     it("the handler uses the request client instead of the caller's"):
         http := ScriptedHttp::new()
@@ -167,8 +167,8 @@ tests:
         $.with(Http=ScriptedHttp::new(), HttpServer=server):
             serve!(upstream).expect("source")
         assert_equal(
-            *replies,
-            ["request client", "request client"],
+            &*replies,
+            &["request client", "request client"],
             reason="the request client answers",
         )
 

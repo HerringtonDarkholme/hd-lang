@@ -51,7 +51,7 @@ tests:
                 .Ok(created) =>
                     assert_equal((created.id, created.name), (7, "Ada"), reason="decoded")
                 .Err(_) => assert_equal(true, false, reason="a 201 with JSON decodes")
-        sent := http.received()[0]
+        sent := &http.received()[0]
         assert_equal(sent.method, .Post, reason="POST method")
         assert_equal(sent.header(.ContentType), .Some("application/json"), reason="JSON header")
         assert_equal(
@@ -96,7 +96,7 @@ tests:
                 .Err(.Http(.Status(response))) =>
                     assert_equal(response.status, .InternalServerError, reason="status retained")
                     assert_equal(
-                        response.url.map(fn(value): value.to_string()),
+                        response.url.as_ref().map(fn(value): value.to_string()),
                         .Some("https://example.com/users"),
                         reason="URL retained",
                     )
@@ -115,7 +115,7 @@ tests:
 
     it("a failed decode consumes the body shared by copies"):
         response := Response::status(.Ok).set_text("oops")
-        copy := response
+        copy := response.clone()
         assert_equal(
             response.json::[Created]().err(),
             .Some(BodyError.Json(JsonError.UnexpectedCharacter(0))),
