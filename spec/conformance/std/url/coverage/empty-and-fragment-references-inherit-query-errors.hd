@@ -18,7 +18,7 @@ pub fn main() -> void:
     assert(expected.is_err(), reason="base has preparation error")
     for reference in ["", "#part", "#"]:
         assert_equal(
-            value.resolve(reference).expect("reference").query_as::[Query](),
-            expected,
+            &value.resolve(reference).expect("reference").query_as::[Query](),
+            &expected,
             reason="inherited query inherits error",
         )

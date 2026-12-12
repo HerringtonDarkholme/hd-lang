@@ -16,7 +16,7 @@ tests:
     it("query readers and writers share the form serde codec"):
         let mut url = Url::parse("path?").expect("relative URI")
         value := Query { name: "a b", ids: [+1, +2] }
-        url.set_query_as(value)
+        url.set_query_as(&value)
         assert_equal(url.query_as::[Query](), .Ok(value))
         assert_equal(url.to_string(), "path?name=a%20b&ids=1&ids=2")
         assert_equal(url.param("name"), .Some("a b"))

@@ -11,7 +11,7 @@ struct Blob:
 
 impl Serialize for Blob:
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        out.bytes(self.value)
+        out.bytes(self.value.clone())
 impl Deserialize for Blob:
     fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Blob, R::Error]:
         .Ok(Blob { value: input.bytes("bytes")? })

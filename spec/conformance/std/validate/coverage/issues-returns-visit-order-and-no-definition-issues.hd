@@ -9,7 +9,7 @@ pub fn main() -> void:
     let invalid: ValidationError = .Invalid([first, second], false)
     issues := invalid.issues()
     assert_equal(
-        [for issue in issues => issue.problem.code],
+        [for issue in &issues => issue.problem.code],
         ["first", "second"],
         reason="visit order is retained",
     )

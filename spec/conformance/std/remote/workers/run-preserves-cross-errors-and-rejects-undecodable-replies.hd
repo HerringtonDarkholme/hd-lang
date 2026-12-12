@@ -6,7 +6,7 @@ struct Answer:
     result: Result[List[u8], CrossError]
 impl Workers for Answer:
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
-        self.result
+        self.result.clone()
 
 pub fn main!() -> void:
     for cross in [CrossError.Unreachable, .Unknown, .OtherBuild, .WrongHome]:
