@@ -15,10 +15,10 @@ tests:
         assert_equal(queue.pop_front(), .Some(1))
         queue.push_back(4)
         queue.push_back(5)
-        saved := queue
+        saved := queue.clone()
         queue.reserve(100)
         assert(queue.capacity() >= queue.len() + 100)
-        let order: List[usize] = queue.into_iter().collect()
+        let order: List[usize] = queue.iter().map(fn(value): *value).collect()
         assert_equal(order, [2, 3, 4, 5])
         assert_equal(saved.capacity(), initial)
         queue.push_front(1)

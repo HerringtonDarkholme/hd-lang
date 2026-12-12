@@ -12,7 +12,7 @@ tests:
 
     it("empties the receiver after early return and keeps snapshots"):
         let mut items = { "a": ["one"], "b": ["two"] }
-        snapshot := items
+        snapshot := items.clone()
         drained := first(&mut items)
         assert(drained == "aone" || drained == "btwo", reason="one entry, then an early return")
         assert(items.is_empty())
@@ -34,8 +34,8 @@ tests:
 
     it("drains a nested map without changing another copy"):
         let mut groups = [{ "a": +1 }, { "b": +2 }]
-        snapshot := groups
+        snapshot := groups.clone()
         _ := groups[0].drain()
         assert(groups[0].is_empty())
-        assert_equal(groups[1], { "b": +2 })
-        assert_equal(snapshot[0], { "a": +1 })
+        assert_equal(&groups[1], &{ "b": +2 })
+        assert_equal(&snapshot[0], &{ "a": +1 })
