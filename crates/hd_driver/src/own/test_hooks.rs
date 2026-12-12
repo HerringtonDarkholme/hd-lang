@@ -171,7 +171,9 @@ pub mod metadata {
                 if tag != Tag::Match || topo.loop_of[i] == NONE {
                     continue;
                 }
-                let [decision, _] = *body.record(body.data[i][1]) else {
+                // A match's record is its decision block, then one block
+                // per arm.
+                let Some(&decision) = body.record(body.data[i][1]).first() else {
                     continue;
                 };
                 let Some(&last) = body.record(body.data[decision as usize][0]).last() else {
