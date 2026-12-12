@@ -31,6 +31,10 @@ fn oldest_pushed(users: List[User]) -> string:
     best.name
 
 pub fn main() -> void $ Console:
-    let a = oldest([User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }])
-    let b = oldest_pushed([User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }])
+    let a = oldest(
+        [User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }],
+    )
+    let b = oldest_pushed(
+        [User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }],
+    )
     println("$a $b")
