@@ -8410,6 +8410,7 @@ lang/references/conversions/a-counted-receiver-lent-to-self-is-released-once-whe
 std/validate/coverage/set-validation-visits-invalid-elements.hd	runtime	accept	std/validate.md#r-std-validate.trait.decl
 std/validate/coverage/deque-validation-visits-invalid-elements.hd	runtime	accept	std/validate.md#r-std-validate.trait.decl
 std/collections/set-deque-and-heap-values/collection-clone-bounds.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
+std/collections/heap/heap-noncopy-hole-sift.hd	runtime	accept	std/collections.md#r-std-collections.heap.surface-borrowed
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

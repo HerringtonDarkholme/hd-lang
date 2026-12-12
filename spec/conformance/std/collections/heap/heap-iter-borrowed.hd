@@ -13,14 +13,14 @@ tests:
         for value in [+3, 1, 2]:
             heap.push(value)
         let mut cursor = heap.iter()
-        let mut copy = heap
+        let mut copy = heap.clone()
         copy.push(9)
         assert_equal(copy.pop(), .Some(9))
-        assert_equal(heap.peek(), .Some(3))
+        assert_equal(heap.peek().copied(), .Some(3))
         let seen: List[i32] = [for value in cursor => *value]
         assert_equal(seen, [3, 1, 2])
         heap.push(4)
-        assert_equal(heap.peek(), .Some(4))
+        assert_equal(heap.peek().copied(), .Some(4))
 
     it("an element reference can outlive its cursor"):
         let mut heap: Heap[i32] = Heap::new()

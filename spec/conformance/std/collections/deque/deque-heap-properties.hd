@@ -2,7 +2,7 @@
 # Spec std/collections: std-collections.deque.push, std-collections.deque.pop,
 # std-collections.deque.ends-copy, std-collections.deque.get-copy, std-collections.deque.iter,
 # std-collections.deque.collect, std-collections.heap.push, std-collections.heap.pop,
-# std-collections.heap.peek-copy, std-collections.heap.sorted, std-collections.heap.collect.
+# std-collections.heap.peek-ref, std-collections.heap.sorted-clone, std-collections.heap.collect.
 use std.collections.{Deque, Heap}
 use std.testing.{Choices, assert_equal, it_each, it_prop_with}
 
@@ -13,7 +13,7 @@ enum QueueOp:
     PopFront
     PopBack
 
-@derive(Debug)
+@derive(Clone, Debug)
 struct QueueCase:
     initial: List[i32]
     operations: List[QueueOp]
@@ -23,7 +23,7 @@ enum HeapOp:
     Push(value: i32)
     Pop
 
-@derive(Debug)
+@derive(Clone, Debug)
 struct HeapCase:
     initial: List[i32]
     operations: List[HeapOp]
@@ -149,7 +149,7 @@ fn check_heap(heap: &Heap[i32], model: &List[i32]) -> void:
         reason="heap length counts every value, including duplicates",
     )
     assert_equal(heap.is_empty(), model.is_empty(), reason="heap emptiness follows its length")
-    assert_equal(heap.peek(), last(model), reason="peek reads a largest model value")
+    assert_equal(heap.peek().copied(), last(model), reason="peek reads a largest model value")
     assert_equal(
         &heap.to_sorted_list(),
         model,
