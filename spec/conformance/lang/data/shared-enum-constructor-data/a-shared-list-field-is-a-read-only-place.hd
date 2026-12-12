@@ -1,0 +1,38 @@
+# test: a shared field that is not copied is a read-only place: a `&self` call, an index, a `for` over `&`, a match on `&` and `==` borrow the variant's data
+# Spec 08 Shared Constructor Data: data.shared.no-place; Spec 05 Places: expr.place.enum-shared-field.
+# expect-stdout: 2 sso
+# expect-stdout: export;sso;
+# expect-stdout: 3 seats
+# expect-stdout: true 2
+struct Bag:
+    n: i32
+
+impl Bag:
+    fn get(&self) -> i32:
+        self.n
+
+enum Limit:
+    Seats(names: List[string])
+    Open
+
+enum Plan(features: List[string], limit: Limit, bag: Bag):
+    Free -> Plan(["export"], .Open, Bag { n: 1 })
+    Team -> Plan(["export", "sso"], .Seats(["a", "b", "c"]), Bag { n: 2 })
+
+fn joined(plan: Plan) -> string:
+    let text = ""
+    for feature in &plan.features:
+        text = "${text}${feature};"
+    text
+
+fn seats(plan: Plan) -> string:
+    match &plan.limit:
+        .Seats(names) => "${names.len()} seats"
+        .Open => "open"
+
+pub fn main() -> void $ Console:
+    team := Plan.Team
+    println("${team.features.len()} ${team.features[1]}")
+    println(joined(team))
+    println(seats(team))
+    println("${Plan.Team.features == ["export", "sso"]} ${Plan.Team.bag.get()}")

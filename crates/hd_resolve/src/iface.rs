@@ -1046,10 +1046,12 @@ impl Item {
     pub fn copy_decl(&self) -> CopyDecl {
         let members = match &self.data {
             ItemData::Struct(fs, _) => fs.iter().map(|f| f.ty).collect(),
-            ItemData::Enum {
-                shared, variants, ..
-            } => (shared.iter())
-                .chain(variants.iter().flat_map(|v| &v.fields))
+            // A value holds its payload; its variant's shared data is one
+            // global every value reads (`ref.move.holds`,
+            // `data.shared.no-move`).
+            ItemData::Enum { variants, .. } => variants
+                .iter()
+                .flat_map(|v| &v.fields)
                 .map(|f| f.ty)
                 .collect(),
             // A newtype holds its base by value (`types.newtype.holds`).

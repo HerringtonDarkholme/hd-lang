@@ -704,10 +704,11 @@ phrase := HttpStatus.NotFound.phrase
 2. r[data.shared.named-field] A named constructor parameter is available as a field on the enum value.
 3. r[data.shared.underscore-field] An unnamed parameter uses zero-based tuple-style access, spelled `_0`, `_1`, and so on, as in `StatusCode.NotFound._0`.
 4. r[data.shared.read-only] A shared field is read-only: assigning one is an error, even through a `&mut` reference or a `let mut` binding. Error: `invalid-assignment-target`.
-5. r[data.shared.no-place] A shared field is no place, so a change to its value in place, through a method call or an element store, is an error. Error: `not-writable`.
-6. r[data.shared.payload-fields] Variant payload fields remain available through pattern matching rather than direct field access, because they do not exist on every variant. A direct access is an error. Error: `unknown-field`.
-7. r[data.shared.payload-names] Within one variant, a named payload parameter must not duplicate a named shared constructor parameter, nor another named payload parameter of that variant. Error: `duplicate-field`.
-8. r[data.shared.payload-defaults] Variant payload parameters do not have defaults; writing one is an error. Error: `syntax-error`.
+5. r[data.shared.no-place] A shared field is a read-only place. `&` and a `&self` method call borrow the variant's shared data, so `plan.features.len()` copies nothing. A change to its value in place, through a `&mut self` method call or an element store, is an error. Error: `not-writable`.
+6. r[data.shared.no-move] A read of a shared field whose type is not copied, as a value, would move it out of data that every value of the variant shares. It is an error; borrow the field with `&`, or clone it. Error: `move-out-of-place`.
+7. r[data.shared.payload-fields] Variant payload fields remain available through pattern matching rather than direct field access, because they do not exist on every variant. A direct access is an error. Error: `unknown-field`.
+8. r[data.shared.payload-names] Within one variant, a named payload parameter must not duplicate a named shared constructor parameter, nor another named payload parameter of that variant. Error: `duplicate-field`.
+9. r[data.shared.payload-defaults] Variant payload parameters do not have defaults; writing one is an error. Error: `syntax-error`.
 
 ```text
 enum HttpStatus(code: i32, phrase: string):

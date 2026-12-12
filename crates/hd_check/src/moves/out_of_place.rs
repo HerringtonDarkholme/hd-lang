@@ -9,7 +9,7 @@
 //! So is one out of a top-level binding (`ref.move.out-of-place.global`),
 //! which every function may read.
 
-use hd_base::{HashMap, LocalId, SliceSort as _};
+use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
 use hd_resolve::ItemData;
 use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, Role, Tag, Word, slots};
@@ -37,18 +37,35 @@ pub(super) fn users_of(b: &Body) -> Vec<Vec<(u32, Role)>> {
     users
 }
 
-/// The reads of each whole hidden local.
-pub(super) fn hidden_reads_of(b: &Body, hidden: &[bool]) -> HashMap<LocalId, Vec<u32>> {
+/// The reads of each whole hidden local, and the hidden locals a `Ref`
+/// lends whole: a new object that holds its value for a borrow, as a
+/// `&self` receiver's or an `==` operand's does.
+pub(super) fn hidden_reads_of(
+    b: &Body,
+    hidden: &[bool],
+) -> (HashMap<LocalId, Vec<u32>>, HashSet<LocalId>) {
     let mut reads: HashMap<LocalId, Vec<u32>> = HashMap::default();
+    let mut held = HashSet::default();
     for i in 0..b.len() {
-        if b.tags[i] == Tag::Read
-            && let Some((l, true)) = local_of(b, b.data[i][0])
-            && hidden[l.idx()]
-        {
-            reads.entry(l).or_default().push(w(i));
+        let whole = |i: usize| match local_of(b, b.data[i][0]) {
+            Some((l, true)) if hidden[l.idx()] => Some(l),
+            _ => None,
+        };
+        match b.tags[i] {
+            Tag::Read => {
+                if let Some(l) = whole(i) {
+                    reads.entry(l).or_default().push(w(i));
+                }
+            }
+            Tag::Ref => {
+                if let Some(l) = whole(i) {
+                    held.insert(l);
+                }
+            }
+            _ => {}
         }
     }
-    reads
+    (reads, held)
 }
 
 /// What a place reads through: a binding, read directly or through a
@@ -449,6 +466,21 @@ impl Ck<'_, '_> {
                 From::Earlier => format!(
                     "cannot move an earlier argument out in a default expression, which borrows it; {why}. Borrow with `&`, or clone it"
                 ),
+                // A variant's shared data is a global no item declares
+                // (`data.shared.no-move`).
+                From::Global(def)
+                    if self
+                        .cx
+                        .names
+                        .paths
+                        .kind(hd_base::PathId::from_raw(def.raw()))
+                        == hd_intern::PathKind::Hidden =>
+                {
+                    let name = self.global_name(def);
+                    format!(
+                        "cannot move shared field `{name}` out of the data every value of its variant shares; {why}. Borrow with `&`, or clone it"
+                    )
+                }
                 From::Global(def) => {
                     let name = self.global_name(def);
                     format!(

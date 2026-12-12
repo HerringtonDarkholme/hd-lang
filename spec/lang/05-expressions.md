@@ -55,7 +55,7 @@ calls through a callable value that accepts a store:
 4. r[expr.place.call-update] A call is a place only when its callee's type implements `Update`, as [Callable Values](#callable-values) defines.
 5. r[expr.place.value-forms] `:=` bindings, literals, other calls, arithmetic, and temporary values are not places.
 6. r[expr.place.tuple-field] A tuple element selection such as `pair._0` is a place, as a struct field is. It is writable when the tuple is in a writable place, as [Writable Places](04-type-system.md#writable-places) defines.
-7. r[expr.place.enum-shared-field] A shared enum field such as `status.phrase` is not a place: enum values never change once built.
+7. r[expr.place.enum-shared-field] A shared enum field such as `status.phrase` is a read-only place: enum values never change once built. `&` and a `&self` receiver refer to the variant's shared data itself, as [`data.shared.no-place`](08-data-and-enums.md#r-data.shared.no-place) defines.
 8. r[expr.place.struct-field] A field of a struct value is a place when the struct is in a writable place, as [Writable Places](04-type-system.md#writable-places) defines.
 9. r[expr.place.deref] `*r` with a writable reference `r`, `*mut` or `&mut`, is a place, and so is a field read through one, such as `r.x`, as [Writing Through A Reference](13-values-and-references.md#writing-through-a-reference) defines.
 

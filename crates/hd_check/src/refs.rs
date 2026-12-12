@@ -841,11 +841,26 @@ impl Ck<'_, '_> {
                 }
                 let (r, t) = self.promote_base(r, t, name, e);
                 let Some((idx, ft)) = self.field_of(t, name) else {
-                    // A shared enum field is no place, so a reference to it
-                    // holds a copy (`expr.place.enum-shared-field`).
+                    // A shared enum field is a read-only place: a reference
+                    // to it refers to its variant's data, and nothing
+                    // changes it (`expr.place.enum-shared-field`,
+                    // `data.shared.no-place`).
                     let inner = self.resolved(self.infer.resolve(pool, t));
-                    if let Some((v, vt)) = self.shared_field(r, inner, name, e) {
-                        return Ok(Some(Operand::Value(v, vt)));
+                    if self.shared_param(inner, name).is_some() {
+                        if use_ != PlaceUse::Ref {
+                            self.shared_field_write(inner, name, e);
+                            return Ok(None);
+                        }
+                        if let Some((v, vt)) = self.shared_field_ref(r, inner, name, e)
+                            && let Some((ft, _)) = self.ref_of(vt)
+                        {
+                            let ty = self.deref_ty(ft);
+                            return Ok(Some(Operand::Place(Place {
+                                root: Root::Deref(v, vt),
+                                path: vec![],
+                                ty: self.norm_ty(ty),
+                            })));
+                        }
                     }
                     self.no_field(t, name, e);
                     return Ok(None);
@@ -856,6 +871,16 @@ impl Ck<'_, '_> {
                 Ok(Some(Operand::Value(v, ft)))
             }
         }
+    }
+
+    /// Reports a change to the shared field `name` of the enum type `t`
+    /// in place (`data.shared.no-place`).
+    fn shared_field_write(&mut self, t: Ty, name: &str, e: NodeRef<'_>) {
+        let msg = format!(
+            "the shared field `{name}` of {} is its variant's fixed data, which nothing changes; build a new value instead",
+            self.show(t)
+        );
+        self.err(Code::NotWritable, e, &msg);
     }
 
     /// The element `e`, `xs[k]`, that a write names: the place

@@ -393,6 +393,9 @@ pub(crate) struct Uses {
     users: Vec<Vec<(u32, Role)>>,
     hidden: Vec<bool>,
     hidden_reads: HashMap<LocalId, Vec<u32>>,
+    /// The hidden locals a `Ref` lends whole: new objects whose value a
+    /// borrow sees, so a value stored into one moves there.
+    hidden_held: HashSet<LocalId>,
     /// A guard's twins: the store into one moves nothing, and a guard
     /// that moves one is `move-out-of-place` (`flow.match.guard.borrow`).
     twin: Vec<bool>,
@@ -408,7 +411,7 @@ impl Uses {
         self.root_result_moves = root_result_moves;
         if self.users.len() != b.len() {
             self.users = out_of_place::users_of(b);
-            self.hidden_reads = out_of_place::hidden_reads_of(b, &self.hidden);
+            (self.hidden_reads, self.hidden_held) = out_of_place::hidden_reads_of(b, &self.hidden);
         }
     }
 }
@@ -757,6 +760,7 @@ impl Ck<'_, '_> {
             users: Vec::new(),
             hidden: self.hidden_locals(self.b.body()),
             hidden_reads: HashMap::default(),
+            hidden_held: HashSet::default(),
             twin: self.guard_twins_of(self.b.body()),
             root_result_moves: false,
             life: None,
@@ -1181,6 +1185,10 @@ impl Ck<'_, '_> {
                     Role::Consume => match self.consume_moves(cx, i, v) {
                         Consumed::Moves => true,
                         Consumed::Stays => false,
+                        // A new object that a borrow sees holds the value
+                        // itself (`fn.method.auto-address.temporary`,
+                        // `expr.eq.trait.ref`): the value moves into it.
+                        Consumed::Hidden(h) if cx.hidden_held.contains(&h) => true,
                         Consumed::Hidden(h) => {
                             for &r in cx.hidden_reads.get(&h).into_iter().flatten() {
                                 pass(r, &mut stack);

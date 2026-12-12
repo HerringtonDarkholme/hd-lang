@@ -1,0 +1,14 @@
+# test: reading a shared list field by value would move it out of the data every value of its variant shares; borrowing or cloning it is valid
+# Spec 08 Shared Constructor Data: data.shared.no-move.
+enum Plan(features: List[string]):
+    Free -> Plan(["export"])
+
+fn counted(plan: Plan) -> usize:
+    features := &plan.features
+    features.len()
+
+fn cloned(plan: Plan) -> List[string]:
+    plan.features.clone()
+
+fn moved(plan: Plan) -> List[string]:
+    plan.features # diagnostic: move-out-of-place

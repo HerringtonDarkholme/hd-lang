@@ -1416,6 +1416,34 @@ impl Ck<'_, '_> {
         name: &str,
         n: NodeRef<'_>,
     ) -> Option<(Ref, Ty)> {
+        self.shared_field_as(r, t, name, false, n)
+    }
+
+    /// A shared reference to the shared field `name` of the enum value
+    /// `r` (`expr.place.enum-shared-field`): the address of its variant's
+    /// global, chosen by a `SwitchTag` chain, and the field's type. The
+    /// field is a read-only place, so `&` and a `&self` receiver borrow
+    /// the variant's data instead of copying it.
+    pub(crate) fn shared_field_ref(
+        &mut self,
+        r: Ref,
+        t: Ty,
+        name: &str,
+        n: NodeRef<'_>,
+    ) -> Option<(Ref, Ty)> {
+        let (v, ft) = self.shared_field_as(r, t, name, true, n)?;
+        Some((v, self.ref_ty(ft, false, false)))
+    }
+
+    /// [`Self::shared_field`], or with `by_ref` [`Self::shared_field_ref`].
+    fn shared_field_as(
+        &mut self,
+        r: Ref,
+        t: Ty,
+        name: &str,
+        by_ref: bool,
+        n: NodeRef<'_>,
+    ) -> Option<(Ref, Ty)> {
         let (field, ft) = self.shared_param(t, name)?;
         let pool = self.pool();
         let hd_types::TyData::Adt(AdtId::Declared(def), _) = pool.get(t) else {
@@ -1434,24 +1462,48 @@ impl Ck<'_, '_> {
         if globals.is_empty() {
             return None;
         }
-        Some((self.shared_chain(r, &globals, 0, ft, n), ft))
+        Some((self.shared_chain(r, &globals, 0, (ft, by_ref), n), ft))
     }
 
-    fn shared_chain(&mut self, r: Ref, globals: &[DefId], k: usize, ft: Ty, n: NodeRef<'_>) -> Ref {
-        let get = |ck: &mut Self, g: DefId| ck.b.read_global(g, ft, n.index());
+    /// The value, or with `by_ref` the address, of global `globals[k]`
+    /// or a later one, chosen by the tag of `r`.
+    fn shared_chain(
+        &mut self,
+        r: Ref,
+        globals: &[DefId],
+        k: usize,
+        (ft, by_ref): (Ty, bool),
+        n: NodeRef<'_>,
+    ) -> Ref {
+        let rt = if by_ref {
+            self.ref_ty(ft, false, false)
+        } else {
+            ft
+        };
+        let get = |ck: &mut Self, g: DefId| {
+            if by_ref {
+                let word = ck.b.place(&hd_tir::ir::Place {
+                    root: hd_tir::ir::PlaceRoot::Global(g, ft),
+                    proj: vec![],
+                });
+                ck.b.emit(Tag::Ref, word, 0, rt, n.index())
+            } else {
+                ck.b.read_global(g, ft, n.index())
+            }
+        };
         if k + 1 >= globals.len() {
             return get(self, globals[k]);
         }
         let then_b = self.b.open_block();
         let v = get(self, globals[k]);
-        let then = self.b.close_block(then_b, Some(v), ft, n.index());
+        let then = self.b.close_block(then_b, Some(v), rt, n.index());
         let else_b = self.b.open_block();
-        let w = self.shared_chain(r, globals, k + 1, ft, n);
-        let other = self.b.close_block(else_b, Some(w), ft, n.index());
+        let w = self.shared_chain(r, globals, k + 1, (ft, by_ref), n);
+        let other = self.b.close_block(else_b, Some(w), rt, n.index());
         let rec = self
             .b
             .refs_record(&[Ref(u32::try_from(k).unwrap_or(0)), then, other]);
-        self.b.emit(Tag::SwitchTag, r.0, rec, ft, n.index())
+        self.b.emit(Tag::SwitchTag, r.0, rec, rt, n.index())
     }
 
     /// A top-level binding read from any body of the module.

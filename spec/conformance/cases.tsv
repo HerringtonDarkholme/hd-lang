@@ -4596,6 +4596,9 @@ lang/annotations/typed-derivation/facts/fact-evaluation-cycle.hd	runtime	panic:f
 lang/annotations/typed-derivation/facts/fact-unread-never-evaluated.hd	runtime	accept	lang/14-annotations.md#r-annot.fact.eval.unread
 lang/data/shared-enum-constructor-data/shared-enum-fact-evaluation.hd	runtime	accept	lang/08-data-and-enums.md#r-data.shared.module-init
 lang/data/shared-enum-constructor-data/shared-enum-readonly-collection.hd	type	reject:not-writable	lang/08-data-and-enums.md#r-data.shared.no-place
+lang/data/shared-enum-constructor-data/a-shared-list-field-is-a-read-only-place.hd	runtime	accept	lang/08-data-and-enums.md#r-data.shared.no-place
+lang/data/shared-enum-constructor-data/a-mut-self-call-on-a-shared-field-is-not-writable.hd	type	reject:not-writable	lang/08-data-and-enums.md#r-data.shared.no-place
+lang/data/shared-enum-constructor-data/a-shared-list-field-cannot-move-out.hd	type	reject:move-out-of-place	lang/08-data-and-enums.md#r-data.shared.no-move
 lang/data/enum-declarations/enum-value-fixed-at-construction.hd	runtime	accept	lang/08-data-and-enums.md#r-data.enum.immutable
 lang/data/typed-derivation-of-data-and-enums/derive-members-of-data-and-enums.hd	runtime	accept	lang/08-data-and-enums.md#typed-derivation-of-data-and-enums
 lang/data/representation-and-garbage-collection/reference-cycles-are-ordinary-data.hd	runtime	accept	lang/08-data-and-enums.md#r-data.repr.gc

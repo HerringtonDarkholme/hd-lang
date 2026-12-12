@@ -1,0 +1,14 @@
+# test: a `&mut self` call on a shared field that is a struct is an error: the variant's data never changes
+# Spec 08 Shared Constructor Data: data.shared.no-place.
+struct Bag:
+    n: i32
+
+impl Bag:
+    fn bump(&mut self) -> void:
+        self.n += 1
+
+enum Plan(bag: Bag):
+    Free -> Plan(Bag { n: 1 })
+
+fn grow(plan: Plan) -> void:
+    plan.bag.bump() # diagnostic: not-writable

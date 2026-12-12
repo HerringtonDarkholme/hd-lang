@@ -119,15 +119,23 @@ impl Ck<'_, '_> {
                 self.global_binding(s).map(|g| g.ty)
             }
             SyntaxKind::FieldExpr => {
+                // `Enum.Variant.shared` names its variant's shared data, a
+                // read-only place (`expr.place.enum-shared-field`).
+                if let Some(t) = self.peek_shared_of_variant(e) {
+                    return Some(t);
+                }
                 // `ref.read.auto`: through every reference level.
                 let mut base = self.peek_place_ty(*kids.first()?)?;
                 while let Some((inner, _)) = self.ref_of(base) {
                     base = self.deref_ty(inner);
                 }
                 let name = self.cx.src.text(self.cx.src.last(e));
+                // A shared enum field is a read-only place
+                // (`expr.place.enum-shared-field`).
                 self.field_of(base, name)
                     .or_else(|| self.tuple_elem_of(base, name))
                     .map(|(_, t)| t)
+                    .or_else(|| self.shared_param(base, name).map(|(_, t)| t))
             }
             SyntaxKind::DerefExpr => {
                 let (inner, _) = self.ref_of(self.peek_place_ty(*kids.first()?)?)?;
@@ -156,6 +164,47 @@ impl Ck<'_, '_> {
                 .filter(|&(at, _)| at == e.index())
                 .map(|(_, t)| t),
         }
+    }
+
+    /// The type of the shared field `e`, `Enum.Variant.name`, of a
+    /// variant of a non-generic enum named in scope.
+    fn peek_shared_of_variant(&self, e: NodeRef<'_>) -> Option<Ty> {
+        let kids = e.kids();
+        let [variant] = kids.as_slice() else {
+            return None;
+        };
+        let heads = variant.kids();
+        let [head] = heads.as_slice() else {
+            return None;
+        };
+        if variant.kind() != SyntaxKind::FieldExpr || head.kind() != SyntaxKind::NameExpr {
+            return None;
+        }
+        let text = self.cx.src.text(self.cx.src.first(*head));
+        if self.find_local(self.sym_of(*head)).is_some() {
+            return None;
+        }
+        let Some(crate::ty::Named::Item(def)) = self.scope_name(text) else {
+            return None;
+        };
+        let item = self.cx.lookup.item(def)?;
+        let hd_resolve::ItemData::Enum { variants, .. } = &item.data else {
+            return None;
+        };
+        if !item.generics.is_empty() {
+            return None;
+        }
+        let vname = self.cx.src.text(self.cx.src.last(*variant));
+        if !variants.iter().any(|v| self.cx.names.text(v.name) == vname) {
+            return None;
+        }
+        let pool = self.pool();
+        let t = pool.intern_ty(&TyData::Adt(
+            hd_types::AdtId::Declared(def),
+            hd_types::TyList::EMPTY,
+        ));
+        let name = self.cx.src.text(self.cx.src.last(e));
+        self.shared_param(t, name).map(|(_, ft)| ft)
     }
 
     /// The root of `e`'s projection chain: below every field, tuple
