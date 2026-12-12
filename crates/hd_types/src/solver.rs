@@ -3277,12 +3277,16 @@ impl<'s, 'a> Search<'s, 'a> {
         // `Clone` of a type that no impl head matches holds when the type
         // is `Copy` (`ref.clone.copy`), as rustc's builtin `Clone`
         // candidates answer the types no impl can name. The one sub-goal
-        // is `Copy` itself, so a parameter's environment answers it.
+        // is `Copy` itself, so a parameter's environment answers it. A
+        // known head with variables inside, `List[{integer}]`, takes the
+        // candidate too: its `Copy` sub-goal waits for the variables, as
+        // rustc selects `Clone` for `vec![1, 2]` before the literal's
+        // type is known. Only a bare variable has no candidate yet.
         if yes.is_empty()
             && maybes == 0
             && tref.trait_ == sealed.clone
             && sealed.clone != DefId::NONE
-            && !pool.has_infer(self_ty)
+            && !matches!(pool.get(self_ty), TyData::Infer(_))
         {
             let row = Row::Holds(BuiltinImpl::Clone, vec![self_ty]);
             let (o, h) = self.supplied(key, cg, sealed.copy, row, depth, root)?;

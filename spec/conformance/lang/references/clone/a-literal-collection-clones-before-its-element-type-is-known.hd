@@ -1,0 +1,10 @@
+# expect-stdout: 3 1 1
+# test: a list or map whose element type a literal still has to settle clones through Copy
+# Spec lang/13 ref.clone.copy.
+pub fn main() -> void $ Console:
+    nums := [+1, +2]
+    copy := nums.clone()
+    names := {"a": 1}
+    again := names.clone()
+    pair := (+1, [2.5]).clone()
+    println("${copy[0] + copy[1]} ${again.len()} ${pair._1.len()}")
