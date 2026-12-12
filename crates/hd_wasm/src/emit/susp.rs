@@ -278,11 +278,20 @@ impl Em<'_, '_, '_> {
         // three arguments, the second a `Ptr`.
         let inner = self.susp_inner(self.ptr_target(self.ty_of(args[1])));
         let elem = self.elem_of(inner)?;
-        for &a in &args[..3] {
-            self.comp(a, 0)?;
-        }
+        self.frame_tasks(args)?;
         self.f.helper(Helper::All { part: 0, elem });
         self.store(i)
+    }
+
+    /// A list frame's tasks, `(&mut tasks, base, len)`, as the frame's
+    /// `(base, len)`: the reference only lends the list for the frame's
+    /// life, which its caller's ownership keeps alive and unmoved
+    /// (`ref.dep.call`), so the frame holds no count of it.
+    pub(super) fn frame_tasks(&mut self, args: &[u32]) -> StageResult<()> {
+        self.comp(args[0], 0)?;
+        self.f.op(I::Drop);
+        self.comp(args[1], 0)?;
+        self.comp(args[2], 0)
     }
 
     pub(super) fn range(&self, x: u32) -> Option<(u32, u32)> {

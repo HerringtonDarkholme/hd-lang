@@ -4275,10 +4275,8 @@ impl Em<'_, '_, '_> {
                 let inner = self.susp_inner(self.ty_of(i));
                 let results = self.vals(inner)?;
                 let counted = crate::rt::counted_of(self.input, self.m, inner)?;
-                // `(owner, base, len)`, as `task_all_frame`'s.
-                for &a in &args[..3] {
-                    self.comp(a, 0)?;
-                }
+                // `(&mut tasks, base, len)`, as `task_all_frame`'s.
+                self.frame_tasks(args)?;
                 self.f.helper(Helper::Race {
                     part: 0,
                     results,
