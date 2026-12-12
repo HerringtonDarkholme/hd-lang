@@ -70,7 +70,7 @@ impl At {
     fn memory(&self) -> (u32, u32) {
         match self {
             Self::Mem(a, off) => (*a, *off),
-            // ruled out: rooted stores reach memory through Elem/Deref;
+            // ruled out: rooted stores reach memory through a Deref;
             // counted_ref addresses a payload's borrowed base in memory.
             Self::Vals(_) | Self::Globals(..) => {
                 super::required(None, "the checked place must reach memory")
@@ -540,22 +540,17 @@ impl Em<'_, '_, '_> {
         let mut from = upto;
         if let Some(through) = head {
             from += 1;
-            (at, ty) = match (p.proj[upto], through) {
-                (Proj::Elem(_), _) => return Err(no_elem()),
-                (_, through) => {
-                    // ruled out: last_through selects only Elem/Deref; the
-                    // Elem arms leave a checked reference with its target.
-                    assert!(
-                        through.is_some(),
-                        "last_through must state the Deref target"
-                    );
-                    let (target, fat) = through.as_slice()[0];
-                    if fat {
-                        (at, target)
-                    } else {
-                        (At::Mem(self.at_i32(&at), 0), target)
-                    }
-                }
+            // ruled out: last_through selects only a Deref, and states
+            // its target.
+            assert!(
+                through.is_some(),
+                "last_through must state the Deref target"
+            );
+            let (target, fat) = through.as_slice()[0];
+            (at, ty) = if fat {
+                (at, target)
+            } else {
+                (At::Mem(self.at_i32(&at), 0), target)
             };
         }
         let Some(path) = fields(&p.proj[from..]) else {
@@ -830,7 +825,7 @@ impl Em<'_, '_, '_> {
                 self.read_part(i, r, &leaves, part)?;
             } else {
                 let declared = self.declared_referent(&p, d)?;
-                // ruled out: steps follow last_through's final Elem/Deref.
+                // ruled out: steps follow last_through's final Deref.
                 let (at, ty) = self.walk_steps(At::Mem(r, 0), declared, steps)?;
                 self.push_at(&at, ty)?;
                 self.store(i)?;
@@ -959,8 +954,7 @@ impl Em<'_, '_, '_> {
     /// whole local that borrows ([`Em::loan_locals`]) takes it with no
     /// count, and `NONE` (an empty initialization) not at all; a whole
     /// top-level binding in its static slot releases its old value after
-    /// the write, as a cell does ([`Em::replace_late`]). The passes'
-    /// `IsUnique` came before a store into an element.
+    /// the write, as a cell does ([`Em::replace_late`]).
     pub(super) fn place_store(&mut self, i: u32) -> StageResult<()> {
         if self.mem_store(i)? {
             return Ok(());
@@ -999,9 +993,6 @@ impl Em<'_, '_, '_> {
                 return self.write_new(Dst::Locals(ls), &Src::Ref(v));
             }
             Some(_) if v == NONE => return Ok(()),
-            // Stage 1's store into a value's element does not test its
-            // value.
-            None if !rooted && matches!(p.proj.first(), Some(Proj::Elem(_))) => {}
             _ if v != NONE && self.diverges(v) => {
                 self.f.op(I::Unreachable);
                 return Ok(());
@@ -1073,16 +1064,11 @@ impl Em<'_, '_, '_> {
         let tag = self.b.tags[i as usize];
         let t = self.at_root_ty(p.root);
         let rooted = self.rooted_at(i);
-        // ruled out: rooted stores have an Elem/Deref; the checker
+        // ruled out: rooted stores have a Deref; the checker
         // borrows a pattern payload rather than storing a Variant path.
         debug_assert!(tag != Tag::Store || !rooted || last.is_some());
         let at = match (p.root, last) {
             _ if rooted => return Ok(None),
-            (PlaceRoot::Value(_), Some((0, _)))
-                if tag != Tag::Ref && matches!(p.proj[0], Proj::Elem(_)) =>
-            {
-                return Err(no_elem());
-            }
             (root, Some((0, through)))
                 if tag == Tag::Store || tag == Tag::Read && matches!(through, Some((_, false))) =>
             {
@@ -1119,7 +1105,7 @@ impl Em<'_, '_, '_> {
                 return self.at_root(root).map(Some);
             }
             // ruled out: checker stores address a local/global or use
-            // Elem/Deref; inst_tag handles raw-pointer stores.
+            // a Deref; inst_tag handles raw-pointer stores.
             _ => super::required(None, "a checked store must have a writable start"),
         };
         Ok(Some((at, t)))
@@ -1243,17 +1229,12 @@ impl Em<'_, '_, '_> {
     /// Whether place `p` takes the walk ([`Em::rooted_at`]).
     pub(super) fn rooted(p: &Place) -> bool {
         let global = matches!(p.root, PlaceRoot::Global(..));
-        // A store folded through memory behind another value
-        // (`[*%r [%i]]`, `[%v [%i] [%j]]`).
+        // A store folded through memory behind another value (`[**%r]`).
         let behind = matches!(p.root, PlaceRoot::Value(_))
-            && p.proj
-                .iter()
-                .filter(|s| matches!(s, Proj::Elem(_) | Proj::Deref))
-                .count()
-                > 1;
+            && p.proj.iter().filter(|s| matches!(s, Proj::Deref)).count() > 1;
         (behind || matches!(p.root, PlaceRoot::Local(_) | PlaceRoot::Global(..)))
             && p.proj.iter().enumerate().any(|(k, s)| match s {
-                Proj::Elem(_) | Proj::Variant(_) => true,
+                Proj::Variant(_) => true,
                 Proj::Deref => k > 0 || global,
                 Proj::Field(_) => false,
             })
@@ -1379,13 +1360,10 @@ impl Em<'_, '_, '_> {
 
     /// Walks the steps of `p` up to step `upto` from its root's value
     /// (`docs/compiler/tir-v2.md`, "Places"): a field picks its part, a
-    /// variant its payload field, an element its slot in the buffer,
-    /// bounds-checked (unchecked where a proof cleared step `k` of `i`,
-    /// against the length local where a proof keeps one).
-    /// A dereference of a reference goes to its referent's address. So
-    /// every dereference before
-    /// `upto` is followed, by `upto`, by another element or dereference, or
-    /// by fields and variants down to one 32-bit value.
+    /// variant its payload field, and a dereference of a reference goes to
+    /// its referent's address. So every dereference before `upto` is
+    /// followed, by `upto`, by another dereference, or by fields and
+    /// variants down to one 32-bit value.
     pub(super) fn walk_place(
         &mut self,
         i: u32,
@@ -1394,9 +1372,6 @@ impl Em<'_, '_, '_> {
         start: Option<(At, Ty)>,
     ) -> StageResult<(At, Ty)> {
         let steps = &p.proj[..upto];
-        let mut k = 0;
-        let mut at;
-        let mut ty;
         if let Some(&(step, o)) = self.walked_access.get(&i).filter(|&&(step, _)| {
             step > 0
                 && step <= steps.len()
@@ -1405,28 +1380,14 @@ impl Em<'_, '_, '_> {
             // The borrow check just loaded the pointer at `step`: the walk
             // resumes at its dereference, with that prefix's checks done.
             // It replaces `start`, which only places the root.
-            ty = self.walk_ty(self.at_root_ty(p.root), &steps[..step])?;
-            at = At::Vals(vec![o]);
-            k = step;
-        } else {
-            (at, ty) = match start {
-                Some(s) => s,
-                None => self.at_root(p.root)?,
-            };
+            let ty = self.walk_ty(self.at_root_ty(p.root), &steps[..step])?;
+            return self.walk_steps(At::Vals(vec![o]), ty, &steps[step..]);
         }
-        while k < steps.len() {
-            let Proj::Elem(_) = steps[k] else {
-                let next = steps[k + 1..]
-                    .iter()
-                    .position(|s| matches!(s, Proj::Elem(_)))
-                    .map_or(steps.len(), |x| k + 1 + x);
-                (at, ty) = self.walk_steps(at, ty, &steps[k..next])?;
-                k = next;
-                continue;
-            };
-            return Err(no_elem());
-        }
-        Ok((at, ty))
+        let (at, ty) = match start {
+            Some(s) => s,
+            None => self.at_root(p.root)?,
+        };
+        self.walk_steps(at, ty, steps)
     }
 
     /// The type of a place's root.
@@ -1445,7 +1406,6 @@ impl Em<'_, '_, '_> {
         while let Some(&step) = steps.next() {
             match step {
                 Proj::Field(f) => ty = self.path_step(ty, f)?.0,
-                Proj::Elem(_) => return Err(no_elem()),
                 Proj::Deref => ty = self.checked_ref_target(ty).0,
                 Proj::Variant(v) => {
                     let f = place_field(steps.next());
@@ -1456,8 +1416,7 @@ impl Em<'_, '_, '_> {
         Ok(ty)
     }
 
-    /// Walks `steps`, which hold no element, from `at` of type `ty`
-    /// ([`Em::walk_place`]).
+    /// Walks `steps` from `at` of type `ty` ([`Em::walk_place`]).
     fn walk_steps(&mut self, mut at: At, mut ty: Ty, steps: &[Proj]) -> StageResult<(At, Ty)> {
         let mut steps = steps.iter();
         while let Some(&step) = steps.next() {
@@ -1469,10 +1428,7 @@ impl Em<'_, '_, '_> {
                     let f = place_field(steps.next());
                     (at, ty) = self.at_variant(&at, ty, v, f)?;
                 }
-                step => {
-                    // ruled out: walk_place splits before each Elem; other
-                    // callers pass the suffix after last_through's final step.
-                    assert!(matches!(step, Proj::Deref), "plain walks exclude Elem");
+                Proj::Deref => {
                     let (target, fat) = self.checked_ref_target(ty);
                     // ruled out: trait values have no fields; terminal fat
                     // reads/refs run in place_read/counted_ref, not this walk.
@@ -1485,21 +1441,13 @@ impl Em<'_, '_, '_> {
         Ok((at, ty))
     }
 
-    /// The index of the last step of `p` that goes into memory (an element
-    /// or a dereference), with whether it is a dereference of a reference
-    /// that only fields and variants follow: its referent is then read,
-    /// written or addressed through the reference's address.
+    /// The index of the last step of `p` that goes into memory, a
+    /// dereference, with the reference's target: its referent is then
+    /// read, written or addressed through the reference's address.
     pub(super) fn last_through(&self, p: &Place) -> StageResult<Option<(usize, Option<Referent>)>> {
-        let Some(d) = p
-            .proj
-            .iter()
-            .rposition(|s| matches!(s, Proj::Elem(_) | Proj::Deref))
-        else {
+        let Some(d) = p.proj.iter().rposition(|s| matches!(s, Proj::Deref)) else {
             return Ok(None);
         };
-        if p.proj[d] != Proj::Deref {
-            return Ok(Some((d, None)));
-        }
         let ty = self.walk_ty(self.at_root_ty(p.root), &p.proj[..d])?;
         Ok(Some((d, self.cx().reference(ty))))
     }
@@ -1522,7 +1470,7 @@ fn place_field(step: Option<&Proj>) -> u32 {
     match step {
         Some(Proj::Field(f)) => *f,
         // ruled out: checker patterns and TirBuilder::payload pair Variant
-        // with Field; counted_ref splits only at Elem/Deref or the end.
+        // with Field; counted_ref splits only at a Deref or the end.
         _ => super::required(None, "a checked place suffix must name its Field"),
     }
 }
@@ -1560,10 +1508,4 @@ pub(super) fn ref_layout(
         leaves: mem.leaves,
         counted: crate::rt::counted_of(input, m, ty)?,
     })
-}
-
-/// ruled out: no type has element places since `List` and `Map` are std
-/// structs, whose elements code reaches through `Index` and pointers.
-fn no_elem() -> hd_base::NotImplemented {
-    hd_base::NotImplemented::bug(hd_base::Stage::Emit, "a place with an element step")
 }

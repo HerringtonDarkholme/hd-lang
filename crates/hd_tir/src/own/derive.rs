@@ -28,14 +28,14 @@ use hd_base::SliceSort as _;
 use super::flow::{Backward, BitArena, Flow, backward};
 use super::{Loc, OwnCx, Pass, Role, Tri, consumes, fill, operands, splice};
 use crate::ir::{
-    Body, BodyKind, DEREF, ELEM, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref,
-    Root, Tag, Topology, local_flags, ref_word, sub_flags, u32_of,
+    Body, BodyKind, DEREF, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref, Root, Tag,
+    Topology, local_flags, ref_word, sub_flags, u32_of,
 };
 
 /// How far [`Tables::source`] follows a place: a read's or a write's
 /// own steps up to the first candidate read it is rooted at (`Read`,
-/// `Write`), or only the first place (`First`), which is all a `Drop`, a
-/// move or an `IsUnique` records.
+/// `Write`), or only the first place (`First`), which is all a `Drop` or a
+/// move records.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Walk {
     Read,
@@ -68,15 +68,13 @@ struct Source {
     /// declared `&T` or `&mut T`: (its local, k).
     excl: Option<(u32, u32)>,
     /// It lies behind a parameter declared `&T` the body never stores, one
-    /// dereference deep, then fields and elements: frozen for the whole
+    /// dereference deep, then fields: frozen for the whole
     /// call (`ref.excl.shared`), so no call changes it ([`frozen_params`]).
     frozen: bool,
     /// All or a field path of a parameter the body never stores, whose
     /// count the frame holds across a suspension point.
     frame: bool,
-    /// Whether a place below with an element step would be `heap`.
-    elem_heap: bool,
-    /// Whether a link goes behind a reference or into a buffer.
+    /// Whether a link goes behind a reference.
     behind: bool,
 }
 
@@ -89,7 +87,7 @@ enum Dropped {
 }
 
 /// One write at one place: its steps below that place, the last step that
-/// goes behind a reference or into a buffer (`cut`), and whether the place is
+/// goes behind a reference (`cut`), and whether the place is
 /// the write's own.
 #[derive(Clone, Copy)]
 struct Write {
@@ -160,9 +158,7 @@ struct Local {
     /// lent to calls whose results carry no local reference.
     binding_lends_only: bool,
     escapes: bool,
-    changed: bool,
     captured: bool,
-    fresh: bool,
     dropped: bool,
     /// The body owns none of it, once solved.
     unowned: bool,
@@ -218,7 +214,7 @@ pub(crate) struct Tables {
     mask: Vec<u64>,
     /// Each bit's own walk ([`Tables::source`]), the steps it adds to its
     /// parent's, and how a binding parent is reached.
-    walked: Vec<(Source, (bool, bool), Option<bool>)>,
+    walked: Vec<(Source, bool, Option<bool>)>,
     /// The bits, parents first, and each one's effective source.
     order: Vec<u32>,
     eff: Vec<Effective>,
@@ -236,9 +232,8 @@ pub(crate) struct Tables {
     stop: u32,
     /// The parent the last walk stopped at ([`Bit::value`]), or `NONE`.
     value: u32,
-    /// Whether the steps up to the `value` parent dereference, and whether
-    /// one indexes a buffer.
-    steps: (bool, bool),
+    /// Whether the steps up to the `value` parent dereference.
+    steps: bool,
     /// The `value` parent is what a binding holds (`Some`), reached through
     /// locals only (`Some(true)`): a frame slot stays one.
     bound: Option<bool>,
@@ -313,9 +308,7 @@ impl Tables {
             shared_lends_only: true,
             binding_lends_only: true,
             escapes: false,
-            changed: false,
             captured: false,
-            fresh: true,
             dropped: false,
             unowned: false,
         };
@@ -357,13 +350,13 @@ impl Tables {
         self.chain.clear();
         self.stop = NONE;
         self.value = NONE;
-        self.steps = (false, false);
+        self.steps = false;
         self.bound = None;
         let locals = u32_of(b.local_ty.len());
         let mut out = Source::default();
         let (mut word, mut below_start, mut below) = (word, 0, 0);
-        let (mut derefs, mut elem, mut first_deref) = (0, false, false);
-        let (mut seen_deref, mut above, mut pinned) = (false, false, false);
+        let (mut derefs, mut first_deref) = (0, false);
+        let (mut seen_deref, mut above) = (false, false);
         // Whether the walk went through a value: a borrow rooted at one is
         // of no frame slot of a parameter, though that value was read out of
         // one (a moved `match` subject), so it may not cross a suspension.
@@ -375,7 +368,7 @@ impl Tables {
             let p = b.view(word);
             let start = u32_of(self.chain.len());
             let first = p.first(b) == Some(Proj::Deref);
-            let (mut d, e) = p.push_steps(b, &mut self.chain);
+            let mut d = p.push_steps(b, &mut self.chain);
             if std::mem::take(&mut handle) && self.chain.pop_if(|c| *c == DEREF).is_some() {
                 d -= 1;
             }
@@ -388,13 +381,12 @@ impl Tables {
                 first_deref = first;
             }
             derefs += d;
-            elem |= e;
             let link = Link {
                 key: NONE,
                 start,
                 own,
                 len: own + below,
-                behind: d > 0 || e,
+                behind: d > 0,
             };
             (below_start, below) = (start, own + below);
             match p.root {
@@ -405,7 +397,7 @@ impl Tables {
                         // The read the binding holds is the parent, while
                         // the binding borrows ([`effective`]).
                         self.value = f.bit;
-                        self.steps = (derefs > 0, elem);
+                        self.steps = derefs > 0;
                         self.bound = Some(!through_value);
                     }
                     if f.holds != NONE {
@@ -413,13 +405,12 @@ impl Tables {
                     }
                     let param = b.local_flags[l as usize] & local_flags::PARAM != 0;
                     out.known = !f.escapes || self.capture_drops.immutable_cell(l as usize);
-                    out.elem_heap = derefs > 0 || param || !f.fresh || f.reached;
-                    out.heap = derefs > 0 || (elem && out.elem_heap);
+                    out.heap = derefs > 0;
                     let one = derefs == 1 && first_deref && !above;
                     out.excl =
                         (one && f.excl != NONE && (!param || f.stores == 0)).then_some((l, f.excl));
                     out.frozen = one && f.shared && f.stores == 0;
-                    out.frame = param && f.stores == 0 && derefs == 0 && !elem && !through_value;
+                    out.frame = param && f.stores == 0 && derefs == 0 && !through_value;
                     return out;
                 }
                 Root::Value(v) => {
@@ -439,12 +430,6 @@ impl Tables {
                         key: locals + v,
                         ..link
                     });
-                    if pinned {
-                        out.known = true;
-                        out.heap = derefs > 0;
-                        out.elem_heap = out.heap;
-                        return out;
-                    }
                     if b.tags[v as usize] == Tag::Read {
                         let parent = self.v[v as usize].bit;
                         if walk != Walk::First
@@ -454,7 +439,7 @@ impl Tables {
                         {
                             // `sources` folds the parent's source in.
                             self.value = parent;
-                            self.steps = (derefs > 0, elem);
+                            self.steps = derefs > 0;
                             out.known = true;
                             return out;
                         }
@@ -476,28 +461,15 @@ impl Tables {
                         word = local | crate::ir::place::BARE_LOCAL;
                         continue;
                     }
-                    if own == 0
-                        && below > 0
-                        && self.chain.get(start as usize) == Some(&DEREF)
-                        && b.pinned_element_ref(v as usize)
-                    {
-                        word = b.data[v as usize][0];
-                        (below_start, below) = (start + 1, below - 1);
-                        derefs -= 1;
-                        pinned = true;
-                        continue;
-                    }
                     out.known = true;
-                    out.heap = (derefs > 0 || elem)
-                        && !(self.chain[..] == [DEREF] && b.provider_ref(v as usize));
-                    out.elem_heap = true;
+                    out.heap =
+                        derefs > 0 && !(self.chain[..] == [DEREF] && b.provider_ref(v as usize));
                     return out;
                 }
                 Root::Global(..) => {
                     self.links.push(link);
                     out.known = true;
                     out.heap = true;
-                    out.elem_heap = true;
                     return out;
                 }
                 _ => return out,
@@ -513,10 +485,7 @@ impl Tables {
                 continue;
             }
             let path = &self.chain[link.start as usize..(link.start + link.len) as usize];
-            let cut = path
-                .iter()
-                .rposition(|&c| c == ELEM || c == DEREF)
-                .map_or(NONE, u32_of);
+            let cut = path.iter().rposition(|&c| c == DEREF).map_or(NONE, u32_of);
             let start = u32_of(self.wpaths.len());
             self.wpaths.extend_from_slice(path);
             self.writes.push(Write {
@@ -561,7 +530,6 @@ impl Tables {
         (p.whole()
             && b.local_flags[l as usize] & local_flags::PARAM == 0
             && (!f.reached || f.binding_lends_only)
-            && !f.changed
             && !f.captured
             && f.stores == 1
             && f.dropped)
@@ -752,16 +720,8 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                 if b.view(a).whole() || !neutral[i] || b.local_flags[l] & local_flags::PARAM != 0 {
                     t.l[l].stores += 1;
                 }
-                // A fresh value shares its header with no place.
-                t.l[l].fresh &= Ref(w).as_inst().is_none_or(|_| {
-                    matches!(
-                        b.tags.get(w as usize),
-                        Some(Tag::Call | Tag::CallValue | Tag::DefaultCall | Tag::Read)
-                    )
-                });
             }
             (Tag::Ref, Some(l)) => t.l[l].reached = true,
-            (Tag::IsUnique, Some(l)) => t.l[l].changed = true,
             (Tag::Closure, _) => {
                 let rec = b.record(w);
                 for c in rec[0] as usize..(rec[0] + rec[1]) as usize {
@@ -820,19 +780,16 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                 Role::Arg(_) => consumes(b, cx, i, op, NONE),
                 Role::Dropped => false,
                 // A reference into the value's own storage outlives the read;
-                // one to a referent does not, nor does a loop's element
-                // reference into the buffer the read pins.
+                // one to a referent does not.
                 Role::Lend if tag == Tag::Ref => {
                     let p = b.view(a);
-                    (matches!(p.root, Root::Const(_)) || p.first(b) != Some(Proj::Deref))
-                        && !b.pinned_element_ref(i)
+                    matches!(p.root, Root::Const(_)) || p.first(b) != Some(Proj::Deref)
                 }
                 Role::Lend => !matches!(
                     tag,
                     Tag::Read
                         | Tag::Return
                         | Tag::Store
-                        | Tag::IsUnique
                         | Tag::Prim
                         | Tag::Vector
                         | Tag::Intrinsic
@@ -996,7 +953,7 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         };
         let harmless = matches!(
             b.tags[i],
-            Tag::Read | Tag::Ref | Tag::Store | Tag::Drop | Tag::IsUnique | Tag::Prim
+            Tag::Read | Tag::Ref | Tag::Store | Tag::Drop | Tag::Prim
         );
         if same(i) {
             continue;
@@ -1120,10 +1077,7 @@ fn sources(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         // that reference's words, in a local or a part: its object is held
         // by the reference's count.
         let handle = last == Some(Proj::Deref)
-            && matches!(
-                before,
-                None | Some(Proj::Field(_) | Proj::Elem(_) | Proj::Variant(_))
-            )
+            && matches!(before, None | Some(Proj::Field(_) | Proj::Variant(_)))
             && cx.trait_value(b.ty[r]);
         let mut source = t.source(b, b.data[r][0], handle, Walk::Read);
         source.behind = t.links.iter().any(|l| l.behind);
@@ -1244,7 +1198,7 @@ fn exclusive_writer(b: &Body, t: &Tables, p: &crate::ir::PlaceView) -> u32 {
 fn effective(t: &mut Tables, all: Option<bool>) {
     for k in 0..t.order.len() {
         let bit = t.order[k] as usize;
-        let (own, (deref, elem), bound) = t.walked[bit];
+        let (own, deref, bound) = t.walked[bit];
         let f = t.bits[bit];
         let follows = f.value != NONE
             && (f.stop == NONE || all.unwrap_or_else(|| t.l[f.stop as usize].unowned));
@@ -1253,11 +1207,10 @@ fn effective(t: &mut Tables, all: Option<bool>) {
             Effective {
                 source: Source {
                     known: up.source.known,
-                    heap: up.source.heap || deref || (elem && up.source.elem_heap),
+                    heap: up.source.heap || deref,
                     excl: if deref { None } else { up.source.excl },
                     frozen: !deref && up.source.frozen,
-                    frame: bound == Some(true) && !deref && !elem && up.source.frame,
-                    elem_heap: up.source.elem_heap || deref,
+                    frame: bound == Some(true) && !deref && up.source.frame,
                     behind: up.source.behind || own.behind,
                 },
                 levels: up.levels + u32::from(f.stop != NONE),
@@ -1309,7 +1262,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
         Root::Value(v) if b.tags[v as usize] == Tag::Ref => {
             let q = b.view(b.data[v as usize][0]);
             match q.root {
-                Root::Local(l) if q.kinds(b) == (0, false) => Some(l),
+                Root::Local(l) if q.derefs(b) == 0 => Some(l),
                 _ => None,
             }
         }
@@ -1322,7 +1275,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
     let own = |x: usize| {
         let q = b.view(b.data[x][0]);
         b.tags[x] == Tag::Ref
-            && q.kinds(b) == (0, false)
+            && q.derefs(b) == 0
             && matches!(q.root, Root::Local(l) if base != Some(l)
                 && !cx.holds_ref(b.local_ty[l as usize]))
     };
@@ -1341,7 +1294,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
         Root::Value(v) => base.is_some() && plain(b.ty[v as usize]),
         _ => false,
     };
-    if b.tags[r] == Tag::Read && p.kinds(b) == (1, false) && through_ref {
+    if b.tags[r] == Tag::Read && p.derefs(b) == 1 && through_ref {
         u32_of(r)
     } else {
         NONE
@@ -1395,14 +1348,13 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         }
         let mutable_ref = tag == Tag::Ref && w & ref_word::MUT != 0;
         let moved = tag == Tag::Read && w == ReadMode::Move as u32;
-        if mutable_ref || moved || matches!(tag, Tag::Store | Tag::Drop | Tag::IsUnique) {
+        if mutable_ref || moved || matches!(tag, Tag::Store | Tag::Drop) {
             let p = b.view(a);
-            let (derefs, elem) = match p.root {
-                Root::Const(_) => (0, false),
-                _ => p.kinds(b),
+            let derefs = match p.root {
+                Root::Const(_) => 0,
+                _ => p.derefs(b),
             };
             t.effects[i].reach = derefs > 0
-                || elem
                 || match p.root {
                     Root::Local(l) => t.l[l as usize].escapes,
                     Root::Value(_) => false,
@@ -1417,9 +1369,8 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
             if mutable_ref || tag == Tag::Store {
                 t.source(b, a, false, Walk::Write);
                 // ruled out: writing a value parent's own words. TIR
-                // invariant 21 (`Place::writable`) requires Deref/Elem
-                // through a value root; source retains those steps (a
-                // pinned dereference becomes an element). A local,
+                // invariant 21 (`Place::writable`) requires a Deref
+                // through a value root; source retains that step. A local,
                 // global or pointer root has no value parent. Ordinary
                 // place links and `reach` record every valid write.
                 t.write_links(Dropped::Nothing);
@@ -1473,7 +1424,7 @@ impl Backward for Tables {
     fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) {
         let tag = b.tags[x as usize];
         // A read through a binding local uses what it holds.
-        if matches!(tag, Tag::Read | Tag::Ref | Tag::IsUnique | Tag::Store)
+        if matches!(tag, Tag::Read | Tag::Ref | Tag::Store)
             && let Some(l) = b.view(b.data[x as usize][0]).local()
             && self.l[l as usize].bit != NONE
         {
@@ -1608,7 +1559,6 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
                     && f.stores == 0
                     && !f.captured
                     && (!f.reached || (f.shared_lends_only && no_external_write))
-                    && !f.changed
                     && counted
                     && (f.kept == 0 && !suspends || cx.received(b.item, at, n) == Pass::Lent);
             changed |= f.unowned != lent;
@@ -1742,7 +1692,7 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
                     MatchReads::new(b, topo, |value| v[value].borrows, work)
                 });
                 !cx.counted(b.ty[r]) && reads.get(r)
-                    || b.view(b.data[r][0]).kinds(b).0 > 0
+                    || b.view(b.data[r][0]).derefs(b) > 0
                         && decided.get_or_insert_with(|| decision_only(b, reads))[r]
             })
         {
@@ -1894,7 +1844,6 @@ fn parameter_joins(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
                 p.stores == 0
                     && !p.captured
                     && !p.reached
-                    && !p.changed
                     && cx.counted(b.ty[r as usize])
                     && cx.copies(b.ty[r as usize]) == Tri::Yes
                     && cx.holds_drop(b.ty[r as usize]) == Tri::No
@@ -1969,7 +1918,6 @@ pub(super) fn lend_copied_parameters(
             && local.stores == 0
             && !local.captured
             && !local.reached
-            && !local.changed
             && cx.counted(ty)
             && cx.copies(ty) == Tri::Yes
             && cx.holds_drop(ty) == Tri::No;
@@ -2006,7 +1954,6 @@ pub(super) fn lend_copied_parameters(
         let mut mutation = matches!(
             tag,
             Tag::Drop
-                | Tag::IsUnique
                 | Tag::CallValue
                 | Tag::DefaultCall
                 | Tag::NewStruct
@@ -2758,7 +2705,7 @@ pub(crate) fn frame_lending_roots(
 /// an ancestor of the read, with only borrowed reads between, which
 /// counts of the other nodes on each root path (a Fenwick tree over the
 /// tour, for reads found to borrow later) tell, and the read reaches it
-/// behind a dereference or an element when the counts of those steps on
+/// behind a dereference when the counts of those steps on
 /// the path differ. Each decision block's subject is found once per
 /// block, its parent's answer folded in.
 /// Cost: O(n) to build for `n` instructions and constants, O(log n) per
@@ -2774,7 +2721,7 @@ pub(super) struct MatchReads {
     /// node: the parents form a forest.
     enter: Vec<u32>,
     exit: Vec<u32>,
-    /// The steps behind a dereference or an element on each node's path
+    /// The steps behind a dereference on each node's path
     /// to its forest root, itself included.
     behind: Vec<u32>,
     /// The nodes other than borrowed reads on each node's path to its
@@ -2838,7 +2785,7 @@ impl MatchReads {
             let place = b.view(b.data[r][0]);
             if let Root::Value(value) = place.root {
                 parent[r] = value;
-                own_behind[r] = place.kinds(b).0 > 0;
+                own_behind[r] = place.derefs(b) > 0;
             }
             stop[r] = !borrows(r);
         }
@@ -2930,8 +2877,7 @@ impl MatchReads {
     }
 
     /// Whether read `r` is in a match's decision block and reads through
-    /// that match's reference scrutinee, behind a dereference or an
-    /// element on the way.
+    /// that match's reference scrutinee, behind a dereference on the way.
     pub(super) fn get(&self, r: usize) -> bool {
         let (s, p) = (self.subject[r], self.parent[r]);
         if s == NONE || p == NONE {
@@ -3014,43 +2960,6 @@ mod lending_tests {
     use hd_types::{Ty, TyList};
 
     const LOCAL_REF: Ty = Ty(1_000_004);
-
-    #[test]
-    fn a_pinned_element_view_uses_the_pinned_header_as_its_owner() {
-        use crate::ir::{Place, Proj, ref_word};
-        let mut build = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let syn = NodeIdx::NONE;
-        let root = build.open_block();
-        let list = build.local(Ty(1_000_005), Symbol::NONE, local_flags::PARAM, syn);
-        let header = build.get(list, Ty(1_000_005), syn);
-        let index = build.const_value(Ty::prim(hd_types::Prim::Usize), 0);
-        let element = build.place(&Place {
-            root: PlaceRoot::Value(header),
-            proj: vec![Proj::Elem(index)],
-        });
-        let pin = build.emit(Tag::Ref, element, ref_word::PINS, LOCAL_REF, syn);
-        let whole = build.place(&Place {
-            root: PlaceRoot::Value(pin),
-            proj: vec![],
-        });
-        let view = build.emit(Tag::Read, whole, ReadMode::Borrow as u32, LOCAL_REF, syn);
-        let referent = build.place(&Place {
-            root: PlaceRoot::Value(view),
-            proj: vec![Proj::Deref],
-        });
-        let value = build.emit(Tag::Read, referent, ReadMode::Borrow as u32, Ty::I32, syn);
-        let root = build.close_block(root, Some(value), Ty::I32, syn);
-        let body = build
-            .finish_tolerating(root, &[], &[22])
-            .expect("pinned element view");
-        let mut tables = Tables::default();
-        tables.reset(body.len(), body.local_ty.len());
-        let source = tables.source(&body, referent, false, Walk::Read);
-        assert!(source.known);
-        assert!(!source.heap);
-        assert!(!source.elem_heap);
-        assert!(body.pinned_element_ref(pin.0 as usize));
-    }
 
     #[test]
     fn forwarding_aliases_collapse_once_at_width_and_depth() {
@@ -3395,7 +3304,7 @@ mod lending_tests {
     #[test]
     fn copied_parameter_proof_rejects_mutation_capture_address_drop_and_donation()
     -> Result<(), String> {
-        for control in 0..8 {
+        for control in 0..7 {
             let (mut b, p) = copied_body(1, 0, true)?;
             for i in 0..b.len() {
                 if b.tags[i] == Tag::Read {
@@ -3413,11 +3322,10 @@ mod lending_tests {
                 0 => t.l[p as usize].captured = true,
                 1 => t.l[p as usize].reached = true,
                 2 => t.l[p as usize].stores = 1,
-                3 => t.l[p as usize].changed = true,
-                4 => facts.drop = Tri::Yes,
-                5 => facts.copies = Tri::No,
-                6 => b.data[0][1] = ReadMode::Move as u32,
-                7 => {}
+                3 => facts.drop = Tri::Yes,
+                4 => facts.copies = Tri::No,
+                5 => b.data[0][1] = ReadMode::Move as u32,
+                6 => {}
                 _ => return Err("bad test control".into()),
             }
             let topo = Topology::new(&b);
@@ -3429,7 +3337,7 @@ mod lending_tests {
                     &mut t,
                     &mut splice::Tables::default()
                 ),
-                control == 7
+                control == 6
             );
         }
         Ok(())

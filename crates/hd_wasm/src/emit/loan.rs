@@ -16,7 +16,6 @@ impl Em<'_, '_, '_> {
             for local in mark.locals {
                 self.loan_locals.entry(local).or_insert(mark.origin);
             }
-            self.short_skips.extend(mark.skips);
             self.short_origins.insert(mark.origin);
         }
     }

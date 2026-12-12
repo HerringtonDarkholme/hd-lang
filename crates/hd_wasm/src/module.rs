@@ -1461,8 +1461,8 @@ impl Func {
     }
 
     /// A call of helper `h`, of signature `params -> results`, through the
-    /// function table, for a path a caller rarely takes (a copy-on-write
-    /// copy, a buffer's growth, a panic's formatting). V8 inlines no
+    /// function table, for a path a caller rarely takes (a buffer's
+    /// growth, a panic's formatting). V8 inlines no
     /// `call_indirect` (`--wasm-inlining-call-indirect` is off by default),
     /// while without call feedback (`--no-liftoff`) it inlines small direct
     /// callees by size, so the path, and the allocator and panic code it

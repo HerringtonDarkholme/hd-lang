@@ -14,11 +14,10 @@
 //!   types' counted leaves from [`OwnCx`]. A `move` read of a whole value
 //!   consumes it; a `move` read or a `Drop` of a part of one takes that
 //!   part, after which only more parts or a `Drop` of the rest may follow;
-//! - no `Read`, `IsUnique` or freeing (`FRESH`) `Drop` of a place follows
-//!   its `move` or its `Drop` on any path without a `Store` in between
-//!   that refills it;
+//! - no `Read` of a place follows its `move` or its `Drop` on any path
+//!   without a `Store` in between that refills it;
 //! - no `borrow` value is live across a write to an overlapping place (a
-//!   `Store`, a `Drop`, a `move` read, an `IsUnique` or a mutable `Ref`)
+//!   `Store`, a `Drop`, a `move` read or a mutable `Ref`)
 //!   or a suspension point, where a borrow is live while anything that
 //!   lives on it is ([`borrow_spans`]). A borrow whose referent is no
 //!   frame slot may cross a suspension point, as a `fn!`'s local
@@ -31,8 +30,7 @@
 //!   or `&mut T` and the call does not receive the reference itself. In
 //!   any body, a write one dereference behind a never-stored `&T` or
 //!   `&mut T` parameter ends no borrow behind another such parameter:
-//!   their places never overlap (`ref.excl.params.disjoint`). A store
-//!   through the header a check returns writes the checked place. Behind
+//!   their places never overlap (`ref.excl.params.disjoint`). Behind
 //!   a never-stored `&T` parameter, directly or through borrows of such
 //!   places with no other dereference, only a write through it or a copy
 //!   of it does ([`reference_copies`], [`behind_param_chain`]);
@@ -41,9 +39,8 @@
 //!   stored into, takes only borrows and is never
 //!   moved out of or addressed, nor dropped unless such a borrow keeps
 //!   its drops; a counted parameter outside the
-//!   exit set, which the body does not own, is also never stored into or
-//!   changed in place (an `IsUnique` of its own storage, which
-//!   would give up a count of its caller's); neither is in the exit set,
+//!   exit set, which the body does not own, is also never stored into;
+//!   neither is in the exit set,
 //!   except a binding local whose borrow keeps its drops
 //!   ([`binding_locals`]);
 //! - at each suspension point, whose cancellation leaves through the
@@ -51,24 +48,16 @@
 //!   local that may hold a value is in the exit set ([`Balance`]);
 //! - the exit set's rows are sorted, once each, and name a sub-body and a
 //!   local of the body; the unwind set's are sorted, once each, and name a
-//!   suspension point and a value;
-//! - an `IsUnique` is plain, `HOISTED`, `FRESH`, `REPEAT`, or a deferred
-//!   initializer/check pair; a hoisted initializer stands
-//!   right before a loop (among other hoisted ones), names a local's place
-//!   with one leading dereference at most and fields, whose local no `Ref`
-//!   roots at; in that loop nothing copies it (a read of it or of a place
-//!   holding it whose value a use keeps), takes a `Ref` that overlaps it,
-//!   writes a place holding it, pins or suspends, and no call may write
-//!   unless it is a whole local no closure captures ([`hoisted`]).
+//!   suspension point and a value.
 //!
 //! A census groups facts and sparse part keys by sub-body. The walks use
 //! dense instruction tables and bitsets sized to that sub-body's moves,
 //! borrows, values, locals and parts, including imported borrow dependencies.
 
 use super::{
-    Body, Callee, ChoiceKind, ELEM, NONE, Op, Phase, Place, PlaceRoot, Proj, ReadMode, Ref, Root,
-    Tag, Topology, TypeWord, VerifyError, local_flags, place, record_type_words, ref_word,
-    sub_flags, u32_of, verify_structure,
+    Body, Callee, ChoiceKind, NONE, Op, Phase, Place, PlaceRoot, Proj, ReadMode, Ref, Root, Tag,
+    Topology, TypeWord, VerifyError, local_flags, place, record_type_words, ref_word, sub_flags,
+    u32_of, verify_structure,
 };
 use crate::own::flow::{
     Backward, BitArena, Flow, Forward, Suites, backward_blocks, charge, forward, get_bit, set_bit,
@@ -133,7 +122,6 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     instance(b, own, &mut errs);
     crate::own::return_loan::verify(b, own, |at, message| err(&mut errs, at, message));
     crate::own::counts::verify(b, own, &topo, |at, message| err(&mut errs, at, message));
-    hoisted(b, &topo, own, &mut errs);
     Empties::new(&cx, own).walk(&mut errs);
     borrow_spans(&cx, own, &mut errs);
     binding_locals(&cx, own, &mut errs);
@@ -204,279 +192,6 @@ fn err(errs: &mut Vec<VerifyError>, inst: u32, what: String) {
         inst,
         what,
     });
-}
-
-/// Hoisting's `IsUnique`s (`docs/compiler/tir-v2.md`, "Hoisting"): what
-/// the pass relies on, which its edit-batch mates could break.
-fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
-    use super::unique_word::{
-        CARRIED, DEFERRED, DEFERRED_CACHE, DEFERRED_INIT, FRESH, HOISTED, REPEAT,
-    };
-    use crate::own::hoist;
-    let n = b.len();
-    // A fresh buffer's `IsUnique` is of a place that keeps it fresh, and one
-    // that runs isn't; a freeing `Drop` is of a buffer this body owns alone.
-    let fresh_drop = |i: usize| b.tags[i] == Tag::Drop && super::drop_word::fresh(b.data[i][1]);
-    if b.tags.contains(&Tag::IsUnique) || (0..n).any(fresh_drop) {
-        let fresh = hoist::fresh_buffers(b, cx);
-        for i in 0..n {
-            if fresh_drop(i) && hoist::fresh_level(b, &fresh, b.data[i][0]) < hoist::OWNED {
-                err(
-                    errs,
-                    u32_of(i),
-                    "a freeing `Drop` of a buffer that may be shared or static".into(),
-                );
-            }
-            if b.tags[i] != Tag::IsUnique {
-                continue;
-            }
-            let w = b.data[i][1];
-            let is_fresh = hoist::fresh_level(b, &fresh, b.data[i][0]) >= hoist::UNIQUE;
-            if w == FRESH && !is_fresh {
-                err(
-                    errs,
-                    u32_of(i),
-                    "a fresh `IsUnique` of a place that may share its buffer".into(),
-                );
-            } else if matches!(
-                w,
-                0 | HOISTED | DEFERRED | DEFERRED_INIT | DEFERRED_CACHE | CARRIED
-            ) && is_fresh
-            {
-                err(
-                    errs,
-                    u32_of(i),
-                    "an `IsUnique` that may be shared, of a fresh buffer".into(),
-                );
-            }
-        }
-    }
-    let any = (0..n).any(|i| b.tags[i] == Tag::IsUnique && b.data[i][1] != 0);
-    if !any {
-        return;
-    }
-    let element_checks = crate::own::ElementChecks::new(b);
-    let (blk, pos, first) = (&topo.blk, &topo.pos, &topo.first);
-    // Per local: a `Ref` of it, and one that may outlive its uses.
-    let mut addressed = vec![false; b.local_ty.len()];
-    let mut held = vec![false; b.local_ty.len()];
-    let mut captured = vec![false; b.local_ty.len()];
-    let ref_local = |v: usize| {
-        (b.tags[v] == Tag::Ref)
-            .then(|| b.local_in_place(b.data[v][0]))
-            .flatten()
-    };
-    let mut refs = Vec::new();
-    for i in 0..n {
-        if let Some(l) = ref_local(i) {
-            addressed[l.idx()] = true;
-            held[l.idx()] |= !hoist::spent_ref(b.data[i][1]);
-            refs.push((l.idx(), u32_of(i)));
-        }
-    }
-    refs.sort_stable();
-    for l in &b.cap_local {
-        captured[l.idx()] = true;
-    }
-    // The flags also mark a local a reference was taken of.
-    for (l, f) in b.local_flags.iter().enumerate() {
-        if f & (super::local_flags::CAPTURED | super::local_flags::CAPTURED_ASSIGNED) != 0
-            && !addressed[l]
-        {
-            captured[l] = true;
-        }
-    }
-    let mut kept = vec![false; n];
-    let mut last = vec![0; n];
-    let mut ops = Vec::new();
-    for i in 0..n {
-        operands(b, i, &mut ops);
-        for op in &ops {
-            if hoist::keeps(b, u32_of(i), op.role) {
-                kept[op.value as usize] = true;
-            }
-            if let Some(l) = ref_local(op.value as usize)
-                && hoist::holds_use(b, cx, u32_of(i), op.role)
-            {
-                held[l.idx()] = true;
-            }
-            last[op.value as usize] = u32_of(i);
-        }
-    }
-    // Whether a reference may reach local `local` while loop `lp` runs.
-    let reached = |local: usize, lp: u32| {
-        let from = refs.partition_point(|&(l, _)| l < local);
-        addressed[local]
-            && (held[local]
-                || refs[from..]
-                    .iter()
-                    .take_while(|&&(l, _)| l == local)
-                    .any(|&(_, r)| hoist::ref_in_loop(r, last[r as usize], first[lp as usize], lp)))
-    };
-    let users = hoist::Users::default();
-    let (mut steps, mut raw, mut other) = (Vec::new(), Vec::new(), Vec::new());
-    for i in 0..n {
-        if b.tags[i] != Tag::IsUnique {
-            continue;
-        }
-        let w = b.data[i][1];
-        if w == REPEAT && !element_checks.repeats_unique(i) && !hoist::repeats(b, topo, &users, i) {
-            err(
-                errs,
-                u32_of(i),
-                "a repeated `IsUnique` with no earlier check of its place in its block".into(),
-            );
-            continue;
-        }
-        if w == CARRIED && !hoist::carries(b, topo, &users, i) {
-            err(
-                errs,
-                u32_of(i),
-                "a carried `IsUnique` with no earlier check of its place a loop keeps unique"
-                    .into(),
-            );
-            continue;
-        }
-        if !matches!(
-            w,
-            0 | HOISTED | FRESH | REPEAT | DEFERRED_INIT | DEFERRED | DEFERRED_CACHE | CARRIED
-        ) {
-            err(
-                errs,
-                u32_of(i),
-                format!("an `IsUnique` of unknown kind {w}"),
-            );
-            continue;
-        }
-        if !matches!(w, HOISTED | DEFERRED_INIT | DEFERRED_CACHE | CARRIED) {
-            continue;
-        }
-        let at = blk[i];
-        let next = if w == CARRIED {
-            hoist::carried_loop(b, topo, &users, i)
-        } else {
-            (at != NONE)
-                .then(|| {
-                    b.record(b.data[at as usize][0])[pos[i] as usize + 1..]
-                        .iter()
-                        .copied()
-                        .find(|&x| {
-                            let tag = b.tags[x as usize];
-                            // A block in the list is one a statement runs.
-                            tag != Tag::Block
-                                && !(tag == Tag::IsUnique
-                                    && matches!(
-                                        b.data[x as usize][1],
-                                        HOISTED | DEFERRED_INIT | DEFERRED_CACHE
-                                    ))
-                        })
-                })
-                .flatten()
-        };
-        let Some(l) = next.filter(|&x| b.tags[x as usize] == Tag::Loop) else {
-            err(
-                errs,
-                u32_of(i),
-                "a hoisted `IsUnique` that no loop follows".into(),
-            );
-            continue;
-        };
-        let (local, _) = hoist::resolve(b, b.data[i][0], &mut steps, &mut raw);
-        if local == NONE || !hoist::hoistable(&steps) || reached(local as usize, l) {
-            err(
-                errs,
-                u32_of(i),
-                "a hoisted `IsUnique` of a place that a reference may reach in its loop".into(),
-            );
-            continue;
-        }
-        let whole = steps.is_empty() && !captured[local as usize];
-        // In an exclusive copy nothing else reaches what a reference
-        // parameter refers to, so a call that does not receive it leaves
-        // the place alone; a call that does is a kept read of it below.
-        let excl = hoist::is_exclusive(b) && hoist::exclusive_place(b, cx, local, &steps);
-        for x in first[l as usize]..l {
-            let xi = x as usize;
-            let tag = b.tags[xi];
-            let [a, xw] = b.data[xi];
-            let what = if tag.is_await() {
-                Some("pins or suspends")
-            } else if !whole && !excl && hoist::writes(b, cx, xi) {
-                Some("calls what may write")
-            } else if matches!(tag, Tag::Read | Tag::Store | Tag::Drop | Tag::Ref) {
-                let (ol, temp) = hoist::resolve(b, a, &mut other, &mut raw);
-                let mine = ol == local;
-                let covers = mine && hoist::prefix(&other, &steps);
-                let below = mine && other.len() > steps.len() && hoist::prefix(&steps, &other);
-                // A local reference to one element that the loop uses up:
-                // `&mut`, or plain shared.
-                let local_mut = super::ref_word::MUT | super::ref_word::LOCAL;
-                let elem_ref = below
-                    && other[steps.len()] == ELEM
-                    && (xw & local_mut == local_mut || hoist::lent_ref_word(xw))
-                    && last[xi] < l;
-                match tag {
-                    Tag::Read if xw == ReadMode::Move as u32 && covers && !temp => Some("moves it"),
-                    Tag::Read if covers && kept[xi] => Some("copies it"),
-                    Tag::Store | Tag::Drop if covers && !temp && !leaves_loop(b, topo, x, l) => {
-                        Some("writes it")
-                    }
-                    Tag::Ref if (covers || below) && !temp && !elem_ref => {
-                        Some("takes a reference to it")
-                    }
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            if let Some(what) = what {
-                err(
-                    errs,
-                    u32_of(i),
-                    format!("a hoisted `IsUnique`'s loop %{l} {what} at %{x}"),
-                );
-                break;
-            }
-        }
-    }
-}
-
-/// Whether every path from `x`, in loop `l`, leaves `l` without going round
-/// again: the statements after `x` in its block are leaves (no blocks, no
-/// suspension), and the last is a `Return` or a `Break` of `l` or of a
-/// label outside it. A write there, such as an exit's `Drop`
-/// (`own::elaborate`), meets no later iteration of a check hoisted out of
-/// `l`. Cost: the length of the block's rest.
-fn leaves_loop(b: &Body, topo: &Topology, x: u32, l: u32) -> bool {
-    let at = topo.blk[x as usize];
-    if at == NONE {
-        return false;
-    }
-    let rest = &b.record(b.data[at as usize][0])[topo.pos[x as usize] as usize + 1..];
-    let Some((&end, between)) = rest.split_last() else {
-        return false;
-    };
-    let leaf = |y: u32| {
-        charge(1);
-        topo.first[y as usize] == y
-            && !b.tags[y as usize].is_await()
-            && b.tags[y as usize] != Tag::Block
-    };
-    if !between.iter().all(|&y| leaf(y)) {
-        return false;
-    }
-    match b.tags[end as usize] {
-        Tag::Return => true,
-        Tag::Break => b
-            .label_inst
-            .get(b.data[end as usize][0] as usize)
-            .is_some_and(|&target| target == l || target < topo.first[l as usize] || target > l),
-        Tag::Continue => b
-            .label_inst
-            .get(b.data[end as usize][0] as usize)
-            .is_some_and(|&target| target < topo.first[l as usize] || target > l),
-        _ => false,
-    }
 }
 
 /// Invariant 24: an instance body ([`Body::instance`]) holds no generic
@@ -831,8 +546,7 @@ impl Cx<'_> {
     /// Whether places `p` and `q` may name overlapping storage
     /// (`docs/compiler/tir-v2.md`, "Places"). With one root, one's
     /// projections are a prefix of the other's, element indices ignored.
-    /// With two roots, one goes behind a reference or into a list's buffer
-    /// and the other is where a reference can reach: behind one too, a
+    /// With two roots, one goes behind a reference and the other is where a reference can reach: behind one too, a
     /// top-level binding, or a local shared with a closure or addressed by
     /// a reference that outlives its one call. A value root alone is a
     /// temporary that nothing else reaches.
@@ -840,7 +554,7 @@ impl Cx<'_> {
         if same_root(p.root, q.root) {
             return p.proj.iter().zip(&q.proj).all(|(x, y)| match (x, y) {
                 (Proj::Field(a), Proj::Field(c)) | (Proj::Variant(a), Proj::Variant(c)) => a == c,
-                (Proj::Deref, Proj::Deref) | (Proj::Elem(_), Proj::Elem(_)) => true,
+                (Proj::Deref, Proj::Deref) => true,
                 // Steps of two kinds at one position: assume the worst.
                 _ => true,
             });
@@ -849,10 +563,7 @@ impl Cx<'_> {
     }
 
     fn behind(p: &Place) -> bool {
-        matches!(p.root, PlaceRoot::Ptr(_))
-            || p.proj
-                .iter()
-                .any(|s| matches!(s, Proj::Deref | Proj::Elem(_)))
+        matches!(p.root, PlaceRoot::Ptr(_)) || p.proj.contains(&Proj::Deref)
     }
 
     fn reachable(&self, p: &Place) -> bool {
@@ -1270,12 +981,7 @@ impl Forward for Empties<'_> {
         self.enter(b, x, s, st);
         let st = s.row_mut(st);
         match b.tags[x as usize] {
-            Tag::Read | Tag::IsUnique => {
-                self.check(x, st);
-                self.empty(x, st);
-            }
-            // A freeing `Drop` has no null test: its buffer is held.
-            Tag::Drop if super::drop_word::fresh(b.data[x as usize][1]) => {
+            Tag::Read => {
                 self.check(x, st);
                 self.empty(x, st);
             }
@@ -1303,8 +1009,7 @@ impl Forward for Empties<'_> {
 /// is it in an exit set. A lent parameter: a counted parameter outside the exit set,
 /// which nothing stores into, drops or moves out of. Its immutable frame
 /// address may stay inside the invocation in a body with no external write;
-/// otherwise it is not addressed either. Nothing changes it in place:
-/// an `IsUnique` of it would give up a count that is its caller's.
+/// otherwise it is not addressed either.
 fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     let b = cx.b;
     let mut binding = vec![false; b.local_ty.len()];
@@ -1430,7 +1135,6 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             Tag::Drop => "a `Drop` of",
             Tag::Read if b.data[i][1] == ReadMode::Move as u32 => "a `move` out of",
             Tag::Ref => "a reference to",
-            Tag::IsUnique => "a change in place of",
             _ => continue,
         };
         err(
@@ -1451,8 +1155,8 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
 }
 
 /// The borrow walk: no `borrow` value is live across a write to a place
-/// overlapping its own (a `Store`, a `Drop`, an `IsUnique`, a `move` read,
-/// a mutable `Ref`) or across a suspension point. "Live" is a backward
+/// overlapping its own (a `Store`, a `Drop`, a `move` read, a mutable
+/// `Ref`) or across a suspension point. "Live" is a backward
 /// liveness walk over the structured control flow of each sub-body, one
 /// bit per borrow, with the states of `Break` and `Continue` targets and
 /// match arms kept while their targets are walked, and each loop run to a
@@ -1555,12 +1259,12 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     let copies = reference_copies(cx, own, &frame);
     // Per local: a `&T` or `&mut T` parameter the body never stores. Two
     // such lend places that never overlap when either is `&mut`
-    // (`ref.excl.params.disjoint`), in every body, as the hoist relies on.
+    // (`ref.excl.params.disjoint`), in every body.
     let params = crate::own::params(b);
     let mut disjoint = vec![false; b.local_ty.len()];
     for &l in &params {
-        disjoint[l as usize] = frame[l as usize]
-            && crate::own::hoist::exclusive_place(b, own, l, &[super::view::DEREF]);
+        disjoint[l as usize] =
+            frame[l as usize] && crate::own::exclusive_place(b, own, l, &[super::view::DEREF]);
     }
     // A frame local's references live in this body: each use of what may
     // point into one may write it, there and nowhere else.
@@ -1952,22 +1656,6 @@ fn borrowed_param_chain(cx: &Cx<'_>, p: &Place) -> Option<u32> {
     }
 }
 
-/// The place a store into `q` writes when `q` is rooted at the header a
-/// check returns (`%h = IsUnique [*$0]`, `[%h [i]]`): the checked place
-/// with `q`'s steps after it. cost: O(steps) per write.
-fn checked_place(cx: &Cx<'_>, q: &Place) -> Option<Place> {
-    let PlaceRoot::Value(v) = q.root else {
-        return None;
-    };
-    if cx.b.tags.get(v.0 as usize) != Some(&Tag::IsUnique) {
-        return None;
-    }
-    let p = cx.places.get(v.0 as usize)?.as_ref()?;
-    let mut proj = p.proj.clone();
-    proj.extend_from_slice(&q.proj);
-    Some(Place { root: p.root, proj })
-}
-
 /// The parameter whose referent place `p` lies in: `[*$p ...]`, or
 /// through a whole read of `$p`.
 fn behind_param(cx: &Cx<'_>, p: &Place) -> Option<u32> {
@@ -2047,9 +1735,6 @@ impl Backward for Live<'_> {
                     if proj.is_empty() && b.provider_ref(v.0 as usize))
             }
             Tag::Store => true,
-            // A fresh or repeated buffer's check runs nowhere: the buffer
-            // a borrow names stays.
-            Tag::IsUnique => !matches!(w, super::unique_word::FRESH | super::unique_word::REPEAT),
             Tag::Read => w == ReadMode::Move as u32,
             Tag::Ref => w & super::ref_word::MUT != 0,
             _ => false,
@@ -2068,14 +1753,10 @@ impl Backward for Live<'_> {
             let through = copy_of(&copies, n, q.root);
             // A write one dereference behind a reference parameter the
             // body never stores reaches no other such parameter's referent
-            // (`ref.excl.params.disjoint`). A write is the `&mut` side. A
-            // store through the header a check returns writes the checked
-            // place.
+            // (`ref.excl.params.disjoint`). A write is the `&mut` side.
             let apart = |m: u32| disjoint[m as usize];
-            let checked = checked_place(cx, q);
-            let q_param = checked.as_ref().unwrap_or(q);
-            let through_param = behind_param(cx, q_param)
-                .filter(|&m| apart(m) && !q_param.proj[1..].contains(&Proj::Deref));
+            let through_param =
+                behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
                     // Behind a frozen reference through borrows, as below.

@@ -264,8 +264,8 @@ pub const ANY_FRAME: u32 = u32::MAX;
 
 /// The inlined copy each instruction of `b` came from: its anchor's row
 /// in [`Body::inlined`], or `ANY_FRAME - 1` for the body's own. An
-/// instruction the passes added takes the next one's, as an `IsUnique`
-/// stands before the change it guards.
+/// instruction the passes added takes the next one's, as a count change
+/// stands before the instruction it serves.
 fn frames_of(b: &Body) -> Vec<u32> {
     const OWN: u32 = ANY_FRAME - 1;
     let n = b.tags.len();
@@ -396,9 +396,6 @@ fn walk_crossings(
     while k < steps.len() {
         let next = match steps[k] {
             Proj::Field(f) => field_ty(pool, env, ty, f),
-            // ruled out: element places belong to no std type since `List`
-            // and `Map` are std structs.
-            Proj::Elem(_) => None,
             Proj::Variant(v) => {
                 k += 1;
                 let Some(Proj::Field(f)) = steps.get(k) else {
@@ -1159,8 +1156,7 @@ impl Em<'_, '_, '_> {
     }
 
     /// Before instruction `i`: the borrow-state checks of the access it
-    /// makes through each `*T` on its place. A `Store` or an `IsUnique`
-    /// writes the place, a `Ref` lends it as its mutability says, and a
+    /// makes through each `*T` on its place. A `Store` writes the place, a `Ref` lends it as its mutability says, and a
     /// `Read` reads it. A `Ref` a holder takes loans on keeps each crossed
     /// object's header address.
     // This hook sits on the recursive instruction-emission path. Outlining
@@ -1176,7 +1172,7 @@ impl Em<'_, '_, '_> {
             None => None,
         };
         let write = match self.b.tags[i as usize] {
-            Tag::Store | Tag::IsUnique => true,
+            Tag::Store => true,
             Tag::Ref => ref_mutable(self.pool(), self.env(), self.ty(i)),
             Tag::Read => false,
             _ => return Ok(()),

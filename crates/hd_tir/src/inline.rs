@@ -154,8 +154,6 @@ pub fn copyable(c: &Body) -> bool {
                 | Tag::LoanEnd
                 | Tag::Retain
                 | Tag::Release
-                | Tag::MakeUnique
-                | Tag::IsUnique
                 | Tag::FlagSet
                 | Tag::FlagClear
                 | Tag::Box
@@ -870,9 +868,8 @@ enum Target {
 /// The parameter `argument` reads whole, at its own type, when the body
 /// never assigns or captures it: it holds that reference throughout, so a
 /// place through the argument may name the parameter instead. A write the
-/// copy makes through it then stays rooted at a local, where the
-/// ownership passes' uniqueness test leaves a replaced buffer (TIR
-/// invariant 23), as the writer's own body roots it at its parameter.
+/// copy makes through it then stays rooted at a local, as the writer's own
+/// body roots it at its parameter.
 /// Asked of the caller before its renumbering, while `argument` still
 /// numbers its row.
 fn stable_local(body: &Body, argument: u32) -> Option<LocalId> {
@@ -1742,7 +1739,7 @@ mod tests {
             }
             Arg::Through(outer, flags, rest) => {
                 let p = b.local(outer, Symbol::from_raw(2), local_flags::PARAM | flags, N);
-                // `%0`, which an element step may index by.
+                // `%0`, the reference the place goes through.
                 b.get(p, outer, N);
                 let mut proj = vec![Proj::Deref];
                 proj.extend(rest);
@@ -1805,10 +1802,7 @@ mod tests {
         // The checker made the `Ref` a run-time loan site.
         let site = Arg::Local(0, Vec::new(), true);
         assert_eq!(named(&pool, &put, reference, site), 0);
-        // An element may move with its buffer, a dereference may cross a
-        // pointer.
-        let elem = Arg::Local(0, vec![Proj::Elem(Ref(0))], false);
-        assert_eq!(named(&pool, &put, reference, elem), 0);
+        // A dereference may cross a pointer.
         let deref = Arg::Local(0, vec![Proj::Deref], false);
         assert_eq!(named(&pool, &put, reference, deref), 0);
         // Through an unchanged reference parameter (`&mut self.items`):
@@ -1816,12 +1810,10 @@ mod tests {
         let through = |flags, rest| Arg::Through(reference, flags, rest);
         assert_eq!(named(&pool, &put, reference, through(0, vec![])), 1);
         // Reassigned or shared, the parameter may name another referent;
-        // past an element or a second dereference the place may move or
-        // cross a pointer.
+        // past a second dereference the place may cross a pointer.
         for (flags, rest) in [
             (local_flags::ASSIGNED, vec![]),
             (local_flags::CAPTURED, vec![]),
-            (0, vec![Proj::Elem(Ref(0))]),
             (0, vec![Proj::Deref]),
         ] {
             assert_eq!(named(&pool, &put, reference, through(flags, rest)), 0);

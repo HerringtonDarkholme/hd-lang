@@ -4,7 +4,7 @@
 //! reads times body size, so only tests run them.
 
 use super::*;
-use crate::ir::{BodyKind, Callee, Proj, Providers, ReadMode, TirBuilder, local_flags};
+use crate::ir::{BodyKind, Callee, Providers, ReadMode, TirBuilder, local_flags};
 use crate::own::OwnCx;
 use crate::own::reason::read_start;
 use crate::own::values::Level;
@@ -130,7 +130,7 @@ fn used_again(
     let touches = |i: usize| -> bool {
         match root {
             Some(Root::Local(l)) => match b.tags[i] {
-                Tag::Read | Tag::Ref | Tag::IsUnique => b.view(b.data[i][0]).local() == Some(l),
+                Tag::Read | Tag::Ref => b.view(b.data[i][0]).local() == Some(l),
                 Tag::Closure => {
                     let rec = b.record(b.data[i][1]);
                     (rec[0]..rec[0] + rec[1]).any(|c| b.cap_local[c as usize].raw() == l)
@@ -209,13 +209,7 @@ fn changed_while(
             }
         };
         match b.tags[i] {
-            Tag::Store | Tag::IsUnique => {
-                names_local(i)
-                    || (src.behind
-                        && b.view(b.data[i][0])
-                            .steps(b)
-                            .any(|s| matches!(s, Proj::Deref | Proj::Elem(_))))
-            }
+            Tag::Store => names_local(i) || (src.behind && b.view(b.data[i][0]).derefs(b) > 0),
             Tag::Ref => b.data[i][1] & crate::ir::ref_word::MUT != 0 && names_local(i),
             Tag::Call => src.behind && b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::CallValue => src.behind,

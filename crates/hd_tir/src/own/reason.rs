@@ -1,12 +1,11 @@
 //! Why each count operation stands (`docs/compiler/ownership.md#ownership-per-instance`,
 //! "The One Place Each Count Is Decided"). A `Drop` carries its reason in
-//! its data word b; an `IsUnique`'s and a copy `Read`'s follow from the
-//! statement ([`reason`]). Checked native builds independently verify the
+//! its data word b; a copy `Read`'s follows from the statement ([`reason`]). Checked native builds independently verify the
 //! named copy-read reasons. Where today's passes compute no fact behind
 //! a count, it is `Conservative`, naming the site that placed it.
 
 use super::{Operand, OwnCx, Role, consumes_counts as consumes, operands};
-use crate::ir::{Body, NONE, Proj, ReadMode, Root, Tag, Topology, ref_word, u32_of, unique_word};
+use crate::ir::{Body, NONE, Proj, ReadMode, Root, Tag, Topology, ref_word, u32_of};
 
 mod future;
 
@@ -23,8 +22,6 @@ pub enum Reason {
     Overwritten,
     /// A suspension point is cancelled while the value is live across it.
     Cancelled,
-    /// The buffer is not fresh and may have been shared since its check.
-    MayBeShared,
     /// A reference through a `*T` outlives its expression.
     PointerLoan,
     /// The `&dyn` data count (#1354), a suspension's counted reference
@@ -36,8 +33,9 @@ pub enum Reason {
 
 impl Reason {
     /// A `Drop`'s data word b, or a count's reason word: any other word is
-    /// a conservative `Drop`. Word 7 named the retired `view` reason
-    /// (#1448), and the passes write no 7.
+    /// a conservative `Drop`. Word 5 named the retired builtin-list
+    /// `may be shared` reason, word 7 the retired `view` reason (#1448);
+    /// the passes write neither.
     #[must_use]
     pub fn from_word(w: u32) -> Self {
         match w {
@@ -46,7 +44,6 @@ impl Reason {
             LAST_USE => Reason::LastUse,
             OVERWRITTEN => Reason::Overwritten,
             CANCELLED => Reason::Cancelled,
-            5 => Reason::MayBeShared,
             6 => Reason::PointerLoan,
             8 => Reason::ByDesign,
             EXIT_DROP => Reason::LastUse,
@@ -74,7 +71,6 @@ impl std::fmt::Display for Reason {
             Reason::LastUse => "last use",
             Reason::Overwritten => "overwritten",
             Reason::Cancelled => "cancelled",
-            Reason::MayBeShared => "may be shared",
             Reason::PointerLoan => "pointer loan",
             Reason::ByDesign => "by design",
             Reason::Conservative(site) => return write!(f, "conservative: {site}"),
@@ -82,25 +78,14 @@ impl std::fmt::Display for Reason {
     }
 }
 
-/// The reason of count statement `i`: a `Drop`'s word. An `IsUnique` that
-/// runs is what hoisting's walks couldn't prove fresh or a repeat, so its
-/// buffer may be shared. A copy goes before every read, proving nothing. `None` for any other instruction.
+/// The reason of count statement `i`: a `Drop`'s word. A copy goes before
+/// every read, proving nothing. `None` for any other instruction.
 #[must_use]
 pub fn reason(b: &Body, i: usize) -> Option<Reason> {
     let [_, w] = b.data[i];
     Some(match b.tags[i] {
-        Tag::Retain | Tag::Release | Tag::MakeUnique => {
-            Reason::from_word(crate::ir::count::Info::read(b, i)?.reason)
-        }
-        Tag::Drop => Reason::from_word(w & !crate::ir::drop_word::FRESH),
-        Tag::IsUnique
-            if matches!(
-                w,
-                0 | unique_word::HOISTED | unique_word::DEFERRED | unique_word::CARRIED
-            ) =>
-        {
-            Reason::MayBeShared
-        }
+        Tag::Retain | Tag::Release => Reason::from_word(crate::ir::count::Info::read(b, i)?.reason),
+        Tag::Drop => Reason::from_word(w),
         Tag::Read if w == ReadMode::Copy as u32 => Reason::Conservative("copy read"),
         _ => return None,
     })
@@ -189,7 +174,7 @@ fn source(b: &Body, mut w: u32) -> Source {
     let mut behind = false;
     for _ in 0..16 {
         let p = b.view(w);
-        behind |= p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_)));
+        behind |= p.steps(b).any(|s| matches!(s, Proj::Deref));
         match p.root {
             Root::Value(v) if b.tags[v as usize] == Tag::Read => w = b.data[v as usize][0],
             root => {
@@ -387,15 +372,13 @@ fn changes(b: &Body, topo: &Topology, cx: &dyn OwnCx, last: &[u32]) -> Vec<bool>
     let mut out = vec![false; n];
     for (i, &first_query) in head.iter().enumerate() {
         match b.tags[i] {
-            Tag::Store | Tag::IsUnique | Tag::Ref => {
+            Tag::Store | Tag::Ref => {
                 let p = b.view(b.data[i][0]);
                 let changes = b.tags[i] != Tag::Ref || b.data[i][1] & ref_word::MUT != 0;
                 if changes && let Root::Local(l) = p.root {
                     written[l as usize] = u32_of(i);
                 }
-                if b.tags[i] != Tag::Ref
-                    && p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_)))
-                {
+                if b.tags[i] != Tag::Ref && p.steps(b).any(|s| matches!(s, Proj::Deref)) {
                     indirect = u32_of(i);
                 }
             }
@@ -442,7 +425,7 @@ pub fn check_copy_reasons(
     for i in (0..n).rev() {
         writes_after[i] = writes_after[i + 1]
             || match b.tags[i] {
-                Tag::Store | Tag::IsUnique | Tag::Call | Tag::CallValue => true,
+                Tag::Store | Tag::Call | Tag::CallValue => true,
                 Tag::Ref => b.data[i][1] & ref_word::MUT != 0,
                 _ => false,
             };

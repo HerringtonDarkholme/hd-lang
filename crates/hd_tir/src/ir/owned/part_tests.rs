@@ -7,7 +7,7 @@
 //! its fields are taken on different paths, and a local's hold follows
 //! the drop flag an `If` tests (#2861).
 
-use super::{Balance, Topology, leaves_loop};
+use super::{Balance, Topology};
 use crate::ir::{
     Body, BodyKind, Callee, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag, TirBuilder,
     local_flags,
@@ -273,56 +273,5 @@ fn a_value_dropped_under_its_flag_is_not_owned_on_either_arm() -> Result<(), Str
         errors.len() == 1 && errors[0].contains("is still owned where its sub-body ends"),
         "{errors:?}"
     );
-    Ok(())
-}
-
-/// `loop: if c: [drop x; <end>]`, `<end>` a `Return`, a `Break` of the
-/// loop or a `Continue` of it, then `Continue` at the loop's end: the
-/// drop leaves the loop unless `<end>` goes round again, or a statement
-/// between the drop and `<end>` runs a block.
-#[test]
-fn a_write_leaves_its_loop_when_its_block_ends_in_a_way_out() -> Result<(), String> {
-    for (end, nested, leaves) in [
-        (Tag::Return, false, true),
-        (Tag::Break, false, true),
-        (Tag::Continue, false, false),
-        (Tag::Return, true, false),
-    ] {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let zero = b.const_value(Ty::I32, 0);
-        let root = b.open_block();
-        let c = b.local(Ty::BOOL, Symbol::from_raw(0), local_flags::PARAM, N);
-        let x = b.local(PAIR, Symbol::from_raw(1), local_flags::PARAM, N);
-        let lp = b.open_loop();
-        let body = b.open_block();
-        let cond = b.get(c, Ty::BOOL, N);
-        let arm = b.open_block();
-        let dropped = drop_at(&mut b, x, &[]);
-        if nested {
-            let inner = b.open_block();
-            let then = b.close_block(inner, None, Ty::VOID, N);
-            let arms = b.refs_record(&[then, Ref(crate::ir::NONE)]);
-            b.emit(Tag::If, cond.0, arms, Ty::VOID, N);
-        }
-        match end {
-            Tag::Return => b.emit(Tag::Return, zero.0, crate::ir::NONE, Ty::NEVER, N),
-            _ => b.emit(end, lp.0.raw(), crate::ir::NONE, Ty::NEVER, N),
-        };
-        let then = b.close_block(arm, None, Ty::NEVER, N);
-        let arms = b.refs_record(&[then, Ref(crate::ir::NONE)]);
-        b.emit(Tag::If, cond.0, arms, Ty::VOID, N);
-        b.emit(Tag::Continue, lp.0.raw(), crate::ir::NONE, Ty::NEVER, N);
-        let body = b.close_block(body, None, Ty::VOID, N);
-        let l = b.close_loop(lp, body, Ty::VOID, N);
-        let root = b.close_block(root, None, Ty::VOID, N);
-        let body = elaborated(b, root)?;
-        assert_eq!(body.tags[dropped.0 as usize], Tag::Drop);
-        let topo = Topology::new(&body);
-        assert_eq!(
-            leaves_loop(&body, &topo, dropped.0, l.0),
-            leaves,
-            "{end:?}, nested {nested}"
-        );
-    }
     Ok(())
 }

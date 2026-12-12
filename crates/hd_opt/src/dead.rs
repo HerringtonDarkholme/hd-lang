@@ -99,7 +99,6 @@ fn inert_value(b: &Body, i: usize, drops: &dyn Fn(Ty) -> bool) -> bool {
                         _ => None,
                     };
                     root.is_some_and(|t| !drops(t))
-                        && !p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
                 })
         }
         Tag::Coerce => b.same_value_coercion(i) && !drops(b.ty[i]),
@@ -360,7 +359,6 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     b.fallback.retain(|f| live(f[0]));
     b.held_args.retain(|r| live(r.0) && live(r.1));
     b.loan_slots.retain(|r| live(r.call) && live(r.value));
-    b.stable_lists.retain(|r| live(r[0]));
     true
 }
 

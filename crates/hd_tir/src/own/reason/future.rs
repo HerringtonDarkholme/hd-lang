@@ -35,7 +35,7 @@ fn key(src: Source, locals: usize) -> Option<u32> {
 
 fn roots(b: &Body, i: usize, out: &mut Vec<u32>) {
     out.clear();
-    if matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::IsUnique)
+    if matches!(b.tags[i], Tag::Read | Tag::Ref)
         && let Some(local) = b.view(b.data[i][0]).local()
     {
         out.push(local);

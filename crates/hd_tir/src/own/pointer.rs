@@ -299,7 +299,7 @@ fn accesses(
                     lend(&mut out, v, mutable, target);
                 }
             }
-            Tag::Store | Tag::IsUnique | Tag::Ref | Tag::Read => {
+            Tag::Store | Tag::Ref | Tag::Read => {
                 let Some(p) = b.decode_place(b.data[i][0]) else {
                     continue;
                 };
@@ -311,7 +311,7 @@ fn accesses(
                 }
                 let crossed = place_crossings(cx, b, roots, &p);
                 let write = match b.tags[i] {
-                    Tag::Store | Tag::IsUnique => true,
+                    Tag::Store => true,
                     Tag::Ref => mutable(cx, b.ty[i]),
                     _ => false,
                 };

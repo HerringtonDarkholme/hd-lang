@@ -42,12 +42,13 @@ use hd_types::{InternPool, Ty, TyData, TyList};
 
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
-/// One actually visited type projection, independent of an element's index.
+/// One actually visited type projection: field `field` of type `ty`, of
+/// variant `variant` for an enum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PlacePart {
     ty: Ty,
     variant: Option<u32>,
-    field: Option<u32>,
+    field: u32,
 }
 
 pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
@@ -60,14 +61,15 @@ impl Env<'_> {
             return *hit;
         }
         let pool = &self.run.pool;
-        let found = match (pool.get(key.ty), key.field) {
-            (TyData::Adt(AdtId::Product { .. }, args), Some(field)) => {
+        let field = key.field;
+        let found = match pool.get(key.ty) {
+            TyData::Adt(AdtId::Product { .. }, args) => {
                 pool.list_items(args).get(field as usize).copied()
             }
-            (TyData::Adt(ANON_SUM, members), Some(0)) => key
+            TyData::Adt(ANON_SUM, members) if field == 0 => key
                 .variant
                 .and_then(|v| pool.list_items(members).get(v as usize).copied()),
-            (TyData::Adt(AdtId::Declared(def), args), Some(field)) => {
+            TyData::Adt(AdtId::Declared(def), args) => {
                 let raw = self.p.items.get(def).and_then(|item| match &item.data {
                     hd_resolve::ItemData::Struct(fields, _) => {
                         fields.get(field as usize).map(|f| f.ty)
@@ -481,28 +483,11 @@ pub(super) struct CopyFacts {
     normal: hd_types::solver::ConcreteNorm,
 }
 
-/// The list proofs' type and call facts (`hd_opt::prove`), from the
+/// The check proofs' type and call facts (`hd_opt::prove`), from the
 /// backend's layout and the call record.
 impl hd_opt::prove::Cx for Env<'_> {
-    fn list(&self, _: Ty) -> bool {
-        false
-    }
     fn tracked(&self, t: Ty) -> bool {
         hd_layout::tracked(&self.run.pool, self, t)
-    }
-    fn elems_tracked(&self, t: Ty) -> bool {
-        let pool = &self.run.pool;
-        let (_, args) = pool.adt_parts(hd_mono::layout::strip_newtype(pool, self, t));
-        (pool.list_items(args).first()).is_some_and(|&e| hd_layout::tracked(pool, self, e))
-    }
-    fn elem(&self, t: Ty) -> Option<Ty> {
-        let pool = &self.run.pool;
-        let (_, args) = pool.adt_parts(hd_mono::layout::strip_newtype(pool, self, t));
-        self.list(t)
-            .then(|| pool.list_items(args).first().copied())?
-    }
-    fn length_name(&self) -> hd_base::Symbol {
-        self.run.syms.intern("$len")
     }
     fn load_name(&self) -> hd_base::Symbol {
         self.run.syms.intern("$load")
@@ -548,9 +533,6 @@ impl hd_opt::prove::Cx for Env<'_> {
     }
     fn call_writes(&self, callee: &Callee) -> bool {
         OwnCx::call_writes(self, callee).any()
-    }
-    fn keeps_length(&self, callee: &Callee, k: usize) -> bool {
-        OwnCx::call_writes(self, callee).keeps_shape(k)
     }
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
         Some(
@@ -884,7 +866,7 @@ impl OwnCx for Env<'_> {
                     match self.own_place_part(PlacePart {
                         ty,
                         variant: None,
-                        field: Some(field),
+                        field,
                     }) {
                         Some(next) => ty = next,
                         None => return since > 0 && at + 1 == steps.len(),
@@ -933,22 +915,7 @@ impl OwnCx for Env<'_> {
                 }
                 Proj::Variant(v) => variant = Some(v),
                 Proj::Field(field) => {
-                    let Some(next) = self.own_place_part(PlacePart {
-                        ty,
-                        variant,
-                        field: Some(field),
-                    }) else {
-                        return false;
-                    };
-                    ty = next;
-                    variant = None;
-                }
-                Proj::Elem(_) => {
-                    let Some(next) = self.own_place_part(PlacePart {
-                        ty,
-                        variant,
-                        field: None,
-                    }) else {
+                    let Some(next) = self.own_place_part(PlacePart { ty, variant, field }) else {
                         return false;
                     };
                     ty = next;

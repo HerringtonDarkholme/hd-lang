@@ -152,13 +152,6 @@ fn place(names: &Names<'_>, b: &Body, word: u32, fields: &FieldNames<'_>) -> Str
                 }
                 at = at.and_then(|t| fields(t, f)).map(|(_, ft)| ft);
             }
-            Proj::Elem(r) => {
-                let _ = write!(out, " [{}]", value(names, b, r.0));
-                at = at.and_then(|t| match names.pool.get(t) {
-                    hd_types::TyData::Adt(_, args) => names.pool.list_items(args).first().copied(),
-                    _ => None,
-                });
-            }
             Proj::Variant(v) => {
                 let _ = write!(out, " as #{v}");
                 at = None;
@@ -298,28 +291,16 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                 })
                 .collect();
             ops.push(format!("[{}]", pairs.join(", ")));
-        } else if matches!(tag, Tag::Read | Tag::Ref | Tag::IsUnique) {
+        } else if matches!(tag, Tag::Read | Tag::Ref) {
             // `Ref mut [$0]`, `Read [*$0 .x]`; a read mode other than the
-            // checker's `use` before the place, as `Read copy [$1]`; a
-            // hoisted `IsUnique`, as `IsUnique hoisted [$1]`.
+            // checker's `use` before the place, as `Read copy [$1]`.
             let mode = match tag {
-                Tag::IsUnique => match w {
-                    hd_tir::ir::unique_word::HOISTED => Some("hoisted".to_owned()),
-                    hd_tir::ir::unique_word::DEFERRED_INIT => Some("deferred-init".to_owned()),
-                    hd_tir::ir::unique_word::DEFERRED => Some("deferred".to_owned()),
-                    hd_tir::ir::unique_word::DEFERRED_CACHE => Some("deferred-cache".to_owned()),
-                    hd_tir::ir::unique_word::FRESH => Some("fresh".to_owned()),
-                    hd_tir::ir::unique_word::REPEAT => Some("repeat".to_owned()),
-                    hd_tir::ir::unique_word::CARRIED => Some("carried".to_owned()),
-                    _ => None,
-                },
                 Tag::Ref => {
                     let words = [
                         (hd_tir::ir::ref_word::TAKES, "take"),
                         (hd_tir::ir::ref_word::MUT, "mut"),
                         (hd_tir::ir::ref_word::LOCAL, "local"),
                         (hd_tir::ir::ref_word::FRAME, "frame"),
-                        (hd_tir::ir::ref_word::PINS, "pins"),
                         (hd_tir::ir::ref_word::LENT, "lent"),
                         (hd_tir::ir::ref_word::PROMOTED, "promoted"),
                     ];
@@ -337,7 +318,7 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
             };
             ops.extend(mode);
             ops.push(place(names, b, a, fields));
-        } else if matches!(tag, Tag::Retain | Tag::Release | Tag::MakeUnique)
+        } else if matches!(tag, Tag::Retain | Tag::Release)
             && let Some(info) = hd_tir::ir::count::Info::read(b, i)
         {
             use hd_tir::ir::count::Part;
@@ -545,30 +526,6 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
         if !values.is_empty() {
             let _ = writeln!(o, "  cancel %{at} releases [{}]", values.join(" "));
         }
-    }
-    // The hoisting pass's stable list places, per loop, each with its
-    // region: the changes before and after the loop that bound it
-    // (`Body::stable_lists`).
-    let mut rows = b.stable_lists.iter().peekable();
-    while let Some(&&[at, ..]) = rows.peek() {
-        let mut places = Vec::new();
-        while let Some(&[_, word, before, after, buffer]) = rows.next_if(|r| r[0] == at) {
-            let bound = |x: u32| {
-                if x == NONE {
-                    "-".to_string()
-                } else {
-                    format!("%{x}")
-                }
-            };
-            places.push(format!(
-                "{}{} ({}..{})",
-                if buffer == 0 { "len " } else { "" },
-                place(names, b, word, fields),
-                bound(before),
-                bound(after)
-            ));
-        }
-        let _ = writeln!(o, "  loop %{at} keeps {}", places.join(" "));
     }
     o
 }

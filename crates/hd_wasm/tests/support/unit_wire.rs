@@ -883,7 +883,6 @@ pub fn round_trip_records() {
     check(&Helper::ReleaseDrain);
     check(&Helper::RetainKnown);
     check(&Helper::ReleaseKnown);
-    check(&Helper::ReleaseFresh);
     check(&Helper::RetainFields {
         leaves: s(11),
         parts: s(12),
@@ -1154,7 +1153,6 @@ pub fn round_trip_records() {
     check(&Reason::LastUse);
     check(&Reason::Overwritten);
     check(&Reason::Cancelled);
-    check(&Reason::MayBeShared);
     check(&Reason::PointerLoan);
     check(&Reason::ByDesign);
     check(&Reason::Conservative(s(11)));

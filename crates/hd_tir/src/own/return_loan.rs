@@ -182,7 +182,7 @@ fn forward_places_with(b: &mut Body, mut returned: impl FnMut(&crate::ir::Callee
     let mut places = hd_base::HashMap::default();
     for i in 0..b.len() {
         super::flow::charge(1);
-        if !matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::Store | Tag::IsUnique) {
+        if !matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::Store) {
             continue;
         }
         let old = b.data[i][0];

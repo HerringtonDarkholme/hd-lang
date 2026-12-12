@@ -419,19 +419,6 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
     }
     b.exit_empty.retain(|&(at, _)| at != NONE);
     b.exit_empty.sort_stable_by_key(|r| (r.0, r.1.raw()));
-    // A loop is never deleted; the place is rooted at a local. A region
-    // bound the edits delete closes the region at the loop.
-    for row in &mut b.stable_lists {
-        row[0] = word(row[0]);
-        let l = row[0];
-        for bound in &mut row[2..4] {
-            *bound = match (*bound, word(*bound)) {
-                (NONE, _) => NONE,
-                (_, NONE) => l,
-                (_, w) => w,
-            };
-        }
-    }
     SideRows::take(b).copy(b, map)?;
     empty_rootless_subs(b);
     Ok(())
@@ -626,9 +613,6 @@ mod tests {
         let mut new_of: Vec<u32> = (0..u32_of(n)).collect();
         new_of[1] = NONE;
         new_of[2] = 1;
-        // A region bound the edits delete closes the region at the loop.
-        let word = crate::ir::place::BARE_LOCAL;
-        b.stable_lists = vec![[2, word, 1, 0, 1], [2, word, NONE, 2, 0]];
         renumber(
             &mut b,
             &mut Through {
@@ -640,7 +624,6 @@ mod tests {
         assert_eq!(b.fallback, [[0, 0], [1, 0]]);
         assert_eq!(b.held_args, [(0, 0), (1, 1)]);
         assert_eq!(b.inlined.borrowed, [(direct, 0), (direct, 1)]);
-        assert_eq!(b.stable_lists, [[1, word, 1, 0, 1], [1, word, NONE, 1, 0]]);
     }
 
     /// A removed binding loses its witness. Only an explicitly unbound

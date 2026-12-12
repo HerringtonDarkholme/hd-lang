@@ -228,29 +228,14 @@ pub fn slot_words(b: &Body, i: usize, keep: impl Fn(Word) -> bool) -> Vec<u32> {
     out
 }
 
-/// The value words of the place record at `at`: a value or pointer root,
-/// then each element index, with their positions.
+/// The value word of the place record at `at`: a value or pointer root,
+/// with its position.
 pub(super) fn place_words(b: &Body, at: u32, mut f: impl FnMut(u32, Loc)) {
-    let Some(&n) = b.extra.get(at as usize) else {
-        return;
-    };
     let rec = at + 1;
-    let end = rec + n;
     let word = |x: u32| b.extra.get(x as usize).copied().unwrap_or(0);
-    let mut x = match word(rec) {
-        place::ROOT_VALUE | place::ROOT_PTR => {
-            f(word(rec + 1), Loc::Extra(rec + 1));
-            rec + 2
-        }
-        place::ROOT_GLOBAL => rec + 3,
-        _ => rec + 2,
-    };
-    while x < end {
-        if word(x) & place::PROJ_KIND == place::PROJ_ELEM {
-            f(word(x + 1), Loc::Extra(x + 1));
-            x += 2;
-        } else {
-            x += 1;
-        }
+    if b.extra.get(at as usize).is_some()
+        && matches!(word(rec), place::ROOT_VALUE | place::ROOT_PTR)
+    {
+        f(word(rec + 1), Loc::Extra(rec + 1));
     }
 }

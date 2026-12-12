@@ -36,12 +36,10 @@
 //! operand, and every fact of the chain holds to the chain's end: each
 //! condition is followed once, so a chain of `k` costs `k`, not `k²`.
 //!
-//! The checks: a `StrIndex`, a [`Check::At`] call (`index < len`), a
-//! [`Check::Slice`] call (`start <= end`, `end <= len`), and each element
-//! step of a place read, stored or lent (`index < len` of the list before
-//! it). A cleared check is the instruction's `IntrinsicOp::IN_RANGE` bit,
-//! its call's [`Body::clear_call_check`] mark, or the element's
-//! `ELEM_UNCHECKED`, as `hd_opt::prove` sets it.
+//! The checks: a `StrIndex`, a [`Check::At`] call (`index < len`) and a
+//! [`Check::Slice`] call (`start <= end`, `end <= len`). A cleared check
+//! is the instruction's `IntrinsicOp::IN_RANGE` bit or its call's
+//! [`Body::clear_call_check`] mark.
 //!
 //! Cost: one census pass over the instructions, a key per operand (one
 //! step per place projection, as [`super::Walk::value_key`]), then at most
@@ -50,8 +48,8 @@
 //! kind (an `if`, a short-circuit operand).
 
 use super::{
-    Body, HashMap, IntrinsicOp, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Set, Since,
-    Step, Tag, Ty, Walk, charge, u32_of,
+    Body, HashMap, IntrinsicOp, NONE, PlaceRoot, PrimOp, Ref, Set, Since, Step, Tag, Ty, Walk,
+    charge, u32_of,
 };
 use hd_tir::ir::Coercion;
 use hd_types::Prim;
@@ -110,21 +108,13 @@ struct Pair {
     mask: u64,
 }
 
-/// One part of a check: the pair, and the element step it clears
-/// (`NONE`: the instruction's own check, which holds when all its parts
-/// do).
-#[derive(Clone, Copy)]
-struct Need {
-    step: u32,
-    pair: Pair,
-}
-
 #[derive(Default)]
 pub(super) struct State {
     compares: HashMap<u32, Pair>,
-    /// Per checked instruction, its needs' range in `needs`.
+    /// Per checked instruction, its needs' range in `needs`: the pairs
+    /// whose orderings must all hold for its check to clear.
     checks: HashMap<u32, (usize, usize)>,
-    needs: Vec<Need>,
+    needs: Vec<Pair>,
     /// Per `and` or `or`: the last preorder number its right operand's
     /// facts hold through, the end of its chain.
     ends: HashMap<u32, u32>,
@@ -132,7 +122,7 @@ pub(super) struct State {
     /// its chain: that one.
     chained: HashMap<u32, u32>,
     folded: Vec<(u32, bool)>,
-    cleared: Vec<(u32, u32)>,
+    cleared: Vec<u32>,
 }
 
 /// Whether `b` has an integer comparison, the only source of a fact.
@@ -153,12 +143,12 @@ impl State {
             b.tags[i as usize] = Tag::Coerce;
             b.data[i as usize] = [Ref::konst(at).0, coercion];
         }
-        for &(i, step) in &self.cleared {
+        for &i in &self.cleared {
             let i = i as usize;
-            match b.tags[i] {
-                Tag::Intrinsic => b.data[i][0] |= IntrinsicOp::IN_RANGE,
-                Tag::Call => b.clear_call_check(i),
-                _ => b.uncheck_elem(i, step as usize),
+            if b.tags[i] == Tag::Intrinsic {
+                b.data[i][0] |= IntrinsicOp::IN_RANGE;
+            } else {
+                b.clear_call_check(i);
             }
         }
         !self.folded.is_empty() || !self.cleared.is_empty()
@@ -271,9 +261,7 @@ impl Walk<'_> {
             }
             let row = u32_of(i);
             let [a, w] = b.data[i];
-            // A compared operand, a chain link or a checked access each
-            // finish here; a place read, stored or lent goes on below.
-            let place = match b.tags[i] {
+            match b.tags[i] {
                 Tag::Prim => {
                     let (Some(mask), &[x, y]) = (PrimOp::from_u32(a).and_then(holds), b.record(w))
                     else {
@@ -292,7 +280,6 @@ impl Walk<'_> {
                     {
                         cmp.compares.insert(row, p);
                     }
-                    continue;
                 }
                 Tag::And | Tag::Or => {
                     // The chain's previous operator: the left operand, of
@@ -304,12 +291,11 @@ impl Walk<'_> {
                     {
                         cmp.chained.insert(row, l.0);
                     }
-                    continue;
                 }
                 Tag::Intrinsic if a == IntrinsicOp::StrIndex as u32 => {
                     if let &[text, index] = b.record(w) {
                         let lo = cmp.needs.len();
-                        self.need_at(&mut cmp, NONE, text, index, exposed, single);
+                        self.need_at(&mut cmp, text, index, exposed, single);
                         let hi = cmp.needs.len();
                         if hi == lo + 1 {
                             cmp.checks.insert(row, (lo, hi));
@@ -317,7 +303,6 @@ impl Walk<'_> {
                             cmp.needs.truncate(lo);
                         }
                     }
-                    continue;
                 }
                 Tag::Call => {
                     let Some(check) = b.callee(i).and_then(|c| access(&c)) else {
@@ -331,7 +316,7 @@ impl Walk<'_> {
                     let lo = cmp.needs.len();
                     let want = match (check, b.call_args(i)) {
                         (Check::At, &[text, index]) => {
-                            self.need_at(&mut cmp, NONE, text, index, exposed, single);
+                            self.need_at(&mut cmp, text, index, exposed, single);
                             Some(1)
                         }
                         (Check::Slice, &[text, start, end]) => {
@@ -342,20 +327,14 @@ impl Walk<'_> {
                                 let both = ks.1 == NONE && ke.1 == NONE;
                                 let ordered = both && self.const_le(start, end);
                                 if !ordered && let Some(p) = self.pair(ks, ke, LT | EQ, false) {
-                                    cmp.needs.push(Need {
-                                        step: NONE,
-                                        pair: p,
-                                    });
+                                    cmp.needs.push(p);
                                 }
                                 if let Some(len) = Ref(text)
                                     .as_inst()
                                     .and_then(|_| self.len_key(text, exposed, single))
                                     && let Some(p) = self.pair(ke, len, LT | EQ, false)
                                 {
-                                    cmp.needs.push(Need {
-                                        step: NONE,
-                                        pair: p,
-                                    });
+                                    cmp.needs.push(p);
                                 }
                                 Some(if ordered { 1 } else { 2 })
                             } else {
@@ -370,24 +349,8 @@ impl Walk<'_> {
                     } else {
                         cmp.needs.truncate(lo);
                     }
-                    continue;
                 }
-                Tag::Read | Tag::Store | Tag::Ref => b.decode_place(a),
-                _ => continue,
-            };
-            let Some(p) = place else {
-                continue;
-            };
-            if !p.proj.iter().any(|s| matches!(s, Proj::Elem(_))) {
-                continue;
-            }
-            if b.tags[i] == Tag::Read && w == ReadMode::Move as u32 {
-                continue;
-            }
-            let lo = cmp.needs.len();
-            self.need_elems(&mut cmp, row, &p, exposed, single);
-            if cmp.needs.len() > lo {
-                cmp.checks.insert(row, (lo, cmp.needs.len()));
+                _ => {}
             }
         }
         // Each chain's end, from its last operator back.
@@ -415,11 +378,10 @@ impl Walk<'_> {
         matches!((get(a), get(c)), (Some(x), Some(y)) if x <= y)
     }
 
-    /// Records the need `index < len(text)` of a check at element `step`.
+    /// Records the need `index < len(text)` of a check.
     fn need_at(
         &mut self,
         cmp: &mut State,
-        step: u32,
         text: u32,
         index: u32,
         exposed: &[bool],
@@ -432,47 +394,7 @@ impl Walk<'_> {
             return;
         };
         if let Some(pair) = self.pair(ki, len, LT, false) {
-            cmp.needs.push(Need { step, pair });
-        }
-    }
-
-    /// Records, per element step of place `p` that instruction `row`
-    /// names, the need `index < len` of the list the steps before it reach.
-    fn need_elems(
-        &mut self,
-        cmp: &mut State,
-        row: u32,
-        p: &Place,
-        exposed: &[bool],
-        single: &[(u32, u32)],
-    ) {
-        // The root's key once, then one step per projection: the list
-        // before each element step is the node built so far.
-        let Some((mut list, mut since)) =
-            self.place_key(p.root, Vec::new(), row, exposed, single, false)
-        else {
-            return;
-        };
-        for (k, &s) in p.proj.iter().enumerate() {
-            charge(1);
-            if let Proj::Elem(ix) = s
-                && let Some(ki) = self.operand_key(ix.0, exposed, single)
-            {
-                let len = (self.keys.child(list, Step::Len), since);
-                if let Some(pair) = self.pair(ki, len, LT, false) {
-                    cmp.needs.push(Need {
-                        step: u32_of(k),
-                        pair,
-                    });
-                }
-            }
-            let Some((step, read)) = self.step(s, exposed) else {
-                return;
-            };
-            if read != NONE && self.tree.entry[read as usize] < self.tree.entry[since as usize] {
-                since = read;
-            }
-            list = self.keys.child(list, step);
+            cmp.needs.push(pair);
         }
     }
 
@@ -504,21 +426,16 @@ impl Walk<'_> {
         let Some(&(lo, hi)) = self.cmp.checks.get(&x) else {
             return;
         };
-        let mut k = lo;
-        while k < hi {
-            let step = self.cmp.needs[k].step;
-            let mut all = true;
-            while k < hi && self.cmp.needs[k].step == step {
-                charge(1);
-                let need = self.cmp.needs[k];
-                all &= self
-                    .orderings(need.pair, p)
-                    .is_some_and(|m| m != 0 && m & !need.pair.mask == 0);
-                k += 1;
-            }
-            if all {
-                self.cmp.cleared.push((x, step));
-            }
+        let mut all = true;
+        for k in lo..hi {
+            charge(1);
+            let need = self.cmp.needs[k];
+            all &= self
+                .orderings(need, p)
+                .is_some_and(|m| m != 0 && m & !need.mask == 0);
+        }
+        if all {
+            self.cmp.cleared.push(x);
         }
     }
 

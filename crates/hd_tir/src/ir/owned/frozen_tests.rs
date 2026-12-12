@@ -67,12 +67,8 @@ enum Root {
     /// A local `$2` that a copy of `$0` is stored into.
     Local,
     /// A local `$2` holding a borrow of `$0`'s referent from its one
-    /// store, as a loop's hoisted row (`$load`) does; the borrow is of an
-    /// element of it.
+    /// store, as a loop's hoisted load (`$load`) does; the borrow reads it.
     Row,
-    /// `Row`, with the local stored a second time: it may hold another
-    /// value then.
-    RowStoredTwice,
 }
 
 fn place(b: &mut TirBuilder, root: PlaceRoot, proj: Vec<Proj>) -> u32 {
@@ -129,21 +125,17 @@ fn body(pool: &InternPool, root: Root, between: Between) -> Body {
     let field = vec![Proj::Deref, Proj::Field(0)];
     let at = place(&mut b, PlaceRoot::Local(base), field.clone());
     let mut r = b.emit(Tag::Read, at, ReadMode::Borrow as u32, Ty::I32, n);
-    if matches!(root, Root::Row | Root::RowStoredTwice) {
+    if root == Root::Row {
         let row = b.local(Ty::I32, Symbol::from_raw(2), local_flags::ASSIGNED, n);
-        let stores = if root == Root::Row { 1 } else { 2 };
-        for _ in 0..stores {
-            let at = place(&mut b, PlaceRoot::Local(row), vec![]);
-            b.emit(
-                Tag::Store,
-                at | crate::ir::place::BARE_LOCAL,
-                r.0,
-                Ty::VOID,
-                n,
-            );
-        }
-        let index = b.const_value(Ty::I32, 0);
-        let at = place(&mut b, PlaceRoot::Local(row), vec![Proj::Elem(index)]);
+        let at = place(&mut b, PlaceRoot::Local(row), vec![]);
+        b.emit(
+            Tag::Store,
+            at | crate::ir::place::BARE_LOCAL,
+            r.0,
+            Ty::VOID,
+            n,
+        );
+        let at = place(&mut b, PlaceRoot::Local(row), vec![]);
         r = b.emit(Tag::Read, at, ReadMode::Borrow as u32, Ty::I32, n);
     }
     let one = b.const_value(Ty::I32, 1);
@@ -274,18 +266,12 @@ fn a_stored_shared_parameter_takes_no_exemption() {
 }
 
 /// A borrow read through a local that holds a borrow of the referent
-/// from its one store, a loop's hoisted row, crosses another root's write
-/// as the borrow it holds does. Stored twice, the local may hold another
-/// value, and the write ends the borrow.
+/// from its one store, a loop's hoisted load, crosses another root's
+/// write as the borrow it holds does.
 #[test]
-fn a_borrow_through_a_hoisted_row_crosses_only_when_it_is_stored_once() {
+fn a_borrow_through_a_hoisted_row_crosses_another_roots_write() {
     for between in [Between::StoreOther, Between::StorePtr] {
         assert_eq!(crossing(Root::Row, between), Vec::<String>::new());
-        let found = crossing(Root::RowStoredTwice, between);
-        assert!(
-            found.iter().any(|w| w.contains("lives across `Store`")),
-            "{between:?}: {found:?}"
-        );
     }
 }
 

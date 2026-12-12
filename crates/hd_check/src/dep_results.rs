@@ -4033,7 +4033,7 @@ impl Ck<'_, '_> {
                 *variant = Some(k);
                 Some(t)
             }
-            (Part::Proj(Proj::Elem(_)), TyData::Adt(AdtId::Declared(def), args))
+            (Part::Elem, TyData::Adt(AdtId::Declared(def), args))
                 if def == self.cx.names.known.list =>
             {
                 pool.list_items(args).first().copied()
@@ -4093,7 +4093,7 @@ impl Ck<'_, '_> {
         } else if let TyData::Adt(AdtId::Declared(def), args) = data {
             if def == self.cx.names.known.list {
                 if let Some(&a) = pool.list_items(args).first() {
-                    steps.push((vec![Part::Proj(Proj::Elem(hd_tir::ir::Ref(NONE)))], a));
+                    steps.push((vec![Part::Elem], a));
                 }
             } else if def.get().is_some() {
                 let args = pool.list_items(args);
@@ -4260,7 +4260,7 @@ impl Ck<'_, '_> {
                 }
                 // A list's slots are its element's, as for any generic
                 // instance (`ref.local.holding`).
-                Part::Proj(Proj::Elem(_)) => match pool.get(ty) {
+                Part::Elem => match pool.get(ty) {
                     TyData::Adt(AdtId::Declared(def), args) if def == self.cx.names.known.list => {
                         ty = *pool.list_items(args).first()?;
                     }
@@ -6236,10 +6236,13 @@ enum Trace {
 }
 
 /// One step into a value [`Ck::written_inputs`] traces: a place
-/// projection, or the result of calling a function value.
+/// projection, a list's element, or the result of calling a function
+/// value. A list's element is a type step only: `List` is a std struct
+/// whose elements lie behind its buffer pointer, so no place names one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part {
     Proj(Proj),
+    Elem,
     Result,
 }
 
@@ -6370,9 +6373,7 @@ fn fn_spot(cx: &BodyCx<'_>, pool: Types<'_>, t: Ty, path: &[Part]) -> Option<Spo
         match (*part, pool.get(ty)) {
             (Part::Proj(Proj::Deref), TyData::Ref { inner, .. }) => ty = inner,
             (Part::Proj(Proj::Variant(k)), _) => variant = Some(k),
-            (Part::Proj(Proj::Elem(_)), TyData::Adt(AdtId::Declared(def), args))
-                if def == cx.names.known.list =>
-            {
+            (Part::Elem, TyData::Adt(AdtId::Declared(def), args)) if def == cx.names.known.list => {
                 ty = *pool.list_items(args).first()?;
             }
             (Part::Result, TyData::Fn { params, result, .. }) => {

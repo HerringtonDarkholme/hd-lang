@@ -1,25 +1,11 @@
-//! Bounds-check elimination over owned TIR (step 6 of
-//! the backend-neutral TIR record (git history at 1586da9d4), #2175). Each element step of
-//! a place is checked until a proof here clears its check
-//! ([`hd_tir::ir::place::ELEM_UNCHECKED`]); the backend writes the check
-//! only where the bit is clear. Go's `prove.go` folds its explicit
-//! `IsInBounds` values the same way, from induction variables it finds
-//! per loop (`findIndVar`), as the rising proof here does.
-//!
-//! It runs after the ownership passes, whose hoisted `IsUnique` may
-//! replace a buffer, so a proof sees the final reads and writes.
-//!
-//! The proofs:
-//! - an element of a private local list that a call already received in
-//!   the same straight-line run, at the same index
-//!   ([`ElementChecks::repeats_bounds`]);
-//! - per loop, each `std.simd` access whose index the loop's table of
-//!   interval facts bounds ([`table`], #2730): a lane below the vector's
-//!   lane count, an offset load within a string.
-//!
-//! In release, an access whose list and index an identical dominating
-//! check covers, nothing on the way changing either ([`dominated`],
-//! #2882).
+//! Check elimination over owned TIR (step 6 of the backend-neutral TIR
+//! record (git history at 1586da9d4), #2175). Per loop, each `std.simd`
+//! access whose index the loop's table of interval facts bounds
+//! ([`table`], #2730): a lane below the vector's lane count, an offset
+//! load within a string, loses its check (`VecOp::UNCHECKED`). Go's
+//! `prove.go` folds its explicit `IsInBounds` values the same way, from
+//! induction variables it finds per loop (`findIndVar`), as the rising
+//! proof here does.
 //!
 //! In release, each signed `/` and `%` whose operands an integer range
 //! proof shows nonnegative divides unsigned ([`signs`], #2922).
@@ -35,14 +21,12 @@
 
 use hd_base::SliceSort as _;
 use hd_tir::ir::{
-    Body, Callee, Coercion, LocalStores, NONE, Nest, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Step,
-    Tag, Topology, loan_word, local_flags,
+    Body, Callee, Coercion, LocalStores, NONE, Nest, PrimOp, Proj, ReadMode, Ref, Step, Tag,
+    Topology, loan_word, local_flags,
 };
-use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
 
 mod clamp;
-mod dominated;
 mod load_reuse;
 mod loop_loads;
 mod places;
@@ -53,19 +37,8 @@ mod vectors;
 /// The type and call facts the proofs read, which the backend's layout
 /// decides: the driver answers them from `hd_layout` and the call record.
 pub trait Cx {
-    /// Whether `t` is a `List`.
-    fn list(&self, t: Ty) -> bool;
     /// Whether the ownership passes track a value of `t`.
     fn tracked(&self, t: Ty) -> bool;
-    /// Whether the elements of list type `t` are tracked.
-    fn elems_tracked(&self, t: Ty) -> bool;
-    /// The element type of list type `t`; `None` proves nothing behind
-    /// an element.
-    fn elem(&self, _t: Ty) -> Option<Ty> {
-        None
-    }
-    /// The name of a hidden local holding a list's length.
-    fn length_name(&self) -> hd_base::Symbol;
     /// The name of a hidden local holding a load hoisted out of a loop.
     fn load_name(&self) -> hd_base::Symbol;
     /// Whether `t` is a tuple.
@@ -92,12 +65,6 @@ pub trait Cx {
     /// Whether a call of `callee` may write memory its caller reaches
     /// (`hd_tir::own::Summary::writes`).
     fn call_writes(&self, callee: &Callee) -> bool;
-    /// Whether a call of `callee` keeps the length of the list its
-    /// argument `k` lends, from its inferred shape effects. `false`
-    /// proves nothing.
-    fn keeps_length(&self, _callee: &Callee, _k: usize) -> bool {
-        false
-    }
     /// The lane count of `std.simd` vector or mask type `t`; `None`
     /// proves nothing of its accesses.
     fn vector_lanes(&self, _t: Ty) -> Option<u32> {
@@ -115,24 +82,12 @@ pub trait Cx {
 /// # Errors
 /// The splice of the header statements failing, a malformed body.
 pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
-    let checks = ElementChecks::new(b);
-    for i in 0..b.len() {
-        if checks.repeats_bounds(i) {
-            b.uncheck_elem(i, 0);
-        }
-    }
     let mut proven = Vec::new();
-    let dominated = release && dominated::candidates(b);
     let divides = release && signs::divides(b);
-    let facts = (dominated || divides || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
+    let facts = (divides || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
     if let Some(f) = &facts {
         if divides {
             signs::run(b, f);
-        }
-        if dominated {
-            proven.extend(dominated::proofs(b, &f.topo, &f.nest, &f.awaits, &|i| {
-                call_writes(b, cx, i)
-            }));
         }
         for l in (0..b.len()).filter(|&l| b.tags[l] == Tag::Loop) {
             let sub = f.topo.sub[l];
@@ -149,11 +104,7 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     proven.dedup();
     for i in proven {
         // A vector access's check is its operation's (`vectors`).
-        if b.tags[i] == Tag::Vector {
-            b.data[i][0] |= hd_tir::ir::VecOp::UNCHECKED;
-            continue;
-        }
-        uncheck_first(b, i);
+        b.data[i][0] |= hd_tir::ir::VecOp::UNCHECKED;
     }
     if release {
         loop_loads::run(b, cx)?;
@@ -162,48 +113,8 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Clears the check of access `i`'s first element step: `[x [%i] ..]`,
-/// `[$l * .xs [%i] ..]`.
-fn uncheck_first(b: &mut Body, i: usize) {
-    if let Some(k) = b
-        .decode_place(b.data[i][0])
-        .and_then(|p| p.proj.iter().position(|s| matches!(s, Proj::Elem(_))))
-    {
-        b.uncheck_elem(i, k);
-    }
-}
-
-/// Whether call `i` may write memory its caller reaches: what its write
-/// summary says, and nothing when it panics or is a pure intrinsic (as
-/// [`loop_loads`] reads it).
-fn call_writes(b: &Body, cx: &dyn Cx, i: usize) -> bool {
-    let callee = b.callee(i);
-    let name = callee.as_ref().and_then(|c| cx.intrinsic(c));
-    !name.is_some_and(|n| n == "panic" || loop_loads::PURE.contains(&&*n))
-        && callee.is_none_or(|c| cx.call_writes(&c))
-}
-
-/// A list place as a `Body::stable_lists` row names it: a local and a
-/// path of fields and dereferences from it (`[$l]`, `[*$l]`,
-/// `[*$l .xs]`, #2187).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ListRoot {
-    local: u32,
-    path: Vec<Proj>,
-}
-
-impl ListRoot {
-    /// The list at `path` from `local`, which holds fields and
-    /// dereferences only.
-    fn at(local: u32, path: Vec<Proj>) -> Option<Self> {
-        path.iter()
-            .all(|s| matches!(s, Proj::Field(_) | Proj::Deref))
-            .then_some(ListRoot { local, path })
-    }
-}
-
 /// Each local's stores and empties, the locals a `Ref` names, and the
-/// element accesses by the local their index reads (built on first use).
+/// vector accesses (built on first use).
 /// One pass over the body; reference shapes walk each distinct place once.
 struct Sets {
     /// Each local's stores, with the value of a store into all of it
@@ -224,7 +135,7 @@ struct Sets {
     loan_roots: Vec<bool>,
     /// Each block's number of `Break`s to its label.
     breaks: Vec<u32>,
-    /// The element and vector accesses, each with its preorder number,
+    /// The vector accesses, each with its preorder number,
     /// sorted by it: a loop's are a slice per block it runs.
     accesses: std::sync::OnceLock<Vec<(u32, u32)>>,
 }
@@ -335,7 +246,7 @@ struct Induction {
     len: u32,
 }
 
-/// One body's shapes for the list proofs: its blocks, dominance and loop
+/// One body's shapes for the loop proofs: its blocks, dominance and loop
 /// forest, stores, which locals live in storage, and the type facts.
 struct Lists<'a> {
     b: &'a Body,
@@ -441,110 +352,7 @@ pub fn read_local(b: &Body, r: u32) -> Option<usize> {
         .map(hd_base::LocalId::idx)
 }
 
-/// The list and index of `Read` or `Store` `i` whose place's first
-/// element step indexes a list a local roots through fields and
-/// dereferences (`[$l [%i] ..]`, `[$l * [%i] ..]`, `[$l * .xs [%i] ..]`).
-fn rooted_elem(b: &Body, i: usize) -> Option<(ListRoot, u32)> {
-    if !matches!(b.tags[i], Tag::Read | Tag::Store) {
-        return None;
-    }
-    let mut p = b.decode_place(b.data[i][0])?;
-    let PlaceRoot::Local(l) = p.root else {
-        return None;
-    };
-    let (k, ix) = p.proj.iter().enumerate().find_map(|(k, s)| match *s {
-        Proj::Elem(ix) => Some((k, ix)),
-        _ => None,
-    })?;
-    p.proj.truncate(k);
-    Some((ListRoot::at(l.raw(), p.proj)?, ix.0))
-}
-
-/// The list root value `r` reads: a local's list, or the list a
-/// reference it holds or reads refers to.
-fn list_root(b: &Body, cx: &dyn Cx, r: u32) -> Option<ListRoot> {
-    let i = Ref(r).as_inst()?.0 as usize;
-    if !cx.list(b.ty[i]) {
-        return None;
-    }
-    match b.tags[i] {
-        Tag::Read if let Some(l) = b.local_read(i) => Some(ListRoot {
-            local: l.raw(),
-            path: Vec::new(),
-        }),
-        // A field, element or payload of a value, not a read through a
-        // reference.
-        Tag::Read
-            if b.read_step(i)
-                .is_some_and(|(_, s)| !matches!(s, Step::DerefField(_))) =>
-        {
-            None
-        }
-        // A list a local roots through fields and dereferences
-        // (`[*$l]`, `[$s .xs]`, `[*$l .xs]`), or one a reference value
-        // read from a local refers to (`[*%r .xs]`).
-        Tag::Read => {
-            let p = b.decode_place(b.data[i][0])?;
-            let local = match p.root {
-                PlaceRoot::Local(l) => l.raw(),
-                PlaceRoot::Value(v) if p.proj.first() == Some(&Proj::Deref) => {
-                    hd_tir::ir::u32_of(read_local(b, v.0)?)
-                }
-                _ => return None,
-            };
-            ListRoot::at(local, p.proj)
-        }
-        Tag::Coerce => list_root(b, cx, b.data[i][0]),
-        _ => None,
-    }
-}
-
-/// The list value whose element `Store` `i` writes (`[%xs [%i] ..]`).
-fn elem_store_list(b: &Body, i: usize) -> Option<(u32, u32)> {
-    if b.tags[i] != Tag::Store {
-        return None;
-    }
-    let p = b.decode_place(b.data[i][0])?;
-    match (p.root, p.proj.first()) {
-        (PlaceRoot::Value(r), Some(Proj::Elem(index))) => Some((r.0, index.0)),
-        _ => None,
-    }
-}
-
-/// The index of element access `x` in any form [`Lists::elem_access`]
-/// reads, from the body alone.
-fn access_index(b: &Body, x: usize) -> Option<u32> {
-    if let Some((_, index)) = b.element_read(x) {
-        return Some(index);
-    }
-    if let Some((_, index)) = elem_store_list(b, x) {
-        return Some(index);
-    }
-    rooted_elem(b, x).map(|(_, index)| index)
-}
-
 impl Lists<'_> {
-    /// The hoisted checks waiting for loop `l`, which the backend runs
-    /// before it: they stand right before it in its block (`verify_owned`'s
-    /// invariant 23), so whatever runs once before the loop goes before
-    /// them. Where they start in the loop's block, and the checks.
-    /// O(the checks).
-    fn waiting(&self, l: u32) -> ((u32, u32), Vec<u32>) {
-        use hd_tir::ir::unique_word::{DEFERRED_CACHE, DEFERRED_INIT, HOISTED};
-        let b = self.b;
-        let (blk, pos) = (self.topo.blk[l as usize], self.topo.pos[l as usize]);
-        let before = &b.record(b.data[blk as usize][0])[..pos as usize];
-        let waits = |u: u32| {
-            b.tags[u as usize] == Tag::IsUnique
-                && matches!(
-                    b.data[u as usize][1],
-                    HOISTED | DEFERRED_INIT | DEFERRED_CACHE
-                )
-        };
-        let first = before.iter().rposition(|&u| !waits(u)).map_or(0, |k| k + 1);
-        ((blk, hd_tir::ir::u32_of(first)), before[first..].to_vec())
-    }
-
     fn dominates(&self, d: u32, j: u32) -> bool {
         self.nest.dominates(self.topo, d, j)
     }
@@ -561,7 +369,7 @@ impl Lists<'_> {
         out
     }
 
-    /// Loop `l`'s element and vector accesses, in index order: the
+    /// Loop `l`'s vector accesses, in index order: the
     /// body's are listed once in preorder, and a loop's are a slice of
     /// them, so a nest asks each loop only for its accesses, not every
     /// instruction below it.
@@ -569,7 +377,7 @@ impl Lists<'_> {
         let (b, nest) = (self.b, self.nest);
         let marked = self.sets.accesses.get_or_init(|| {
             let mut marked: Vec<(u32, u32)> = (0..b.len())
-                .filter(|&x| b.tags[x] == Tag::Vector || access_index(b, x).is_some())
+                .filter(|&x| b.tags[x] == Tag::Vector)
                 .map(|x| (nest.entry(hd_tir::ir::u32_of(x)), hd_tir::ir::u32_of(x)))
                 .filter(|&(e, _)| e != NONE)
                 .collect();
@@ -602,10 +410,6 @@ impl Lists<'_> {
             && self.b.data[r as usize][0] == op
     }
 
-    fn list_root(&self, r: u32) -> Option<ListRoot> {
-        list_root(self.b, self.cx, r)
-    }
-
     /// Whether read `i` projects a struct or newtype field of a value.
     fn field_read(&self, i: usize) -> bool {
         matches!(self.b.read_step(i), Some((base, Step::Field(_))) if !self.cx.tuple(self.ty_of(base)))
@@ -619,8 +423,7 @@ impl Lists<'_> {
         let b = self.b;
         let [a, w] = b.data[i as usize];
         if self.cx.tracked(b.ty[i as usize]) {
-            // The list a test measures (`while i < xs.len()`, #2186).
-            return b.tags[i as usize] == Tag::Read && self.list_root(i).is_some();
+            return false;
         }
         match b.tags[i as usize] {
             Tag::Read if let Some(l) = b.local_read(i as usize) => !(self.cell)(l.idx()),
@@ -953,7 +756,7 @@ mod parameter_alias_tests;
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Place, Providers, ReadMode, TirBuilder, VecOp};
+    use hd_tir::ir::{BodyKind, Place, PlaceRoot, Providers, ReadMode, TirBuilder, VecOp};
 
     const LIST: Ty = Ty(9000);
     const REF_LIST: Ty = Ty(9001);
@@ -963,17 +766,8 @@ mod tests {
     const AT: NodeIdx = NodeIdx::NONE;
     struct Facts;
     impl Cx for Facts {
-        fn list(&self, ty: Ty) -> bool {
-            ty == LIST
-        }
         fn tracked(&self, ty: Ty) -> bool {
             ty == LIST || ty == REF_LIST
-        }
-        fn elems_tracked(&self, _: Ty) -> bool {
-            false
-        }
-        fn length_name(&self) -> Symbol {
-            Symbol::NONE
         }
         fn load_name(&self) -> Symbol {
             Symbol::NONE
@@ -984,12 +778,6 @@ mod tests {
         fn ref_target(&self, ty: Ty) -> Option<(Ty, bool)> {
             match ty {
                 REF_LIST => Some((LIST, false)),
-                _ => None,
-            }
-        }
-        fn elem(&self, ty: Ty) -> Option<Ty> {
-            match ty {
-                LIST => Some(usize_ty()),
                 _ => None,
             }
         }
@@ -1050,8 +838,6 @@ mod tests {
         for moving in [false, true] {
             let mut b = build();
             let root = b.open_block();
-            let first_index = b.const_value(usize_ty(), 0);
-            let second_index = b.const_value(usize_ty(), 1);
             let cases = [
                 (vec![Proj::Field(0)], vec![], true),
                 (
@@ -1070,11 +856,6 @@ mod tests {
                     vec![Proj::Deref, Proj::Field(0)],
                     vec![Proj::Deref, Proj::Field(1)],
                     false,
-                ),
-                (
-                    vec![Proj::Elem(first_index)],
-                    vec![Proj::Elem(second_index)],
-                    true,
                 ),
             ];
             let mut queries = Vec::new();
@@ -1118,34 +899,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// Two fields of one local's referent are apart; places through two
-    /// locals never are, since both may reach one referent (#2374).
-    #[test]
-    fn places_through_two_locals_are_never_apart() {
-        let mut b = build();
-        let root = b.open_block();
-        let x = local(&mut b, REF_LIST);
-        let y = local(&mut b, REF_LIST);
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        let body = finish(b, root);
-        let topo = Topology::new(&body);
-        let nest = Nest::new(&body, &topo);
-        let sets = Sets::new(&body);
-        let stored = |_: u32, _: usize| false;
-        let defs = places::Defs::new(&body, &topo, &nest, &sets, &stored, None);
-        let key = |l, f| {
-            let proj = vec![Proj::Deref, Proj::Field(f)];
-            let p = Place {
-                root: PlaceRoot::Local(l),
-                proj,
-            };
-            defs.place(&p, 0).expect("a key through a parameter").key
-        };
-        assert!(defs.apart(key(x, 0), key(x, 1)));
-        assert!(!defs.apart(key(x, 0), key(x, 0)));
-        assert!(!defs.apart(key(x, 0), key(y, 1)));
     }
 
     #[test]

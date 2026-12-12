@@ -1202,7 +1202,7 @@ fn address_globals(
             .or_insert_with(|| b.read_roots());
         for i in 0..b.len() {
             let write = match b.tags[i] {
-                hd_tir::ir::Tag::Store | hd_tir::ir::Tag::IsUnique => true,
+                hd_tir::ir::Tag::Store => true,
                 hd_tir::ir::Tag::Ref => layout::ref_mutable(input.pool, input.env, b.ty[i]),
                 _ => false,
             };

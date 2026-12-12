@@ -3,12 +3,12 @@
 //! Construction is O(projection words + roots + fact rows) expected work and
 //! space. Queries visit compatible path nodes and facts, not sibling fields.
 //! Cross-root aliases are handled by the caller's sparse live-word masks.
-use super::{Place, PlaceRoot, Proj, Ref, Ty};
+use super::{Place, PlaceRoot, Proj, Ty};
 use hd_base::HashMap;
 
 #[derive(Default)]
 struct Node {
-    children: [Vec<usize>; 4],
+    children: [Vec<usize>; 3],
     facts: Vec<usize>,
 }
 
@@ -32,8 +32,6 @@ fn step(step: Proj) -> (usize, Proj) {
         Proj::Field(_) => (0, step),
         Proj::Variant(_) => (1, step),
         Proj::Deref => (2, step),
-        // The verifier conservatively ignores element indices.
-        Proj::Elem(_) => (3, Proj::Elem(Ref(super::NONE))),
     }
 }
 
@@ -135,9 +133,6 @@ mod tests {
             vec![Proj::Variant(0)],
             vec![Proj::Variant(1)],
             vec![Proj::Deref],
-            vec![Proj::Elem(Ref(3))],
-            vec![Proj::Elem(Ref(4))],
-            vec![Proj::Field(1), Proj::Elem(Ref(4))],
             vec![Proj::Deref, Proj::Field(1)],
         ];
         let mut places = Vec::new();
