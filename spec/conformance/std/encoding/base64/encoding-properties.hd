@@ -22,7 +22,7 @@ fn padded(encoding: Base64) -> bool:
 # The oracle first expands every byte into eight separate binary digits.
 # It then groups those digits, using division and multiplication rather than
 # the implementation's rolling bit buffer and shifts.
-fn reference_encode(bytes: List[u8], digits: string, width: usize, padding: bool) -> string:
+fn reference_encode(bytes: &List[u8], digits: string, width: usize, padding: bool) -> string:
     let mut bits: List[usize] = []
     for byte in bytes:
         let divisor: usize = 128
@@ -74,31 +74,35 @@ fn reference_decode(text: string, digits: string, width: usize) -> List[u8]:
         bytes.push(u8(value))
     bytes
 
-fn verify_hex(bytes: List[u8]) -> void:
+fn verify_hex(bytes: &List[u8]) -> void:
     expected := reference_encode(bytes, "0123456789abcdef", 4, false)
-    actual := hex_encode(bytes)
+    actual := hex_encode((*bytes).clone())
     assert_equal(actual, expected, reason="hex agrees with independent binary digits")
     assert_equal(
-        reference_decode(actual, "0123456789abcdef", 4),
+        &reference_decode(actual, "0123456789abcdef", 4),
         bytes,
         reason="the independent reader recovers each byte",
     )
-    assert_equal(hex_decode(expected), .Ok(bytes), reason="hex reads the reference text")
-    assert_equal(hex_decode(actual), .Ok(bytes), reason="hex round trip")
-    assert_equal(hex_decode(actual.upper()), .Ok(bytes), reason="uppercase hex round trip")
+    assert_equal(hex_decode(expected).as_ref(), .Ok(bytes), reason="hex reads the reference text")
+    assert_equal(hex_decode(actual).as_ref(), .Ok(bytes), reason="hex round trip")
+    assert_equal(hex_decode(actual.upper()).as_ref(), .Ok(bytes), reason="uppercase hex round trip")
 
-fn verify_base64(encoding: Base64, bytes: List[u8]) -> void:
+fn verify_base64(encoding: Base64, bytes: &List[u8]) -> void:
     digits := alphabet(encoding)
     expected := reference_encode(bytes, digits, 6, padded(encoding))
-    actual := encoding.encode(bytes)
+    actual := encoding.encode((*bytes).clone())
     assert_equal(actual, expected, reason="base64 agrees with independent binary digits")
     assert_equal(
-        reference_decode(actual, digits, 6),
+        &reference_decode(actual, digits, 6),
         bytes,
         reason="the independent reader recovers each byte",
     )
-    assert_equal(encoding.decode(expected), .Ok(bytes), reason="base64 reads the reference text")
-    assert_equal(encoding.decode(actual), .Ok(bytes), reason="base64 round trip")
+    assert_equal(
+        encoding.decode(expected).as_ref(),
+        .Ok(bytes),
+        reason="base64 reads the reference text",
+    )
+    assert_equal(encoding.decode(actual).as_ref(), .Ok(bytes), reason="base64 round trip")
 
 fn without_padding(text: string) -> string:
     let result = text
@@ -125,31 +129,31 @@ tests:
     it_prop(
         "hex matches the bitstream model and round trips",
         cases=100,
-        prop=fn!(bytes: List[u8]): verify_hex(bytes)
+        prop=fn!(bytes: List[u8]): verify_hex(&bytes)
     )
 
     it_prop(
         "Standard base64 matches the bitstream model and round trips",
         cases=100,
-        prop=fn!(bytes: List[u8]): verify_base64(.Standard, bytes)
+        prop=fn!(bytes: List[u8]): verify_base64(.Standard, &bytes)
     )
 
     it_prop(
         "StandardNoPad base64 matches the bitstream model and round trips",
         cases=100,
-        prop=fn!(bytes: List[u8]): verify_base64(.StandardNoPad, bytes)
+        prop=fn!(bytes: List[u8]): verify_base64(.StandardNoPad, &bytes)
     )
 
     it_prop(
         "Url base64 matches the bitstream model and round trips",
         cases=100,
-        prop=fn!(bytes: List[u8]): verify_base64(.Url, bytes)
+        prop=fn!(bytes: List[u8]): verify_base64(.Url, &bytes)
     )
 
     it_prop(
         "UrlNoPad base64 matches the bitstream model and round trips",
         cases=100,
-        prop=fn!(bytes: List[u8]): verify_base64(.UrlNoPad, bytes)
+        prop=fn!(bytes: List[u8]): verify_base64(.UrlNoPad, &bytes)
     )
 
     it_each("canonical vectors cover empty input and incomplete groups", rows=[
@@ -180,8 +184,8 @@ tests:
         Vector { bytes: [251, 255], hex: "fbff", standard: "+/8=", url: "-_8=" },
         Vector { bytes: [251, 255, 191], hex: "fbffbf", standard: "+/+/", url: "-_-_" },
     ], body=fn!(row: Vector):
-        assert_equal(hex_encode(row.bytes), row.hex, reason="known hex vector")
-        assert_equal(hex_decode(row.hex), .Ok(row.bytes), reason="known hex payload")
+        assert_equal(hex_encode(row.bytes.clone()), row.hex, reason="known hex vector")
+        assert_equal(hex_decode(row.hex).as_ref(), .Ok(&row.bytes), reason="known hex payload")
         for encoding in [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]:
             let expected = if encoding == .Standard || encoding == .StandardNoPad:
                 row.standard
@@ -189,9 +193,13 @@ tests:
                 row.url
             if !padded(encoding):
                 expected = without_padding(expected)
-            assert_equal(encoding.encode(row.bytes), expected, reason="known base64 vector")
-            assert_equal(encoding.decode(expected), .Ok(row.bytes), reason="known base64 payload")
-            verify_base64(encoding, row.bytes)
+            assert_equal(encoding.encode(row.bytes.clone()), expected, reason="known base64 vector")
+            assert_equal(
+                encoding.decode(expected).as_ref(),
+                .Ok(&row.bytes),
+                reason="known base64 payload",
+            )
+            verify_base64(encoding, &row.bytes)
     )
 
     it_each("byte and length boundaries agree with the reference", rows=[
@@ -200,9 +208,9 @@ tests:
         let mut bytes: List[u8] = []
         for index in 0..length:
             bytes.push(u8(index % 256))
-        verify_hex(bytes)
+        verify_hex(&bytes)
         for encoding in [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]:
-            verify_base64(encoding, bytes)
+            verify_base64(encoding, &bytes)
     )
 
     it_each(

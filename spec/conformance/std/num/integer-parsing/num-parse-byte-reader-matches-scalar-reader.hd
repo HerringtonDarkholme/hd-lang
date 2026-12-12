@@ -61,7 +61,7 @@ fn old_unsigned(text: string, high: u64) -> Result[u64, ParseNumberError]:
         index = index + 1
     .Ok(value)
 
-fn old_after_digits(scalars: List[string], at: usize) -> usize:
+fn old_after_digits(scalars: &List[string], at: usize) -> usize:
     let index = at
     while index < scalars.len() && old_digit(scalars[index]).is_some():
         index = index + 1
@@ -69,10 +69,10 @@ fn old_after_digits(scalars: List[string], at: usize) -> usize:
 
 fn old_decimal_error(scalars: List[string], start: usize) -> usize?:
     size := scalars.len()
-    let at = old_after_digits(scalars, start)
+    let at = old_after_digits(&scalars, start)
     let digits = at > start
     if at < size && scalars[at] == ".":
-        fraction := old_after_digits(scalars, at + 1)
+        fraction := old_after_digits(&scalars, at + 1)
         digits = digits || fraction > at + 1
         at = fraction
     if !digits:
@@ -85,7 +85,7 @@ fn old_decimal_error(scalars: List[string], start: usize) -> usize?:
             return .Some(size)
         if old_digit(scalars[at]).is_none():
             return .Some(at)
-        at = old_after_digits(scalars, at)
+        at = old_after_digits(&scalars, at)
     if at < size: .Some(at) else: .None
 
 fn old_word_error(scalars: List[string], start: usize) -> usize?:
