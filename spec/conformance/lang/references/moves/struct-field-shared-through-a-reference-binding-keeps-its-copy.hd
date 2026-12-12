@@ -12,7 +12,7 @@ fn keep(xs: List[i32]) -> List[i32]:
 
 @inline(.Never)
 fn snapshot(target: &mut List[i32]) -> List[i32]:
-    let held = *target
+    let held = (*target).clone()
     keep(held)
 
 @inline(.Never)

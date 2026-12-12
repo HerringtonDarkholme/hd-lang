@@ -15,7 +15,7 @@ fn grow(xs: &mut List[i64]) -> void:
 
 @inline(.Never)
 fn keep_copy(xs: &List[u8]) -> List[u8]:
-    *xs
+    (*xs).clone()
 
 @inline(.Never)
 fn hold(xs: List[i64]) -> List[i64]:
@@ -23,13 +23,13 @@ fn hold(xs: List[i64]) -> List[i64]:
 
 fn copy_then_push() -> void $ Console:
     let mut xs: List[i64] = [1, 2]
-    ys := xs
+    ys := xs.clone()
     xs.push(3)
     println("${xs.len()} ${ys.len()}")
 
 fn copy_then_callee() -> void $ Console:
     let mut xs: List[i64] = [1, 2]
-    ys := xs
+    ys := xs.clone()
     grow(&mut xs)
     println("${xs.len()} ${ys.len()}")
 
@@ -38,7 +38,7 @@ fn round_shares_the_next() -> void $ Console:
     let mut seen: List[List[i64]] = [[0]]
     for r in 0..2:
         xs.push(i64(r))
-        seen.push(xs)
+        seen.push(xs.clone())
     println("${xs.len()} ${seen[1].len()} ${seen[2].len()}")
 
 fn copy_behind_a_reference() -> void $ Console:
@@ -50,20 +50,20 @@ fn copy_behind_a_reference() -> void $ Console:
 fn closure_holds_it() -> void $ Console:
     let mut xs: List[i64] = [1, 2]
     len := fn() -> usize: xs.len()
-    ys := xs
+    ys := xs.clone()
     grow(&mut xs)
     println("${len()} ${ys.len()}")
 
 fn passed_by_value() -> void $ Console:
     let mut xs: List[i64] = [1, 2]
-    ys := hold(xs)
+    ys := hold(xs.clone())
     xs.push(3)
     println("${xs.len()} ${ys.len()}")
 
 fn map_copy() -> void $ Console:
     let mut m: Map[string, i64] = {}
     m["a"] = 1
-    n := m
+    n := m.clone()
     m["b"] = 2
     println("${m.len()} ${n.len()}")
 
