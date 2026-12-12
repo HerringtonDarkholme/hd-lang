@@ -3,7 +3,8 @@
 use std.task.map_join
 fn none!() -> List[string]:
     let tasks: List[string] = []
-    map_join!(tasks, tasks.len(), fn!(value: string) -> string: value)
+    count := tasks.len()
+    map_join!(tasks, count, fn!(value: string) -> string: value)
 
 tests:
     use std.testing.assert_equal

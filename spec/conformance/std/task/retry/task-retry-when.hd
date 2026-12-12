@@ -70,7 +70,7 @@ tests:
             ):
                 ask!(server)
             assert_equal(result, .Ok("ready"), reason="the third call succeeds")
-            assert_equal(server.asked, ["busy", "busy"], reason="one question for each .Err")
+            assert_equal(&server.asked, &["busy", "busy"], reason="one question for each .Err")
 
     it("retries every error when when is omitted"):
         manual := ManualClock::new(Timestamp::from_unix_milliseconds(0))
@@ -92,4 +92,4 @@ tests:
                     ask!(server)
                 assert_equal(result, .Err("refused"), reason="the second error is rejected")
             assert_equal(server.calls, 2, reason="no third call")
-            assert_equal(clock.slept, [100], reason="one delay, before the second call only")
+            assert_equal(&clock.slept, &[100], reason="one delay, before the second call only")

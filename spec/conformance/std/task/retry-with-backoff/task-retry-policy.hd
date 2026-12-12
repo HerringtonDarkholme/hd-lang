@@ -28,7 +28,7 @@ tests:
                 attempt
             assert_equal(result, .Err("busy"), reason="last error")
         assert_equal(calls, 4, reason="four attempts")
-        assert_equal(starts, [0i64, 200, 600, 1100], reason="waits 200, 400, 500")
+        assert_equal(&starts, &[0i64, 200, 600, 1100], reason="waits 200, 400, 500")
         assert_equal(clock.now().unix_milliseconds(), 1100i64, reason="no final sleep")
 
     it("a rejected error stops without another wait"):

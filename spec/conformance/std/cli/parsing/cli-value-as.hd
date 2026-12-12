@@ -1,5 +1,5 @@
 # test: Parsed.value_as reads an option as a Parse type and names the option when it cannot
-# Spec std/cli Typed Values: std-cli.parsed.value-as, std-cli.value-as.absent, std-cli.value-as.present, std-cli.value-as.invalid, std-cli.value-as.display, std-cli.error.required-argument, std-text.parse.never-traits (task #372).
+# Spec std/cli Typed Values: std-cli.parsed.clone().value-as, std-cli.value-as.absent, std-cli.value-as.present, std-cli.value-as.invalid, std-cli.value-as.display, std-cli.error.required-argument, std-text.parse.never-traits (task #372).
 use std.cli.{Arg, ArgParser, CliError, Parsed}
 
 fn tool() -> *mut ArgParser:
@@ -18,35 +18,43 @@ tests:
 
     it("an absent option is none"):
         parsed := parsed_from([])
-        assert_equal(parsed.value_as::[usize]("max"), .Ok(.None), reason="declared, not given")
-        assert_equal(parsed.value_as::[usize]("undeclared"), .Ok(.None), reason="undeclared")
+        assert_equal(
+            parsed.clone().value_as::[usize]("max"),
+            .Ok(.None),
+            reason="declared, not given",
+        )
+        assert_equal(
+            parsed.clone().value_as::[usize]("undeclared"),
+            .Ok(.None),
+            reason="undeclared",
+        )
 
     it("a good value is read as the type"):
         parsed := parsed_from(["--max", "25", "-n", "log", "--on=true"])
-        assert_equal(parsed.value_as::[usize]("max"), .Ok(.Some(usize(25))), reason="usize")
-        assert_equal(parsed.value_as::[i8]("max"), .Ok(.Some(i8(25))), reason="i8")
-        assert_equal(parsed.value_as::[string]("name"), .Ok(.Some("log")), reason="string")
-        assert_equal(parsed.value_as::[bool]("on"), .Ok(.Some(true)), reason="bool")
+        assert_equal(parsed.clone().value_as::[usize]("max"), .Ok(.Some(usize(25))), reason="usize")
+        assert_equal(parsed.clone().value_as::[i8]("max"), .Ok(.Some(i8(25))), reason="i8")
+        assert_equal(parsed.clone().value_as::[string]("name"), .Ok(.Some("log")), reason="string")
+        assert_equal(parsed.clone().value_as::[bool]("on"), .Ok(.Some(true)), reason="bool")
 
     it("a bad value names the option and carries the parse error text"):
         parsed := parsed_from(["--max", "x1", "--name", "ab", "--on", "yes"])
         assert_equal(
-            parsed.value_as::[usize]("max"),
+            parsed.clone().value_as::[usize]("max"),
             .Err(CliError.InvalidValue("max", "invalid digit at position 0")),
             reason="usize",
         )
         assert_equal(
-            parsed.value_as::[u8]("max"),
+            parsed.clone().value_as::[u8]("max"),
             .Err(CliError.InvalidValue("max", "invalid digit at position 0")),
             reason="u8",
         )
         assert_equal(
-            parsed.value_as::[char]("name"),
+            parsed.clone().value_as::[char]("name"),
             .Err(CliError.InvalidValue("name", "text has more than one character")),
             reason="char",
         )
         assert_equal(
-            parsed.value_as::[bool]("on"),
+            parsed.clone().value_as::[bool]("on"),
             .Err(CliError.InvalidValue("on", "provided string was not `true` or `false`")),
             reason="bool",
         )
@@ -54,7 +62,7 @@ tests:
     it("out of range is an invalid value"):
         parsed := parsed_from(["--max", "300"])
         assert_equal(
-            parsed.value_as::[u8]("max"),
+            parsed.clone().value_as::[u8]("max"),
             .Err(CliError.InvalidValue("max", "number out of range for its type")),
             reason="u8",
         )
