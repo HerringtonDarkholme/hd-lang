@@ -530,6 +530,11 @@ pub struct FnSig {
     pub wheres: Vec<(Ty, Ty)>,
     /// The crossing parameters (`fn.crossing.parameter`), by index.
     pub crossing: Vec<Crossing>,
+    /// For a method of a trait bound to a C provider: each parameter, by
+    /// index, that lends the provider a sequence through `std.rt.AsSpan`
+    /// (`module.host.package.c-references`), with the element type the
+    /// checker resolved. The C table reads it and solves no trait.
+    pub spans: Vec<(u16, Ty)>,
 }
 
 /// A crossing parameter's marker bound (`fn.crossing.parameter`): the
@@ -593,6 +598,7 @@ impl FnSig {
             paths: Vec::new(),
             wheres: Vec::new(),
             crossing: Vec::new(),
+            spans: Vec::new(),
         }
     }
 }
@@ -2056,7 +2062,10 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
     }
     w.u32(t.ty(s.ret)?);
     w.u32(t.row_id(s.row)?);
-    w.u8(u8::from(s.suspends) | (u8::from(s.variadic) << 1) | (u8::from(s.mut_self) << 2));
+    w.u8(u8::from(s.suspends)
+        | (u8::from(s.variadic) << 1)
+        | (u8::from(s.mut_self) << 2)
+        | (u8::from(!s.spans.is_empty()) << 3));
     w.len_of(&s.lifetimes);
     for l in &s.lifetimes {
         w.u32(u32::from(*l));
@@ -2081,6 +2090,13 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
         w.u32(u32::from(c.param));
         w.u32(t.def(c.marker));
         w.u32(u32::from(c.lifetime));
+    }
+    if !s.spans.is_empty() {
+        w.len_of(&s.spans);
+        for &(param, elem) in &s.spans {
+            w.u32(u32::from(param));
+            w.u32(t.ty(elem)?);
+        }
     }
     Ok(())
 }
@@ -2130,6 +2146,12 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
             lifetime,
         });
     }
+    let mut spans = Vec::new();
+    if flags & 8 != 0 {
+        for _ in 0..r.count() {
+            spans.push((u16::try_from(r.u32()).ok()?, t.ty(r.u32())?));
+        }
+    }
     Some(FnSig {
         generics,
         params,
@@ -2144,6 +2166,7 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
         paths,
         wheres,
         crossing,
+        spans,
     })
 }
 

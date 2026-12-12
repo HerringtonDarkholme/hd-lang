@@ -228,6 +228,12 @@ pub trait ProgramEnv: LayoutEnv {
     /// The std items a host boundary calls: the host codecs of a
     /// private-field type and the handle reference wrapper.
     fn host_items(&self) -> HostItems;
+    /// The sequences the parameters of C-bound method `def` lend through
+    /// `AsSpan`, by parameter index with their element types, as the
+    /// checker resolved them (`module.host.package.c-references`).
+    fn c_spans(&self, _def: DefId) -> Vec<(u16, Ty)> {
+        Vec::new()
+    }
     /// Public HD capability -> internal wire trait and ordinary generic
     /// library adapter. Rich message state never crosses a host boundary.
     fn host_bridge(&self, _key: Ty) -> Option<HostBridge>;
@@ -635,6 +641,9 @@ pub struct HostItems {
     pub package_encode: DefId,
     pub package_decode: DefId,
     pub host_provider: DefId,
+    /// The trait items a sequence or a map crosses through
+    /// ([`SeqCodec`], [`TableCodec`]).
+    pub boundary: hd_types::BoundaryItems,
 }
 
 /// The host codec instances of one private-field boundary type, by
@@ -656,6 +665,44 @@ pub struct BoundaryCodecs {
     /// decoder hashes and compares each key with as it rebuilds the table
     /// (`module.boundary.map-decode`).
     pub map_key: Option<Target>,
+    /// For a sequence that crosses through its traits
+    /// (`module.boundary.sequence`): the instances its codecs call.
+    pub seq: Option<SeqCodec>,
+    /// For a map that crosses through its traits
+    /// (`module.boundary.map-traits`): the instances its codecs call.
+    pub table: Option<TableCodec>,
+}
+
+/// A sequence `C` with elements `elem` at the host boundary. Its encoder
+/// reads `span_len()` elements at `span_base()` (`std.rt.AsSpan`); its
+/// decoder decodes the elements into a scratch `room`, makes them a
+/// `run_of_room`, and moves the run into `literal_with_capacity(n)` with
+/// one `literal_extend_run` (`std.iter.FromListLiteral`), so no element
+/// passes through a call of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeqCodec {
+    pub elem: Ty,
+    /// Out of hd: `span_base` and `span_len`, each taking `&C`.
+    pub span: Option<[CallTarget; 2]>,
+    /// Into hd: `room`, `run_of_room[elem]`, `literal_with_capacity` and
+    /// `literal_extend_run`.
+    pub build: Option<[CallTarget; 4]>,
+}
+
+/// A map `C` with keys `key` and values `value` at the host boundary. Its
+/// encoder walks the cursor of `&C` (`Iterable[(K, &V)]`), whose length
+/// (`ExactSizeIterator`) it writes first; its decoder makes
+/// `literal_with_capacity(n)` and calls `literal_insert` per entry
+/// (`std.iter.FromMapLiteral`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableCodec {
+    pub key: Ty,
+    pub value: Ty,
+    /// Out of hd: the cursor type, the `next` result type `(K, &V)?`, and
+    /// `iter` of `&C`, `len` and `next` of the cursor.
+    pub walk: Option<(Ty, Ty, [CallTarget; 3])>,
+    /// Into hd: `literal_with_capacity` and `literal_insert`.
+    pub build: Option<[CallTarget; 2]>,
 }
 
 /// The host codecs of the private-field types in the entry rows'
@@ -2558,6 +2605,16 @@ impl Cx<'_> {
                     todo.push(inner);
                 }
                 TyData::Adt(def, args) => {
+                    // A sequence or a map crosses through its traits, before
+                    // a private field would send it through its codec.
+                    if def.get().is_some_and(|def| {
+                        self.env.std_kind(def) == layout::StdKind::Other
+                            && self.env.data_fields(def).is_some()
+                    }) && let Some(parts) = self.note_collection(ty, out)?
+                    {
+                        todo.extend(parts);
+                        continue;
+                    }
                     if def.get().is_some_and(|def| self.env.has_private_field(def)) {
                         self.note_private_boundary(ty, out, package)?;
                         // The opaque codec defines the entire wire value. Its
@@ -2589,6 +2646,118 @@ impl Cx<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Records the instances the codec of `ty` calls in direction `out`
+    /// when it crosses as a sequence or a map, keyed on its traits
+    /// ([`SeqCodec`], [`TableCodec`]; `hd_check`'s `collection_parts`
+    /// proved them), and returns the types inside it. `None` for a type
+    /// that implements neither `AsSpan` nor `FromMapLiteral`.
+    /// Cost: one head match per candidate impl, then one selection per
+    /// method.
+    fn note_collection(&mut self, ty: Ty, out: bool) -> StageResult<Option<Vec<Ty>>> {
+        let (pool, env) = (self.pool, self.env);
+        let b = env.host_items().boundary;
+        let fixed =
+            |trait_| hd_types::solver::self_fixed_args(pool.types(), env.impls(), trait_, ty);
+        let none = InstId::NONE;
+        if let Some(args) = fixed(b.as_span)
+            && let [elem] = *pool.list_items(args)
+            && self.select(b.as_span, ty, args, None).is_ok()
+        {
+            let mut seq = self.out.boundary.get(&ty).and_then(|c| c.seq.clone());
+            let seq = seq.get_or_insert(SeqCodec {
+                elem,
+                span: None,
+                build: None,
+            });
+            if out && seq.span.is_none() {
+                seq.span = Some([
+                    self.method_target(b.as_span, b.span_base, ty, &[elem], None, none)?,
+                    self.method_target(b.as_span, b.span_len, ty, &[elem], None, none)?,
+                ]);
+            }
+            if !out && seq.build.is_none() {
+                seq.build = Some([
+                    self.target(b.room, TyList::EMPTY, none)?,
+                    self.target(b.run_of_room, args, none)?,
+                    self.method_target(b.from_list, b.list_with_capacity, ty, &[elem], None, none)?,
+                    self.method_target(b.from_list, b.extend_run, ty, &[elem], None, none)?,
+                ]);
+            }
+            self.out.boundary.entry(ty).or_default().seq = Some(seq.clone());
+            return Ok(Some(vec![elem]));
+        }
+        let Some(args) = fixed(b.from_map) else {
+            return Ok(None);
+        };
+        let [key, value] = *pool.list_items(args) else {
+            return Ok(None);
+        };
+        if self.select(b.from_map, ty, args, None).is_err() {
+            return Ok(None);
+        }
+        let mut table = self.out.boundary.get(&ty).and_then(|c| c.table.clone());
+        let table = table.get_or_insert(TableCodec {
+            key,
+            value,
+            walk: None,
+            build: None,
+        });
+        if out && table.walk.is_none() {
+            let borrowed = |inner| {
+                pool.intern_ty(&TyData::Ref {
+                    inner,
+                    mutable: false,
+                    counted: false,
+                })
+            };
+            let item = pool.product(pool.list(&[key, borrowed(value)]), None);
+            let map = borrowed(ty);
+            let Some(&assoc) = env.trait_assocs(b.iterable).first() else {
+                return err("`Iterable` without its cursor type");
+            };
+            let cursor = close(
+                pool,
+                env,
+                pool.intern_ty(&TyData::Assoc {
+                    assoc,
+                    trait_: b.iterable,
+                    self_ty: map,
+                    args: pool.list(&[item]),
+                }),
+            );
+            let Some(option) = Some(env.option()).filter(|o| *o != DefId::NONE) else {
+                return err("a boundary map without `Option`");
+            };
+            let next = pool.intern_ty(&TyData::Adt(AdtId::Declared(option), pool.list(&[item])));
+            // The codec drops the cursor once it has walked it.
+            self.note_drop(cursor, none)?;
+            table.walk = Some((
+                cursor,
+                next,
+                [
+                    self.method_target(b.iterable, b.iter, map, &[item], None, none)?,
+                    self.method_target(b.exact, b.len, cursor, &[item], None, none)?,
+                    self.method_target(b.iterator, b.next, cursor, &[item], None, none)?,
+                ],
+            ));
+        }
+        if !out && table.build.is_none() {
+            table.build = Some([
+                self.method_target(
+                    b.from_map,
+                    b.map_with_capacity,
+                    ty,
+                    &[key, value],
+                    None,
+                    none,
+                )?,
+                self.method_target(b.from_map, b.insert, ty, &[key, value], None, none)?,
+            ]);
+        }
+        self.out.boundary.entry(ty).or_default().table = Some(table.clone());
+        Ok(Some(vec![key, value]))
     }
 
     fn note_private_boundary(&mut self, ty: Ty, out: bool, package: bool) -> StageResult<()> {

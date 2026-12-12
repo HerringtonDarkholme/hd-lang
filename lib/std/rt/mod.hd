@@ -45,8 +45,10 @@ pub use std.rt.cycle.{marking}
 pub use std.rt.scan.{utf8_valid_len}
 pub use std.rt.hash.{FoldHasher, hash_key}
 pub use std.rt.memory.{
+    AsSpan,
     Buffer,
     Ptr,
+    Run,
     address_of,
     align_of,
     atomic_add_u32,
@@ -80,6 +82,7 @@ pub use std.rt.memory.{
     needs_drop,
     new_string,
     room,
+    run_of_room,
     size_of,
     store_u32,
     store_u64,

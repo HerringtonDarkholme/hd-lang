@@ -124,6 +124,7 @@ Its surface is:
 46. r[std-collections.uniq-list.into-list] For `T < Copy`, `into_list(self)` consumes the list and returns a `List` of its elements in order. The elements move: one allocation of the list's buffer and one copy of their `len * size_of(T)` bytes, with no element counted or dropped.
 47. r[std-collections.uniq-list.clone] For `T < ?Copy & Clone`, `UniqList[T]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a list of the same length with each element cloned, in order, in one allocation.
 48. r[std-collections.uniq-list.literal] `UniqList[T]` implements [`FromListLiteral[T]`](iter.md#what-literals-build), so `let list: UniqList[T] = [a, b, xs...]` reserves room for the written elements, then pushes each element and extends with each spread, in order.
+49. r[std-collections.uniq-list.as-span] `UniqList[T]` implements [`std.rt.AsSpan[T]`](../lang/10-modules.md#r-module.rt.as-span.decl) for every `T < ?Copy`: `span_base()` is its buffer's first place and `span_len()` is `len()`. Its `literal_extend_run` reserves once and moves the run's values in with one `memory.copy`, so a host boundary decodes a list with no per-element push.
 
 > Note: hd's `Range[usize]` also represents inclusive bounds, as in `drain(1..=3)`.
 > As with [`Span.slice`](#r-std-collections.span.slice), open bounds are written explicitly: `drain(0..items.len())` drains the whole list.
@@ -174,7 +175,7 @@ fn positive_stock() -> UniqMap[string, i32]:
 10. r[std-collections.uniq-map.get-ref] `get_ref(key)` returns a shared reference to the value whose key equals `key` in `.Some`, or `.None` when absent. The reference lives for the receiver borrow.
 11. r[std-collections.uniq-map.get-mut] `get_mut(key)` returns a mutable reference to the value whose key equals `key` in `.Some`, or `.None` when absent. The reference lives for the mutable receiver borrow.
 12. r[std-collections.uniq-map.get-or-insert] `get_or_insert(key, default)` returns a mutable reference to the value whose key equals `key`. When the key is absent, it first inserts `default`; when the key is present, it drops `default` without replacing the value. The reference lives for the mutable receiver borrow.
-13. r[std-collections.uniq-map.iter] `iter()` borrows the map and yields `(K, &V)` pairs in table order. Its cursor is `UniqMapIter[K, V, 'a]`, with private fields. The cursor and each yielded value reference live for the map borrow.
+13. r[std-collections.uniq-map.iter] `iter()` borrows the map and yields `(K, &V)` pairs in table order. Its cursor is `UniqMapIter[K, V, 'a]`, with private fields, and implements `ExactSizeIterator`. The cursor and each yielded value reference live for the map borrow.
 14. r[std-collections.uniq-map.iter-mut] `iter_mut()` borrows the map mutably and yields `(K, &mut V)` pairs in table order. Its cursor is `UniqMapIterMut[K, V, 'a]`, with private fields. No two yielded references overlap.
 15. r[std-collections.uniq-map.iterable-ref] `&UniqMap[K, V]` implements `Iterable[(K, &V)]` through `iter()`, and `&mut UniqMap[K, V]` implements `Iterable[(K, &mut V)]` through `iter_mut()`. So `for (k, v) in &map` and `for (k, v) in &mut map` borrow the map and do not move it.
 16. r[std-collections.uniq-map.keys] `keys()` borrows the map and yields copies of its keys in the same order as `iter()`. Its cursor is `UniqMapKeys[K, V, 'a]`, with private fields, and lives for the map borrow.
@@ -376,6 +377,7 @@ These methods retain the borrowing callback and snapshot conventions of `List`:
 27. r[std-collections.list.chunks-exact-size] A zero exact-chunk size panics. Panic: `explicit-panic`.
 28. r[std-collections.list.chunks-exact-remainder] `ChunksExact.remainder()` returns the original incomplete tail as a snapshot view, independently of cursor progress; an exact division gives an empty view.
 29. r[std-collections.list.chunks-exact-cursor] `ChunksExact` implements `Iterator[ListView[T]]`, `DoubleEndedIterator[ListView[T]]` and `ExactSizeIterator[ListView[T]]` over the remaining full chunks.
+30. r[std-collections.list.as-span] `List[T]` implements [`std.rt.AsSpan[T]`](../lang/10-modules.md#r-module.rt.as-span.decl): `span_base()` is the place of its first element and `span_len()` is `len()`. It also overrides [`literal_extend_run`](iter.md#r-std-iter.literal.extend-run) with one `reserve` and one copy of the run's bytes.
 
 > **Why.** Splicing reuses the existing borrowing drain and its tail restoration.
 > Exact chunks reuse `ListView` snapshots, so later writes cannot change retained pieces.

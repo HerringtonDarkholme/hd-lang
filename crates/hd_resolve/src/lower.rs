@@ -5364,6 +5364,7 @@ impl Lower<'_, '_, '_> {
             paths,
             wheres,
             crossing,
+            spans: Vec::new(),
         }
     }
 
@@ -9882,6 +9883,7 @@ fn delegations(r: &Resolver<'_, '_>, modules: &mut [ModOut], index: &UnitItems) 
                     paths: sig.paths.clone(),
                     wheres: sig.wheres.iter().map(|&(p, b)| (ty(p), ty(b))).collect(),
                     crossing: sig.crossing.clone(),
+                    spans: sig.spans.iter().map(|&(p, e)| (p, ty(e))).collect(),
                 };
                 fwd.push(Item::new(
                     def,

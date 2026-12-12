@@ -1,3 +1,5 @@
+use std.collections.UniqList
+
 pub struct Row:
     pub id: i32
 
@@ -7,3 +9,5 @@ pub trait Disk:
     fn wait!(&mut self, ms: u32) -> Result[List[u8], i32]
     fn read!(&mut self, into: &mut List[u8]) -> i64
     fn put(&mut self, row: Row) -> i32
+    fn sum(&self, data: &UniqList[u16], into: &mut UniqList[f64]) -> i32
+    fn join(&self, words: &UniqList[string]) -> i32

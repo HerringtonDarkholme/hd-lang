@@ -444,6 +444,7 @@ fn too_complex_case(
         paths: Vec::new(),
         wheres: Vec::new(),
         crossing: Vec::new(),
+        spans: Vec::new(),
     };
     let item = Item::new(
         def,
@@ -559,6 +560,7 @@ fn check_case(
         paths: Vec::new(),
         wheres: Vec::new(),
         crossing: Vec::new(),
+        spans: Vec::new(),
     };
     let item = Item::new(
         def,
@@ -760,6 +762,7 @@ fn check_registration(
         paths: Vec::new(),
         wheres: Vec::new(),
         crossing: Vec::new(),
+        spans: Vec::new(),
     };
     let item = Item::new(
         def,

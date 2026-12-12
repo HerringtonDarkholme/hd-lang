@@ -371,6 +371,7 @@ trait FromListLiteral[T < ?Copy] < ?Copy:
     fn literal_with_capacity(capacity: usize) -> Self
     fn literal_push(&mut self, item: T) -> void
     fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
+    fn literal_extend_run(&mut self, run: Run[T]) -> void
 
 trait FromMapLiteral[K, V < ?Copy] < ?Copy:
     fn literal_with_capacity(capacity: usize) -> Self
@@ -379,7 +380,8 @@ trait FromMapLiteral[K, V < ?Copy] < ?Copy:
 
 1. r[std-iter.literal.traits] `std.iter` declares `FromListLiteral` and `FromMapLiteral`, which are not prelude names. Code imports one to implement it; a literal needs no import.
 2. r[std-iter.literal.extend-default] `literal_extend`'s default body calls `literal_push` once per item of `items`, in order. An implementation may override it, as with one reservation for the spread's length.
-3. r[std-iter.literal.defaults] `List[T]` implements `FromListLiteral[T]` and `Map[K, V]` implements `FromMapLiteral[K, V]`, each marked [`@literal_default`](../lang/14-annotations.md#literal-defaults), so a literal with no expected type is a `List` or a `Map`.
+3. r[std-iter.literal.extend-run] `literal_extend_run` takes a [`Run[T]`](../lang/10-modules.md#r-module.rt.run.type) and moves its values in at the end, in order. Its default body calls `literal_push` once per value the run's `next()` moves out. An implementation whose elements sit one after another may instead reserve once, copy the run's bytes at `rest()` in one `memory.copy`, and call `hand_over()`.
+4. r[std-iter.literal.defaults] `List[T]` implements `FromListLiteral[T]` and `Map[K, V]` implements `FromMapLiteral[K, V]`, each marked [`@literal_default`](../lang/14-annotations.md#literal-defaults), so a literal with no expected type is a `List` or a `Map`.
 
 ```hd
 use std.iter.FromListLiteral

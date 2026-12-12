@@ -69,6 +69,12 @@ pub enum HostArg {
     /// with this element's `rt:list_unique`, so C writes no other holder's
     /// elements.
     List(Option<crate::rt::Elem>),
+    /// A local reference to a sequence of numbers that crosses through
+    /// `AsSpan` (`module.boundary.sequence`), for a C provider: its value
+    /// is the place's address, which `span_base` and `span_len` (these
+    /// instances) take for the elements' address and the length. The
+    /// sequence has one owner, so a `&mut` one is written in place.
+    Span([hd_base::Hash128; 2]),
 }
 
 impl HostArg {
@@ -78,7 +84,7 @@ impl HostArg {
             HostArg::Str => vec![Val::I32, Val::I32],
             HostArg::Scalar(v) => vec![*v],
             HostArg::Buf(b) => b.vals(),
-            HostArg::List(_) => vec![Val::I32],
+            HostArg::List(_) | HostArg::Span(_) => vec![Val::I32],
         }
     }
 }

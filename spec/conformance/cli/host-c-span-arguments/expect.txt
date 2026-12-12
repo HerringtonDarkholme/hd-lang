@@ -1,0 +1,8 @@
+# Node calls the `js` provider with typed-array views of each list's span; the `&mut` one is written in place.
+run: hd run --engine node
+stdout: sum 63, fill true, into -5 3 7 3
+# The C header gives each span a pointer and a length, and the prebuilt module runs with the same views.
+run: hd build --engine node
+same-text: native/include/c_span.h expected.h
+run: hd build/debug/c_span.wasm --engine node
+stdout: sum 63, fill true, into -5 3 7 3

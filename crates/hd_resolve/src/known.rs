@@ -8,7 +8,7 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::{Ty, Types};
+use hd_types::{BoundaryItems, Ty, Types};
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -273,6 +273,11 @@ pub struct KnownItems {
     /// map literal build through (`expr.list.builder`, `expr.map.builder`).
     pub from_list_literal: DefId,
     pub from_map_literal: DefId,
+    /// The trait items a sequence or a map crosses a host boundary
+    /// through (`module.boundary.sequence`, `module.boundary.map-traits`):
+    /// `std.rt.AsSpan` and `run_of_room`, and the literal builders' and
+    /// the cursors' methods.
+    pub boundary: BoundaryItems,
     pub from: DefId,
     pub error: DefId,
     // std.ops: cleanup protocols and the auto-registration marker
@@ -649,6 +654,33 @@ impl KnownItems {
             iterable: item("std.iter", "Iterable"),
             from_list_literal: item("std.iter", "FromListLiteral"),
             from_map_literal: item("std.iter", "FromMapLiteral"),
+            boundary: {
+                let as_span = item("std.rt.memory", "AsSpan");
+                let list = item("std.iter", "FromListLiteral");
+                let map = item("std.iter", "FromMapLiteral");
+                let iterable = item("std.iter", "Iterable");
+                let iterator = item("std.iter", "Iterator");
+                let exact = item("std.iter", "ExactSizeIterator");
+                BoundaryItems {
+                    as_span,
+                    from_list: list,
+                    from_map: map,
+                    span_base: trait_method(as_span, "span_base"),
+                    span_len: trait_method(as_span, "span_len"),
+                    room: item("std.rt.memory", "room"),
+                    run_of_room: item("std.rt.memory", "run_of_room"),
+                    list_with_capacity: trait_method(list, "literal_with_capacity"),
+                    extend_run: trait_method(list, "literal_extend_run"),
+                    map_with_capacity: trait_method(map, "literal_with_capacity"),
+                    insert: trait_method(map, "literal_insert"),
+                    iterable,
+                    iter: trait_method(iterable, "iter"),
+                    iterator,
+                    next: trait_method(iterator, "next"),
+                    exact,
+                    len: trait_method(exact, "len"),
+                }
+            },
             from: item("std.convert", "From"),
             error: item("std.error", "Error"),
             suspend,

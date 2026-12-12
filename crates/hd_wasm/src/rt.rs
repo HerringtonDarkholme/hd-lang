@@ -2998,7 +2998,9 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         args.iter()
             .map(|arg| match arg {
                 crate::task::HostArg::Str => 2,
-                crate::task::HostArg::Scalar(_) | crate::task::HostArg::List(_) => 1,
+                crate::task::HostArg::Scalar(_)
+                | crate::task::HostArg::List(_)
+                | crate::task::HostArg::Span(_) => 1,
                 crate::task::HostArg::Buf(ty) => ty.value_count(),
             })
             .sum::<usize>()

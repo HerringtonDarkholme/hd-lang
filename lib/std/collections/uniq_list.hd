@@ -24,8 +24,10 @@ use std.rt.{
     string_from_buffer,
 }
 use std.rt.{
+    AsSpan,
     Buffer,
     Ptr,
+    Run,
     address_of,
     copy_bytes,
     load_u32,
@@ -756,6 +758,31 @@ impl[T < ?Copy] FromListLiteral[T] for UniqList[T]:
 
     fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
         self.extend(items)
+
+    # Rust's `Vec::append_elements`: one reserve and one copy of the run's
+    # bytes, which moves its items, whatever `T` is.
+    ## Moves the run's items in at the end with one reservation and one copy.
+    ## See [std-collections.uniq-list.literal](../../../spec/std/collections.md#r-std-collections.uniq-list.literal).
+    fn literal_extend_run(&mut self, run: Run[T]) -> void:
+        let mut items = run
+        count := items.remaining()
+        if count == 0:
+            return
+        self.reserve(count)
+        copy_bytes(self.buffer.at(self.len).address, items.rest().address, count * size_of::[T]())
+        self.len += count
+        items.hand_over()
+
+impl[T < ?Copy] AsSpan[T] for UniqList[T]:
+    ## The place of the first element; the elements follow it in order.
+    ## See [std-collections.uniq-list.as-span](../../../spec/std/collections.md#r-std-collections.uniq-list.as-span).
+    fn span_base(&self) -> Ptr[T]:
+        self.buffer.at(0)
+
+    ## The number of elements.
+    ## See [std-collections.uniq-list.as-span](../../../spec/std/collections.md#r-std-collections.uniq-list.as-span).
+    fn span_len(&self) -> usize:
+        self.len
 
 impl[T < ?Copy & Clone] Clone for UniqList[T]:
     ## Returns a list of the same length with each element cloned, in order.

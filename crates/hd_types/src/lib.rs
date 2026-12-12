@@ -48,6 +48,33 @@ pub use pool::{
 pub use sealed::CopyDecl;
 pub use unify::{InferTable, UnifyError, VarKind, holds};
 
+/// The std items a sequence or a map crosses a host boundary through,
+/// keyed on their traits (`module.boundary.sequence`,
+/// `module.boundary.map-traits`): a sequence's `AsSpan` out and
+/// `FromListLiteral` in, over a `run_of_room` of a scratch `room`; a
+/// map's borrowed `Iterable` cursor and its `ExactSizeIterator` length out,
+/// and `FromMapLiteral` in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundaryItems {
+    pub as_span: hd_base::DefId,
+    pub from_list: hd_base::DefId,
+    pub from_map: hd_base::DefId,
+    pub span_base: hd_base::DefId,
+    pub span_len: hd_base::DefId,
+    pub room: hd_base::DefId,
+    pub run_of_room: hd_base::DefId,
+    pub list_with_capacity: hd_base::DefId,
+    pub extend_run: hd_base::DefId,
+    pub map_with_capacity: hd_base::DefId,
+    pub insert: hd_base::DefId,
+    pub iterable: hd_base::DefId,
+    pub iter: hd_base::DefId,
+    pub iterator: hd_base::DefId,
+    pub next: hd_base::DefId,
+    pub exact: hd_base::DefId,
+    pub len: hd_base::DefId,
+}
+
 #[cfg(test)]
 mod word_tests {
     #[test]

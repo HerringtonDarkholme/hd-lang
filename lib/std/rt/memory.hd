@@ -311,6 +311,77 @@ impl[T < ?Copy] Drop for Buffer[T]:
         room := self.ptr.address
         free_room(room)
 
+## A collection whose values of `T` sit one after another in the heap: a host boundary reads them at `span_base()`, `span_len()` of them.
+## See [module.rt.as-span.decl](../../../spec/lang/10-modules.md#r-module.rt.as-span.decl).
+pub trait AsSpan[T < ?Copy] < ?Copy:
+    ## The place of the first value.
+    fn span_base(&self) -> Ptr[T]
+    ## How many values follow it.
+    fn span_len(&self) -> usize
+
+# A list's elements start 16 bytes into its buffer (crates/hd_wasm/DESIGN.md §23.7).
+impl[T] AsSpan[T] for List[T]:
+    ## The place of the first element; the elements follow it in order.
+    ## See [std-collections.list.as-span](../../../spec/std/collections.md#r-std-collections.list.as-span).
+    fn span_base(&self) -> Ptr[T]:
+        Ptr::[T] { address: usize(load_u32(address_of(self))) + 16 }
+
+    ## The number of elements.
+    ## See [std-collections.list.as-span](../../../spec/std/collections.md#r-std-collections.list.as-span).
+    fn span_len(&self) -> usize:
+        self.len()
+
+## An owning cursor over values of `T` in a room of its own: it hands them over by move, front first, and frees the room when dropped, dropping the values it still holds.
+## See [module.rt.run.type](../../../spec/lang/10-modules.md#r-module.rt.run.type).
+pub struct Run[T < ?Copy]:
+    buffer: Buffer[T]
+    at: usize
+    end: usize
+
+impl[T < ?Copy] !Copy for Run[T]
+
+## The run of the first `len` values of the room at `address`, which `room(len, size_of[T]())` made and whose values the caller wrote: the run owns them and the room.
+## See [module.rt.run.of-room](../../../spec/lang/10-modules.md#r-module.rt.run.of-room).
+pub fn run_of_room[T < ?Copy](address: usize, len: usize) -> Run[T]:
+    Run::[T] {
+        buffer: Buffer::[T] { ptr: Ptr::[T] { address: address }, capacity: len },
+        at: 0,
+        end: len,
+    }
+
+impl[T < ?Copy] Run[T]:
+    ## The place of the first value the run still holds.
+    ## See [module.rt.run.rest](../../../spec/lang/10-modules.md#r-module.rt.run.rest).
+    pub fn rest(&self) -> Ptr[T]:
+        self.buffer.at(self.at)
+
+    ## How many values the run still holds.
+    ## See [module.rt.run.rest](../../../spec/lang/10-modules.md#r-module.rt.run.rest).
+    pub fn remaining(&self) -> usize:
+        self.end - self.at
+
+    ## Hands every value the run still holds to the caller, who moved their bytes out: the run then holds none.
+    ## See [module.rt.run.hand-over](../../../spec/lang/10-modules.md#r-module.rt.run.hand-over).
+    pub fn hand_over(&mut self) -> void:
+        self.at = self.end
+
+    ## Moves the next value out, or gives `.None` once the run holds none.
+    ## See [module.rt.run.next](../../../spec/lang/10-modules.md#r-module.rt.run.next).
+    pub fn next(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        index := self.at
+        self.at = index + 1
+        .Some(self.buffer.at(index).read())
+
+# The values still held drop first; the buffer field then frees the room.
+impl[T < ?Copy] Drop for Run[T]:
+    fn drop(&mut self) -> void:
+        let index = self.at
+        while index < self.end:
+            _ := self.buffer.at(index).read()
+            index += 1
+
 # A new room for `capacity` values of `size` bytes, or 0 for none. Its
 # block starts with an 8-byte header that no reference counts (#1336
 # phase 10): a count word of 1 and a descriptor word of 0. It is reserved
