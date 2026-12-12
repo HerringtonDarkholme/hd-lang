@@ -1,0 +1,19 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# expected: `std.mem`'s `swap`, `replace` and `take` write a scalar local
+# through the address `address_of` gives of a shared reborrow. Once they
+# are copied in, a later read of the local is no constant of its one
+# store: `4 3`, `1 2` and `7 0`, not `3 4`, `1 1` and `7 7`.
+use std.mem.{replace, swap, take}
+
+pub fn main() -> void $ Console:
+    let mut x = +3
+    let mut y = +4
+    swap(&mut x, &mut y)
+    println("${x} ${y}")
+    let mut a = +1
+    b := replace(&mut a, +2)
+    println("${b} ${a}")
+    let mut n = +7
+    m := take(&mut n)
+    println("${m} ${n}")

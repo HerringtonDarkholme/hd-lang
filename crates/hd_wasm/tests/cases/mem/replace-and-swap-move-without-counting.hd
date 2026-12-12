@@ -1,0 +1,26 @@
+# @dump: wat
+# @build: v8 release
+# expected: `replace` and `swap` inline to plain loads and stores of the
+# places: no count increment, release or drop on the moved lists, and no
+# call.
+use std.mem.{replace, swap}
+use std.meta.inline
+
+pub struct Table:
+    pub rows: List[i32]
+    pub spare: List[i32]
+
+@inline(.Never)
+pub fn rebuild(table: &mut Table, fresh: List[i32]) -> List[i32]:
+    replace(&mut table.rows, fresh)
+
+@inline(.Never)
+pub fn rotate(table: &mut Table) -> void:
+    swap(&mut table.rows, &mut table.spare)
+
+pub fn main() -> void:
+    let mut table = Table { rows: [1], spare: [2] }
+    rotate(&mut table)
+    old := rebuild(&mut table, [3])
+    if old.len() + table.rows.len() + table.spare.len() != 3:
+        panic("bad")

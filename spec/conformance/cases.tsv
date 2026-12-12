@@ -8294,6 +8294,7 @@ std/mem/swap-of-one-place-twice-conflicts.hd	type	reject:conflicting-access	std/
 std/mem/take-leaves-the-default.hd	runtime	accept	std/mem.md#r-std-mem.take
 std/mem/take-needs-a-default.hd	type	reject:unsatisfied-trait-bound	std/mem.md#r-std-mem.take
 std/mem/moved-values-are-counted-once-in-a-loop.hd	runtime	accept	std/mem.md#r-std-mem.moves
+std/mem/scalar-locals-change-through-swap-replace-and-take.hd	runtime	accept	std/mem.md#r-std-mem.moves
 std/num/float-parsing/heap-float-text-keeps-its-source.hd	runtime	accept	std/num.md#r-std-num.parse.float64-round-trip
 std/testing/property-tests/property-draw-overrun-after-valid-window.hd	runtime	accept	std/testing.md#r-std-testing.prop.draw-overrun-health
 std/testing/draw-limit/property-draws-exactly-node-limit.hd	runtime	accept	std/testing.md#r-std-testing.limit.nodes
