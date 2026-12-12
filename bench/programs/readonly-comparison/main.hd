@@ -1,6 +1,7 @@
-# #1379: repeated ordinary value parameters addressed only by read-only
-# comparisons. Keep the wrappers visible so the benchmark exercises their
-# borrowed-parameter contract rather than only an inlined comparison.
+# #1379: repeated parameters addressed only by read-only comparisons: two
+# lists passed by shared reference, as Rust passes `&[T]`, and two structs
+# by value. Keep the wrappers visible so the benchmark exercises their
+# parameter contract rather than only an inlined comparison.
 use std.meta.inline
 
 @derive(Eq, PartialOrd, Ord)
@@ -9,7 +10,7 @@ struct Key:
     number: i32
 
 @inline(.Never)
-fn different(a: List[string], b: List[string]) -> bool:
+fn different(a: &List[string], b: &List[string]) -> bool:
     a != b
 
 @inline(.Never)
@@ -32,7 +33,7 @@ pub fn main() -> void $ Console:
     other := Key { name: name, number: +2 }
     let checksum = 0
     for _ in 0..3_000_000:
-        if different(left, right):
+        if different(&left, &right):
             checksum = checksum + 1
         if same(key, key):
             checksum = checksum + 1
