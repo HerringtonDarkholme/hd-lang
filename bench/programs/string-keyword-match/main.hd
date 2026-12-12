@@ -7,7 +7,8 @@ pub fn main() -> void:
     let count: usize = 0
     let round: usize = 0
     while round < 500000:
-        for token in tokens:
+        for borrowed_token in &tokens:
+            token := *borrowed_token
             # subject
             if token == "if" || token == "let" || token == "fn" || token == "while":
                 count += 1

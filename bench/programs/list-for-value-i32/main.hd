@@ -7,8 +7,8 @@ pub fn main() -> void:
     let i: usize = 0
     while i < 4000000:
         # subject
-        for x in xs:
-            total += x
+        for x in &xs:
+            total += *x
         i += 1
     if total != 144000000:
         panic("bad loop total")
