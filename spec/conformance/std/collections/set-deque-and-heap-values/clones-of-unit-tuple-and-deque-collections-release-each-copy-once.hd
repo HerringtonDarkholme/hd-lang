@@ -1,0 +1,35 @@
+# test: a clone of a map with unit or tuple values, a set and a deque is independent and each copy is released once
+# Spec: std-collections.map.clone, std-collections.struct.clone.
+use std.collections.{Deque, Set}
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    let mut units: Map[i32, void] = {}
+    units[1] = ()
+    let mut pairs: Map[i32, (i32, i32)] = {}
+    pairs[1] = (2, 3)
+    let mut set: Set[i32] = [1, 2].into_iter().collect()
+    let mut deque: Deque[string] = Deque::new()
+    deque.push_back("a")
+    deque.push_back("b")
+    for _ in 0..3:
+        let mut unit_copy = units.clone()
+        unit_copy[2] = ()
+        let mut pair_copy = pairs.clone()
+        pair_copy[1] = (4, 5)
+        let mut set_copy = set.clone()
+        set_copy.insert(3)
+        let mut deque_copy = deque.clone()
+        deque_copy.push_front("z")
+        assert_equal(unit_copy.len(), 2)
+        assert_equal(pair_copy[1], (4, 5))
+        assert_equal(set_copy.len(), 3)
+        assert_equal(deque_copy.len(), 3)
+    assert_equal(units.len(), 1)
+    assert_equal(pairs[1], (2, 3))
+    assert_equal(set.len(), 2)
+    assert_equal(deque.len(), 2)
+    set.insert(9)
+    deque.push_back("c")
+    assert_equal(set.len(), 3)
+    assert_equal(deque.len(), 3)

@@ -1,0 +1,61 @@
+# test: every build of an enum lends its source the same variant directory, which no build copies
+# Spec: annot.build.variant-directory, annot.build.enum-variant.
+use std.meta.{Field, Key, Members, Source, Structure, Variant}
+use std.testing.assert_equal
+
+trait Seed:
+    fn seed() -> Self
+
+impl Seed for i32:
+    fn seed() -> i32: 7
+
+# Chooses the variant at `pick` and records how many choices it was lent.
+struct Picker:
+    pick: usize
+    seen: usize
+    at: usize
+
+impl[S] Source[S] for Picker:
+    type Error = never
+
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], never]:
+        self.seen = choices.len()
+        .Ok(choices[self.pick])
+
+    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:
+        if self.at >= members.infos.len():
+            return .Ok(.None)
+        position := members.infos[self.at].position
+        self.at += 1
+        .Ok(members.at(position))
+
+    fn member[F < Seed](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
+        .Ok(F::seed())
+
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
+        panic("the picker names every member")
+
+trait Pick:
+    fn pick(index: usize) -> (Self, usize)
+
+impl[T] Pick for T by Structure:
+    fn pick(index: usize) -> (T, usize):
+        let mut source = Picker { pick: index, seen: 0, at: 0 }
+        match T::build(&mut source):
+            .Ok(value) => (value, source.seen)
+            .Err(_) => panic("a picker never fails")
+
+@derive(Pick)
+enum Shape:
+    Dot
+    Line(i32)
+
+pub fn main() -> void:
+    for round in 0..4:
+        let (shape, seen) = Shape::pick(round % 2)
+        assert_equal(seen, 2)
+        match shape:
+            .Dot => assert_equal(round % 2, 0)
+            .Line(n) =>
+                assert_equal(round % 2, 1)
+                assert_equal(n, 7)

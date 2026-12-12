@@ -8373,6 +8373,8 @@ lang/modules/module-initialization/init-constant-binding-is-initialized-before-i
 lang/modules/module-initialization/init-constant-binding-starts-each-test-at-its-value.hd	runtime	accept	lang/10-modules.md#r-module.init.constant
 lang/modules/module-initialization/init-constant-expression-overflow-is-an-error.hd	type	reject:const-evaluation-failed	lang/10-modules.md#r-module.init.constant
 lang/functions/parameters/parameter-default-moves-an-earlier-list.hd	type	reject:move-out-of-place	lang/07-functions.md#r-fn.default.earlier-borrows
+std/collections/set-deque-and-heap-values/clones-of-unit-tuple-and-deque-collections-release-each-copy-once.hd	runtime	accept	std/collections.md#r-std-collections.map.clone
+lang/annotations/typed-derivation/walk-describe-and-build/every-build-borrows-one-variant-directory.hd	runtime	accept	lang/14-annotations.md#r-annot.build.variant-directory
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
