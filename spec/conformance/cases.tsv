@@ -2144,6 +2144,7 @@ lang/types/least-common-type/none-with-expected-list-type.hd	runtime	accept	lang
 lang/traits/any/optional-erased-to-any.hd	runtime	accept	lang/09-traits.md#any
 lang/types/least-common-type/optional-join-if-and-match-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/optional-join-list-literals-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/types/least-common-type/optional-join-map-literal-values-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.sites
 lang/types/least-common-type/optional-join-loop-values-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/optional-join-three-branches-and-nested-sites-join-to-the-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/modules/prelude/lowercase-list-type.hd	type	reject:unknown-type	lang/10-modules.md#prelude

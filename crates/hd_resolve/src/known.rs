@@ -112,8 +112,6 @@ pub struct KnownItems {
     pub option: DefId,
     pub result: DefId,
     pub list: DefId,
-    /// `List.is_empty`, whose result is known for a generated empty facts list.
-    pub list_is_empty: DefId,
     pub map: DefId,
     // std.ops
     pub ops_module: PathId,
@@ -530,7 +528,6 @@ impl KnownItems {
             option: item(CORE_MODULE, "Option"),
             result: item(CORE_MODULE, "Result"),
             list: item(LIST_MODULE, "List"),
-            list_is_empty: inherent_method(LIST_MODULE, "impl[T] List[T]", "is_empty"),
             map: item(MAP_MODULE, "Map"),
             buffer: item("std.rt.memory", "Buffer"),
             simd: item(SIMD_MODULE, "Simd"),
