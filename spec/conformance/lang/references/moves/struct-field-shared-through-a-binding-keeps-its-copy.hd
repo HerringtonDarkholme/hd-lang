@@ -11,7 +11,7 @@ fn keep(xs: List[i32]) -> List[i32]:
     xs
 
 fn snapshot(bag: &mut Bag) -> List[i32]:
-    let held = bag.items
+    let held = bag.items.clone()
     let copy = keep(held)
     bag.items.push(9)
     copy

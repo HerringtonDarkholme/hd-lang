@@ -15,4 +15,4 @@ tests:
     it("stores through IndexSet alone"):
         let mut sink = &mut Sink { seen: box([]) }
         sink[0] = +7
-        assert_equal(*sink.seen, [+7], reason="index_set ran")
+        assert_equal(&*sink.seen, &[+7], reason="index_set ran")

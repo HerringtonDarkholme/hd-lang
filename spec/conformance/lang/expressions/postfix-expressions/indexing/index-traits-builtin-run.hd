@@ -2,10 +2,10 @@
 # Spec 05 Built-In Implementations: expr.index.std.list.places, expr.index.std.map.places, expr.index.std.map-store, expr.index.std.string.usize (Strings STR8).
 # expect: test
 use std.ops.{Index, IndexSet}
-fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: &C) -> T:
     items[0]
 
-fn lookup[K, V < Copy, C < Index[K, Out = V]](entries: C, key: K) -> V:
+fn lookup[K, V < Copy, C < Index[K, Out = V]](entries: &C, key: K) -> V:
     entries[key]
 
 fn put[K, V, C < IndexSet[K, V]](target: &mut C, key: K, value: V) -> void:
@@ -17,15 +17,15 @@ tests:
     it("a list reads and stores through the bounds"):
         let mut numbers: List[i32] = [4, 5]
         put(&mut numbers, 1, 9)
-        assert_equal(first(numbers), 4, reason="Out is the element type")
+        assert_equal(first(&numbers), 4, reason="Out is the element type")
         assert_equal(numbers[1], 9, reason="index_set replaces the element")
 
     it("a map reads a present key as V and stores through IndexSet"):
         let mut ages: Map[string, i32] = { "ada": 36 }
         put(&mut ages, "grace", 45)
-        assert_equal(lookup(ages, "ada"), 36, reason="Out is V, not V?")
-        assert_equal(lookup(ages, "grace"), 45, reason="index_set inserts")
+        assert_equal(lookup(&ages, "ada"), 36, reason="Out is V, not V?")
+        assert_equal(lookup(&ages, "grace"), 45, reason="index_set inserts")
 
     it("a string reads a byte"):
         let lead: u8 = 195
-        assert_equal(first("é"), lead, reason="Out is u8")
+        assert_equal(first(&"é"), lead, reason="Out is u8")

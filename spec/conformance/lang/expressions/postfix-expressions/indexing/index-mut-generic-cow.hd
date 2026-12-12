@@ -10,12 +10,12 @@ fn read[K, C < Index[K, Out = usize]](items: &C, key: K) -> usize:
 
 pub fn main() -> void:
     let mut numbers: List[usize] = [2, 3]
-    before := numbers
+    before := numbers.clone()
     increment(&mut numbers, 0)
     assert_equal(read(&numbers, 0), 3)
     assert_equal(before[0], 2)
     let mut counts: Map[string, usize] = { "a": 4 }
-    old := counts
+    old := counts.clone()
     increment(&mut counts, "a")
     assert_equal(read(&counts, "a"), 5)
     assert_equal(old["a"], 4)

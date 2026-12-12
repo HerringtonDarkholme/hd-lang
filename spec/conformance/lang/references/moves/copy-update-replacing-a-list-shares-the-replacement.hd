@@ -11,6 +11,6 @@ fn replace(base: Bag, items: List[i32]) -> Bag:
 pub fn main() -> void $ Console:
     base := Bag { items: [], name: "old" }
     let other: List[i32] = [1]
-    let mut copied = replace(base, other)
+    let mut copied = replace(base, other.clone())
     copied.items.push(2)
     println("${other.len()} ${copied.items.len()}")

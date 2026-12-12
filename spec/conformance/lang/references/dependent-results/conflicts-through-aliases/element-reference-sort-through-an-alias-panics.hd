@@ -23,4 +23,4 @@ tests:
     it("the reference names the slot, not the element"):
         xs := box([+3, 1, 2])
         assert_equal(sorted_first(xs), 1, reason="slot 0 now holds the smallest element")
-        assert_equal(*xs, [+1, 2, 3], reason="the sort ran while the list was pinned")
+        assert_equal(&*xs, &[+1, 2, 3], reason="the sort ran while the list was pinned")

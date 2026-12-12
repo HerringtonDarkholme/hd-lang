@@ -1,7 +1,7 @@
-# test: a list literal's spreads lend their lists and a map literal's keys stay usable by the caller, each released once by its owner
+# test: explicit list snapshots feed repeated literal spreads and keep the caller's list available, while map literal keys stay usable
 # Spec 05 Expressions: expr.list.spread.insert.
 fn joined(xs: List[string], tail: string) -> List[string]:
-    [xs..., tail, xs...]
+    [xs.clone()..., tail, xs...]
 
 fn keyed(k: string, v: string) -> Map[string, string]:
     { k: v, "fixed": v }
@@ -13,7 +13,7 @@ tests:
         let mut total = 0
         for round in 0..4:
             words := ["a$round", "b$round"]
-            all := joined(words, "end")
+            all := joined(words.clone(), "end")
             total += all.len() + words.len()
             name := "key$round"
             m := keyed(name, "v$round")

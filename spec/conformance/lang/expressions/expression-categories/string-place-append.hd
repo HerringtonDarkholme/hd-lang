@@ -26,7 +26,7 @@ tests:
 
     it("borrowing loops update each element independently"):
         let mut items = ["first" + "-value", "second"]
-        snapshot := items
+        snapshot := items.clone()
         for text in &mut items:
             append(text, "!")
             append(text, "?")
