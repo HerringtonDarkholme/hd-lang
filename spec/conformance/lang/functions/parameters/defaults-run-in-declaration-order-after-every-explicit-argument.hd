@@ -27,5 +27,5 @@ pub fn main() -> void $ Console:
     alias := log
     println(join(log, note(alias, "first")))
     println(join(log, third=note(alias, "named"), first=note(alias, "last")))
-    for line in log:
+    for line in &*log:
         println(line)

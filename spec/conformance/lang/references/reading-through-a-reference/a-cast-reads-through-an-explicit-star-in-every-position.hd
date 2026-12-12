@@ -45,7 +45,7 @@ fn later!(x: &i32) -> usize $ Tick:
 pub fn main!() -> void $ Console + Tick:
     values := { "a": 10, "b": 20 }
     let total: usize = 0
-    for (_, value) in values:
+    for (_, value) in &values:
         total += usize(*value)
     println(total)
     let n: i32 = 4

@@ -28,5 +28,5 @@ fn run(log: *mut List[string]) -> void:
 pub fn main() -> void $ Console:
     let log: *mut List[string] = box([])
     run(log)
-    for line in log:
+    for line in &*log:
         println(line)
