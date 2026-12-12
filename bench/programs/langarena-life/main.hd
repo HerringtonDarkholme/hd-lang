@@ -91,7 +91,7 @@ impl Random:
         f64(self.last) / 139968.0
 
 pub fn main() -> void $ Console:
-    grid := Grid::new(WIDTH, HEIGHT)
+    let mut grid = Grid::new(WIDTH, HEIGHT)
     let mut random = Random {}
     for y in 0..HEIGHT:
         for x in 0..WIDTH:

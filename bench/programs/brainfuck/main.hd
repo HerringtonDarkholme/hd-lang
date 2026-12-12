@@ -74,7 +74,7 @@ fn execute(operations: &List[Op], tape: &mut Tape, printer: &mut Printer) -> voi
             .Output => printer.write(tape.get())
             .Loop(body) =>
                 while tape.get() > 0:
-                    execute(&body, tape, printer)
+                    execute(body, tape, printer)
 
 fn run(source: string) -> i32:
     let mut at: usize = 0
