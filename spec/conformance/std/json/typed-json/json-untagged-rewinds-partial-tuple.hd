@@ -1,0 +1,49 @@
+# test: both JSON readers rewind after an untagged candidate consumes part of a tuple
+use std.encoding.{Deserialize, untagged}
+use std.encoding.json.{decode, from_json, parse}
+use std.testing.assert
+
+@derive(Deserialize)
+@untagged
+enum RetryTuple:
+    Numbers(i32, i32)
+    WithText(i32, string)
+
+@derive(Deserialize)
+@untagged
+enum RetryOuter:
+    WithNumber(List[RetryTuple], i32)
+    WithFlag(List[RetryTuple], bool)
+
+fn check_nested(value: RetryOuter) -> void:
+    match value:
+        .WithFlag(items, flag) =>
+            assert(flag)
+            assert(items.len() == 1)
+            match items[0]:
+                .WithText(number, word) => assert(number == 7 && word == "ready")
+                _ => panic("wrong inner variant")
+        _ => panic("wrong outer variant")
+
+tests:
+    use std.testing.assert_equal
+
+    it("untagged rewinds after consuming the first tuple element"):
+        text := "[7,\"ready\"]"
+        match decode::[RetryTuple](text):
+            .Ok(.WithText(number, word)) =>
+                assert_equal(number, 7)
+                assert_equal(word, "ready")
+            _ => panic("stream reader failed to rewind")
+        match from_json::[RetryTuple](parse(text).expect("valid JSON")):
+            .Ok(.WithText(number, word)) =>
+                assert_equal(number, 7)
+                assert_equal(word, "ready")
+            _ => panic("tree reader failed to rewind")
+
+    it("an outer retry restores the array after a successful inner retry"):
+        text := "[[[7,\"ready\"]],true]"
+        check_nested(decode::[RetryOuter](text).expect("nested stream retry"))
+        check_nested(
+            from_json::[RetryOuter](parse(text).expect("valid JSON")).expect("nested tree retry"),
+        )

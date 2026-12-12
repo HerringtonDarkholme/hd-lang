@@ -6,38 +6,51 @@ struct Bag:
 
 fn prefixes(found: List[string], skip: bool) -> bool:
     expected := ["fir", "sec"]
-    skip || expected.iter().enumerate().all(fn(pair): found[pair._0].contains(pair._1))
+    (
+        skip
+        || expected.iter()
+            .map(fn(word): *word)
+            .enumerate()
+            .all(fn(pair): found[pair._0].contains(pair._1))
+    )
 
 fn both(found: List[string], go: bool) -> bool:
     expected := ["first", "second"]
     (
         go
         && expected.iter()
+            .map(fn(word): *word)
             .all(fn(word):
-                found.iter().any(fn(item): item == word)
+                found.iter().map(fn(item): *item).any(fn(item): item == word)
             )
     )
 
 fn field(bag: Bag, skip: bool) -> bool:
     expected := ["first", "second"]
-    skip || expected.iter().all(fn(word): bag.items.contains(word))
+    skip || expected.iter().map(fn(word): *word).all(fn(word): bag.items.contains(word))
 
 fn element(rows: List[List[string]], skip: bool) -> bool:
     expected := ["first"]
-    skip || expected.iter().all(fn(word): rows[0].contains(word))
+    skip || expected.iter().map(fn(word): *word).all(fn(word): rows[0].contains(word))
 
 fn through(found: &List[string], skip: bool) -> bool:
     expected := ["first"]
-    skip || expected.iter().all(fn(word): found.contains(word))
+    skip || expected.iter().map(fn(word): *word).all(fn(word): found.contains(word))
 
 # Nested adapters, and a predicate stored in a `let` inside the operand.
 fn lengths(skip: bool) -> bool:
     expected := ["fir", "sec"]
-    skip || expected.iter().map(fn(word): word.len()).all(fn(n): n == 3)
+    skip || expected.iter().map(fn(word): *word).map(fn(word): word.len()).all(fn(n): n == 3)
 
 fn filtered(found: List[string], go: bool) -> bool:
     expected := ["", "first"]
-    go && expected.iter().filter(fn(word): word.len() > 0).any(fn(word): found.contains(word))
+    (
+        go
+        && expected.iter()
+            .map(fn(word): *word)
+            .filter(fn(word): word.len() > 0)
+            .any(fn(word): found.contains(word))
+    )
 
 fn stored(found: List[string], skip: bool) -> bool:
     expected := ["first", "second"]
@@ -45,14 +58,14 @@ fn stored(found: List[string], skip: bool) -> bool:
         skip
         || (if found.len() > 0:
             test := fn(word: &string) -> bool: found.contains(word)
-            expected.iter().all(test)
+            expected.iter().map(fn(word): *word).all(test)
         else:
             false)
     )
 
 # A suspending call in the operand.
 fn all_later!(items: List[string], found: List[string]) -> bool:
-    items.iter().all(fn(word): found.contains(word))
+    items.iter().map(fn(word): *word).all(fn(word): found.contains(word))
 
 fn later!(found: List[string], skip: bool) -> bool:
     expected := ["first"]

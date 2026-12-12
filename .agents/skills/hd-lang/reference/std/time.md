@@ -307,7 +307,7 @@ See [std-time.suffix.std.h](spec/std/time.md#r-std-time.suffix.std.h).
 ## `Clock`
 
 ```hd
-pub trait Clock:
+pub trait Clock < ?Copy:
     fn now(self) -> Timestamp
     fn monotonic(self) -> Instant
     fn sleep!(&mut self, duration: Duration) -> void

@@ -482,11 +482,11 @@ impl Body:
                 .Err(_) => lossy_text(bytes)
         )
 
-    pub fn json[T < Deserialize](&self) -> Result[T, BodyError]:
+    pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         text := self.text()?
         decode::[T](text).map_err(fn(error): BodyError.Json(error))
 
-    pub fn form[T < Deserialize](&self) -> Result[T, BodyError]:
+    pub fn form[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         bytes := self.bytes()?
         text := match string::from_utf8(bytes):
             .Ok(text) => text
@@ -670,6 +670,7 @@ impl HeaderValue:
 
 ## Ordered header pairs. Repeated names retain their individual values.
 @derive(Debug, Eq)
+@derive(Clone)
 pub struct Headers:
     pairs: List[(HeaderName, HeaderValue)]
 
@@ -1529,6 +1530,7 @@ pub enum Method:
 
 ## A request used for both incoming and outgoing messages.
 @derive(Debug, Eq)
+@derive(Clone)
 pub struct Request:
     pub method: Method = .Get
     pub url: Url
@@ -1544,7 +1546,7 @@ impl Request:
     pub fn post(url: Url) -> Request:
         Request::new(.Post, url)
 
-    pub fn set_json[T < Serialize](mut self, value: T) -> Request:
+    pub fn set_json[T < ?Copy & Serialize](mut self, value: T) -> Request:
         self.body = Body::prepared(message_json_body(value))
         self.headers.set(.ContentType, "application/json")
         self
@@ -1558,7 +1560,7 @@ impl Request:
         self.body = Body::from_bytes(bytes)
         self
 
-    pub fn set_form[T < Serialize](mut self, value: T) -> Request:
+    pub fn set_form[T < ?Copy & Serialize](mut self, value: T) -> Request:
         self.body = Body::prepared(
             message_form_encode(value)
                 .map(fn(pairs): message_form_body_bytes(&pairs))
@@ -1575,7 +1577,7 @@ impl Request:
         self.headers.set(.ContentType, "multipart/form-data; boundary=$boundary")
         .Ok(self)
 
-    pub fn set_query_as[T < Serialize](mut self, value: T) -> Request:
+    pub fn set_query_as[T < ?Copy & Serialize](mut self, value: T) -> Request:
         self.url.set_query_as(value)
         self
 
@@ -1587,20 +1589,20 @@ impl Request:
         self.headers.set_request_cookie(name, value)
         self
 
-    pub fn json[T < Deserialize](&self) -> Result[T, BodyError]:
+    pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         self.body.json::[T]()
     pub fn text(&self) -> Result[string, BodyError]:
         self.body.text()
     pub fn bytes(&self) -> Result[List[u8], BodyError]:
         self.body.bytes()
-    pub fn form[T < Deserialize](&self) -> Result[T, BodyError]:
+    pub fn form[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         self.body.form::[T]()
     ## Claims this request body and parses its multipart/form-data parts.
     pub fn multipart(&self) -> Result[Multipart, MultipartError]:
         bytes := self.body.bytes().map_err(fn(error): MultipartError.Body(error))?
         boundary := multipart_content_boundary(self.headers.get(.ContentType))?
         multipart_decode(bytes, &boundary)
-    pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]:
+    pub fn query_as[T < ?Copy & Deserialize](&self) -> Result[T, FormError]:
         self.url.query_as::[T]()
     pub fn header(&self, name: HeaderName) -> string?:
         self.headers.get(name)
@@ -1613,7 +1615,7 @@ impl Request:
 
 # cost: one serialization walk. Regular types keep the direct text writer;
 # other types use the canonical writer before any attempt can be replayed.
-fn message_json_body[T < Serialize](value: T) -> Result[List[u8], BodyError]:
+fn message_json_body[T < ?Copy & Serialize](value: T) -> Result[List[u8], BodyError]:
     text := if T::regular(): encode(value) else: to_json(value).map(fn(tree): tree.to_string())
     text.map(fn(text): text.to_utf8()).map_err(fn(error): BodyError.JsonWrite(error))
 
@@ -1891,6 +1893,7 @@ impl Client:
 
 ## A response used for both incoming and outgoing messages.
 @derive(Debug, Eq)
+@derive(Clone)
 pub struct Response:
     pub status: HttpStatus = .Ok
     pub headers: Headers = Headers::new()
@@ -1901,7 +1904,7 @@ impl Response:
     pub fn status(code: HttpStatus) -> Response:
         Response { status: code }
 
-    pub fn set_json[T < Serialize](mut self, value: T) -> Response:
+    pub fn set_json[T < ?Copy & Serialize](mut self, value: T) -> Response:
         self.body = Body::prepared(message_json_body(value))
         self.headers.set(.ContentType, "application/json")
         self
@@ -1923,7 +1926,7 @@ impl Response:
         self.headers.set_response_cookie(cookie)
         self
 
-    pub fn json[T < Deserialize](&self) -> Result[T, BodyError]:
+    pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         self.body.json::[T]()
     pub fn text(&self) -> Result[string, BodyError]:
         self.body.text()
@@ -1942,6 +1945,7 @@ impl Response:
 ## See [std-http.error.decl-unsupported-setting](../../spec/std/http.md#r-std-http.error.decl-unsupported-setting).
 @error
 @derive(Debug, Eq)
+@derive(Clone)
 pub enum HttpError:
     @error("http access to ${host} is not granted")
     NotGranted(host: string)
@@ -2110,7 +2114,7 @@ fn pem_labels(text: &string) -> List[string]?:
 # The host capability to send a request (r-std-http.trait.decl-borrowed-request).
 ## The host capability to send an HTTP request and complete with the whole response.
 ## See [std-http.trait.decl-borrowed-request](../../spec/std/http.md#r-std-http.trait.decl-borrowed-request).
-pub trait Http:
+pub trait Http < ?Copy:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]
 
     ## A new provider that resolves host names with these DNS servers.
@@ -2306,7 +2310,7 @@ fn wire_error(error: WireHttpError) -> HttpError:
 pub fn get!(url: string) -> Result[Response, HttpError] $ Http:
     Request::get(Url::parse(url)?).send!()?.ok()
 
-pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http:
+pub fn post![T < ?Copy & Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http:
     Request::post(Url::parse(url)?).set_json(value).send!()?.ok()
 
 # Each URL owns one mutable queue, so appending a reply does not copy its
@@ -2519,7 +2523,7 @@ pub enum WireHttpError:
 ## The host-supplied HTTP transport over wire request and response values.
 ## See [std-http.wire.host](../../spec/std/http.md#r-std-http.wire.host).
 @host
-pub trait WireHttp:
+pub trait WireHttp < ?Copy:
     fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]
 
 # ---- The server: serve!, its capability, and its fake (spec/std/http.md#serving) ----
@@ -3002,7 +3006,7 @@ pub struct WireIncoming:
 ## What a host implements so `serve!` runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
 ## See [std-http.wire-server.trait](../../spec/std/http.md#r-std-http.wire-server.trait).
 @host
-pub trait WireServer:
+pub trait WireServer < ?Copy:
     fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]
     fn accept!(&mut self) -> Result[WireIncoming?, ServerError]
     fn read!(&mut self, id: RequestId, max: usize) -> Result[List[u8], ServerError]

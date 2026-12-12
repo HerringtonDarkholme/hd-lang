@@ -993,7 +993,7 @@ See [std-iter.double-ended.rev](spec/std/iter.md#r-std-iter.double-ended.rev).
 ## `OptionIter`
 
 ```hd
-pub struct OptionIter[T]:
+pub struct OptionIter[T < ?Copy]:
     # private fields omitted
 ```
 

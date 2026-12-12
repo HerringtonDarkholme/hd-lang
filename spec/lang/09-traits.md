@@ -478,7 +478,7 @@ The standard library declares the general conversion trait `From` in
 `std.convert`:
 
 ```text
-trait From[T]:
+trait From[T < ?Copy] < ?Copy:
     fn from(value: T) -> Self
 ```
 

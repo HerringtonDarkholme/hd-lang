@@ -53,6 +53,7 @@ fn enum_tagging(facts: Facts) -> EnumTagging?:
 ## A JSON value: `null`, `Bool`, `Number`, `Text`, `Array`, or `Object`.
 ## See [std-json.value.decl](../../../spec/std/json.md#r-std-json.value.decl).
 @derive(Debug, Eq)
+@derive(Clone)
 pub enum Json:
     Null
     Bool(value: bool)
@@ -65,6 +66,7 @@ pub enum Json:
 # until at least half the slots are vacant. A trailing metadata slot is
 # present only after deletion or when serialization needs duplicate links. Keeping
 # it in the existing COW buffer does not widen JsonObject or every Json.
+@derive(Clone)
 enum ObjectEntry:
     Member(key: string, value: Json)
     Removed
@@ -72,6 +74,7 @@ enum ObjectEntry:
 
 ## The members of a JSON object, in insertion order.
 ## See [std-json.object.decl-struct](../../../spec/std/json.md#r-std-json.object.decl-struct).
+@derive(Clone)
 pub struct JsonObject:
     entries: List[ObjectEntry]
     index: Map[string, usize]
@@ -1272,7 +1275,7 @@ impl Debug for JsonObject:
 # The `Json` of a value (r-std-json.to-json.fallible).
 ## The `Json` that `value`'s `serialize` writes, or its first write error.
 ## See [std-json.to-json.fallible](../../../spec/std/json.md#r-std-json.to-json.fallible).
-pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]:
+pub fn to_json[T < ?Copy & Serialize](value: T) -> Result[Json, JsonWriteError]:
     writer := &mut JsonWriter {
         result: Json.Null,
         pending: "",
@@ -1288,7 +1291,7 @@ pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]:
 # (r-std-json.from-json).
 ## The `T` that `T::deserialize` reads from `value`, or the first error it finds.
 ## See [std-json.from-json](../../../spec/std/json.md#r-std-json.from-json).
-pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]:
+pub fn from_json[T < ?Copy & Deserialize](value: Json) -> Result[T, JsonError]:
     let mut reader = JsonReader::new(value)
     T::deserialize(&mut reader)
 
@@ -1297,7 +1300,7 @@ pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]:
 # does not write directly goes through the tree, which defines the text.
 ## The compact JSON text of `value`, or its first write error.
 ## See [std-json.encode.fallible](../../../spec/std/json.md#r-std-json.encode.fallible).
-pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]:
+pub fn encode[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
     if T::regular():
         let mut writer = TextWriter::[TrustedText]::new(false)
         _ := value.serialize(&mut writer)
@@ -1313,7 +1316,7 @@ pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]:
 # falls back.
 ## The pretty JSON text of `value`, or its first write error.
 ## See [std-json.encode-pretty.fallible](../../../spec/std/json.md#r-std-json.encode-pretty.fallible).
-pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]:
+pub fn encode_pretty[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
     if T::regular():
         let mut writer = TextWriter::[TrustedText]::new(true)
         _ := value.serialize(&mut writer)
@@ -1327,7 +1330,7 @@ pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]:
 # Read the text once through the typed deserializer (r-std-json.decode.direct.v2).
 ## Reads a typed value from JSON text in one pass.
 ## See [std-json.decode.direct.v2](../../../spec/std/json.md#r-std-json.decode.direct.v2).
-pub fn decode[T < Deserialize](text: string) -> Result[T, JsonError]:
+pub fn decode[T < ?Copy & Deserialize](text: string) -> Result[T, JsonError]:
     # One pass: the key-loop reader reads the text in order, and the
     # derived walk takes the keys in any order. Only a failed or unfinished
     # read goes on: a syntax error anywhere in the text wins over the
@@ -1378,7 +1381,7 @@ impl Serialize for Json:
 
 # Keep handwritten Deserialize: read the JSON value itself, not an externally tagged enum.
 impl Deserialize for Json:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Json, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Json, R::Error]:
         match input.peek()?:
             .Null =>
                 _ := input.is_null()?
@@ -2544,7 +2547,35 @@ enum ReadKind:
 # when it closes, and a variant's name. A variant frame's container is the
 # payload object, or `null` for a variant written as its name. The stacks
 # keep their slots when a frame closes, and the next frame reuses them.
+struct JsonMark:
+    trail_len: usize
+    open: usize
+    depth: usize
+    present: bool
+    inline_pending: bool
+    inline_rest: bool
+    frame_limit: usize
+    path_limit: usize
+
+enum JsonUndo:
+    Steps(usize, i64)
+    Names(usize, string)
+    Containers(usize, Json)
+    InlineObjects(usize, InlineObject?)
+    VirtualFrames(usize, bool)
+    Kinds(usize, ReadKind)
+    Next(usize, usize)
+    Bases(usize, usize)
+    Homes(usize, usize)
+    Variants(usize, string)
+    Facts(usize, Facts)
+    Cursor(Json, InlineObject?)
+
 struct JsonReader:
+    trail: List[JsonUndo] = []
+    active: usize = 0
+    frame_limit: usize = 0
+    path_limit: usize = 0
     pub value: Json
     pub present: bool
     pub depth: usize
@@ -2615,6 +2646,8 @@ impl JsonReader:
 
     fn step_index(&mut self, slot: usize, index: usize) -> void:
         if slot < self.steps.len():
+            if slot < self.path_limit:
+                self.trail.push(.Steps(slot, self.steps[slot]))
             self.steps[slot] = i64(index)
         else:
             self.steps.push(i64(index))
@@ -2622,7 +2655,11 @@ impl JsonReader:
 
     fn step_key(&mut self, slot: usize, key: string) -> void:
         if slot < self.steps.len():
+            if slot < self.path_limit:
+                self.trail.push(.Steps(slot, self.steps[slot]))
             self.steps[slot] = -1
+            if slot < self.path_limit:
+                self.trail.push(.Names(slot, self.names[slot]))
             self.names[slot] = key
         else:
             self.steps.push(-1)
@@ -2650,19 +2687,37 @@ impl JsonReader:
             _ => pass
         at := self.open
         if at < self.containers.len():
+            if at < self.frame_limit:
+                self.trail.push(.Containers(at, self.containers[at]))
             self.containers[at] = opened
+            if at < self.frame_limit:
+                self.trail.push(.InlineObjects(at, self.inline_objects[at]))
             self.inline_objects[at] = if at == 0:
                 self.inline_root
             else if self.inline_pending:
                 self.inline_objects[at - 1]
             else:
                 .None
+            if at < self.frame_limit:
+                self.trail.push(.VirtualFrames(at, self.virtual_frames[at]))
             self.virtual_frames[at] = self.inline_pending
+            if at < self.frame_limit:
+                self.trail.push(.Kinds(at, self.kinds[at]))
             self.kinds[at] = kind
+            if at < self.frame_limit:
+                self.trail.push(.Next(at, self.next[at]))
             self.next[at] = 0
+            if at < self.frame_limit:
+                self.trail.push(.Bases(at, self.bases[at]))
             self.bases[at] = base
+            if at < self.frame_limit:
+                self.trail.push(.Homes(at, self.homes[at]))
             self.homes[at] = self.depth
+            if at < self.frame_limit:
+                self.trail.push(.Variants(at, self.variants[at]))
             self.variants[at] = name
+            if at < self.frame_limit:
+                self.trail.push(.Facts(at, self.facts[at]))
             self.facts[at] = facts
         else:
             self.containers.push(opened)
@@ -2695,6 +2750,8 @@ impl JsonReader:
     fn leave(&mut self) -> Result[void, JsonError]:
         last := self.top()?
         if last > 0 && self.virtual_frames[last] && self.virtual_frames[last - 1]:
+            if last - 1 < self.frame_limit:
+                self.trail.push(.InlineObjects(last - 1, self.inline_objects[last - 1]))
             self.inline_objects[last - 1] = self.inline_objects[last]
         self.depth = self.homes[last]
         self.open = last
@@ -2703,6 +2760,8 @@ impl JsonReader:
     # The item, or the map value, at `index` of the frame `last`, with its
     # path step.
     fn read_item(&mut self, last: usize, value: Json, index: usize) -> void:
+        if last < self.frame_limit:
+            self.trail.push(.Next(last, self.next[last]))
         self.next[last] = index + 1
         self.value = value
         self.present = true
@@ -2733,6 +2792,8 @@ impl JsonReader:
                         .None => found = .None
                 match found:
                     .Some((_, value)) =>
+                        if last < self.frame_limit:
+                            self.trail.push(.Next(last, self.next[last]))
                         self.next[last] = at + 1
                         self.value = value
                         self.present = true
@@ -2745,6 +2806,56 @@ impl JsonReader:
 
 impl Deserializer for JsonReader:
     type Error = JsonError
+
+    type Mark = JsonMark
+
+    fn mark(&mut self) -> JsonMark:
+        saved := JsonMark {
+            trail_len: self.trail.len(),
+            open: self.open,
+            depth: self.depth,
+            present: self.present,
+            inline_pending: self.inline_pending,
+            inline_rest: self.inline_rest,
+            frame_limit: self.frame_limit,
+            path_limit: self.path_limit,
+        }
+        self.active += 1
+        self.frame_limit = self.open
+        self.path_limit = self.depth
+        self.trail.push(.Cursor(self.value, self.inline_root))
+        saved
+
+    fn release(&mut self, saved: JsonMark) -> void:
+        self.frame_limit = saved.frame_limit
+        self.path_limit = saved.path_limit
+        self.active -= 1
+        if self.active == 0:
+            self.trail.clear()
+
+    fn reset(&mut self, to: JsonMark) -> void:
+        while self.trail.len() > to.trail_len:
+            match self.trail.pop().unwrap():
+                .Steps(slot, old) => self.steps[slot] = old
+                .Names(slot, old) => self.names[slot] = old
+                .Containers(slot, old) => self.containers[slot] = old
+                .InlineObjects(slot, old) => self.inline_objects[slot] = old
+                .VirtualFrames(slot, old) => self.virtual_frames[slot] = old
+                .Kinds(slot, old) => self.kinds[slot] = old
+                .Next(slot, old) => self.next[slot] = old
+                .Bases(slot, old) => self.bases[slot] = old
+                .Homes(slot, old) => self.homes[slot] = old
+                .Variants(slot, old) => self.variants[slot] = old
+                .Facts(slot, old) => self.facts[slot] = old
+                .Cursor(value, root) =>
+                    self.value = value
+                    self.inline_root = root
+        self.open = to.open
+        self.depth = to.depth
+        self.present = to.present
+        self.inline_pending = to.inline_pending
+        self.inline_rest = to.inline_rest
+        self.release(to)
 
     fn peek(&mut self) -> Result[ValueKind, JsonError]:
         if !self.present:
@@ -2893,10 +3004,14 @@ impl Deserializer for JsonReader:
                         match pending.next_at(self.next[last]):
                             .Some(at) =>
                                 item = .Some(pending.items[at])
+                                if last < self.frame_limit:
+                                    self.trail.push(.Next(last, self.next[last]))
                                 self.next[last] = at + 1
                             .None => pass
                     match item:
                         .Some((key, value)) =>
+                            if last < self.frame_limit:
+                                self.trail.push(.InlineObjects(last, self.inline_objects[last]))
                             self.inline_objects[last] = .Some(pending)
                             self.value = value
                             self.present = true
@@ -2918,6 +3033,8 @@ impl Deserializer for JsonReader:
                             match fields.entry_at(found):
                                 .Some((key, value)) =>
                                     if self.variants[last] == "" || key != self.variants[last]:
+                                        if last < self.frame_limit:
+                                            self.trail.push(.Next(last, self.next[last]))
                                         self.next[last] = found + 1
                                         self.value = value
                                         self.present = true
@@ -3153,8 +3270,12 @@ impl Deserializer for JsonReader:
                                 self.inline_pending = true
                             return .Ok(())
                         _ => pass
+                if last < self.frame_limit:
+                    self.trail.push(.Kinds(last, self.kinds[last]))
                 self.kinds[last] = ReadKind.Unit
                 if self.present:
+                    if last < self.frame_limit:
+                        self.trail.push(.Next(last, self.next[last]))
                     self.next[last] = 1
                     self.value = self.containers[last]
                     self.depth = self.bases[last]
@@ -3171,7 +3292,11 @@ impl Deserializer for JsonReader:
                 match self.containers[last]:
                     .Array(items) =>
                         if items.len() == len:
+                            if last < self.frame_limit:
+                                self.trail.push(.Kinds(last, self.kinds[last]))
                             self.kinds[last] = ReadKind.Items
+                            if last < self.frame_limit:
+                                self.trail.push(.Next(last, self.next[last]))
                             self.next[last] = 0
                             return .Ok(())
                     _ => pass
@@ -3193,6 +3318,8 @@ impl Deserializer for JsonReader:
                     found := match pending.take(name):
                         .Ok(found) => found
                         .Err(_) => return .Err(JsonError.DuplicateField(self.path_to(self.depth)))
+                    if last < self.frame_limit:
+                        self.trail.push(.InlineObjects(last, self.inline_objects[last]))
                     self.inline_objects[last] = .Some(pending)
                     self.present = found.is_some()
                     self.value = found.unwrap_or(Json.Null)
@@ -3232,10 +3359,12 @@ impl Deserializer for JsonReader:
                     if !names.contains_key(key) && key != self.variants[last]:
                         buffer.add(key, value)
             _ => pass
+        if last < self.frame_limit:
+            self.trail.push(.InlineObjects(last, self.inline_objects[last]))
         self.inline_objects[last] = .Some(buffer)
         .Ok(())
 
-    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
+    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
         last := self.top()?
         buffer := match self.inline_objects[last]:
             .Some(found) => found
@@ -3247,6 +3376,8 @@ impl Deserializer for JsonReader:
             .Ok(value) => value
             .Err(error) => return .Err(prefixed_error(error, self.path_to(self.bases[last])))
         if !reader.inline_objects.is_empty():
+            if last < self.frame_limit:
+                self.trail.push(.InlineObjects(last, self.inline_objects[last]))
             self.inline_objects[last] = reader.inline_objects[0]
         .Ok(value)
 
@@ -3281,11 +3412,11 @@ impl Deserializer for JsonReader:
 # `regular()` holds never calls it. These stay last so no existing item ID
 # changes.
 @cold
-fn encode_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
+fn encode_fallback[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
     .Ok("${to_json(value)?}")
 
 @cold
-fn encode_pretty_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
+fn encode_pretty_fallback[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
     .Ok(to_json(value)?.pretty())
 
 # ---------------------------------------------------------------------------
@@ -3351,7 +3482,38 @@ fn store_inline_slot(objects: &mut List[InlineObject?], at: usize, value: Inline
 # `contents`, the content key's quote in `content_ats` once read, and in
 # `ends` the offset after its closing brace when the whole object was
 # scanned to find the tag, or `no_offset()`.
+struct StreamMark:
+    trail_len: usize
+    at: usize
+    open: usize
+    nest: usize
+    absent: bool
+    pending: bool
+    inner: bool
+    plain: bool
+    frame_limit: usize
+
+enum StreamUndo:
+    Steps(usize, i64)
+    Names(usize, string)
+    Kinds(usize, StreamKind)
+    Firsts(usize, bool)
+    Counts(usize, usize)
+    Variants(usize, string)
+    Arities(usize, usize)
+    FrameTables(usize, usize)
+    TagAts(usize, usize)
+    Tags(usize, string)
+    ContentAts(usize, usize)
+    Ends(usize, usize)
+    FrameFacts(usize, Facts)
+    Contents(usize, string)
+    Inline(usize, InlineObject?)
+
 struct StreamReader:
+    trail: List[StreamUndo] = []
+    active: usize = 0
+    frame_limit: usize = 0
     pub parser: Parser
     pub kinds: List[StreamKind]
     pub firsts: List[bool]
@@ -3401,6 +3563,11 @@ impl StreamReader:
             .None => .None
 
     fn store_inline(&mut self, at: usize, value: InlineObject?) -> void:
+        if at < self.frame_limit:
+            self.trail.push(.Inline(at, self.inline_object(at)))
+        self.restore_inline(at, value)
+
+    fn restore_inline(&mut self, at: usize, value: InlineObject?) -> void:
         match self.inline_objects.as_mut():
             .Some(objects) => store_inline_slot(objects, at, value)
             .None =>
@@ -3469,7 +3636,11 @@ impl StreamReader:
 
     # The error at frame `top`'s key `name`.
     fn at_key(&mut self, top: usize, name: string) -> void:
+        if top < self.frame_limit:
+            self.trail.push(.Steps(top, self.steps[top]))
         self.steps[top] = -1
+        if top < self.frame_limit:
+            self.trail.push(.Names(top, self.names[top]))
         self.names[top] = name
 
     # The byte after any whitespace at the cursor, or 0 at the end.
@@ -3531,14 +3702,32 @@ impl StreamReader:
         if self.inline_object(at).is_some():
             self.store_inline(at, .None)
         if at < self.kinds.len():
+            if at < self.frame_limit:
+                self.trail.push(.Kinds(at, self.kinds[at]))
             self.kinds[at] = kind
+            if at < self.frame_limit:
+                self.trail.push(.Firsts(at, self.firsts[at]))
             self.firsts[at] = true
+            if at < self.frame_limit:
+                self.trail.push(.Counts(at, self.counts[at]))
             self.counts[at] = 0
+            if at < self.frame_limit:
+                self.trail.push(.Steps(at, self.steps[at]))
             self.steps[at] = -1
+            if at < self.frame_limit:
+                self.trail.push(.Names(at, self.names[at]))
             self.names[at] = ""
+            if at < self.frame_limit:
+                self.trail.push(.Variants(at, self.variants[at]))
             self.variants[at] = ""
+            if at < self.frame_limit:
+                self.trail.push(.Arities(at, self.arities[at]))
             self.arities[at] = 0
+            if at < self.frame_limit:
+                self.trail.push(.FrameTables(at, self.frame_tables[at]))
             self.frame_tables[at] = no_offset()
+            if at < self.frame_limit:
+                self.trail.push(.TagAts(at, self.tag_ats[at]))
             self.tag_ats[at] = no_offset()
         else:
             self.kinds.push(kind)
@@ -3566,8 +3755,14 @@ impl StreamReader:
             parent := self.open - 1
             self.push(kind)
             top := self.open - 1
+            if top < self.frame_limit:
+                self.trail.push(.Firsts(top, self.firsts[top]))
             self.firsts[top] = self.firsts[parent]
+            if top < self.frame_limit:
+                self.trail.push(.TagAts(top, self.tag_ats[top]))
             self.tag_ats[top] = self.tag_ats[parent]
+            if top < self.frame_limit:
+                self.trail.push(.Tags(top, self.tags[top]))
             self.tags[top] = self.tags[parent]
             return .Ok(())
         self.bracket(123)?
@@ -3581,7 +3776,11 @@ impl StreamReader:
 
     # A tuple variant's payload with another item count, at the variant.
     fn tuple_error(&mut self, top: usize) -> JsonError:
+        if top < self.frame_limit:
+            self.trail.push(.Steps(top, self.steps[top]))
         self.steps[top] = -1
+        if top < self.frame_limit:
+            self.trail.push(.Names(top, self.names[top]))
         self.names[top] = ""
         self.open = top + 1
         JsonError.WrongType(self.path(), "array of ${self.arities[top]} items")
@@ -3602,6 +3801,8 @@ impl StreamReader:
     fn next_slot(&mut self, top: usize) -> Result[void, JsonError]:
         self.settle()?
         if self.firsts[top]:
+            if top < self.frame_limit:
+                self.trail.push(.Firsts(top, self.firsts[top]))
             self.firsts[top] = false
             return .Ok(())
         self.expect(44)
@@ -3708,6 +3909,8 @@ impl StreamReader:
             return known
         match self.by_id.get(id):
             .Some(found) =>
+                if top < self.frame_limit:
+                    self.trail.push(.FrameTables(top, self.frame_tables[top]))
                 self.frame_tables[top] = found
                 return found
             .None => pass
@@ -3720,6 +3923,8 @@ impl StreamReader:
         self.tables.push(index)
         made := self.tables.len() - 1
         self.by_id[id] = made
+        if top < self.frame_limit:
+            self.trail.push(.FrameTables(top, self.frame_tables[top]))
         self.frame_tables[top] = made
         made
 
@@ -3735,14 +3940,24 @@ impl StreamReader:
                 if self.value_byte("object")? != 123:
                     return .Err(self.fail("object"))
                 self.bracket(123)?
+                if top < self.frame_limit:
+                    self.trail.push(.Kinds(top, self.kinds[top]))
                 self.kinds[top] = StreamKind.VariantRecord
+                if top < self.frame_limit:
+                    self.trail.push(.Firsts(top, self.firsts[top]))
                 self.firsts[top] = true
             .Adjacent =>
                 if self.value_byte("object")? != 123:
                     return .Err(self.fail("object"))
                 self.bracket(123)?
+                if top < self.frame_limit:
+                    self.trail.push(.Kinds(top, self.kinds[top]))
                 self.kinds[top] = StreamKind.AdjacentRecord
+                if top < self.frame_limit:
+                    self.trail.push(.Firsts(top, self.firsts[top]))
                 self.firsts[top] = true
+                if top < self.frame_limit:
+                    self.trail.push(.TagAts(top, self.tag_ats[top]))
                 self.tag_ats[top] = no_offset()
             # A unit variant has no keys.
             _ => return .Ok(false)
@@ -3760,6 +3975,8 @@ impl StreamReader:
         if self.byte() != 34:
             return .Err(self.fail("variant tag"))
         name := self.parser.string()?
+        if top < self.frame_limit:
+            self.trail.push(.TagAts(top, self.tag_ats[top]))
         self.tag_ats[top] = quote
         self.at_key(top, "")
         choose(choices, name, self)
@@ -3787,6 +4004,8 @@ impl StreamReader:
                 index := self.tag_variant(top, quote, choices)?
                 if !first:
                     self.parser.at = start
+                    if top < self.frame_limit:
+                        self.trail.push(.Firsts(top, self.firsts[top]))
                     self.firsts[top] = true
                 return .Ok(index)
             first = false
@@ -3825,6 +4044,8 @@ impl StreamReader:
                     return .Err(JsonError.DuplicateField(self.path()))
                 self.parser.skip_space()
                 content = self.parser.at
+                if top < self.frame_limit:
+                    self.trail.push(.ContentAts(top, self.content_ats[top]))
                 self.content_ats[top] = quote
                 self.pass_value()?
             else:
@@ -3836,6 +4057,8 @@ impl StreamReader:
             self.absent = true
             return .Err(self.fail("variant tag"))
         self.parser.at = self.parser.at + 1
+        if top < self.frame_limit:
+            self.trail.push(.Ends(top, self.ends[top]))
         self.ends[top] = self.parser.at
         if content != no_offset():
             self.parser.at = content
@@ -3852,6 +4075,8 @@ impl StreamReader:
                     is_content := self.parser.key_is(quote, self.contents[top])?
                     self.expect(58)?
                     if is_content:
+                        if top < self.frame_limit:
+                            self.trail.push(.ContentAts(top, self.content_ats[top]))
                         self.content_ats[top] = quote
                         return .Ok(())
                     self.pass_value()?
@@ -3871,8 +4096,14 @@ impl StreamReader:
             return .Ok(())
         # The tag was the first key, so any later key that spells it is a
         # second tag; offset 0 is never a key's quote.
+        if top < self.frame_limit:
+            self.trail.push(.TagAts(top, self.tag_ats[top]))
         self.tag_ats[top] = 0
+        if top < self.frame_limit:
+            self.trail.push(.Firsts(top, self.firsts[top]))
         self.firsts[top] = false
+        if top < self.frame_limit:
+            self.trail.push(.Variants(top, self.variants[top]))
         self.variants[top] = ""
         while true:
             match self.next_quote(top)?:
@@ -3881,6 +4112,8 @@ impl StreamReader:
                         if self.content_ats[top] != no_offset():
                             self.at_key(top, self.contents[top])
                             return .Err(JsonError.DuplicateField(self.path()))
+                        if top < self.frame_limit:
+                            self.trail.push(.ContentAts(top, self.content_ats[top]))
                         self.content_ats[top] = quote
                     self.expect(58)?
                     self.pass_value()?
@@ -3919,6 +4152,57 @@ fn payload_free(info: &VariantInfo) -> bool:
 
 impl Deserializer for StreamReader:
     type Error = JsonError
+
+    type Mark = StreamMark
+
+    fn mark(&mut self) -> StreamMark:
+        saved := StreamMark {
+            trail_len: self.trail.len(),
+            at: self.parser.at,
+            open: self.open,
+            nest: self.nest,
+            absent: self.absent,
+            pending: self.pending,
+            inner: self.inner,
+            plain: self.plain,
+            frame_limit: self.frame_limit,
+        }
+        self.active += 1
+        self.frame_limit = self.open
+        saved
+
+    fn release(&mut self, saved: StreamMark) -> void:
+        self.frame_limit = saved.frame_limit
+        self.active -= 1
+        if self.active == 0:
+            self.trail.clear()
+
+    fn reset(&mut self, to: StreamMark) -> void:
+        while self.trail.len() > to.trail_len:
+            match self.trail.pop().unwrap():
+                .Steps(slot, old) => self.steps[slot] = old
+                .Names(slot, old) => self.names[slot] = old
+                .Kinds(slot, old) => self.kinds[slot] = old
+                .Firsts(slot, old) => self.firsts[slot] = old
+                .Counts(slot, old) => self.counts[slot] = old
+                .Variants(slot, old) => self.variants[slot] = old
+                .Arities(slot, old) => self.arities[slot] = old
+                .FrameTables(slot, old) => self.frame_tables[slot] = old
+                .TagAts(slot, old) => self.tag_ats[slot] = old
+                .Tags(slot, old) => self.tags[slot] = old
+                .ContentAts(slot, old) => self.content_ats[slot] = old
+                .Ends(slot, old) => self.ends[slot] = old
+                .FrameFacts(slot, old) => self.frame_facts[slot] = old
+                .Contents(slot, old) => self.contents[slot] = old
+                .Inline(slot, old) => self.restore_inline(slot, old)
+        self.parser.at = to.at
+        self.open = to.open
+        self.nest = to.nest
+        self.absent = to.absent
+        self.pending = to.pending
+        self.inner = to.inner
+        self.plain = to.plain
+        self.release(to)
 
     fn peek(&mut self) -> Result[ValueKind, JsonError]:
         if self.absent:
@@ -4023,7 +4307,11 @@ impl Deserializer for StreamReader:
             self.open = top
             return .Ok(false)
         self.next_slot(top)?
+        if top < self.frame_limit:
+            self.trail.push(.Steps(top, self.steps[top]))
         self.steps[top] = i64(self.counts[top])
+        if top < self.frame_limit:
+            self.trail.push(.Counts(top, self.counts[top]))
         self.counts[top] = self.counts[top] + 1
         self.pending = true
         .Ok(true)
@@ -4053,7 +4341,11 @@ impl Deserializer for StreamReader:
             .Some(quote) =>
                 key := self.parser.key_at(quote)?
                 self.expect(58)?
+                if top < self.frame_limit:
+                    self.trail.push(.Steps(top, self.steps[top]))
                 self.steps[top] = -1
+                if top < self.frame_limit:
+                    self.trail.push(.Names(top, self.names[top]))
                 self.names[top] = key
                 self.pending = true
                 .Ok(.Some(key))
@@ -4066,6 +4358,8 @@ impl Deserializer for StreamReader:
         if self.value_byte("object")? != 123:
             return .Err(self.fail("object"))
         self.open_object(StreamKind.Record)?
+        if self.open - 1 < self.frame_limit:
+            self.trail.push(.FrameFacts(self.open - 1, self.frame_facts[self.open - 1]))
         self.frame_facts[self.open - 1] = facts
         .Ok(0)
 
@@ -4098,13 +4392,19 @@ impl Deserializer for StreamReader:
         # first `next_field` opens an object.
         self.push(if object: StreamKind.Variant else: StreamKind.Unit)
         top := self.open - 1
+        if top < self.frame_limit:
+            self.trail.push(.Variants(top, self.variants[top]))
         self.variants[top] = name
+        if top < self.frame_limit:
+            self.trail.push(.FrameFacts(top, self.frame_facts[top]))
         self.frame_facts[top] = facts
         if !object:
             # A name alone: its members are absent.
             if info.included_positional > 0 && info.named == 0:
                 if info.included_positional == 1:
                     return .Err(self.fail("object"))
+                if top < self.frame_limit:
+                    self.trail.push(.Arities(top, self.arities[top]))
                 self.arities[top] = info.included_positional
                 return .Err(self.tuple_error(top))
         else:
@@ -4120,14 +4420,24 @@ impl Deserializer for StreamReader:
 
     fn begin_tuple_variant(&mut self, len: usize) -> Result[void, JsonError]:
         top := self.top()?
+        if top < self.frame_limit:
+            self.trail.push(.Arities(top, self.arities[top]))
         self.arities[top] = len
         if self.value_byte("array")? != 91:
             return .Err(self.tuple_error(top))
         self.bracket(91)?
+        if top < self.frame_limit:
+            self.trail.push(.Firsts(top, self.firsts[top]))
         self.firsts[top] = true
         match self.kinds[top]:
-            .Adjacent => self.kinds[top] = StreamKind.AdjacentTuple
-            _ => self.kinds[top] = StreamKind.VariantTuple
+            .Adjacent =>
+                if top < self.frame_limit:
+                    self.trail.push(.Kinds(top, self.kinds[top]))
+                self.kinds[top] = StreamKind.AdjacentTuple
+            _ =>
+                if top < self.frame_limit:
+                    self.trail.push(.Kinds(top, self.kinds[top]))
+                self.kinds[top] = StreamKind.VariantTuple
         .Ok(())
 
     # Positions a hand-written record walk at member `m`'s value when the
@@ -4150,6 +4460,8 @@ impl Deserializer for StreamReader:
                         self.pending = true
                         return .Ok(())
                     self.parser.at = at
+                    if top < self.frame_limit:
+                        self.trail.push(.Firsts(top, self.firsts[top]))
                     self.firsts[top] = first
                 .None => pass
         self.at_key(top, name)
@@ -4176,7 +4488,11 @@ impl Deserializer for StreamReader:
                     k := self.match_key(quote, members, id, facts, guess)?
                     self.expect(58)?
                     if k < members.len():
+                        if top < self.frame_limit:
+                            self.trail.push(.Steps(top, self.steps[top]))
                         self.steps[top] = -1
+                        if top < self.frame_limit:
+                            self.trail.push(.Names(top, self.names[top]))
                         self.names[top] = member_name(&members[k], facts)
                         self.pending = true
                         return .Ok(.Some(k))
@@ -4201,7 +4517,7 @@ impl Deserializer for StreamReader:
             self.store_inline(top, .Some(InlineObject::new()))
         .Ok(())
 
-    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
+    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
         top := self.top()?
         buffer := match self.inline_object(top):
             .Some(found) => found
@@ -4216,10 +4532,18 @@ impl Deserializer for StreamReader:
                 # key at this frame and retain an external variant's name.
                 old_step := self.steps[top]
                 old_name := self.names[top]
+                if top < self.frame_limit:
+                    self.trail.push(.Steps(top, self.steps[top]))
                 self.steps[top] = -1
+                if top < self.frame_limit:
+                    self.trail.push(.Names(top, self.names[top]))
                 self.names[top] = ""
                 located := prefixed_error(error, self.path())
+                if top < self.frame_limit:
+                    self.trail.push(.Steps(top, self.steps[top]))
                 self.steps[top] = old_step
+                if top < self.frame_limit:
+                    self.trail.push(.Names(top, self.names[top]))
                 self.names[top] = old_name
                 return .Err(located)
         if !reader.inline_objects.is_empty():
@@ -4231,7 +4555,11 @@ impl Deserializer for StreamReader:
         if self.open == 0:
             return
         top := self.open - 1
+        if top < self.frame_limit:
+            self.trail.push(.Steps(top, self.steps[top]))
         self.steps[top] = -1
+        if top < self.frame_limit:
+            self.trail.push(.Names(top, self.names[top]))
         self.names[top] = member_name(m, facts)
         self.absent = true
 
@@ -4308,7 +4636,11 @@ impl StreamReader:
         match self.next_quote(top)?:
             .Some(_) =>
                 self.expect(58)?
+                if top < self.frame_limit:
+                    self.trail.push(.Steps(top, self.steps[top]))
                 self.steps[top] = i64(self.counts[top])
+                if top < self.frame_limit:
+                    self.trail.push(.Counts(top, self.counts[top]))
                 self.counts[top] = self.counts[top] + 1
                 self.pending = true
                 .Ok(true)
@@ -4345,10 +4677,16 @@ impl StreamReader:
             .Internal(tag) =>
                 self.open_object(StreamKind.Record)?
                 top := self.open - 1
+                if top < self.frame_limit:
+                    self.trail.push(.FrameFacts(top, self.frame_facts[top]))
                 self.frame_facts[top] = facts
+                if top < self.frame_limit:
+                    self.trail.push(.Tags(top, self.tags[top]))
                 self.tags[top] = tag
                 index = self.internal_tag(top, &choices)?
                 if choices[index].included_positional == 1 && choices[index].named == 0:
+                    if top < self.frame_limit:
+                        self.trail.push(.Kinds(top, self.kinds[top]))
                     self.kinds[top] = StreamKind.Internal
             .Adjacent(tag, content) =>
                 if self.inner:
@@ -4356,19 +4694,33 @@ impl StreamReader:
                 self.bracket(123)?
                 self.push(StreamKind.Adjacent)
                 top := self.open - 1
+                if top < self.frame_limit:
+                    self.trail.push(.FrameFacts(top, self.frame_facts[top]))
                 self.frame_facts[top] = facts
+                if top < self.frame_limit:
+                    self.trail.push(.Tags(top, self.tags[top]))
                 self.tags[top] = tag
+                if top < self.frame_limit:
+                    self.trail.push(.Contents(top, self.contents[top]))
                 self.contents[top] = content
+                if top < self.frame_limit:
+                    self.trail.push(.ContentAts(top, self.content_ats[top]))
                 self.content_ats[top] = no_offset()
+                if top < self.frame_limit:
+                    self.trail.push(.Ends(top, self.ends[top]))
                 self.ends[top] = no_offset()
                 index = self.adjacent_tag(top, &choices)?
                 if payload_free(&choices[index]):
+                    if top < self.frame_limit:
+                        self.trail.push(.Kinds(top, self.kinds[top]))
                     self.kinds[top] = StreamKind.AdjacentUnit
                     self.absent = false
                 else:
                     if self.ends[top] == no_offset():
                         self.adjacent_content(top)?
                     # The payload's path goes through the content key.
+                    if top < self.frame_limit:
+                        self.trail.push(.Variants(top, self.variants[top]))
                     self.variants[top] = content
                     self.at_key(top, "")
                     if self.absent:
@@ -4397,12 +4749,12 @@ pub enum StreamError:
 
 ## Returns the cursor that decodes the JSON texts of `source` one at a time.
 ## See [std-json.stream.decl](../../../spec/std/json.md#r-std-json.stream.decl).
-pub fn decode_stream[R < Read](source: R) -> JsonStream[R]:
+pub fn decode_stream[R < ?Copy & Read](source: R) -> JsonStream[R]:
     JsonStream { source: source, buffer: [], at: 0, offset: 0, failed: false }
 
 ## The JSON texts of a `Read` source, separated by optional whitespace; `next!` decodes the next one.
 ## See [std-json.stream.decl](../../../spec/std/json.md#r-std-json.stream.decl).
-pub struct JsonStream[R < Read]:
+pub struct JsonStream[R < ?Copy & Read]:
     source: R
     # The chunk last read, its first unread byte, and the stream offset of
     # its first byte.
@@ -4411,10 +4763,10 @@ pub struct JsonStream[R < Read]:
     offset: usize
     failed: bool
 
-impl[R < Read] JsonStream[R]:
+impl[R < ?Copy & Read] JsonStream[R]:
     ## Returns the next value as a `T`, its error, or `.None` at the end of the source or after an error.
     ## See [std-json.stream.next](../../../spec/std/json.md#r-std-json.stream.next).
-    pub fn next![T < Deserialize](&mut self) -> Result[T, StreamError]?:
+    pub fn next![T < ?Copy & Deserialize](&mut self) -> Result[T, StreamError]?:
         if self.failed:
             return .None
         let found = match self.frame!():

@@ -22,10 +22,13 @@ impl Serialize for Leaf:
         self.serialize(out)
 
 impl Deserialize for Leaf:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
         .Ok(Leaf { value: i32::deserialize(input)? })
 
-    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Leaf, R::Error]:
+    fn deserialize_field[R < ?Copy & Deserializer](
+        input: &mut R,
+        facts: Facts,
+    ) -> Result[Leaf, R::Error]:
         assert_equal(facts.items.is_empty(), false, reason="only decorated fields enter this hook")
         Self::deserialize(input)
 

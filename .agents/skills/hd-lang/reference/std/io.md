@@ -56,14 +56,14 @@ See [std-io.error.categories](spec/std/io.md#r-std-io.error.categories).
 ## `Read`
 
 ```hd
-pub trait Read:
+pub trait Read < ?Copy:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
     fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]
     fn read_to_end!(&mut self) -> Result[List[u8], IoError]
     fn read_to_string!(&mut self) -> Result[string, IoError]
     fn by_ref(*mut self) -> ByRef[Self]
     fn take(self, limit: u64) -> Take[Self]
-    fn chain[R < Read](self, next: R) -> Chain[Self, R]
+    fn chain[R < ?Copy & Read](self, next: R) -> Chain[Self, R]
     fn bytes(self) -> Bytes[Self]
 ```
 
@@ -124,7 +124,7 @@ See [std-io.take.decl](spec/std/io.md#r-std-io.take.decl).
 ### `Read.chain`
 
 ```hd
-fn chain[R < Read](self, next: R) -> Chain[Self, R]
+fn chain[R < ?Copy & Read](self, next: R) -> Chain[Self, R]
 ```
 
 Creates an owned reader that switches to `next` after this reader ends.
@@ -144,7 +144,7 @@ See [std-io.bytes.decl](spec/std/io.md#r-std-io.bytes.decl).
 ## `ByRef`
 
 ```hd
-pub struct ByRef[R < Read]:
+pub struct ByRef[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -166,7 +166,7 @@ See [std-io.read.adapters.erased](spec/std/io.md#r-std-io.read.adapters.erased).
 ## `Write`
 
 ```hd
-pub trait Write:
+pub trait Write < ?Copy:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
     fn flush!(&mut self) -> Result[void, IoError]
 ```
@@ -241,7 +241,7 @@ See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
 ## `Seek`
 
 ```hd
-pub trait Seek:
+pub trait Seek < ?Copy:
     fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
     fn rewind!(&mut self) -> Result[void, IoError]
     fn stream_position!(&mut self) -> Result[u64, IoError]
@@ -274,7 +274,7 @@ See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
 ## `ReadAt`
 
 ```hd
-pub trait ReadAt:
+pub trait ReadAt < ?Copy:
     fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]
     fn size!(&self) -> Result[u64, IoError]
 ```
@@ -286,7 +286,7 @@ See [std-io.read-at.decl](spec/std/io.md#r-std-io.read-at.decl).
 ## `read_to_end`
 
 ```hd
-pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]
+pub fn read_to_end![R < ?Copy & Read](source: &mut R) -> Result[List[u8], IoError]
 ```
 
 Reads `source` to its end and returns every byte it read.
@@ -296,7 +296,7 @@ See [std-io.read-to-end.retry-interrupted](spec/std/io.md#r-std-io.read-to-end.r
 ## `read_exact`
 
 ```hd
-pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], IoError]
+pub fn read_exact![R < ?Copy & Read](source: &mut R, count: usize) -> Result[List[u8], IoError]
 ```
 
 Reads exactly `count` bytes without reading past them, retrying interruptions.
@@ -306,7 +306,7 @@ See [std-io.exact.decl](spec/std/io.md#r-std-io.exact.decl).
 ## `read_to_string`
 
 ```hd
-pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]
+pub fn read_to_string![R < ?Copy & Read](source: &mut R) -> Result[string, IoError]
 ```
 
 Reads the remaining bytes as strictly validated UTF-8 text.
@@ -316,7 +316,7 @@ See [std-io.read.text](spec/std/io.md#r-std-io.read.text).
 ## `Take`
 
 ```hd
-pub struct Take[R < Read]:
+pub struct Take[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -354,7 +354,7 @@ pub fn into_inner(self) -> R
 ## `Chain`
 
 ```hd
-pub struct Chain[A < Read, B < Read]:
+pub struct Chain[A < ?Copy & Read, B < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -372,7 +372,7 @@ pub fn into_inner(self) -> (A, B)
 ## `Bytes`
 
 ```hd
-pub struct Bytes[R < Read]:
+pub struct Bytes[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -390,7 +390,10 @@ pub fn next!(&mut self) -> Result[u8, IoError]?
 ## `copy`
 
 ```hd
-pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]
+pub fn copy![R < ?Copy & Read, W < ?Copy & Write](
+    source: &mut R,
+    sink: &mut W,
+) -> Result[u64, IoError]
 ```
 
 Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
@@ -451,7 +454,7 @@ See [std-io.cursor.into-inner](spec/std/io.md#r-std-io.cursor.into-inner).
 ## `BufReader`
 
 ```hd
-pub struct BufReader[R < Read]:
+pub struct BufReader[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -553,7 +556,7 @@ See [std-io.seek.buffer-relative](spec/std/io.md#r-std-io.seek.buffer-relative).
 ## `Lines`
 
 ```hd
-pub struct Lines[R < Read]:
+pub struct Lines[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -574,7 +577,7 @@ See [std-io.buf-reader.lines](spec/std/io.md#r-std-io.buf-reader.lines).
 ## `Split`
 
 ```hd
-pub struct Split[R < Read]:
+pub struct Split[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -595,7 +598,7 @@ See [std-io.buf-reader.split-next](spec/std/io.md#r-std-io.buf-reader.split-next
 ## `BufWriter`
 
 ```hd
-pub struct BufWriter[W < Write]:
+pub struct BufWriter[W < ?Copy & Write]:
     # private fields omitted
 ```
 
@@ -626,7 +629,7 @@ See [std-io.buf-writer.capacity](spec/std/io.md#r-std-io.buf-writer.capacity).
 ## `write_lines`
 
 ```hd
-pub fn write_lines![W < Write, I < Iterable[string]](
+pub fn write_lines![W < ?Copy & Write, I < Iterable[string]](
     sink: &mut W,
     lines: I,
 ) -> Result[void, IoError]
@@ -640,7 +643,7 @@ See [std-io.write-lines.decl](spec/std/io.md#r-std-io.write-lines.decl).
 ## `write_fmt`
 
 ```hd
-pub fn write_fmt![W < Write, T < Display](sink: &mut W, value: T) -> Result[void, IoError]
+pub fn write_fmt![W < ?Copy & Write, T < Display](sink: &mut W, value: T) -> Result[void, IoError]
 ```
 
 Writes a value's display text without implicitly flushing the sink.

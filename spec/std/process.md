@@ -77,7 +77,7 @@ fn same(left: ExitCode, right: ExitCode) -> bool:
 5. r[std-process.error.exited-empty-line] When that last line is empty or absent, the `Display` text has no stderr suffix.
 6. r[std-process.error.exited-unnamed] An empty `output.program` omits `PROGRAM` and its following space from the message.
 7. r[std-process.error.exited-no-args] The message never adds command arguments.
-8. r[std-process.helper.run-checked] `pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process` calls the command's neutral `run!` and then checks its output with `ok()`.
+8. r[std-process.helper.run-checked] `pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process` calls the covering provider's `run!` and then checks its output with `ok()`.
 9. r[std-process.helper.start-error] A provider's `.Err` passes through the free `run!` unchanged.
 
 > **Why.** A status-neutral method lets a caller inspect an expected status
@@ -107,7 +107,7 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 5. r[std-process.command.env-set] `env(*mut self, name: string, value: string) -> *mut Command` appends `(name, .Some(value))` to `env` and returns the reference.
 6. r[std-process.command.current-dir-ref] `current_dir(*mut self, dir: Path) -> *mut Command` sets `current_dir` to `.Some(dir)`, replacing an earlier directory, and returns the reference.
 7. r[std-process.command.stdin-ref] `stdin(*mut self, text: string) -> *mut Command` sets `stdin` to `text`, replacing an earlier text, and returns the reference. A command that gets no `stdin` call passes the empty string.
-8. r[std-process.command.run] `run!(self) -> Result[ProcessOutput, ProcessError] $ Process` calls `run!(self)` on the covering `Process` provider, so a program need not write `$.use(Process)`. Its row is exactly `Process`, and it is a bang function, as the method it calls is.
+8. r[std-process.command.run] `run!(&mut self) -> Result[ProcessOutput, ProcessError] $ Process` passes `self.clone()` to `run!` on the covering `Process` provider, so a program need not write `$.use(Process)`. Its row is exactly `Process`, and it is a bang function, as the method it calls is.
 9. r[std-process.stdin.unread] When the child exits or closes its standard input before reading all of `stdin`, the rest is dropped. The call still returns `.Ok` with the child's output and status.
 10. r[std-process.stdin.start-failure] A failure to start the child returns `.Err`, even when `stdin` is nonempty.
 11. r[std-process.command.eq-stdio] `Command` implements `Eq`; two commands are equal when every field, including `stdout` and `stderr`, is equal.
@@ -257,7 +257,7 @@ fn first_line!(rev: string) -> Result[string?, ProcessError] $ Process:
 ```
 
 ```text
-pub trait Process:
+pub trait Process < ?Copy:
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
 
 pub struct Child
@@ -265,7 +265,7 @@ pub trait ChildStdin < Write
 pub trait ChildOutput < Read
 ```
 
-1. r[std-process.spawn] `Command.spawn!(self) -> Result[Child, ProcessError] $ Process` starts the program through the covering provider's `spawn!` and returns at once. It refuses what `run!` refuses, with the same errors.
+1. r[std-process.spawn] `Command.spawn!(&mut self) -> Result[Child, ProcessError] $ Process` starts the program through the covering provider's `spawn!` and returns at once. It refuses what `run!` refuses, with the same errors.
 2. r[std-process.spawn.streams] Each stream whose destination is unset is inherited, as Rust's `spawn` does. `spawn!` ignores `Command.stdin` text.
 3. r[std-process.command.input] `Command` has the public field `input: Stdio?`, defaulting to `.None`, which `input(*mut self, from: Stdio)` sets. `spawn!` connects standard input by it, and refuses `Append` as `Other`. `run!` and `status!` ignore it.
 4. r[std-process.child.decl] `std.process` declares `Child`, an owned value that is not `Copy`, with private fields. Moving it hands the child on.
@@ -297,8 +297,8 @@ pub trait ChildOutput < Read
 
 ## Inherited standard streams
 
-1. r[std-process.command.status] `Command.status!(self) -> Result[i32, ProcessError] $ Process` calls the covering provider's `status!(&mut self, command: Command) -> Result[i32, ProcessError]` method.
-2. r[std-process.status.helper] `pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process` calls `command.status!()`.
+1. r[std-process.command.status] `Command.status!(&mut self) -> Result[i32, ProcessError] $ Process` calls the covering provider's `status!(&mut self, command: Command) -> Result[i32, ProcessError]` method.
+2. r[std-process.status.helper] `pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process` passes the command to the covering provider’s `status!`.
 3. r[std-process.status.default-streams] The host's `status!` inherits standard input, ignoring `Command.stdin`, and inherits each output stream whose destination is unset.
 4. r[std-process.status.result] Its result uses `ProcessOutput.status`'s convention: a nonzero exit is `.Ok`, and signal termination is `128 + signal`.
 5. r[std-process.status.controls] `status!` uses `run!`'s arguments, environment, working directory, grants, start errors, and cancellation rules.
@@ -362,7 +362,7 @@ tests:
 ## Raw Process Output
 
 1. r[std-process.output-bytes.decl] `ProcessOutputBytes` has public `stdout: List[u8]`, `stderr: List[u8]`, `status: i32`, `signal: i32?`, and `program: string` fields, defaulting to empty lists, zero, `.None`, and an empty string.
-2. r[std-process.output-bytes.command] `Command.output_bytes!(self) -> Result[ProcessOutputBytes, ProcessError] $ Process` calls the covering provider's `output_bytes!` with the command.
+2. r[std-process.output-bytes.command] `Command.output_bytes!(&mut self) -> Result[ProcessOutputBytes, ProcessError] $ Process` calls the covering provider's `output_bytes!` with the command.
 3. r[std-process.output-bytes.preserve] Host byte capture preserves every stdout and stderr byte without UTF-8 decoding, including invalid UTF-8 and NUL bytes.
 4. r[std-process.output-bytes.behavior] Byte capture uses the same command validation, grants, environment, directory, destinations, exit status, signal, and cancellation behavior as text capture.
 5. r[std-process.output-bytes.provider] `Process.output_bytes!` defaults to `run!`, encoding a text provider's stdout and stderr as UTF-8 and keeping its remaining result fields; hosts override it with direct byte capture.

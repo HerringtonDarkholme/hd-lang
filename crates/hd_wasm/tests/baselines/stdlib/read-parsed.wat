@@ -319,7 +319,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl JsonReader.new" (func $"impl JsonReader.new" (param i32 i32 i32 i64 f64 i32 i32)))
   (import "fixture" "impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]" (func $"impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]" (param i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "release_value[std.encoding.json.JsonReader]" (func $"release_value[std.encoding.json.JsonReader]" (param i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "release_value[std.encoding.json.JsonReader]" (func $"release_value[std.encoding.json.JsonReader]" (param i32 i32 i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -389,14 +389,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 104
+    i32.const 120
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 104
+    i32.const 120
     i32.sub
     local.tee $t0
     global.set $stack
@@ -418,6 +418,14 @@
     i32.add
     call $"impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]"
     local.get $t0
+    i32.load $heap offset=40
+    local.get $t0
+    i32.load $heap offset=92
+    local.get $t0
+    i32.load $heap offset=96
+    local.get $t0
+    i32.load $heap offset=100
+    local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load8_u $heap offset=16
@@ -430,17 +438,15 @@
     local.get $t0
     i32.load $heap offset=20
     local.get $t0
-    i32.load8_u $heap offset=96
+    i32.load8_u $heap offset=112
     local.get $t0
-    i32.load $heap offset=88
-    local.get $t0
-    i32.load $heap offset=40
+    i32.load $heap offset=104
     local.get $t0
     i32.load $heap offset=44
     local.get $t0
-    i32.load $heap offset=92
-    local.get $t0
     i32.load $heap offset=48
+    local.get $t0
+    i32.load $heap offset=108
     local.get $t0
     i32.load $heap offset=52
     local.get $t0
@@ -458,6 +464,8 @@
     local.get $t0
     i32.load $heap offset=80
     local.get $t0
+    i32.load $heap offset=84
+    local.get $t0
     i32.load $heap offset=24
     local.get $t0
     i32.load $heap offset=28
@@ -466,14 +474,14 @@
     local.get $t0
     i32.load $heap offset=36
     local.get $t0
-    i32.load $heap offset=84
+    i32.load $heap offset=88
     local.get $t0
-    i32.load8_u $heap offset=97
+    i32.load8_u $heap offset=113
     local.get $t0
-    i32.load8_u $heap offset=98
+    i32.load8_u $heap offset=114
     call $"release_value[std.encoding.json.JsonReader]"
     local.get $t0
-    i32.const 104
+    i32.const 120
     i32.add
     global.set $stack
   )

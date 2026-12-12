@@ -1184,7 +1184,7 @@ pub enum ProcessError:
     Other(message: string)
     Exited(output: ProcessOutput)
 
-pub trait Process:
+pub trait Process < ?Copy:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
 ```

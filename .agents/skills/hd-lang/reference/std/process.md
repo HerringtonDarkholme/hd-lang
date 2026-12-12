@@ -452,7 +452,7 @@ See [std-process.command.stderr-ref](spec/std/process.md#r-std-process.command.s
 ### `Command.run`
 
 ```hd
-pub fn run!(self) -> Result[ProcessOutput, ProcessError] $ Process
+pub fn run!(&mut self) -> Result[ProcessOutput, ProcessError] $ Process
 ```
 
 Starts the program through the covering `Process` provider, waits for it to exit, and returns its output.
@@ -462,7 +462,7 @@ See [std-process.command.run](spec/std/process.md#r-std-process.command.run).
 ### `Command.output_bytes`
 
 ```hd
-pub fn output_bytes!(self) -> Result[ProcessOutputBytes, ProcessError] $ Process
+pub fn output_bytes!(&mut self) -> Result[ProcessOutputBytes, ProcessError] $ Process
 ```
 
 Captures stdout and stderr exactly as bytes, preserving all other command behavior.
@@ -482,7 +482,7 @@ See [std-process.command.input](spec/std/process.md#r-std-process.command.input)
 ### `Command.spawn`
 
 ```hd
-pub fn spawn!(self) -> Result[Child, ProcessError] $ Process
+pub fn spawn!(&mut self) -> Result[Child, ProcessError] $ Process
 ```
 
 Starts the program through the covering provider and returns at once; unset streams are inherited.
@@ -492,7 +492,7 @@ See [std-process.spawn](spec/std/process.md#r-std-process.spawn).
 ### `Command.status`
 
 ```hd
-pub fn status!(self) -> Result[i32, ProcessError] $ Process
+pub fn status!(&mut self) -> Result[i32, ProcessError] $ Process
 ```
 
 Runs with the configured standard streams and returns the exit status.
@@ -502,7 +502,7 @@ See [std-process.command.status](spec/std/process.md#r-std-process.command.statu
 ## `Process`
 
 ```hd
-pub trait Process:
+pub trait Process < ?Copy:
     fn id(&self) -> u32
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]

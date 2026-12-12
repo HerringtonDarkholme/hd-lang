@@ -38,6 +38,7 @@ std/rt.bytes/impl TextRoom.take_text#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encoding.json.TrustedText]
+std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/text/impl string.repeat#0
 std/rt.alloc/unlink#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_list#0 [std.encoding.json.TrustedText]
@@ -81,7 +82,6 @@ std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].member#0 [st
 std/text/search_from#0
 std/rt.cycle/mark#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.TrustedText]
-std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/rt.cycle/visit#0
 std/result/expect_failed#0
 std/rt.cycle/collect#0

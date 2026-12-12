@@ -70,7 +70,7 @@ See [std-archive.tar.error](../../../spec/std/archive.md#r-std-archive.tar.error
 ## `Archive`
 
 ```hd
-pub struct Archive[R < Read]:
+pub struct Archive[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -121,7 +121,7 @@ See [std-archive.tar.unpack](../../../spec/std/archive.md#r-std-archive.tar.unpa
 ## `Builder`
 
 ```hd
-pub struct Builder[W < Write]:
+pub struct Builder[W < ?Copy & Write]:
     # private fields omitted
 ```
 
@@ -142,7 +142,11 @@ See [std-archive.tar.builder](../../../spec/std/archive.md#r-std-archive.tar.bui
 ### `Builder.append`
 
 ```hd
-pub fn append![B < Read](&mut self, header: Header, body: &mut B) -> Result[void, TarError]
+pub fn append![B < ?Copy & Read](
+    &mut self,
+    header: Header,
+    body: &mut B,
+) -> Result[void, TarError]
 ```
 
 Writes `header`, then exactly `header.size` bytes read from `body`, padded to a block.

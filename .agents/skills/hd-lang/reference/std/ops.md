@@ -330,7 +330,7 @@ See [flow.using.disposable.row](spec/lang/06-control-flow.md#r-flow.using.dispos
 ## `AsyncDisposable`
 
 ```hd
-pub trait AsyncDisposable[$ R = $()]:
+pub trait AsyncDisposable[$ R = $()] < ?Copy:
     fn dispose!(&mut self) -> void $ R
 ```
 
@@ -587,7 +587,7 @@ The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
 ## `Default`
 
 ```hd
-pub trait Default:
+pub trait Default < ?Copy:
     fn default() -> Self
 ```
 

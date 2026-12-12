@@ -143,7 +143,7 @@ impl Sync for TypeId
 impl TypeId:
     ## The `TypeId` of `T`.
     @intrinsic("type_id_of")
-    pub fn of[T < Inspectable]() -> TypeId:
+    pub fn of[T < ?Copy & Inspectable]() -> TypeId:
         panic("intrinsic")
 
 # Keep handwritten Eq: descriptor identity ignores the descriptive name.

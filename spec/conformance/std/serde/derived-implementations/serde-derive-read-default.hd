@@ -21,6 +21,14 @@ struct Plain:
 
 impl Deserializer for Gappy:
     type Error = string
+    type Mark = (usize, bool)
+
+    fn mark(&mut self) -> (usize, bool):
+        (self.at, self.missing)
+
+    fn reset(&mut self, to: (usize, bool)) -> void:
+        self.at = to._0
+        self.missing = to._1
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Ok(ValueKind.Uint)
@@ -86,6 +94,13 @@ impl Deserializer for Gappy:
 
 impl Deserializer for Plain:
     type Error = string
+    type Mark = usize
+
+    fn mark(&mut self) -> usize:
+        self.at
+
+    fn reset(&mut self, to: usize) -> void:
+        self.at = to
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Ok(ValueKind.Uint)

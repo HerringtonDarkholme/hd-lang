@@ -1,0 +1,16 @@
+# test: a deque iterator borrows its elements and leaves the owner usable after the cursor ends
+# Spec std/collections: std-collections.deque.iter.borrow.
+# expect-stdout: 6 4
+
+use std.collections.Deque
+
+pub fn main() -> void $ Console:
+    let mut items: Deque[usize] = Deque::new()
+    items.push_back(1)
+    items.push_back(2)
+    items.push_back(3)
+    let total = 0
+    for item in items.iter():
+        total += item
+    items.push_front(0)
+    println("${total} ${items.len()}")

@@ -12,12 +12,12 @@ struct StrictEnv:
     allowed: List[string]
 
 impl Env for StrictEnv:
-    fn get(self, name: string) -> string?:
+    fn get(&self, name: string) -> string?:
         if !self.allowed.contains(&name):
             panic("unexpected directory variable $name")
         self.values.get(name)
 
-    fn names(self) -> List[string]:
+    fn names(&self) -> List[string]:
         panic("directory policy must not enumerate variables")
 
 tests:

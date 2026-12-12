@@ -185,7 +185,7 @@ pub trait Disposable[$ R = $()]:
 # `using!` needs no import.
 ## A value that releases what it holds when a `using!` binding of it ends. `dispose!` may suspend, is best-effort, and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
 ## See [flow.using.async-disposable.row](../../spec/lang/06-control-flow.md#r-flow.using.async-disposable.row).
-pub trait AsyncDisposable[$ R = $()]:
+pub trait AsyncDisposable[$ R = $()] < ?Copy:
     fn dispose!(&mut self) -> void $ R
 
 # The compiler-known marker for a value returned by an `@auto_closing`
@@ -548,7 +548,7 @@ impl Add[string] for string:
 # not a prelude name; code imports it as `use std.ops.Default`.
 ## A type's default value, which `T::default()` returns.
 ## See [std-ops.default.trait](../../spec/std/ops.md#r-std-ops.default.trait).
-pub trait Default:
+pub trait Default < ?Copy:
     fn default() -> Self
 
 # The standard implementations (spec/std/ops.md#standard-implementations).

@@ -322,6 +322,7 @@ struct OldReader:
     pub path: string
     pub frames: List[*mut OldFrame]
     pub at: List[usize]
+    checkpoints: List[Json] = []
 
 impl OldReader:
     # A missing key is a `MissingField`; any other value that does not fit
@@ -348,6 +349,21 @@ impl OldReader:
 
 impl Deserializer for OldReader:
     type Error = JsonError
+    type Mark = (usize, bool, string)
+
+    fn mark(&mut self) -> (usize, bool, string):
+        self.checkpoints.push(self.value)
+        (self.frames.len(), self.present, self.path)
+
+    fn reset(&mut self, to: (usize, bool, string)) -> void:
+        while self.frames.len() > to._0:
+            self.pop()
+        self.value = self.checkpoints.pop().unwrap()
+        self.present = to._1
+        self.path = to._2
+
+    fn release(&mut self, saved: (usize, bool, string)) -> void:
+        _ := self.checkpoints.pop()
 
     fn peek(&mut self) -> Result[ValueKind, JsonError]:
         if !self.present:
@@ -1252,7 +1268,10 @@ fn kind_name(kind: ValueKind) -> string:
         .Map => "map"
         .Bytes => "bytes"
 
-fn scalars[R < Deserializer](input: &mut R, state: &mut ProbeState) -> Result[void, R::Error]:
+fn scalars[R < ?Copy & Deserializer](
+    input: &mut R,
+    state: &mut ProbeState,
+) -> Result[void, R::Error]:
     match input.bool("b"):
         .Ok(found) => state.log.push("bool $found")
         .Err(error) => state.failed("bool", error)?
@@ -1271,7 +1290,7 @@ fn scalars[R < Deserializer](input: &mut R, state: &mut ProbeState) -> Result[vo
     error := input.invalid("x")
     state.failed("invalid", error)
 
-fn probe[R < Deserializer](
+fn probe[R < ?Copy & Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1300,7 +1319,7 @@ fn probe[R < Deserializer](
             probe_enum(input, state, depth)
         _ => scalars(input, state)
 
-fn probe_list[R < Deserializer](
+fn probe_list[R < ?Copy & Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1328,7 +1347,7 @@ fn probe_list[R < Deserializer](
     scalars(input, state)
 
 # With `items_first`, the first value is read with `next_item`.
-fn probe_map[R < Deserializer](
+fn probe_map[R < ?Copy & Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1364,7 +1383,7 @@ fn probe_map[R < Deserializer](
     state.log.push("map end")
     .Ok(())
 
-fn probe_record[R < Deserializer](
+fn probe_record[R < ?Copy & Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1387,7 +1406,7 @@ fn probe_record[R < Deserializer](
             .Err(error) => return state.failed("record item", error)
     scalars(input, state)
 
-fn probe_enum[R < Deserializer](
+fn probe_enum[R < ?Copy & Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1430,7 +1449,7 @@ struct Probe:
     log: string
 
 impl Deserialize for Probe:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Probe, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Probe, R::Error]:
         input.begin_list()?
         _ := input.next_item()?
         stop := i32(input.int("stop")?)

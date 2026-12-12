@@ -5,7 +5,7 @@ use std.ops.Index
 use std.ops.IndexMut
 use std.ops.IndexSet
 use std.ops.Range
-use std.rt.{panic_with}
+use std.rt.{inline, panic_with}
 
 # A read-only live view of a list (spec/std/collections.md#spans). Its
 # lifetime keeps the list and its elements live for every read.
@@ -24,11 +24,13 @@ impl[T < ?Copy, 'a] Span[T, 'a]:
 
     ## Returns the element at `index` by reference, or `.None` when the index is out of range.
     ## See [std-collections.span.get](../../../spec/std/collections.md#r-std-collections.span.get).
+    @inline
     pub fn get(self, index: usize) -> (&'a T)?:
         if index >= self.len(): .None else: .Some(&self.items[self.start + index])
 
     ## Returns a cursor that yields the span's elements by reference, in order.
     ## See [std-collections.span.iter](../../../spec/std/collections.md#r-std-collections.span.iter).
+    @inline
     pub fn iter(self) -> SpanIter[T, 'a]:
         SpanIter { span: self, at: 0, end: self.len() }
 
@@ -220,6 +222,7 @@ pub struct SpanIter[T < ?Copy, 'a]:
     end: usize
 
 impl[T < ?Copy, 'a] Iterator[&'a T] for SpanIter[T, 'a]:
+    @inline
     fn next(&mut self) -> (&'a T)?:
         if self.at >= self.end:
             return .None
@@ -228,6 +231,7 @@ impl[T < ?Copy, 'a] Iterator[&'a T] for SpanIter[T, 'a]:
         self.span.get(at)
 
 impl[T < ?Copy, 'a] DoubleEndedIterator[(&'a T)] for SpanIter[T, 'a]:
+    @inline
     fn next_back(&mut self) -> (&'a T)?:
         if self.at >= self.end:
             return .None

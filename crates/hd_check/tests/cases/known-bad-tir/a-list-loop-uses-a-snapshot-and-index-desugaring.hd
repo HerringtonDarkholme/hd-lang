@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: self.items.iter()
+    fn iter(self) -> ListIter[i32]: Iterable::[i32]::iter(self.items)
 # expected: Lower for through Iterable and one Loop; inline its cursor to memory operations.
 fn visit(items: List[i32]) -> void:
     # subject

@@ -646,7 +646,7 @@ See [std-collections.helper.find-copy](../../../spec/std/collections.md#r-std-co
 ### `List.flat_map`
 
 ```hd
-pub fn flat_map[U, I < Iterable[U], F < ?Copy & FnMut(&T) -> I](
+pub fn flat_map[U, I < ?Copy & Iterable[U], F < ?Copy & FnMut(&T) -> I](
     &self,
     mut transform: F,
 ) -> List[U]
@@ -669,21 +669,21 @@ See [std-collections.helper.windows.views](../../../spec/std/collections.md#r-st
 ### `List.iter`
 
 ```hd
-pub fn iter(&self) -> ListIter[T]
+pub fn iter['a](&'a self) -> SpanIter[T, 'a]
 ```
 
-A lazy snapshot of the items in order. The call takes the list's address, so it does not move the list.
+Borrows the items in order, leaving the list usable after the cursor's last use.
 See [std-iter.list.iter.borrow](../../../spec/std/iter.md#r-std-iter.list.iter.borrow).
 
 <a id="List.enumerate"></a>
 ### `List.enumerate`
 
 ```hd
-pub fn enumerate(&self) -> Enumerate[ListIter[T], T]
+pub fn enumerate['a](&'a self) -> Enumerate[SpanIter[T, 'a], &'a T]
 ```
 
-A lazy snapshot of `(index, item)` pairs, starting at zero.
-See [std-iter.list.enumerate.borrow](../../../spec/std/iter.md#r-std-iter.list.enumerate.borrow).
+Borrows `(index, item)` pairs, starting at zero.
+See [std-iter.list.enumerate.references](../../../spec/std/iter.md#r-std-iter.list.enumerate.references).
 
 <a id="List.view"></a>
 ### `List.view`

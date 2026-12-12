@@ -35,14 +35,18 @@ A typed query or form conversion failure.
 ## `message_form_encode`
 
 ```hd
-pub fn message_form_encode[T < Serialize](value: T) -> Result[List[(string, string)], FormError]
+pub fn message_form_encode[T < ?Copy & Serialize](
+    value: T,
+) -> Result[List[(string, string)], FormError]
 ```
 
 <a id="message_form_decode"></a>
 ## `message_form_decode`
 
 ```hd
-pub fn message_form_decode[T < Deserialize](pairs: &List[(string, string)]) -> Result[T, FormError]
+pub fn message_form_decode[T < ?Copy & Deserialize](
+    pairs: &List[(string, string)],
+) -> Result[T, FormError]
 ```
 
 <a id="message_form_parse"></a>
@@ -111,7 +115,7 @@ pub fn url_ipv4(text: &string) -> bool
 ## `UrlWire`
 
 ```hd
-pub trait UrlWire:
+pub trait UrlWire < ?Copy:
     fn escaped_path(&self) -> string
     fn form_error(&self) -> FormError?
     fn has_user_info(&self) -> bool

@@ -41,6 +41,16 @@ fn pairs(keys: List[string], values: List[i64], pick: usize) -> Pairs:
 
 impl Deserializer for Pairs:
     type Error = string
+    type Mark = (usize, usize, string, usize)
+
+    fn mark(&mut self) -> (usize, usize, string, usize):
+        (self.at, self.current, self.absent, self.pick)
+
+    fn reset(&mut self, to: (usize, usize, string, usize)) -> void:
+        self.at = to._0
+        self.current = to._1
+        self.absent = to._2
+        self.pick = to._3
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         if self.absent != "":
@@ -134,6 +144,13 @@ struct NoFields:
 
 impl Deserializer for NoFields:
     type Error = string
+    type Mark = usize
+
+    fn mark(&mut self) -> usize:
+        self.reads
+
+    fn reset(&mut self, to: usize) -> void:
+        self.reads = to
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Ok(ValueKind.Int)
@@ -192,6 +209,13 @@ struct NoAbsent:
 
 impl Deserializer for NoAbsent:
     type Error = string
+    type Mark = usize
+
+    fn mark(&mut self) -> usize:
+        self.reads
+
+    fn reset(&mut self, to: usize) -> void:
+        self.reads = to
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Ok(ValueKind.Int)

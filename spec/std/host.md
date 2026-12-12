@@ -21,16 +21,16 @@ program's arguments, `Args`, are read in `std.cli`
 `Env` reads environment variables:
 
 ```text
-pub trait Env:
-    fn get(self, name: string) -> string?
-    fn names(self) -> List[string]
+pub trait Env < ?Copy:
+    fn get(&self, name: string) -> string?
+    fn names(&self) -> List[string]
 ```
 
 1. r[std-host.env.decl] `std.host` declares the host capability trait `Env` with the methods above. Code imports it, as in `use std.host.Env`.
 2. r[std-host.env.get] `get(name)` returns the value of the variable `name`, or `.None` when it is not set.
 3. r[std-host.env.names] `names` returns the name of every set variable, each once.
 4. r[std-host.env.helper] `std.host` declares `pub fn env(name: string) -> string? $ Env`, which returns `get(name)` of the `Env` provider that covers the call.
-5. r[std-host.env.vars-method] `Env.vars(self) -> List[(string, string)]` returns an owned list of the provider's current names and values.
+5. r[std-host.env.vars-method] `Env.vars(&self) -> List[(string, string)]` returns an owned list of the provider's current names and values.
 6. r[std-host.env.vars-default] The default implementation visits `names()` in order and calls `get` once per name, omitting a name whose value is `.None`.
 7. r[std-host.env.vars-helper] `std.host.vars() -> List[(string, string)] $ Env` returns `vars()` of the covering provider.
 8. r[std-host.env.vars-granted] A host snapshot includes only variables covered by its `Env` grant, including effective child-environment edits; its order is unspecified.
@@ -179,7 +179,7 @@ tests:
 and Rust's `current_dir` and `current_exe`:
 
 ```text
-pub trait Sys:
+pub trait Sys < ?Copy:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]

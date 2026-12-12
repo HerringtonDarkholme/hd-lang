@@ -20,7 +20,7 @@ impl Serialize for Token:
         out.text("custom:${self.hidden}")
 
 impl Deserialize for Token:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Token, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Token, R::Error]:
         .Ok(Token { hidden: input.text("Token")? })
 
 pub enum Problem:

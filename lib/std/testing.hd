@@ -75,7 +75,7 @@ pub struct CaseRequest:
 # (`std.testing.engine`) chose, its draws, its input's text.
 ## The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
 ## See [std-testing.runner.declares-ref.reference-values](../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
-pub trait TestExecution:
+pub trait TestExecution < ?Copy:
     # Reports the caps and the example count, and returns the case to run
     # (r-std-testing.runner.start-case). Once the engine has nothing left to
     # run, the runner ends the case instead
@@ -884,7 +884,7 @@ impl Choices:
 # A type's default generator (spec/std/testing.md#property-tests).
 ## A type's default generator, which `it_prop` and `Choices.draw` use.
 ## See [std-testing.arbitrary](../../spec/std/testing.md#r-std-testing.arbitrary).
-pub trait Arbitrary:
+pub trait Arbitrary < ?Copy:
     fn arbitrary(c: &mut Choices) -> Self
 
 # Derived `Arbitrary` (spec/std/testing.md#derived-arbitrary). The template
@@ -1377,11 +1377,12 @@ pub fn snapshot_file(text: string) -> void $ TestRunner:
 ## Runs `command` and returns the program's output and exit status.
 ## See [std-testing.hd-run.command-runs](../../spec/std/testing.md#r-std-testing.hd-run.command-runs).
 pub fn hd_run!(command: Command) -> ProcessOutput $ Process:
+    program := command.program
     match $.use(Process).run!(command):
         .Ok(output) => output
         .Err(.NotFound(_)) =>
-            panic("hd_run!: the package has no executable or task named '${command.program}'")
-        .Err(error) => panic("hd_run!: '${command.program}' did not start: ${error}")
+            panic("hd_run!: the package has no executable or task named '$program'")
+        .Err(error) => panic("hd_run!: '$program' did not start: ${error}")
 
 # The running test case's own temporary directory, which the runner
 # removes once the run ends (spec/std/testing.md#temporary-directories).

@@ -12,7 +12,7 @@ pub use std.collections.list.{List, ListIter, ListIterMut, ListDrain, ListIntoIt
 pub use std.collections.list.{list_extend_run}
 pub use std.collections.map.{Map, MapIter, MapIterMut, MapKeys, MapValues, MapDrain, MapIntoIter}
 pub use std.collections.span.{Span, SpanMut, SpanIter}
-pub use std.collections.deque.{Deque, DequeDrain, DequeIter}
+pub use std.collections.deque.{Deque, DequeBorrowIter, DequeDrain, DequeIter}
 pub use std.collections.set.{
     Set,
     SetIter,
