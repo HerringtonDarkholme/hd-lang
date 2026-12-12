@@ -3,7 +3,7 @@ export default {
     return Uint8Array.from([...data, data.length]);
   },
   numbers(data: bigint[]): bigint[] {
-    return data.map((x) => x * 2n);
+    return data.map((value) => value * 2n);
   },
   words(data: string[]): string[] {
     return [...data].reverse();
