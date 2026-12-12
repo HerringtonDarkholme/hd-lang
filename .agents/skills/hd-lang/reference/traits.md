@@ -92,14 +92,14 @@ impl Shape for Rect:
 
 fn describe(shape: &dyn Shape) -> string: "area ${shape.area()}"
 
-fn total(shapes: &List[*dyn Shape]) -> f64:
+fn total(shapes: List[*dyn Shape]) -> f64:
     let sum = 0.0
     for shape in shapes:
         sum += shape.area()
     sum
 
 let shapes: List[*dyn Shape] = [box(Circle { radius: 1.0 }), box(Rect { width: 2.0, height: 3.0 })]
-println("${total(&shapes)} ${describe(&Circle { radius: 2.0 })} ${describe(shapes[1])}")
+println("${total(shapes)} ${describe(&Circle { radius: 2.0 })} ${describe(shapes[1])}")
 ```
 
 ```output
