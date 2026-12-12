@@ -1,4 +1,4 @@
-# test: encode_pretty writes the pretty text of to_json(value), the same keys, order and escapes as encode, for data, lists, maps, and enum variants nested in each other
+# test: encode_pretty writes the pretty text of to_json(&value), the same keys, order and escapes as encode, for data, lists, maps, and enum variants nested in each other
 # Spec std/json Encode And Decode, Pretty Text: std-json.encode-pretty.fallible, std-json.import.pretty, std-json.pretty.layout, std-json.pretty.separator, std-json.pretty.empty, std-json.derive.to-json.included-enum-form, std-json.derive.to-json.unit-form (issue 371).
 use std.encoding.json.{encode, encode_pretty, to_json, parse}
 use std.encoding.Serialize
@@ -79,21 +79,21 @@ tests:
     it("nested values match the pretty text of to_json"):
         value := shape()
         assert_equal(
-            encode_pretty(value).expect("JSON value is writable"),
-            to_json(value).expect("JSON value is writable").pretty(),
+            encode_pretty(&value).expect("JSON value is writable"),
+            to_json(&value).expect("JSON value is writable").pretty(),
             reason="same as Json.pretty",
         )
         assert_equal(
-            encode_pretty(value.marks).expect("JSON value is writable"),
-            to_json(value.marks).expect("JSON value is writable").pretty(),
+            encode_pretty(&value.marks).expect("JSON value is writable"),
+            to_json(&value.marks).expect("JSON value is writable").pretty(),
             reason="a list of variants",
         )
 
     it("only whitespace differs from encode"):
         value := shape()
         match (
-            parse(encode_pretty(value).expect("JSON value is writable")),
-            parse(encode(value).expect("JSON value is writable")),
+            parse(encode_pretty(&value).expect("JSON value is writable")),
+            parse(encode(&value).expect("JSON value is writable")),
         ):
             (.Ok(pretty), .Ok(compact)) =>
                 assert_equal("$pretty", "$compact", reason="same compact text after a parse")

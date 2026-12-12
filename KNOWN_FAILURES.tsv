@@ -339,21 +339,9 @@ std/iter/iterator-adapters/iterator-flat-map-iterable.hd	#3081		#3059 migration:
 std/iter/iterator-adapters/iterator-handle-reference.hd	#3076		#3059 migration: use-of-moved-value
 std/iter/value-consuming-methods/iterator-callback-rows.hd	#3081	wasmtime@dev	#3059 migration: unknown-import
 std/iter/value-consuming-methods/local-reference-dot-last-progress.hd	#3076		#3059 migration: use-of-moved-value
-std/json/decoding-a-stream/decode-stream-values.hd	#3076		#3059 migration: use-of-moved-value
-std/json/json-values/json-round-trip.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/json/json-values/json-round-trip.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/json/parsing/json-object-order.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/json/parsing/json-object-order.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	#3076		#3059 migration: use-of-moved-value
-std/json/typed-json/json-encode-pretty.hd	#3076		#3059 migration: use-of-moved-value
-std/json/typed-json/json-encode-text-writer-matches-tree.hd	#3076		#3059 migration: use-of-moved-value
-std/json/typed-json/json-enum-tagging.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/json/typed-json/json-enum-tagging.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
+std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	#3076		List.reversed still requires Copy elements; Json is !Copy (#3059 std element-bound follow-up)
 std/json/typed-json/json-map-key-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-mismatch
-std/json/typed-json/json-typed-round-trip.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/json/typed-json/json-typed-round-trip.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/json/typed-json/structure-every-traversal-passes-the-same-handle-instances.hd	#3076		#3059 migration: move-out-of-place
 std/json/writing/json-rest-collisions.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-rest-collisions.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
