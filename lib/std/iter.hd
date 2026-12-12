@@ -1,6 +1,6 @@
 ## Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 
-use std.collections.UniqList
+use std.collections.{SpanIter, UniqList}
 use std.rt.{
     ByteBuffer,
     Ptr,
@@ -1190,6 +1190,12 @@ impl[T] Iterable[T] for List[T]:
     fn iter(self) -> ListIter[T]:
         ListIter { items: self, at: 0, end: self.len() }
 
+impl[T, 'a] Iterable[&'a T] for &'a List[T]:
+    type IntoIter = SpanIter[T, 'a]
+    @inline
+    fn iter(self) -> SpanIter[T, 'a]:
+        self.span().iter()
+
 impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]:
     type IntoIter = MapEntries[K, V]
     fn iter(self) -> MapEntries[K, V]:
@@ -1563,31 +1569,29 @@ impl[
 
 ## A cursor yielding an optional's payload once, if present.
 ## See [std-iter.option.iterable-cursor](../../spec/std/iter.md#r-std-iter.option.iterable-cursor).
-pub struct OptionIter[T]:
+pub struct OptionIter[T < ?Copy]:
     value: T?
 
-impl[T] Iterator[T] for OptionIter[T]:
+impl[T < ?Copy] Iterator[T] for OptionIter[T]:
     @inline
     fn next(&mut self) -> T?:
-        value := self.value
-        self.value = .None
-        value
+        self.value.take()
 
-impl[T] Iterable[T] for T?:
+impl[T < ?Copy] Iterable[T] for T?:
     type IntoIter = OptionIter[T]
     fn iter(self) -> OptionIter[T]:
         OptionIter { value: self }
 
-impl[T] DoubleEndedIterator[T] for OptionIter[T]:
+impl[T < ?Copy] DoubleEndedIterator[T] for OptionIter[T]:
     @inline
     fn next_back(&mut self) -> T?:
         self.next()
 
-impl[T] ExactSizeIterator[T] for OptionIter[T]:
+impl[T < ?Copy] ExactSizeIterator[T] for OptionIter[T]:
     fn len(&self) -> usize:
         if self.value.is_some(): 1 else: 0
 
-impl[T] OptionIter[T]:
+impl[T < ?Copy] OptionIter[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:

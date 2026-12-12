@@ -147,7 +147,7 @@ See [std-cmp.deep-equal.visits-ref](spec/std/cmp.md#r-std-cmp.deep-equal.visits-
 ## `DeepEq`
 
 ```hd
-pub trait DeepEq:
+pub trait DeepEq < ?Copy:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 ```
 

@@ -354,7 +354,7 @@ See [std-json.parse](../../../spec/std/json.md#r-std-json.parse).
 ## `to_json`
 
 ```hd
-pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]
+pub fn to_json[T < ?Copy & Serialize](value: T) -> Result[Json, JsonWriteError]
 ```
 
 The `Json` that `value`'s `serialize` writes, or its first write error.
@@ -364,7 +364,7 @@ See [std-json.to-json.fallible](../../../spec/std/json.md#r-std-json.to-json.fal
 ## `from_json`
 
 ```hd
-pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]
+pub fn from_json[T < ?Copy & Deserialize](value: Json) -> Result[T, JsonError]
 ```
 
 The `T` that `T::deserialize` reads from `value`, or the first error it finds.
@@ -374,7 +374,7 @@ See [std-json.from-json](../../../spec/std/json.md#r-std-json.from-json).
 ## `encode`
 
 ```hd
-pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]
+pub fn encode[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]
 ```
 
 The compact JSON text of `value`, or its first write error.
@@ -384,7 +384,7 @@ See [std-json.encode.fallible](../../../spec/std/json.md#r-std-json.encode.falli
 ## `encode_pretty`
 
 ```hd
-pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]
+pub fn encode_pretty[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]
 ```
 
 The pretty JSON text of `value`, or its first write error.
@@ -394,7 +394,7 @@ See [std-json.encode-pretty.fallible](../../../spec/std/json.md#r-std-json.encod
 ## `decode`
 
 ```hd
-pub fn decode[T < Deserialize](text: string) -> Result[T, JsonError]
+pub fn decode[T < ?Copy & Deserialize](text: string) -> Result[T, JsonError]
 ```
 
 Reads a typed value from JSON text in one pass.
@@ -416,7 +416,7 @@ See [std-json.stream.error](../../../spec/std/json.md#r-std-json.stream.error).
 ## `decode_stream`
 
 ```hd
-pub fn decode_stream[R < Read](source: R) -> JsonStream[R]
+pub fn decode_stream[R < ?Copy & Read](source: R) -> JsonStream[R]
 ```
 
 Returns the cursor that decodes the JSON texts of `source` one at a time.
@@ -426,7 +426,7 @@ See [std-json.stream.decl](../../../spec/std/json.md#r-std-json.stream.decl).
 ## `JsonStream`
 
 ```hd
-pub struct JsonStream[R < Read]:
+pub struct JsonStream[R < ?Copy & Read]:
     # private fields omitted
 ```
 
@@ -437,7 +437,7 @@ See [std-json.stream.decl](../../../spec/std/json.md#r-std-json.stream.decl).
 ### `JsonStream.next`
 
 ```hd
-pub fn next![T < Deserialize](&mut self) -> Result[T, StreamError]?
+pub fn next![T < ?Copy & Deserialize](&mut self) -> Result[T, StreamError]?
 ```
 
 Returns the next value as a `T`, its error, or `.None` at the end of the source or after an error.

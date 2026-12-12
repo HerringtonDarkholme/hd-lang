@@ -3,11 +3,11 @@
 use std.rt.{inline, TextBuilderValue}
 use std.text.StringBuilder
 use std.collections.sort.{sort_storage, sort_storage_by}
-use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
+use std.collections.span.{Span, SpanMut, SpanIter, list_span, list_span_mut}
 use std.collections.set.Set
 use std.collections.view.{ListView, list_view}
 use std.ops.FnMut
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev, Enumerate, ListIter}
+use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev, Enumerate, Iterable}
 use std.num.Num
 use std.ops.Range
 use std.rt.{Drop}
@@ -372,17 +372,17 @@ impl[T] List[T]:
     pub fn map[U, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]:
         let mut mapped: List[U] = []
         list_room(&mut mapped, self.len(), ~usize(0))
-        for item in self:
-            mapped.push(transform(&item))
+        for index in 0..self.len():
+            mapped.push(transform(&self[index]))
         mapped
 
     ## Returns a new list of the elements for which `keep` is true, in list order.
     ## See [std-collections.access.filter](../../../spec/std/collections.md#r-std-collections.access.filter).
     pub fn filter[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> List[T]:
         let mut kept: List[T] = []
-        for item in self:
-            if keep(&item):
-                kept.push(item)
+        for item in self.iter():
+            if keep(item):
+                kept.push(*item)
         kept
 
     # The checked read beside `items[i]` (r-std-collections.access.get-copy).
@@ -521,10 +521,8 @@ impl[T] List[T]:
     pub fn sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]:
         let mut keyed: List[(K, usize)] = []
         list_room(&mut keyed, self.len(), ~usize(0))
-        let index: usize = 0
-        for item in self:
-            keyed.push((key(&item), index))
-            index = index + 1
+        for index in 0..self.len():
+            keyed.push((key(&self[index]), index))
         order := keyed.sorted_by(
             fn(left: &(K, usize), right: &(K, usize)) -> Ordering: left._0.cmp(&right._0)
         )
@@ -542,11 +540,11 @@ impl[T] List[T]:
         mut key: F,
     ) -> Map[K, List[T]]:
         let mut groups: Map[K, List[T]] = {}
-        for item in self:
-            group := key(&item)
+        for item in self.iter():
+            group := key(item)
             match groups.get(group):
-                .Some(_) => groups[group].push(item)
-                .None => groups[group] = [item]
+                .Some(_) => groups[group].push(*item)
+                .None => groups[group] = [*item]
         groups
 
     # The elements `keep` accepts, then the rest, each in order.
@@ -555,19 +553,19 @@ impl[T] List[T]:
     pub fn partition[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T]):
         let mut kept: List[T] = []
         let mut rest: List[T] = []
-        for item in self:
-            if keep(&item):
-                kept.push(item)
+        for item in self.iter():
+            if keep(item):
+                kept.push(*item)
             else:
-                rest.push(item)
+                rest.push(*item)
         (kept, rest)
 
     # Stops at the first element that passes.
     ## True when `test` is true for at least one element, stopping at the first.
     ## See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
     pub fn any[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool:
-        for item in self:
-            if test(&item):
+        for index in 0..self.len():
+            if test(&self[index]):
                 return true
         false
 
@@ -575,8 +573,8 @@ impl[T] List[T]:
     ## True when `test` is true for every element, stopping at the first false.
     ## See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
     pub fn all[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool:
-        for item in self:
-            if !test(&item):
+        for index in 0..self.len():
+            if !test(&self[index]):
                 return false
         true
 
@@ -592,13 +590,13 @@ impl[T] List[T]:
 
     ## Applies `transform` to each element and concatenates the results, in order.
     ## See [std-collections.helper.flat-map.iterable-borrow](../../../spec/std/collections.md#r-std-collections.helper.flat-map.iterable-borrow).
-    pub fn flat_map[U, I < Iterable[U], F < ?Copy & FnMut(&T) -> I](
+    pub fn flat_map[U, I < ?Copy & Iterable[U], F < ?Copy & FnMut(&T) -> I](
         &self,
         mut transform: F,
     ) -> List[U]:
         let mut flat: List[U] = []
-        for item in self:
-            for part in transform(&item):
+        for item in self.iter():
+            for part in transform(item):
                 flat.push(part)
         flat
 
@@ -619,9 +617,16 @@ impl[T] List[T]:
             start = start + 1
         runs
 
-    ## A lazy snapshot of `(index, item)` pairs, starting at zero.
-    ## See [std-iter.list.enumerate.borrow](../../../spec/std/iter.md#r-std-iter.list.enumerate.borrow).
-    pub fn enumerate(&self) -> Enumerate[ListIter[T], T]:
+    ## Borrows the items in order, leaving the list usable after the cursor's last use.
+    ## See [std-iter.list.iter.borrow](../../../spec/std/iter.md#r-std-iter.list.iter.borrow).
+    @inline(.Always)
+    pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
+        self.span().iter()
+
+    ## Borrows `(index, item)` pairs, starting at zero.
+    ## See [std-iter.list.enumerate.references](../../../spec/std/iter.md#r-std-iter.list.enumerate.references).
+    @inline(.Always)
+    pub fn enumerate['a](&'a self) -> Enumerate[SpanIter[T, 'a], &'a T]:
         self.iter().enumerate()
 
     # A read-only window on the elements from `start` up to `end`, with no
@@ -694,8 +699,8 @@ impl[T < Eq] List[T]:
     ## True exactly when the list has an element equal to `value`.
     ## See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
     pub fn contains(&self, value: &T) -> bool:
-        for item in self:
-            if item.eq(value):
+        for index in 0..self.len():
+            if self[index].eq(value):
                 return true
         false
 
@@ -703,11 +708,9 @@ impl[T < Eq] List[T]:
     ## Returns the index of the first element equal to `value` by `Eq`, in `.Some`, or `.None`.
     ## See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
     pub fn index_of(&self, value: T) -> usize?:
-        let index: usize = 0
-        for item in self:
-            if item == value:
+        for index in 0..self.len():
+            if self[index] == value:
                 return .Some(index)
-            index = index + 1
         .None
 
     # Compact forward as Rust's Vec::dedup does, keeping the first of each run.
@@ -735,8 +738,8 @@ impl[T < Num] List[T]:
     ## See [std-collections.helper.sum](../../../spec/std/collections.md#r-std-collections.helper.sum).
     pub fn sum(&self) -> T:
         let total = T::zero()
-        for item in self:
-            total = total + item
+        for item in self.iter():
+            total = total + *item
         total
 
 impl[T < Ord] List[T]:
@@ -800,9 +803,9 @@ impl[T < Eq & Hash] List[T]:
     pub fn unique(&self) -> List[T]:
         let mut seen: Set[T] = Set::new()
         let mut kept: List[T] = []
-        for item in self:
-            if seen.insert(item):
-                kept.push(item)
+        for item in self.iter():
+            if seen.insert(*item):
+                kept.push(*item)
         kept
 
 # Of equal keys, `min_by_key` keeps the first and `max_by_key` the last,
@@ -933,11 +936,11 @@ impl[T < Display] List[T]:
     pub fn join(&self, separator: string) -> string:
         let mut output = StringBuilder::new_value()
         let first = true
-        for part in self:
+        for index in 0..self.len():
             if !first:
                 output.push(separator)
             first = false
-            part.write(&mut output)
+            self[index].write(&mut output)
         output.build()
 
 @intrinsic("list_capacity")

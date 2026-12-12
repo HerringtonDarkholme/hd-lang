@@ -12,7 +12,7 @@ impl Serialize for Token:
         out.text(self.owner)
 
 impl Deserialize for Token:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Token, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Token, R::Error]:
         .Err(input.invalid("Token"))
 
 pub trait Vault:

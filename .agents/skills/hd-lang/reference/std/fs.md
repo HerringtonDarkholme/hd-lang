@@ -229,15 +229,15 @@ See [std-fs.entry.readonly](spec/std/fs.md#r-std-fs.entry.readonly).
 ## `FsRead`
 
 ```hd
-pub trait FsRead:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]
-    fn read_text!(self, path: Path) -> Result[string, FsError]
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]
-    fn lstat!(self, path: Path) -> Result[Entry?, FsError]
-    fn read_link!(self, path: Path) -> Result[Path?, FsError]
-    fn open!(self, path: Path) -> Result[*mut dyn File, FsError]
+pub trait FsRead < ?Copy:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
+    fn read_text!(&self, path: Path) -> Result[string, FsError]
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]
+    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]
 ```
 
 The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
@@ -468,7 +468,7 @@ See [std-fs.options.provider](spec/std/fs.md#r-std-fs.options.provider).
 ## `FsWrite`
 
 ```hd
-pub trait FsWrite:
+pub trait FsWrite < ?Copy:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]

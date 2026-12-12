@@ -12,7 +12,7 @@ Random numbers: the host capability `Random` and its deterministic provider.
 ## `Random`
 
 ```hd
-pub trait Random:
+pub trait Random < ?Copy:
     fn next_u64(&mut self) -> u64
     fn fill(&mut self, count: usize) -> List[u8]
 ```

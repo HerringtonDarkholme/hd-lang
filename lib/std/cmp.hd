@@ -323,7 +323,7 @@ impl[T] Eq for Id[T]:
 
 # Keep handwritten Hash: hash the reference identity instead of its referent.
 impl[T] Hash for Id[T]:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         identity_of(self.target).hash(state)
 
 # The place a reference refers to, as `is` compares it: the data object
@@ -344,7 +344,7 @@ impl Eq for RefIdentity:
 # their field path.
 # Keep handwritten Hash: hash only the serial and field path; the base is an identity reference.
 impl Hash for RefIdentity:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.serial.hash(state)
         self.key.hash(state)
 
@@ -361,7 +361,7 @@ pub struct DeepVisits:
 
 ## Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
 ## See [std-cmp.deep-equal.trait-ref](../../spec/std/cmp.md#r-std-cmp.deep-equal.trait-ref).
-pub trait DeepEq:
+pub trait DeepEq < ?Copy:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 
 ## Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.

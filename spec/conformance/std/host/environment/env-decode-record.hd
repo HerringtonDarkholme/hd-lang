@@ -11,7 +11,7 @@ struct Token:
     text: string
 
 impl Deserialize for Token:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Token, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Token, R::Error]:
         text := input.text("token")?
         .Ok(Token { text: text.upper() })
 
@@ -37,7 +37,7 @@ struct DeclaredEnv:
     values: Map[string, string]
 
 impl Env for DeclaredEnv:
-    fn get(self, name: string) -> string?:
+    fn get(&self, name: string) -> string?:
         if ![
             "APP_DEPLOY_TOKEN",
             "APP_REGION_NAMES",
@@ -51,7 +51,7 @@ impl Env for DeclaredEnv:
         ].contains(&name):
             panic("unexpected environment name: $name")
         self.values.get(name)
-    fn names(self) -> List[string]:
+    fn names(&self) -> List[string]:
         panic("env_decode must not enumerate environment names")
 
 tests:
@@ -73,7 +73,7 @@ tests:
                 "wirePort": "wrong",
             },
         )
-        $.with(Env=vars):
+        $.with(Env=box(vars)):
             config := forwarded::[Config](prefix="APP_").expect("typed configuration")
             assert_equal(
                 config.deploy_token,
@@ -111,7 +111,7 @@ tests:
 
     it("unset fields use defaults and None while an empty list is present"):
         vars := ScriptedEnv::new({ "DEPLOY_TOKEN": "demo", "REGION_NAMES": "", "TOKEN": "local" })
-        $.with(Env=vars):
+        $.with(Env=box(vars)):
             config := env_decode::[Config]().expect("defaulted configuration")
             assert_equal(
                 config.region_names,

@@ -1184,7 +1184,7 @@ pub enum ProcessError:
     Other(message: string)
     Exited(output: ProcessOutput)
 
-pub trait Process:
+pub trait Process < ?Copy:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
 ```
@@ -2500,7 +2500,7 @@ See also: [Dynamic Trait Values](09-traits.md#dynamic-trait-values),
 ```text
 pub type ExitCode(u8)
 
-pub trait Termination:
+pub trait Termination < ?Copy:
     fn report(self) -> ExitCode
 ```
 

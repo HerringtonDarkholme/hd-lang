@@ -295,7 +295,7 @@ fn demo(a: Level, b: Level) -> bool:
 The standard library also defines `Hash` and `Hasher` in `std.hash`:
 
 ```text
-trait Hasher:
+trait Hasher < ?Copy:
     fn write(&mut self, bytes: List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
     fn write_u16(&mut self, value: u16) -> void
@@ -309,7 +309,7 @@ trait Hasher:
     fn write_str(&mut self, text: string) -> void
 
 trait Hash < ?Copy:
-    fn hash[H < Hasher](&self, state: &mut H) -> void
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void
 ```
 
 1. r[trait.hash.module] The standard library declares `Hash` and `Hasher` in [`std.core`](10-modules.md#core-layer), and `std.hash` re-exports them.
@@ -322,7 +322,7 @@ trait Hash < ?Copy:
 8. r[trait.hash.string-bytes] `write_str(text)` writes the UTF-8 bytes of `text`, with no length.
 9. r[trait.hash.override-equivalent] An implementation may override a typed method, but it must give the same result as writing the specified bytes through `write`.
 10. r[trait.hash.mut-receiver] `Hasher` methods take `&mut self`, so they change the hasher in place and the caller observes the changed state.
-11. r[trait.hash.generic-hasher] `Hash.hash` declares `H < Hasher` and takes `&mut H`, so calls to `H`'s `Hasher` methods dispatch statically.
+11. r[trait.hash.generic-hasher] `Hash.hash` declares `H < ?Copy & Hasher` and takes `&mut H`, so calls to `H`'s `Hasher` methods dispatch statically.
 12. r[trait.hash.self-ref] `Hash.hash` takes its value as `&self`, so `value.hash(state)` lends `value` to the call, as any `&self` receiver is lent, and copies nothing.
 13. r[trait.hash.noncopy] `Hash` is declared `< ?Copy`, so a non-copyable type may implement hashing.
 
@@ -478,7 +478,7 @@ The standard library declares the general conversion trait `From` in
 `std.convert`:
 
 ```text
-trait From[T]:
+trait From[T < ?Copy] < ?Copy:
     fn from(value: T) -> Self
 ```
 

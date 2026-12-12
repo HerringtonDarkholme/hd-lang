@@ -14,7 +14,7 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
-  (import "fixture" "impl[T] Suspend[T].cancel[string]" (func $"impl[T] Suspend[T].cancel[string]" (param i32 i32) (result i32 i32)))
+  (import "fixture" "impl[T < ?Copy] Suspend[T].cancel[string]" (func $"impl[T < ?Copy] Suspend[T].cancel[string]" (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1211,7 +1211,7 @@
               local.get $key.0
               local.get $t1
               i32.load $heap offset=8
-              call $"impl[T] Suspend[T].cancel[string]"
+              call $"impl[T < ?Copy] Suspend[T].cancel[string]"
               local.set $key.1
               local.set $end
               local.get $t1

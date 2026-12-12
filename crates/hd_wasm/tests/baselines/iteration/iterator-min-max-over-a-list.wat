@@ -242,13 +242,13 @@
     local.get $t3
   )
   (func $largest_square#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
-    ;; 18 |     xs.iter().map(fn(x: i64) -> i64: x * x).max()
+    ;; 18 |     Iterable::[i64]::iter(xs).map(fn(x: i64) -> i64: x * x).max()
     local.get $x
     local.get $x
     i64.mul
   )
   (func $largest (param $xs i32) (result i32 i64) (local $t0 i32)
-    ;; 12 |     xs.iter().max()
+    ;; 12 |     Iterable::[i64]::iter(xs).max()
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
@@ -258,7 +258,7 @@
     return_call $"Iterator.max[std.iter.ListIter[i64], i64]"
   )
   (func $smallest (param $xs i32) (result i32 i64) (local $t0 i32)
-    ;; 15 |     xs.iter().min()
+    ;; 15 |     Iterable::[i64]::iter(xs).min()
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
@@ -369,7 +369,7 @@
     local.get $t3
   )
   (func $largest_square (param $xs i32) (result i32 i64) (local $t0 i32)
-    ;; 18 |     xs.iter().map(fn(x: i64) -> i64: x * x).max()
+    ;; 18 |     Iterable::[i64]::iter(xs).map(fn(x: i64) -> i64: x * x).max()
     local.get $xs
     i32.load $heap offset=4
     local.set $t0

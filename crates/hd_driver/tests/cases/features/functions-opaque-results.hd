@@ -2,14 +2,14 @@
 # @build: v8 release
 # Feature: Opaque Results (spec/lang/07-functions.md, #1364).
 # expected: the opaque iterator is the concrete `ListIter`, with no box.
-# It owns a List snapshot, copied once and released when iteration ends.
+# It owns a List snapshot, moved once and released when iteration ends.
 # `next` returns an owned string option: the Some result is released after
 # `x.len()`. The proven None exit takes no payload count.
-fn names(xs: &List[string]) -> impl Iterator[string]:
-    xs.iter()
+fn names(xs: List[string]) -> impl Iterator[string]:
+    Iterable::[string]::iter(xs)
 
 fn count_long(xs: List[string]) -> usize:
     let n: usize = 0
-    for x in names(&xs):
+    for x in names(xs):
         n += x.len()
     n

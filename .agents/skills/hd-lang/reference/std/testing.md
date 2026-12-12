@@ -105,7 +105,7 @@ See [std-testing.runner.case.mode](spec/std/testing.md#r-std-testing.runner.case
 ## `TestExecution`
 
 ```hd
-pub trait TestExecution:
+pub trait TestExecution < ?Copy:
     fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
     fn buffer(&mut self, address: usize) -> void
     fn show(&mut self, text: string) -> void
@@ -230,7 +230,7 @@ See [std-testing.choices.draw](spec/std/testing.md#r-std-testing.choices.draw).
 ## `Arbitrary`
 
 ```hd
-pub trait Arbitrary:
+pub trait Arbitrary < ?Copy:
     fn arbitrary(c: &mut Choices) -> Self
 ```
 
@@ -241,7 +241,7 @@ See [std-testing.arbitrary](spec/std/testing.md#r-std-testing.arbitrary).
 ## `it_each`
 
 ```hd
-pub fn it_each[A, T < Termination, $ R](
+pub fn it_each[A, T < ?Copy & Termination, $ R](
     name: string,
     rows: List[A],
     ignore: string? = .None,
@@ -258,7 +258,7 @@ See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.
 ## `it_prop`
 
 ```hd
-pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
+pub fn it_prop[T < Arbitrary & Debug, R < ?Copy & Termination, $ Q](
     name: string,
     ignore: string? = .None,
     expect_panic: string? = .None,
@@ -279,7 +279,7 @@ See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.
 ## `it_prop_with`
 
 ```hd
-pub fn it_prop_with[T < Debug, R < Termination, $ Q](
+pub fn it_prop_with[T < Debug, R < ?Copy & Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
     ignore: string? = .None,
@@ -313,7 +313,7 @@ See [module.testing.assert-panic](spec/lang/10-modules.md#r-module.testing.asser
 ## `assert_equal`
 
 ```hd
-pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void
+pub fn assert_equal[T < ?Copy & Eq & Debug](actual: T, expected: T, reason: string = "") -> void
 ```
 
 Compares two values and fails the assertion when they are unequal.

@@ -2924,14 +2924,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 136
+    i32.const 152
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 136
+    i32.const 152
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2956,19 +2956,19 @@
     local.set $value.fragment.1
     local.get $t0
     i64.const 0
-    i64.store $heap offset=112
+    i64.store $heap offset=128
     local.get $t0
     i32.const 0
-    i32.store $heap offset=120
+    i32.store $heap offset=136
     local.get $t0
     i32.const 0
-    i32.store $heap offset=124
+    i32.store $heap offset=140
     local.get $t0
     i32.const 0
-    i32.store $heap offset=128
+    i32.store $heap offset=144
     local.get $t0
     i32.const 0
-    i32.store $heap offset=132
+    i32.store $heap offset=148
     block
       block
         block
@@ -2980,16 +2980,16 @@
           else
             local.get $t0
             local.get $value.fragment.1
-            i32.store $heap offset=120
+            i32.store $heap offset=136
             local.get $t0
             local.get $value.0
-            i32.store $heap offset=124
+            i32.store $heap offset=140
             local.get $t0
             local.get $text.0
-            i32.store $heap offset=128
+            i32.store $heap offset=144
             local.get $t0
             local.get $text.1
-            i32.store $heap offset=132
+            i32.store $heap offset=148
             br 2
           end
           unreachable
@@ -2999,7 +2999,7 @@
       i32.const 1545 ;; &"encoded component"
       i32.const 17
       local.get $t0
-      i32.const 120
+      i32.const 136
       i32.add
       i32.const 1532 ;; &vtable[rt:dyn_slot]
       i32.const 17
@@ -3007,13 +3007,13 @@
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=120
+    i32.load $heap offset=136
     local.get $t0
-    i32.load $heap offset=124
+    i32.load $heap offset=140
     local.get $t0
-    i32.load $heap offset=128
+    i32.load $heap offset=144
     local.get $t0
-    i32.load $heap offset=132
+    i32.load $heap offset=148
     call $"release_value[std.url.UrlError]"
     local.get $value.0
     local.get $text.0
@@ -3115,19 +3115,19 @@
     local.set $value.query_error.0
     local.get $t0
     i64.const 0
-    i64.store $heap offset=88
+    i64.store $heap offset=104
     local.get $t0
     i32.const 0
-    i32.store $heap offset=96
+    i32.store $heap offset=112
     local.get $t0
     i32.const 0
-    i32.store $heap offset=100
+    i32.store $heap offset=116
     local.get $t0
     i32.const 0
-    i32.store $heap offset=104
+    i32.store $heap offset=120
     local.get $t0
     i32.const 0
-    i32.store $heap offset=108
+    i32.store $heap offset=124
     block
       block
         block
@@ -3139,16 +3139,16 @@
           else
             local.get $t0
             local.get $value.query_error.1
-            i32.store $heap offset=96
+            i32.store $heap offset=112
             local.get $t0
             local.get $value.query_error.2
-            i32.store $heap offset=100
+            i32.store $heap offset=116
             local.get $t0
             local.get $value.query_error.3
-            i32.store $heap offset=104
+            i32.store $heap offset=120
             local.get $t0
             local.get $value.query_error.4
-            i32.store $heap offset=108
+            i32.store $heap offset=124
             br 2
           end
           unreachable
@@ -3221,7 +3221,7 @@
       i32.const 1577 ;; &"URL"
       i32.const 3
       local.get $t0
-      i32.const 96
+      i32.const 112
       i32.add
       i32.const 1532 ;; &vtable[rt:dyn_slot]
       i32.const 17
@@ -3229,13 +3229,13 @@
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=96
+    i32.load $heap offset=112
     local.get $t0
-    i32.load $heap offset=100
+    i32.load $heap offset=116
     local.get $t0
-    i32.load $heap offset=104
+    i32.load $heap offset=120
     local.get $t0
-    i32.load $heap offset=108
+    i32.load $heap offset=124
     call $"release_value[std.url.UrlError]"
     ;; 10 |     text := encode_component("a/b +", .PathSegment)
     local.get $t0
@@ -3271,7 +3271,7 @@
     i32.const 8
     i32.add
     call $"impl Url.path_segments"
-    local.tee $text.1
+    local.set $text.1
     local.get $t0
     i32.load $heap offset=52
     local.get $t0
@@ -3315,19 +3315,34 @@
     local.get $t0
     i32.load $heap offset=24
     call $"release_value[std.url.Url]"
+    ;; 10 |     text := encode_component("a/b +", .PathSegment)
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=88
+    local.get $t0
+    ;; 16 |     println(url.path_segments().join("|"))
+    local.get $text.1
+    ;; 10 |     text := encode_component("a/b +", .PathSegment)
+    i32.store $heap offset=96
+    ;; 16 |     println(url.path_segments().join("|"))
+    local.get $t0
+    i32.const 96
+    i32.add
     i32.const 1583 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
+    local.set $text.1
     local.set $text.0
+    local.get $t0
+    i32.load $heap offset=96
     local.tee $value.0
-    local.get $text.1
     if
-      local.get $text.1
+      local.get $value.0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $text.1
+        local.get $value.0
         call $rt:release_ref'1
       else
         call $skipped_test
@@ -3336,19 +3351,20 @@
       call $skipped_test
     end
     local.get $text.0
+    local.get $text.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 10 |     text := encode_component("a/b +", .PathSegment)
-    local.get $value.0
+    local.get $text.0
     if
-      local.get $value.0
+      local.get $text.0
       call $rt:release_ref'2
     else
       call $skipped_test
     end
     local.get $t0
-    i32.const 136
+    i32.const 152
     i32.add
     global.set $stack
   )

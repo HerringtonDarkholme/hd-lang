@@ -11,7 +11,7 @@ Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`
 ## `Error`
 
 ```hd
-pub trait Error < Display & Inspectable:
+pub trait Error < ?Copy & Display & Inspectable:
     fn source(&self) -> (*dyn Error)?
 ```
 

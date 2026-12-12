@@ -239,14 +239,14 @@ pub fn text(&self) -> Result[string, BodyError]
 ### `Body.json`
 
 ```hd
-pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
+pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]
 ```
 
 <a id="Body.form"></a>
 ### `Body.form`
 
 ```hd
-pub fn form[T < Deserialize](&self) -> Result[T, BodyError]
+pub fn form[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]
 ```
 
 <a id="BodySink"></a>
@@ -565,7 +565,7 @@ pub fn post(url: Url) -> Request
 ### `Request.set_json`
 
 ```hd
-pub fn set_json[T < Serialize](mut self, value: T) -> Request
+pub fn set_json[T < ?Copy & Serialize](mut self, value: T) -> Request
 ```
 
 <a id="Request.set_text"></a>
@@ -586,7 +586,7 @@ pub fn set_bytes(mut self, bytes: List[u8]) -> Request
 ### `Request.set_form`
 
 ```hd
-pub fn set_form[T < Serialize](mut self, value: T) -> Request
+pub fn set_form[T < ?Copy & Serialize](mut self, value: T) -> Request
 ```
 
 <a id="Request.set_multipart"></a>
@@ -602,7 +602,7 @@ Encodes ordered multipart parts once, replacing this request's body and Content-
 ### `Request.set_query_as`
 
 ```hd
-pub fn set_query_as[T < Serialize](mut self, value: T) -> Request
+pub fn set_query_as[T < ?Copy & Serialize](mut self, value: T) -> Request
 ```
 
 <a id="Request.set_header"></a>
@@ -623,7 +623,7 @@ pub fn set_cookie(mut self, name: string, value: string) -> Request
 ### `Request.json`
 
 ```hd
-pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
+pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]
 ```
 
 <a id="Request.text"></a>
@@ -644,7 +644,7 @@ pub fn bytes(&self) -> Result[List[u8], BodyError]
 ### `Request.form`
 
 ```hd
-pub fn form[T < Deserialize](&self) -> Result[T, BodyError]
+pub fn form[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]
 ```
 
 <a id="Request.multipart"></a>
@@ -660,7 +660,7 @@ Claims this request body and parses its multipart/form-data parts.
 ### `Request.query_as`
 
 ```hd
-pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]
+pub fn query_as[T < ?Copy & Deserialize](&self) -> Result[T, FormError]
 ```
 
 <a id="Request.header"></a>
@@ -781,7 +781,7 @@ pub fn status(code: HttpStatus) -> Response
 ### `Response.set_json`
 
 ```hd
-pub fn set_json[T < Serialize](mut self, value: T) -> Response
+pub fn set_json[T < ?Copy & Serialize](mut self, value: T) -> Response
 ```
 
 <a id="Response.set_text"></a>
@@ -816,7 +816,7 @@ pub fn set_cookie(mut self, cookie: Cookie) -> Response
 ### `Response.json`
 
 ```hd
-pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
+pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]
 ```
 
 <a id="Response.text"></a>
@@ -971,7 +971,7 @@ See [std-http.settings.config-error](spec/std/http.md#r-std-http.settings.config
 ## `Http`
 
 ```hd
-pub trait Http:
+pub trait Http < ?Copy:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]
     fn resolver(&self, _resolver: DnsResolver) -> *mut dyn Http
     fn tls(&self, roots: List[Certificate] = [], identity: Identity? = .None) -> *mut dyn Http
@@ -1078,7 +1078,7 @@ See [std-http.helper.get.parsed-response](spec/std/http.md#r-std-http.helper.get
 ## `post`
 
 ```hd
-pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http
+pub fn post![T < ?Copy & Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http
 ```
 
 <a id="ScriptedHttp"></a>
@@ -1198,7 +1198,7 @@ See [std-http.wire.error](spec/std/http.md#r-std-http.wire.error).
 ## `WireHttp`
 
 ```hd
-pub trait WireHttp:
+pub trait WireHttp < ?Copy:
     fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]
 ```
 
@@ -1546,7 +1546,7 @@ The host binds request-scoped `client`, `clock` and `console` handles.
 ## `WireServer`
 
 ```hd
-pub trait WireServer:
+pub trait WireServer < ?Copy:
     fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]
     fn accept!(&mut self) -> Result[WireIncoming?, ServerError]
     fn read!(&mut self, id: RequestId, max: usize) -> Result[List[u8], ServerError]

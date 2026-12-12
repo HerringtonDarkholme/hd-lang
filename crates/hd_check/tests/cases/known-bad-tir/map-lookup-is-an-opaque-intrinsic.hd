@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: self.items.iter()
+    fn iter(self) -> ListIter[i32]: Iterable::[i32]::iter(self.items)
 # expected: Call ordinary map lookup code over a visible memory representation.
 fn lookup(items: Map[string, i32], key: string) -> i32?:
     # subject

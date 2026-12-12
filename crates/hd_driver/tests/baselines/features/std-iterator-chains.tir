@@ -7,7 +7,7 @@
 # the heap and no closure environment; each element moves through
 # `filter` and `map` with no retain; `collect` reserves once.
 fn lens(xs: List[string]) -> List[usize]:
-    xs.iter().map(fn(s: string) -> usize: s.len()).collect()
+    Iterable::[string]::iter(xs).map(fn(s: string) -> usize: s.len()).collect()
 > app/main/lens
 >   local $0 xs: List[string] [param read]
 >   local $1 s: string [param read captured]
@@ -22,7 +22,7 @@ fn lens(xs: List[string]) -> List[usize]:
 >   %8 = Block %7 : List[usize]
 
 fn loud(xs: List[string]) -> List[string]:
-    xs.iter()
+    Iterable::[string]::iter(xs)
 > app/main/loud
 >   local $0 xs: List[string] [param read]
 >   local $1 s: &string [param read]

@@ -54,7 +54,7 @@ fn stop!(key: string) -> bool:
     end := job.cancel!()
 >   %7 = Read move [$1] : Suspend[string]
 >   %8 = Intrinsic Empty [] : ()
->   %9 = Await std/task/impl[T] Suspend[T].cancel[string] (%7) : CleanupEnd
+>   %9 = Await std/task/impl[T < ?Copy] Suspend[T].cancel[string] (%7) : CleanupEnd
 >   %10 = Release %9 Operation child #2 : ()
 >   %11 = Store [$2] %9 : ()
     match end:

@@ -132,9 +132,9 @@ rt:map_find
 rt:map_lookup
 rt:map_put
 rt:map_grow
-rt:dyn_slot
-rt:dyn_read#0
-rt:dyn_read#1
+rt:dyn_slot#0
+rt:dyn_slot#1
+rt:dyn_read
 rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get
@@ -235,9 +235,9 @@ rt:map_find
 rt:map_lookup
 rt:map_put
 rt:map_grow
-rt:dyn_slot
-rt:dyn_read#0
-rt:dyn_read#1
+rt:dyn_slot#0
+rt:dyn_slot#1
+rt:dyn_read
 rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get
