@@ -1,0 +1,20 @@
+# @dump: tests counts
+# @build: dev | checked | release | release checked
+# fn.default.scope: as a plain call, a suspending call that omits a
+# default moves a `List` argument into its frame, here a list literal,
+# as `it_each`'s rows are; the default borrows it.
+use std.testing.{assert_equal, it_each}
+
+fn total!(rows: List[string], extra: usize = rows.len(), tag: string? = .None) -> usize:
+    let mut sum = extra
+    for row in &rows:
+        sum += row.len()
+    sum
+
+tests:
+    it("cold call"):
+        assert_equal(total!(["ab", "cd"]), 6)
+
+    it_each("rows", [0, 1], body=fn!(n: usize):
+        assert_equal(n < 2, true)
+    )

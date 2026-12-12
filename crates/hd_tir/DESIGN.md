@@ -1064,6 +1064,8 @@ The verifier checks each of these:
 14. No reserved slot is empty after `finish`.
 15. A `DefaultCall`'s operands are the `Ref`s its call passes for the
     earlier parameters, in order, and it precedes the call in the block.
+    The default body borrows them: after ownership, the call's argument
+    may be a whole read of the operand instead of the operand itself.
 16. (Unused.)
 18. (Unused.)
 19. (Unused.)

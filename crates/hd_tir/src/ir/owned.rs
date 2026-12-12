@@ -1361,6 +1361,16 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         // A binding's immutable address also lends when its complete uses
         // read through it or end at one call. The borrow walk keeps its
         // original source live through those uses, including coercions.
+        // A default body's earlier arguments are values its call lends
+        // and nothing else names (invariant 15): a shared address of one
+        // borrows it.
+        if b.kind == super::BodyKind::Default
+            && lent[l.idx()]
+            && b.tags[i] == Tag::Ref
+            && b.data[i][1] & ref_word::MUT == 0
+        {
+            continue;
+        }
         let call = cx.reference_calls[i];
         if b.tags[i] == Tag::Ref
             && frame_slots[l.idx()]

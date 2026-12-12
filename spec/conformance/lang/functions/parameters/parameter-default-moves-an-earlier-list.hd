@@ -1,0 +1,4 @@
+# A default borrows the earlier arguments: it may read a `List` argument,
+# but moving it out is an error. `rows.clone()` would copy it.
+fn sized(rows: List[string], copy: List[string] = rows) -> usize: # diagnostic: move-out-of-place
+    rows.len() + copy.len()

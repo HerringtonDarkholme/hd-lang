@@ -3500,7 +3500,17 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                 if v & Ref::CONST_BIT != 0 || b.tags.get(d) != Some(&Tag::DefaultCall) {
                     continue;
                 }
-                if b.call_args(d) != &args[..k] {
+                // After ownership, the call may take an earlier argument
+                // that its default borrows by a whole read of that value.
+                let same = |(&x, &y): (&u32, &u32)| {
+                    x == y
+                        || b.tags.get(y as usize) == Some(&Tag::Read)
+                            && b.decode_place(b.data[y as usize][0]).is_some_and(|p| {
+                                p.proj.is_empty() && p.root == PlaceRoot::Value(Ref(x))
+                            })
+                };
+                let earlier = b.call_args(d);
+                if earlier.len() != k || !earlier.iter().zip(&args[..k]).all(same) {
                     errs.push(VerifyError {
                         invariant: 15,
                         inst: v,

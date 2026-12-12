@@ -927,17 +927,10 @@ pub(crate) fn consumes_counts(
 }
 
 pub(crate) fn consumes(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
-    consumes_operand(b, cx, i, op, owner, true)
+    consumes_operand(b, cx, i, op, owner)
 }
 
-fn consumes_operand(
-    b: &Body,
-    cx: &dyn OwnCx,
-    i: usize,
-    op: &Operand,
-    owner: u32,
-    check_defaults: bool,
-) -> bool {
+fn consumes_operand(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
     match op.role {
         Role::Consume => !lending_coercion(b, cx, i),
         Role::Lend | Role::Dropped => false,
@@ -955,21 +948,11 @@ fn consumes_operand(
             let a = b.data[i][0];
             let n = b.call_args(i).len();
             match b.tags[i] {
-                Tag::Call | Tag::Await => {
-                    let Some(callee) = b.callee(i) else {
-                        return false;
-                    };
-                    // A default argument's body reads the earlier arguments
-                    // themselves (invariant 15), so the call lends those.
-                    let args = b.call_args(i);
-                    let read_by_default = check_defaults
-                        && args.iter().any(|&d| {
-                            Ref(d).as_inst().is_some()
-                                && b.tags.get(d as usize) == Some(&Tag::DefaultCall)
-                                && b.call_args(d as usize).contains(&op.value)
-                        });
-                    !read_by_default && cx.pass(&callee, k as usize, n) == Pass::Owned
-                }
+                // A default argument's body borrows the earlier arguments
+                // (invariant 15), so the call consumes them as any call does.
+                Tag::Call | Tag::Await => b
+                    .callee(i)
+                    .is_some_and(|callee| cx.pass(&callee, k as usize, n) == Pass::Owned),
                 Tag::ContextNew => b
                     .record(a)
                     .get(2 * k as usize)
@@ -1005,7 +988,9 @@ pub fn consumers(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) 
     for i in 0..n {
         operands(b, i, &mut ops);
         for op in &ops {
-            if op.role == Role::Dropped {
+            // A `DefaultCall` borrows the earlier arguments before their
+            // call consumes them (invariant 15): it is no use that takes one.
+            if op.role == Role::Dropped || b.tags[i] == Tag::DefaultCall {
                 continue;
             }
             let v = op.value as usize;
@@ -1035,9 +1020,7 @@ pub fn consumers(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) 
         } else {
             (blk[u as usize] == blk[v], NONE)
         };
-        // A default argument's reads are operands of its DefaultCall.
-        // The one-use test above already rules them out here.
-        if direct && consumes_operand(b, cx, u as usize, &op, tail_owner, false) {
+        if direct && consumes_operand(b, cx, u as usize, &op, tail_owner) {
             out[v] = u;
         }
     }

@@ -5,7 +5,7 @@
 fn combine(first: i32 = 10, second: i32 = first + 1, third: i32 = second + 1) -> i32:
     first * 100 + second * 10 + third
 
-fn choose[T](value: T, fallback: T = value) -> T:
+fn choose[T < Copy](value: T, fallback: T = value) -> T:
     fallback
 
 fn load!(base: i32, extra: i32 = 2) -> i32:

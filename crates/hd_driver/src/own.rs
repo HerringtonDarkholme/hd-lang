@@ -4465,12 +4465,35 @@ impl Env<'_> {
             .return_loan_layout(node.0, node.1)
             .map_or(0, |p| 1u64 << p);
         returned
+            | self.default_borrows(node)
             | (self.run.summaries.as_ref())
                 .and_then(|all| {
                     reuse::note(all, reuse::Kind::Lent, node, self.run.stable_id(node), 0);
                     lock(&all.lent).get(&node).copied()
                 })
                 .unwrap_or(0)
+    }
+
+    /// A default body's earlier arguments that do not copy, which it
+    /// borrows from its call (`crates/hd_tir/DESIGN.md` invariant 15): the
+    /// call passes them lent in every build, and the body moves none.
+    fn default_borrows(&self, (def, args): Node) -> u64 {
+        let Some((body, _)) = self.checked_body(def) else {
+            return 0;
+        };
+        if body.kind != hd_tir::BodyKind::Default {
+            return 0;
+        }
+        let pool = &self.run.pool;
+        hd_tir::own::params(body)
+            .iter()
+            .take(64)
+            .enumerate()
+            .filter(|&(_, &l)| {
+                let ty = hd_mono::subst(pool, self, def, args, body.local_ty[l as usize]);
+                self.copies(ty) != Tri::Yes
+            })
+            .fold(0, |mask, (k, _)| mask | 1 << k)
     }
 
     /// Release (#1151): `def`'s promoted copy at `args` and the parameters

@@ -9915,3 +9915,4 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlive
 lang/modules/module-initialization/init-constant-binding-is-initialized-before-its-cycle-runs.hd	runtime	accept	lang/10-modules.md#r-module.init.constant
 lang/modules/module-initialization/init-constant-binding-starts-each-test-at-its-value.hd	runtime	accept	lang/10-modules.md#r-module.init.constant
 lang/modules/module-initialization/init-constant-expression-overflow-is-an-error.hd	type	reject:const-evaluation-failed	lang/10-modules.md#r-module.init.constant
+lang/functions/parameters/parameter-default-moves-an-earlier-list.hd	type	reject:move-out-of-place	lang/07-functions.md#r-fn.default.scope

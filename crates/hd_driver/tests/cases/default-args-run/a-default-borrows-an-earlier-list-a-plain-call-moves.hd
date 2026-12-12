@@ -1,0 +1,19 @@
+# @dump: tests counts
+# @build: dev | checked | release | release checked
+# fn.default.scope: a default borrows the earlier arguments, so a call
+# that omits one still moves a `List` argument into its callee: no copy
+# of the list, and the default body drops none of it.
+use std.testing.assert_equal
+
+fn total(rows: List[string], extra: usize = rows.len(), tag: string? = .None) -> usize:
+    let mut sum = extra
+    for row in &rows:
+        sum += row.len()
+    sum
+
+tests:
+    it("plain call"):
+        let mut rows: List[string] = []
+        for i in 0..10:
+            rows.push("row ${i}")
+        assert_equal(total(rows), 60)

@@ -1585,13 +1585,17 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
         }
         for (at, &l) in list.iter().enumerate() {
             let f = t.l[l as usize];
-            let lent = lendable
-                && f.stores == 0
-                && !f.captured
-                && (!f.reached || (f.shared_lends_only && no_external_write))
-                && !f.changed
-                && cx.counted(b.local_ty[l as usize])
-                && (f.kept == 0 && !suspends || cx.received(b.item, at, n) == Pass::Lent);
+            let counted = cx.counted(b.local_ty[l as usize]);
+            // A default body borrows the earlier arguments that do not copy
+            // (invariant 15); the checker lets it move none of them.
+            let lent = b.kind == BodyKind::Default && cx.copies(b.local_ty[l as usize]) != Tri::Yes
+                || lendable
+                    && f.stores == 0
+                    && !f.captured
+                    && (!f.reached || (f.shared_lends_only && no_external_write))
+                    && !f.changed
+                    && counted
+                    && (f.kept == 0 && !suspends || cx.received(b.item, at, n) == Pass::Lent);
             changed |= f.unowned != lent;
             t.l[l as usize].unowned = lent;
         }
@@ -2292,8 +2296,11 @@ pub(crate) fn kept(b: &Body, cx: &dyn OwnCx, t: &Tables) -> Option<(u64, u64)> {
         // run them at the caller's drop instead, and a field moved into
         // the call would stay in place, so the value that held it would
         // run its own hook too (`ref.move.field`).
+        // A default body borrows the earlier arguments (invariant 15).
         if cx.holds_drop(b.local_ty[l as usize]) == Tri::Yes {
-            kept |= 1 << k;
+            if b.kind != BodyKind::Default || cx.copies(b.local_ty[l as usize]) == Tri::Yes {
+                kept |= 1 << k;
+            }
             continue;
         }
         if !cx.counted(b.local_ty[l as usize]) {

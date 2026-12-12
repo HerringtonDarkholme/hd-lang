@@ -83,6 +83,9 @@ enum From {
     Cell,
     /// A guard's twin of its arm's binding (`flow.match.guard.borrow`).
     Guard,
+    /// An earlier parameter in a default expression, which its call lends
+    /// (`fn.default.scope`).
+    Earlier,
 }
 
 /// The reference a place is behind: `&T`, `&mut T`, or a counted `*T`
@@ -383,6 +386,12 @@ impl Ck<'_, '_> {
                     Some(_) if self.binds_mut_ref(b, i) => return None,
                     Some(kind) => From::Reference(kind),
                     None if matches!(root, Root::Local(l) if cx.twin[l.idx()]) => From::Guard,
+                    None if b.kind == hd_tir::ir::BodyKind::Default
+                        && matches!(root, Root::Local(l)
+                            if b.local_flags[l.idx()] & hd_tir::ir::local_flags::PARAM != 0) =>
+                    {
+                        From::Earlier
+                    }
                     None => captured(&captures, &shared, cx.topo.sub[i], root, &p)?,
                 };
                 Some((w(i), from, root))
@@ -427,6 +436,9 @@ impl Ck<'_, '_> {
                 ),
                 From::Guard => format!(
                     "cannot move a match-guard binding; {why}. Borrow with `&`, or move it in the arm"
+                ),
+                From::Earlier => format!(
+                    "cannot move an earlier argument out in a default expression, which borrows it; {why}. Borrow with `&`, or clone it"
                 ),
             };
             let node = self.cx.src.parse.tree.node(at);
