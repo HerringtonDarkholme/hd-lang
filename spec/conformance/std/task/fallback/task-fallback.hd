@@ -158,7 +158,7 @@ pub fn main!() -> void $ Clock:
             fetch!("http://primary/item")
         assert_equal(outcome, .Ok("200"), reason="U1 two timed-out HTTP attempts fall back once")
     assert_equal(
-        http.urls.clone(),
+        http.urls,
         ["http://primary/item", "http://primary/item", "http://backup/item"],
         reason="the exact request order",
     )

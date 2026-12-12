@@ -8,7 +8,7 @@ struct Failure:
     error: HttpError
 impl Http for Failure:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
-        .Err(self.error.clone())
+        .Err(self.error)
 
 struct BadReply:
     status: HttpStatus

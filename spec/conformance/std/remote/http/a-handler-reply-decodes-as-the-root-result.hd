@@ -34,7 +34,7 @@ struct Gateway:
 
 impl Http for Gateway:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
-        response := http_handler!((*request).clone(), &mut *self.server)
+        response := http_handler!((*request), &mut *self.server)
         assert_equal(response.status, .Ok, reason="accepted frame produces 200")
         bytes := response.bytes().expect("reply body")
         assert(!bytes.is_empty(), reason="reply is encoded in the response body")

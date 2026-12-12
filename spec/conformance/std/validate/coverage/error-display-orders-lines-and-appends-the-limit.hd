@@ -9,7 +9,7 @@ pub fn main() -> void:
         path: [.Key("name")],
         problem: Problem { code: "second", message: "two" },
     }
-    let invalid: ValidationError = .Invalid([first.clone(), second], true)
+    let invalid: ValidationError = .Invalid([first, second], true)
     assert_equal(
         invalid.to_string(),
         "$[2]: one\n$[\"name\"]: two\nvalidation stopped after the issue limit",

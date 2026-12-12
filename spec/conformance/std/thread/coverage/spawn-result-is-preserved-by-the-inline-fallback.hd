@@ -5,7 +5,7 @@ use std.testing.assert_equal
 pub fn main() -> void:
     value := [3, 1, 2]
     total := scope(fn(s: &mut Scope) -> usize:
-        buffer := value.clone()
+        buffer := value
         handle := s.spawn(fn() -> usize: buffer[0] + buffer[1] + buffer[2])
         handle.join()
     )
