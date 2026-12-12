@@ -422,7 +422,7 @@ tests:
             x := [for word in 0..4 => u32(sample + 17 * word).wrapping_mul(0x9e3779b9) ^ 0xffffffff]
             h := [for word in 0..4 => u32(sample + 19 * word + 1).wrapping_mul(0x85ebca6b)]
             assert_equal(
-                as_list(field_multiply(as_field(x), as_field(h))),
+                as_list(field_multiply(as_field(x.clone()), as_field(h.clone()))),
                 reference(x, h),
                 reason="dense field product",
             )
@@ -431,8 +431,8 @@ tests:
             let mut x: List[u32] = [0, 0, 0, 0]
             x[bit / 32] = u32(1) << u32(bit % 32)
             assert_equal(
-                as_list(field_multiply(as_field(x), as_field(h))),
-                reference(x, h),
+                as_list(field_multiply(as_field(x.clone()), as_field(h.clone()))),
+                reference(x, h.clone()),
                 reason="basis field product",
             )
 
@@ -603,7 +603,7 @@ tests:
             nonce := vector(nonce)
             associated := vector(associated)
             plaintext := vector(plain)
-            sealed := cipher.seal(nonce, plaintext, associated)
+            sealed := cipher.seal(nonce.clone(), plaintext.clone(), associated.clone())
             assert_equal(hex_encode(&sealed), expected, reason="NIST ciphertext and tag")
             assert(cipher.open(nonce, sealed, associated) == .Ok(plaintext), reason="NIST open")
 
@@ -650,7 +650,7 @@ tests:
             cipher := mode(aes(vector(key)), nonce.len(), 16)
             plain := vector(plaintext)
             associated := vector(associated)
-            actual := cipher.seal(nonce, plain, associated)
+            actual := cipher.seal(nonce.clone(), plain.clone(), associated.clone())
             assert_equal(hex_encode(&actual), expected, reason="general nonce")
             assert(
                 cipher.open(nonce, actual, associated) == .Ok(plain),
@@ -678,26 +678,27 @@ tests:
         nonce := [for _ in 0..12 => u8(0)]
         plain := [for byte in 0..33 => u8(byte)]
         associated := [for byte in 0..17 => u8(byte)]
-        sealed := cipher.seal(nonce, plain, associated)
+        sealed := cipher.seal(nonce.clone(), plain, associated.clone())
         for at in 0..sealed.len():
-            let mut bad = sealed
+            let mut bad = sealed.clone()
             bad[at] = bad[at] ^ 1
             *calls = 0
             assert(
-                cipher.open(nonce, bad, associated) == .Err(.AuthenticationFailed),
+                cipher.open(nonce.clone(), bad, associated.clone()) == .Err(.AuthenticationFailed),
                 reason="changed byte",
             )
             assert_equal(*calls, 1, reason="only tag-mask encryption, no plaintext decryption")
         *calls = 0
         assert(
-            cipher.open(nonce, [], associated) == .Err(.AuthenticationFailed),
+            cipher.open(nonce.clone(), [], associated.clone()) == .Err(.AuthenticationFailed),
             reason="short sealed message",
         )
         assert_equal(*calls, 0, reason="public length check before cryptography")
-        let mut bad_nonce = nonce
+        let mut bad_nonce = nonce.clone()
         bad_nonce[0] = 1
         assert(
-            cipher.open(bad_nonce, sealed, associated) == .Err(.AuthenticationFailed),
+            cipher.open(bad_nonce, sealed.clone(), associated.clone())
+            == .Err(.AuthenticationFailed),
             reason="nonce mismatch",
         )
         let mut bad_associated = associated
@@ -728,31 +729,30 @@ tests:
                 "601ec313775789a5b7a7f504bbf3d228f443e3ca4d62b59aca84e990cacaf5c52b0930daa23de94ce87017ba2d84988ddfc9c58db67aada613c2dd08457941a6",
             ),
         ]:
-            cipher := aes(vector(key))
             iv := vector(iv)
             plain := vector(plain)
             expected := vector(expected)
             assert_equal(
-                Ctr::[Aes].new(cipher, iv).xor_key_stream(plain),
-                expected,
+                Ctr::[Aes].new(aes(vector(key)), iv.clone()).xor_key_stream(plain.clone()),
+                expected.clone(),
                 reason="NIST CTR",
             )
             assert_equal(
-                Ctr::[Aes].new(cipher, iv).xor_key_stream(expected),
-                plain,
+                Ctr::[Aes].new(aes(vector(key)), iv.clone()).xor_key_stream(expected.clone()),
+                plain.clone(),
                 reason="CTR reverse",
             )
             for split in 0..(plain.len() + 1):
-                stream := Ctr::[Aes].new(cipher, iv)
+                stream := Ctr::[Aes].new(aes(vector(key)), iv.clone())
                 assert_equal(stream.xor_key_stream([]), [], reason="empty before")
                 let mut actual = stream.xor_key_stream(plain.slice(0, split))
                 assert_equal(stream.xor_key_stream([]), [], reason="empty between")
                 actual.extend(stream.xor_key_stream(plain.slice(split, plain.len())))
-                assert_equal(actual, expected, reason="split stream")
-            stream := Ctr::[Aes].new(cipher, iv)
+                assert_equal(actual, expected.clone(), reason="split stream")
+            stream := Ctr::[Aes].new(aes(vector(key)), iv.clone())
             let mut actual: List[u8] = []
-            for byte in plain:
-                actual.extend(stream.xor_key_stream([byte]))
+            for byte in plain.iter():
+                actual.extend(stream.xor_key_stream([*byte]))
             assert_equal(actual, expected, reason="single-byte stream")
 
     use std.collections.List
@@ -776,7 +776,7 @@ tests:
 
     it("modes accept non-copy block ciphers and CTR wraps the full counter"):
         iv := [for _ in 0..8 => u8(0xff)]
-        stream := Ctr::[ToyBlock].new(toy(8), iv)
+        stream := Ctr::[ToyBlock].new(toy(8), iv.clone())
         actual := stream.xor_key_stream([for _ in 0..24 => u8(0)])
         let mut expected: List[u8] = [for _ in 0..8 => u8(0xa5)]
         expected.extend([for _ in 0..15 => u8(0x5a)])
@@ -789,25 +789,32 @@ tests:
                 nonce := [for _ in 0..12 => u8(0)]
                 plain := [for byte in 0..33 => u8(byte)]
                 associated := [1, 2, 3]
-                sealed := cipher.seal(nonce, plain, associated)
+                sealed := cipher.seal(nonce.clone(), plain.clone(), associated.clone())
                 assert(cipher.open(nonce, sealed, associated) == .Ok(plain), reason="non-copy GCM")
 
     it("GCM validates configuration and supports every Go tag size"):
         zero := [for _ in 0..16 => u8(0)]
         nonce := [for _ in 0..12 => u8(0)]
         plain := [for byte in 0..33 => u8(byte)]
-        full := mode(aes(zero), 12, 16).seal(nonce, plain, [])
+        full := mode(aes(zero.clone()), 12, 16).seal(nonce.clone(), plain.clone(), [])
         for size in 12..17:
-            match Gcm::[Aes].with_tag_size(aes(zero), size):
+            match Gcm::[Aes].with_tag_size(aes(zero.clone()), size):
                 .Err(error) => panic("valid tag size rejected: $error")
                 .Ok(cipher) =>
                     assert_equal(cipher.nonce_size(), 12, reason="default nonce size")
                     assert_equal(cipher.overhead(), size, reason="configured tag size")
-                    sealed := cipher.seal(nonce, plain, [])
-                    assert_equal(sealed, full.slice(0, plain.len() + size), reason="tag truncation")
-                    assert(cipher.open(nonce, sealed, []) == .Ok(plain), reason="custom tag open")
+                    sealed := cipher.seal(nonce.clone(), plain.clone(), [])
+                    assert_equal(
+                        sealed.clone(),
+                        full.slice(0, plain.len() + size),
+                        reason="tag truncation",
+                    )
+                    assert(
+                        cipher.open(nonce.clone(), sealed, []) == .Ok(plain.clone()),
+                        reason="custom tag open",
+                    )
         for size in [0, 4, 8, 11, 17]:
-            match Gcm::[Aes].with_tag_size(aes(zero), size):
+            match Gcm::[Aes].with_tag_size(aes(zero.clone()), size):
                 .Err(error) =>
                     assert_equal(error, CipherError::InvalidTagSize(size), reason="tag error")
                 .Ok(_) => panic("invalid tag size accepted")

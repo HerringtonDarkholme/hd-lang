@@ -196,7 +196,7 @@ tests:
 
     fn check_both(bytes: List[u8]) -> void:
         text := hex_encode(&bytes)
-        assert_equal(text, oracle_encode(bytes), reason="encode at ${bytes.len()}")
+        assert_equal(text, oracle_encode(bytes.clone()), reason="encode at ${bytes.len()}")
         assert_equal(hex_decode(text), oracle_decode(text), reason="decode at ${bytes.len()}")
         upper := text.upper()
         assert_equal(hex_decode(upper), oracle_decode(upper), reason="uppercase at ${bytes.len()}")
@@ -216,7 +216,7 @@ tests:
                 let mut codes = good.to_utf8()
                 codes[at] = code
                 # A second bad character later never wins.
-                let mut twice = codes
+                let mut twice = codes.clone()
                 twice[95] = 33
                 text := string_from_bytes(codes)
                 assert_equal(hex_decode(text), oracle_decode(text), reason="byte $code at $at")

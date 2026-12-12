@@ -391,8 +391,8 @@ tests:
             "a1486b47baffa36173ff9d14c6be4ad40a33f1bbd1a226fdf75b884fe56804056571f40130c8aa35001e15a5cbfcd3f8be6c1fc971cb31e0180eb64670e6626c",
             reason="129 byte key",
         )
-        key := "Jefe".bytes().collect()
-        hasher := Sha512::hmac(key).update(&"what do ya ".bytes().collect())
+        let key: List[u8] = "Jefe".bytes().collect()
+        hasher := Sha512::hmac(key.clone()).update(&"what do ya ".bytes().collect())
         first := hasher.finish()
         assert(hasher.finish() == first, reason="repeat HMAC finish")
         hasher.update(&"want for nothing?".bytes().collect())

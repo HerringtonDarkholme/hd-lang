@@ -3462,7 +3462,7 @@ tests:
 
         fn accept!(&mut self) -> Result[WireIncoming?, ServerError]:
             next := self.arrivals.pop_front()
-            match next:
+            match &next:
                 .Some(incoming) => self.calls.push("accept ${incoming.id.sequence}")
                 .None => self.calls.push("accept none")
             .Ok(next)
@@ -3545,7 +3545,7 @@ tests:
             )
                 .expect("the host stops")
         assert_equal(
-            *host.calls,
+            (*host.calls).clone(),
             [
                 "start 1048576",
                 "accept 1",
@@ -3594,7 +3594,7 @@ tests:
             )
                 .expect("the host stops")
         assert_equal(
-            *seen,
+            (*seen).clone(),
             ["Result.Err(BodyError.TooLarge(limit=4))"],
             reason="whole-body readers refuse it",
         )
@@ -3636,7 +3636,7 @@ tests:
                 Response::status(.NoContent)
             )
                 .expect("the host stops")
-        assert_equal(*handled, ["/"], reason="only the second request ran")
+        assert_equal((*handled).clone(), ["/"], reason="only the second request ran")
         assert(host.calls[2].starts_with("respond 1 400"), reason="the host answer")
         assert_equal(host.calls[3], "finish 1 RequestEnd.Completed", reason="released at once")
 
@@ -3650,7 +3650,7 @@ tests:
             )
                 .expect("a disconnect is no server error")
         assert_equal(
-            *host.calls,
+            (*host.calls).clone(),
             ["start 1048576", "accept 1", "finish 1 RequestEnd.Completed", "accept none"],
             reason="no response; finish once",
         )

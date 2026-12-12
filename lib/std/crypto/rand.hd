@@ -28,4 +28,4 @@ tests:
                 assert_equal(bytes.len(), count, reason="provider count")
                 for index in 0..count:
                     assert_equal(bytes[index], u8(index), reason="provider bytes")
-        assert_equal(provider.counts, [0, 12, 65537], reason="one fill per call")
+        assert_equal(provider.counts.clone(), [0, 12, 65537], reason="one fill per call")

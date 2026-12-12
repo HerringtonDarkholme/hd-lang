@@ -1046,7 +1046,7 @@ tests:
 
     fn round[T < Eq & Debug](value: T) -> List[u8]:
         bytes := wire_encode(&value)
-        assert_equal(wire_decode::[T](bytes), .Some(value))
+        assert_equal(wire_decode::[T](bytes.clone()), .Some(value))
         bytes
 
     it("integers are LEB128, zigzag when signed, at every width and bound"):
@@ -1225,7 +1225,7 @@ tests:
         recorder := box(Recorder { frame: [] })
         let transport: *mut dyn Transport = recorder
         _ := remote::[Counter](transport).add!(4)
-        let mut input = WireIn { bytes: recorder.frame, at: 0 }
+        let mut input = WireIn { bytes: recorder.frame.clone(), at: 0 }
         build := input.leb().unwrap_or(0)
         interface := input.leb().unwrap_or(0)
         head := fn(b: u64, i: u64, object: u64, method: u64, args: List[u8]) -> List[u8]:
@@ -1319,7 +1319,7 @@ tests:
 
     impl Http for Server:
         fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
-            .Ok(http_handler!(*request, self.home))
+            .Ok(http_handler!(request.clone(), self.home))
 
     fn url(text: string) -> Url:
         match Url::parse(text):
@@ -1471,7 +1471,7 @@ tests:
 
     impl Workers for Garbled:
         fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
-            self.reply
+            self.reply.clone()
 
     fn refusal(reply: List[u8]) -> CrossError?:
         match wire_decode::[Reply](reply):

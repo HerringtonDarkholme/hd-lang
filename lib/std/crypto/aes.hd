@@ -430,7 +430,7 @@ tests:
         ]
         for start in 0..16:
             input := [for lane in 0..16 => u8(16 * start + lane)]
-            forward := substitute(input, false)
+            forward := substitute(input.clone(), false)
             for lane in 0..16:
                 assert_equal(forward[lane], expected[16 * start + lane], reason="FIPS S-box")
             assert_equal(substitute(forward, true), input, reason="inverse S-box")
@@ -457,8 +457,8 @@ tests:
         ]:
             keys := expand_key(vector(key))
             expected := vector(ciphertext)
-            assert_equal(encrypt(&keys, plain), expected, reason="FIPS encryption")
-            assert_equal(decrypt(&keys, expected), plain, reason="FIPS inverse")
+            assert_equal(encrypt(&keys, plain.clone()), expected.clone(), reason="FIPS encryption")
+            assert_equal(decrypt(&keys, expected), plain.clone(), reason="FIPS inverse")
 
     it("public AES construction validates key sizes and keeps the expanded key immutable"):
         for length in [0, 1, 15, 17, 23, 25, 31, 33]:
@@ -472,14 +472,14 @@ tests:
                 .Ok(cipher) =>
                     assert_equal(cipher.block_size(), 16, reason="AES block size")
                     plain := [for index in 0..16 => u8(index * 17)]
-                    before := plain
-                    encrypted := cipher.encrypt_block(plain)
+                    before := plain.clone()
+                    encrypted := cipher.encrypt_block(plain.clone())
                     assert_equal(
-                        cipher.decrypt_block(encrypted),
-                        before,
+                        cipher.decrypt_block(encrypted.clone()),
+                        before.clone(),
                         reason="public round trip",
                     )
-                    assert_equal(cipher.encrypt_block(plain), encrypted, reason="key reuse")
+                    assert_equal(cipher.encrypt_block(plain.clone()), encrypted, reason="key reuse")
                     assert_equal(plain, before, reason="input value unchanged")
 
     it("caller-buffer AES preserves surrounding bytes and value aliases"):
@@ -499,11 +499,11 @@ tests:
                 .Err(error) => panic("valid vector key rejected: $error")
                 .Ok(cipher) =>
                     let mut buffer: List[u8] = [9, 9]
-                    buffer.extend(plain)
+                    buffer.extend(plain.clone())
                     buffer.extend([7, 7])
-                    before := buffer
+                    before := buffer.clone()
                     cipher.encrypt_block_into(&mut buffer, 2)
                     assert_equal(buffer.slice(2, 18), vector(ciphertext), reason="FIPS in-place")
                     assert_equal(buffer.slice(0, 2), [9, 9], reason="prefix unchanged")
                     assert_equal(buffer.slice(18, 20), [7, 7], reason="suffix unchanged")
-                    assert_equal(before.slice(2, 18), plain, reason="value alias unchanged")
+                    assert_equal(before.slice(2, 18), plain.clone(), reason="value alias unchanged")

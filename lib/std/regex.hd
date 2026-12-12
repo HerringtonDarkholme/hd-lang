@@ -4437,7 +4437,7 @@ tests:
             regex := match Regex::new(pattern):
                 .Ok(regex) => regex
                 .Err(_) => return false
-            graph := regex.forward.graph
+            graph := &regex.forward.graph
             done := regex.program.ops.len() - 1
             let mut current: List[usize] = [0]
             let at: usize = 0
@@ -4506,7 +4506,7 @@ tests:
         for bound in bounds:
             low := scalar(bound._0)
             high := scalar(bound._1)
-            for point in probes:
+            for point in probes.clone():
                 inside := point >= bound._0 && point <= bound._1
                 text := scalar(point)
                 assert_equal(reads("[$low-$high]", text), inside, reason="[$low-$high] on $point")
@@ -4515,7 +4515,7 @@ tests:
                     !inside,
                     reason="[^$low-$high] on $point",
                 )
-        for point in probes:
+        for point in probes.clone():
             assert_equal(reads(".", scalar(point)), point != 10, reason=". on $point")
         assert(!reads(".", ""))
         assert(!reads(".", "ab"))
@@ -5029,7 +5029,7 @@ tests:
                         rest := usize(size) - usize(place) - width
                         text := "${"e".repeat(usize(place))}$literal${"e".repeat(rest)}"
                         for from in [0, 1, 16, 32, place, place + 1]:
-                            let expected: i64 = if from <= place: place else: -1
+                            let expected: i64 = if from <= place: i64(place) else: -1
                             found := find_literal(text, literal, pair._0, pair._1, usize(from))
                             assert_equal(found, expected)
 

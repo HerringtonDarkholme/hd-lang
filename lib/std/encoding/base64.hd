@@ -463,7 +463,7 @@ tests:
         text := encoding.encode(&bytes)
         assert_equal(
             text,
-            oracle_encode(encoding, bytes),
+            oracle_encode(encoding, bytes.clone()),
             reason="${debug(encoding)} encode at ${bytes.len()}",
         )
         assert_equal(
