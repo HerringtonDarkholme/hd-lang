@@ -51,6 +51,11 @@ pub(crate) struct Keys<'i, 'a> {
     dyn_lends: HashMap<DefId, Hash128>,
     /// The entry's roots and held item ([`Entry::root`], [`Entry::held`]).
     roots: hd_base::HashSet<DefId>,
+    /// Each type's `canon` digest, for the link: every instance's content
+    /// reads the digests the instances before it made, so a nest of
+    /// generic instances over `List[List[...]]` hashes each level once,
+    /// not once per instance that names it.
+    canons: std::sync::Mutex<CanonMemo>,
 }
 
 impl<'i, 'a> Keys<'i, 'a> {
@@ -260,6 +265,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             loans,
             dyn_lends,
             roots,
+            canons: std::sync::Mutex::new(CanonMemo::default()),
         }
     }
 
@@ -290,9 +296,13 @@ impl<'i, 'a> Keys<'i, 'a> {
             h.u64(env.lends(item, t.args[id.idx()]));
             h.u8(u8::from(self.roots.contains(&item)));
             h.str(&format!("{:?}", input.entry.held(item)));
-            let mut memo = CanonMemo::default();
-            let mut canon =
-                |t: Ty| hd_mono::layout::canon(input.pool, &|d| env.path_hash(d), &mut memo, t);
+            let mut canon = |t: Ty| {
+                let mut memo = self
+                    .canons
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                hd_mono::layout::canon(input.pool, &|d| env.path_hash(d), &mut memo, t)
+            };
             let mut calls: Vec<_> = input.collected.calls[id.idx()].iter().collect();
             calls.sort_stable_by_key(|(at, _)| **at);
             h.len(calls.len());
