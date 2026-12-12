@@ -7,10 +7,9 @@ in ordinary hd over the language tier:
 
 - the core `List` and `Map` methods, such as `len`, `push`, `pop`, and
   a map's `get` and `remove`;
-- the `List` methods `view` and `chunks`, and the access and building
+- the `List` methods `span` and `chunks`, and the access and building
   methods such as `get`, `take`, and `extend`;
-- the `ListView[T]` type returned by `view`, `chunks`, and `windows`;
-- the borrowed `Span[T, 'a]` type returned by `span` and `slice`;
+- the borrowed `Span[T, 'a]` type returned by `span`, `chunks`, and `windows`;
 - the uniquely owned `UniqList[T]`, which may hold non-copyable elements;
 - the uniquely owned `UniqMap[K, V]`, which may hold non-copyable values;
 - the `List` helpers, such as `sorted_by_key`, `group_by`, and `windows`,
@@ -213,28 +212,29 @@ and the `std` methods treat it as one.
 ```text
 fn joined(first: List[i32], second: List[i32]) -> List[i32]:
     let mut all = first
-    all.extend(second)  # first is unchanged
+    all.extend(second)  # both inputs have moved
     all
 ```
 
 1. r[std-collections.value.receiver] A `std` method that changes a list or a map, as `extend` does, needs its receiver in a writable place, as `push` does ([`types.coll.writable`](../lang/04-type-system.md#r-types.coll.writable)).
-2. r[std-collections.value.own-copy] Such a change reaches only the receiver's own value. Another copy of the list or the map is unchanged.
+2. r[std-collections.value.own-copy] Binding or passing a list or map by value moves it, and `clone()` explicitly makes an independent copy when supported.
 3. r[std-collections.value.results] A method that returns a list or a map, as `keys`, `filter`, and `chunks` do, returns a new value, which the caller may bind with `let mut` and change.
-4. r[std-collections.value.ref-receiver] Each such method takes `&mut self`. On a map value or a list element, as in `groups[key].extend(more)`, it changes the collection where it is stored, as [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) states for every change through a path.
+4. r[std-collections.value.ref-receiver] Each changing method takes `&mut self`. On a map value or a list element, as in `groups[key].extend(more)`, it changes the collection where it is stored, as [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) states for every change through a path.
+5. r[std-collections.list.literal] A list literal builds one list in source order, consuming each spread in turn, with amortized linear work in the resulting length.
+6. r[std-collections.map.literal] A map literal inserts entries in source order, replacing earlier values for equal keys, with expected linear work in the entry count.
+7. r[std-collections.value.iter-borrow] A constant-time `iter()` borrows the collection and yields `&T` for lists or `(K, &V)` for maps.
+8. r[std-collections.value.iter-consume] A constant-time `into_iter()` on an owned collection moves it into a cursor yielding `T` or `(K, V)` respectively.
 
 ## Core List And Map Methods
 
-`lib/std` declares the core methods of `List[T]` and `Map[K, V]`.
-`len`, `push`, and a map's `get` and `remove` have intrinsic bodies, so
-each call is one operation on the collection's representation. A list's
-or a map's `into_iter` stays in the language tier
-([Built-In Methods](../lang/10-modules.md#built-in-methods)).
+`std.collections.list` and `std.collections.map` declare the core methods
+of `List[T]` and `Map[K, V]`.
 
 | Receiver | Methods |
 | --- | --- |
-| `List[T]` | `len(self) -> usize` |
+| `List[T]` | `len(&self) -> usize` |
 | `List[T]`, changing | `push(&mut self, value: T) -> void`; `pop(&mut self) -> T?`; `insert(&mut self, index: usize, value: T) -> void`; `remove(&mut self, index: usize) -> T`; `clear(&mut self) -> void` |
-| `Map[K, V]` | `len(self) -> usize`; `get(self, key: K) -> V?` |
+| `Map[K, V]` | `len(&self) -> usize`; `get(&self, key: K) -> V?` |
 | `Map[K, V]`, changing | `remove(&mut self, key: K) -> V?` |
 
 1. r[std-collections.core.methods] The methods in the table are normative.
@@ -268,17 +268,17 @@ or a map's `into_iter` stays in the language tier
 
 | Receiver | Methods |
 | --- | --- |
-| `List[T]` | `view(&self, start: usize, end: usize) -> ListView[T]`; `chunks(&self, size: usize) -> List[ListView[T]]` |
+| `List[T]` | `chunks['a](&'a self, size: usize) -> List[Span[T, 'a]]` |
 
-1. r[std-collections.list.chunks.views] `chunks(size)` returns consecutive read-only `ListView[T]` values in order; only the last view may be shorter than `size`.
+1. r[std-collections.list.chunks.views] Only the final span of `chunks(size)` may contain fewer than `size` elements.
 2. r[std-collections.list.chunks.size] A `size` below 1 panics. Panic: `explicit-panic`.
-3. r[std-collections.list.window-snapshot] `chunks` takes `&self`, and `windows` takes `self`; every returned view holds a copy of that list value.
+3. r[std-collections.list.window-snapshot] The spans returned by `chunks` and `windows` borrow the source list for their lifetimes.
 4. r[std-collections.list.window-cost] Both methods create one result list of views and should copy no elements.
 
 ```text
-use std.collections.ListView
+use std.collections.Span
 
-fn pairs(items: List[i32]) -> List[ListView[i32]]:
+fn pairs['a](items: &'a List[i32]) -> List[Span[i32, 'a]]:
     items.chunks(2)  # views of [1, 2] and [3] for [1, 2, 3]
 ```
 
@@ -474,8 +474,8 @@ See also: [List Indexing](../lang/05-expressions.md#list-indexing),
 
 ### Spans
 
-`span` gives a read-only live view of a list. Unlike `ListView`, a span
-borrows the caller's list instead of holding a snapshot value:
+`span` gives a read-only live view of a list by borrowing it.
+
 
 ```text
 use std.collections.Span
@@ -564,6 +564,37 @@ relative to the view, and every mutation preserves the list's length.
 > **Why.** `SpanMut` exposes in-place element updates while the existing
 > exclusive-borrow rules prevent changing the source list behind the view.
 
+### Borrowing List Operations
+
+These methods borrow their receiver, while the free function `counts` consumes its argument.
+Costs count each callback, comparison, hash, and element copy as one operation.
+Here `n` is the list length.
+
+For example, `[3, 1, 3].unique()` gives `[3, 1]`.
+
+1. r[std-collections.list.map] `map(f)` calls `f` on each borrowed element in order and builds a list of the results in linear time.
+2. r[std-collections.list.filter] `filter(keep)` makes one linear pass, copying matching elements in order.
+3. r[std-collections.list.flat-map] `flat_map(f)` consumes the iterables returned by `f` in order, taking time linear in input and output lengths together.
+4. r[std-collections.list.find] `find(test)` examines elements through the first match, returning its copy in `.Some` or `.None` after an unsuccessful linear scan.
+5. r[std-collections.list.enumerate] `enumerate()` creates a borrowing cursor in constant time, yielding each zero-based index paired with its element reference.
+6. r[std-collections.list.zip] `zip(&other)` borrows both lists and copies corresponding pairs in time linear in the shorter length.
+7. r[std-collections.list.span] `span()` borrows the entire list as a read-only `Span` in constant time.
+8. r[std-collections.list.span-mut] `span_mut()` exclusively borrows the entire list as a writable `SpanMut` in constant time.
+9. r[std-collections.list.chunks] `chunks(size)` partitions the list into consecutive spans in order, taking constant time per span.
+10. r[std-collections.list.windows] `windows(size)` returns a span for each full run of `size` consecutive elements, taking constant time per span.
+11. r[std-collections.list.partition] `partition(keep)` stably copies elements into matching and remaining lists in one linear pass.
+12. r[std-collections.list.group-by] `group_by(key)` builds ordered lists of copies by key in expected linear time.
+13. r[std-collections.list.counts] `counts(items)` consumes the list and tallies each distinct element in expected linear time.
+14. r[std-collections.list.unique] `unique()` copies first occurrences in input order in expected linear time.
+15. r[std-collections.list.join] `join(separator)` inserts the separator between consecutive strings in time linear in the element count plus output bytes.
+16. r[std-collections.list.sum] `sum()` starts at zero and performs one addition per element in order.
+17. r[std-collections.list.min] `min()` selects the first minimum in one linear scan.
+18. r[std-collections.list.max] `max()` selects the last maximum in one linear scan.
+19. r[std-collections.list.min-by-key] `min_by_key(key)` selects the first minimum key's element in one pass, evaluating each key once.
+20. r[std-collections.list.max-by-key] `max_by_key(key)` selects the last maximum key's element in one pass, evaluating each key once.
+21. r[std-collections.list.sorted] `sorted()` returns a stable ascending copy using O(n log n) comparisons.
+22. r[std-collections.list.sorted-by] `sorted_by(compare)` returns a stable copy ordered by O(n log n) calls to `compare`.
+23. r[std-collections.list.sorted-by-key] `sorted_by_key(key)` stably sorts a copy using one key evaluation per element and O(n log n) key comparisons.
 
 ## List Helpers
 
@@ -571,7 +602,7 @@ relative to the view, and every mutation preserves the list's length.
 list without a hand-written loop:
 
 ```text
-use std.collections.ListView
+use std.collections.Span
 
 struct Task:
     name: string
@@ -587,7 +618,7 @@ fn by_owner(tasks: List[Task]) -> Map[string, List[Task]]:
 fn has_long(tasks: List[Task]) -> bool:
     tasks.any(fn(task: &Task) -> bool: task.hours > 8)
 
-fn steps(readings: List[i32]) -> List[ListView[i32]]:
+fn steps['a](readings: &'a List[i32]) -> List[Span[i32, 'a]]:
     readings.windows(2)  # views of [1, 4] and [4, 9] for [1, 4, 9]
 
 fn shortest(tasks: List[Task]) -> Task?:
@@ -599,7 +630,7 @@ fn owners(tasks: List[Task]) -> List[string]:
 
 | Receiver | Methods |
 | --- | --- |
-| `List[T]` | `sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> List[T]`; `group_by[K < Eq & Hash, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> Map[K, List[T]]`; `partition[F < ?Copy & FnMut(&T) -> bool](&self, keep: F) -> (List[T], List[T])`; `any[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> bool`; `all[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> bool`; `find[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> T?`; `flat_map[U, I < Iterable[U], F < ?Copy & FnMut(&T) -> I](&self, transform: F) -> List[U]`; `windows(&self, size: usize) -> List[ListView[T]]` |
+| `List[T]` | `sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> List[T]`; `group_by[K < Eq & Hash, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> Map[K, List[T]]`; `partition[F < ?Copy & FnMut(&T) -> bool](&self, keep: F) -> (List[T], List[T])`; `any[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> bool`; `all[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> bool`; `find[F < ?Copy & FnMut(&T) -> bool](&self, test: F) -> T?`; `flat_map[U, I < Iterable[U], F < ?Copy & FnMut(&T) -> I](&self, transform: F) -> List[U]`; `windows['a](&'a self, size: usize) -> List[Span[T, 'a]]` |
 | `List[T]` | `min_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> T?`; `max_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, key: F) -> T?` |
 | `List[T]`, when `T < Eq` | `contains(&self, value: &T) -> bool`; `index_of(&self, value: T) -> usize?`; `dedup(&mut self) -> void` |
 | `List[T]`, when `T < Eq & Hash` | `unique(&self) -> List[T]` |
@@ -618,7 +649,7 @@ fn owners(tasks: List[Task]) -> List[string]:
 10. r[std-collections.helper.find-copy] `find(test)` returns a copy of the first element for which `test` is true in `.Some`, or `.None` when there is none.
 11. r[std-collections.helper.short-circuit] `any`, `all`, and `find` call `test` on no element after the first one that decides the result.
 12. r[std-collections.helper.flat-map.iterable-borrow] `flat_map(transform)` borrows each source element for `transform` and appends every returned iterable's item into one result list, in source order.
-13. r[std-collections.helper.windows.views] `windows(size)` returns overlapping `ListView[T]` values of `size` elements, in starting-index order.
+13. r[std-collections.helper.windows.views] `windows(size)` orders its read-only spans by increasing starting index.
 14. r[std-collections.helper.windows.short] A list with fewer than `size` elements gives `[]`.
 15. r[std-collections.helper.windows.size] A `size` below 1 panics, as it does for `chunks`. Panic: `explicit-panic`.
 16. r[std-collections.helper.contains-borrowed] `contains(value: &T)` is true when an element equals the borrowed value by `Eq`. `index_of(value)` returns the index of the first such element in `.Some`, or `.None`.
@@ -795,21 +826,20 @@ use std.collections.Deque
 
 fn with_last(queue: Deque[string]) -> Deque[string]:
     let mut own = queue
-    own.push_back("last")  # the caller's deque is unchanged
+    own.push_back("last")
     own
 
 fn enqueue(queue: &mut Deque[string], name: string) -> void:
     queue.push_back(name)  # changes the caller's deque
 ```
 
-1. r[std-collections.struct.value] `Set[T]`, `Deque[T]`, and `Heap[T]` are structs, so each is a value. Binding, assigning, passing, returning, and storing one copies it, and a change to one copy leaves every other copy unchanged.
-2. r[std-collections.struct.cost] A copy shares its source's elements until one of the two changes, as a list does ([`types.coll.copy-on-write`](../lang/04-type-system.md#r-types.coll.copy-on-write)).
+1. r[std-collections.struct.value] Binding, assigning, passing, returning, or storing a `Set`, `Deque`, or `Heap` by value moves its backing collection.
+2. r[std-collections.struct.cost] Moving one of these collections transfers its storage in constant time.
 3. r[std-collections.struct.receiver-mut] Methods that change a collection, such as `push_back`, `insert`, and `pop`, take `&mut self`.
 4. r[std-collections.struct.lend-or-box] A function that changes the caller's set, deque, or heap takes `&mut Set[T]`, `&mut Deque[T]`, or `&mut Heap[T]`, and a change through it changes the place it refers to. A collection that two holders keep is boxed, as `box(queue)`, which gives a `*mut Deque[T]`.
 
 > **Why.** These types were shared objects. As values they follow the
-> list they wrap: a copy is cheap until it changes, and sharing is
-> written where it happens.
+> collection they wrap, so a move transfers ownership and a borrow permits temporary access.
 
 See also: [Reference Receivers](../lang/07-functions.md#reference-receivers)
 for temporary calls and `not-writable` on read-only places.
@@ -842,12 +872,12 @@ fn distinct(words: List[string]) -> Set[string]:
 | `len`, `is_empty` | `len(&self) -> usize`; `is_empty(&self) -> bool` |
 | `contains` | `contains(&self, value: &T) -> bool` |
 | `insert`, `remove` | `insert(&mut self, value: T) -> bool`, and the same for `remove` |
-| `union`, `intersection` | `union(&self, other: &Set[T]) -> Union[T]`; `intersection(&self, other: &Set[T]) -> Intersection[T]` |
+| `union`, `intersection` | `union['a](&'a self, other: &'a Set[T]) -> Union[T, 'a]`; `intersection['a](&'a self, other: &'a Set[T]) -> Intersection[T, 'a]` |
 | changes | `clear(&mut self) -> void`; `retain[F < ?Copy & FnMut(&T) -> bool](&mut self, keep: F) -> void`; `extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void` |
 | draining | `drain['a](&'a mut self) -> SetDrain[T, 'a]` |
-| differences | `difference(&self, other: &Set[T]) -> Difference[T]`; `symmetric_difference(&self, other: &Set[T]) -> SymmetricDifference[T]` |
+| differences | `difference['a](&'a self, other: &'a Set[T]) -> Difference[T, 'a]`; `symmetric_difference['a](&'a self, other: &'a Set[T]) -> SymmetricDifference[T, 'a]` |
 | relations | `is_subset(&self, other: &Set[T]) -> bool`; `is_superset(&self, other: &Set[T]) -> bool`; `is_disjoint(&self, other: &Set[T]) -> bool` |
-| iteration | `Iterable[T]` |
+| iteration | `iter['a](&'a self) -> SetIter[T, 'a]` and `Iterable[T]` for both `Set[T]` and `&Set[T]` |
 | `collect` | `FromIterator[T]` |
 | equality | `Eq` |
 | `Debug` | when `T < Debug` |
@@ -859,8 +889,8 @@ fn distinct(words: List[string]) -> Set[string]:
 5. r[std-collections.set.insert] `insert(value)` adds `value` and returns `true` when the set has no element equal to it. Otherwise it changes nothing and returns `false`.
 6. r[std-collections.set.remove] `remove(value)` removes the element equal to `value` and returns `true`. When there is none, it changes nothing and returns `false`.
 7. r[std-collections.set.iter] Iterating a set yields its elements in the order that a map's keys would have after the same inserts and removes, by [`types.map.order.deterministic`](../lang/04-type-system.md#r-types.map.order.deterministic).
-8. r[std-collections.set.cursor] A set's cursor type is `SetIter[T]`, which `std.collections` declares with private fields.
-9. r[std-collections.set.snapshot] Iterating a set walks the set as it was when `into_iter` was called. An `insert` or a `remove` while the loop runs changes the set but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a map.
+8. r[std-collections.set.cursor] `SetIter[T, 'a]` and `SetIntoIter[T]` both implement `Iterator[T]`.
+9. r[std-collections.set.snapshot] To change the original set during traversal, iterate an explicit clone.
 10. r[std-collections.set.eq] Two sets are equal when each element of one equals an element of the other, in any order.
 11. r[std-collections.set.collect-distinct] A set implements `FromIterator[T]`. The collected set holds each distinct item once, and an empty iterator gives an empty set.
 12. r[std-collections.set.with-capacity] `with_capacity(capacity)` returns an empty set whose first `capacity` distinct insertions need no growth.
@@ -872,14 +902,15 @@ fn distinct(words: List[string]) -> Set[string]:
 18. r[std-collections.set.drain.borrowed] `drain()` empties the set and returns a non-copyable `SetDrain[T, 'a]` holding its mutable borrow and yielding removed elements in their original order.
 19. r[std-collections.set.drain.type] `std.collections` declares `SetDrain[T < Eq & Hash, 'a]` with private fields and implementations of `Iterator[T]` and `ExactSizeIterator[T]`.
 20. r[std-collections.set.drain.exact-size] A drain's `len()` is the number of unvisited removed elements; dropping it discards those elements and leaves other set copies unchanged.
-21. r[std-collections.set.difference.type] `std.collections` declares `Difference[T < Eq & Hash]` with private fields, implementing `Iterator[T]`.
-22. r[std-collections.set.difference.snapshots] `difference(other)` lazily yields elements belonging to this set but not `other`, in this set's order, over snapshots of both sets.
-23. r[std-collections.set.symmetric-difference.type] `std.collections` declares `SymmetricDifference[T < Eq & Hash]` with private fields, implementing `Iterator[T]`.
-24. r[std-collections.set.symmetric-difference.snapshots] `symmetric_difference(other)` lazily yields this set's difference followed by the other set's difference, over snapshots of both sets.
+21. r[std-collections.set.difference.type] `std.collections` declares `Difference[T < Eq & Hash, 'a]` with private fields, implementing `Iterator[T]`.
+22. r[std-collections.set.difference.snapshots] `difference(other)` lazily yields elements belonging to this set but not `other`, in this set's order, while borrowing both sets.
+23. r[std-collections.set.symmetric-difference.type] `std.collections` declares `SymmetricDifference[T < Eq & Hash, 'a]` with private fields, implementing `Iterator[T]`.
+24. r[std-collections.set.symmetric-difference.snapshots] `symmetric_difference(other)` lazily yields this set's difference followed by the other set's difference, while borrowing both sets.
 25. r[std-collections.set.relation.subset] `is_subset(other)` is true exactly when every element of this set belongs to `other`, including when this set is empty.
 26. r[std-collections.set.relation.superset] `is_superset(other)` returns `other.is_subset(self)`.
 27. r[std-collections.set.relation.disjoint] `is_disjoint(other)` is true exactly when no element belongs to both sets; it searches the smaller set first.
-
+28. r[std-collections.set.iter.borrow] `set.iter()` and `(&set).into_iter()` create a borrowing cursor in constant time, yielding keys by value in set order.
+29. r[std-collections.set.iter.consume] `set.into_iter()` moves the set into a cursor in constant time and yields its elements in set order.
 
 > **Note.** `lib/std` builds a set over a `Map` whose values carry no
 > meaning, so `insert`, `remove`, and `contains` take expected constant
@@ -888,9 +919,7 @@ fn distinct(words: List[string]) -> Set[string]:
 > **Why.** `insert` and `remove` report whether they changed the set, as
 > Rust's `HashSet` methods do, so a loop that skips duplicates needs no
 > second lookup. A set iterates in a map's deterministic order, so its
-> iteration and `Debug` text are the same in every run. A set is a value,
-> so a loop walks a snapshot of it, as a loop over a map does.
-
+> iteration and `Debug` text are the same in every run.
 
 ## Deque
 
@@ -1095,7 +1124,7 @@ fn merged(head: List[i32], tail: List[i32]) -> List[i32]:
 
 | Receiver | Methods |
 | --- | --- |
-| `List[T]` | `get(&self, index: usize) -> T?`; `is_empty(&self) -> bool`; `first(&self) -> T?`; `last(&self) -> T?`; `take(&self, count: usize) -> List[T]`; `filter[F < ?Copy & FnMut(&T) -> bool](&self, keep: F) -> List[T]`; `reversed(&self) -> List[T]`; `sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]`; `zip[U](&self, other: List[U]) -> List[(T, U)]` |
+| `List[T]` | `get(&self, index: usize) -> T?`; `is_empty(&self) -> bool`; `first(&self) -> T?`; `last(&self) -> T?`; `take(&self, count: usize) -> List[T]`; `filter[F < ?Copy & FnMut(&T) -> bool](&self, keep: F) -> List[T]`; `reversed(&self) -> List[T]`; `sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]`; `zip[U < Copy](&self, other: &List[U]) -> List[(T, U)]` |
 | `List[T]`, changing | `extend(&mut self, other: List[T]) -> void`; `retain[F < ?Copy & FnMut(&T) -> bool](&mut self, keep: F) -> void`; `sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void`; `sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void`; `swap(&mut self, a: usize, b: usize) -> void` |
 
 1. r[std-collections.access.get-copy] `get(index)` returns `.Some` of a copy of the element at `index`, or `.None` when `index` is not less than `len()`. It never panics.

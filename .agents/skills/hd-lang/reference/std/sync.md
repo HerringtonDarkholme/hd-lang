@@ -367,7 +367,7 @@ pub struct Mutex[T < ?Copy & Send & Sync]:
     # private fields omitted
 ```
 
-A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `UniqList` and `UniqMap` among them.
+A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `List` and `Map` among them.
 See [std-sync.mutex.holds](spec/std/sync.md#r-std-sync.mutex.holds).
 
 <a id="Mutex.new"></a>

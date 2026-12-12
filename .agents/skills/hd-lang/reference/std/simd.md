@@ -116,7 +116,7 @@ pub fn lanes() -> usize
 ### `Simd.load`
 
 ```hd
-pub fn load(items: &UniqList[T], at: usize) -> Simd[T, N]
+pub fn load(items: &List[T], at: usize) -> Simd[T, N]
 ```
 
 The `N` items of `items` from `at`. Checks `at <= len && N <= len - at` once, else panics `index-out-of-bounds`.
@@ -125,7 +125,7 @@ The `N` items of `items` from `at`. Checks `at <= len && N <= len - at` once, el
 ### `Simd.load_or`
 
 ```hd
-pub fn load_or(items: &UniqList[T], at: usize, fill: T) -> Simd[T, N]
+pub fn load_or(items: &List[T], at: usize, fill: T) -> Simd[T, N]
 ```
 
 The items of `items` from `at`; a lane past the end is `fill`. Never panics, `at = usize::MAX` included. One full load when `N` items remain.
@@ -134,7 +134,7 @@ The items of `items` from `at`; a lane past the end is `fill`. Never panics, `at
 ### `Simd.store`
 
 ```hd
-pub fn store(self, items: &mut UniqList[T], at: usize) -> void
+pub fn store(self, items: &mut List[T], at: usize) -> void
 ```
 
 Writes the lanes over the `N` items of `items` from `at`: the bounds check of `load`, then one vector store.
@@ -143,7 +143,7 @@ Writes the lanes over the `N` items of `items` from `at`: the bounds check of `l
 ### `Simd.store_select`
 
 ```hd
-pub fn store_select(self, items: &mut UniqList[T], at: usize, enable: Mask[T, N]) -> void
+pub fn store_select(self, items: &mut List[T], at: usize, enable: Mask[T, N]) -> void
 ```
 
 Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list; skips the rest. Never panics, `at = usize::MAX` included.

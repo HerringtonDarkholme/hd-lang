@@ -158,7 +158,7 @@ See [std-cmp.deep-equal.trait-ref](spec/std/cmp.md#r-std-cmp.deep-equal.trait-re
 ## `deep_equal`
 
 ```hd
-pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool
+pub fn deep_equal[T < ?Copy & DeepEq](left: T, right: T) -> bool
 ```
 
 Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.
