@@ -51,18 +51,16 @@ pub(super) fn hidden_reads_of(
             Some((l, true)) if hidden[l.idx()] => Some(l),
             _ => None,
         };
-        match b.tags[i] {
-            Tag::Read => {
-                if let Some(l) = whole(i) {
-                    reads.entry(l).or_default().push(w(i));
-                }
-            }
-            Tag::Ref => {
-                if let Some(l) = whole(i) {
-                    held.insert(l);
-                }
-            }
-            _ => {}
+        // Only whole-local reads and references matter here.
+        let tag = b.tags[i];
+        if tag != Tag::Read && tag != Tag::Ref {
+            continue;
+        }
+        let Some(l) = whole(i) else { continue };
+        if tag == Tag::Read {
+            reads.entry(l).or_default().push(w(i));
+        } else {
+            held.insert(l);
         }
     }
     (reads, held)

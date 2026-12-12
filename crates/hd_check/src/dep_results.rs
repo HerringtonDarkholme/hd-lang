@@ -4082,42 +4082,39 @@ impl Ck<'_, '_> {
         crate::work::fn_input_trace();
         memo.insert(t, None);
         let mut steps: Vec<(Vec<Part>, Ty)> = Vec::new();
-        match pool.get(t) {
-            TyData::Ref { inner, .. } => steps.push((vec![Part::Proj(Proj::Deref)], inner)),
-            TyData::Adt(AdtId::Product { .. }, args) => {
-                for (j, &a) in pool.list_items(args).iter().enumerate() {
-                    steps.push((vec![Part::Proj(Proj::Field(w(j)))], a));
-                }
+        // Only references, tuples, lists, structs and enums have parts to step into.
+        let data = pool.get(t);
+        if let TyData::Ref { inner, .. } = data {
+            steps.push((vec![Part::Proj(Proj::Deref)], inner));
+        } else if let TyData::Adt(AdtId::Product { .. }, args) = data {
+            for (j, &a) in pool.list_items(args).iter().enumerate() {
+                steps.push((vec![Part::Proj(Proj::Field(w(j)))], a));
             }
-            TyData::Adt(AdtId::Declared(def), args) if def == self.cx.names.known.list => {
+        } else if let TyData::Adt(AdtId::Declared(def), args) = data {
+            if def == self.cx.names.known.list {
                 if let Some(&a) = pool.list_items(args).first() {
                     steps.push((vec![Part::Proj(Proj::Elem(hd_tir::ir::Ref(NONE)))], a));
                 }
-            }
-            TyData::Adt(AdtId::Declared(def), args) if def.get().is_some() => {
+            } else if def.get().is_some() {
                 let args = pool.list_items(args);
                 let field = |f: &hd_resolve::Field| pool.subst_owner(f.ty, def, args);
-                match self.cx.lookup.item(def).map(|it| &it.data) {
-                    Some(ItemData::Struct(fs, _)) => {
-                        for (j, f) in fs.iter().enumerate() {
-                            steps.push((vec![Part::Proj(Proj::Field(w(j)))], field(f)));
+                let item = self.cx.lookup.item(def).map(|it| &it.data);
+                if let Some(ItemData::Struct(fs, _)) = item {
+                    for (j, f) in fs.iter().enumerate() {
+                        steps.push((vec![Part::Proj(Proj::Field(w(j)))], field(f)));
+                    }
+                } else if let Some(ItemData::Enum { variants, .. }) = item {
+                    for (k, v) in variants.iter().enumerate() {
+                        for (j, f) in v.fields.iter().enumerate() {
+                            let at = vec![
+                                Part::Proj(Proj::Variant(w(k))),
+                                Part::Proj(Proj::Field(w(j))),
+                            ];
+                            steps.push((at, field(f)));
                         }
                     }
-                    Some(ItemData::Enum { variants, .. }) => {
-                        for (k, v) in variants.iter().enumerate() {
-                            for (j, f) in v.fields.iter().enumerate() {
-                                let at = vec![
-                                    Part::Proj(Proj::Variant(w(k))),
-                                    Part::Proj(Proj::Field(w(j))),
-                                ];
-                                steps.push((at, field(f)));
-                            }
-                        }
-                    }
-                    _ => {}
                 }
             }
-            _ => {}
         }
         let (mut out, mut cut) = (Vec::new(), false);
         for (at, inner) in steps {
