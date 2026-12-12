@@ -52,8 +52,8 @@ fn corrupt_ownership_metadata_from_a_real_program_is_rejected() {
             build_on(&MemoryStore::default(), source, &packages, jobs);
         }
         let (variants, corrupted) = metadata_checks();
-        assert_eq!(variants, Some([1; 3]), "at {jobs:?} jobs");
+        assert_eq!(variants, Some([1; 2]), "at {jobs:?} jobs");
         let corrupted = corrupted.expect("active corruption checks");
-        assert_eq!(corrupted, [1; 16], "at {jobs:?} jobs");
+        assert_eq!(corrupted, [1; 14], "at {jobs:?} jobs");
     }
 }

@@ -208,7 +208,7 @@ fn leaves(
     match b.tags[i] {
         Tag::Read => b.data[i][1] != ReadMode::Move as u32,
         Tag::Ref => b.data[i][1] & ref_word::MUT == 0,
-        Tag::Prim | Tag::NewStruct | Tag::CopyStruct | Tag::NewList | Tag::NewMap => true,
+        Tag::Prim | Tag::NewStruct | Tag::CopyStruct => true,
         Tag::Call => b.callee(i).is_some_and(|c| !cx.may_write(&c)),
         Tag::IsUnique => {
             let check = f.resolve(b, topo, b.data[i][0], i);

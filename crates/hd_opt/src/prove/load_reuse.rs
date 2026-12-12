@@ -94,14 +94,6 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
     let (topo, sets, n) = (&f.topo, &f.sets, b.len());
     let stored = |sub, local| super::stored(b, sub, local);
     let defs = Defs::new(b, topo, &f.nest, sets, &stored, Some(cx));
-    // A collection change's operand reads its place from its root right
-    // after the place's `IsUnique` (invariant 23): it restarts at no read.
-    let mut operand = vec![false; n];
-    for (_, v) in (0..n).flat_map(|c| hd_tir::own::changed(b, c)) {
-        if let Some(r) = hd_tir::ir::Ref(v).as_inst().filter(|r| (r.0 as usize) < n) {
-            operand[r.0 as usize] = true;
-        }
-    }
     // `any[i]`: the writes before `i` that kill an apart key. `keyed`: the
     // stores of an uncounted value to a field of a referent, by root local
     // and by root and field.
@@ -135,8 +127,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         if f.awaits[sub as usize] {
             continue;
         }
-        if !operand[i]
-            && let Some((part, place, ty)) = candidate(b, cx, i)
+        if let Some((part, place, ty)) = candidate(b, cx, i)
             && let Some(key) = key(&defs, &place, x)
             && let Some(class) = class_of(b, cx, &defs, key)
             && fixed(b, sets, &cell, defs.local(key) as usize)

@@ -73,14 +73,6 @@ impl Ck<'_, '_> {
         Some((Ref(list), Ref(index)))
     }
 
-    /// An element store `e[i] = v` changes a collection value through a
-    /// writable place (`types.coll.writable`).
-    pub(crate) fn check_store_target(&mut self, (br, bt): (Ref, Ty), at: NodeRef<'_>) {
-        if self.is_coll_ty(bt) {
-            self.coll_change(br, bt, "this store", at);
-        }
-    }
-
     /// Whether a trait, or one of its supertraits, has a `mut self` or
     /// `&mut self` method: a mutable requirement trait
     /// (`req.mut.trait-changing`).

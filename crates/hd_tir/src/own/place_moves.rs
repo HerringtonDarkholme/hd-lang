@@ -64,9 +64,7 @@ use hd_base::{HashMap, SliceSort as _};
 
 use super::flow::{Backward, BitArena, Flow, Forward, Suites, backward_blocks, forward};
 use super::{Operand, OwnCx, Role, operands, splice};
-use crate::ir::{
-    Body, DEREF, Loc, NONE, Nest, Proj, ReadMode, Ref, Root, Tag, Topology, place, u32_of,
-};
+use crate::ir::{Body, DEREF, Loc, NONE, Nest, ReadMode, Ref, Root, Tag, Topology, place, u32_of};
 use hd_types::Ty;
 
 /// An element index read from a local, in a key: the local, not the read.
@@ -672,11 +670,7 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: 
         if !t.mutable[r as usize] {
             continue;
         }
-        let map_value = b
-            .view(b.data[i][0])
-            .steps(b)
-            .any(|p| matches!(p, Proj::Elem(ix) if super::insert::entry(b, ix.0).is_some()));
-        if s.first() != Some(&DEREF) || s[1..].contains(&DEREF) || map_value {
+        if s.first() != Some(&DEREF) || s[1..].contains(&DEREF) {
             continue;
         }
         let next = u32_of(t.bit_root.len());

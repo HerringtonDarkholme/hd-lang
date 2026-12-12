@@ -11,7 +11,7 @@
 use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::{Code, FixSafety};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{ChoiceKind, IntrinsicOp, NONE, Ref, Tag, local_flags};
+use hd_tir::ir::{ChoiceKind, NONE, Ref, Tag, local_flags};
 use hd_types::{Ty, TyData};
 
 use crate::body::Ck;
@@ -251,39 +251,6 @@ impl Ck<'_, '_> {
         })
     }
 
-    /// The `Intrinsic` operation a call of `method` is, for the `List`
-    /// and `Map` methods of `lib/std/collections` with `@intrinsic(key)`
-    /// ([`IntrinsicOp::from_key`]).
-    pub(crate) fn coll_intrinsic(&self, method: DefId) -> Option<IntrinsicOp> {
-        let key = self
-            .cx
-            .lookup
-            .item(method)
-            .and_then(hd_resolve::Item::intrinsic)?;
-        IntrinsicOp::from_key(self.cx.names.text(key))
-    }
-
-    /// Whether `method` is a `List` or `Map` intrinsic that changes its
-    /// collection, `push` or a map's `remove`. A call of one reads the
-    /// receiver and changes the place it read, as a store to an element
-    /// does (`types.coll.writable.call`, [`Self::coll_change`]), so it
-    /// takes no address and the collection stays in its local; a method
-    /// reference to one takes `&mut self` (`fn.ref.bound.address`).
-    pub(crate) fn changes_in_place(&self, method: DefId) -> bool {
-        matches!(
-            self.coll_intrinsic(method),
-            Some(IntrinsicOp::ListPush | IntrinsicOp::MapRemove)
-        )
-    }
-
-    /// [`Self::changes_in_place`] for the method `name` on a receiver of
-    /// type `t`.
-    pub(crate) fn changes_in_place_named(&mut self, t: Ty, name: &str) -> StageResult<bool> {
-        Ok(self
-            .receiver_method(t, name)?
-            .is_some_and(|method| self.changes_in_place(method)))
-    }
-
     /// Whether reference type `t` has a method `name` of its own that
     /// takes the reference by value, as `impl Iterator for &mut I` gives
     /// `last(self)` (`ref.read.auto.by-value`). An impl whose head fits
@@ -315,25 +282,17 @@ impl Ck<'_, '_> {
     /// takes `&self` or `&mut self` and `base` is place-shaped
     /// (`fn.method.auto-address`), it is the reference to the place and
     /// the type of the value it refers to; a receiver that already is a
-    /// reference is passed on. Otherwise it is `base`'s value, as for a
-    /// `call` of a method that changes a collection in place
-    /// ([`Self::changes_in_place`]); a bound reference (`!call`) to one
-    /// takes the address.
+    /// reference is passed on. Otherwise it is `base`'s value.
     ///
     /// A `&self` or `&mut self` receiver's address is a local reference,
     /// for a call and a bound method reference alike
     /// ([`hd_tir::ir::ref_word::LOCAL`]).
-    pub(crate) fn auto_address(
-        &mut self,
-        base: NodeRef<'_>,
-        name: &str,
-        call: bool,
-    ) -> StageResult<Receiver> {
+    pub(crate) fn auto_address(&mut self, base: NodeRef<'_>, name: &str) -> StageResult<Receiver> {
         // The root slot belongs to this receiver: a root parked here is
         // taken by the receiver's own check before this returns, so no
         // checked value outlives the expression that stands for it.
         let outer = self.place_root.take();
-        let r = self.receiver_of(base, name, call);
+        let r = self.receiver_of(base, name);
         debug_assert!(
             r.is_err() || self.place_root.is_none(),
             "a receiver's check takes its parked root"
@@ -415,7 +374,7 @@ impl Ck<'_, '_> {
     }
 
     /// [`Self::auto_address`] with the root slot free.
-    fn receiver_of(&mut self, base: NodeRef<'_>, name: &str, call: bool) -> StageResult<Receiver> {
+    fn receiver_of(&mut self, base: NodeRef<'_>, name: &str) -> StageResult<Receiver> {
         let Some(bt) = self.receiver_place_ty(base)? else {
             return self.value_receiver(base);
         };
@@ -425,9 +384,6 @@ impl Ck<'_, '_> {
             None => bt,
         };
         let method = self.receiver_method(vt, name)?;
-        if call && method.is_some_and(|m| self.changes_in_place(m)) {
-            return self.value_receiver(base);
-        }
         // A method promoted from an embedded struct takes the address of
         // that part of the place (`names.promoted.path`).
         let mut part = Vec::new();
@@ -645,15 +601,6 @@ impl Ck<'_, '_> {
             self.counted_self_on_value(n, name, true);
             return self.new_object_ref(recv, rt, mutable, n).0;
         }
-        // A list or a map that is no place, such as a map value, changes
-        // in place as a nested write does (`types.coll.nested`): the call
-        // refers to the collection where it is stored, with no copy.
-        if mutable && self.is_coll_ty(rt) {
-            if !self.coll_change(recv, rt, "this call", n) {
-                return recv;
-            }
-            return self.new_object_ref(recv, rt, true, n).0;
-        }
         if mutable {
             self.not_a_place_receiver(name, n);
             return recv;
@@ -679,7 +626,6 @@ impl Ck<'_, '_> {
             && mutable
             && !counted
             && self.ref_of(self.b.ty_of(recv)).is_none()
-            && !self.is_coll_ty(rt)
         {
             let r = self.new_object_ref(recv, rt, true, n).0;
             return self.local_receiver(r);

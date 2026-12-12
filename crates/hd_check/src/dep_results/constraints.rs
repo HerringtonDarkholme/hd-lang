@@ -5,7 +5,7 @@
 
 use hd_base::{HashMap, HashSet, NodeIdx, SliceSort as _};
 use hd_resolve::ItemData;
-use hd_tir::ir::{IntrinsicOp, NONE, PlaceRoot, Proj, Role, Tag, Word, slots};
+use hd_tir::ir::{NONE, PlaceRoot, Proj, Role, Tag, Word, slots};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
@@ -16,11 +16,11 @@ use super::{
     call_arg_ty, closure_allows, intrinsic_ops, local_ref, referent, returned, scoped_uses, site,
     source_arg, w,
 };
-use crate::local_refs::{capturing_field, holds_local_ref};
+use crate::local_refs::capturing_field;
 use crate::regions::{Category, Constraints, Edge, Loan, Region, RegionTable, Solution};
 
 mod exclusive;
-pub(super) use exclusive::{elem_receiver, elem_ref, writes_place};
+pub(super) use exclusive::{elem_ref, writes_place};
 
 #[cfg(feature = "testing")]
 pub(super) fn testing_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {
@@ -1197,12 +1197,7 @@ impl Gen<'_, '_> {
                     kept.push((v, Category::FieldCapture, held));
                 }
             }
-            Tag::NewStruct
-            | Tag::CopyStruct
-            | Tag::NewVariant
-            | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap => {
+            Tag::NewStruct | Tag::CopyStruct | Tag::NewVariant | Tag::NewTuple => {
                 parts(&consume, Category::FieldCapture, false);
                 // A field of a type parameter keeps what it captures in the
                 // struct's slot (`ref.generic.outlives.field`), and one that
@@ -1518,34 +1513,7 @@ impl Gen<'_, '_> {
             }
             Tag::Intrinsic => {
                 let ops = intrinsic_ops(b, iu);
-                if matches!(
-                    IntrinsicOp::from_u32(a),
-                    Some(IntrinsicOp::MapSlotEntry | IntrinsicOp::MapSlotEntryMut)
-                ) {
-                    // The loop lends its snapshot's slots for this step.
-                    // Its pattern is the origin's scope, including when a
-                    // holder would otherwise carry a previous iteration.
-                    for &slot in &self.s.ls.of(me.1).tops {
-                        self.seed(me.0[slot], Origin::Hidden(i));
-                    }
-                }
-                let keeps = matches!(
-                    IntrinsicOp::from_u32(a),
-                    Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill | IntrinsicOp::MapSet)
-                );
-                if let Some((&coll, kept)) = ops.split_first()
-                    && keeps
-                    && self.s.ty(coll).is_some_and(|t| holds_local_ref(pool, t))
-                    && b.tags[coll as usize] == Tag::Read
-                {
-                    for &v in kept {
-                        if let Some(v) = self.val(v).filter(|v| holds_local_ref(pool, v.1)) {
-                            self.store(b.data[coll as usize][0], &v, true);
-                            self.caller_store(b.data[coll as usize][0], &v, true);
-                        }
-                    }
-                }
-                // A collection intrinsic's result holds what its operands hold.
+                // An intrinsic's result holds what its operands hold.
                 for &v in ops {
                     if let Some(v) = self.val(v) {
                         self.relate(&v, &me, false, true);

@@ -75,8 +75,7 @@ use super::{
     Loc, Operand, OwnCx, OwnScratch, Role, consumes_counts as consumes, fill, splice, tracked,
 };
 use crate::ir::{
-    Body, IntrinsicOp, NONE, PlaceView, ReadMode, Ref, Root, Tag, Topology, local_flags, place,
-    u32_of,
+    Body, NONE, PlaceView, ReadMode, Ref, Root, Tag, Topology, local_flags, place, u32_of,
 };
 
 /// A place a jump may need to drop: a value or a local (bit 31 set),
@@ -1077,59 +1076,6 @@ fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
     {
         t.acc.push((topo.sub[i], l, u32_of(i)));
     }
-    for (at, v) in super::changed(b, i) {
-        let Some(r) = Ref(v).as_inst().map(|r| r.0 as usize) else {
-            continue;
-        };
-        // `NONE` for a place rooted at a top-level binding, which has no
-        // local access to record.
-        let root = (b.tags[r] == Tag::Read && topo.blk[r] != NONE)
-            .then(|| named_root(b, b.data[r][0]))
-            .flatten();
-        // An operand through reads of a local's place, which folding kept,
-        // names that place and reads it again, as one rooted there does.
-        let chained = root.is_none().then(|| read_root(&t.roots, v)).flatten();
-        let once = t.start[r + 1] - t.start[r] == 1;
-        // A read right before its change is the change's operand; one with
-        // an argument between is read again, after the drops the argument
-        // ends, so that no write stands between the operand's borrow and
-        // the change.
-        let still = once && topo.blk[r] == topo.blk[i] && topo.pos[i] == topo.pos[r] + 1;
-        let kind = root
-            .or(chained)
-            .is_some()
-            .then_some(still && chained.is_none());
-        // A read used again keeps its count; the change's use moves on,
-        // and a read only the change uses is a borrow: the change replaces
-        // the place's buffer, which no other count may hold.
-        t.tracked[r] &= kind.is_none() || !once;
-        t.changes.push((u32_of(i), at, v, kind));
-        if let Some(l) = root.or(chained).filter(|&l| l != NONE) {
-            t.acc.push((topo.sub[i], l, u32_of(i)));
-        }
-        if kind == Some(false) {
-            t.reread[r] = u32_of(i);
-            // The keys of the map value steps of every read on the way, and
-            // the value a chain from another value starts at (a reference
-            // a call returned), live to the change, which reads again.
-            let mut x = v;
-            while b.tags[x as usize] == Tag::Read {
-                path_lists(b, t, b.data[x as usize][0]);
-                for k in 0..t.elems.len() {
-                    if let Some(e) = entry(b, b.extra[t.elems[k] as usize + 1]) {
-                        t.relook.push((b.record(b.data[e][1])[1], u32_of(i)));
-                    }
-                }
-                let Some(u) = b.view(b.data[x as usize][0]).value() else {
-                    break;
-                };
-                x = u;
-            }
-            if b.tags[x as usize] != Tag::Read {
-                t.relook.push((x, u32_of(i)));
-            }
-        }
-    }
 }
 
 /// The read that the place of `Store` or `Ref` `i` is rooted at, when
@@ -1184,7 +1130,7 @@ fn own_place(b: &mut Body, topo: &Topology, t: &mut Tables, edits: &mut splice::
         0 => prefix(b, word, word + 1 + b.extra[word as usize]),
         _ => word,
     };
-    let (n, mode) = (u32_of(b.len()), ReadMode::Borrow as u32);
+    let mode = ReadMode::Borrow as u32;
     // The re-read's own place, whose entries the new lookups replace,
     // rooted where its reads start.
     let word = match (quiet, read_place(b, topo, &t.roots, c.2)) {
@@ -1194,17 +1140,8 @@ fn own_place(b: &mut Body, topo: &Topology, t: &mut Tables, edits: &mut splice::
     };
     path_lists(b, t, word);
     for k in 0..t.elems.len() {
-        let x = t.elems[k] as usize + 1;
         let p = prefix(b, word, t.elems[k]);
         edits.insert(blk, pos, Tag::IsUnique, [p, 0], Ty::VOID, syn);
-        if let Some(e) = entry(b, b.extra[x]).filter(|_| quiet == Some(false)) {
-            let [map, key] = [b.record(b.data[e][1])[0], b.record(b.data[e][1])[1]];
-            let m = edits.insert(blk, pos, Tag::Read, [p, mode], b.ty[map as usize], syn);
-            let rec = u32_of(b.extra.len());
-            b.extra.extend([2, n + m, key]);
-            let data = [IntrinsicOp::MapEntry as u32, rec];
-            b.extra[x] = n + edits.insert(blk, pos, Tag::Intrinsic, data, b.ty[e], syn);
-        }
     }
     let p = whole(b, word);
     edits.insert(blk, pos, Tag::IsUnique, [p, 0], Ty::VOID, syn);
@@ -1313,16 +1250,6 @@ fn graft(b: &mut Body, base: u32, word: u32, end: u32) -> u32 {
     }
     b.extra.extend_from_within(from as usize..end as usize);
     at
-}
-
-/// The `MapEntry` instruction an element step's index is, if any: the
-/// step is a map value's.
-pub(super) fn entry(b: &Body, ix: u32) -> Option<usize> {
-    let e = Ref(ix).as_inst()?.0 as usize;
-    (e < b.len()
-        && b.tags[e] == Tag::Intrinsic
-        && IntrinsicOp::from_u32(b.data[e][0]) == Some(IntrinsicOp::MapEntry))
-    .then_some(e)
 }
 
 /// The reads a change through value `v` goes through, from `v` back to

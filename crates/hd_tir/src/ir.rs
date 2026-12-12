@@ -193,8 +193,6 @@ tags! {
     CopyStruct = 21: Value, Record, flows;
     NewVariant = 22: Meta, Values, flows;
     NewTuple = 23: Value, Values, flows;
-    NewList = 24: Record, Record, flows;
-    NewMap = 25: None, Values, flows;
     Closure = 26: Meta, Record, inert;
     // references (`crates/hd_tir/DESIGN.md` §4.13.11, "References"): a
     // reference converted to a trait value reference, which its block
@@ -556,21 +554,11 @@ pub fn simd_key(key: &str) -> bool {
 }
 
 /// Built-in operations (the `Meta` word of an `Intrinsic` instruction):
-/// the intrinsic methods of `List` and `Map` (`len`, `push`, `get`,
-/// `remove`; spec/std/collections.md#core-list-and-map-methods) and the
-/// indexing of `List`, `Map` and `string`, whose std bodies are written
-/// in terms of themselves. A list element is no intrinsic:
-/// it is read and written as a place, `[%xs [%i]]`
-/// ([`Body::element_read`]).
+/// the indexing, concatenation and equality of `string`, calls of
+/// `@intrinsic` std functions, and the ownership passes' own operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum IntrinsicOp {
-    ListLen,
-    ListPush,
-    MapLen,
-    MapGet,
-    MapRemove,
-    MapSet,
     StrIndex,
     /// `a + b` on two strings.
     StrConcat,
@@ -578,31 +566,6 @@ pub enum IntrinsicOp {
     StrEq,
     /// A call of an `@intrinsic` std function whose body is the compiler's.
     Item,
-    /// `(map) -> usize`: how many entry slots the map has written, removed
-    /// ones included.
-    MapSlots,
-    /// `(map, pos, end) -> usize`: the first live entry slot in
-    /// `pos..end`, or `end`.
-    MapSlotNext,
-    /// `(map, slot) -> (&K, &V)`: the live entry's slots, lent for one
-    /// iteration by the loop's table snapshot.
-    MapSlotEntry,
-    /// `(map, key) -> usize`: the number of the key's entry, a panic
-    /// `index-out-of-bounds` when the map holds no equal key. A map value
-    /// is a place, `[%m [%e]]` at that number (`ref.elem.map`,
-    /// `types.coll.map-value.place`): the checker looks the entry up just
-    /// before each read, store or reference of the place, as a list's
-    /// place checks its index there. Entry numbers survive the copy that
-    /// makes a map's table unique; only growth renumbers them.
-    MapEntry,
-    /// `(list, count)`: room for `count` more elements, so that many
-    /// pushes grow no buffer (std's `list_room` reserve on a value). A
-    /// comprehension over a source of known length reserves its result
-    /// once before its loop. It changes the list as a push does.
-    ListReserve,
-    /// `(map, slot) -> (&K, &mut V)`: lend a live entry of the original
-    /// map place, made unique before the operation as for a map store.
-    MapSlotEntryMut,
     /// `(l) -> bool`, `l` a constant: whether this instance owns its
     /// parameter local `l`, a link-time fact (the whole-program lends);
     /// a lent parameter's drop flag starts false (`own::drop_flags`).
@@ -616,81 +579,34 @@ pub enum IntrinsicOp {
     /// took, left empty: zeros where its values were, its enums still
     /// reading their variants (`own::elaborate`).
     Empty,
-    /// `(list, value, count)`: `count` copies of `value` stored after the
-    /// list's length, which then grows by `count` once, where the buffer,
-    /// made the list's own as for a `ListPush`, has room for them (a
-    /// `ListReserve` before it). It consumes `value`, which the list then
-    /// holds `count` times: the operation's count statement gives it
-    /// `count - 1` more counts, and at a `count` of 0 ends it
-    /// (`own::list_fill`). No std name reaches it: a comprehension whose
-    /// element is the same every round lowers to it (`hd_check`).
-    ListFill,
 }
 
 impl IntrinsicOp {
-    pub const ALL: [IntrinsicOp; 20] = [
-        IntrinsicOp::ListLen,
-        IntrinsicOp::ListPush,
-        IntrinsicOp::MapLen,
-        IntrinsicOp::MapGet,
-        IntrinsicOp::MapRemove,
-        IntrinsicOp::MapSet,
+    pub const ALL: [IntrinsicOp; 7] = [
         IntrinsicOp::StrIndex,
         IntrinsicOp::StrConcat,
         IntrinsicOp::StrEq,
         IntrinsicOp::Item,
-        IntrinsicOp::MapSlots,
-        IntrinsicOp::MapSlotNext,
-        IntrinsicOp::MapSlotEntry,
-        IntrinsicOp::MapEntry,
-        IntrinsicOp::ListReserve,
-        IntrinsicOp::MapSlotEntryMut,
         IntrinsicOp::ParamOwned,
         IntrinsicOp::CellFlag,
         IntrinsicOp::Empty,
-        IntrinsicOp::ListFill,
     ];
-    /// The bit of a `ListPush` operation word that says a proof showed
-    /// the buffer has room for the element (`hd_opt::prove`'s `room`):
-    /// the push grows nothing, so a backend writes no capacity test.
-    /// [`IntrinsicOp::from_u32`] reads the operation past it.
-    pub const ROOM: u32 = 1 << 31;
+
+    /// The bit of a `StrIndex` operation word that says a proof showed
+    /// the index below the string's length (`hd_opt::known_variant`): a
+    /// backend writes no bounds check. [`IntrinsicOp::from_u32`] reads the
+    /// operation past it.
+    pub const IN_RANGE: u32 = 1 << 31;
 
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get((v & !Self::ROOM) as usize).copied()
+        Self::ALL.get((v & !Self::IN_RANGE) as usize).copied()
     }
-
-    /// Whether operation word `v` is a push a proof gave room.
-    #[must_use]
-    pub fn has_room(v: u32) -> bool {
-        v & Self::ROOM != 0 && Self::from_u32(v) == Some(Self::ListPush)
-    }
-
-    /// The same bit on a `StrIndex` word says a proof showed the index
-    /// below the string's length (`hd_opt::known_variant`): a backend
-    /// writes no bounds check.
-    pub const IN_RANGE: u32 = Self::ROOM;
 
     /// Whether operation word `v` is a string index a proof kept in range.
     #[must_use]
     pub fn in_range(v: u32) -> bool {
         v & Self::IN_RANGE != 0 && Self::from_u32(v) == Some(Self::StrIndex)
-    }
-
-    /// The operation a `List` or `Map` method of `lib/std/collections`
-    /// with `@intrinsic(key)` is: checking lowers each call of one to this
-    /// one instruction, never a `Call`.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Some(match key {
-            "list_len" => Self::ListLen,
-            "list_push" => Self::ListPush,
-            "map_len" => Self::MapLen,
-            "map_get" => Self::MapGet,
-            "map_remove" => Self::MapRemove,
-            _ => return None,
-        })
     }
 }
 
@@ -2303,15 +2219,27 @@ impl Body {
     /// or global root.
     #[must_use]
     pub fn value_operands(&self, i: usize) -> Option<Vec<u32>> {
-        let outlined = match self.tags[i] {
-            Tag::Prim | Tag::Vector | Tag::NewStruct | Tag::NewVariant | Tag::NewMap => true,
-            Tag::DefaultCall => true,
-            Tag::Call | Tag::CallValue | Tag::Intrinsic | Tag::Is => true,
-            Tag::Coerce | Tag::CopyStruct | Tag::NewTuple | Tag::ProviderGet | Tag::ItemRef => true,
-            Tag::Read | Tag::Ref | Tag::IsUnique | Tag::Store => true,
-            Tag::NewList => self.data[i][0] == NONE,
-            _ => false,
-        };
+        let outlined = matches!(
+            self.tags[i],
+            Tag::Prim
+                | Tag::Vector
+                | Tag::NewStruct
+                | Tag::NewVariant
+                | Tag::DefaultCall
+                | Tag::Call
+                | Tag::CallValue
+                | Tag::Intrinsic
+                | Tag::Is
+                | Tag::Coerce
+                | Tag::CopyStruct
+                | Tag::NewTuple
+                | Tag::ProviderGet
+                | Tag::ItemRef
+                | Tag::Read
+                | Tag::Ref
+                | Tag::IsUnique
+                | Tag::Store
+        );
         outlined.then(|| slot_words(self, i, |s| matches!(s, Word::Value(_))))
     }
 

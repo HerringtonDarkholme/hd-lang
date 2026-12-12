@@ -403,11 +403,6 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                     Op::Values | Op::Blocks | Op::Record => {
                         if word == NONE {
                             ops.push("-".into());
-                        } else if tag == Tag::NewList && side == 0 {
-                            // The positions of the spread elements.
-                            let ks: Vec<String> =
-                                b.record(word).iter().map(|x| format!("#{x}")).collect();
-                            ops.push(format!("[{}]", ks.join(" ")));
                         } else if side == 1
                             && matches!(tag, Tag::CallValue | Tag::AwaitValue | Tag::DefaultCall)
                         {

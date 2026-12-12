@@ -7,16 +7,11 @@
 //! cases). hd's TIR has no `Phi`: the join is the read of `e` that every
 //! store of `e` reaching it passes through the clamp ([`Lists::clamped`]).
 //!
-//! The fact is an upper bound only. A count of rounds or pushes needs the
-//! exact value, so only the table's test rows read it, never
-//! [`Lists::loop_value`].
-//!
 //! Cost: per loop test bound, the blocks around its read, and per block
 //! the stores of the clamped local.
 
 use hd_tir::ir::{NONE, Nest, PrimOp, Ref, Tag, place};
 
-use super::lengths::Value;
 use super::{Lists, read_local, scans, usize_ty};
 
 impl Lists<'_> {
@@ -146,18 +141,5 @@ impl Lists<'_> {
             return self.sets.stores[x].is_empty() && self.plain_index_local(x);
         }
         Ref(n).as_inst().is_some() && self.computed_before(n, l)
-    }
-
-    /// The [`Value`] a test bound `r` of loop `l` stays at or below
-    /// through a clamp ([`Lists::clamped`]); `None` for a constant one.
-    pub(super) fn clamped_value(&self, l: u32, r: u32) -> Option<Value> {
-        let n = self.clamped(l, r)?;
-        if self.const_usize(n).is_some() {
-            return None;
-        }
-        Some(match read_local(self.b, n) {
-            Some(x) => Value::Local(hd_tir::ir::u32_of(x)),
-            None => Value::Inst(n),
-        })
     }
 }

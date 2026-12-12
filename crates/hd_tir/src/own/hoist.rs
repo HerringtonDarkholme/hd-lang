@@ -470,37 +470,11 @@ pub(crate) fn writes(b: &Body, cx: &dyn OwnCx, x: usize) -> bool {
     }
 }
 
-/// Intrinsics that can replace the collection header rather than just its elements.
-pub(crate) fn changes_header(op: Option<IntrinsicOp>) -> bool {
-    !matches!(
-        op,
-        Some(
-            IntrinsicOp::ListLen
-                | IntrinsicOp::MapLen
-                | IntrinsicOp::MapGet
-                | IntrinsicOp::MapSlots
-                | IntrinsicOp::MapSlotNext
-                | IntrinsicOp::MapSlotEntry
-        )
-    )
-}
-
 /// An intrinsic that changes, copies or pins its collection, or calls std code that may.
 fn changes(op: Option<IntrinsicOp>) -> bool {
     !matches!(
         op,
-        Some(
-            IntrinsicOp::ListLen
-                | IntrinsicOp::MapLen
-                | IntrinsicOp::MapGet
-                | IntrinsicOp::MapEntry
-                | IntrinsicOp::MapSlots
-                | IntrinsicOp::MapSlotNext
-                | IntrinsicOp::MapSlotEntry
-                | IntrinsicOp::StrIndex
-                | IntrinsicOp::StrConcat
-                | IntrinsicOp::StrEq
-        )
+        Some(IntrinsicOp::StrIndex | IntrinsicOp::StrConcat | IntrinsicOp::StrEq)
     )
 }
 
@@ -523,10 +497,6 @@ fn pure(b: &Body, cx: &dyn OwnCx, x: u32, budget: &mut usize) -> bool {
         Tag::Drop => unique_header(b, a).is_some_and(|v| b.is_borrow(v)),
         Tag::Prim => true,
         Tag::Coerce => scalar,
-        Tag::Intrinsic => matches!(
-            IntrinsicOp::from_u32(a),
-            Some(IntrinsicOp::ListLen | IntrinsicOp::MapLen)
-        ),
         Tag::And | Tag::Or => {
             let blk = w as usize;
             b.tags.get(blk) == Some(&Tag::Block)
@@ -1293,239 +1263,12 @@ pub(crate) fn fresh_level(b: &Body, fresh: &[u8], word: u32) -> u8 {
     }
 }
 
-/// The level of new collection `v`: a body's nonempty literal is a buffer
-/// of its own. An empty one may be the static empty buffer, count 0, yet
-/// is [`UNIQUE`]: an unchecked change writes below its length, 0, or grows
-/// first, its capacity being 0, so never writes into it. A top-level
-/// binding's literal may be static data (`static_scalar_list`): 0.
-fn new_level(b: &Body, v: usize) -> u8 {
-    if !matches!(b.tags[v], Tag::NewList | Tag::NewMap) || b.top_level_initializer(v) {
-        0
-    } else if b.record(b.data[v][1]).is_empty() {
-        UNIQUE
-    } else {
-        OWNED
-    }
-}
-
 /// The **fresh buffers** of `b` (step 15a, #2201): per local, then per
-/// value, the level of the buffer it holds, for an `IsUnique` with no
-/// check and a `Drop` that frees. A value is a new collection
-/// ([`new_level`]) or a move of all of a local. A local is no parameter,
-/// never captured, stored at least once, each whole store a new
-/// collection or a move of another such local: the lowest level. Each
-/// one's every use lets nothing share its header. A read either moves all of it out, or is used only by a
-/// collection intrinsic that lends it (`ListPush`, `ListFill`, `ListReserve`,
-/// `MapSet`, `MapGet`, a length, an entry walk), an operator, a `Drop`,
-/// or as the root of a read or a store (an element or a field). A copy of
-/// all of it, a count of it, a call argument (the callee may keep it), a
-/// store of it, a `Ref` into it, or any other use makes it 0. A `Ref` of
-/// all of a local does not, when that reference is only read whole,
-/// coerced to its own type, ended, or passed first to a call that changes
-/// the list in place and leaves its buffer unique (`OwnCx::keeps_unique`:
-/// a reserve, as Swift's `reserveCapacity` ends in `end_cow_mutation
-/// [keep_unique]`). O(n + operands), and nothing without a new collection.
-pub(crate) fn fresh_buffers(b: &Body, cx: &dyn OwnCx) -> Vec<u8> {
-    let n = b.len();
-    let locals = b.local_ty.len();
-    let mut level = vec![0; locals + n];
-    if !b.tags.contains(&Tag::NewList) && !b.tags.contains(&Tag::NewMap) {
-        return level;
-    }
-    for (l, flags) in b.local_flags.iter().enumerate() {
-        // An address taken sets `CAPTURED` too: a capture is judged by
-        // the captures below, an address by its `Ref`s.
-        level[l] = OWNED * u8::from(flags & local_flags::PARAM == 0);
-    }
-    for sub in 1..b.sub_params.len() {
-        for &x in b.sub_param_locals(sub) {
-            if let Some(o) = level.get_mut(x as usize) {
-                *o = 0;
-            }
-        }
-    }
-    for &c in &b.cap_local {
-        if let Some(o) = level.get_mut(c.idx()) {
-            *o = 0;
-        }
-    }
-    let mut stored = vec![false; locals];
-    // Per instruction: the local or value (`locals + v`) whose buffer it
-    // is all of without moving it, or `NONE`.
-    let mut read_of = vec![NONE; n];
-    // Per instruction: the local whose whole reference it is, or `NONE`.
-    let mut ref_of = vec![NONE; n];
-    // (local, local it moves all of out of): no fresher than that one.
-    let mut moved_from = Vec::new();
-    for i in 0..n {
-        level[locals + i] = new_level(b, i);
-        if level[locals + i] > 0 {
-            read_of[i] = u32_of(locals + i);
-        }
-        let p = b.view(b.data[i][0]);
-        let Some(l) = (match b.tags[i] {
-            Tag::Read | Tag::Store | Tag::Ref => p.local(),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let li = l as usize;
-        match b.tags[i] {
-            Tag::Store if p.whole() => {
-                stored[li] = true;
-                let mut v = b.data[i][1] as usize;
-                if v < n && b.tags[v] == Tag::Scope {
-                    v = b.wrapper_value(v).map_or(v, |x| x as usize);
-                }
-                if let Some(m) = (v < n && b.tags[v] == Tag::Read)
-                    .then(|| b.view(b.data[v][0]))
-                    .filter(|q| q.whole() && b.data[v][1] == ReadMode::Move as u32)
-                    .and_then(PlaceView::local)
-                {
-                    moved_from.push((l, m));
-                    continue;
-                }
-                let inst = Ref(b.data[i][1]).as_inst().is_some() && v < n;
-                level[li] = level[li].min(if inst { new_level(b, v) } else { 0 });
-            }
-            Tag::Ref if p.whole() => ref_of[i] = l,
-            Tag::Ref => level[li] = 0,
-            Tag::Read if p.whole() => {
-                if b.data[i][1] == ReadMode::Copy as u32 {
-                    level[li] = 0;
-                } else if b.data[i][1] == ReadMode::Move as u32 {
-                    // The value holds the local's buffer, as a store
-                    // moving it into another local does.
-                    level[locals + i] = OWNED;
-                    read_of[i] = u32_of(locals + i);
-                    moved_from.push((u32_of(locals + i), l));
-                } else {
-                    read_of[i] = l;
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut ops = Vec::new();
-    for i in 0..n {
-        // A whole reference to a local, read whole or coerced to its own
-        // type, is that reference again; one ended (its `Drop`, which the
-        // last pass makes a `LoanEnd`) is used up.
-        let again = match b.tags[i] {
-            Tag::Read | Tag::LoanEnd | Tag::Drop => {
-                let q = b.view(b.data[i][0]);
-                match q.root {
-                    Root::Value(v) if q.whole() => Some(v as usize),
-                    _ => None,
-                }
-            }
-            Tag::Coerce => Ref(b.data[i][0]).as_inst().map(|x| x.0 as usize),
-            _ => None,
-        };
-        if let Some(v) = again.filter(|&v| v < n && ref_of[v] != NONE) {
-            if b.ty[v] == b.ty[i] {
-                ref_of[i] = ref_of[v];
-                continue;
-            }
-            if matches!(b.tags[i], Tag::LoanEnd | Tag::Drop) {
-                continue;
-            }
-        }
-        // A count of all of it: a second owner, or one less.
-        if let (Tag::Retain | Tag::Release, Some(&o)) =
-            (b.tags[i], read_of.get(b.data[i][0] as usize))
-            && o != NONE
-        {
-            level[o as usize] = 0;
-        }
-        operands(b, i, &mut ops);
-        for op in &ops {
-            let v = op.value as usize;
-            if v < n && ref_of[v] != NONE {
-                let kept = b.tags[i] == Tag::Call
-                    && b.call_args(i).first() == Some(&op.value)
-                    && b.callee(i).is_some_and(|c| cx.keeps_unique(&c));
-                if !kept {
-                    level[ref_of[v] as usize] = 0;
-                }
-                continue;
-            }
-            if v >= n || read_of[v] == NONE {
-                continue;
-            }
-            let lends = match b.tags[i] {
-                Tag::Intrinsic => {
-                    op.role == Role::Lend
-                        && matches!(
-                            IntrinsicOp::from_u32(b.data[i][0]),
-                            Some(
-                                IntrinsicOp::ListLen
-                                    | IntrinsicOp::ListPush
-                                    | IntrinsicOp::ListFill
-                                    | IntrinsicOp::ListReserve
-                                    | IntrinsicOp::MapLen
-                                    | IntrinsicOp::MapGet
-                                    | IntrinsicOp::MapRemove
-                                    | IntrinsicOp::MapSet
-                                    | IntrinsicOp::MapSlots
-                                    | IntrinsicOp::MapSlotNext
-                                    | IntrinsicOp::MapEntry
-                                    | IntrinsicOp::MapSlotEntry
-                                    | IntrinsicOp::MapSlotEntryMut
-                            )
-                        )
-                }
-                Tag::Prim | Tag::Drop => true,
-                tag => op.role == Role::Lend && matches!(tag, Tag::Read | Tag::Store),
-            };
-            if !lends {
-                level[read_of[v] as usize] = 0;
-            }
-        }
-        // A read or store rooted at such a read's value reaches an element
-        // or a field of it; one of all of it (`Read copy [%h]`) copies
-        // the header, and a reference into it may outlive the read.
-        if matches!(
-            b.tags[i],
-            Tag::Read | Tag::Store | Tag::Ref | Tag::IsUnique | Tag::Drop
-        ) {
-            let p = b.view(b.data[i][0]);
-            // Any other place through a whole reference reaches the list.
-            if let Root::Value(v) = p.root
-                && ref_of.get(v as usize).is_some_and(|&l| l != NONE)
-            {
-                level[ref_of[v as usize] as usize] = 0;
-            }
-            if let Root::Value(v) = p.root
-                && (v as usize) < n
-                && read_of[v as usize] != NONE
-                && (matches!(b.tags[i], Tag::Ref | Tag::IsUnique)
-                    || (p.whole() && b.tags[i] != Tag::Drop))
-            {
-                level[read_of[v as usize] as usize] = 0;
-            }
-        }
-    }
-    for (o, s) in level.iter_mut().zip(&stored) {
-        *o *= u8::from(*s);
-    }
-    // A local or value a move fills is no fresher than its source: each
-    // lowered local lowers its dependents, O(L + D log D).
-    moved_from.sort_stable_by_key(|&(_, m)| m);
-    let mut stack: Vec<u32> = (0..locals)
-        .filter(|&l| level[l] < OWNED)
-        .map(u32_of)
-        .collect();
-    while let Some(m) = stack.pop() {
-        let at = moved_from.partition_point(|&(_, x)| x < m);
-        for &(l, _) in moved_from[at..].iter().take_while(|&&(_, x)| x == m) {
-            if level[m as usize] < level[l as usize] {
-                level[l as usize] = level[m as usize];
-                stack.push(l);
-            }
-        }
-    }
-    level
+/// value, the level of the buffer it holds. No instruction makes a new
+/// collection buffer since `List` and `Map` became std structs, so every
+/// level is 0. C4 deletes this with the rest of copy-on-write.
+pub(crate) fn fresh_buffers(b: &Body, _cx: &dyn OwnCx) -> Vec<u8> {
+    vec![0; b.local_ty.len() + b.len()]
 }
 
 /// Marks `drop_word::FRESH` each `Drop` of all of an [`OWNED`] buffer
@@ -1740,13 +1483,7 @@ fn facts(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                     let fresh = Ref(v).as_inst().is_none_or(|_| {
                         matches!(
                             b.tags.get(v as usize),
-                            Some(
-                                Tag::Call
-                                    | Tag::CallValue
-                                    | Tag::DefaultCall
-                                    | Tag::NewList
-                                    | Tag::NewMap
-                            )
+                            Some(Tag::Call | Tag::CallValue | Tag::DefaultCall)
                         ) || (b.tags.get(v as usize) == Some(&Tag::Read)
                             && matches!(
                                 b.data[v as usize][1],
@@ -2076,9 +1813,6 @@ fn hoist_loop(
                 }
                 _ => None,
             },
-            Tag::Intrinsic if IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::ListLen) => {
-                b.record(b.data[i][1]).first().copied()
-            }
             _ => None,
         };
         if let Some(h) = header
@@ -2708,13 +2442,6 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
                 let c = &mut t.cands[k];
                 let cs = &t.csteps[c.start as usize..(c.start + c.len) as usize];
                 let mine = l == c.local && prefix(cs, &steps);
-                let exact = mine && steps.len() == cs.len();
-                if exact && changes_header(op) {
-                    c.pushes = true;
-                }
-                if exact && op == Some(IntrinsicOp::ListLen) {
-                    c.used = true;
-                }
                 if c.external && !mine && !apart && changes(op) {
                     c.ok = false;
                 }

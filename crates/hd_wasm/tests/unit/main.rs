@@ -8,7 +8,6 @@ mod collection;
 mod count_tests;
 mod cycle_graph;
 mod emit;
-mod map;
 mod module;
 mod opt;
 mod rt;
@@ -18,7 +17,6 @@ mod tail;
 mod task;
 mod tests;
 mod type_names;
-mod unique;
 mod views;
 mod wide;
 

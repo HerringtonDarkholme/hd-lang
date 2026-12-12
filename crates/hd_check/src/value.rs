@@ -405,24 +405,12 @@ impl Ck<'_, '_> {
                 self.store_ref_field(r, &place.path, place.ty, v, s);
                 return;
             }
-            // `[%xs [%i] .p .x]`: the field of the list's slot; `[%m [%e]
-            // .p .x]`, of the map's value at the key's entry, looked up
-            // after the stored value is evaluated.
-            Root::Slot(list, key, lt, _) => {
-                let index = self.elem_index(list, key, lt, at);
-                (
-                    PlaceRoot::Value(list),
-                    std::iter::once(Proj::Elem(index)).chain(fields).collect(),
-                )
-            }
             Root::Local(l, d) => {
                 self.note_write(l, d);
                 self.note_param_write(l, at);
                 (PlaceRoot::Local(l), fields.collect())
             }
             Root::Global(_, def, ty) => (PlaceRoot::Global(def, ty), fields.collect()),
-            // Reported by `place_writable`.
-            Root::Elem(..) => return,
         };
         let word = self.b.place(&TirPlace { root, proj });
         self.b.emit(Tag::Store, word, v.0, Ty::VOID, at);

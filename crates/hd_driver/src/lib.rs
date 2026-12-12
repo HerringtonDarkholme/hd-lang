@@ -15068,11 +15068,7 @@ impl LayoutEnv for Env<'_> {
             return StdKind::Other;
         }
         let k = &self.run.known;
-        if def == k.list {
-            StdKind::List
-        } else if def == k.map {
-            StdKind::Map
-        } else if def == k.suspend {
+        if def == k.suspend {
             StdKind::Suspend
         } else {
             StdKind::Other
@@ -16037,17 +16033,6 @@ impl ProgramEnv for Env<'_> {
             .map(Some)
     }
 
-    fn map_key_items(&self) -> Option<(DefId, DefId)> {
-        let known = &self.run.known;
-        Some((known.key_equal, known.map_key_hash))
-    }
-    fn inline_bucket_hash(&self, string: bool) -> DefId {
-        if string {
-            self.run.known.map_string_hash
-        } else {
-            self.run.known.map_integer_hash
-        }
-    }
     fn build_profile(&self) -> BuildProfile {
         self.run.build_profile
     }

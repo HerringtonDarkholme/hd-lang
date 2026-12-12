@@ -103,9 +103,7 @@ fn inert_value(b: &Body, i: usize, drops: &dyn Fn(Ty) -> bool) -> bool {
                 })
         }
         Tag::Coerce => b.same_value_coercion(i) && !drops(b.ty[i]),
-        Tag::NewStruct | Tag::NewVariant | Tag::NewTuple | Tag::NewList | Tag::CopyStruct => {
-            !drops(b.ty[i])
-        }
+        Tag::NewStruct | Tag::NewVariant | Tag::NewTuple | Tag::CopyStruct => !drops(b.ty[i]),
         // A generic local function's code is its own instance's, which
         // collection reaches through each `Closure` instantiating it. A
         // closure that shares a variable makes it an object whose every

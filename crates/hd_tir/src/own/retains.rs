@@ -259,7 +259,7 @@ pub(crate) fn returned_ends(
                 matches!(
                     crate::ir::IntrinsicOp::from_u32(b.data[i][0]),
                     None | Some(crate::ir::IntrinsicOp::Item)
-                ) || super::changed(b, i).next().is_some()
+                )
             }
             Tag::Ref if b.data[i][1] & ref_word::MUT != 0 => {
                 let p = b.view(b.data[i][0]);

@@ -1343,16 +1343,6 @@ impl Func {
         }
     }
 
-    /// Pushes top-level binding literal `at`, which the link places only
-    /// when code still pushes it once the init constants fold
-    /// ([`Module::binding_literal`]).
-    pub fn binding_static(&mut self, at: DataAddr) {
-        if let Some(statics) = &mut self.statics {
-            statics.insert(at);
-        }
-        self.push(Ins::Static(at));
-    }
-
     pub fn address(&mut self, address: Address) {
         match address {
             Address::Static(at) => self.static_addr(at),
@@ -1543,7 +1533,7 @@ impl Func {
     }
 
     const_operand! {
-        add => I32Add, sub => I32Sub, and => I32And, or => I32Or, xor => I32Xor,
+        add => I32Add, sub => I32Sub, and => I32And, or => I32Or,
         mul => I32Mul, shl => I32Shl, shr_u => I32ShrU,
     }
 
@@ -3090,8 +3080,8 @@ impl Module {
     }
 
     /// Calls std's retain directly where code calls a retain helper that
-    /// only forwards to it: [`Helper::RetainKnown`] and
-    /// [`Helper::RetainColl`] to `retain_known`, [`Helper::RetainAny`] to
+    /// only forwards to it: [`Helper::RetainKnown`] to `retain_known`,
+    /// [`Helper::RetainAny`] to
     /// `retain`. The helpers stay distinct symbols until here, for the count
     /// passes that read them (`opt::inline_counts`, `count_tests`); after
     /// the last of those, each is one call level that V8 charges to the
@@ -3110,7 +3100,7 @@ impl Module {
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             let Some(f) = f else { return };
             let forwarded = |id: SymId| match &*symbols.get(id) {
-                Sym::Helper(Helper::RetainKnown | Helper::RetainColl) => known,
+                Sym::Helper(Helper::RetainKnown) => known,
                 Sym::Helper(Helper::RetainAny) => any,
                 _ => None,
             };
@@ -4368,15 +4358,6 @@ impl Module {
                             if self.inline_counts && m.offset == 0 =>
                         {
                             note.map(|n| n.action)
-                        }
-                        Ins::Op(Instruction::I32Load(m))
-                            if self.inline_counts
-                                && m.offset == 0
-                                && note.is_some_and(|n| {
-                                    n.action == crate::views::CountAction::Unique
-                                }) =>
-                        {
-                            Some(crate::views::CountAction::Unique)
                         }
                         _ => None,
                     };

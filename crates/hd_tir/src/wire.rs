@@ -276,8 +276,6 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::CopyStruct
         | Tag::NewVariant
         | Tag::NewTuple
-        | Tag::NewList
-        | Tag::NewMap
         | Tag::Closure
         | Tag::Coerce
         | Tag::And

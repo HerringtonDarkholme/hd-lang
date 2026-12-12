@@ -33,7 +33,6 @@ use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
 use crate::body::{Ck, ExpectPosition, LetMutKind};
-use crate::expr::Indexed;
 use crate::writable::Use;
 
 /// Where a place starts (`docs/compiler/tir-v2.md`, "Places").
@@ -46,18 +45,6 @@ pub(crate) enum Root {
     /// The place the reference value `r` refers to, `[*%r]`, with `r`'s
     /// type.
     Deref(Ref, Ty),
-    /// A slot of a list's buffer (`ref.elem.place`) or the value of a
-    /// map's key (`ref.elem.map`): the collection as the source read it,
-    /// the index or key value, and the collection's value type. The place
-    /// is `[%xs [%i]]`, or `[%m [%e]]` at the number `%e` of the key's
-    /// entry ([`Ck::elem_index`]); insertion makes the collection unique
-    /// before a reference to it (`docs/compiler/tir-v2.md`, "Insertion"
-    /// rule 6).
-    Elem(Ref, Ref, Ty),
-    /// A list element or a map value that a write names, `xs[i]` or
-    /// `m[k]`, which no reference pins: the collection value, the index or
-    /// key value, the collection's type, and the index expression.
-    Slot(Ref, Ref, Ty, NodeIdx),
 }
 
 /// What a place is built for ([`Ck::place_of`]): a reference to it (`&`,
@@ -871,10 +858,8 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// The element `e`, `xs[k]`, that a write names: a slot of the list
-    /// `xs` evaluates to, or the value of a map's key
-    /// (`types.coll.map-value.place`), at the evaluated key; else the value
-    /// of the index expression.
+    /// The element `e`, `xs[k]`, that a write names: the place
+    /// `IndexMut` lends.
     fn slot_operand(&mut self, e: NodeRef<'_>) -> StageResult<Option<Operand>> {
         let [base, key] = e.parts();
         if self.trait_index_base(base)? {
@@ -885,27 +870,7 @@ impl Ck<'_, '_> {
             return Ok(Some(Operand::Value(br, bt)));
         }
         let (br, bt) = self.deref_index_base(br, bt, base.index());
-        let builtin = self.index_kind(bt);
-        if !matches!(builtin, Some((Indexed::List | Indexed::Map, ..))) {
-            return self.trait_index_place(base, key, e, true, Some((br, bt)));
-        }
-        let (kr, kt) = self.index_key_value(key, builtin)?;
-        match builtin {
-            Some((get @ (Indexed::List | Indexed::Map), bkt, vt))
-                if get == Indexed::Map || !self.is_range_ty(kt) =>
-            {
-                let kr = self.index_key((kr, kt), key, bkt);
-                Ok(Some(Operand::Place(Place {
-                    root: Root::Slot(br, kr, bt, e.index()),
-                    path: vec![],
-                    ty: vt,
-                })))
-            }
-            _ => {
-                let (v, vt) = self.index_of_value((br, bt), builtin, (kr, kt), (key, e))?;
-                Ok(Some(Operand::Value(v, vt)))
-            }
-        }
+        self.trait_index_place(base, key, e, true, Some((br, bt)))
     }
 
     fn no_field(&mut self, t: Ty, name: &str, e: NodeRef<'_>) {
@@ -966,37 +931,7 @@ impl Ck<'_, '_> {
                 .global_get(s, n)
                 .unwrap_or_else(|| (self.b.read_global(def, ty, n.index()), ty)),
             Root::Deref(r, rt) => self.emit_deref(r, rt, n.index()),
-            Root::Slot(list, key, lt, _) | Root::Elem(list, key, lt) => {
-                let et = self.elem_ty(lt);
-                let index = self.elem_index(list, key, lt, n.index());
-                (self.b.element(list, index, et, n.index()), et)
-            }
         }
-    }
-
-    /// The element type of the list or map type `lt`.
-    fn elem_ty(&mut self, lt: Ty) -> Ty {
-        self.index_kind(lt).map_or(Ty::POISON, |(.., vt)| vt)
-    }
-
-    /// The index of the element projection of the collection `coll`, of
-    /// type `ct`, at the index or key `key`: a list's index itself; for a
-    /// map, the number of the key's entry, `MapEntry`, looked up here, just
-    /// before the place's read, store or reference, so nothing between can
-    /// move the entry. A missing key panics there
-    /// (`types.coll.map-value.missing`, `ref.elem.map.key`).
-    pub(crate) fn elem_index(&mut self, coll: Ref, key: Ref, ct: Ty, at: NodeIdx) -> Ref {
-        if !matches!(self.index_kind(ct), Some((Indexed::Map, ..))) {
-            return key;
-        }
-        let rec = self.b.refs_record(&[coll, key]);
-        self.b.emit(
-            Tag::Intrinsic,
-            hd_tir::ir::IntrinsicOp::MapEntry as u32,
-            rec,
-            Ty::prim(hd_types::Prim::Usize),
-            at,
-        )
     }
 
     /// The reference to the place `p`: a `Ref` of the place
@@ -1012,11 +947,6 @@ impl Ck<'_, '_> {
             Root::Deref(r, _) => {
                 proj.push(Proj::Deref);
                 PlaceRoot::Value(r)
-            }
-            Root::Slot(list, key, lt, _) | Root::Elem(list, key, lt) => {
-                let index = self.elem_index(list, key, lt, n.index());
-                proj.push(Proj::Elem(index));
-                PlaceRoot::Value(list)
             }
         };
         proj.extend(p.path.iter().map(|(idx, _)| Proj::Field(*idx)));
@@ -1056,7 +986,7 @@ impl Ck<'_, '_> {
                 let _ = self.global_read(s, n);
             }
             // A value root was read when it was evaluated.
-            Root::Deref(..) | Root::Slot(..) | Root::Elem(..) => {}
+            Root::Deref(..) => {}
         }
     }
 

@@ -22,7 +22,6 @@ thread_local! {
     static DROP_PARTS: Cell<Option<u64>> = const { Cell::new(None) };
     static LOOP_VERSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMPTY_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
-    static MAP_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static SWITCHES: Cell<Option<u64>> = const { Cell::new(None) };
     static TAIL_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
     static BYTE_SEARCHES: Cell<Option<u64>> = const { Cell::new(None) };
@@ -71,16 +70,6 @@ pub fn count_tail_loops<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn tail_loops(n: usize) {
     add(&TAIL_LOOPS, n);
-}
-
-/// Counts preceding statements and nested statements inspected by the
-/// emitter's map-probe reuse proof.
-pub fn count_map_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&MAP_PROBES, run)
-}
-
-pub(crate) fn map_probe() {
-    add(&MAP_PROBES, 1);
 }
 
 /// Counts the members of a block that emitting a whole-value `Drop` after

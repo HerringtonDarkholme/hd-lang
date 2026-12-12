@@ -756,14 +756,7 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                 t.l[l].fresh &= Ref(w).as_inst().is_none_or(|_| {
                     matches!(
                         b.tags.get(w as usize),
-                        Some(
-                            Tag::Call
-                                | Tag::CallValue
-                                | Tag::DefaultCall
-                                | Tag::NewList
-                                | Tag::NewMap
-                                | Tag::Read
-                        )
+                        Some(Tag::Call | Tag::CallValue | Tag::DefaultCall | Tag::Read)
                     )
                 });
             }
@@ -1939,20 +1932,12 @@ pub(super) fn lend_copied_parameters(
                 | Tag::NewStruct
                 | Tag::NewTuple
                 | Tag::NewVariant
-                | Tag::NewList
-                | Tag::NewMap
                 | Tag::Closure
         ) || tag == Tag::Intrinsic
-            && (super::changed(b, i).next().is_some()
-                || matches!(
-                    IntrinsicOp::from_u32(b.data[i][0]),
-                    None | Some(
-                        IntrinsicOp::Item
-                            | IntrinsicOp::StrConcat
-                            | IntrinsicOp::MapGet
-                            | IntrinsicOp::MapEntry
-                    )
-                ))
+            && matches!(
+                IntrinsicOp::from_u32(b.data[i][0]),
+                None | Some(IntrinsicOp::Item | IntrinsicOp::StrConcat)
+            )
             || tag == Tag::Call && b.callee(i).is_none_or(|c| !cx.call_reads_storage_only(&c));
         operands(b, i, &mut ops);
         for op in &ops {

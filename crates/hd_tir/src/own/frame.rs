@@ -98,8 +98,8 @@ mod tests;
 
 use super::{CallMemory, OwnCx, Role, fill, operands};
 use crate::ir::{
-    Body, BodyKind, Callee, IntrinsicOp, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag, Topology,
-    Word, local_flags, slots, u32_of,
+    Body, BodyKind, Callee, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag, Topology, Word,
+    local_flags, slots, u32_of,
 };
 
 enum Mark {
@@ -340,17 +340,6 @@ impl Tables {
             }
         }
         (direct, lies)
-    }
-
-    /// A slot of the collection value `v` (`ListPush`, `MapSet`): who holds
-    /// it, as [`Self::slot_holders`].
-    fn collection_holders(&self, b: &Body, v: u32) -> (Option<u32>, Origins) {
-        match Ref(v).as_inst() {
-            Some(x) if b.tags[x.0 as usize] == Tag::Read => {
-                self.slot_holders(b, b.data[x.0 as usize][0])
-            }
-            _ => (None, Origins::default()),
-        }
     }
 
     /// A slot `holders` hold now holds what `m` points into: if no local
@@ -866,12 +855,7 @@ fn aggregated(b: &Body, t: &Tables) -> Origins {
     let mut ops = Vec::new();
     for i in 0..b.len() {
         let into = match b.tags[i] {
-            Tag::NewStruct
-            | Tag::CopyStruct
-            | Tag::NewVariant
-            | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap => true,
+            Tag::NewStruct | Tag::CopyStruct | Tag::NewVariant | Tag::NewTuple => true,
             Tag::Store => {
                 let p = b.view(b.data[i][0]);
                 !p.whole() || p.local().is_none()
@@ -1778,28 +1762,6 @@ fn step_val(
         _ => {}
     }
     operands(b, i, ops);
-    // A list push or fill or a map store is a store into a slot of its
-    // collection.
-    if tag == Tag::Intrinsic
-        && matches!(
-            IntrinsicOp::from_u32(a),
-            Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill | IntrinsicOp::MapSet)
-        )
-    {
-        let m = ops
-            .iter()
-            .skip(1)
-            .fold(Origins::default(), |m, op| m | t.of(op.value));
-        if m == 0 {
-            return false;
-        }
-        let holders = if t.cells {
-            (None, Origins::default())
-        } else {
-            t.collection_holders(b, ops[0].value)
-        };
-        return t.stored(holders, m);
-    }
     let mut m = Origins::default();
     let mut consumed = Origins::default();
     for op in ops.iter() {

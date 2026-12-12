@@ -459,7 +459,6 @@ wire_enum!(Helper {
         36 => RetainKnown,
         37 => ReleaseKnown,
         38 => ReleaseFresh,
-        39 => RetainColl,
         40 => RetainFields { leaves, parts },
         41 => ReleaseSpilled { size, leaves, shim },
         42 => DropParts { leaves, parts },
@@ -469,31 +468,13 @@ wire_enum!(Helper {
         46 => CtxNew,
         47 => RowAdapter(a),
         48 => CopyElems { elem },
-        49 => ListUnique { elem },
-        50 => ListCopy { elem },
-        51 => ListGrow { elem },
         52 => MapSeed,
-        53 => MapTable { entry },
-        54 => DropEntries { entry },
-        55 => MapHash { key, ops },
-        56 => MapFind { entry, ops },
-        57 => MapLookup { entry, ops, probe },
-        58 => MapPut { entry },
-        59 => MapGrow { entry },
-        60 => MapUnique { entry },
-        61 => MapSlotNext,
         62 => DynSlot { target, body, retained_result, leaves, table, params, results, receiver, own, given, ctx },
         63 => DynRead { target, retained_result, read, params, results, receiver, own, given, ctx },
-        64 => MapStep { entry, item },
-        65 => ListTruncate { elem },
-        66 => ListRoom { elem },
-        67 => ListExtend { elem },
         68 => TypeIdOf(a),
         69 => TypeInfo(a),
         70 => RuntimeType(a),
         71 => DynTrap { params, results },
-        72 => StrFromBytes,
-        73 => StrToBytes { elem },
         74 => StrAppend,
         75 => FmtInt { signed },
         76 => StrEq,
@@ -560,8 +541,6 @@ wire_enum!(Helper {
         138 => PathIsWindows,
         139 => NewCycle,
         140 => NewFixedCycle { size },
-        141 => MapRehash { entry },
-        142 => ListCopyPrefix { elem },
         143 => StepForeign,
 });
 
@@ -646,8 +625,8 @@ wire_enum!(Ins {
 });
 
 use crate::boundary::{
-    CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LList, LMap, LNamed, LObject, LSeq,
-    LTable, LTy, LWalk,
+    CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed, LObject, LSeq, LTable, LTy,
+    LWalk,
 };
 use crate::rt::{
     Counted, Elem, HostCounts, RefLayout, RefRead, ShimSyms, Skip, SlotCtx, TestGraph, TypeIdParts,
@@ -700,14 +679,6 @@ wire_struct!(Skip {
     lo,
     mask,
     then
-});
-wire_struct!(crate::map::Entry {
-    size,
-    leaves,
-    keys,
-    key_counted,
-    val_counted,
-    cyclic
 });
 wire_struct!(crate::rt::row::RowAdapter {
     params,
@@ -769,19 +740,12 @@ wire_struct!(Flat {
     offsets,
     leaves
 });
-wire_struct!(LList { elem, ty });
 wire_struct!(LEnum { layout, variants });
 wire_struct!(LCodec {
     vals,
     size,
     leaves,
     codec
-});
-wire_struct!(LMap {
-    entry,
-    ops,
-    key,
-    val
 });
 wire_struct!(LHeld { vals, size, leaves });
 wire_struct!(LSeq {
@@ -840,21 +804,13 @@ impl Wire for LNamed {
 wire_enum!(Counted {
     0 => None,
     1 => Address { index, known },
-    2 => Coll { index },
     3 => Optional { index, known },
     4 => Shims(a),
-});
-wire_enum!(crate::map::KeyOps {
-    0 => I32(a),
-    1 => I64(a),
-    2 => Str(a, b),
-    3 => Call { hash, eq, own },
 });
 wire_enum!(HostArg {
     0 => Str,
     1 => Scalar(a),
     2 => Buf(a),
-    3 => List(a),
     4 => Span(a),
 });
 wire_enum!(HostRes {
@@ -875,14 +831,11 @@ wire_enum!(LTy {
     3 => F32,
     4 => F64,
     5 => Str,
-    7 => Bytes,
-    8 => List(a),
     9 => Record(a),
     10 => Enum(a),
     11 => Handle(a),
     12 => Codec(a),
     13 => Named(a),
-    14 => Map(a),
     15 => Never(a),
     16 => Object(a),
     17 => Seq(a),
@@ -892,7 +845,6 @@ wire_enum!(CountAction {
     0 => Retain,
     1 => Release,
     2 => Free,
-    3 => Unique,
 });
 wire_enum!(Reason {
     0 => Stored,
@@ -1125,7 +1077,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 23;
+const VERSION: u32 = 24;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

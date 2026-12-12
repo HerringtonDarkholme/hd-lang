@@ -67,57 +67,48 @@ impl Env<'_> {
             (TyData::Adt(ANON_SUM, members), Some(0)) => key
                 .variant
                 .and_then(|v| pool.list_items(members).get(v as usize).copied()),
-            (TyData::Adt(AdtId::Declared(def), args), field) => {
-                if let Some(field) = field {
-                    let raw = self.p.items.get(def).and_then(|item| match &item.data {
-                        hd_resolve::ItemData::Struct(fields, _) => {
-                            fields.get(field as usize).map(|f| f.ty)
-                        }
-                        hd_resolve::ItemData::Newtype(inner, _) if field == 0 => Some(*inner),
-                        hd_resolve::ItemData::Enum {
-                            shared, variants, ..
-                        } => match key.variant {
-                            Some(v) => variants
-                                .get(v as usize)
-                                .and_then(|v| v.fields.get(field as usize))
-                                .map(|f| f.ty),
-                            None => shared.get(field as usize).map(|f| f.ty),
+            (TyData::Adt(AdtId::Declared(def), args), Some(field)) => {
+                let raw = self.p.items.get(def).and_then(|item| match &item.data {
+                    hd_resolve::ItemData::Struct(fields, _) => {
+                        fields.get(field as usize).map(|f| f.ty)
+                    }
+                    hd_resolve::ItemData::Newtype(inner, _) if field == 0 => Some(*inner),
+                    hd_resolve::ItemData::Enum {
+                        shared, variants, ..
+                    } => match key.variant {
+                        Some(v) => variants
+                            .get(v as usize)
+                            .and_then(|v| v.fields.get(field as usize))
+                            .map(|f| f.ty),
+                        None => shared.get(field as usize).map(|f| f.ty),
+                    },
+                    _ => None,
+                });
+                raw.map(|t| {
+                    let owner = self.generics_owner(def);
+                    let parent = self.parent(owner);
+                    let offset = parent.map_or(0, |(_, n)| n);
+                    let arguments = pool.list_items(args);
+                    // The substitution is a pure pool walk: no Env callback while
+                    // holding this cache. All fields share its child memo.
+                    let mut contexts = lock(&self.run.own_place_substs);
+                    let memo = contexts.entry((def, args)).or_default();
+                    place_types::substitute(
+                        pool,
+                        t,
+                        memo,
+                        &|p| {
+                            if p.owner == owner {
+                                arguments.get(offset + usize::from(p.index)).copied()
+                            } else if parent.is_some_and(|(o, _)| p.owner == o) {
+                                arguments.get(usize::from(p.index)).copied()
+                            } else {
+                                None
+                            }
                         },
-                        _ => None,
-                    });
-                    raw.map(|t| {
-                        let owner = self.generics_owner(def);
-                        let parent = self.parent(owner);
-                        let offset = parent.map_or(0, |(_, n)| n);
-                        let arguments = pool.list_items(args);
-                        // The substitution is a pure pool walk: no Env callback while
-                        // holding this cache. All fields share its child memo.
-                        let mut contexts = lock(&self.run.own_place_substs);
-                        let memo = contexts.entry((def, args)).or_default();
-                        place_types::substitute(
-                            pool,
-                            t,
-                            memo,
-                            &|p| {
-                                if p.owner == owner {
-                                    arguments.get(offset + usize::from(p.index)).copied()
-                                } else if parent.is_some_and(|(o, _)| p.owner == o) {
-                                    arguments.get(usize::from(p.index)).copied()
-                                } else {
-                                    None
-                                }
-                            },
-                            || {},
-                        )
-                    })
-                } else {
-                    let at = match self.std_kind(def) {
-                        hd_mono::layout::StdKind::List => Some(0),
-                        hd_mono::layout::StdKind::Map => Some(1),
-                        _ => None,
-                    };
-                    at.and_then(|at| pool.list_items(args).get(at).copied())
-                }
+                        || {},
+                    )
+                })
             }
             _ => None,
         };
@@ -494,8 +485,8 @@ pub(super) struct CopyFacts {
 /// The list proofs' type and call facts (`hd_opt::prove`), from the
 /// backend's layout and the call record.
 impl hd_opt::prove::Cx for Env<'_> {
-    fn list(&self, t: Ty) -> bool {
-        hd_layout::coll_kind(&self.run.pool, self, t) == Some(hd_mono::layout::StdKind::List)
+    fn list(&self, _: Ty) -> bool {
+        false
     }
     fn tracked(&self, t: Ty) -> bool {
         hd_layout::tracked(&self.run.pool, self, t)
@@ -633,16 +624,8 @@ impl OwnCx for Env<'_> {
         let names = self.run.names();
         names.module_node(init) == names.module_node(global)
     }
-    fn copies_collection(&self, ty: Ty) -> bool {
-        if let Some(hit) = lock(&self.run.own_types).get(ty).and_then(|f| f.collection) {
-            return hit;
-        }
-        let answer = hd_layout::facts::copies_collection_type(&self.run.pool, self, ty);
-        self.ref_facts(ty);
-        if let Some(f) = lock(&self.run.own_types).get_mut(ty) {
-            f.collection = Some(answer);
-        }
-        answer
+    fn copies_collection(&self, _: Ty) -> bool {
+        false
     }
 
     fn cold_parameter_transfers(&self, item: DefId, ty: Ty) -> bool {
@@ -852,14 +835,6 @@ impl OwnCx for Env<'_> {
                 | "bytes_index_pair" | "bytes_mismatch" | "char_scalar" | "char_from_scalar")))
     }
 
-    fn copies_map_snapshot(&self, callee: &Callee) -> bool {
-        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("map_steps"))
-    }
-
-    fn is_map_probe(&self, callee: &Callee) -> bool {
-        matches!(callee, Callee::Item { def, .. } if matches!(self.intrinsic(*def).as_deref(), Some("map_probe" | "map_get_mut")))
-    }
-
     fn keeps_unique(&self, callee: &Callee) -> bool {
         // `rt:list_room` moves the list's own buffer or copies a shared
         // one, and keeps no second holder.
@@ -1035,17 +1010,6 @@ impl OwnCx for Env<'_> {
 
     fn mutable_ref(&self, ty: Ty) -> bool {
         hd_layout::ref_mutable(&self.run.pool, self, ty)
-    }
-
-    fn is_map(&self, ty: Ty) -> bool {
-        hd_layout::coll_kind(&self.run.pool, self, ty) == Some(hd_mono::layout::StdKind::Map)
-    }
-
-    fn list_element(&self, ty: Ty) -> Option<Ty> {
-        let pool = &self.run.pool;
-        let (_, args) = pool.adt_parts(hd_layout::strip_newtype(pool, self, ty));
-        let item = *pool.list_items(args).first()?;
-        hd_layout::mem(pool, self, item).ok().map(|_| item)
     }
 
     fn pass(&self, callee: &Callee, k: usize, n: usize) -> Pass {
@@ -1435,10 +1399,8 @@ impl OwnCx for Env<'_> {
         self.run.summaries.is_some()
     }
 
-    fn holds_coll(&self, ty: Ty) -> bool {
-        let pool = &self.run.pool;
-        self.is_open(ty)
-            || hd_mono::holds_coll(pool, self, hd_layout::strip_newtype(pool, self, ty))
+    fn holds_coll(&self, _: Ty) -> bool {
+        false
     }
 
     fn holds_ref(&self, ty: Ty) -> bool {
@@ -3387,7 +3349,8 @@ impl Env<'_> {
         else {
             return Ok(None);
         };
-        // `find(&self)` borrows its `Facts`; the slot is read through it.
+        // A lookup borrows its `Facts` (`&self`); the items are reached
+        // through it.
         let (facts_ty, borrowed) = match pool.get(receiver_ty) {
             TyData::Ref { inner, .. } => (inner, true),
             _ => (receiver_ty, false),

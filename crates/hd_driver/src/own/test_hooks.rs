@@ -80,8 +80,8 @@ pub mod metadata {
     use std::sync::Mutex;
 
     use hd_tir::ir::{
-        Body, Coercion, IntrinsicOp, NONE, ReadMode, Root, Storage, Tag, Topology, count,
-        local_flags, place, ref_word, return_word, u32_of, unique_word,
+        Body, Coercion, NONE, ReadMode, Root, Storage, Tag, Topology, count, local_flags, place,
+        ref_word, return_word, u32_of,
     };
     use hd_tir::own::{BatchInsert, insert_batch};
 
@@ -91,8 +91,8 @@ pub mod metadata {
     /// its lock while it runs, so two passes never run one twice.
     #[derive(Default)]
     pub(crate) struct State {
-        corrupted: Mutex<Option<[usize; 16]>>,
-        checked_variants: Mutex<Option<[usize; 3]>>,
+        corrupted: Mutex<Option<[usize; 14]>>,
+        checked_variants: Mutex<Option<[usize; 2]>>,
     }
 
     pub(crate) fn verify_checked_variants(
@@ -105,67 +105,7 @@ pub mod metadata {
             return;
         };
 
-        if counts[0] == 0 {
-            for (i, &tag) in body.tags.iter().enumerate() {
-                if tag != Tag::Intrinsic
-                    || IntrinsicOp::from_u32(body.data[i][0]) != Some(IntrinsicOp::ListPush)
-                {
-                    continue;
-                }
-                let Some(&arg) = body.record(body.data[i][1]).first() else {
-                    continue;
-                };
-                let Some(arg_ref) = hd_tir::ir::Ref(arg).as_inst() else {
-                    continue;
-                };
-                if body.tags[arg_ref.0 as usize] != Tag::Read {
-                    continue;
-                }
-                let mut variant = body.clone();
-                let topo = Topology::new(body);
-                let block = topo.blk[i];
-                let pos = body
-                    .record(body.data[block as usize][0])
-                    .iter()
-                    .position(|&v| v == u32_of(i))
-                    .map(u32_of)
-                    .expect("push in block");
-                let identity = u32_of(variant.extra.len());
-                variant
-                    .extra
-                    .extend_from_slice(&[2, Coercion::Identity as u32, NONE]);
-                variant.extra[body.data[i][1] as usize + 1] = u32_of(body.len());
-                let coerce = BatchInsert {
-                    block,
-                    pos,
-                    tag: Tag::Coerce,
-                    data: [arg, identity],
-                    ty: body.ty[arg_ref.0 as usize],
-                    syn: body.syn[i],
-                };
-                insert_batch(&mut variant, &topo, &[coerce]).expect("identity collection view");
-                let errors = hd_tir::ir::verify_checked(&variant);
-                assert!(
-                    errors.iter().all(|e| e.invariant == 22),
-                    "identity checked body: {errors:?}"
-                );
-                let mut scratch = hd_tir::own::OwnScratch::default();
-                hd_tir::own::run(&mut variant, env, &mut scratch)
-                    .expect("ownership through identity view");
-                // An SSA value view is not a writable collection holder.
-                // Following its provenance must not hide the missing owner.
-                let errors = hd_tir::ir::verify_owned(&variant, env);
-                assert!(
-                    errors
-                        .iter()
-                        .any(|e| e.what.contains("leaves its buffer in no place")),
-                    "collection mutation through a value view: {errors:?}"
-                );
-                counts[0] += 1;
-                break;
-            }
-        }
-        if counts[1] == 0 && body.tags.contains(&Tag::Loop) {
+        if counts[0] == 0 && body.tags.contains(&Tag::Loop) {
             let topo = Topology::new(body);
             for (i, &tag) in body.tags.iter().enumerate() {
                 if tag != Tag::Match || topo.loop_of[i] == NONE {
@@ -197,11 +137,11 @@ pub mod metadata {
                     .expect("trapping match ownership");
                 let errors = hd_tir::ir::verify_owned(&trapping, env);
                 assert!(errors.is_empty(), "trapping match: {errors:?}");
-                counts[1] += 1;
+                counts[0] += 1;
                 break;
             }
         }
-        if counts[2] == 0 && env.summarizes() && !env.suspending(body.item) {
+        if counts[1] == 0 && env.summarizes() && !env.suspending(body.item) {
             for (local, &ty) in body.local_ty.iter().enumerate() {
                 if !env.plain_reference(ty)
                     || env.reference_target(ty).is_none()
@@ -257,7 +197,7 @@ pub mod metadata {
                     matches!(result, Err(ref e) if e.contains("an ownership statement")),
                     "{result:?}"
                 );
-                counts[2] += 1;
+                counts[1] += 1;
                 break;
             }
         }
@@ -405,32 +345,7 @@ pub mod metadata {
                     break;
                 }
             }
-            if counts[6] == 0 {
-                for (i, &tag) in body.tags.iter().enumerate() {
-                    if tag != Tag::Intrinsic
-                        || !matches!(
-                            IntrinsicOp::from_u32(body.data[i][0]),
-                            Some(
-                                IntrinsicOp::ListPush
-                                    | IntrinsicOp::ListFill
-                                    | IntrinsicOp::ListReserve
-                                    | IntrinsicOp::MapSet
-                                    | IntrinsicOp::MapRemove
-                                    | IntrinsicOp::MapSlotEntryMut
-                            )
-                        )
-                    {
-                        continue;
-                    }
-                    let mut invalid = body.clone();
-                    let first = invalid.data[i][1] as usize + 1;
-                    invalid.extra[first] = u32::try_from(i).expect("invalid intrinsic operand");
-                    assert!(hd_tir::own::WriteEffects::new(&invalid).writes(env));
-                    counts[6] += 1;
-                    break;
-                }
-            }
-            if counts[7] == 0
+            if counts[6] == 0
                 && scalar
                 && let Some(read) = body.tags.iter().position(|&tag| tag == Tag::Read)
             {
@@ -444,9 +359,9 @@ pub mod metadata {
                 cyclic.data[read] = [place, hd_tir::ir::ReadMode::Borrow as u32];
                 let errors = hd_tir::ir::verify_owned(&cyclic, env);
                 assert!(!errors.is_empty(), "a self-rooted read is not valid SSA");
-                counts[7] += 1;
+                counts[6] += 1;
             }
-            if counts[8] == 0 {
+            if counts[7] == 0 {
                 let mut read_only = vec![false; body.len()];
                 let mut element = false;
                 for (i, &tag) in body.tags.iter().enumerate() {
@@ -482,10 +397,10 @@ pub mod metadata {
                         .equation_in(env, &[], &read_only)
                         .evaluate(|c| env.call_writes(c));
                     assert_eq!(sparse, full, "read-only element consumers");
-                    counts[8] += 1;
+                    counts[7] += 1;
                 }
             }
-            if counts[9] == 0 {
+            if counts[8] == 0 {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::IsUnique {
                         continue;
@@ -547,11 +462,11 @@ pub mod metadata {
                             .any(|e| e.what.contains("leaves its buffer in no place")),
                         "a coerced read cannot be the writable owner: {errors:?}"
                     );
-                    counts[9] += 1;
+                    counts[8] += 1;
                     break;
                 }
             }
-            if counts[10] == 0 {
+            if counts[9] == 0 {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::LoanEnd {
                         continue;
@@ -589,11 +504,11 @@ pub mod metadata {
                     insert_batch(&mut invalid, &topo, &[duplicate]).expect("duplicate loan end");
                     let errors = hd_tir::ir::verify_owned(&invalid, env);
                     assert!(!errors.is_empty(), "one borrowed result cannot end twice");
-                    counts[10] += 1;
+                    counts[9] += 1;
                     break;
                 }
             }
-            if counts[11] == 0 && hd_tir::own::writes_in(body, 0..body.len(), &|c| env.may_write(c))
+            if counts[10] == 0 && hd_tir::own::writes_in(body, 0..body.len(), &|c| env.may_write(c))
             {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::Ref
@@ -653,11 +568,11 @@ pub mod metadata {
                         !errors.iter().any(|e| e.what.contains("a reference to")),
                         "{errors:?}"
                     );
-                    counts[11] += 1;
+                    counts[10] += 1;
                     break;
                 }
             }
-            if counts[12] == 0 {
+            if counts[11] == 0 {
                 let topo = Topology::new(body);
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::Call {
@@ -749,11 +664,11 @@ pub mod metadata {
                     } else {
                         panic!("the named donor must have its initializing store");
                     }
-                    counts[12] += 1;
+                    counts[11] += 1;
                     break;
                 }
             }
-            if counts[13] == 0 {
+            if counts[12] == 0 {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::Store || !body.view(body.data[i][0]).whole() {
                         continue;
@@ -814,57 +729,11 @@ pub mod metadata {
                         !errors.is_empty(),
                         "a stored alias cannot end the same borrowed result again"
                     );
-                    counts[13] += 1;
+                    counts[12] += 1;
                     break;
                 }
             }
-            if counts[14] == 0 {
-                let topo = Topology::new(body);
-                for (i, &tag) in body.tags.iter().enumerate() {
-                    if tag != Tag::IsUnique || body.data[i][1] != unique_word::DEFERRED_INIT {
-                        continue;
-                    }
-                    let place = body.view(body.data[i][0]);
-                    let hd_tir::ir::Root::Local(local) = place.root else {
-                        continue;
-                    };
-                    if !place.whole() || body.cap_local.iter().any(|l| l.raw() == local) {
-                        continue;
-                    }
-                    let Some(loop_) = (i + 1..body.len())
-                        .find(|&j| body.tags[j] == Tag::Loop && topo.blk[j] == topo.blk[i])
-                    else {
-                        continue;
-                    };
-                    let Some(push) = (0..loop_).find(|&j| {
-                        topo.loop_of[j] == u32_of(loop_)
-                            && body.tags[j] == Tag::Intrinsic
-                            && IntrinsicOp::from_u32(body.data[j][0]) == Some(IntrinsicOp::ListPush)
-                    }) else {
-                        continue;
-                    };
-                    let mut invalid = body.clone();
-                    invalid.data[i][1] = unique_word::DEFERRED_CACHE;
-                    invalid.local_flags[local as usize] &= !(hd_tir::ir::local_flags::CAPTURED
-                        | hd_tir::ir::local_flags::CAPTURED_ASSIGNED);
-                    // The cached-header verifier must not decode an arbitrary
-                    // SSA operand as a place read, even on malformed input.
-                    invalid.extra[body.data[push][1] as usize + 1] = u32_of(push);
-                    let errors = hd_tir::ir::verify_owned(&invalid, env);
-                    // This ownership-only query assumes typed, structural
-                    // validity. A non-read operand supplies no place identity
-                    // and must not be decoded as a clobber of this local.
-                    assert!(
-                        !errors
-                            .iter()
-                            .any(|e| e.what.contains("replaces its deferred cached header")),
-                        "a non-read operand is not a decoded cached place: {errors:?}"
-                    );
-                    counts[14] += 1;
-                    break;
-                }
-            }
-            if counts[15] == 0 {
+            if counts[13] == 0 {
                 for i in 0..body.len() {
                     if body.tags[i] != Tag::Read {
                         continue;
@@ -893,7 +762,7 @@ pub mod metadata {
                     for word in [global, dereference, place::BARE_LOCAL | local] {
                         assert!(!hd_tir::own::part_hook_guard(&paths, env, word));
                     }
-                    counts[15] += 1;
+                    counts[13] += 1;
                     break;
                 }
             }
@@ -904,8 +773,8 @@ pub mod metadata {
     /// thread.
     pub fn arm_metadata_checks() {
         super::ARMED.with(|a| {
-            *lock(&a.metadata.corrupted) = Some([0; 16]);
-            *lock(&a.metadata.checked_variants) = Some([0; 3]);
+            *lock(&a.metadata.corrupted) = Some([0; 14]);
+            *lock(&a.metadata.checked_variants) = Some([0; 2]);
         });
     }
 
@@ -913,7 +782,7 @@ pub mod metadata {
     /// [`arm_metadata_checks`], over every thread of those builds;
     /// disarms them.
     #[must_use]
-    pub fn metadata_checks() -> (Option<[usize; 3]>, Option<[usize; 16]>) {
+    pub fn metadata_checks() -> (Option<[usize; 2]>, Option<[usize; 14]>) {
         super::ARMED.with(|a| {
             (
                 lock(&a.metadata.checked_variants).take(),

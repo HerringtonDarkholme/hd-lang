@@ -865,12 +865,10 @@ impl<'a, 'n> Gen<'a, 'n> {
             let key = self.new_data(key_def, &[s], &[("info", info), ("hd_type", any)]);
             keys.push(self.static_ref(key, key_t));
         }
-        let rec = self.b.refs_record(&infos);
         let lt = self.adt(self.names.known.list, &[member_t]);
-        let infos = self.b.emit(Tag::NewList, NONE, rec, lt, SYN);
-        let rec = self.b.refs_record(&keys);
+        let infos = self.new_list(lt, &infos);
         let kt = self.adt(self.names.known.list, &[key_t]);
-        let keys = self.b.emit(Tag::NewList, NONE, rec, kt, SYN);
+        let keys = self.new_list(kt, &keys);
         let def = self.std("MembersRecord");
         let record = self.new_data(def, &[s], &[("infos", infos), ("hd_keys", keys)]);
         Ok(self.static_ref(record, self.members_ty()))
@@ -899,8 +897,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             handles.push(self.variant_handle(v));
         }
         let ty = self.adt(self.names.known.list, &[self.variant_ty()]);
-        let rec = self.b.refs_record(&handles);
-        self.b.emit(Tag::NewList, NONE, rec, ty, SYN)
+        self.new_list(ty, &handles)
     }
 
     fn std(&self, name: &str) -> DefId {
@@ -1056,8 +1053,45 @@ impl<'a, 'n> Gen<'a, 'n> {
 
     /// An empty list of type `t` (a `List[...]`).
     fn empty_list(&mut self, t: Ty) -> Ref {
-        let rec = self.b.refs_record(&[]);
-        self.b.emit(Tag::NewList, NONE, rec, t, SYN)
+        self.new_list(t, &[])
+    }
+
+    /// A list `lt` of `items`, built as a list literal is
+    /// (`expr.list.builder`): `literal_with_capacity` of their count, then
+    /// one `literal_push` of each on a local holding it.
+    fn new_list(&mut self, lt: Ty, items: &[Ref]) -> Ref {
+        let names = self.names;
+        let pool = names.pool;
+        let from_list = names.known.boundary.from_list;
+        let targs = pool.list(&[self.list_item(lt)]);
+        let call = |method| Callee::TraitMethod {
+            trait_: from_list,
+            method,
+            self_ty: lt,
+            targs,
+            choice: (ChoiceKind::Bound, 0),
+        };
+        let n = self.usize_(u32::try_from(items.len()).unwrap_or(u32::MAX));
+        let with_capacity = call(names.known.boundary.list_with_capacity);
+        let v = self.b.call(&with_capacity, &[n], Providers::None, lt, SYN);
+        if items.is_empty() {
+            return v;
+        }
+        let l = self.b.local(
+            lt,
+            names.syms.intern("$list"),
+            local_flags::READ | local_flags::ASSIGNED,
+            SYN,
+        );
+        self.b.set(l, v, SYN);
+        let push = call(names.known.boundary.push);
+        let rt = pool.reference(lt, true, false);
+        for &x in items {
+            let word = self.b.place(&Place::local(l));
+            let r = (self.b).emit(Tag::Ref, word, ref_word::LOCAL | ref_word::MUT, rt, SYN);
+            self.b.call(&push, &[r, x], Providers::None, Ty::VOID, SYN);
+        }
+        self.b.get(l, lt, SYN)
     }
 
     /// `Facts { items: [] }`.
@@ -1132,8 +1166,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             let rec = self.b.refs_record(&[name, value]);
             pairs.push(self.b.emit(Tag::NewTuple, NONE, rec, pair_t, SYN));
         }
-        let rec = self.b.refs_record(&pairs);
-        self.b.emit(Tag::NewList, NONE, rec, lt, SYN)
+        self.new_list(lt, &pairs)
     }
 
     fn self_ref(&mut self, k: u32) -> Ref {
@@ -1484,14 +1517,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     ) -> Ref {
         let names = self.names;
         let pool = names.pool;
-        let t = self.cx.trait_data(trait_);
-        let member = t.methods.iter().find(|(n, _)| names.text(*n) == method);
-        // ruled out: visit/build request only the std protocol's declared methods.
-        assert!(
-            member.is_some(),
-            "structure protocol must declare method {method}"
-        );
-        let mdef = member.as_slice()[0].1;
+        let mdef = self.trait_method(trait_, method);
         let sig = self.cx.method_sig(mdef);
         // `w` is a `&mut W` (annot.structure.protocol-ref); each protocol
         // method takes `&mut self`, so the call passes the reference on.
@@ -1528,6 +1554,18 @@ impl<'a, 'n> Gen<'a, 'n> {
             ret,
             SYN,
         )
+    }
+
+    /// `trait_`'s declared method `method`.
+    fn trait_method(&self, trait_: DefId, method: &str) -> DefId {
+        let t = self.cx.trait_data(trait_);
+        let member = t
+            .methods
+            .iter()
+            .find(|(n, _)| self.names.text(*n) == method);
+        // ruled out: callers name only std traits' declared methods.
+        assert!(member.is_some(), "std trait must declare method {method}");
+        member.as_slice()[0].1
     }
 
     /// The error type of a `Result` value `r`.
@@ -1637,9 +1675,13 @@ impl<'a, 'n> Gen<'a, 'n> {
     /// The item type `T` of a rest member's `List[T]`.
     fn list_item(&self, t: Ty) -> Ty {
         let pool = self.names.pool;
-        // ruled out: tuple_target receives List[T] rests checked by types.tuple.rest.list.
+        // ruled out: tuple rests (types.tuple.rest.list) and the directories
+        // the generated bodies build are List[T].
         let (def, args) = pool.adt_parts(t);
-        assert_eq!(def, self.names.known.list, "tuple rests must be List");
+        assert_eq!(
+            def, self.names.known.list,
+            "a generated list must be a List"
+        );
         pool.list_items(args)[0]
     }
 

@@ -7,14 +7,14 @@
 //! built here; only the position findings are reported, by the same
 //! forwarder that writes a delegation's (`crate::delegate`).
 
-use hd_base::{DefId, LocalId, StageResult};
+use hd_base::{DefId, StageResult};
 use hd_diag::DiagBuf;
 use hd_intern::PathKind;
 use hd_resolve::{ImplKind, Item, ItemData};
 use hd_syntax::NodeRef;
-use hd_tir::ir::{BlockMark, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, local_flags};
+use hd_tir::ir::{BlockMark, NONE, Ref, Tag};
 use hd_types::AdtId;
-use hd_types::{ParamRef, Prim, Ty, TyData};
+use hd_types::{ParamRef, Ty, TyData};
 
 use crate::body::{BodyCx, Ck, ExpectPosition};
 use crate::delegate::{Forwarded, Forwarder};
@@ -29,7 +29,7 @@ pub struct DeriveFinding {
 
 /// The problems with the methods of every `@derive` on the newtype
 /// `newtype`, declared at `node`: a method with `Self` anywhere but the
-/// receiver, `Self`, `Self?`, `Result[Self, E]` or `List[Self]` is one
+/// receiver, `Self`, `Self?` or `Result[Self, E]` is one
 /// finding (`trait.derive.newtype.self-error`). Erased newtypes forward
 /// to their base implementation directly, so no adapter bodies are
 /// built; the position analysis still runs to report its findings.
@@ -126,28 +126,11 @@ enum ConversionLayer {
         element: Ty,
         other: Option<Ty>,
     },
-    List {
-        from: Ty,
-        to: Ty,
-        element: Ty,
-    },
 }
 
 enum ConvertWork {
     Enter(Ref, std::vec::IntoIter<ConversionLayer>),
     Variant(BlockMark, Ref, Ty, Option<Ty>),
-    List(ListConversion),
-}
-
-#[derive(Clone, Copy)]
-struct ListConversion {
-    out: LocalId,
-    index: LocalId,
-    loop_: LoopMark,
-    body: BlockMark,
-    then: BlockMark,
-    condition: Ref,
-    ty: Ty,
 }
 
 impl Conversion {
@@ -217,12 +200,6 @@ impl Conversion {
                             element: a[0],
                             other: (d == known.result).then(|| a[1]),
                         });
-                    } else if d == known.list {
-                        layers.push(ConversionLayer::List {
-                            from,
-                            to,
-                            element: a[0],
-                        });
                     } else {
                         return false;
                     }
@@ -289,26 +266,6 @@ impl Conversion {
                                 value
                             }
                         }
-                        Some(ConversionLayer::List { from, to, element }) => {
-                            let (f, t) = (ck.resolved(from), ck.resolved(to));
-                            if f == t {
-                                ck.coerce(
-                                    input,
-                                    from,
-                                    to,
-                                    node,
-                                    "a forwarded value",
-                                    ExpectPosition::General,
-                                )
-                            } else {
-                                let element = ck.resolved(element);
-                                let (value, frame) =
-                                    Self::start_list(ck, input, (f, t), element, node);
-                                stack.push(ConvertWork::List(frame));
-                                stack.push(ConvertWork::Enter(value, layers));
-                                value
-                            }
-                        }
                         None => Self::apply_leaf(ck, input, leaf, node),
                     }
                 }
@@ -329,7 +286,6 @@ impl Conversion {
                     let rec = ck.b.refs_record(&[Ref(tag), then, other]);
                     ck.b.emit(Tag::SwitchTag, input.0, rec, ty, at)
                 }
-                ConvertWork::List(frame) => Self::finish_list(ck, converted, frame, node),
             };
             true
         });
@@ -385,111 +341,5 @@ impl Conversion {
                 )
             }
         }
-    }
-
-    /// A list of `from`'s elements as a list of `to`'s, by a counting
-    /// loop: each element converts, then joins the new list.
-    fn start_list(
-        ck: &mut Ck<'_, '_>,
-        r: Ref,
-        (list_from, list_to): (Ty, Ty),
-        from: Ty,
-        node: NodeRef<'_>,
-    ) -> (Ref, ListConversion) {
-        let at = node.index();
-        let usize_ty = Ty::prim(Prim::Usize);
-        let out_ty = list_to;
-        let sym = |ck: &Ck<'_, '_>, s: &str| ck.cx.names.syms.intern(s);
-        let (src_s, out_s, i_s, n_s) = (
-            sym(ck, "$src"),
-            sym(ck, "$out"),
-            sym(ck, "$i"),
-            sym(ck, "$len"),
-        );
-        let src_l = ck.b.local(list_from, src_s, local_flags::ASSIGNED, at);
-        let out_l = ck.b.local(out_ty, out_s, local_flags::ASSIGNED, at);
-        let i_l = ck.b.local(usize_ty, i_s, local_flags::ASSIGNED, at);
-        let n_l = ck.b.local(usize_ty, n_s, local_flags::ASSIGNED, at);
-        ck.set_local(src_l, r, at);
-        let empty = ck.b.refs_record(&[]);
-        let fresh = ck.b.emit(Tag::NewList, NONE, empty, out_ty, at);
-        ck.set_local(out_l, fresh, at);
-        let zero = ck.b.const_value(usize_ty, 0);
-        ck.set_local(i_l, zero, at);
-        let s = ck.b.get(src_l, list_from, at);
-        let rec = ck.b.refs_record(&[s]);
-        let len = ck.b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListLen as u32,
-            rec,
-            usize_ty,
-            at,
-        );
-        ck.set_local(n_l, len, at);
-        let lp = ck.b.open_loop();
-        let lb = ck.b.open_block();
-        let (i, n) = (ck.b.get(i_l, usize_ty, at), ck.b.get(n_l, usize_ty, at));
-        let below = ck.b.prim(PrimOp::Lt as u32, &[i, n], Ty::BOOL, at);
-        let tb = ck.b.open_block();
-        let s = ck.b.get(src_l, list_from, at);
-        let i = ck.b.get(i_l, usize_ty, at);
-        let item = ck.b.element(s, i, from, at);
-        (
-            item,
-            ListConversion {
-                out: out_l,
-                index: i_l,
-                loop_: lp,
-                body: lb,
-                then: tb,
-                condition: below,
-                ty: list_to,
-            },
-        )
-    }
-
-    fn finish_list(ck: &mut Ck<'_, '_>, c: Ref, frame: ListConversion, node: NodeRef<'_>) -> Ref {
-        let ListConversion {
-            out: out_l,
-            index: i_l,
-            loop_: lp,
-            body: lb,
-            then: tb,
-            condition: below,
-            ty: list_to,
-        } = frame;
-        let at = node.index();
-        let usize_ty = Ty::prim(Prim::Usize);
-        let out_ty = list_to;
-        let o = ck.b.get(out_l, out_ty, at);
-        let rec = ck.b.refs_record(&[o, c]);
-        ck.b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListPush as u32,
-            rec,
-            Ty::VOID,
-            at,
-        );
-        let i = ck.b.get(i_l, usize_ty, at);
-        let one = ck.b.const_value(usize_ty, 1);
-        let next = ck.b.prim(PrimOp::Add as u32, &[i, one], usize_ty, at);
-        ck.set_local(i_l, next, at);
-        let then = ck.b.close_block(tb, None, Ty::VOID, at);
-        let eb = ck.b.open_block();
-        ck.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, at);
-        let els = ck.b.close_block(eb, None, Ty::VOID, at);
-        let rec = ck.b.refs_record(&[then, els]);
-        ck.b.emit(Tag::If, below.0, rec, Ty::VOID, at);
-        let body = ck.b.close_block(lb, None, Ty::VOID, at);
-        ck.b.close_loop(lp, body, Ty::VOID, at);
-        let o = ck.b.get(out_l, out_ty, at);
-        ck.coerce(
-            o,
-            out_ty,
-            list_to,
-            node,
-            "a rewrapped list",
-            ExpectPosition::General,
-        )
     }
 }
