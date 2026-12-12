@@ -4852,9 +4852,9 @@ mod tests {
         let root = b.close_block(blk, Some(one), Ty::I32, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("ok");
         assert_eq!(body.len(), 1);
-        assert_eq!(Tag::ALL.len(), 57);
+        assert_eq!(Tag::ALL.len(), 55);
         assert!(
-            [9, 11, 39, 52, 53, u32::MAX]
+            [9, 11, 24, 25, 39, 52, 53, u32::MAX]
                 .into_iter()
                 .all(|n| Tag::from_u32(n).is_none())
         );
