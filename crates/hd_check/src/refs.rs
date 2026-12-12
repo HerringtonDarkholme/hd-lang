@@ -877,7 +877,7 @@ impl Ck<'_, '_> {
     /// of the index expression.
     fn slot_operand(&mut self, e: NodeRef<'_>) -> StageResult<Option<Operand>> {
         let [base, key] = e.parts();
-        if self.trait_index_base(base) {
+        if self.trait_index_base(base)? {
             return self.trait_index_place(base, key, e, true, None);
         }
         let (br, bt) = self.expr(base, None)?;

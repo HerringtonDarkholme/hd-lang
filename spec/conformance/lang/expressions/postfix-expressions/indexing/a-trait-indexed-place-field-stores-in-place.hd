@@ -1,0 +1,44 @@
+# expect-stdout: 7 2
+# test: a store into an index place of a field of a trait-indexed place goes through IndexSet on that field in place
+# Spec 05 Index Traits: expr.index.trait.nested.
+use std.ops.{Index, IndexMut, IndexSet}
+
+struct Slots:
+    first: i32
+    second: i32
+
+impl !Copy for Slots
+
+impl Index[usize] for Slots:
+    type Out = i32
+    fn index(&self, key: usize) -> &i32:
+        if key == 0: &self.first else: &self.second
+
+impl IndexSet[usize, i32] for Slots:
+    fn index_set(&mut self, key: usize, value: i32) -> void:
+        if key == 0:
+            self.first = value
+        else:
+            self.second = value
+
+struct Item:
+    slots: Slots
+
+impl !Copy for Item
+
+struct Shelf:
+    item: Item
+
+impl Index[usize] for Shelf:
+    type Out = Item
+    fn index(&self, key: usize) -> &Item:
+        &self.item
+
+impl IndexMut[usize] for Shelf:
+    fn index_mut(&mut self, key: usize) -> &mut Item:
+        &mut self.item
+
+pub fn main() -> void $ Console:
+    let mut shelf = Shelf { item: Item { slots: Slots { first: 1, second: 2 } } }
+    shelf[0].slots[0] = 7
+    println("${shelf[0].slots[0]} ${shelf[0].slots[1]}")

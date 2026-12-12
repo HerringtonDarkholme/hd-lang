@@ -8329,6 +8329,9 @@ std/iter/what-literals-build/literal-extend-defaults-to-a-push-per-item.hd	runti
 std/iter/what-literals-build/a-literal-with-no-expected-type-is-a-list-or-a-map.hd	runtime	accept	std/iter.md#r-std-iter.literal.defaults
 std/collections/uniqlist/a-uniq-list-literal-pushes-and-extends.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.literal
 std/collections/uniqmap/a-uniq-map-literal-inserts-each-entry.hd	runtime	accept	std/collections.md#r-std-collections.uniq-map.literal
+lang/expressions/postfix-expressions/indexing/a-trait-indexed-place-indexes-again-in-place.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.nested
+lang/expressions/postfix-expressions/indexing/a-trait-indexed-place-field-stores-in-place.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.nested
+lang/expressions/postfix-expressions/indexing/a-nested-store-through-a-read-only-reference-is-not-writable.hd	type	reject:not-writable	lang/05-expressions.md#r-expr.index.trait.nested
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

@@ -3119,7 +3119,7 @@ impl Ck<'_, '_> {
         // `expr.index.trait.read-ref`: a place read through `Index` takes
         // the place's address, as a `&self` call does, so the read neither
         // copies nor moves the receiver.
-        if let Some(pt) = self.peek_place_ty(base)
+        if let Some(pt) = self.indexed_place_ty(base)?
             && self.ref_of(pt).is_none()
         {
             let vt = self.infer.resolve(self.pool(), pt);
@@ -3216,14 +3216,17 @@ impl Ck<'_, '_> {
 
     /// Whether a known place's indexing needs the trait's returned
     /// reference, rather than the built-in list/map element place.
-    pub(crate) fn trait_index_base(&mut self, base: NodeRef<'_>) -> bool {
-        let Some(mut t) = self.peek_place_ty(base) else {
-            return false;
+    pub(crate) fn trait_index_base(&mut self, base: NodeRef<'_>) -> StageResult<bool> {
+        let Some(mut t) = self.indexed_place_ty(base)? else {
+            return Ok(false);
         };
         while let Some((inner, _)) = self.ref_of(t) {
             t = inner;
         }
-        !matches!(self.index_kind(t), Some((Indexed::List | Indexed::Map, ..)))
+        Ok(!matches!(
+            self.index_kind(t),
+            Some((Indexed::List | Indexed::Map, ..))
+        ))
     }
 
     /// A trait-indexed element, borrowing the receiver instead of copying
@@ -3241,7 +3244,7 @@ impl Ck<'_, '_> {
             Some((r, t)) => Some(self.index_receiver(r, t, base)),
             None if mutable => self.store_receiver(base, "index_mut")?,
             None if self
-                .peek_place_ty(base)
+                .indexed_place_ty(base)?
                 .is_some_and(|t| self.ref_of(t).is_none()) =>
             {
                 Some(self.index_place_receiver(base)?)

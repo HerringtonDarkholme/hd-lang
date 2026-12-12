@@ -1061,6 +1061,7 @@ pub trait IndexSet[K, V < ?Copy] < ?Copy:
 17. r[expr.index.trait.builtin-direct] A receiver whose type is `List`, `Map`, or `string` keeps the built-in indexing above, even though these types implement the traits, as [Built-In Implementations](#built-in-implementations) states.
 18. r[expr.index.trait.independent-set] `IndexSet` is independent of `Index` and `IndexMut`, so a type may implement whole-value stores alone.
 19. r[expr.index.trait.once] Each access evaluates its receiver and key once, including when it borrows or changes the element.
+20. r[expr.index.trait.nested] The receiver `r` may itself be a trait-indexed place, or a field of one, as in `grid[i][j]` and `rows[i].cells[j] = v`. The inner access lends its place through `index` for a read and through `index_mut` for a change, so no element is copied or moved, and a change needs a writable outer receiver by [`expr.index.trait.mutable-receiver`](#r-expr.index.trait.mutable-receiver).
 
 ```text
 use std.ops.Index

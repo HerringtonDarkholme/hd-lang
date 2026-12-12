@@ -5507,7 +5507,7 @@ impl Ck<'_, '_> {
                 // A place without built-in indexing stores through
                 // `IndexSet`'s `&mut self` method, which takes the place's
                 // address (`expr.index.trait.mut-ref`).
-                if let Some(pt) = self.peek_place_ty(base)
+                if let Some(pt) = self.indexed_place_ty(base)?
                     && self.ref_of(pt).is_none()
                     && !self.builtin_index_base(pt)
                 {
