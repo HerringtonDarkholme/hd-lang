@@ -10,9 +10,13 @@ use std.ops.FnMut
 # nothing.
 ## A set holds distinct elements, in the order they were inserted.
 ## See [std-collections.set.operation-surface.parity](../../../spec/std/collections.md#r-std-collections.set.operation-surface.parity).
-@derive(Clone)
-pub struct Set[T < Eq & Hash]:
+pub struct Set[T < ?Copy & Eq & Hash]:
     entries: Map[T, void]
+
+impl[T < Eq & Hash] Clone for Set[T]:
+    ## Returns a set with the same elements, in the same order.
+    fn clone(&self) -> Set[T]:
+        Set { entries: self.entries.clone() }
 
 impl[T < Eq & Hash] Set[T]:
     ## Returns an empty set.
