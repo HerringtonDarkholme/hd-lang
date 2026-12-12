@@ -3253,9 +3253,11 @@ impl Deserializer for JsonReader:
                 .Some(.Adjacent(tag, content)) =>
                     if !self.present:
                         return .Err(self.fail("variant"))
-                    fields := match self.value:
+                    fields := match replace(&mut self.value, Json.Null):
                         .Object(found) => found
-                        _ => return .Err(self.fail("object"))
+                        other =>
+                            self.value = other
+                            return .Err(self.fail("object"))
                     depth := self.depth
                     tag_value := fields.get(tag)
                     self.step_key(depth, tag)
@@ -3300,17 +3302,20 @@ impl Deserializer for JsonReader:
         let name = ""
         let payload = Json.Null
         let named = false
-        match self.value:
+        match replace(&mut self.value, Json.Null):
             .Text(text) =>
                 name = text
                 named = true
             .Object(fields) =>
                 if fields.len() != 1:
+                    self.value = .Object(fields)
                     return .Err(self.fail("variant"))
                 for (key, value) in fields:
                     name = key
                     payload = value
-            _ => return .Err(self.fail("variant"))
+            other =>
+                self.value = other
+                return .Err(self.fail("variant"))
         let index: usize = 0
         while index < choices.len():
             if choices[index].name == name:

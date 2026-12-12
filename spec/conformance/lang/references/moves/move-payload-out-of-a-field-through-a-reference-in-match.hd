@@ -1,0 +1,17 @@
+# test: a match arm on `r.field` that binds a non-copyable payload by value moves it out of the reference
+# Spec 13 Values And References: ref.move.pattern, ref.move.out-of-place.
+struct Photo:
+    width: u32
+
+impl !Copy for Photo
+
+struct Frame:
+    slot: Photo?
+
+fn take(p: Photo) -> void:
+    pass
+
+fn use_frame(r: &mut Frame) -> void:
+    match r.slot:
+        .Some(p) => take(p) # diagnostic: move-out-of-place
+        .None => pass

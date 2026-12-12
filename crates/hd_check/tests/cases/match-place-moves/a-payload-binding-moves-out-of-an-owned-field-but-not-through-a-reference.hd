@@ -1,0 +1,32 @@
+# @dump: diagnostics
+# A match on a field that binds a payload that is not copied moves it out
+# of an owned binding, which an assignment then refills; through a `&mut`
+# the same binding is a move out of the place (`ref.move.out-of-place`).
+# A match on the reference itself binds through it (`ref.match.borrow`).
+struct Pending:
+    saved: List[i64]?
+
+fn owned(p: Pending) -> usize:
+    let mut p = p
+    let n = match p.saved:
+        .Some(xs) => xs.len()
+        .None => 0
+    p.saved = .None
+    n
+
+fn through(p: &mut Pending) -> usize:
+    let n = match p.saved:
+        .Some(xs) => xs.len()
+        .None => 0
+    p.saved = .None
+    n
+
+fn borrowed(p: &mut Pending) -> usize:
+    match &p.saved:
+        .Some(xs) => xs.len()
+        .None => 0
+
+fn tested(p: &Pending) -> bool:
+    match p.saved:
+        .Some(_) => true
+        .None => false

@@ -378,6 +378,9 @@ impl Ck<'_, '_> {
                 let p = b.decode_place(b.data[i][0])?;
                 let root = root_of(b, p.root);
                 let from = match self.behind_ref(b, &p) {
+                    // A pattern binding of a `&mut` payload expects that
+                    // `&mut` type, so it reborrows (`ref.move.out-of-place`).
+                    Some(_) if self.binds_mut_ref(b, i) => return None,
                     Some(kind) => From::Reference(kind),
                     None if matches!(root, Root::Local(l) if cx.twin[l.idx()]) => From::Guard,
                     None => captured(&captures, &shared, cx.topo.sub[i], root, &p)?,
@@ -436,20 +439,21 @@ impl Ck<'_, '_> {
     /// element rules.
     ///
     /// A place rooted at a value that reads a place behind a reference is
-    /// behind it too: a pattern on `*r` reads its payload out of that
-    /// read (`ref.move.pattern`). The innermost such read decides; a
-    /// loop finds it, as deep as the source writes them, where a depth
-    /// cap of 16 answered from the outer place past it (#1777).
+    /// behind it too: a pattern on `*r` or on `r.field` reads its payload
+    /// out of that read (`ref.move.pattern`). The innermost such read
+    /// decides; a loop finds it, as deep as the source writes them, where
+    /// a depth cap of 16 answered from the outer place past it (#1777).
     fn behind_ref(&self, b: &Body, p: &Place) -> Option<RefKind> {
         let mut inner: Vec<Place> = Vec::new();
         loop {
             let at = inner.last().unwrap_or(p);
             let PlaceRoot::Value(r) = at.root else { break };
-            if (r.0 as usize) < b.len()
-                && b.tags[r.0 as usize] == Tag::Read
+            let r = r.0 as usize;
+            if r < b.len()
+                && b.tags[r] == Tag::Read
                 && !at.proj.is_empty()
-                && self.written_deref(b, r.0 as usize)
-                && let Some(next) = b.decode_place(b.data[r.0 as usize][0])
+                && let Some(next) = b.decode_place(b.data[r][0])
+                && (next.proj.last() != Some(&Proj::Deref) || self.written_deref(b, r))
             {
                 inner.push(next);
             } else {
@@ -463,9 +467,26 @@ impl Ck<'_, '_> {
             .find_map(|q| self.behind_ref_here(b, q))
     }
 
+    /// Whether read `i` is a pattern binding's read of a plain `&mut`.
+    fn binds_mut_ref(&self, b: &Body, i: usize) -> bool {
+        let at = b.syn[i];
+        at != hd_base::NodeIdx::NONE
+            && self.cx.src.parse.tree.node(at).kind() == hd_syntax::SyntaxKind::BindingPattern
+            && matches!(
+                self.pool().get(b.ty[i]),
+                TyData::Ref {
+                    mutable: true,
+                    counted: false,
+                    ..
+                }
+            )
+    }
+
     /// Whether value `i` is a dereference written in the source, `*r`.
     /// Matching on `r` itself reads its referent implicitly and binds
-    /// through the reference instead.
+    /// through the reference instead (`ref.match.borrow`); a read that
+    /// ends in a field, `r.field`, is a place of its own and binds out of
+    /// it.
     fn written_deref(&self, b: &Body, i: usize) -> bool {
         let at = b.syn[i];
         at != hd_base::NodeIdx::NONE

@@ -1320,7 +1320,7 @@ impl Iterator[string] for RSplit:
     fn next(&mut self) -> string?:
         if self.finished:
             return .None
-        width := match self.finder:
+        width := match &self.finder:
             .Empty => 0
             .Byte(_) => 1
             .Text(finder) => bytes_len(finder.needle)
@@ -1333,7 +1333,7 @@ impl Iterator[string] for RSplit:
             self.end = start
             return .Some(piece)
         let found: usize? = .None
-        match self.finder:
+        match &self.finder:
             .Empty => pass
             .Byte(value) =>
                 let at = self.end
@@ -1342,7 +1342,7 @@ impl Iterator[string] for RSplit:
                     if bytes_at(self.text, at) == value:
                         found = .Some(at)
                         break
-            .Text(finder) => found = search_before(&finder, self.text, self.end)
+            .Text(finder) => found = search_before(finder, self.text, self.end)
         match found:
             .Some(found) =>
                 piece := bytes_slice(self.text, found + width, self.end)

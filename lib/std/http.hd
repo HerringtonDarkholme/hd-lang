@@ -3288,10 +3288,11 @@ impl ScriptedState:
 fn limit_body(request: Request, limit: usize) -> Request:
     if request.body.state.used || request.body.state.stream.is_some():
         return request
-    match request.body.state.payload:
+    match &request.body.state.payload:
         .Ok(bytes) =>
             if bytes.len() > limit:
-                return Request { ...request, body: Body::upload(bytes, limit, .None) }
+                upload := Body::upload(bytes.clone(), limit, .None)
+                return Request { ...request, body: upload }
         .Err(_) => pass
     request
 

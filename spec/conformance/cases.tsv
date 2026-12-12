@@ -6576,6 +6576,7 @@ lang/references/moves/a-closure-used-after-its-shared-binding-moved.hd	type	reje
 lang/references/moves/a-closure-used-in-a-later-round-after-its-shared-binding-moved.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.move.capture.live
 lang/references/moves/move-out-of-a-binding-a-closure-in-a-binding-shares.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place.cell
 lang/references/moves/move-payload-out-of-deref-in-match.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.pattern
+lang/references/moves/move-payload-out-of-a-field-through-a-reference-in-match.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/move-field-out-of-deref-in-let-pattern.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.pattern
 lang/references/moves/match-through-reference-reads-payload-field.hd	type	accept	lang/13-values-and-references.md#r-ref.move.pattern
 lang/traits/dynamic-trait-values/trait-value-meets-supertrait-bounds-whatever-receivers.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.member.other-with-opaque
