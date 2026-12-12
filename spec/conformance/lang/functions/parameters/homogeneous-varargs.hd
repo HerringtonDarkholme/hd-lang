@@ -8,7 +8,7 @@ fn count(values...: List[i32]) -> i32:
 fn first_or(values...: List[i32]) -> i32:
     if values.len() == 0: 9 else: values[0]
 fn generic_first[T](values...: List[T]) -> T:
-    values[0]
+    values.into_iter().next().expect("non-empty varargs")
 fn tagged(tag: i32, values...: List[i32]) -> i32:
     tag * 10 + values[0]
 fn main() -> i32:

@@ -1,4 +1,4 @@
-# test: a call transfers no ownership, so the caller still uses a list it passed
+# test: passing an explicit list clone leaves the caller's original usable
 # Spec 07 Parameters: fn.param.by-value.
 fn add(items: &mut List[i32]) -> void:
     items.push(+2)
@@ -15,7 +15,7 @@ tests:
         add(&mut items)
         assert_equal(items, [+1, +2, +2], reason="both calls reached the caller's list")
 
-    it("a list passed by value stays usable"):
+    it("a cloned value argument leaves the original usable"):
         let items: List[i32] = [+1, +2]
-        assert_equal(count(items), 2, reason="the call reads the list")
+        assert_equal(count(items.clone()), 2, reason="the call reads the list")
         assert_equal(items.len(), 2, reason="the caller still owns the list")

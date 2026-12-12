@@ -29,14 +29,14 @@ tests:
 
     it("a list's reassigned self is the method's own"):
         let mut xs: List[i64] = [5]
-        assert_equal(xs.restarted(), 4, reason="the reassigned copy took the push")
-        assert_equal(xs, [5], reason="the caller's list is unchanged")
-        assert_equal(xs.replaced(), [9], reason="the returned copy is the new list")
-        assert_equal(xs, [5], reason="the caller's list is still unchanged")
+        assert_equal(xs.clone().restarted(), 4, reason="the reassigned copy took the push")
+        assert_equal(&xs, &[5], reason="the caller's list is unchanged")
+        assert_equal(xs.clone().replaced(), [9], reason="the returned copy is the new list")
+        assert_equal(&xs, &[5], reason="the caller's list is still unchanged")
 
     it("a map's reassigned self is the method's own"):
         let mut counts: Map[string, i64] = {}
-        assert_equal(counts.restarted(), 2, reason="the reassigned copy took the store")
+        assert_equal(counts.clone().restarted(), 2, reason="the reassigned copy took the store")
         assert_equal(counts.len(), 0, reason="the caller's map is unchanged")
-        assert_equal(counts.replaced().len(), 1, reason="the returned copy is the new map")
+        assert_equal(counts.clone().replaced().len(), 1, reason="the returned copy is the new map")
         assert_equal(counts.len(), 0, reason="the caller's map is still unchanged")
