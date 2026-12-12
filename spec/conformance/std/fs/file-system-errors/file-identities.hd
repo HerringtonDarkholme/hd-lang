@@ -30,7 +30,7 @@ fn unique_bytes(entries: List[Entry]) -> u64:
     for entry in entries:
         match entry.file_id:
             .Some(id) =>
-                if seen.contains_key(id):
+                if seen.contains_key(&id):
                     continue
                 seen[id] = true
             .None => pass
@@ -52,7 +52,7 @@ fn fake!(windows: bool) -> void:
     assert_equal(fs.stat!(alias).unwrap().unwrap().file_id, .Some(id))
     assert(fs.stat!(copied).unwrap().unwrap().file_id != .Some(id))
     assert_equal(unique_bytes(fs.list_dir!(Path("work")).unwrap()), 8)
-    let mut snapshot = (*fs)
+    let mut snapshot = (*fs).clone()
     snapshot.write_text!(alias, "snapshot").unwrap()
     assert_equal(snapshot.read_text!(first).unwrap(), "snapshot")
     assert_equal(snapshot.read_text!(alias).unwrap(), "snapshot")
