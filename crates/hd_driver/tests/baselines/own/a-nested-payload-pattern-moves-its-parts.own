@@ -24,7 +24,7 @@ fn drain(parcels: UniqMap[string, Parcel]) -> usize:
     for (key, parcel) in parcels:
 >   %1 = Read move [$0] : UniqMap[string, Parcel]
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Call std/iter/Iterable.iter for UniqMap[string, Parcel] [(string, Parcel)] via Impl (%1) : UniqMapIntoIter[string, Parcel]
+>   %3 = Call std/iter/Iterable.into_iter for UniqMap[string, Parcel] [(string, Parcel)] via Impl (%1) : UniqMapIntoIter[string, Parcel]
 >   %5 = Store [$2] %3 : ()
 >   %6 = Ref mut local frame [$2] : &mut UniqMapIntoIter[string, Parcel]
 >   %7 = Store [$3] %6 : ()

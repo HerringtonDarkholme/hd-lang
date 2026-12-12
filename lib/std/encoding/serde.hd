@@ -316,18 +316,21 @@ pub trait Serialize < ?Copy:
 # (r-annot.serde.definition).
 ## A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
 ## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
-pub trait Deserialize:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+pub trait Deserialize < ?Copy:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
 
-    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[Self, R::Error]:
+    fn deserialize_inline[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]:
         Self::deserialize(input)
 
-    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]:
+    fn deserialize_field[R < ?Copy & Deserializer](
+        input: &mut R,
+        facts: Facts,
+    ) -> Result[Self, R::Error]:
         Self::deserialize(input)
 
 ## Reads one text value through an existing Parse implementation.
 ## See [std-serde.read-parsed.decl](../../../spec/std/serde.md#r-std-serde.read-parsed.decl).
-pub fn read_parsed[T < Parse, R < Deserializer](
+pub fn read_parsed[T < Parse, R < ?Copy & Deserializer](
     input: &mut R,
     expected: string,
 ) -> Result[T, R::Error]:
@@ -460,8 +463,14 @@ pub enum ValueKind:
 # (r-std-serde.read.one-value).
 ## The format side of reading: it offers a value's parts, or fails with an error of its own type.
 ## See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.module.v3).
-pub trait Deserializer:
+pub trait Deserializer < ?Copy:
     type Error
+    type Mark < Copy
+    fn mark(&mut self) -> Self::Mark
+    fn reset(&mut self, to: Self::Mark) -> void
+    fn release(&mut self, saved: Self::Mark) -> void:
+        pass
+
     fn peek(&mut self) -> Result[ValueKind, Self::Error]
     fn is_null(&mut self) -> Result[bool, Self::Error]
     fn bool(&mut self, expected: string) -> Result[bool, Self::Error]
@@ -508,7 +517,7 @@ pub trait Deserializer:
         .Ok(())
 
     # Reads an inline object from keys retained during the same record visit.
-    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]:
+    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]:
         .Err(self.invalid("inline object"))
 
     # Whether the member that `member(m)` just positioned has no value at
@@ -1308,15 +1317,15 @@ fn skipped[S < ?Copy, F < ?Copy & Serialize](h: Field[S, F], value: &F) -> bool:
 # in declaration order is positioned with `member` and read with its own
 # `deserialize`, or given its declared default when absent, then
 # its matching end hook (r-std-serde.derive.deserialize.data-and-enum-forms.inline).
-impl[T] Deserialize for T by Structure:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[T, R::Error]:
+impl[T < ?Copy] Deserialize for T by Structure:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[T, R::Error]:
         facts := T::facts()
         if !facts.items.is_empty():
             match enum_tagging(facts):
                 .Some(.Untagged) =>
                     let attempt: usize = 0
                     while true:
-                        saved := *input
+                        saved := input.mark()
                         let mut source = DeserializeSource::[T, R] {
                             input: input,
                             facts: facts,
@@ -1339,17 +1348,20 @@ impl[T] Deserialize for T by Structure:
                                 let finished = match source.form:
                                     .Data => source.input.end_data()
                                     .List =>
-                                        if source.input.next_item()?:
-                                            .Err(source.input.invalid("tuple variant end"))
-                                        else:
-                                            .Ok(())
+                                        match source.input.next_item():
+                                            .Ok(false) => .Ok(())
+                                            .Ok(true) =>
+                                                .Err(source.input.invalid("tuple variant end"))
+                                            .Err(error) => .Err(error)
                                     .Raw => .Ok(())
                                     _ => source.input.end_variant()
                                 match finished:
-                                    .Ok(_) => return .Ok(built)
+                                    .Ok(_) =>
+                                        source.input.release(saved)
+                                        return .Ok(built)
                                     .Err(_) => pass
                             .Err(_) => pass
-                        *source.input = saved
+                        source.input.reset(saved)
                         match source.form:
                             .Exhausted => return .Err(source.input.invalid("variant"))
                             _ => pass
@@ -1377,8 +1389,8 @@ impl[T] Deserialize for T by Structure:
         .Ok(built)
 
 # Union `Deserialize`: the ordinary enum derivation over positional cases.
-impl[T < UnionType] Deserialize for T by Structure:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[T, R::Error]:
+impl[T < ?Copy & UnionType] Deserialize for T by Structure:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[T, R::Error]:
         facts := T::facts()
         let mut source = DeserializeSource::[T, R] {
             input: input,
@@ -1438,7 +1450,7 @@ impl KeyWalk:
 # Keyed: each member the reader names, in text order, then each unseen
 # unskipped member as absent; a member named twice is the reader's
 # duplicate error. Otherwise every unskipped member, in declaration order.
-fn next_index[R < Deserializer](
+fn next_index[R < ?Copy & Deserializer](
     input: &mut R,
     infos: &List[Member],
     id: usize,
@@ -1522,7 +1534,7 @@ fn enum_tagging(facts: Facts) -> EnumTagging?:
 
 # The fields are public because the prototype checks the instantiated
 # source in the deriving module.
-struct DeserializeSource[S < ?Copy, R < Deserializer, 'a]:
+struct DeserializeSource[S < ?Copy, R < ?Copy & Deserializer, 'a]:
     pub input: &'a mut R
     pub facts: Facts
     pub form: VariantForm
@@ -1530,7 +1542,7 @@ struct DeserializeSource[S < ?Copy, R < Deserializer, 'a]:
     pub keyed: bool
     pub walk: KeyWalk
 
-impl['a, S < ?Copy, R < Deserializer] DeserializeSource[S, R, 'a]:
+impl['a, S < ?Copy, R < ?Copy & Deserializer] DeserializeSource[S, R, 'a]:
     fn record_form(&self) -> bool:
         match self.form:
             .Data => true
@@ -1555,7 +1567,7 @@ impl['a, S < ?Copy, R < Deserializer] DeserializeSource[S, R, 'a]:
 # `missing` cover a `Skip` that only an opaque list or a spread attaches to
 # a named member (r-std-serde.skip.named-unknown-fact).
 @skips::[Skip]()
-impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
+impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
     type Error = R::Error
 
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], R::Error]:
@@ -1635,7 +1647,11 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
 
     # An absent member that declares a default takes it, and is not read
     # (r-std-serde.derive.deserialize.unskipped-default).
-    fn data_member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
+    fn data_member[F < ?Copy & Deserialize](
+        &mut self,
+        h: Field[S, F],
+        previous: F?,
+    ) -> Result[F, R::Error]:
         if inline_kind(&h.info) != 0:
             return self.input.inline_field::[F](h.fact::[Rest]().is_some())
         self.position(&h.info)?
@@ -1649,7 +1665,11 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
         else:
             F::deserialize_field(&mut *self.input, h.info.facts)
 
-    fn member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
+    fn member[F < ?Copy & Deserialize](
+        &mut self,
+        h: Field[S, F],
+        previous: F?,
+    ) -> Result[F, R::Error]:
         if inline_kind(&h.info) != 0:
             return self.input.inline_field::[F](h.fact::[Rest]().is_some())
         match self.form:
@@ -1695,7 +1715,7 @@ impl Serialize for bool:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for bool:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[bool, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[bool, R::Error]:
         input.bool("bool")
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1708,7 +1728,7 @@ impl Serialize for string:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for string:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[string, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[string, R::Error]:
         input.text("string")
 
 # A `char` is a text of one character (r-std-serde.std.char).
@@ -1722,7 +1742,7 @@ impl Serialize for char:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for char:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[char, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[char, R::Error]:
         text := input.text("char")?
         let mut found: List[char] = []
         for item in text.chars():
@@ -1733,7 +1753,7 @@ impl Deserialize for char:
 
 # A signed integer in `low` to `high`, or the reader's error for `expected`
 # (r-std-serde.std.range).
-fn signed_in[R < Deserializer](
+fn signed_in[R < ?Copy & Deserializer](
     input: &mut R,
     low: i64,
     high: i64,
@@ -1744,7 +1764,7 @@ fn signed_in[R < Deserializer](
         return .Ok(found)
     .Err(input.invalid(expected))
 
-fn unsigned_in[R < Deserializer](
+fn unsigned_in[R < ?Copy & Deserializer](
     input: &mut R,
     high: u64,
     expected: string,
@@ -1764,7 +1784,7 @@ impl Serialize for i8:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for i8:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[i8, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[i8, R::Error]:
         .Ok(i8(signed_in(input, -128, 127, "i8")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1777,7 +1797,7 @@ impl Serialize for i16:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for i16:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[i16, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[i16, R::Error]:
         .Ok(i16(signed_in(input, -32768, 32767, "i16")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1790,7 +1810,7 @@ impl Serialize for i32:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for i32:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[i32, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[i32, R::Error]:
         .Ok(i32(signed_in(input, -2147483648, 2147483647, "i32")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1803,7 +1823,7 @@ impl Serialize for i64:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for i64:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[i64, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[i64, R::Error]:
         input.int("i64")
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1816,7 +1836,7 @@ impl Serialize for u8:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for u8:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[u8, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[u8, R::Error]:
         .Ok(u8(unsigned_in(input, 255, "u8")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1829,7 +1849,7 @@ impl Serialize for u16:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for u16:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[u16, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[u16, R::Error]:
         .Ok(u16(unsigned_in(input, 65535, "u16")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1850,12 +1870,12 @@ impl Serialize for usize:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for u32:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[u32, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[u32, R::Error]:
         .Ok(u32(unsigned_in(input, 4294967295, "u32")?))
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for usize:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[usize, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[usize, R::Error]:
         .Ok(usize(unsigned_in(input, 4294967295, "usize")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1868,7 +1888,7 @@ impl Serialize for u64:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for u64:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[u64, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[u64, R::Error]:
         input.uint("u64")
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1881,7 +1901,7 @@ impl Serialize for f64:
 
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for f64:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[f64, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[f64, R::Error]:
         input.float("f64")
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
@@ -1895,7 +1915,7 @@ impl Serialize for f32:
 # A number past the finite `f32` range does not fit (r-std-serde.std.float-read).
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for f32:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[f32, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[f32, R::Error]:
         limit := 340282346638528859811704183484516925440.0
         found := input.float("f32")?
         if found >= -limit && found <= limit:
@@ -1929,16 +1949,19 @@ impl[T < ?Copy & Serialize] Serialize for T?:
         self.is_none()
 
 # Keep handwritten Deserialize: read the builtin optional wire form instead of a tagged object.
-impl[T < Deserialize] Deserialize for T?:
-    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[T?, R::Error]:
+impl[T < ?Copy & Deserialize] Deserialize for T?:
+    fn deserialize_inline[R < ?Copy & Deserializer](input: &mut R) -> Result[T?, R::Error]:
         .Ok(T::deserialize(input).ok())
 
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[T?, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[T?, R::Error]:
         if input.is_null()?:
             return .Ok(.None)
         .Ok(.Some(T::deserialize(input)?))
 
-    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[T?, R::Error]:
+    fn deserialize_field[R < ?Copy & Deserializer](
+        input: &mut R,
+        facts: Facts,
+    ) -> Result[T?, R::Error]:
         if input.is_null()?:
             return .Ok(.None)
         .Ok(.Some(T::deserialize_field(input, facts)?))
@@ -1974,8 +1997,8 @@ impl[T < ?Copy & Serialize, E < ?Copy & Serialize] Serialize for Result[T, E]:
                 error.serialize(out)?
         out.end_variant()
 
-impl[T < Deserialize, E < Deserialize] Deserialize for Result[T, E]:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Result[T, E], R::Error]:
+impl[T < ?Copy & Deserialize, E < ?Copy & Deserialize] Deserialize for Result[T, E]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Result[T, E], R::Error]:
         variants := [result_variant("Ok", 0), result_variant("Err", 1)]
         index := input.begin_variant(Facts { items: [] }, variants)?
         input.begin_newtype_variant()?
@@ -2033,14 +2056,14 @@ impl[T < ?Copy & Serialize] Serialize for &mut T:
         (*(*self)).serialize(out)
 
 # Keep handwritten Deserialize: delegate through the reference; structural derivation is for its referent.
-impl[T < Deserialize & 'static] Deserialize for *T:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[*T, R::Error]:
+impl[T < ?Copy & Deserialize & 'static] Deserialize for *T:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[*T, R::Error]:
         # Boxed because the deserialized reference escapes in the returned value.
         .Ok(box(T::deserialize(input)?))
 
 # Keep handwritten Deserialize: delegate through the reference; structural derivation is for its referent.
-impl[T < Deserialize & 'static] Deserialize for *mut T:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[*mut T, R::Error]:
+impl[T < ?Copy & Deserialize & 'static] Deserialize for *mut T:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[*mut T, R::Error]:
         # Boxed because the deserialized mutable reference escapes in the returned value.
         .Ok(box(T::deserialize(input)?))
 
@@ -2322,7 +2345,7 @@ impl[T < Serialize] Serialize for List[T]:
 
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
 impl[T < Deserialize] Deserialize for List[T]:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[List[T], R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[List[T], R::Error]:
         input.begin_list()?
         let mut found: List[T] = []
         while input.next_item()?:
@@ -2343,7 +2366,7 @@ impl[K < Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
 
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
 impl[K < Eq & Hash & MapKey, V < Deserialize] Deserialize for Map[K, V]:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Map[K, V], R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Map[K, V], R::Error]:
         input.begin_map()?
         let mut found: Map[K, V] = {}
         while true:
@@ -2372,7 +2395,7 @@ impl[T < Eq & Hash & Serialize] Serialize for Set[T]:
 # A repeated element keeps one entry (r-std-serde.std.set-elements).
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
 impl[T < Eq & Hash & Deserialize] Deserialize for Set[T]:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Set[T], R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Set[T], R::Error]:
         input.begin_list()?
         let mut found: Set[T] = Set::new()
         while input.next_item()?:
@@ -2432,8 +2455,8 @@ impl['a, S < ?Copy, W < ?Copy & Serializer] Walker[S] for TupleWriter[S, W, 'a]:
 # Tuple `Deserialize` (r-std-serde.std.tuple): a list with one item per
 # member, in order. A short or a long list is the reader's `invalid`
 # error.
-impl[T < Tuple] Deserialize for T by Structure:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[T, R::Error]:
+impl[T < ?Copy & Tuple] Deserialize for T by Structure:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[T, R::Error]:
         input.begin_list()?
         let mut source = TupleReader::[T, R] { input: input, at: 0 }
         built := T::build(&mut source)?
@@ -2441,11 +2464,11 @@ impl[T < Tuple] Deserialize for T by Structure:
             return .Err(source.input.invalid("end of the tuple"))
         .Ok(built)
 
-struct TupleReader[S < ?Copy, R < Deserializer, 'a]:
+struct TupleReader[S < ?Copy, R < ?Copy & Deserializer, 'a]:
     pub input: &'a mut R
     pub at: usize
 
-impl['a, S < ?Copy, R < Deserializer] Source[S] for TupleReader[S, R, 'a]:
+impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for TupleReader[S, R, 'a]:
     type Error = R::Error
 
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], R::Error]:
@@ -2458,7 +2481,11 @@ impl['a, S < ?Copy, R < Deserializer] Source[S] for TupleReader[S, R, 'a]:
         self.at = self.at + 1
         .Ok(members.at(info.position))
 
-    fn member[F < Deserialize](&mut self, h: Field[S, F], previous: F?) -> Result[F, R::Error]:
+    fn member[F < ?Copy & Deserialize](
+        &mut self,
+        h: Field[S, F],
+        previous: F?,
+    ) -> Result[F, R::Error]:
         if !self.input.next_item()?:
             return .Err(self.input.invalid("tuple element"))
         # No field facts means no scalar-form override, matching the writer.

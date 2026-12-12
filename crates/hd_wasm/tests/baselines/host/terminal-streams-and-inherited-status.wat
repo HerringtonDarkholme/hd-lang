@@ -2,7 +2,7 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl Command.status" (func $"impl Command.status" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "status" (func $status (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -25,7 +25,7 @@
     call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $inherited'1 (param $frame i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args i32) (param $command.env i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -469,7 +469,7 @@
               i32.load $heap offset=116
               local.get $t1
               i32.load $heap offset=120
-              call $"impl Command.status"
+              call $status
               local.set $command.args
               local.set $command.env
               local.set $command.current_dir.0
@@ -795,7 +795,7 @@
     global.set $stack
   )
   (func $inherited.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     local.get $t0
     call $rt:poll_check
     if
@@ -896,7 +896,7 @@
     return
   )
   (func $inherited.cancel (param $t1 i32) (local $t0 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     call $rt:cancel_enter
     local.set $t0
     block
@@ -988,7 +988,7 @@
     call $rt:cancel_leave
   )
   (func $inherited'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i32) (param $t27 i32) (result i32) (local $t0 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     call $rt:frame
     local.tee $t0
     local.get $t1
@@ -1082,7 +1082,7 @@
     local.get $t0
   )
   (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     local.get $t0
     i32.eqz
     if
@@ -1119,7 +1119,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl Command.status" (func $"impl Command.status" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "status" (func $status (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -1142,7 +1142,7 @@
     call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $inherited'1 (param $frame i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args i32) (param $command.env i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -1586,7 +1586,7 @@
               i32.load $heap offset=116
               local.get $t1
               i32.load $heap offset=120
-              call $"impl Command.status"
+              call $status
               local.set $command.args
               local.set $command.env
               local.set $command.current_dir.0
@@ -1912,7 +1912,7 @@
     global.set $stack
   )
   (func $inherited.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     local.get $t0
     call $rt:poll_check
     if
@@ -2013,7 +2013,7 @@
     return
   )
   (func $inherited.cancel (param $t1 i32) (local $t0 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     call $rt:cancel_enter
     local.set $t0
     block
@@ -2105,7 +2105,7 @@
     call $rt:cancel_leave
   )
   (func $inherited'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i64) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i32) (param $t27 i32) (result i32) (local $t0 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     call $rt:frame
     local.tee $t0
     local.get $t1
@@ -2199,7 +2199,7 @@
     local.get $t0
   )
   (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 12 |     command.status!()
+    ;; 12 |     status!(command)
     local.get $t0
     i32.eqz
     if

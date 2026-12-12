@@ -33,22 +33,22 @@ struct Audited:
     logging: bool = false
 
 impl FsRead for Audited:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         self.work.byte_reads += 1
         self.files.read_bytes!(path)
-    fn read_text!(self, path: Path) -> Result[string, FsError]:
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
         self.work.byte_reads += 1
         self.files.read_text!(path)
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
         self.work.lists += 1
         self.files.list_dir!(path)
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
         self.files.stat!(path)
-    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
         self.files.lstat!(path)
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
         self.files.canonicalize!(path)
-    fn read_link!(self, path: Path) -> Result[Path?, FsError]:
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]:
         self.files.read_link!(path)
 
 impl FsWrite for Audited:

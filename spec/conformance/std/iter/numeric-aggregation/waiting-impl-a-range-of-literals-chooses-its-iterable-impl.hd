@@ -4,9 +4,9 @@
 # expect-stdout: 1
 # expect-stdout: 2
 pub fn main() -> void $ Console:
-    total := (1..=10).iter().sum::[usize]()
+    total := (1..=10).into_iter().sum::[usize]()
     println(total)
-    signed := (+1..=4).iter().sum::[i32]() - 20
+    signed := (+1..=4).into_iter().sum::[i32]() - 20
     println(signed)
-    for x in (1..=2).iter():
+    for x in (1..=2).into_iter():
         println(x)

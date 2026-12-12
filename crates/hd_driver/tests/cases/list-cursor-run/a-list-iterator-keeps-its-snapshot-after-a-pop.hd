@@ -1,7 +1,8 @@
 # @dump: stdout
 pub fn main() -> void $ Console:
     let mut v: List[i32] = [1, 2]
-    let mut it = v.iter()
+    snapshot := v.clone()
+    let mut it = Iterable::[i32]::into_iter(snapshot)
     _ := v.pop()
     _ := v.pop()
     println(it.next().unwrap_or(-1))

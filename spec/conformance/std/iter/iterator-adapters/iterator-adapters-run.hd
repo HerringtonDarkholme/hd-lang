@@ -8,7 +8,7 @@ fn seen(tally: &mut Tally, value: i32) -> i32:
     value
 
 fn first_evens(values: List[i32]) -> List[(usize, i32)]:
-    values.iter().filter(fn(value): value % 2 == 0).enumerate().take(2).collect()
+    values.into_iter().filter(fn(value): value % 2 == 0).enumerate().take(2).collect()
 
 tests:
     use std.testing.assert_equal
@@ -22,7 +22,7 @@ tests:
 
     it("does not advance until next"):
         tally := box(Tally { pulled: 0 })
-        let mut source = [1, 2, 3, 4].iter().map(fn(value): seen(tally, value))
+        let mut source = [1, 2, 3, 4].into_iter().map(fn(value): seen(tally, value))
         let mut evens = source.filter(fn(value): value % 2 == 0)
         assert_equal(tally.pulled, 0, reason="map and filter are lazy")
         assert_equal(evens.take(1).collect::[List[_]](), [2], reason="first even")
@@ -30,22 +30,22 @@ tests:
 
     it("take pulls at most count items"):
         tally := box(Tally { pulled: 0 })
-        let mut source = [1, 2, 3, 4, 5].iter().map(fn(value): seen(tally, value))
+        let mut source = [1, 2, 3, 4, 5].into_iter().map(fn(value): seen(tally, value))
         assert_equal(source.take(3).collect::[List[_]](), [1, 2, 3], reason="first three")
         assert_equal(tally.pulled, 3, reason="no fourth pull")
 
     it("collect returns the rest of the source"):
-        let mut source = [8, 9, 10].iter()
+        let mut source = [8, 9, 10].into_iter()
         assert_equal(source.collect::[List[_]](), [8, 9, 10], reason="the rest")
 
     it("map transforms and fold combines in order"):
         assert_equal(
-            [1, 2, 3].iter().map(fn(value): value * 10).collect::[List[_]](),
+            [1, 2, 3].into_iter().map(fn(value): value * 10).collect::[List[_]](),
             [10, 20, 30],
             reason="mapped",
         )
         assert_equal(
-            [1, 2, 3].iter().fold("", fn(text, value): "$text$value"),
+            [1, 2, 3].into_iter().fold("", fn(text, value): "$text$value"),
             "123",
             reason="folded in order",
         )

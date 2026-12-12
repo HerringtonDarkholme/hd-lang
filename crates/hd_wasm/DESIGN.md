@@ -1232,9 +1232,9 @@ Trait values and vtables use `emit/dyn_value.rs`; map cursor closures use
   block restores the enclosing provider binding.
 - **Iterators.** A cursor iterates a snapshot
   (`flow.for.cursor.snapshot`): it holds a count of the collection's
-  buffer, so a later change copies the buffer first. `List.iter()` uses
+  buffer, so a later change copies the buffer first. `List.into_iter()` uses
   std's direct cursor, the list and an independent position; neither
-  constructing nor stepping it needs a closure. `Map.iter()`'s
+  constructing nor stepping it needs a closure. `Map.into_iter()`'s
   `MapEntries` uses `map_steps`: its step closure keeps the map's table
   and its written entry count at creation, while the cursor keeps its own
   position. `list_truncate`, used by `pop`, `insert`, `remove` and

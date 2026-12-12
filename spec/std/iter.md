@@ -20,7 +20,7 @@ The language tier keeps what the compiler knows by name
 | Item | Why it stays in the language tier |
 | --- | --- |
 | `Iterator[T < ?Copy]` | the prelude cursor trait that `for` advances through `next` |
-| `ListIter[T]` and `MapEntries[K, V]` | the cursor types of a list's and a map's `iter`, which [Built-In Methods](../lang/10-modules.md#built-in-methods) names |
+| `ListIter[T]` and `MapEntries[K, V]` | the cursor types of a list's and a map's `into_iter`, which [Built-In Methods](../lang/10-modules.md#built-in-methods) names |
 | `Iterable[T < ?Copy]` and its impls | the lang item that drives `for` and comprehensions; `List`, `Map`, and the [iterable ranges](../lang/06-control-flow.md#range-iteration) implement it, not `Iterator` |
 | `FromListLiteral[T < ?Copy]` and `FromMapLiteral[K, V < ?Copy]` | the traits a [list](../lang/05-expressions.md#r-expr.list.builder) and a [map](../lang/05-expressions.md#r-expr.map.builder) literal build through |
 
@@ -30,20 +30,20 @@ explicit list names it, with `_` for what inference fills, as `List[_]`.
 
 ## Collection Cursors
 
-A list's `iter` returns a `ListIter[T]` and a map's a `MapEntries[K, V]`,
+A list's `into_iter` returns a `ListIter[T]` and a map's a `MapEntries[K, V]`,
 as their `Iterable` implementations' `IntoIter`:
 
 ```text
 use std.iter.ListIter
 
 fn evens(values: List[i32]) -> List[i32]:
-    let cursor: ListIter[i32] = values.iter()
+    let cursor: ListIter[i32] = values.into_iter()
     cursor.filter(fn(value): value % 2 == 0).collect()
 ```
 
-1. r[std-iter.cursor.list] `std.iter` declares `ListIter[T]`, whose `next` yields the list's elements in order, as the list held them when `iter` ran.
+1. r[std-iter.cursor.list] `std.iter` declares `ListIter[T]`, whose `next` yields the list's elements in order, as the list held them when `into_iter` ran.
 2. r[std-iter.cursor.map] `std.iter` declares `MapEntries[K < Eq & Hash, V]`, whose `next` yields the map's entries as `(K, V)` tuples in the map's iteration order.
-3. r[std-iter.cursor.private] Both have private fields, so only `iter` makes one, and both iterate a snapshot ([Iterator Snapshots](../lang/06-control-flow.md#iterator-snapshots)).
+3. r[std-iter.cursor.private] Both have private fields, so only `into_iter` makes one, and both iterate a snapshot ([Iterator Snapshots](../lang/06-control-flow.md#iterator-snapshots)).
 
 ## Optional Cursors
 
@@ -52,7 +52,7 @@ Option iterates without building a list for its payload.
 1. r[std-iter.option.iterable-cursor] `Option[T]` implements `Iterable[T]`, with `std.option.OptionIter[T]` as its `IntoIter`.
 2. r[std-iter.option.cursor.some] A `.Some(value)` cursor yields `value` once, then `.None` on every later call.
 3. r[std-iter.option.cursor.none] A `.None` cursor yields `.None` on every call.
-4. r[std-iter.option.cursor.independent] Each `iter` call returns an independent cursor and leaves the optional unchanged.
+4. r[std-iter.option.cursor.independent] Each `into_iter` call returns an independent cursor and leaves the optional unchanged.
 
 ## Iterator Factory
 
@@ -69,7 +69,7 @@ an iterator in a new one, or drain it.
 
 ```text
 fn first_evens(values: List[i32]) -> List[(usize, i32)]:
-    values.iter().filter(fn(value): value % 2 == 0).enumerate().take(2).collect()
+    values.into_iter().filter(fn(value): value % 2 == 0).enumerate().take(2).collect()
 ```
 
 | Rule | Method | Result |
@@ -119,11 +119,11 @@ fn noisy(value: &i32) -> bool $ Logger:
     value > 0
 
 fn positives(values: List[i32]) -> List[i32] $ Logger:
-    values.iter().filter(noisy).collect()  # error: type-mismatch
+    values.into_iter().filter(noisy).collect()  # error: type-mismatch
 
 fn scoped(values: List[i32], logger: *dyn Logger) -> List[i32]:
     $.with(Logger=logger):
-        values.iter().filter(fn(value): noisy(value)).collect()  # error: type-mismatch
+        values.into_iter().filter(fn(value): noisy(value)).collect()  # error: type-mismatch
 
 fn drain(source: FromFn[i32]) -> List[i32]:
     source.collect()
@@ -138,7 +138,7 @@ trait Logger:
 
 fn above_level(values: List[i32]) -> List[i32] $ Logger:
     let logger: *dyn Logger = $.use(Logger)
-    values.iter().filter(fn(value): value > logger.level()).collect()
+    values.into_iter().filter(fn(value): value > logger.level()).collect()
 ```
 
 > **Why.** A lazy adapter's iterator calls `keep` or `transform` from its
@@ -153,13 +153,13 @@ and draining methods that search or count them:
 
 ```text
 fn body(lines: List[string]) -> List[string]:
-    lines.iter().skip(1).take_while(fn(line: &string) -> bool: line != "").collect()
+    lines.into_iter().skip(1).take_while(fn(line: &string) -> bool: line != "").collect()
 
 fn labeled(names: List[string]) -> List[(usize, string)]:
-    [1, 2, 3].iter().zip(names).collect()
+    [1, 2, 3].into_iter().zip(names).collect()
 
 fn has_blank(lines: List[string]) -> bool:
-    lines.iter().any(fn(line: &string) -> bool: line.trim() == "")
+    lines.into_iter().any(fn(line: &string) -> bool: line.trim() == "")
 ```
 
 | Rule | Method | Result |
@@ -180,7 +180,7 @@ fn has_blank(lines: List[string]) -> bool:
 1. r[std-iter.adapter.lazy.more] Calling `skip`, `take_while`, `zip`, `chain`, or `flat_map` advances no iterator. The returned iterator pulls only when its own `next` is called.
 2. r[std-iter.adapter.skip.first-next] The first `next` call of `skip`'s iterator reads and drops up to `count` items of `self` before it reads the item it returns.
 3. r[std-iter.adapter.take-while.stop] `take_while`'s iterator reads and drops the first item that `keep` rejects, and calls `next` on `self` no more after it.
-4. r[std-iter.adapter.iterable-arg] `zip` and `chain` call `other.iter()` once, when they are called, and read the items of `other` from that iterator only.
+4. r[std-iter.adapter.iterable-arg] `zip` and `chain` call `other.into_iter()` once, when they are called, and read the items of `other` from that iterator only.
 5. r[std-iter.adapter.iterable-arg.iterator-bound] An iterator argument without an `Iterable[T]` implementation is an error, by [`flow.for.iterator.iterable-bound`](../lang/06-control-flow.md#r-flow.for.iterator.iterable-bound). Error: `unsatisfied-trait-bound`.
 6. r[std-iter.adapter.zip-iterable.order] `zip`'s iterator calls `next` on `self` first, and on the iterator of `other` only when `self` gave an item. So when `self` ends first, `other` loses no item.
 7. r[std-iter.adapter.chain-iterable.order] `chain`'s iterator calls `next` on the iterator of `other` only after `self` has returned `.None`, and on `self` no more after that.
@@ -193,18 +193,18 @@ fn has_blank(lines: List[string]) -> bool:
 14. r[std-iter.sum.owned-drain] The numeric sum implementation advances its owned cursor until `next` returns `.None`.
 15. r[std-iter.sum.target-bound] `sum` requires a result type implementing `Sum[T]`. Error: `unsatisfied-trait-bound`.
 
-16. r[std-iter.adapter.flat-map.open-once] `flat_map` calls `iter()` once on each transformed result, only when that result is reached.
+16. r[std-iter.adapter.flat-map.open-once] `flat_map` calls `into_iter()` once on each transformed result, only when that result is reached.
 17. r[std-iter.adapter.flat-map.drain-inner] It drains that cursor before transforming the next source item, skipping empty results.
 18. r[std-iter.adapter.min-max.bound] `min` and `max` bound the item type with a method `where` clause ([`trait.where.clause`](../lang/09-traits.md#r-trait.where.clause)). An iterator over items that do not implement `Ord` still implements `Iterator[T]`, and calling `min` or `max` on it is an error at the call. Error: `unsatisfied-trait-bound`.
 19. r[std-iter.adapter.min-max.tie] Of several equal items by `Ord`, `min` returns the first and `max` the last, as Rust's `Iterator::min` and `Iterator::max` do, and as [`std-cmp.min-max.tie.v2`](cmp.md#r-std-cmp.min-max.tie.v2) and [`std-collections.helper.min-max.copy-ties`](collections.md#r-std-collections.helper.min-max.copy-ties) do.
 20. r[std-iter.adapter.min-max.drain] `min` and `max` advance `self` until `next` returns `.None`, which exhausts the owned cursor. On an exhausted iterator both are `.None`.
 ```text
 fn joined(first: List[i32], rest: &mut dyn Iterator[i32]) -> List[i32]:
-    first.iter().chain(rest).collect()  # error: unsatisfied-trait-bound
+    first.into_iter().chain(rest).collect()  # error: unsatisfied-trait-bound
 
 fn joined_eagerly(first: List[i32], rest: *mut dyn Iterator[i32]) -> List[i32]:
     let tail: List[i32] = rest.collect()
-    first.iter().chain(tail).collect()
+    first.into_iter().chain(tail).collect()
 ```
 
 > **Note.** An iterator's remaining items pass as a list, collected first,
@@ -212,7 +212,7 @@ fn joined_eagerly(first: List[i32], rest: *mut dyn Iterator[i32]) -> List[i32]:
 > receiver position instead: `rest.zip(first)` pairs the same items in
 > swapped order.
 
-> **Note.** `[1, 2, 3].iter().sum()` is `6`, and `[0.5, 0.25].iter().sum()` is
+> **Note.** `[1, 2, 3].into_iter().sum()` is `6`, and `[0.5, 0.25].into_iter().sum()` is
 > `0.75`. A list has the same method:
 > [`std-collections.helper.sum`](collections.md#r-std-collections.helper.sum).
 
@@ -220,7 +220,7 @@ fn joined_eagerly(first: List[i32], rest: *mut dyn Iterator[i32]) -> List[i32]:
 > `take_while` drop the same items there and here. `min` and `max` break
 > ties as Rust's do, so code moved from Rust picks the same item. `zip` and `chain` take
 > any `Iterable`, as Rust's two take any `IntoIterator`, so a list, set,
-> or range passes directly. `I` is a bounded type parameter, so `other.iter()`
+> or range passes directly. `I` is a bounded type parameter, so `other.into_iter()`
 > is dispatched statically, with no trait value.
 
 ## Borrowed Cursors
@@ -250,7 +250,7 @@ fn leading_digits(text: string) -> string:
         match cursor.next_if(fn(character): character.is_ascii_digit()):
             .Some(character) => digits.push(character)
             .None => break
-    digits.iter().collect()
+    digits.into_iter().collect()
 ```
 
 1. r[std-iter.peekable.method] `Iterator[T]` provides `fn peekable(self) -> Peekable[Self, T]`, consuming its source without advancing it.
@@ -288,10 +288,10 @@ fn leading_digits(text: string) -> string:
 
 ```text
 fn total(values: List[i32]) -> i32:
-    values.iter().sum::[i32]()
+    values.into_iter().sum::[i32]()
 
 fn multiplied(values: List[i32]) -> i32:
-    let result: i32 = values.iter().product()
+    let result: i32 = values.into_iter().product()
     result
 ```
 
@@ -304,13 +304,13 @@ fn parse_port(text: string) -> Result[usize, string]:
     .Ok(text.len())
 
 fn index(names: List[string]) -> Map[string, usize]:
-    names.iter().map(fn(name): (name, name.len())).collect()
+    names.into_iter().map(fn(name): (name, name.len())).collect()
 
 fn parse_all(lines: List[string]) -> Result[List[usize], string]:
-    lines.iter().map(parse_port).collect()
+    lines.into_iter().map(parse_port).collect()
 
 fn count(values: List[i32]) -> usize:
-    let copied: List[i32] = values.iter().collect()
+    let copied: List[i32] = values.into_iter().collect()
     copied.len()
 ```
 
@@ -325,7 +325,7 @@ trait FromIterator[T < ?Copy] < ?Copy:
 1. r[std-iter.collect.generic-noncopy-cursor] `FromIterator[T < ?Copy].from_iter[I < ?Copy & Iterator[T]](items: I) -> Self` builds a collection from the owned cursor.
 2. r[std-iter.prelude.from-iterator] `std.iter` also declares `FromIterator`, which is not a prelude name. Code imports it to implement or name it, as in `use std.iter.FromIterator`, and a `collect` call needs no import.
 3. r[std-iter.collect.call] `collect` returns `C::from_iter(self)`.
-4. r[std-iter.collect.expected] `C` is solved like any call-site type argument: from the expected type, or from an explicit list such as `collect::[Map[string, i32]]()`. Its type arguments may be `_` ([`types.generic.placeholder.local`](../lang/04-type-system.md#r-types.generic.placeholder.local)): `let names: List[_] = words.iter().collect()`.
+4. r[std-iter.collect.expected] `C` is solved like any call-site type argument: from the expected type, or from an explicit list such as `collect::[Map[string, i32]]()`. Its type arguments may be `_` ([`types.generic.placeholder.local`](../lang/04-type-system.md#r-types.generic.placeholder.local)): `let names: List[_] = words.into_iter().collect()`.
 5. r[std-iter.collect.no-default] `C` has no default, so a `collect()` whose target nothing names is an error. Error: `cannot-infer-type`. A comprehension, `[for x in items => x]`, builds a `List` without one.
 6. r[std-iter.collect.bound] A `C` that does not implement `FromIterator[T]` is an error. Error: `unsatisfied-trait-bound`.
 
@@ -346,7 +346,7 @@ The standard library implements `FromIterator` for these prelude types:
 
 ```text
 fn total(values: List[i32]) -> i32:
-    let size: i32 = values.iter().collect()  # error: unsatisfied-trait-bound
+    let size: i32 = values.into_iter().collect()  # error: unsatisfied-trait-bound
     size
 ```
 
@@ -440,7 +440,7 @@ These operations consume each yielded item by value.
 
 ```text
 fn selected(values: List[i32]) -> List[i32]:
-    values.iter()
+    values.into_iter()
         .filter_map(fn(value):
             if value > 0: .Some(value * 2) else: .None
         )
@@ -480,16 +480,17 @@ fn rebuilt(text: string) -> string:
     text.chars().collect()
 
 fn indexed(items: List[i32]) -> List[(usize, i32)]:
-    items.enumerate().collect()
+    items.enumerate().map(fn(pair): (pair._0, *pair._1)).collect()
 ```
 
 1. r[std-iter.collect.string] `string` implements `FromIterator[char]`, encoding every yielded Unicode scalar in UTF-8, in source order.
 2. r[std-iter.collect.string.empty] An empty character cursor collects to the empty string.
 3. r[std-iter.collect.string.stop] String collection stops at the first `.None` and accepts any `I < ?Copy & Iterator[char]`.
 4. r[std-iter.collect.string.cost] Collection takes amortized linear time in the emitted bytes and uses one growing output buffer, excluding source advancement costs.
-5. r[std-iter.list.enumerate.borrow] The inherent `List[T].enumerate(&self) -> Enumerate[ListIter[T], T]` is equivalent to `self.iter().enumerate()`.
-6. r[std-iter.list.enumerate.snapshot] It holds the list's snapshot at creation and yields `(index, item)` pairs in order, starting with the `usize` index zero.
-7. r[std-iter.list.enumerate.lazy] Construction takes constant time and advances no cursor; subsequent calls use the existing `Enumerate` state.
+5. r[std-iter.list.iter.borrow] The inherent `List[T].iter['a](&'a self) -> SpanIter[T, 'a]` borrows items as `&'a T`, without moving, copying or retaining the list.
+6. r[std-iter.list.enumerate.references] The inherent `List[T].enumerate['a](&'a self) -> Enumerate[SpanIter[T, 'a], &'a T]` is equivalent to `self.iter().enumerate()`.
+7. r[std-iter.list.enumerate.order] It yields `(usize, &'a T)` pairs in list order, starting with index zero.
+8. r[std-iter.list.enumerate.lazy] Construction takes constant time and advances no cursor; subsequent calls use the existing `Enumerate` state.
 
 > **Why.** String collection follows Rust's `FromIterator<char>` and writes through the existing UTF-8 builder without per-character strings.
 > The protocol has no size hint; its output buffer therefore grows amortized.
@@ -580,7 +581,7 @@ Each returns a named struct holding its source and its state, as
 
 ```text
 fn running_totals(values: List[i32]) -> List[i32]:
-    values.iter().scan(0, fn(total: &mut i32, value: i32) -> i32?:
+    values.into_iter().scan(0, fn(total: &mut i32, value: i32) -> i32?:
         *total += value
         .Some(*total)
     ).collect()
@@ -608,7 +609,7 @@ the same names do:
 
 ```text
 fn first_error(values: List[i32]) -> Result[i32, string]:
-    let mut cursor = values.iter()
+    let mut cursor = values.into_iter()
     cursor.try_fold(0, fn(total: i32, value: i32) -> Result[i32, string]:
         if value < 0:
             return .Err("negative")

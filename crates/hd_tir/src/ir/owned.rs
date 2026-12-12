@@ -1479,7 +1479,7 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     if !any {
         return;
     }
-    let no_external_write = !crate::own::writes_in(b, 0..b.len(), &|c| own.may_write(c));
+    let no_external_write = !crate::own::owned_writes_in(b, 0..b.len(), &|c| own.may_write(c));
     let starts = param_flag_starts(b);
     let mut frame_slots = vec![false; b.local_ty.len()];
     for &(sub, l, storage) in &b.storage {

@@ -13,21 +13,21 @@ struct MapFs:
     files: Map[string, string]
 
 impl FsRead for MapFs:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         .Err(FsError.Other(message="bytes"))
 
-    fn read_text!(self, path: Path) -> Result[string, FsError]:
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
         match self.files.get("${path}"):
             .Some(text) => .Ok(text)
             .None => .Err(FsError.NotFound(path=path))
 
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
         .Ok([])
 
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
         .Ok(.None)
 
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
         .Ok(path)
 
 impl FsWrite for MapFs:
@@ -95,14 +95,14 @@ tests:
     use std.testing.assert_equal
 
     it("copies through the helpers"):
-        reader := MapFs { files: { "notes.txt": "tea" } }
+        reader := box(MapFs { files: { "notes.txt": "tea" } })
         writer := box(MapFs { files: {} })
         $.with(FsRead=reader, FsWrite=writer):
             assert_equal(copy_notes!(), .Ok(()), reason="both calls succeed")
         assert_equal(writer.files.get("notes.bak"), .Some("tea"), reason="the copy was written")
 
     it("reports a missing file as FsError.NotFound"):
-        reader := MapFs { files: {} }
+        reader := box(MapFs { files: {} })
         $.with(FsRead=reader):
             assert_equal(
                 read_text!(Path("gone.txt")),

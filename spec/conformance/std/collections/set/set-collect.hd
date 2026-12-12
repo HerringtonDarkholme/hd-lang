@@ -3,7 +3,7 @@
 use std.collections.Set
 
 fn distinct(words: List[string]) -> Set[string]:
-    words.iter().collect()
+    words.into_iter().collect()
 
 tests:
     use std.testing.assert_equal
@@ -12,7 +12,7 @@ tests:
         found := distinct(["b", "a", "b", "c", "a"])
         assert_equal(found.len(), 3, reason="three distinct")
         assert_equal(
-            found.iter().collect::[List[string]]().sorted(),
+            found.into_iter().collect::[List[string]]().sorted(),
             ["a", "b", "c"],
             reason="the distinct items, compared sorted",
         )
@@ -20,6 +20,6 @@ tests:
         found := distinct([])
         assert_equal(found.len(), 0, reason="empty")
     it("collects with an explicit target"):
-        found := [3, 1, 3].iter().collect::[Set[i32]]()
+        found := [3, 1, 3].into_iter().collect::[Set[i32]]()
         assert_equal(found.contains(&1), true, reason="contains 1")
         assert_equal(found.len(), 2, reason="two distinct")

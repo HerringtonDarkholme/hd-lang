@@ -17,7 +17,7 @@ use std.hash_crc32_internal.{crc32_tables}
 struct StreamKey0: pass
 
 impl Hash for StreamKey0:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u8(171u8)
         state.write_u64(18364758544493064720u64)
         state.write_u32(3735928559u32)
@@ -28,7 +28,7 @@ impl Hash for StreamKey0:
 struct StreamKey1: pass
 
 impl Hash for StreamKey1:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u64(0u64)
         state.write_u64(18446744073709551615u64)
         state.write_u64(81985529216486895u64)
@@ -36,7 +36,7 @@ impl Hash for StreamKey1:
 struct StreamKey2: pass
 
 impl Hash for StreamKey2:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u32(123u32)
         state.write_str("hello")
         state.write_u64(18364758544493064720u64)
@@ -46,7 +46,7 @@ impl Hash for StreamKey2:
 struct StreamKey3: pass
 
 impl Hash for StreamKey3:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_i8(-1i8)
         state.write_i16(-12345i16)
         state.write_i32(-123456789i32)
@@ -55,7 +55,7 @@ impl Hash for StreamKey3:
 struct StreamKey4: pass
 
 impl Hash for StreamKey4:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u8(1u8)
         state.write_u16(2u16)
         state.write_u32(3u32)
@@ -65,7 +65,7 @@ impl Hash for StreamKey4:
 struct StreamKey5: pass
 
 impl Hash for StreamKey5:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_usize(4294967295usize)
         state.write_u8(255u8)
         state.write(
@@ -104,7 +104,7 @@ impl Hash for StreamKey5:
 struct EmptyKey: pass
 
 impl Hash for EmptyKey:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         pass
 
 tests:

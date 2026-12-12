@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: self.items.iter()
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Store directly at the local struct address plus the field offset.
 fn update(value: Body) -> Body:
     let mut body = value

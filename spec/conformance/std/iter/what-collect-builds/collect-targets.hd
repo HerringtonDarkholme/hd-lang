@@ -8,22 +8,22 @@ fn find_port(name: string) -> usize?:
     .Some(name.len())
 
 fn index(names: List[string]) -> Map[string, usize]:
-    names.iter().map(fn(name): (name, name.len())).collect()
+    names.into_iter().map(fn(name): (name, name.len())).collect()
 
 fn parse_all(lines: List[string]) -> Result[List[usize], string]:
-    lines.iter().map(parse_port).collect()
+    lines.into_iter().map(parse_port).collect()
 
 fn find_all(names: List[string]) -> List[usize]?:
-    names.iter().map(find_port).collect()
+    names.into_iter().map(find_port).collect()
 
 fn count(values: List[i32]) -> usize:
-    copied := values.iter().collect::[List[_]]()
+    copied := values.into_iter().collect::[List[_]]()
     copied.len()
 
 fn explicit(names: List[string]) -> usize:
-    by_name := names.iter().map(fn(name): (name, +1)).collect::[Map[string, i32]]()
+    by_name := names.into_iter().map(fn(name): (name, +1)).collect::[Map[string, i32]]()
     by_name.len()
 
 fn propagated(lines: List[string]) -> Result[usize, string]:
-    let ports: List[usize] = lines.iter().map(parse_port).collect()?
+    let ports: List[usize] = lines.into_iter().map(parse_port).collect()?
     .Ok(ports.len())

@@ -3,7 +3,7 @@
 
 fn main() -> i32:
     values := [+1, 2, 3, 4]
-    let mut source = values.clone().iter()
+    let mut source = values.clone().into_iter()
     let first = +0
     for value in &mut source:
         first = first + value
@@ -13,7 +13,7 @@ fn main() -> i32:
     for value in source:
         rest = rest + value
     let again = +0
-    for value in values.iter():
+    for value in values.into_iter():
         again = again + value
     if first == 3 && rest == 7 && again == 10: 42 else: 0
 

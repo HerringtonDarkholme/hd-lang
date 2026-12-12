@@ -11,11 +11,11 @@ fn find(text: string) -> usize?:
     .Some(text.len())
 
 fn all_ports(lines: List[string]) -> Result[List[usize], string]:
-    let ports: List[usize] = lines.iter().map(parse_port).collect()?
+    let ports: List[usize] = lines.into_iter().map(parse_port).collect()?
     .Ok(ports)
 
 fn all_found(lines: List[string]) -> List[usize]?:
-    let found: List[usize] = lines.iter().map(find).collect()?
+    let found: List[usize] = lines.into_iter().map(find).collect()?
     .Some(found)
 
 tests:

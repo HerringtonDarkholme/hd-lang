@@ -29,6 +29,51 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `Iterable`'s consuming method is renamed from `iter(self)` to
+  `into_iter(self)`, as Rust's `IntoIterator` names it, so `iter` can mean
+  a borrowing cursor on every type. A `for` loop calls `into_iter`, so
+  loops do not change. Code that calls the consuming method by name, or
+  implements `Iterable`, renames it, and `Result.iter(self)` is now
+  `Result.into_iter(self)`:
+
+  ```hd
+  # before
+  impl Iterable[i32] for Countdown:
+      type IntoIter = CountdownIter
+      fn iter(self) -> CountdownIter: ...
+  total := values.iter().sum::[i32]()
+  # after
+  impl Iterable[i32] for Countdown:
+      type IntoIter = CountdownIter
+      fn into_iter(self) -> CountdownIter: ...
+  total := values.into_iter().sum::[i32]()
+  ```
+
+  A call left as `values.iter()` on a list, map, range, set, deque or
+  option reports `unknown-method` until the type has a borrowing `iter`.
+
+- The validation rule `one_of` requires a `'static` element type because the
+  stored membership predicate retains its list of choices.
+
+- `Command.run!`, `output_bytes!`, `spawn!` and `status!` borrow the command
+  mutably and pass a clone to `Process`. Use a mutable binding for a named
+  command that you run directly.
+
+- `FsRead` implementations now use `&self` for all eight observing methods.
+  `Env` implementations also borrow their receiver for `get`, `names` and `vars`.
+
+- `List.iter()` and `List.enumerate()` now yield references to the original
+  elements instead of owning a snapshot. `Deque.iter()` also borrows.
+  Mutation must wait until the cursor's last use. A callback that previously
+  took `T` now takes `&T`; copy a Copy payload explicitly (`*item`) when
+  collecting owned values. Use consuming iteration when the cursor must own
+  the collection.
+- A handwritten `Deserialize.deserialize` implementation now repeats
+  `R < ?Copy & Deserializer`. Readers supply a Copy checkpoint type `Mark`,
+  `mark` and `reset` for untagged retries. Override `release` when a successful
+  attempt must discard saved state.
+
+
 - `hd lint` now warns with `unused-expression` on non-final, effect-free
   expression statements. Existing lint output can gain warnings, and
   `--deny unused-expression` makes them errors. Use `_ := expression` to

@@ -9,7 +9,7 @@ struct Probe:
 
 impl Iterable[i32] for Probe:
     type IntoIter = FromFn[i32]
-    fn iter(self) -> FromFn[i32]:
+    fn into_iter(self) -> FromFn[i32]:
         (self.start)()
         from_fn(self.pull)
 
@@ -17,13 +17,13 @@ tests:
     use std.testing.assert_equal
 
     it("chain"):
-        assert_equal([1].iter().chain([2, 3]).collect::[List[_]](), [1, 2, 3], reason="a list")
-        assert_equal([1].iter().chain(2..4).collect::[List[_]](), [1, 2, 3], reason="a range")
+        assert_equal([1].into_iter().chain([2, 3]).collect::[List[_]](), [1, 2, 3], reason="a list")
+        assert_equal([1].into_iter().chain(2..4).collect::[List[_]](), [1, 2, 3], reason="a range")
         let mut seen: Set[i32] = Set::new()
         _ := seen.insert(7)
-        assert_equal([+1].iter().chain(seen).collect::[List[_]](), [1, 7], reason="a set")
+        assert_equal([+1].into_iter().chain(seen).collect::[List[_]](), [1, 7], reason="a set")
         let empty: List[i32] = []
-        assert_equal(empty.iter().chain(empty).collect::[List[_]](), [], reason="both empty")
+        assert_equal(empty.into_iter().chain(empty).collect::[List[_]](), [], reason="both empty")
     it("chain takes iter once, when called, and reads other only after self"):
         let mut log: List[string] = []
         let at = +0
@@ -34,7 +34,7 @@ tests:
                 at = at + 1
                 .Some(at * 10)
         }
-        let mut joined = [+1].iter().chain(probe)
+        let mut joined = [+1].into_iter().chain(probe)
         assert_equal(log, ["iter"], reason="iter at the call, and no next")
         assert_equal(joined.next(), .Some(1), reason="self first")
         assert_equal(log, ["iter"], reason="other not read yet")

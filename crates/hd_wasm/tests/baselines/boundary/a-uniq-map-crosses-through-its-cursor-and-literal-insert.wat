@@ -8,7 +8,7 @@
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "rt:fit" (func $rt:fit (param i32)))
   (import "fixture" "rt:memory_copy/0/1" (func $rt:memory_copy/0/1 (param i32 i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V].iter[string, i32]" (func $"impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V].iter[string, i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V].into_iter[string, i32]" (func $"impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V].into_iter[string, i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V < ?Copy, 'a] ExactSizeIterator[(K, &'a V)] for UniqMapIter[K, V, 'a].len[string, i32]" (func $"impl[K < Eq & Hash, V < ?Copy, 'a] ExactSizeIterator[(K, &'a V)] for UniqMapIter[K, V, 'a].len[string, i32]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a V)] for UniqMapIter[K, V, 'a].next[string, i32]" (func $"impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a V)] for UniqMapIter[K, V, 'a].next[string, i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -325,7 +325,7 @@
     local.get $t7
     i64.store $heap offset=8
     local.get $t1
-    call $"impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V].iter[string, i32]"
+    call $"impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V].into_iter[string, i32]"
     local.set $t2
     local.set $t3
     local.set $t4

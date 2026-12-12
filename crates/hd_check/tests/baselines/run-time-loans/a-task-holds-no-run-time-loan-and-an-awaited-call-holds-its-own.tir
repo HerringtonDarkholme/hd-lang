@@ -39,4 +39,4 @@ fn make(p: *mut Counter) -> void $ Clock:
 >   %7 = Block - : ()
     task.abandon()
 >   %5 = Read [$1] : Suspend[i32]
->   %6 = Call std/task/impl[T] Suspend[T].abandon[i32] (%5) : ()
+>   %6 = Call std/task/impl[T < ?Copy] Suspend[T].abandon[i32] (%5) : ()

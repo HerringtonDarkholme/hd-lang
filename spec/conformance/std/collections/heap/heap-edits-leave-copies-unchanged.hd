@@ -3,7 +3,7 @@
 use std.collections.Heap
 
 fn filled() -> Heap[string]:
-    ["b", "d", "a", "c"].iter().collect()
+    ["b", "d", "a", "c"].into_iter().collect()
 
 tests:
     use std.testing.assert_equal
@@ -28,7 +28,7 @@ tests:
                     heap.retain(fn(word: &string) -> bool: *word != "d")
                 4 => _ := heap.drain()
                 _ =>
-                    let mut big: Heap[string] = ["e", "f", "g", "h", "i"].iter().collect()
+                    let mut big: Heap[string] = ["e", "f", "g", "h", "i"].into_iter().collect()
                     big_copy := big
                     big.append(&mut heap)
                     assert_equal(

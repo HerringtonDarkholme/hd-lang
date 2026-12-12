@@ -403,7 +403,7 @@ impl Eq for Duration:
 
 # Hash follows the same nanosecond value as the handwritten Eq/Ord family.
 impl Hash for Duration:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.nanos.hash(state)
 
 impl PartialOrd for Duration:
@@ -447,7 +447,7 @@ pub fn h(count: i64) -> Duration:
 # `$.use(Clock)` is a `&mut dyn Clock` (r-std-time.clock.mut-ref.reference-values).
 ## The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
 ## See [std-time.clock.decl-ref](../../spec/std/time.md#r-std-time.clock.decl-ref).
-pub trait Clock:
+pub trait Clock < ?Copy:
     fn now(self) -> Timestamp
     fn monotonic(self) -> Instant
     fn sleep!(&mut self, duration: Duration) -> void
@@ -603,7 +603,7 @@ impl Eq for Timestamp:
         self.seconds == other.seconds && self.nanos == other.nanos
 
 impl Hash for Timestamp:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.seconds.hash(state)
         self.nanos.hash(state)
 
@@ -983,7 +983,7 @@ impl Eq for DateTime:
         )
 
 impl Hash for DateTime:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.year.hash(state)
         self.month.hash(state)
         self.day.hash(state)
@@ -1884,7 +1884,7 @@ impl Eq for Instant:
         self.seconds == other.seconds && self.nanos == other.nanos
 
 impl Hash for Instant:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.seconds.hash(state)
         self.nanos.hash(state)
 
@@ -2080,7 +2080,7 @@ impl Serialize for Duration:
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
 impl Deserialize for Duration:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Duration, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Duration, R::Error]:
         match input.peek()?:
             .Text => read_duration_text(input)
             _ =>
@@ -2119,10 +2119,10 @@ impl Serialize for Timestamp:
 
 # Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
 impl Deserialize for Timestamp:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Timestamp, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Timestamp, R::Error]:
         read_parsed(input, "Timestamp")
 
-    fn deserialize_field[R < Deserializer](
+    fn deserialize_field[R < ?Copy & Deserializer](
         input: &mut R,
         facts: Facts,
     ) -> Result[Timestamp, R::Error]:
@@ -2145,7 +2145,7 @@ impl Serialize for Instant:
 
 # Keep handwritten Deserialize: keep the millisecond scalar wire format instead of a field object.
 impl Deserialize for Instant:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Instant, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Instant, R::Error]:
         .Ok(Instant::from_milliseconds(input.int("Instant")?))
 
 # Nanoseconds per text unit; hd keeps its existing `min` spelling too.
@@ -2294,7 +2294,7 @@ fn duration_iso_text(value: Duration) -> string:
         out.push("${seconds}S")
     out.build()
 
-fn read_duration_text[R < Deserializer](input: &mut R) -> Result[Duration, R::Error]:
+fn read_duration_text[R < ?Copy & Deserializer](input: &mut R) -> Result[Duration, R::Error]:
     text := input.text("Duration")?
     value := if text.starts_with("PT"):
         parse_iso_duration(text)

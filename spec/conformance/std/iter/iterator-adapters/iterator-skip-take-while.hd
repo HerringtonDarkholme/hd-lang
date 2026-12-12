@@ -2,7 +2,7 @@
 # Spec std/iter More Adapters: std-iter.adapter.skip.value, .skip.first-next, .take-while.borrow-fn-mut, .take-while.stop, and .lazy.more.
 use std.iter.{from_fn}
 fn body(lines: List[string]) -> List[string]:
-    lines.iter().skip(1).take_while(fn(line: &string) -> bool: line != "").collect()
+    lines.into_iter().skip(1).take_while(fn(line: &string) -> bool: line != "").collect()
 
 tests:
     use std.testing.assert_equal
@@ -13,10 +13,14 @@ tests:
             ["a", "b"],
             reason="between header and blank",
         )
-        assert_equal([1, 2].iter().skip(5).collect::[List[_]](), [], reason="skip past the end")
-        assert_equal([1, 2].iter().skip(0).collect::[List[_]](), [1, 2], reason="skip 0")
+        assert_equal(
+            [1, 2].into_iter().skip(5).collect::[List[_]](),
+            [],
+            reason="skip past the end",
+        )
+        assert_equal([1, 2].into_iter().skip(0).collect::[List[_]](), [1, 2], reason="skip 0")
     it("take_while consumes the rejected item"):
-        source := box([+1, 2, 9, 3].iter())
+        source := box([+1, 2, 9, 3].into_iter())
         taken := source.by_ref().take_while(fn(n: &i32) -> bool: n < 5).collect::[List[_]]()
         assert_equal(taken, [1, 2], reason="before 9")
         assert_equal(source.next(), .Some(3), reason="9 was read and dropped")

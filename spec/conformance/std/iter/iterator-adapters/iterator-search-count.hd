@@ -1,28 +1,32 @@
 # test: looking consumers stop at the deciding item, while count drains
 # Spec std/iter More Adapters: std-iter.adapter.any.fn-mut, .all, .find, .count, .stop-early, .exhausted, and .count.drain.
 fn has_blank(lines: List[string]) -> bool:
-    lines.iter().any(fn(line: &string) -> bool: line.trim() == "")
+    lines.into_iter().any(fn(line: &string) -> bool: line.trim() == "")
 
 tests:
     use std.testing.{assert, assert_equal}
 
     it("search"):
         assert(has_blank(["a", " "]) && !has_blank(["a"]), reason="any")
-        assert([1, 2].iter().all(fn(n: &i32) -> bool: n > 0), reason="all")
-        assert_equal([4, 5, 6].iter().find(fn(n: &i32) -> bool: n > 4), .Some(5), reason="find")
+        assert([1, 2].into_iter().all(fn(n: &i32) -> bool: n > 0), reason="all")
+        assert_equal(
+            [4, 5, 6].into_iter().find(fn(n: &i32) -> bool: n > 4),
+            .Some(5),
+            reason="find",
+        )
     it("leaves the rest unread"):
-        source := box([+1, 2, 3, 4].iter())
+        source := box([+1, 2, 3, 4].into_iter())
         assert_equal(source.by_ref().find(fn(n: &i32) -> bool: n == 2), .Some(2), reason="found")
         assert_equal(source.next(), .Some(3), reason="find stopped after 2")
         assert(!source.by_ref().all(fn(n: &i32) -> bool: n > 4), reason="4 fails")
         assert_equal(source.next(), .None, reason="all read 4")
     it("count drains"):
-        source := box([+1, 2, 3].iter())
+        source := box([+1, 2, 3].into_iter())
         assert_equal(source.by_ref().count(), 3, reason="three items")
         assert_equal(source.next(), .None, reason="drained")
     it("an exhausted iterator"):
         let empty: List[i32] = []
-        assert(!empty.iter().any(fn(n: &i32) -> bool: true), reason="any")
-        assert(empty.iter().all(fn(n: &i32) -> bool: false), reason="all")
-        assert_equal(empty.iter().find(fn(n: &i32) -> bool: true), .None, reason="find")
-        assert_equal(empty.iter().count(), 0, reason="count")
+        assert(!empty.into_iter().any(fn(n: &i32) -> bool: true), reason="any")
+        assert(empty.into_iter().all(fn(n: &i32) -> bool: false), reason="all")
+        assert_equal(empty.into_iter().find(fn(n: &i32) -> bool: true), .None, reason="find")
+        assert_equal(empty.into_iter().count(), 0, reason="count")

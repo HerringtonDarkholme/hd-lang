@@ -3,7 +3,7 @@
 `Set`, a set of distinct elements in its map's deterministic order.
 
 - [`Set`](#Set): A set holds distinct elements, in the order they were inserted.
-- [`SetIter`](#SetIter): The cursor of a set's `iter`: its elements in the set's order.
+- [`SetIter`](#SetIter): The cursor of a set's `into_iter`: its elements in the set's order.
 - [`Union`](#Union): The lazy union of two set snapshots.
 - [`Intersection`](#Intersection): The lazy intersection of two set snapshots.
 - [`Difference`](#Difference): The lazy difference of two set snapshots.
@@ -229,7 +229,7 @@ pub struct SetIter[T < Eq & Hash]:
     # private fields omitted
 ```
 
-The cursor of a set's `iter`: its elements in the set's order.
+The cursor of a set's `into_iter`: its elements in the set's order.
 See [std-collections.set.iter](../../../spec/std/collections.md#r-std-collections.set.iter).
 
 <a id="Union"></a>

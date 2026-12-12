@@ -127,7 +127,7 @@ See [std-regex.captures-at](spec/std/regex.md#r-std-regex.captures-at).
 ### `Regex.decode`
 
 ```hd
-pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]
+pub fn decode[T < ?Copy & Deserialize](self, text: string) -> Result[T, RegexError]
 ```
 
 Decodes the first match as a record through its Deserialize implementation.
@@ -261,7 +261,7 @@ See [std-regex.captures.name](spec/std/regex.md#r-std-regex.captures.name).
 ### `Captures.decode`
 
 ```hd
-pub fn decode[T < Deserialize](self) -> Result[T, RegexError]
+pub fn decode[T < ?Copy & Deserialize](self) -> Result[T, RegexError]
 ```
 
 Decodes this capture set as a record through its Deserialize implementation.

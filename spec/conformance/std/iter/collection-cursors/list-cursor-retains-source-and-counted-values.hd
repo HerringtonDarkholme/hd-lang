@@ -7,7 +7,7 @@ use std.iter.ListIter
 
 fn returned() -> ListIter[string]:
     let items = ["first", "second"]
-    items.iter()
+    items.into_iter()
 
 tests:
     use std.testing.assert_equal
@@ -21,7 +21,7 @@ tests:
     it("cursor copies advance independently over the same snapshot"):
         let mut items = [["one"], ["two"]]
         snapshot := items
-        let mut left = items.iter()
+        let mut left = items.into_iter()
         let mut right = left
         assert_equal(left.next(), .Some(["one"]), reason="the first cursor advances")
         items[1] = ["changed"]

@@ -1,0 +1,11 @@
+# test: a list iterator borrows its elements and leaves the owner usable after its last use
+# Spec std/iter: std-iter.list.iter.borrow.
+# expect-stdout: 6 3
+
+pub fn main() -> void $ Console:
+    items := [1, 2, 3]
+    cursor := items.iter()
+    let total = 0
+    for item in cursor:
+        total += item
+    println("${total} ${items.len()}")

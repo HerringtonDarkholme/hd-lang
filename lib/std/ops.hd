@@ -70,73 +70,73 @@ pub struct Template[T]:
 # left operand's implementation (r-expr.op.desugar).
 ## The trait of the `+` operator: `a + b` is the call `Add::add(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Add[Rhs = Self]:
+pub trait Add[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Sub[Rhs = Self]:
+pub trait Sub[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn sub(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Mul[Rhs = Self]:
+pub trait Mul[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn mul(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Div[Rhs = Self]:
+pub trait Div[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn div(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Rem[Rhs = Self]:
+pub trait Rem[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn rem(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the unary `-` operator: `-a` is the call `Neg::neg(a)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Neg:
+pub trait Neg < ?Copy:
     type Out
     fn neg(self) -> Self::Out
 
 ## The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait BitAnd[Rhs = Self]:
+pub trait BitAnd[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn bit_and(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait BitOr[Rhs = Self]:
+pub trait BitOr[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn bit_or(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait BitXor[Rhs = Self]:
+pub trait BitXor[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn bit_xor(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `!` operator: `!a` is the call `Not::not(a)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Not:
+pub trait Not < ?Copy:
     type Out
     fn not(self) -> Self::Out
 
 ## The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Shl[Rhs = Self]:
+pub trait Shl[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn shl(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Shr[Rhs = Self]:
+pub trait Shr[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn shr(self, rhs: Rhs) -> Self::Out
 
@@ -144,18 +144,18 @@ pub trait Shr[Rhs = Self]:
 # (spec/lang/05-expressions.md#index-traits).
 ## Lends the element place of `r[k]`. Reading copies its value; `&r[k]` borrows it.
 ## See [expr.index.trait.std-places](../../spec/lang/05-expressions.md#r-expr.index.trait.std-places).
-pub trait Index[K] < ?Copy:
+pub trait Index[K < ?Copy] < ?Copy:
     type Out
     fn index(&self, key: K) -> &Self::Out
 
 ## Lends a mutable element place for `&mut r[k]`, field writes, and compound assignment.
 ## See [expr.index.trait.mutable-place](../../spec/lang/05-expressions.md#r-expr.index.trait.mutable-place).
-pub trait IndexMut[K] < ?Copy & Index[K]:
+pub trait IndexMut[K < ?Copy] < ?Copy & Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 
 ## The trait of assigning `r[k] = v`: it is the call `IndexSet::[K, V]::index_set(r, k, v)`.
 ## See [expr.index.trait.std-places](../../spec/lang/05-expressions.md#r-expr.index.trait.std-places).
-pub trait IndexSet[K, V < ?Copy] < ?Copy:
+pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
     fn index_set(&mut self, key: K, value: V) -> void
 
 # `v()` and `v() = x` on a value that is not a function: a callable value
@@ -163,13 +163,13 @@ pub trait IndexSet[K, V < ?Copy] < ?Copy:
 # through it (spec/lang/05-expressions.md#callable-values). Neither takes a key.
 ## The trait of calling a value: `v()` is the call `Apply::apply(v)`.
 ## See [expr.call.apply.std-ref](../../spec/lang/05-expressions.md#r-expr.call.apply.std-ref).
-pub trait Apply:
+pub trait Apply < ?Copy:
     type Out
     fn apply(self) -> Self::Out
 
 ## The trait of assigning to a call: `v() = x` is the call `Update::[V]::update(v, x)`.
 ## See [expr.call.apply.std-ref](../../spec/lang/05-expressions.md#r-expr.call.apply.std-ref).
-pub trait Update[V]:
+pub trait Update[V < ?Copy] < ?Copy:
     fn update(&mut self, value: V) -> void
 
 # A `using` binding disposes its value at scope exit through this trait
@@ -185,7 +185,7 @@ pub trait Disposable[$ R = $()]:
 # `using!` needs no import.
 ## A value that releases what it holds when a `using!` binding of it ends. `dispose!` may suspend, is best-effort, and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
 ## See [flow.using.async-disposable.row](../../spec/lang/06-control-flow.md#r-flow.using.async-disposable.row).
-pub trait AsyncDisposable[$ R = $()]:
+pub trait AsyncDisposable[$ R = $()] < ?Copy:
     fn dispose!(&mut self) -> void $ R
 
 # The compiler-known marker for a value returned by an `@auto_closing`
@@ -315,14 +315,14 @@ pub struct RangeFull: pass
 
 # Range iteration (spec/lang/06-control-flow.md#range-iteration): one
 # implementation over every integer type, with a concrete cursor, so a
-# range's `iter` needs no trait value and a range of open literals has one
+# range's `into_iter` needs no trait value and a range of open literals has one
 # cursor type. Each `iter()` starts from the start bound
 # (r-flow.for.range.fresh). A `Range` stops before its end, or after it
 # when `inclusive`, so `a..=b` never steps past `b`. An `a..` cursor steps
 # only when asked for its next item, so asking past the largest value is
 # the checked `integer-overflow` panic (r-flow.for.range.from-overflow).
 
-## The cursor of a range's `iter`: the integers from its start up to its end.
+## The cursor of a range's `into_iter`: the integers from its start up to its end.
 ## See [flow.for.range.cursor](../../spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 pub struct RangeIter[T]:
     at: T
@@ -330,7 +330,7 @@ pub struct RangeIter[T]:
     inclusive: bool
     done: bool
 
-## The cursor of an `a..` range's `iter`: the integers from its start on, with no end.
+## The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 ## See [flow.for.range.cursor](../../spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 pub struct RangeFromIter[T]:
     at: T
@@ -338,7 +338,7 @@ pub struct RangeFromIter[T]:
 
 impl[T < Integer] Iterable[T] for Range[T]:
     type IntoIter = RangeIter[T]
-    fn iter(self) -> RangeIter[T]:
+    fn into_iter(self) -> RangeIter[T]:
         done := self.start > self.end || (self.start == self.end && !self.inclusive)
         RangeIter { at: self.start, end: self.end, inclusive: self.inclusive, done: done }
 
@@ -363,7 +363,7 @@ pub struct RangeStepBy[T]:
 impl[T < Integer] Range[T]:
     ## Yields the start, then every `step`th integer; zero panics.
     pub fn step_by(self, step: usize) -> RangeStepBy[T]:
-        self.iter().step_by(step)
+        self.into_iter().step_by(step)
 
 impl[T < Integer] RangeIter[T]:
     ## Steps through the remaining range without visiting discarded integers.
@@ -389,7 +389,7 @@ impl[T < Integer] Iterator[T] for RangeStepBy[T]:
 
 impl[T < Integer] Iterable[T] for RangeFrom[T]:
     type IntoIter = RangeFromIter[T]
-    fn iter(self) -> RangeFromIter[T]:
+    fn into_iter(self) -> RangeFromIter[T]:
         RangeFromIter { at: self.start, started: false }
 
 impl[T < Integer] Iterator[T] for RangeFromIter[T]:
@@ -408,7 +408,7 @@ pub struct RangeFromStepBy[T]:
 impl[T < Integer] RangeFrom[T]:
     ## Yields the start, then every `step`th integer; zero panics.
     pub fn step_by(self, step: usize) -> RangeFromStepBy[T]:
-        self.iter().step_by(step)
+        self.into_iter().step_by(step)
 
 impl[T < Integer] RangeFromIter[T]:
     ## Steps through the remaining unbounded integers in constant work per item.
@@ -578,7 +578,7 @@ impl Add[string] for string:
 # not a prelude name; code imports it as `use std.ops.Default`.
 ## A type's default value, which `T::default()` returns.
 ## See [std-ops.default.trait](../../spec/std/ops.md#r-std-ops.default.trait).
-pub trait Default:
+pub trait Default < ?Copy:
     fn default() -> Self
 
 # The standard implementations (spec/std/ops.md#standard-implementations).

@@ -2,7 +2,7 @@
 use std.iter.from_fn
 
 fn selected(values: List[i32]) -> List[i32]:
-    values.iter()
+    values.into_iter()
         .filter_map(fn(value):
             if value > 0: .Some(value * 2) else: .None
         )
@@ -12,15 +12,15 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("last drains remaining values and handles empty cursors"):
-        let mut cursor = [+1, 2, 3].iter()
+        let mut cursor = [+1, 2, 3].into_iter()
         _ := cursor.next()
         assert_equal(Iterator::[i32]::last(&mut cursor), .Some(3))
         assert_equal(cursor.next(), .None)
         let empty: List[i32] = []
-        assert_equal(empty.iter().last(), .None)
+        assert_equal(empty.into_iter().last(), .None)
 
     it("position stops at the first match and keeps the next item"):
-        let mut cursor = [+4, 5, 6, 7].iter()
+        let mut cursor = [+4, 5, 6, 7].into_iter()
         _ := cursor.next()
         let calls: usize = 0
         assert_equal(
@@ -37,10 +37,10 @@ tests:
 
     it("for_each consumes items in order with mutable captures"):
         let mut seen: List[i32] = []
-        [+3, 1, 2].iter().for_each(fn(value): seen.push(value))
+        [+3, 1, 2].into_iter().for_each(fn(value): seen.push(value))
         assert_equal(seen, [+3, 1, 2])
         let empty: List[i32] = []
-        empty.iter().for_each(fn(value): seen.push(value))
+        empty.into_iter().for_each(fn(value): seen.push(value))
         assert_equal(seen.len(), 3)
 
     it("filter_map is lazy and does not fuse a resumable source"):
@@ -58,15 +58,15 @@ tests:
         assert_equal(selected([-1, 2, 0, 3]), [+4, 6])
 
     it("erased cursor methods share their source progress"):
-        let cursor: *mut dyn Iterator[i32] = box([+1, 2, 3, 4].iter())
+        let cursor: *mut dyn Iterator[i32] = box([+1, 2, 3, 4].into_iter())
         assert_equal(cursor.position(fn(value): value == 2), .Some(1))
         let values: List[i32] = cursor.filter_map(fn(value): .Some(value + 10)).collect()
         assert_equal(values, [+13, 14])
         assert_equal(cursor.last(), .None)
         cursor.for_each(fn(_value): pass)
-        let tail: *mut dyn Iterator[i32] = box([+8, 9].iter())
+        let tail: *mut dyn Iterator[i32] = box([+8, 9].into_iter())
         assert_equal(tail.last(), .Some(9))
-        let remaining: *mut dyn Iterator[i32] = box([+5, 6].iter())
+        let remaining: *mut dyn Iterator[i32] = box([+5, 6].into_iter())
         let mut seen: List[i32] = []
         remaining.for_each(fn(value): seen.push(value))
         assert_equal(seen, [+5, 6])

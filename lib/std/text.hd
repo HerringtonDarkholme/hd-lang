@@ -1162,6 +1162,7 @@ fn byte_find(text: string, needle: string, from: usize) -> usize?:
 # Reverse KMP stores one failure table per separator, shared by rfind and
 # reverse split cursors. Across a traversal each text byte is scanned once
 # amortized: O(text bytes + separator bytes) time, O(separator bytes) space.
+@derive(Clone)
 struct ReverseSearcher:
     needle: string
     fail: List[usize]
@@ -1292,6 +1293,7 @@ impl Iterator[string] for Split:
                 self.finished = true
                 .Some(bytes_slice(self.text, self.at, size))
 
+@derive(Clone)
 enum ReverseSplitSearcher:
     Empty
     Byte(value: u8)
@@ -1307,6 +1309,7 @@ fn reverse_split_searcher(separator: string) -> ReverseSplitSearcher:
 
 ## A lazy cursor over pieces from the end of a string.
 ## See [std-text.rsplit.decl](../../spec/std/text.md#r-std-text.rsplit.decl).
+@derive(Clone)
 pub struct RSplit:
     text: string
     finder: ReverseSplitSearcher
@@ -2853,6 +2856,7 @@ impl Iterator[string] for SplitInclusive:
 
 ## A lazy cursor over literal match byte offsets and views, from the end.
 ## See [std-text.rmatch-indices.decl](../../spec/std/text.md#r-std-text.rmatch-indices.decl).
+@derive(Clone)
 pub struct RMatchIndices:
     text: string
     finder: ReverseSearcher

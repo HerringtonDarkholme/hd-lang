@@ -19,7 +19,7 @@ later := +5
 use std.iter.{FromFn, from_fn}
 impl Iterable[i32] for Src:
     type IntoIter = FromFn[i32]
-    fn iter(self) -> FromFn[i32]:
+    fn into_iter(self) -> FromFn[i32]:
         from_fn(fn() -> i32?: .Some(later))
 
 first := count()

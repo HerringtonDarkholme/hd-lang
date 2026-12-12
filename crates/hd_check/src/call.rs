@@ -7147,7 +7147,7 @@ impl Ck<'_, '_> {
         Ok(self.emit_call(&c, &refs, ret, sig.suspends, bang, n))
     }
 
-    /// `trait_.name(recv, args...)` for operators, `Display` and `iter`.
+    /// `trait_.name(recv, args...)` for operators, `Display` and `into_iter`.
     pub(crate) fn trait_call_args(
         &mut self,
         trait_: DefId,

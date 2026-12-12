@@ -22,6 +22,7 @@ pub enum ArgKind:
 
 ## One declaration. Options take a value, flags do not, and positionals follow declaration order.
 @derive(Debug)
+@derive(Clone)
 pub struct Arg:
     pub name: string
     pub kind: ArgKind = .Option
@@ -32,6 +33,7 @@ pub struct Arg:
     pub repeated: bool = false
 
 ## A command line's declarations, changed in place through its mutable reference.
+@derive(Clone)
 pub struct ArgParser:
     program: string
     about: string
@@ -261,15 +263,15 @@ impl ArgParser:
         if self.positional_slots.len() > 0:
             text.push("\n\narguments:")
             for slot in self.positional_slots:
-                write_entry(text, terms[slot], self.declarations[slot], width)
+                write_entry(text, terms[slot], &self.declarations[slot], width)
         if self.options.len() > 0:
             text.push("\n\noptions:")
-            let mut declarations = self.declarations.iter().enumerate()
+            let mut declarations = self.declarations.enumerate()
             for (slot, arg) in declarations:
                 if arg.kind != .Positional && arg.name != "help":
                     write_entry(text, terms[slot], arg, width)
             help_slot := self.options.get("--help").expect("automatic help declaration")
-            write_entry(text, terms[help_slot], self.declarations[help_slot], width)
+            write_entry(text, terms[help_slot], &self.declarations[help_slot], width)
         text.build()
 
 fn argument_name(arg: Arg) -> string:
@@ -283,7 +285,7 @@ fn argument_term(arg: Arg) -> string:
         .Some(short) => "-${short}, --${arg.name}${suffix}"
         .None => "    --${arg.name}${suffix}"
 
-fn write_entry(text: &mut StringBuilder, term: string, arg: Arg, width: usize) -> void:
+fn write_entry(text: &mut StringBuilder, term: string, arg: &Arg, width: usize) -> void:
     text.push("\n  ")
     text.push(term)
     if arg.help != "" || !arg.choices.is_empty():
@@ -316,7 +318,7 @@ fn store_value(
     values[arg.name] = value
     .Ok(())
 
-@derive(Eq)
+@derive(Clone, Eq)
 pub struct Parsed:
     present_flags: Map[string, bool]
     option_values: Map[string, string]

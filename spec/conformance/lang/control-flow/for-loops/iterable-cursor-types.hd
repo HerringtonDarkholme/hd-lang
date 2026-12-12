@@ -1,11 +1,11 @@
-# test: each std iterable names its cursor type, which a signature may write: `iter` returns it, a loop or a chain advances it with no trait value, and a bound's projection `I::IntoIter` is it
+# test: each std iterable names its cursor type, which a signature may write: `into_iter` returns it, a loop or a chain advances it with no trait value, and a bound's projection `I::IntoIter` is it
 # Spec 06 Iteration Protocols: flow.for.iterable.noncopy-cursor, flow.for.iterable.static-cursor; Range Iteration: flow.for.range.cursor. Spec 09 Associated Types: trait.assoc.bound-use. Spec 10 String Methods: module.string.cursors. Spec std/iter: std-iter.cursor.list, std-iter.cursor.map.
 use std.iter.{ListIter, MapEntries}
 use std.ops.{RangeIter, RangeFromIter}
 use std.text.{Bytes, CharIndices, Chars}
 
 fn cursor_of[I < Iterable[i32]](source: I) -> I::IntoIter:
-    source.iter()
+    source.into_iter()
 
 fn rest(cursor: ListIter[i32]) -> i32:
     let total = +0
@@ -14,14 +14,14 @@ fn rest(cursor: ListIter[i32]) -> i32:
     total
 
 fn doubled(values: List[i32]) -> List[i32]:
-    let cursor: ListIter[i32] = values.iter()
+    let cursor: ListIter[i32] = values.into_iter()
     cursor.map(fn(value: i32) -> i32: value * 2).collect()
 
 tests:
     use std.testing.assert_equal
 
     it("a list's cursor is a ListIter"):
-        let mut cursor: ListIter[i32] = [+1, 2, 3].iter()
+        let mut cursor: ListIter[i32] = [+1, 2, 3].into_iter()
         assert_equal(cursor.next(), .Some(1), reason="the first item")
         assert_equal(rest(cursor), 5, reason="a loop over a ListIter parameter")
         assert_equal(doubled([+1, 2]), [2, 4], reason="a chain over a named cursor")
@@ -33,14 +33,14 @@ tests:
         assert_equal(from_range.next(), .Some(1), reason="a range")
 
     it("range cursors"):
-        let mut range: RangeIter[i64] = (0i64..=2i64).iter()
+        let mut range: RangeIter[i64] = (0i64..=2i64).into_iter()
         assert_equal(range.collect::[List[i64]](), [0, 1, 2], reason="an inclusive range")
-        let mut from: RangeFromIter[u8] = (254u8..).iter()
+        let mut from: RangeFromIter[u8] = (254u8..).into_iter()
         assert_equal(from.next(), .Some(254), reason="the start")
         assert_equal(from.next(), .Some(255), reason="the largest value")
 
     it("a map's cursor yields its entries"):
-        let mut entries: MapEntries[string, i32] = { "a": +1, "b": +2 }.iter()
+        let mut entries: MapEntries[string, i32] = { "a": +1, "b": +2 }.into_iter()
         assert_equal(entries.next(), .Some(("a", 1)), reason="insertion order")
         assert_equal(entries.count(), 1, reason="one left")
 

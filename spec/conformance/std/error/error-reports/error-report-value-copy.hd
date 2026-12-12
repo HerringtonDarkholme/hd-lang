@@ -5,7 +5,7 @@ use std.error.{message, report_of}
 
 pub fn main() -> void $ Console:
     let mut report = report_of(message("disk full"))
-    kept := report
+    kept := report.clone()
     report.message = "changed"
     report.sources.push("more")
     println("${kept.message} ${kept.sources.len()} ${report.message} ${report.sources.len()}")

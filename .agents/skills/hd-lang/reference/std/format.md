@@ -244,7 +244,7 @@ See [std-format.debug.builder.methods-local](spec/std/format.md#r-std-format.deb
 ## `debug`
 
 ```hd
-pub fn debug[T < Debug](value: T) -> string
+pub fn debug[T < ?Copy & Debug](value: T) -> string
 ```
 
 Returns the text that `Debug` writes for `value`: stable, field by field, multi-line, and consistently indented.
@@ -254,7 +254,7 @@ See [std-format.debug.render](spec/std/format.md#r-std-format.debug.render).
 ## `dbg`
 
 ```hd
-pub fn dbg[Args < Tuple](values...: Args) -> void
+pub fn dbg[Args < ?Copy & Tuple](values...: Args) -> void
 ```
 
 Prints each value's debug text with its call site, for troubleshooting.

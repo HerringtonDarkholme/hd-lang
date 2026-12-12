@@ -69,6 +69,7 @@ fn is_meta_character(character: char) -> bool:
 # group i, or "" for an unnamed group and for group 0.
 ## A compiled regular expression: immutable, and every match runs in time linear in the text.
 ## See [std-regex.regex.decl-struct](../../spec/std/regex.md#r-std-regex.regex.decl-struct).
+@derive(Clone)
 pub struct Regex:
     text: string
     program: *Program
@@ -290,7 +291,7 @@ impl Regex:
 
     ## Decodes the first match as a record through its Deserialize implementation.
     ## See [std-regex.decode.regex](../../spec/std/regex.md#r-std-regex.decode.regex).
-    pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]:
+    pub fn decode[T < ?Copy & Deserialize](self, text: string) -> Result[T, RegexError]:
         match self.captures(text):
             .Some(captures) => captures.decode::[T]()
             .None => .Err(.NoMatch)
@@ -566,7 +567,7 @@ impl Captures:
 
     ## Decodes this capture set as a record through its Deserialize implementation.
     ## See [std-regex.decode.captures](../../spec/std/regex.md#r-std-regex.decode.captures).
-    pub fn decode[T < Deserialize](self) -> Result[T, RegexError]:
+    pub fn decode[T < ?Copy & Deserialize](self) -> Result[T, RegexError]:
         let mut reader = CaptureReader { captures: self }
         T::deserialize(&mut reader)
 
@@ -590,6 +591,16 @@ impl CaptureReader:
 
 impl Deserializer for CaptureReader:
     type Error = RegexError
+    type Mark = (string, Match?, bool, bool)
+
+    fn mark(&mut self) -> (string, Match?, bool, bool):
+        (self.group, self.current, self.record, self.variant)
+
+    fn reset(&mut self, to: (string, Match?, bool, bool)) -> void:
+        self.group = to._0
+        self.current = to._1
+        self.record = to._2
+        self.variant = to._3
 
     fn peek(&mut self) -> Result[ValueKind, RegexError]:
         if !self.record || self.group == "0":
@@ -1973,6 +1984,7 @@ fn utf8_byte(point: i32, width: usize, index: usize) -> i32:
 # only where both allow a match to start. That leaves the matches as they
 # were: a thread that starts elsewhere never reaches `Done`, and a thread
 # that never reaches `Done` changes no other thread's result.
+@derive(Clone)
 struct Prefilter:
     literal: string
     lo: usize

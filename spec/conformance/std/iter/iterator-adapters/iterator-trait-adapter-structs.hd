@@ -32,8 +32,8 @@ impl[T] FromIterator[T] for First[T]:
         let mut cursor = items
         First { value: cursor.next() }
 
-fn evens(xs: &List[i32]) -> *mut dyn Iterator[i32]:
-    box(xs.iter().filter(fn(value: &i32) -> bool: value % 2 == 0))
+fn evens(xs: List[i32]) -> *mut dyn Iterator[i32]:
+    box(xs.into_iter().filter(fn(value: &i32) -> bool: value % 2 == 0))
 
 tests:
     use std.testing.assert_equal
@@ -66,7 +66,7 @@ tests:
     it("returns an erased adapter chain from a function"):
         values := [+1, 2, 3, 4, 5, 6]
         let mut collected: List[i32] = []
-        for value in evens(&values):
+        for value in evens(values):
             collected.push(value)
         assert_equal(
             collected,
@@ -115,7 +115,7 @@ tests:
 
     it("streams Result payloads only as far as a custom target asks"):
         let values: List[Result[i32, string]] = [.Ok(+1), .Err("unread"), .Ok(+2)]
-        source := box(values.iter())
+        source := box(values.iter().map(fn(value): *value))
         let result: Result[First[i32], string] = source.by_ref().collect()
         match result:
             .Ok(first) =>
@@ -129,7 +129,7 @@ tests:
 
     it("streams optional payloads only as far as a custom target asks"):
         let values: List[i32?] = [.Some(+1), .None, .Some(+2)]
-        source := box(values.iter())
+        source := box(values.iter().map(fn(value): *value))
         let result: First[i32]? = source.by_ref().collect()
         match result:
             .Some(first) =>
@@ -144,7 +144,7 @@ tests:
     it("loops over a temporary adapter chain"):
         xs := [+1, +2, +3]
         let mut values: List[i32] = []
-        for value in xs.iter().map(fn(v: i32) -> i32: v * 10):
+        for value in xs.iter().map(fn(v: &i32) -> i32: *v * 10):
             values.push(value)
         assert_equal(values, [+10, 20, 30], reason="for owns a temporary adapter")
 

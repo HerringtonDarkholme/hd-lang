@@ -340,7 +340,7 @@ The expression forms in which literals meet typed parts:
 | --- | --- | --- | --- |
 | r[types.literal.local.form.operand] Operands | an operand of an arithmetic or comparison operator, on either side | `5 + price`, `identity(0) + price` | the other operand |
 | r[types.literal.local.form.argument] Call arguments | the arguments of one call | `biggest(0, items.len())` | the parameter types, and the other arguments that solve a type parameter |
-| r[types.literal.local.form.receiver] Receivers | the receiver of a method call | `[1, 2].iter().all(fn(n: &i32) -> bool: n > 0)` | the typed values the call meets, such as a closure parameter type |
+| r[types.literal.local.form.receiver] Receivers | the receiver of a method call | `[1, 2].into_iter().all(fn(n: &i32) -> bool: n > 0)` | the typed values the call meets, such as a closure parameter type |
 | r[types.literal.local.form.element] Collections | the elements of one list, map, tuple, or struct literal | `[small, 1]` | the typed elements |
 | r[types.literal.local.form.arm] Arms | the branches of one `if` and the arms of one `match` | `if c: 1 else: count` | the typed branches |
 | r[types.literal.local.form.closure-return] Closure returns | the return paths of a closure with no written result type | `return value` and a final `0` | the typed return paths |
@@ -1437,7 +1437,7 @@ See also: [Function And Closure Scopes](03-names-and-scopes.md#function-and-clos
 3. r[types.generic.short-list] An explicit list in an expression may omit trailing slots. Each omitted slot is inferred as a `_` slot is, then defaulted.
 4. r[types.generic.placeholder-slot] In a generic function's or method's explicit list, `_` may occupy any slot and requests inference for that argument.
 5. r[types.generic.placeholder.not-type] `_` is not itself a type. Outside the positions of the next rule, its use in a type application is an error. So is its use anywhere in a declaration: a parameter, a result, a field, a bound or an implementation header. Error: `syntax-error`.
-6. r[types.generic.placeholder.local] In a `let` annotation and in an expression's explicit type-argument list, `_` may stand for a type argument at any depth, as in `let names: List[_] = words.iter().collect()`. Each `_` is inferred from the initializer, the expected type and the bounds of the call. A type argument that the expected type leaves partly open takes the rest from a bound its trait satisfies in exactly one way. A parameter named only in bounds is inferred the same way ([`types.generic.infer.bound`](#r-types.generic.infer.bound)). One left unsolved is an error. Error: `cannot-infer-type`.
+6. r[types.generic.placeholder.local] In a `let` annotation and in an expression's explicit type-argument list, `_` may stand for a type argument at any depth, as in `let names: List[_] = words.into_iter().collect()`. Each `_` is inferred from the initializer, the expected type and the bounds of the call. A type argument that the expected type leaves partly open takes the rest from a bound its trait satisfies in exactly one way. A parameter named only in bounds is inferred the same way ([`types.generic.infer.bound`](#r-types.generic.infer.bound)). One left unsolved is an error. Error: `cannot-infer-type`.
 7. r[types.generic.too-long] A type-argument list with more positional arguments than its declaration has generic parameters is an error, in an expression and in a written type alike. A primitive type, `never`, `void`, `Self` and a type parameter declare none, so any list after one is too long. Error: `argument-count`.
 
 ```text
@@ -1707,7 +1707,7 @@ fn mixed(label: Label, both: Both) -> void:
 
 > **Note.** The std adapter `zip[U, I < Iterable[U]](self, other: I)`
 > ([More Adapters](../std/iter.md#more-adapters)) relies on this step.
-> With `names: List[string]`, `xs.iter().zip(names)` solves `I` from the
+> With `names: List[string]`, `xs.into_iter().zip(names)` solves `I` from the
 > argument, then `U = string`.
 
 > **Why.** When the argument's type has one implementation, the trait

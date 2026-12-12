@@ -1184,7 +1184,7 @@ pub enum ProcessError:
     Other(message: string)
     Exited(output: ProcessOutput)
 
-pub trait Process:
+pub trait Process < ?Copy:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
 ```
@@ -1293,12 +1293,12 @@ The following built-in methods are normative:
 | Receiver | Methods |
 | --- | --- |
 | `string` | `len(&self) -> usize`; `chars(self) -> Chars`; `char_indices(self) -> CharIndices`; `bytes(self) -> Bytes`; `slice(self, start: usize, end: usize) -> string` |
-| `List[T]` | `iter(self) -> ListIter[T]` |
-| `Map[K, V]` | `iter(self) -> MapEntries[K, V]` |
+| `List[T]` | `into_iter(self) -> ListIter[T]` |
+| `Map[K, V]` | `into_iter(self) -> MapEntries[K, V]` |
 | `Display` | `to_string(&self) -> string`; `write(&self, out: &mut StringBuilder) -> void`, whose default pushes `to_string()` |
 
 1. r[module.method.normative] The built-in methods in the table are normative.
-2. r[module.method.iter-cursor] A list's or a map's `iter` is its [`Iterable`](06-control-flow.md#iteration-protocols) method. Each call returns a new cursor value: a `std.iter.ListIter[T]` for a list and a `std.iter.MapEntries[K, V]` for a map.
+2. r[module.method.iter-cursor] A list's or a map's `into_iter` is its [`Iterable`](06-control-flow.md#iteration-protocols) method. Each call returns a new cursor value: a `std.iter.ListIter[T]` for a list and a `std.iter.MapEntries[K, V]` for a map.
 3. r[module.method.usize-sizes] Lengths, indices, and byte offsets use [`usize`](04-type-system.md#the-usize-type).
 4. r[module.method.no-set] No `set` type is part of the core prelude.
 
@@ -2500,7 +2500,7 @@ See also: [Dynamic Trait Values](09-traits.md#dynamic-trait-values),
 ```text
 pub type ExitCode(u8)
 
-pub trait Termination:
+pub trait Termination < ?Copy:
     fn report(self) -> ExitCode
 ```
 

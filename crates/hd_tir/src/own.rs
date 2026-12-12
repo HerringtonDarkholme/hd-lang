@@ -2356,6 +2356,25 @@ pub fn writes_in(
     WriteEffects::new(b).in_range(range, may_write)
 }
 
+/// [`writes_in`] for a body the ownership passes have run on: a shared
+/// `Ref` writes nothing. Before the passes an element reference may still
+/// need its list made unique; insertion makes that an `IsUnique` of its
+/// own (`insert`, "Element references"), which this query sees as a write,
+/// so the `Ref` after it only reads.
+#[must_use]
+pub fn owned_writes_in(
+    b: &Body,
+    range: std::ops::Range<usize>,
+    may_write: &dyn Fn(&Callee) -> bool,
+) -> bool {
+    let effects = WriteEffects::new(b);
+    range.into_iter().any(|i| {
+        flow::charge(1);
+        !(b.tags[i] == Tag::Ref && b.data[i][1] & crate::ir::ref_word::MUT == 0)
+            && write_at(&effects, i, may_write, None)
+    })
+}
+
 fn write_at(
     effects: &WriteEffects<'_>,
     i: usize,

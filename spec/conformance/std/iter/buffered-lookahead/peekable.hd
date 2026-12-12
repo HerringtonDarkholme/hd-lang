@@ -55,7 +55,7 @@ fn leading_digits(text: string) -> string:
         match cursor.next_if(fn(character): character.is_ascii_digit()):
             .Some(character) => digits.push(character)
             .None => break
-    digits.iter().collect()
+    digits.into_iter().collect()
 
 tests:
     it("repeated peeks borrow one item and next consumes that item"):

@@ -23,7 +23,7 @@ impl !Copy for ReplacementCursor
 
 impl Iterable[string] for Replacement:
     type IntoIter = ReplacementCursor
-    fn iter(self) -> ReplacementCursor:
+    fn into_iter(self) -> ReplacementCursor:
         ReplacementCursor { log: self.log, at: 0 }
 
 impl Iterator[string] for ReplacementCursor:

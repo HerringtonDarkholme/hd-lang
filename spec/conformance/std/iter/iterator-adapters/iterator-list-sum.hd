@@ -4,7 +4,7 @@ fn total(readings: List[i32]) -> i32:
     readings.sum()
 
 fn doubled_total(readings: List[usize]) -> usize:
-    readings.iter().map(fn(n: usize) -> usize: n * 2).sum()
+    readings.into_iter().map(fn(n: usize) -> usize: n * 2).sum()
 
 tests:
     use std.testing.assert_equal
@@ -19,16 +19,16 @@ tests:
         assert_equal(bytes.sum(), 255, reason="the total may reach the type's maximum")
 
     it("sums an iterator"):
-        assert_equal([1, 2, 3].iter().sum(), 6, reason="list iterator")
+        assert_equal([1, 2, 3].into_iter().sum(), 6, reason="list iterator")
         assert_equal(doubled_total([1, 2, 3]), 12, reason="after map")
-        assert_equal((1..=10).iter().sum(), 55, reason="a range")
-        items := box([4, 5, 6].iter())
+        assert_equal((1..=10).into_iter().sum(), 55, reason="a range")
+        items := box([4, 5, 6].into_iter())
         assert_equal(items.by_ref().sum(), 15, reason="the whole iterator")
         assert_equal(items.next().is_none(), true, reason="sum drains the iterator")
-        let mut rest = [1, 2, 3, 4].iter()
+        let mut rest = [1, 2, 3, 4].into_iter()
         _ := rest.next()
         assert_equal(rest.sum(), 9, reason="only the remaining items")
 
     it("list and iterator agree"):
         let values: List[i64] = [9, -3, 12]
-        assert_equal(values.sum(), values.iter().sum(), reason="same total")
+        assert_equal(values.sum(), values.into_iter().sum(), reason="same total")

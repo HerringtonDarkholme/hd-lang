@@ -87,7 +87,7 @@ fn padding(size: u64) -> u64:
 
 ## A tar stream read in order: `next!` moves to the next entry and returns its header; `read!` reads that entry's body.
 ## See [std-archive.tar.archive](../../../spec/std/archive.md#r-std-archive.tar.archive).
-pub struct Archive[R < Read]:
+pub struct Archive[R < ?Copy & Read]:
     inner: R
     # Bytes read from `inner` and not used yet, from `at`; `offset` is the
     # stream offset of `buffer[at]`.
@@ -102,7 +102,7 @@ pub struct Archive[R < Read]:
     ended: bool
     failed: TarError?
 
-impl[R < Read] Archive[R]:
+impl[R < ?Copy & Read] Archive[R]:
     ## An archive read from `inner`, for example a `compress.Decoder` for `.tar.gz`.
     ## See [std-archive.tar.archive](../../../spec/std/archive.md#r-std-archive.tar.archive).
     pub fn new(inner: R) -> Archive[R]:
@@ -352,7 +352,7 @@ impl[R < Read] Archive[R]:
 # stream cuts short is `InvalidData`.
 # cost: a read the buffer cannot answer goes straight to `inner`, so a
 # large body is never copied by the archive.
-impl[R < Read] Read for Archive[R]:
+impl[R < ?Copy & Read] Read for Archive[R]:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
         if self.remaining == 0 || max == 0:
             return .Ok([])
@@ -646,7 +646,10 @@ fn through_link(parts: &List[string], links: &Set[string]) -> bool:
     false
 
 # Streams the current body to a new file at `path`, a chunk at a time.
-fn write_file![R < Read](archive: &mut Archive[R], path: Path) -> Result[void, TarError] $ FsWrite:
+fn write_file![R < ?Copy & Read](
+    archive: &mut Archive[R],
+    path: Path,
+) -> Result[void, TarError] $ FsWrite:
     using! file = fs.create!(path)?
     while true:
         chunk := archive.read!(CHUNK)?
@@ -658,13 +661,13 @@ fn write_file![R < Read](archive: &mut Archive[R], path: Path) -> Result[void, T
 
 ## A tar stream written in order. `finish!` writes the two end blocks and returns `inner`.
 ## See [std-archive.tar.builder](../../../spec/std/archive.md#r-std-archive.tar.builder).
-pub struct Builder[W < Write]:
+pub struct Builder[W < ?Copy & Write]:
     inner: W
     # Padding owed after the last body, written with the next header, so
     # a small entry is one `inner.write!`.
     pending: List[u8]
 
-impl[W < Write] Builder[W]:
+impl[W < ?Copy & Write] Builder[W]:
     ## A builder that writes into `inner`.
     ## See [std-archive.tar.builder](../../../spec/std/archive.md#r-std-archive.tar.builder).
     pub fn new(inner: W) -> Builder[W]:
@@ -674,7 +677,11 @@ impl[W < Write] Builder[W]:
     # and the last entry's padding go in one.
     ## Writes `header`, then exactly `header.size` bytes read from `body`, padded to a block.
     ## See [std-archive.tar.append](../../../spec/std/archive.md#r-std-archive.tar.append).
-    pub fn append![B < Read](&mut self, header: Header, body: &mut B) -> Result[void, TarError]:
+    pub fn append![B < ?Copy & Read](
+        &mut self,
+        header: Header,
+        body: &mut B,
+    ) -> Result[void, TarError]:
         let mut out = self.pending
         self.pending = []
         encode_header(&mut out, &header)

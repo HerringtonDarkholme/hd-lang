@@ -17,7 +17,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $ranged (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 10 |     [for i in 0..n => i * 3]
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room'1
@@ -59,7 +59,7 @@
   )
   (func $mapped'1 (param $xs i32) (result i32) (local $out i32) (local $t0 i32) (local $t2 i32) (local $x i64) (local $t3 i32) (local $t1 i32)
     ;; 23 |     out.reserve(xs.len())
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $xs
     i32.load $heap offset=4
     i32.const -1
@@ -124,7 +124,7 @@
   )
   (func $mapped'2 (param $xs i32) (result i32) (local $out i32) (local $t0 i32) (local $t2 i32) (local $x i64) (local $t3 i32) (local $t1 i32)
     ;; 23 |     out.reserve(xs.len())
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $xs
     i32.load $heap
     i32.load $heap offset=4
@@ -256,7 +256,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $t3
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $t3
     i32.const 0
@@ -268,7 +268,7 @@
     i32.const 0
     i32.store $heap
     local.get $t3
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t3
     local.tee $text.0'1
@@ -381,7 +381,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $t4
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $t4
     i32.const 0
@@ -393,7 +393,7 @@
     i32.const 0
     i32.store $heap
     local.get $t4
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t4
     local.tee $text.0'2
@@ -507,7 +507,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $t5
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $t5
     i32.const 0
@@ -519,7 +519,7 @@
     i32.const 0
     i32.store $heap
     local.get $t5
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t5
     local.tee $text.0'3
@@ -706,7 +706,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $t3
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $t3
     i32.const 0
@@ -718,7 +718,7 @@
     i32.const 0
     i32.store $heap
     local.get $t3
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t3
     local.tee $text.0'1
@@ -831,7 +831,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $t4
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $t4
     i32.const 0
@@ -843,7 +843,7 @@
     i32.const 0
     i32.store $heap
     local.get $t4
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t4
     local.tee $text.0'2
@@ -953,7 +953,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $value
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $value
     i32.const 0
@@ -965,7 +965,7 @@
     i32.const 0
     i32.store $heap
     local.get $value
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $value
     local.tee $t5
@@ -1078,7 +1078,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $text.0'3
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $text.0'3
     i32.const 0
@@ -1090,7 +1090,7 @@
     i32.const 0
     i32.store $heap
     local.get $text.0'3
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $text.0'3
     local.tee $text.0'4
@@ -1203,7 +1203,7 @@
     i32.const -2147450874
     call $rt:new/class-2
     local.tee $t6
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=4
     local.get $t6
     i32.const 0
@@ -1215,7 +1215,7 @@
     i32.const 0
     i32.store $heap
     local.get $t6
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     i32.store $heap offset=8
     local.get $t6
     local.tee $text.0'5
@@ -1441,7 +1441,7 @@
   )
   (func $listed (param $xs i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $x i64) (local $t4 i32) (local $t2 i32)
     ;; 19 |     [for x in xs => x + 1]
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $xs
     i32.load $heap offset=4
     local.tee $t0
@@ -1514,7 +1514,7 @@
       i32.wrap_i64
       local.set $t2
     end
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $t2
     i32.const -1
     call $rt:list_room'1
@@ -1574,7 +1574,7 @@
       i32.wrap_i64
       local.set $t2
     end
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $t2
     i32.const -1
     call $rt:list_room'1
@@ -1614,7 +1614,7 @@
   )
   (func $sized (param $n i32) (result i32) (local $out i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let mut out = List::[usize].with_capacity(n)
-    i32.const 624 ;; &empty-buffer
+    i32.const 672 ;; &empty-buffer
     local.get $n
     i32.const -1
     call $rt:list_room'1

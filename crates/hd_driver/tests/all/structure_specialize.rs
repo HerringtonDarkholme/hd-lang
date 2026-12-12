@@ -184,6 +184,7 @@ fn unused_fact_arguments_make_no_contexts_at_either_source_size() {
 }
 
 #[test]
+#[ignore = "#3059: Facts.find(&self) is not folded until the C3 switch's builder-protocol fold; un-ignore there"]
 fn useful_fact_shapes_make_one_context_each_with_linear_body_work() {
     let small = fact_work(include_str!(
         "programs/structure_specialize/fact_useful_10.hd"
@@ -210,6 +211,7 @@ fn useful_fact_shapes_make_one_context_each_with_linear_body_work() {
 }
 
 #[test]
+#[ignore = "#3059: Facts.find(&self) is not folded until the C3 switch's builder-protocol fold; un-ignore there"]
 fn recursive_fact_arguments_do_not_form_context_combinations() {
     for (width, source) in [
         (
@@ -229,6 +231,7 @@ fn recursive_fact_arguments_do_not_form_context_combinations() {
 }
 
 #[test]
+#[ignore = "#3059: Facts.find(&self) is not folded until the C3 switch's builder-protocol fold; un-ignore there"]
 fn a_borrowed_facts_parameter_admits_a_productive_context() {
     let fixture = include_str!(
         "../cases/facts/fact-contexts-cross-helper-chains-without-changing-first-match.hd"

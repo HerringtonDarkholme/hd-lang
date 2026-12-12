@@ -1,4 +1,4 @@
-# test: a map cursor iterates the map as iter found it: a new key, a removal, or changes that rebuild the map's storage change the map but not the cursor, and nothing panics
+# test: a map cursor iterates the map as into_iter found it: a new key, a removal, or changes that rebuild the map's storage change the map but not the cursor, and nothing panics
 # Spec 06 Iterator Snapshots: flow.for.cursor.snapshot.
 use std.iter.MapEntries
 
@@ -20,14 +20,14 @@ tests:
 
     it("a new key"):
         let mut values: Map[string, i32] = { "first": 1, "second": 2 }
-        let mut cursor = values.iter()
+        let mut cursor = values.into_iter()
         values["third"] = 3
         assert_equal(count(&mut cursor), 2, reason="the two entries iter found")
         assert_equal(values.len(), 3, reason="the map has the new key")
 
     it("a removal"):
         let mut values: Map[string, i32] = { "first": 1, "second": 2 }
-        let mut cursor = values.iter()
+        let mut cursor = values.into_iter()
         _ := values.remove("first")
         assert_equal(
             cursor.next(),
@@ -38,7 +38,7 @@ tests:
 
     it("changes that rebuild the storage, before and after exhaustion"):
         let mut entries: Map[string, i32] = { "a": +1, "b": +2, "c": +3, "d": +4 }
-        let mut cursor = entries.iter()
+        let mut cursor = entries.into_iter()
         _ := cursor.next()
         churn(&mut entries)
         assert_equal(count(&mut cursor), 3, reason="the three entries left of the snapshot")

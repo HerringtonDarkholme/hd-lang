@@ -32,7 +32,7 @@ impl Validate for Account by Structure:
             context.reject("confirmation", "passwords must match")
 ```
 
-1. r[std-validate.trait.decl] `std.validate` declares `pub trait Validate` with `collect`, the defaulted completed-value callback `record`, and `validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]`.
+1. r[std-validate.trait.decl] `std.validate` declares `pub trait Validate < ?Copy & Inspectable` with `collect`, the defaulted completed-value callback `record`, and `validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]`.
 2. r[std-validate.trait.dispatch] `Validate` default-defines `length_of`, `text_of`, `partial_cmp_of`, `equal_to`, `unique_items`, and `path_name` as unavailable queries. Standard implementations override the operations they support. Its default `apply_attached` reads the member's exact rule facts through the `Field` handle; the optional implementation instead reads facts typed for its payload.
 3. r[std-validate.validated.same-value] `validated` returns the same value in `Ok` when no rule rejects it. It performs no conversion, normalization, or promise about a later mutation.
 4. r[std-validate.validated.positive-cap] `max_errors` must be positive. Zero returns `Definition`. A positive cap retains at most that many issues and stops starting later checks once it is reached.
@@ -65,7 +65,7 @@ logic.
 | r[std-validate.rule.email] `email` | `email(message: string? = .None) -> Email[string]` | not a valid address; code `email` |
 | r[std-validate.rule.url] `url` | `url(message: string? = .None) -> Url[string]` | not an accepted absolute URL; code `url` |
 | r[std-validate.rule.uuid] `uuid` | `uuid(message: string? = .None) -> Uuid[string]` | not 8-4-4-4-12 hexadecimal UUID text; code `uuid` |
-| r[std-validate.rule.one-of] `one_of` | `one_of[F < Eq](values: List[F], message: string? = .None) -> OneOf[F]` | unequal to every listed value; code `one-of` |
+| r[std-validate.rule.one-of] `one_of` | `one_of[F < Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]` | unequal to every listed value; code `one-of` |
 | r[std-validate.rule.unique] `unique` | `unique[F < Eq & Hash & Validate](message: string? = .None) -> Unique[List[F]]` | two list elements compare equal; code `unique` |
 | r[std-validate.rule.check.capture-free] `check` | `check[F, G < 'static & Fn(&F) -> Result[void, Problem]](test: G, message: string? = .None) -> Check[F]`; stores a concrete `fn` wrapper around `test` | the callback's `Err(problem)`; its code and message, with `message` replacing only the message |
 

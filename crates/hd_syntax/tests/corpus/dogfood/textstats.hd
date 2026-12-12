@@ -30,7 +30,7 @@ fn word_counts(lines: List[string]) -> List[WordCount]:
                 .Some(n) => n + 1
                 .None => 1
     let mut entries: List[WordCount] = []
-    for (word, count) in counts.iter():
+    for (word, count) in counts.into_iter():
         entries.push(WordCount { word: word, count: count })
     entries
 
@@ -53,7 +53,7 @@ pub fn main() -> void $ Console:
     lines := nonblank_lines(LOG)
     println("lines: ${lines.len()}")
     total_chars := lines.map(fn(l: &string) -> usize: l.len())
-        .iter()
+        .into_iter()
         .fold(0, fn(acc: usize, n: usize) -> usize: acc + n)
     println("bytes: $total_chars")
     println("top words:")

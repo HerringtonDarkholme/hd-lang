@@ -4,7 +4,8 @@
 
 - [`Deque`](#Deque): A double-ended queue: pushes and pops at both ends, in amortized constant time.
 - [`DequeDrain`](#DequeDrain): The cursor `Deque.drain` returns: the removed elements, front first.
-- [`DequeIter`](#DequeIter): The cursor of a deque's `iter`: its elements front to back.
+- [`DequeIter`](#DequeIter): The cursor of a deque's `into_iter`: its elements front to back.
+- [`DequeBorrowIter`](#DequeBorrowIter): A cursor borrowing a deque's elements from front to back.
 
 <a id="Deque"></a>
 ## `Deque`
@@ -76,6 +77,16 @@ pub fn is_empty(&self) -> bool
 
 True exactly when the deque has no elements.
 See [std-collections.deque.len](../../../spec/std/collections.md#r-std-collections.deque.len).
+
+<a id="Deque.iter"></a>
+### `Deque.iter`
+
+```hd
+pub fn iter['a](&'a self) -> DequeBorrowIter[T, 'a]
+```
+
+Borrows the elements from front to back without removing them.
+See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
 
 <a id="Deque.push_back"></a>
 ### `Deque.push_back`
@@ -310,7 +321,7 @@ pub struct DequeIter[T]:
     # private fields omitted
 ```
 
-The cursor of a deque's `iter`: its elements front to back.
+The cursor of a deque's `into_iter`: its elements front to back.
 See [std-collections.deque.iter](../../../spec/std/collections.md#r-std-collections.deque.iter).
 
 <a id="DequeIter.rev"></a>
@@ -321,6 +332,27 @@ pub fn rev(self) -> Rev[Self, T]
 ```
 
 Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="DequeBorrowIter"></a>
+## `DequeBorrowIter`
+
+```hd
+pub struct DequeBorrowIter[T, 'a]:
+    # private fields omitted
+```
+
+A cursor borrowing a deque's elements from front to back.
+See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
+
+<a id="DequeBorrowIter.rev"></a>
+### `DequeBorrowIter.rev`
+
+```hd
+pub fn rev(self) -> Rev[Self, &'a T]
+```
+
+Reverses the remaining borrowed elements without buffering them.
 See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
 
 Reference: [std.collections.deque](spec/std/collections.md)

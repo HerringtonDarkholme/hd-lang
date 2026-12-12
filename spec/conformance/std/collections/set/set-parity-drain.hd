@@ -12,7 +12,7 @@ fn first_removed(items: &mut Set[string]) -> string?:
     drain.next()
 
 pub fn main() -> void:
-    let mut values: Set[string] = ["first", "second", "third"].iter().collect()
+    let mut values: Set[string] = ["first", "second", "third"].into_iter().collect()
     saved := values
     let mut removed = values.drain()
     assert_equal(remaining(&removed), 3)
@@ -28,7 +28,7 @@ pub fn main() -> void:
     values.extend(["left", "unvisited"])
     assert_equal(first_removed(&mut values), .Some("left"))
     assert_equal(values.is_empty(), true)
-    assert_equal(saved.iter().collect::[List[string]](), ["first", "second", "third"])
+    assert_equal(saved.into_iter().collect::[List[string]](), ["first", "second", "third"])
     let mut empty = values.drain()
     assert_equal(empty.len(), 0)
     assert_equal(empty.next(), .None)

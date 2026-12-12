@@ -4,4 +4,4 @@ fn noisy(value: i32) -> i32? $ Console:
     .Some(value)
 
 fn rejected(values: List[i32]) -> void:
-    _ := values.iter().filter_map(noisy) # diagnostic: type-mismatch
+    _ := values.into_iter().filter_map(noisy) # diagnostic: type-mismatch

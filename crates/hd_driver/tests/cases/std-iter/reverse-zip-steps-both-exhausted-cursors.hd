@@ -21,7 +21,7 @@ impl ExactSizeIterator[usize] for Cursor:
 
 impl Iterable[usize] for Cursor:
     type IntoIter = Cursor
-    fn iter(self) -> Cursor:
+    fn into_iter(self) -> Cursor:
         self
 
 fn exhausted(calls: *mut usize) -> void:

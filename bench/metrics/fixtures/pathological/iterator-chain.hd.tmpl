@@ -2,7 +2,7 @@
 {{#each chains}}
 fn run_{{i}}(values: List[i32]) -> usize:
     values
-        .iter()
+        .into_iter()
 {{#each pairs}}
         .map(fn(x: i32) -> i32: x + {{add}})
         .filter(fn(x: &i32) -> bool: x % {{modulus}} != 0)

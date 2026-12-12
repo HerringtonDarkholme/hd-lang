@@ -87,24 +87,29 @@ std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/encoding.serde/impl[S < ?Copy, W < ?Copy & Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Pair, std.encoding.json.TextWriter[std.encoding.json.TrustedText], i64]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encoding.json.TrustedText]
 std/encoding.json/enum_tagging#0
+std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
+std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/encoding.json/impl Serializer for JsonWriter.key#0
 std/float_text_internal/f64_text#0
+std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.SkipNone[i64]]
 std/encoding.json/impl JsonWriter.open#0
 std/text/impl StringBuilder.push#0
 std/text/impl string.repeat#0
 app/main/Pair.structure handle 0#0
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
+std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Flatten]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rest]
-std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/rt.alloc/unlink#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.JsonWriter]
 std/encoding.json/JsonWriter.error#0
+std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Skip]
 std/rt.alloc/retain#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_data#0 [std.encoding.json.ObservedText]
 std/float_text_internal/display#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].close#0 [std.encoding.json.ObservedText]
 std/float_text_internal/pow5_divides#0
+std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Rest]
 std/rt.cycle/sweep#0
 std/encoding.json/impl JsonObject.take_metadata#0
 app/main/derive Serialize for Pair.inline_shape#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
@@ -112,6 +117,7 @@ std/encoding.json/impl Serializer for JsonWriter.leave_inline#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].name_next#0 [std.encoding.json.TrustedText]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.JsonWriteError]
+std/format/impl Display for string.write#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.Json]
 std/encoding.json/impl Serializer for JsonWriter.inline_keys#0
 std/rt.hash/hash_string#0
@@ -149,7 +155,6 @@ std/rt.memory/room#0
 std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.serde.InlineWriter[std.encoding.json.JsonWriteError, &()]]
 std/collections.list/impl[T] List[T].pop#0 [string]
 std/encoding.json/impl JsonObject.index_dense#0
-std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.alloc/alloc#0
 std/encoding.json/impl JsonWriter.close#0
 std/rt.bytes/impl TextRoom.grow#0
@@ -168,7 +173,6 @@ std/rt.alloc/start#0
 std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/format/impl Display for string.write#0
 std/encoding.json/encode#0 [app.main.Pair]
 app/main/derive Serialize for Pair.inline_fields#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
 std/encoding.json/impl JsonObject.get#0
@@ -189,6 +193,7 @@ std/encoding.serde/case_name#0
 std/rt.alloc/init.init#0
 std/encoding.serde/Serialize.inline_fields#adapter
 app/main/Pair.structure member facts 0 1#0
+std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.cycle/trace_resolved#0
 std/encoding.json/line_break#0
 std/encoding.json/impl Serializer for JsonWriter.end_data#0
@@ -221,7 +226,6 @@ std/encoding.json/impl Serializer for JsonWriter.invalid#0
 std/rt.hash/hash_bytes#0
 std/encoding.json/encode_fallback#0 [app.main.Pair]
 app/main/Pair.structure handle 0 1#1
-std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/rt.cycle/visit#0
 std/encoding.json/impl JsonWriter.put#0
 std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.serde.InlineWriter[std.encoding.json.Irregular, &()]]

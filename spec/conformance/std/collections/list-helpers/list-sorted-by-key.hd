@@ -45,13 +45,13 @@ tests:
             assert_equal(names(by_key), expected, reason="stable cached-key order")
             assert_equal(
                 names(tasks),
-                (0..size).iter().map(fn(index: usize) -> string: "$index").collect(),
+                (0..size).into_iter().map(fn(index: usize) -> string: "$index").collect(),
                 reason="input record order unchanged",
             )
 
     it("handles sorted, reversed and all-equal inputs without sharing writes"):
         for size in [0, 1, 16, 17, 32, 33, 127, 128]:
-            ascending := (0..size).iter()
+            ascending := (0..size).into_iter()
                 .map(fn(index: usize) -> i32: i32(index))
                 .collect::[List[i32]]()
             descending := ascending.reversed()

@@ -740,7 +740,7 @@
       i32.const 0
       local.set $t1
       local.get $t2
-      i32.const 1288 ;; &vtable[rt:dyn_read]
+      i32.const 1288 ;; &vtable[rt:dyn_slot]
       local.set $t1
       local.set $t3
       i32.const 0
@@ -2100,7 +2100,7 @@
     local.get $t3
     i32.const 1292 ;; &vtable[rt:dyn_read]
     local.get $t2
-    i32.const 1288 ;; &vtable[rt:dyn_read]
+    i32.const 1288 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t1
     local.set $t4
@@ -2210,7 +2210,7 @@
     local.get $t3
     i32.const 1292 ;; &vtable[rt:dyn_read]
     local.get $t2
-    i32.const 1288 ;; &vtable[rt:dyn_read]
+    i32.const 1288 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t1
     local.set $t4
@@ -2320,7 +2320,7 @@
     local.get $t3
     i32.const 1292 ;; &vtable[rt:dyn_read]
     local.get $t2
-    i32.const 1288 ;; &vtable[rt:dyn_read]
+    i32.const 1288 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t1
     local.set $t4

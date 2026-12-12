@@ -22,13 +22,13 @@ fn deliveries() -> UniqMap[string, Parcel]:
     out
 
 fn first_parcel() -> Parcel:
-    let mut cursor = Iterable::[Parcel]::iter(parcels())
+    let mut cursor = Iterable::[Parcel]::into_iter(parcels())
     match cursor.next():
         .Some(parcel) => parcel
         .None => panic("missing parcel")
 
 fn first_delivery() -> Parcel:
-    let mut cursor = Iterable::[(string, Parcel)]::iter(deliveries())
+    let mut cursor = Iterable::[(string, Parcel)]::into_iter(deliveries())
     match cursor.next():
         .Some((_, parcel)) => parcel
         .None => panic("missing delivery")
@@ -38,8 +38,8 @@ tests:
 
     it("releases cursors without polling"):
         for _ in 0..20:
-            _ := Iterable::[Parcel]::iter(parcels())
-            _ := Iterable::[(string, Parcel)]::iter(deliveries())
+            _ := Iterable::[Parcel]::into_iter(parcels())
+            _ := Iterable::[(string, Parcel)]::into_iter(deliveries())
 
     it("preserves a yielded value after releasing the rest"):
         assert_equal(first_parcel().label, "parcel-0")
