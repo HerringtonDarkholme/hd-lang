@@ -47,7 +47,7 @@ pub fn main!() -> void:
     assert_equal(shared(&closure, +3), +5)
     routes := { "one": add_one }
     for (name, run) in routes:
-        assert_equal(*name, "one")
+        assert_equal(name, "one")
         assert_equal(run(+10), +11)
     assert_equal(stored!(&later), +11)
     assert_equal(direct!(box(later)), +12)
