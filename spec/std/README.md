@@ -186,6 +186,7 @@ file of its own.
 | [`sync.md`](sync.md) | `std.sync` | `std-sync` | `Arc` and `Weak`, shared ownership across threads over atomic counts |
 | [`thread.md`](thread.md) | `std.thread` | `std-thread` | `scope`, `Scope` and `Handle`: scoped threads on one heap |
 | [`arena.md`](arena.md) | `std.arena` | `std-arena` | `Arena`: values of any types that live and die together |
+| [`mem.md`](mem.md) | `std.mem` | `std-mem` | `replace`, `swap` and `take`: moving a value into or out of a place a reference reaches |
 | [`simd.md`](simd.md) | `std.simd` | `std-simd` | `Simd` and `Mask`, the lane traits and their implementations, and every vector operation |
 | [`task.md`](task.md) | `std.task` | `std-task` | `Layer` and `apply!`; retry, timeout, fallback, breaker and hedge policies; `TimedOut` and `CircuitOpen`; `map_join!` |
 | [`ops.md`](ops.md) | `std.ops` | `std-ops` | the `Default` trait and its standard implementations |

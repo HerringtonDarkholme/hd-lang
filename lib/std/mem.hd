@@ -1,0 +1,30 @@
+## Moving values in and out of places: `replace`, `swap` and `take`.
+
+# std.mem, after Rust's `std::mem`. Each moves through the raw move
+# primitives, as `Option.replace` does: a value that is not copied moves,
+# and a counted one is neither counted nor dropped. Nothing runs between a
+# read and its write, and the exclusive references keep each place unaliased.
+use std.ops.Default
+use std.rt.{Ptr, address_of}
+
+## Puts `value` in the place `dest` refers to and gives back the value it held.
+## See [std-mem.replace](../../spec/std/mem.md#r-std-mem.replace).
+pub fn replace[T < ?Copy](dest: &mut T, value: T) -> T:
+    slot := Ptr::[T] { address: address_of(&*dest) }
+    old := slot.read()
+    slot.write(value)
+    old
+
+## Exchanges the values of the two places.
+## See [std-mem.swap](../../spec/std/mem.md#r-std-mem.swap).
+pub fn swap[T < ?Copy](a: &mut T, b: &mut T) -> void:
+    left := Ptr::[T] { address: address_of(&*a) }
+    right := Ptr::[T] { address: address_of(&*b) }
+    held := left.read()
+    left.write(right.read())
+    right.write(held)
+
+## Gives back the value of the place `dest` refers to, leaving `T::default()` there.
+## See [std-mem.take](../../spec/std/mem.md#r-std-mem.take).
+pub fn take[T < ?Copy & Default](dest: &mut T) -> T:
+    replace(dest, T::default())

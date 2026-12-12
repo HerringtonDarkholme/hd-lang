@@ -1,0 +1,5 @@
+# test: swap's two exclusive references cannot reach the same place
+use std.mem.swap
+
+fn same(items: &mut List[i32]) -> void:
+    swap(items, items) # diagnostic: conflicting-access

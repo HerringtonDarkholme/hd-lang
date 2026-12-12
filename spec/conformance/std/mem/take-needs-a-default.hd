@@ -1,0 +1,8 @@
+# test: take needs its type to implement Default
+use std.mem.take
+
+struct Handle:
+    id: i32
+
+fn steal(slot: &mut Handle) -> Handle:
+    take(slot) # diagnostic: unsatisfied-trait-bound

@@ -1,0 +1,17 @@
+# test: values replace and swap move are neither counted again nor dropped, over many rounds
+# expect-stdout: 1997 4
+use std.mem.{replace, swap}
+
+struct Node:
+    label: string
+    parts: List[string]
+
+pub fn main() -> void $ Console:
+    let mut current = Node { label: "start", parts: ["a"] }
+    let mut spare = Node { label: "spare", parts: [] }
+    let mut total = 0
+    for round in 0..1000:
+        old := replace(&mut current, Node { label: "n${round}", parts: ["x${round}", "y"] })
+        total += old.parts.len()
+        swap(&mut current, &mut spare)
+    println("${total} ${current.parts.len() + spare.parts.len()}")
