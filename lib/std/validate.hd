@@ -2,6 +2,7 @@
 
 # std.validate: value validation after decoding or construction.
 use std.meta.annotate
+use std.collections.{Set, Deque}
 use std.ops.Fn
 use std.hash.Hash
 use std.url.Url as HttpUrl
@@ -383,6 +384,24 @@ impl[T < Validate] Validate for List[T]:
                 right = right + 1
             left = left + 1
         .Some(true)
+
+impl[T < Validate] Validate for Deque[T]:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        let index: usize = 0
+        for value in self:
+            context.push(.Index(index))
+            visit_value(value, context)
+            context.pop()
+            index += 1
+
+impl[T < Copy & Eq & Hash & Validate] Validate for Set[T]:
+    fn collect(&self, context: &mut ValidationContext) -> void:
+        let index: usize = 0
+        for value in self:
+            context.push(.Index(index))
+            visit_value(&value, context)
+            context.pop()
+            index += 1
 
 impl[T < Validate] Validate for T?:
     fn collect(&self, context: &mut ValidationContext) -> void:
