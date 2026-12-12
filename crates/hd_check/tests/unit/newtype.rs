@@ -25,14 +25,16 @@ fn conversion(ck: &Checker<'_, '_, '_>) -> Conversion {
     }
 }
 
+/// `t` inside `depth` layers: options (form 0), results (form 1), or
+/// the two in turn (form 2). A list is no conversion layer: its elements
+/// convert by an explicit `map`.
 fn nest(ck: &Checker<'_, '_, '_>, mut t: Ty, depth: usize, form: usize) -> Ty {
     let p = ck.pool();
     let k = ck.cx().names.known;
     for i in 0..depth {
-        let (def, args) = match if form == 3 { i % 3 } else { form } {
+        let (def, args) = match if form == 2 { i % 2 } else { form } {
             0 => (k.option, p.list(&[t])),
-            1 => (k.result, p.list(&[t, Ty::BOOL])),
-            _ => (k.list, p.list(&[t])),
+            _ => (k.result, p.list(&[t, Ty::BOOL])),
         };
         t = p.intern_ty(&TyData::Adt(AdtId::Declared(def), args));
     }
@@ -48,7 +50,7 @@ fn newtype_conversion_queries_at_depth_1000_fit_a_small_stack() {
             with_checker(|ck| {
                 let conv = conversion(ck);
                 for depth in [100, 1000] {
-                    for form in 0..4 {
+                    for form in 0..3 {
                         let a = nest(ck, conv.base, depth, form);
                         let b = nest(ck, conv.newtype, depth, form);
                         let bad = nest(ck, Ty::BOOL, depth, form);
@@ -134,7 +136,7 @@ fn applying_newtype_conversions_at_depth_1000_fits_a_small_stack() {
         // cost: one 96 KiB thread for this generated depth test.
         .spawn(|| {
             for depth in [100, 1000] {
-                for form in 0..4 {
+                for form in 0..3 {
                     for wrap in [false, true] {
                         with_checker(|ck| {
                             let conv = conversion(ck);
@@ -158,17 +160,10 @@ fn applying_newtype_conversions_at_depth_1000_fits_a_small_stack() {
                             ck.b().close_block(root, Some(out), to, node.index());
                             let body = ck.b().body();
                             let count = |tag| body.tags.iter().filter(|&&t| t == tag).count();
-                            let lists = if form == 2 {
-                                depth
-                            } else if form == 3 {
-                                depth / 3
-                            } else {
-                                0
-                            };
-                            assert_eq!(count(Tag::Loop), lists);
-                            assert_eq!(count(Tag::SwitchTag), depth - lists);
-                            assert_eq!(count(Tag::NewVariant), 2 * (depth - lists));
-                            assert_eq!(body.local_ty.len(), 1 + 4 * lists);
+                            assert_eq!(count(Tag::Loop), 0);
+                            assert_eq!(count(Tag::SwitchTag), depth);
+                            assert_eq!(count(Tag::NewVariant), 2 * depth);
+                            assert_eq!(body.local_ty.len(), 1);
                             assert_eq!(count(Tag::NewStruct), usize::from(wrap));
                             assert!(body.tags.len() < 40 * depth + 10, "emitted work is linear");
                         });
