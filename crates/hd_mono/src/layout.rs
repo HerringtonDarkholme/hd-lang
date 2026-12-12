@@ -23,22 +23,8 @@ pub enum A1Class {
 /// The std types the backend gives a built-in shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StdKind {
-    List,
-    Map,
     Suspend,
     Other,
-}
-
-/// Whether a map key type hashes and compares inline (`crates/hd_mono/DESIGN.md` §13.12):
-/// an integer, `bool`, `char` or `string`, whose `Eq` and `Hash` are
-/// std's fixed ones, erasing newtypes to their base. Every other key
-/// calls its own impls.
-#[must_use]
-pub fn inline_map_key(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> bool {
-    matches!(
-        pool.get(strip_newtype(pool, env, t)),
-        TyData::Prim(p) if !matches!(p, Prim::F32 | Prim::F64)
-    )
 }
 
 /// Follows nominal newtypes to their bases, substituting arguments: a
@@ -771,7 +757,7 @@ impl InstanceTable {
 mod tests {
     use super::{
         A1Class, CanonMemo, InstanceTable, KeyArg, LayoutEnv, MAX_CHAIN, StdKind, Sub,
-        inline_map_key, instance_key, known_key, strip_newtype,
+        instance_key, known_key, strip_newtype,
     };
     use hd_base::SliceSort as _;
     use hd_base::{DefId, Hash128, HashMap, HashSet, InstId};
@@ -864,7 +850,6 @@ mod tests {
                 writes,
             });
             assert_eq!(strip_newtype(&pool, &Env, closure), signature);
-            assert!(!inline_map_key(&pool, &Env, closure));
         }
     }
 
@@ -895,7 +880,6 @@ mod tests {
                 wrapped = p.intern_ty(&TyData::Adt(AdtId::Declared(def), p.list(&[wrapped])));
             }
             assert_eq!(strip_newtype(&p, &env, wrapped), scalar);
-            assert!(inline_map_key(&p, &env, wrapped));
         }
     }
 

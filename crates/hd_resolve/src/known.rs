@@ -658,6 +658,7 @@ impl KnownItems {
                     room: item("std.rt.memory", "room"),
                     run_of_room: item("std.rt.memory", "run_of_room"),
                     list_with_capacity: trait_method(list, "literal_with_capacity"),
+                    push: trait_method(list, "literal_push"),
                     extend_run: trait_method(list, "literal_extend_run"),
                     map_with_capacity: trait_method(map, "literal_with_capacity"),
                     insert: trait_method(map, "literal_insert"),

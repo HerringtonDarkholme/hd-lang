@@ -243,12 +243,7 @@ pub fn coinductive_flags(
             match target {
                 hd_mono::Target::Call(t)
                 | hd_mono::Target::CrossingNumber { call: t, .. }
-                | hd_mono::Target::Default { call: t, .. }
-                | hd_mono::Target::MapInline(t) => call(t),
-                hd_mono::Target::MapKey { hash, eq } => {
-                    call(hash);
-                    call(eq);
-                }
+                | hd_mono::Target::Default { call: t, .. } => call(t),
                 hd_mono::Target::KnownClosure(key) => {
                     if let Some(&j) = by_key.get(key) {
                         out.push(j);

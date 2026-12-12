@@ -1,42 +1,14 @@
-//! Collection values (spec 04 "Collection Values", the tier-1 design `58c3d470f:docs/future-work/OBJECT_MODEL_TIER1.md`
-//! §6.2): `List[T]` and `Map[K, V]` are values with copy-on-write. The
-//! checker places no copies: a copy is a count of the collection's
-//! buffer, which the backend takes (`docs/compiler/tir-v2.md`, "List and
-//! Map buffers").
-//!
-//! Changing a collection needs a writable place, as changing a struct's
-//! field does.
-//!
-//! A map value is a place, as a list element is
-//! (`types.coll.map-value.place`): a change written through a path
-//! (`m[k].push(x)`) reaches the value in the map, since insertion makes
-//! each collection on a change's path unique from the reads the change
-//! goes through.
+//! Fresh values and writable places: whether a value is one an
+//! expression made itself, and whether a place may be written
+//! (`types.coll.writable`), judged without reporting.
 
 use hd_base::LocalId;
-use hd_syntax::NodeRef;
-use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag};
-use hd_types::AdtId;
-use hd_types::{Ty, TyData};
+use hd_tir::ir::{IntrinsicOp, Ref, Tag};
 
 use crate::access::Projection;
 use crate::body::Ck;
-use crate::writable::{Unwritable, Use};
 
 impl Ck<'_, '_> {
-    /// Whether `t` is a `List` or `Map` type.
-    pub(crate) fn is_coll_value(&self, t: Ty) -> bool {
-        let pool = self.pool();
-        let t = self.infer.resolve(pool, t);
-        let known = self.cx.names.known;
-        matches!(pool.get(t), TyData::Adt(AdtId::Declared(def), _) if def == known.list || def == known.map)
-    }
-
-    /// Whether `t` is a `List` or `Map` type.
-    pub(crate) fn is_coll_ty(&self, t: Ty) -> bool {
-        self.is_coll_value(self.resolved(t))
-    }
-
     /// Whether `r` is a value the expression made itself, which no place
     /// holds: a literal, a constructor, a call's result, a copy.
     pub(crate) fn is_fresh(&mut self, r: Ref) -> bool {
@@ -48,7 +20,7 @@ impl Ck<'_, '_> {
             (body.tags[i.0 as usize], body.data[i.0 as usize])
         };
         match tag {
-            Tag::NewList | Tag::NewMap | Tag::NewStruct | Tag::CopyStruct | Tag::NewVariant => true,
+            Tag::NewStruct | Tag::CopyStruct | Tag::NewVariant => true,
             Tag::NewTuple | Tag::Closure | Tag::Prim => true,
             Tag::Call | Tag::DefaultCall => true,
             Tag::CallValue | Tag::Ref | Tag::RefDyn | Tag::RefIdentity => true,
@@ -147,56 +119,10 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// The type of the read-only reference a place `r` is reached through,
-    /// when it starts at a read through `&T`.
-    fn readonly_ref_root(&mut self, r: Ref) -> Option<Ty> {
-        let root = self.place_root(r)?;
-        let (src, m, _) = self.read_through(root)?;
-        (!m).then(|| self.b.ty_of(src))
-    }
-
     /// The local a place `r` starts at, when it starts at one: the binding
     /// a fix-it makes writable.
     pub(crate) fn place_root_local(&mut self, r: Ref) -> Option<LocalId> {
         let root = self.place_root(r)?.as_inst()?;
         self.b.body_mut().local_read(root.0 as usize)
-    }
-
-    /// A change to the collection `recv` of type `rt` (a `mut self`
-    /// method such as `push`, an element store, a field write through an
-    /// element): whether it may write (`types.coll.writable`,
-    /// `types.coll.nested`). Reports when it may
-    /// not, `not-writable`, with the fix-it that makes the binding
-    /// writable. `what` names the change.
-    pub(crate) fn coll_change(&mut self, recv: Ref, rt: Ty, what: &str, at: NodeRef<'_>) -> bool {
-        if recv.0 == NONE || matches!(self.resolved(rt), Ty::NEVER | Ty::POISON) {
-            return true;
-        }
-        if self.place_writable_quiet(recv) || self.is_fresh(recv) {
-            if let Some(l) = self.place_root_local(recv) {
-                self.note_capture_write_of(l);
-                self.changed_locals.push(l);
-                self.note_param_write(l, at.index());
-            }
-            return true;
-        }
-        // `ref.write.index`: through `&T` the referenced value is read-only.
-        let why = if let Some(reft) = self.readonly_ref_root(recv) {
-            Unwritable::ReadOnlyRef(reft)
-        } else {
-            match self.place_root_local(recv) {
-                None => Unwritable::NotAPlace,
-                Some(l)
-                    if recv
-                        .as_inst()
-                        .is_some_and(|i| self.b.body_mut().local_read(i.0 as usize).is_some()) =>
-                {
-                    Unwritable::Local(l)
-                }
-                Some(l) => Unwritable::Inside(l),
-            }
-        };
-        self.why_unwritable(why, Use::Coll(what, rt), at);
-        false
     }
 }

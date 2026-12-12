@@ -194,9 +194,6 @@ pub enum CountAction {
     Retain,
     Release,
     Free,
-    /// A list's or a map's uniqueness check (`rt:list_unique`,
-    /// `rt:map_unique`).
-    Unique,
 }
 
 impl CountAction {
@@ -206,22 +203,17 @@ impl CountAction {
             Self::Retain => "retain",
             Self::Release => "release",
             Self::Free => "free",
-            Self::Unique => "unique",
         }
     }
 }
 
 pub(crate) fn helper_count_action(s: &crate::module::Sym) -> Option<CountAction> {
     use crate::{Helper, module::Sym};
-    use CountAction::{Free, Release, Retain, Unique};
+    use CountAction::{Free, Release, Retain};
     match s {
-        Sym::Helper(Helper::ListUnique { .. } | Helper::MapUnique { .. }) => Some(Unique),
-        Sym::Helper(
-            Helper::RetainKnown
-            | Helper::RetainColl
-            | Helper::RetainFields { .. }
-            | Helper::RetainAny,
-        ) => Some(Retain),
+        Sym::Helper(Helper::RetainKnown | Helper::RetainFields { .. } | Helper::RetainAny) => {
+            Some(Retain)
+        }
         Sym::Helper(
             Helper::ReleaseRef
             | Helper::ReleaseKnown

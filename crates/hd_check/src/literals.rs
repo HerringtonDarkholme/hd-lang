@@ -234,13 +234,10 @@ impl Ck<'_, '_> {
         }
         pieces.push(self.b.const_str(&cur));
         let list = self.cx.names.known.list;
-        let list_of = |me: &mut Self, items: &[Ref], el: Ty| {
-            let lt = pool.intern_ty(&TyData::Adt(AdtId::Declared(list), pool.list(&[el])));
-            let rec = me.b.refs_record(items);
-            me.b.emit(Tag::NewList, NONE, rec, lt, n.index())
-        };
-        let raw_parts = list_of(self, &pieces, Ty::STRING);
-        let vals = list_of(self, &values, elem);
+        let list_ty =
+            |el: Ty| pool.intern_ty(&TyData::Adt(AdtId::Declared(list), pool.list(&[el])));
+        let raw_parts = self.list_of(&pieces, list_ty(Ty::STRING), n)?;
+        let vals = self.list_of(&values, list_ty(elem), n)?;
         let tt = pool.intern_ty(&TyData::Adt(AdtId::Declared(template), pool.list(&[elem])));
         let rec = self.b.refs_record(&[raw_parts, vals]);
         Ok((self.b.emit(Tag::NewStruct, NONE, rec, tt, n.index()), tt))

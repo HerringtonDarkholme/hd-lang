@@ -14,7 +14,7 @@ use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Callee, ChoiceKind, IntrinsicOp, NONE, PrimOp, Providers, Ref, Tag, local_flags};
+use hd_tir::ir::{Callee, ChoiceKind, NONE, PrimOp, Providers, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 
@@ -3490,13 +3490,12 @@ impl Ck<'_, '_> {
         let refs: Vec<Ref> = items.iter().map(|i| i.0).collect();
         let shape = pool.get(self.resolved(lt));
         if matches!(shape, TyData::Adt(AdtId::Declared(def), _) if def == list) {
-            let rec = self.b.refs_record(&refs);
-            return Ok(self.b.emit(Tag::NewList, NONE, rec, lt, n.index()));
+            return self.list_of(&refs, lt, n);
         }
         if matches!(shape, TyData::Adt(AdtId::Product { rest: true }, _)) {
             let stripped = self.resolved(lt);
             let refs: Vec<Ref> = items.iter().map(|i| i.0).collect();
-            return Ok(self.rest_tuple_value(stripped, &refs, None, n));
+            return self.rest_tuple_value(stripped, &refs, None, n);
         }
         let tys: Vec<Ty> = items.iter().map(|i| i.1).collect();
         let tt = pool.product(pool.list(&tys), None);
@@ -3587,7 +3586,7 @@ impl Ck<'_, '_> {
                 let tail = self.coerce(r, t, rest, e, "argument", ExpectPosition::General);
                 let refs: Vec<Ref> = items.iter().map(|i| i.0).collect();
                 let tuple = self.resolved(lt);
-                slots[nfixed] = Some(self.rest_tuple_value(tuple, &refs, Some(tail), e));
+                slots[nfixed] = Some(self.rest_tuple_value(tuple, &refs, Some(tail), e)?);
                 return Ok(());
             }
             if slots[nfixed].is_some() {
@@ -4320,7 +4319,7 @@ impl Ck<'_, '_> {
                         | "ptr_write"
                         | "fn_call"
                         | "fn_mut_call"
-                ) || IntrinsicOp::from_key(k).is_some()
+                )
             })
     }
 
@@ -4373,12 +4372,8 @@ impl Ck<'_, '_> {
                 Some((r, rt))
             }
             // `Ptr[T]`'s `read` and `write`: `emit_call` makes them a read
-            // and a store of the place at the pointer's target; a `List`
-            // or `Map` intrinsic, its one `Intrinsic` instruction.
+            // and a store of the place at the pointer's target.
             ("ptr_read" | "ptr_write", _) => Some(self.emit_call(c, refs, ret, false, bang, n)),
-            (k, _) if IntrinsicOp::from_key(k).is_some() => {
-                Some(self.emit_call(c, refs, ret, false, bang, n))
-            }
             // `Fn.call` and `FnMut.call_mut` call the function value their
             // receiver refers to: only a plain function value implements
             // either (`fn.trait.function-values-read-only`,
@@ -4447,25 +4442,6 @@ impl Ck<'_, '_> {
             }
             if let Some(op) = key.and_then(hd_tir::ir::PrimOp::from_simd_key) {
                 return (self.b.prim(op as u32, refs, ret, n.index()), ret);
-            }
-            // `len`, `push`, and a map's `get` and `remove`
-            // (lib/std/collections) are their one `Intrinsic` instruction on
-            // the collection's value. A call passes the receiver's value
-            // (`Ck::changes_in_place`); a method reference's `&mut self` is
-            // read through.
-            if let Some(op) = key.and_then(IntrinsicOp::from_key) {
-                let mut refs = refs.to_vec();
-                if let Some(first) = refs.first_mut() {
-                    let t = self.b.ty_of(*first);
-                    if self.ref_of(t).is_some() {
-                        *first = self.emit_deref(*first, t, n.index()).0;
-                    }
-                }
-                let rec = self.b.refs_record(&refs);
-                return (
-                    self.b.emit(Tag::Intrinsic, op as u32, rec, ret, n.index()),
-                    ret,
-                );
             }
         }
         // `fn.caller.site-argument`: a `@track_caller` callee takes the call
@@ -5100,7 +5076,7 @@ impl Ck<'_, '_> {
         let base = self.bound_name(base)?;
         // A `&self` or `&mut self` method on a place takes its address
         // (`fn.method.auto-address`).
-        let (mut recv, mut rt) = match self.auto_address(base, &name, true)? {
+        let (mut recv, mut rt) = match self.auto_address(base, &name)? {
             Receiver::Addressed(recv, rt) => {
                 self.method_targs = method_targs;
                 return self.method_on(recv, rt, &name, args, (n, bang), want);
@@ -5132,13 +5108,7 @@ impl Ck<'_, '_> {
         }
         // A method call through a reference calls it on the referenced
         // value (`ref.read.auto`), unless the method takes a reference.
-        // One that changes a collection in place reads the value through
-        // it (`Ck::changes_in_place`).
-        let in_place = match self.ref_of(rt) {
-            Some((inner, _)) => self.changes_in_place_named(self.deref_ty(inner), &name)?,
-            None => false,
-        };
-        if !in_place && let Some(passed) = self.pass_reference_receiver(recv, rt, &name, base)? {
+        if let Some(passed) = self.pass_reference_receiver(recv, rt, &name, base)? {
             self.method_targs = method_targs;
             return self.method_on(passed.0, passed.1, &name, args, (n, bang), want);
         }
@@ -6066,12 +6036,7 @@ impl Ck<'_, '_> {
             let snap = self.infer.snapshot();
             if self.infer.unify(pool, head, t).is_ok() {
                 // The impl's bounds must hold (`impl[T < Eq] List[T]`).
-                // A `List` or `Map` intrinsic's bounds are the ones the
-                // collection type declares (`types.map-key.declared-bound`),
-                // which the receiver's type already met or reported.
-                let ok = self.unmet_impl_bound(impl_def, &vars).is_none()
-                    || self.coll_intrinsic(method).is_some();
-                if ok {
+                if self.unmet_impl_bound(impl_def, &vars).is_none() {
                     return Some((method, impl_def, vars));
                 }
             }
@@ -6674,12 +6639,6 @@ impl Ck<'_, '_> {
                     return Ok((Ref(NONE), Ty::POISON));
                 }
                 let recv = match self.ref_receiver_kind(method) {
-                    // `push` or a map's `remove` changes the place its
-                    // receiver read (`types.coll.writable.call`).
-                    Some(_) if !addressed && self.changes_in_place(method) => {
-                        self.coll_change(recv, rt, "this call", n);
-                        recv
-                    }
                     Some(k) if !addressed => self.fit_call_receiver(recv, rt, k, name, n),
                     _ => recv,
                 };
@@ -6765,11 +6724,7 @@ impl Ck<'_, '_> {
                 } else {
                     self.bounds_of(method, &sig, &vars, &inst, n)?;
                 }
-                // A `List` or `Map` intrinsic's bounds are the collection
-                // type's own, as in `inherent_where`.
-                if self.coll_intrinsic(method).is_none() {
-                    self.impl_bounds_of(impl_def, &impl_args, n)?;
-                }
+                self.impl_bounds_of(impl_def, &impl_args, n)?;
                 self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
                 let mut targs = impl_args.clone();
                 targs.extend(&vars);

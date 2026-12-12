@@ -5123,7 +5123,7 @@ impl Ck<'_, '_> {
         let mut calls: HashMap<u32, CallSig> = HashMap::default();
         let mut closures: Vec<(usize, DepSig)> = Vec::new();
         let mut through = !statics.is_empty() || !markers.is_empty();
-        let (mut last_write, mut first_elem_ref) = (None, u32::MAX);
+        let mut first_elem_ref = u32::MAX;
         for i in 0..body.tags.len() {
             if matches!(body.tags[i], Tag::Call | Tag::Await | Tag::CallValue)
                 && let Some((mut sig, took)) = self.call_sig(ls, body, i, &values)
@@ -5165,14 +5165,9 @@ impl Ck<'_, '_> {
                 through |= m && n > 1;
             }
             // A write after an element reference, a wildcard loop's
-            // included, or between a built-in call's element receiver and
-            // the call (`ref.elem.conflict`).
-            if let Some(recv) = constraints::elem_receiver(body, i) {
-                through |= last_write.is_some_and(|x| x > recv);
-            }
+            // included (`ref.elem.conflict`).
             if constraints::writes_place(pool, body, i) {
                 through |= first_elem_ref < w(i);
-                last_write = Some(w(i));
             }
             if constraints::elem_ref(body, i) {
                 first_elem_ref = first_elem_ref.min(w(i));
@@ -5252,8 +5247,6 @@ impl Ck<'_, '_> {
                 }
                 Tag::CopyStruct
                 | Tag::NewTuple
-                | Tag::NewList
-                | Tag::NewMap
                 | Tag::Read
                 | Tag::Ref
                 | Tag::With
@@ -6076,8 +6069,6 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap
             | Tag::Read
             | Tag::Store
             | Tag::Ref

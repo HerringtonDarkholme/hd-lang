@@ -73,11 +73,7 @@ mod insert;
 mod known;
 mod late;
 mod lent;
-pub(crate) mod list_fill;
 pub mod loans;
-pub(crate) mod map_key;
-pub(crate) mod map_probe_unique;
-pub(crate) mod map_value;
 mod moves;
 #[cfg(feature = "test-utils")]
 pub use moves::part_hook_guard;
@@ -300,15 +296,6 @@ pub trait OwnCx {
         false
     }
 
-    /// Whether a cursor stores a copy of its map operand in its environment.
-    fn copies_map_snapshot(&self, _callee: &Callee) -> bool {
-        false
-    }
-    /// Whether this callee is the map-probe intrinsic. Its three-argument
-    /// form inserts on a miss; the two-argument form never copies a key.
-    fn is_map_probe(&self, _callee: &Callee) -> bool {
-        false
-    }
     /// Whether this callee only changes the list its first argument
     /// refers to in place and shares its buffer with nothing, copying a
     /// shared one it gives room: std's `list_room`, a reserve or shrink.
@@ -747,20 +734,6 @@ pub(crate) fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool {
         Tag::Guard => a == blk,
         _ => false,
     }
-}
-
-/// The collection operands instruction `i` changes in place, as (`extra`
-/// position, value): a push's, fill's or reserve's list, a map store's or
-/// removal's map.
-pub fn changed(b: &Body, i: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
-    use IntrinsicOp::{ListFill, ListPush, ListReserve, MapRemove, MapSet, MapSlotEntryMut};
-    let [a, w] = b.data[i];
-    let direct = b.tags[i] == Tag::Intrinsic
-        && matches!(
-            IntrinsicOp::from_u32(a),
-            Some(ListPush | ListFill | ListReserve | MapSet | MapRemove | MapSlotEntryMut)
-        );
-    direct.then(|| (w + 1, b.record(w)[0])).into_iter()
 }
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one
@@ -1590,8 +1563,6 @@ struct AllocationOrigins<'a> {
     values: Vec<OriginState>,
     locals: Vec<OriginState>,
     rooms: Vec<Option<memory_effects::Origin>>,
-    /// [`Self::list_headers`], built on the first raw load.
-    headers: Vec<bool>,
 }
 
 impl<'a> AllocationOrigins<'a> {
@@ -1602,65 +1573,7 @@ impl<'a> AllocationOrigins<'a> {
             values: vec![OriginState::New; body.len()],
             locals: vec![OriginState::New; body.local_ty.len()],
             rooms: vec![None; body.len()],
-            headers: Vec::new(),
         }
-    }
-
-    /// Per value, whether it is `address_of(&list)` ([`CallMemory::Address`])
-    /// of a local list whose buffer no caller can reach: no parameter or
-    /// capture, each whole store a new list, each reference to all of it
-    /// an argument of a reserve (`OwnCx::keeps_unique`, which copies a
-    /// buffer it does not own) or of `address_of`, or ended. A read of the
-    /// list may hand its buffer on, but only into a place whose own write
-    /// the summary already has. One pass over the body and its operands.
-    fn list_headers(&self) -> Vec<bool> {
-        let b = self.body;
-        let mut unshared: Vec<bool> = (b.local_flags.iter())
-            .map(|&f| f & crate::ir::local_flags::PARAM == 0)
-            .collect();
-        for c in &b.cap_local {
-            unshared[c.idx()] = false;
-        }
-        // Per value, the local all of which it references, or `NONE`.
-        let mut refs = vec![NONE; b.len()];
-        let (mut ops, mut headers) = (Vec::new(), Vec::new());
-        for i in 0..b.len() {
-            flow::charge(1);
-            let [a, w] = b.data[i];
-            let p = b.view(a);
-            let whole = p.local().filter(|_| p.whole()).unwrap_or(NONE);
-            if b.tags[i] == Tag::Store && whole != NONE {
-                unshared[whole as usize] &= Ref(w)
-                    .as_inst()
-                    .is_some_and(|v| b.tags[v.0 as usize] == Tag::NewList);
-            } else if b.tags[i] == Tag::Ref {
-                refs[i] = whole;
-            } else if b.tags[i] == Tag::Coerce && refs.get(a as usize).is_some_and(|&l| l != NONE) {
-                // A coercion of such a reference is that reference again.
-                refs[i] = refs[a as usize];
-                continue;
-            }
-            let memory = (b.tags[i] == Tag::Call)
-                .then(|| b.callee(i))
-                .flatten()
-                .map(|c| (self.cx.keeps_unique(&c), self.cx.call_memory(&c)));
-            operands(b, i, &mut ops);
-            for op in &ops {
-                let Some(&l) = refs.get(op.value as usize).filter(|&&l| l != NONE) else {
-                    continue;
-                };
-                match memory {
-                    Some((_, CallMemory::Address(_))) => headers.push((i, l)),
-                    Some((true, _)) => {}
-                    _ => unshared[l as usize] &= matches!(b.tags[i], Tag::Drop | Tag::LoanEnd),
-                }
-            }
-        }
-        let mut out = vec![false; b.len()];
-        for (i, l) in headers {
-            out[i] = unshared[l as usize];
-        }
-        out
     }
 
     /// The storage a raw address writes into when it derives from a
@@ -1702,21 +1615,6 @@ impl<'a> AllocationOrigins<'a> {
             Tag::Call => match b.callee(i).map(|c| self.cx.call_memory(&c)) {
                 Some(CallMemory::Derive(k)) => (b.call_args(i).get(k as usize))
                     .map_or(Origin::External, |&v| self.room(places, v)),
-                // A header load from a local list's own address.
-                Some(CallMemory::Load(k)) => {
-                    if self.headers.is_empty() {
-                        self.headers = self.list_headers();
-                    }
-                    let header = b
-                        .call_args(i)
-                        .get(usize::from(k))
-                        .and_then(|&v| Ref(v).as_inst());
-                    if header.is_some_and(|v| self.headers[v.0 as usize]) {
-                        Origin::Private
-                    } else {
-                        Origin::External
-                    }
-                }
                 _ => Origin::External,
             },
             Tag::Read if !p.kinds(b).1 && self.cx.room_pointer(b, a) => places.source_at(b, a, i),
@@ -2153,33 +2051,11 @@ impl<'a> WriteEffects<'a> {
                     Root::Ptr(p) if b.view(a).in_place(b) => origins.room(&self.places, p).writes(),
                     _ => self.places.source_at(b, a, i).writes(),
                 },
+                // The string operations and the passes' own write nothing.
                 Tag::Intrinsic
                     if !matches!(IntrinsicOp::from_u32(a), None | Some(IntrinsicOp::Item)) =>
                 {
-                    let mut writes = Writes::default();
-                    for (_, value) in changed(b, i) {
-                        if let Some(read) = Ref(value)
-                            .as_inst()
-                            .filter(|r| b.tags[r.0 as usize] == Tag::Read)
-                        {
-                            let mut changed = self
-                                .places
-                                .source_at(b, b.data[read.0 as usize][0], i)
-                                .writes();
-                            // Collection mutation may release a replaced value.
-                            // Keep its destruction external until it is modeled.
-                            let ty = b.ty[read.0 as usize];
-                            if changed.parameters != 0
-                                && (cx.counted(ty) || cx.holds_drop(ty) != Tri::No)
-                            {
-                                changed = Writes::EXTERNAL;
-                            }
-                            writes.join(changed);
-                        } else {
-                            writes.join(Writes::EXTERNAL);
-                        }
-                    }
-                    writes
+                    Writes::default()
                 }
                 _ => Writes::EXTERNAL,
             };
@@ -2364,12 +2240,8 @@ fn write_at(
 ) -> bool {
     let b = effects.body;
     let place = |word| effects.places.get(b, word);
-    let read = |v: u32| {
-        Ref(v)
-            .as_inst()
-            .filter(|i| b.tags[i.0 as usize] == Tag::Read)
-    };
     let [a, w] = b.data[i];
+
     match b.tags[i] {
         Tag::Store | Tag::IsUnique | Tag::FlagSet | Tag::FlagClear => {
             !place(a).0
@@ -2405,8 +2277,6 @@ fn write_at(
         }
         Tag::Intrinsic => {
             matches!(IntrinsicOp::from_u32(a), None | Some(IntrinsicOp::Item))
-                || changed(b, i)
-                    .any(|(_, v)| read(v).is_none_or(|r| !place(b.data[r.0 as usize][0]).0))
         }
         // Concrete call-memory effects are dispatched once in equation_in.
         // The range-only query supplies its own conservative call policy.
@@ -2977,8 +2847,7 @@ pub(crate) mod tests {
     }
 
     /// #2530: a raw write through an address derived from a parameter's
-    /// room pointer is that parameter's, one through the header of a local
-    /// list only new lists fill is private, and one through an unknown
+    /// room pointer is that parameter's, and one through an unknown
     /// address or a list a call filled stays external. Each walk visits a
     /// value once: work linear across width 1 to 1000 and depth 1 to 20.
     #[test]
@@ -3019,25 +2888,20 @@ pub(crate) mod tests {
                 }
             }
         );
-        // The address's source: 0 a room, 1 unknown, 2 a new list's
-        // header, 3 the header of a list a call filled.
-        let (ptr, unknown, list) = (0, 1, 2);
+        // The address's source: 0 a room, 1 unknown, 2 the header of a
+        // list a call filled.
+        let (ptr, unknown) = (0, 1);
         let cases = [(1, 1, 0), (1000, 1, 0), (1, 20, 0), (1000, 20, 0)];
         let cases = cases
             .into_iter()
-            .chain([(1, 1, 1), (1000, 1, 2), (1, 20, 2), (1, 1, 3)]);
+            .chain([(1, 1, 1), (1000, 1, 2), (1, 20, 2)]);
         for (width, depth, source) in cases {
             let n = NodeIdx::from_raw(1);
             let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
             let block = b.open_block();
             let parameter = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, n);
             let local = b.local(LIST, Symbol::NONE, 0, n);
-            let value = if source == list {
-                let empty = b.words_record(&[]);
-                b.emit(Tag::NewList, NONE, empty, LIST, n)
-            } else {
-                call(&mut b, 7, &[], LIST)
-            };
+            let value = call(&mut b, 7, &[], LIST);
             b.set(local, value, n);
             let one = b.const_value(Ty::I32, 1);
             for _ in 0..width {
@@ -3070,7 +2934,6 @@ pub(crate) mod tests {
                 super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Raw));
             let expected = match source {
                 0 => Writes::parameter(0),
-                2 => Writes::default(),
                 _ => Writes::EXTERNAL,
             };
             assert_eq!(effects.direct, expected, "{width}x{depth} {source}");
@@ -3400,58 +3263,6 @@ pub(crate) mod tests {
     fn a_tail_moves_into_its_block() {
         let text = passes(|b| Some(call(b, 7, &[], Ty::STRING)), Ty::STRING);
         assert_eq!(text, "%0 Call\n%1 Block [%0] -> %0\n");
-    }
-
-    /// Rules 5 and 6: an `IsUnique` of the collection before each change
-    /// of it (a push, an element store, each list on the path outermost
-    /// first); a push through an element names the element's place, which
-    /// it reads again after the checks; and an `IsUnique` of
-    /// the list before an element reference. The element reference addresses the buffer, not the
-    /// local, so the local (of a type with no counted leaf here) takes no
-    /// cell and no drop.
-    #[test]
-    fn changes_and_element_references_make_their_collection_unique() {
-        use crate::ir::IntrinsicOp;
-        let n = NodeIdx::from_raw(1);
-        let us = Ty::prim(hd_types::Prim::Usize);
-        let text = passes(
-            |b| {
-                let xs = b.local(us, Symbol::from_raw(0), local_flags::PARAM, n);
-                let list = call(b, 6, &[], us);
-                let i = call(b, 6, &[], us);
-                let e = b.element(list, i, us, n);
-                let rec = b.refs_record(&[e, i]);
-                b.emit(
-                    Tag::Intrinsic,
-                    IntrinsicOp::ListPush as u32,
-                    rec,
-                    Ty::VOID,
-                    n,
-                );
-                let word = b.place(
-                    &format!("[%{} [%{}] .0 [%{}]]", list.0, i.0, i.0)
-                        .parse()
-                        .expect("place"),
-                );
-                b.emit(Tag::Store, word, i.0, Ty::VOID, n);
-                let word = b.place(
-                    &format!("[${} [%{}]]", xs.raw(), i.0)
-                        .parse()
-                        .expect("place"),
-                );
-                b.emit(Tag::Ref, word, 1, us, n);
-                None
-            },
-            Ty::VOID,
-        );
-        assert_eq!(
-            text,
-            "%0 Call\n%1 Call\n%2 Read borrow [%0 [%1]]\n%3 IsUnique [%0]\n\
-             %4 IsUnique [%0 [%1]]\n%5 Read borrow [%0 [%1]]\n%6 Intrinsic %5 %1\n\
-             %7 IsUnique [%0]\n%8 IsUnique [%0 [%1] .0]\n%9 Store [%0 [%1] .0 [%1]] %1\n\
-             %10 IsUnique [$0]\n%11 Ref [$0 [%1]]\n\
-             %12 Block [%0 %1 %2 %3 %4 %5 %6 %7 %8 %9 %10 %11]\n"
-        );
     }
 
     /// Borrow: a local read that only lends, with no write of the local
@@ -3835,82 +3646,6 @@ pub(crate) mod tests {
             "{:?}",
             verify_owned(&body, &Cx)
         );
-    }
-
-    /// The verifier wants a change's operand to read its place right after
-    /// the place's `IsUnique`, with nothing that may write between that
-    /// read and the change.
-    #[test]
-    fn the_verifier_wants_a_change_to_read_its_place_after_its_check() {
-        use crate::ir::IntrinsicOp;
-        let n = NodeIdx::from_raw(1);
-        let build = |unique: bool, call_between: bool| {
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let blk = b.open_block();
-            let a = b.local(LIST, Symbol::from_raw(0), local_flags::PARAM, n);
-            let word = a.raw() | crate::ir::place::BARE_LOCAL;
-            let s = call(&mut b, 7, &[], Ty::STRING);
-            if unique {
-                b.emit(Tag::IsUnique, word, 0, Ty::VOID, n);
-            }
-            let h = b.emit(Tag::Read, word, ReadMode::Borrow as u32, LIST, n);
-            if call_between {
-                call(&mut b, 8, &[], Ty::VOID);
-            }
-            let rec = b.refs_record(&[h, s]);
-            b.emit(
-                Tag::Intrinsic,
-                IntrinsicOp::ListPush as u32,
-                rec,
-                Ty::VOID,
-                n,
-            );
-            let root = b.close_block(blk, None, Ty::VOID, n);
-            b.finish_tolerating(root, &[], &[22]).expect("valid")
-        };
-        let found = |body: &Body| {
-            verify_owned(body, &Cx)
-                .iter()
-                .any(|e| e.what.contains("no read of its place"))
-        };
-        assert!(!found(&build(true, false)));
-        assert!(found(&build(false, false)));
-        assert!(found(&build(true, true)));
-    }
-
-    /// An `IsUnique` rooted at a value stores the buffer it leaves in that
-    /// value alone, so the verifier rejects one whose value reads a local's
-    /// place, which would keep the old buffer, and accepts a call's result.
-    #[test]
-    fn the_verifier_wants_a_check_rooted_at_a_value_to_read_no_place() {
-        use crate::ir::IntrinsicOp;
-        let n = NodeIdx::from_raw(1);
-        let build = |from_local: bool| {
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let blk = b.open_block();
-            let a = b.local(LIST, Symbol::from_raw(0), local_flags::PARAM, n);
-            let s = call(&mut b, 7, &[], Ty::STRING);
-            let h = if from_local {
-                let word = a.raw() | crate::ir::place::BARE_LOCAL;
-                b.emit(Tag::Read, word, ReadMode::Borrow as u32, LIST, n)
-            } else {
-                call(&mut b, 8, &[], LIST)
-            };
-            let word = b.place(&format!("[%{}]", h.0).parse().expect("place"));
-            b.emit(Tag::IsUnique, word, 0, Ty::VOID, n);
-            let rec = b.refs_record(&[h, s]);
-            let push = IntrinsicOp::ListPush as u32;
-            b.emit(Tag::Intrinsic, push, rec, Ty::VOID, n);
-            let root = b.close_block(blk, None, Ty::VOID, n);
-            b.finish_tolerating(root, &[], &[22]).expect("valid")
-        };
-        let found = |body: &Body| {
-            verify_owned(body, &Cx)
-                .iter()
-                .any(|e| e.what.contains("leaves its buffer in no place"))
-        };
-        assert!(found(&build(true)));
-        assert!(!found(&build(false)));
     }
 
     /// A part taken by a move read lets more parts or a drop of the rest
@@ -4444,148 +4179,6 @@ pub(crate) mod tests {
         assert!(!text.contains("full "), "{text}");
     }
 
-    /// A loop whose iteration block changes a list (`ListPush` over a
-    /// string-typed stand-in), behind an entry test of a constant:
-    /// `header` builds the header value the change reads, `extra` adds
-    /// statements after it, `pure_prefix` says whether the entry test's
-    /// prefix is pure.
-    fn loop_body(
-        b: &mut TirBuilder,
-        header: &dyn Fn(&mut TirBuilder) -> crate::ir::Ref,
-        extra: &dyn Fn(&mut TirBuilder),
-        pure_prefix: bool,
-    ) {
-        use crate::ir::IntrinsicOp;
-        let n = NodeIdx::from_raw(1);
-        let us = Ty::prim(hd_types::Prim::Usize);
-        let lp = b.open_loop();
-        let body = b.open_block();
-        if !pure_prefix {
-            call(b, 6, &[], us);
-        }
-        let yes = b.const_value(Ty::BOOL, 1);
-        let eb = b.open_block();
-        let h = header(b);
-        let k = b.const_value(us, 1);
-        let rec = b.refs_record(&[h, k]);
-        b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListPush as u32,
-            rec,
-            Ty::VOID,
-            n,
-        );
-        extra(b);
-        let els = b.close_block(eb, None, Ty::VOID, n);
-        let tb = b.open_block();
-        b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, n);
-        let then = b.close_block(tb, None, Ty::VOID, n);
-        let arms = b.refs_record(&[then, els]);
-        b.emit(Tag::If, yes.0, arms, Ty::VOID, n);
-        let body = b.close_block(body, None, Ty::VOID, n);
-        b.close_loop(lp, body, Ty::VOID, n);
-    }
-
-    /// Hoisting: the `IsUnique` a push in the iteration block needs moves
-    /// before the loop, marked hoisted, for a fresh local list, even with a
-    /// call in the loop (rule 3's private local). Not when the entry test's
-    /// prefix calls something, and not for a parameter's list with a call
-    /// in the loop.
-    #[test]
-    fn a_change_in_a_loop_makes_its_list_unique_before_the_loop() {
-        let n = NodeIdx::from_raw(1);
-        let run_with = |param: bool, pure_prefix: bool, calls: bool| {
-            passes(
-                move |b| {
-                    let xs = local(b, if param { local_flags::PARAM } else { 0 });
-                    if !param {
-                        let s = call(b, 7, &[], Ty::STRING);
-                        b.set(xs, s, n);
-                    }
-                    loop_body(
-                        b,
-                        &|b| b.get(xs, Ty::STRING, n),
-                        &|b| {
-                            if calls {
-                                call(b, 6, &[], Ty::prim(hd_types::Prim::Usize));
-                            }
-                        },
-                        pure_prefix,
-                    );
-                    None
-                },
-                Ty::VOID,
-            )
-        };
-        let local_list = run_with(false, true, true);
-        assert!(local_list.contains("IsUnique hoisted [$0]"), "{local_list}");
-        assert_eq!(local_list.matches("IsUnique").count(), 1, "{local_list}");
-        let hoisted = local_list
-            .lines()
-            .position(|l| l.contains("IsUnique hoisted"))
-            .expect("hoisted");
-        let lp = local_list
-            .lines()
-            .position(|l| l.contains(" Loop"))
-            .expect("loop");
-        assert!(hoisted < lp, "{local_list}");
-        let impure = run_with(false, false, false);
-        assert!(!impure.contains("hoisted"), "{impure}");
-        let param_call = run_with(true, true, true);
-        assert!(!param_call.contains("hoisted"), "{param_call}");
-        let param = run_with(true, true, false);
-        assert!(param.contains("IsUnique hoisted [$0]"), "{param}");
-    }
-
-    /// A change through a reference parameter's list hoists as the
-    /// referent's place, and its original in-loop check is removed by
-    /// that same-place proof. A read-only loop keeps its list stable.
-    #[test]
-    fn a_list_behind_a_reference_hoists_and_a_read_loop_keeps_its_list() {
-        let n = NodeIdx::from_raw(1);
-        let us = Ty::prim(hd_types::Prim::Usize);
-        let text = passes(
-            |b| {
-                let r = b.local(LOCAL_REF, Symbol::from_raw(0), local_flags::PARAM, n);
-                loop_body(
-                    b,
-                    &|b| {
-                        let rv = b.get(r, LOCAL_REF, n);
-                        let word = b.place(&format!("[*%{}]", rv.0).parse().expect("place"));
-                        b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n)
-                    },
-                    &|_| {},
-                    true,
-                );
-                None
-            },
-            Ty::VOID,
-        );
-        assert!(text.contains("IsUnique hoisted [*$0]"), "{text}");
-        assert_eq!(text.matches("IsUnique").count(), 1, "{text}");
-        let text = passes(
-            |b| {
-                let xs = local(b, 0);
-                let s = call(b, 7, &[], Ty::STRING);
-                b.set(xs, s, n);
-                let lp = b.open_loop();
-                let body = b.open_block();
-                let h = b.get(xs, Ty::STRING, n);
-                let i = call(b, 6, &[], us);
-                let word = b.place(&format!("[%{} [%{}]]", h.0, i.0).parse().expect("place"));
-                b.emit(Tag::Read, word, ReadMode::Use as u32, us, n);
-                let body = b.close_block(body, None, Ty::VOID, n);
-                b.close_loop(lp, body, Ty::VOID, n);
-                None
-            },
-            Ty::VOID,
-        );
-        assert!(
-            text.contains("stable %") && text.contains(" [$0]"),
-            "{text}"
-        );
-    }
-
     /// [`Cx`] for a body that does not suspend, which has a summary.
     struct Flat;
 
@@ -4868,39 +4461,6 @@ pub(crate) mod tests {
         assert!(!writes(false, true));
     }
 
-    /// A parameter a push changes stays owned, though no read keeps it:
-    /// the change gives up a count of the buffer it replaces. The verifier
-    /// rejects such a change of a parameter the body does not own.
-    #[test]
-    fn a_parameter_changed_in_place_stays_owned() {
-        use crate::ir::IntrinsicOp;
-        let n = NodeIdx::from_raw(1);
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let blk = b.open_block();
-        let p = b.local(LIST, Symbol::from_raw(0), local_flags::PARAM, n);
-        let h = b.get(p, LIST, n);
-        let s = call(&mut b, 7, &[], Ty::STRING);
-        let rec = b.refs_record(&[h, s]);
-        b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListPush as u32,
-            rec,
-            Ty::VOID,
-            n,
-        );
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
-        run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
-        assert_eq!(verify_owned(&body, &Cx), []);
-        assert_eq!(body.exit_drops.len(), 1, "{:?}", body.exit_drops);
-        body.exit_drops.clear();
-        let errs = verify_owned(&body, &Cx);
-        assert!(
-            errs.iter()
-                .any(|e| e.what.contains("a change in place of $0")),
-            "{errs:?}"
-        );
-    }
     #[test]
     fn every_cell_owner_lives_through_its_references_last_call() {
         let n = NodeIdx::from_raw(1);

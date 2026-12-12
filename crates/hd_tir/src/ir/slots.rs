@@ -5,7 +5,7 @@
 //! [`Body::value_operands`], the verifier's constant rows and the
 //! emitter's alias check all read operands through [`slots`].
 
-use super::{Body, IntrinsicOp, NONE, Op, Tag, place};
+use super::{Body, NONE, Op, Tag, place};
 use Layout as L;
 
 /// How an instruction uses one of its value operands.
@@ -117,7 +117,7 @@ const LAYOUTS: [[Layout; 2]; Tag::TABLE_LEN] = {
                 [a, L::Call]
             }
 
-            Tag::NewStruct | Tag::NewVariant | Tag::NewMap | Tag::NewList => [a, L::Each(consume)],
+            Tag::NewStruct | Tag::NewVariant => [a, L::Each(consume)],
             Tag::NewTuple => [L::One(consume), L::Each(consume)],
             Tag::CopyStruct => [a, L::Pairs(consume)],
             Tag::With | Tag::ContextNew => [L::Pairs(Word::Provider), b],
@@ -188,15 +188,6 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
                 place_words(b, word, |v, x| f(x, v, Word::Value(r)));
             }
             L::Place(_) => {}
-            // A list literal's spread lends its list: the new buffer
-            // copies its elements, each with a count of its own.
-            L::Each(w) if tag == Tag::NewList && k == 1 && b.data[i][0] != NONE => {
-                let spreads = b.record(b.data[i][0]);
-                for x in 0..n {
-                    let lent = spreads.contains(&x);
-                    put(rec + x, if lent { Word::Value(Role::Lend) } else { w });
-                }
-            }
             L::Each(w) => (0..n).for_each(|x| put(rec + x, w)),
             L::Pairs(w) => (1..n).step_by(2).for_each(|x| put(rec + x, w)),
             // The odd words, and the last.
@@ -204,17 +195,9 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
                 .step_by(2)
                 .chain(n.checked_sub(1).filter(|_| n % 2 == 1))
                 .for_each(|x| put(rec + x, Word::Block)),
-            L::Stored => {
-                let kept = match IntrinsicOp::from_u32(b.data[i][0]) {
-                    Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill) => 1,
-                    Some(IntrinsicOp::MapSet) => 2,
-                    _ => NONE,
-                };
-                for x in 0..n {
-                    let role = if x == kept { Role::Consume } else { Role::Lend };
-                    put(rec + x, Word::Value(role));
-                }
-            }
+            // An intrinsic lends its operands.
+            L::Stored => (0..n).for_each(|x| put(rec + x, Word::Value(Role::Lend))),
+
             L::Call => {
                 let args = super::u32_of(b.call_args(i).len());
                 (0..args).for_each(|x| put(rec + x, Word::Value(Role::Arg(x))));

@@ -125,13 +125,7 @@ impl Context for Facts<'_, '_> {
         let keys = match target {
             Target::Call(c)
             | Target::CrossingNumber { call: c, .. }
-            | Target::Default { call: c, .. }
-            | Target::MapInline(c) => Some(direct(c)),
-            Target::MapKey { hash, eq } => {
-                let mut keys = direct(hash);
-                keys.extend(direct(eq));
-                Some(keys)
-            }
+            | Target::Default { call: c, .. } => Some(direct(c)),
             Target::KnownClosure(k) => Some(vec![*k]),
             Target::Dyn => None,
             _ => Some(Vec::new()),

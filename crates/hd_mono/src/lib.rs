@@ -30,7 +30,7 @@ use std::sync::Arc;
 use hd_base::{
     BuildProfile, DefId, Hash128, InstId, NodeIdx, NotImplemented, StableHasher, Stage, StageResult,
 };
-use hd_tir::ir::{Body, Callee, ChoiceKind, Coercion, IntrinsicOp, SourceAt, Tag};
+use hd_tir::ir::{Body, Callee, ChoiceKind, Coercion, SourceAt, Tag};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations, GlobalMemo, ImplRef, ImplUniverseId, Impls, ParamEnv,
     Selection, SolveCx, Solver, TraitRef,
@@ -47,7 +47,7 @@ pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
 use crate::layout::{
-    A1Class, CanonMemo, KeyArg, LayoutEnv, MAX_CHAIN, MAX_DEPTH, StdKind, canon, instance_key,
+    A1Class, CanonMemo, KeyArg, LayoutEnv, MAX_CHAIN, MAX_DEPTH, canon, instance_key,
 };
 use crate::plan::{BodyPlan, Planner, Source};
 
@@ -348,15 +348,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// conformance is added.
     fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId);
 
-    /// The items a map key's hashing and equality call (`crates/hd_mono/DESIGN.md`
-    /// §13.12): `std.hash.key_equal`, which compares two keys by value
-    /// through `Eq`, and `std.rt.hash.hash_key`, the keyed hash a map
-    /// buckets a key that is not inline by.
-    fn map_key_items(&self) -> Option<(DefId, DefId)>;
-    /// The keyed hash a map buckets an inline key by (`crates/hd_mono/DESIGN.md`
-    /// §13.12): `std.rt.hash.hash_string` for a `string`, else
-    /// `std.rt.hash.hash_integer`, which takes the key's bits as a `u64`.
-    fn inline_bucket_hash(&self, string: bool) -> DefId;
     /// The build's profile (`cli.profile.*`), which decides whether
     /// emitted integer arithmetic checks overflow and shift counts.
     fn build_profile(&self) -> BuildProfile;
@@ -472,17 +463,6 @@ pub enum Target {
     /// the value passed as the environment, instead of reading the code
     /// field.
     KnownClosure(Hash128),
-    /// A map operation on a key that is not inline
-    /// (`layout::inline_map_key`): `hash_key` and `key_equal` at the
-    /// key type (`crates/hd_mono/DESIGN.md` §13.12).
-    MapKey {
-        hash: CallTarget,
-        eq: CallTarget,
-    },
-    /// A map operation on an inline key: its keyed bucket hash,
-    /// `std.rt.hash.hash_string` or `std.rt.hash.hash_integer`
-    /// (`crates/hd_mono/DESIGN.md` §13.12); equality stays inline.
-    MapInline(CallTarget),
     /// An instruction under a `threads_reachable()` guard that does not
     /// run in this program (`module.rt.thread.reachable`): it is not
     /// built, so it calls nothing and nothing is collected for it.
@@ -566,11 +546,6 @@ fn behind_mut_pointer(
                 .map(|ft| subst(pool, env, def, args, ft)),
             (Proj::Field(f), TyData::Adt(AdtId::Product { .. }, args)) => {
                 pool.list_items(args).get(*f as usize).copied()
-            }
-            (Proj::Elem(_), TyData::Adt(AdtId::Declared(def), args))
-                if env.std_kind(def) == layout::StdKind::List =>
-            {
-                pool.list_items(args).first().copied()
             }
             _ => None,
         };
@@ -660,11 +635,6 @@ pub struct BoundaryCodecs {
     /// `std.rt.host_provider` instance at `dyn H`, which puts the handle's
     /// trait value behind a new object (`crates/hd_wasm/DESIGN.md` §15.2).
     pub handle_ref: Option<Hash128>,
-    /// For a `Map[K, V]` at the boundary: its key operations
-    /// ([`Target::MapInline`] or [`Target::MapKey`]), which the map's
-    /// decoder hashes and compares each key with as it rebuilds the table
-    /// (`module.boundary.map-decode`).
-    pub map_key: Option<Target>,
     /// For a sequence that crosses through its traits
     /// (`module.boundary.sequence`): the instances its codecs call.
     pub seq: Option<SeqCodec>,
@@ -988,69 +958,6 @@ fn opaque_result(
     let result = opaque::result_at(pool, declared, selected_result, site)?;
     Some((args, result))
 }
-
-/// Whether copying a value of type `t` copies collections
-/// (`crates/hd_wasm/DESIGN.md` §15.2, "Collection values"): a `List` or a
-/// `Map` value, or a struct holding one in its fields, at any depth of
-/// struct fields. Generic code over such a type is laid out exactly, never
-/// as the A1 class `REF`, so a copy in it knows what it copies.
-#[must_use]
-pub fn holds_coll(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    holds_coll_walk(t, |t| {
-        // ruled out: this copy-class query follows declared struct fields, not sums.
-        let Some((def, args)) = pool.adt(t) else {
-            return (false, Vec::new());
-        };
-        match env.std_kind(def) {
-            StdKind::List | StdKind::Map => (true, Vec::new()),
-            StdKind::Other => {
-                let mut fields = if let Some(base) = env.newtype_base(def) {
-                    vec![base]
-                } else if env.is_struct(def) {
-                    env.data_fields(def).unwrap_or_default()
-                } else {
-                    Vec::new()
-                };
-                for field in &mut fields {
-                    *field = subst(pool, env, def, args, *field);
-                }
-                (false, fields)
-            }
-            StdKind::Suspend => (false, Vec::new()),
-        }
-    })
-}
-
-/// Queries each distinct instantiated type once. Mark on enqueue so a
-/// shared field appears only once on the worklist; a repeated declaration
-/// at different arguments is a different type, and still gets its turn.
-fn holds_coll_walk(root: Ty, mut fields: impl FnMut(Ty) -> (bool, Vec<Ty>)) -> bool {
-    let (collection, mut children) = fields(root);
-    // A direct collection or terminal value needs no traversal storage.
-    if collection || children.is_empty() {
-        return collection;
-    }
-    let mut seen = HashSet::from_iter([root]);
-    let mut work = Vec::new();
-    loop {
-        for child in children {
-            if seen.insert(child) {
-                work.push(child);
-            }
-        }
-        let Some(t) = work.pop() else {
-            return false;
-        };
-        let (collection, next) = fields(t);
-        if collection {
-            return true;
-        }
-        children = next;
-    }
-}
-
-#[cfg(test)]
-mod collection_tests;
 
 /// The printable name of `t`'s runtime identity (trait.typeid.name.*),
 /// which a `TypeId` holds as its key (its printable name is
@@ -2623,12 +2530,6 @@ impl Cx<'_> {
                     }
                     todo.extend(self.pool.list_items(args).iter().copied());
                     let Some(def) = def.get() else { continue };
-                    // A map's decoder rebuilds its table through the key's
-                    // hash and equality (`module.boundary.map-decode`).
-                    if self.env.std_kind(def) == layout::StdKind::Map {
-                        let ops = self.map_key(ty, InstId::NONE, None)?;
-                        self.out.boundary.entry(ty).or_default().map_key = Some(ops);
-                    }
                     for field in self.env.data_fields(def).unwrap_or_default() {
                         todo.push(subst(self.pool, self.env, def, args, field));
                     }
@@ -3574,18 +3475,6 @@ impl Cx<'_> {
             }
             _ => Target::Call(self.target(item, args, id)?),
         };
-        // A map probe hashes and compares at its map's key type, as at a
-        // direct call (§13.12).
-        let t = match &t {
-            Target::Call(c) if matches!(&c.kind, TargetKind::Intrinsic(key) if matches!(key.as_str(), "map_probe" | "map_get_mut")) =>
-            {
-                let Some(&map) = env.params(item).unwrap_or_default().first() else {
-                    return err("a map probe without its map");
-                };
-                self.map_key(s(map), id, Some(&mut reps))?
-            }
-            _ => t,
-        };
         if let Target::Call(c) = &t {
             self.hash_target(c, &mut reps);
         }
@@ -3606,50 +3495,6 @@ impl Cx<'_> {
         self.out.calls[id.idx()] = HashMap::from_iter([(0, t)]);
         self.out.callee_reps[id.idx()] = reps.finish();
         Ok(())
-    }
-
-    /// The key operations of a map of type `map` (`crates/hd_mono/DESIGN.md` §13.12):
-    /// the keyed bucket hash of an inline key, else `hash_key` and
-    /// `key_equal` at the key type, selected here so the TIR carries only
-    /// the key type.
-    /// A boundary map's codec belongs to no instance, so it hashes into no
-    /// instance's `reps`.
-    fn map_key(
-        &mut self,
-        map: Ty,
-        parent: InstId,
-        reps: Option<&mut StableHasher>,
-    ) -> StageResult<Target> {
-        let pool = self.pool;
-        let mut map = map;
-        while let TyData::Ref { inner, .. } = pool.get(map) {
-            map = inner;
-        }
-        let TyData::Adt(_, args) = pool.get(map) else {
-            return err("a map operation on a non-map type");
-        };
-        let Some(&key) = pool.list_items(args).first() else {
-            return err("a map type without a key");
-        };
-        if layout::inline_map_key(pool, self.env, key) {
-            let stripped = layout::strip_newtype(pool, self.env, key);
-            let string = matches!(pool.get(stripped), TyData::Prim(Prim::String));
-            let hash = self.target(self.env.inline_bucket_hash(string), TyList::EMPTY, parent)?;
-            if let Some(reps) = reps {
-                self.hash_target(&hash, reps);
-            }
-            return Ok(Target::MapInline(hash));
-        }
-        let Some((key_equal, key_hash)) = self.env.map_key_items() else {
-            return err("a map key without `key_equal`");
-        };
-        let eq = self.target(key_equal, pool.list(&[key]), parent)?;
-        let hash = self.target(key_hash, pool.list(&[key]), parent)?;
-        if let Some(reps) = reps {
-            self.hash_target(&eq, reps);
-            self.hash_target(&hash, reps);
-        }
-        Ok(Target::MapKey { hash, eq })
     }
 
     /// `ProgramEnv::local_scopes` of `owner`, once per build.
@@ -4085,19 +3930,6 @@ impl Cx<'_> {
                             }
                         }
                     };
-                    if matches!(&t.kind, TargetKind::Intrinsic(key) if matches!(key.as_str(), "map_probe" | "map_get_mut"))
-                    {
-                        let Some(&map) = body.record(b).first() else {
-                            return err("a map probe without its map");
-                        };
-                        let target = self.map_key(
-                            s(body.value_ty(map).unwrap_or(Ty::POISON)),
-                            id,
-                            Some(&mut reps),
-                        )?;
-                        calls.insert(ix, target);
-                        continue;
-                    }
                     let t = match self.promoted_target((body, &promotion), i, &t, id)? {
                         Some(p) => p,
                         None => self.exclusive_target(body, i, t, id)?,
@@ -4283,34 +4115,6 @@ impl Cx<'_> {
                         };
                     let vt = self.vtable(trait_, trait_args, from, id)?;
                     calls.insert(ix, Target::VTable(vt));
-                }
-                // A map's key operations (`crates/hd_mono/DESIGN.md` §13.12): a literal
-                // inserts each entry, and lookup, insertion and removal
-                // hash and compare the key through its impls.
-                Tag::NewMap if !body.record(b).is_empty() => {
-                    let t = self.map_key(ty, id, Some(&mut reps))?;
-                    calls.insert(ix, t);
-                }
-                Tag::Intrinsic
-                    if matches!(
-                        IntrinsicOp::from_u32(a),
-                        Some(
-                            IntrinsicOp::MapGet
-                                | IntrinsicOp::MapSet
-                                | IntrinsicOp::MapRemove
-                                | IntrinsicOp::MapEntry
-                        )
-                    ) =>
-                {
-                    let Some(&m) = body.record(b).first() else {
-                        return err("a map operation without its map");
-                    };
-                    let t = self.map_key(
-                        s(body.value_ty(m).unwrap_or(Ty::POISON)),
-                        id,
-                        Some(&mut reps),
-                    )?;
-                    calls.insert(ix, t);
                 }
                 _ => {}
             }
@@ -4516,24 +4320,16 @@ pub fn default_returns_new_object(body: &Body) -> bool {
 /// Whether evaluating a default needs the runtime guard against `block_on`.
 #[must_use]
 pub fn default_needs_bracket(body: &Body) -> bool {
-    (0..body.len()).any(|i| match body.tags[i] {
-        Tag::Call
-        | Tag::CallValue
-        | Tag::DefaultCall
-        | Tag::Await
-        | Tag::AwaitValue
-        | Tag::AwaitAll => true,
-        Tag::NewMap => !body.record(body.data[i][1]).is_empty(),
-        Tag::Intrinsic => matches!(
-            IntrinsicOp::from_u32(body.data[i][0]),
-            Some(
-                IntrinsicOp::MapGet
-                    | IntrinsicOp::MapSet
-                    | IntrinsicOp::MapRemove
-                    | IntrinsicOp::MapEntry
-            )
-        ),
-        _ => false,
+    (0..body.len()).any(|i| {
+        matches!(
+            body.tags[i],
+            Tag::Call
+                | Tag::CallValue
+                | Tag::DefaultCall
+                | Tag::Await
+                | Tag::AwaitValue
+                | Tag::AwaitAll
+        )
     })
 }
 

@@ -1130,8 +1130,8 @@ mod tests {
         u32_of,
     };
     use crate::ir::{
-        Body, BodyKind, Callee, ChoiceKind, IntrinsicOp, Op, Place, PlaceRoot, Proj, Providers,
-        ReadMode, Ref, Tag, TirBuilder, local_flags, map_body_types, verify, verify_owned,
+        Body, BodyKind, Callee, ChoiceKind, Op, Place, PlaceRoot, Proj, Providers, ReadMode, Ref,
+        Tag, TirBuilder, local_flags, map_body_types, verify, verify_owned,
     };
     use crate::own::tests::{Cx, show};
     use crate::own::{OwnScratch, run};
@@ -1530,49 +1530,6 @@ mod tests {
         }
         let root = b.close_block(blk, None, Ty::VOID, N);
         b.finish(root, &[]).expect("callee verifies")
-    }
-
-    /// `g() { x = 7(); 3(x, { x.push("s"); "q" }) }`.
-    fn changing_caller() -> Body {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let blk = b.open_block();
-        let x = b.local(LIST, Symbol::from_raw(0), 0, N);
-        let made = b.call(&item(7), &[], Providers::None, LIST, N);
-        b.set(x, made, N);
-        let a = b.get(x, LIST, N);
-        let inner = b.open_block();
-        let r = b.get(x, LIST, N);
-        let v = b.const_str("s");
-        let rec = b.refs_record(&[r, v]);
-        b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListPush as u32,
-            rec,
-            Ty::VOID,
-            N,
-        );
-        let q = b.const_str("q");
-        let s = b.close_block(inner, Some(q), Ty::STRING, N);
-        b.call(&item(3), &[a, s], Providers::None, Ty::VOID, N);
-        let root = b.close_block(blk, None, Ty::VOID, N);
-        b.finish(root, &[]).expect("caller verifies")
-    }
-
-    /// A list bound by a `Store` from a local a later argument changes
-    /// takes no copy of its own: its count is its copy, which the change
-    /// makes unique.
-    #[test]
-    fn a_bound_argument_shares_its_list_with_the_local_a_later_argument_changes() {
-        let mut b = changing_caller();
-        let c = (0..b.len()).find(|&i| plain_call(&b, i) == Some(item(3)));
-        let c = c.expect("the call");
-        inline_call(&mut b, c, changer(false)).expect("inlines");
-        run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
-        assert_eq!(verify_owned(&b, &Cx), []);
-        let text = show(&b);
-        let change = text.find("IsUnique").expect("the change");
-        let copies = text.find(" Intrinsic %").is_some_and(|c| c < change);
-        assert!(!copies);
     }
 
     /// A `Bound` call at a receiver substitution made concrete is chosen

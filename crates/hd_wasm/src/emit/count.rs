@@ -381,7 +381,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn known_address(&mut self, t: Ty) -> StageResult<bool> {
         Ok(matches!(
             crate::rt::counted_of(self.input, self.m, t)?,
-            crate::rt::Counted::Address { known: true, .. } | crate::rt::Counted::Coll { .. }
+            crate::rt::Counted::Address { known: true, .. }
         ))
     }
 
@@ -432,13 +432,6 @@ impl Em<'_, '_, '_> {
     /// ownership passes' walk ([`crate::layout::walk`]), not the count's.
     pub(super) fn needs_drop(&self, t: Ty) -> bool {
         self.cx().tracked(t) || crate::layout::holds_drop(self.pool(), self.env(), t)
-    }
-
-    /// Whether a new object of type `t` (a self-recursive enum's cell, a
-    /// list's or a map's) takes part in cycle collection
-    /// (`crate::cycle`).
-    pub(super) fn cyclic_object(&self, t: Ty) -> bool {
-        crate::cycle::object(self.pool(), self.env(), t)
     }
 
     /// Whether an object's release can reach the same release glue again.
@@ -573,9 +566,7 @@ impl Em<'_, '_, '_> {
         };
         lies.push(&mut self.f, index);
         if known {
-            if retain && hd_mono::holds_coll(self.pool(), self.env(), t) {
-                self.f.helper(Helper::RetainColl);
-            } else if retain {
+            if retain {
                 self.f.helper(Helper::RetainKnown);
             } else if let Some(&d) = self.emitting.last()
                 && self.b.tags[d as usize] == Tag::Drop
@@ -1159,166 +1150,6 @@ impl Em<'_, '_, '_> {
         for l in ls.cloned().unwrap_or_default() {
             self.f.zero(l);
         }
-    }
-
-    /// `IsUnique` `i`: the list's or map's buffer made the place's own
-    /// (`rt:list_unique`, `rt:map_unique`), and stored there.
-    pub(super) fn own_unique(&mut self, i: u32) -> StageResult<()> {
-        use hd_tir::ir::unique_word::{
-            CARRIED, DEFERRED_CACHE, DEFERRED_INIT, FRESH, HOISTED, REPEAT,
-        };
-        match self.b.data[i as usize][1] {
-            // Of a buffer nothing else can hold, or one an earlier proof
-            // left unique: no check.
-            FRESH | REPEAT => return Ok(()),
-            // Where it stands, unless a check of its place word ran: the
-            // last hoisted one's guard set their flag, or a carried one.
-            CARRIED => {
-                let word = self.b.data[i as usize][0];
-                // ruled out: a carried check names its own word.
-                let flag = self
-                    .carried_flag(word)
-                    .unwrap_or_else(|| self.f.local(Val::I32));
-                self.f.get(flag);
-                self.f.op(I::I32Eqz);
-                self.f.op(I::If(BlockType::Empty));
-                let was = self.f.reason;
-                self.f.reason = hd_tir::own::reason(self.b, i as usize);
-                self.unique_at(i)?;
-                self.f.reason = was;
-                self.f.i32(1);
-                self.f.set(flag);
-                self.f.op(I::End);
-                return Ok(());
-            }
-            // It runs at the loop that follows (`Em::hoisted_uniques`).
-            HOISTED | DEFERRED_INIT | DEFERRED_CACHE => {
-                self.hoisted.push(i);
-                return Ok(());
-            }
-            _ => {}
-        }
-        let h = self.unique_at(i)?;
-        self.walked = self.read_after(i).map(|r| (r, h));
-        let blk = self.topo.blk[i as usize];
-        self.walked_store = (blk != NONE)
-            .then(|| {
-                self.b
-                    .record(self.b.data[blk as usize][0])
-                    .get(self.topo.pos[i as usize] as usize + 1)
-                    .copied()
-            })
-            .flatten()
-            .filter(|&s| self.b.tags[s as usize] == Tag::Store)
-            .and_then(|s| {
-                let p = self.b.decode_place(self.b.data[s as usize][0])?;
-                let header = self.b.decode_place(self.b.data[i as usize][0])?;
-                let at = p
-                    .proj
-                    .iter()
-                    .position(|step| matches!(step, hd_tir::ir::Proj::Elem(_)))?;
-                (p.root == header.root && p.proj[..at] == header.proj[..]).then_some((s, at, h))
-            });
-        Ok(())
-    }
-
-    /// The uniqueness check of `IsUnique` `i`'s place, which stores the
-    /// buffer it leaves there, and the local that holds that buffer.
-    pub(super) fn unique_at(&mut self, i: u32) -> StageResult<u32> {
-        let word = self.b.data[i as usize][0];
-        let deferred = (self.b.data[i as usize][1] == hd_tir::ir::unique_word::DEFERRED)
-            .then(|| self.deferred_uniques.get(&word).copied())
-            .flatten();
-        let cached = deferred.filter(|&(_, cache)| cache);
-        if let Some((flag, _)) = cached {
-            self.f.get(flag);
-            self.f.op(I::I32Eqz);
-            self.f.op(I::If(BlockType::Empty));
-        }
-        let (h, t, at) = self.place_header(word)?;
-        if let Some((flag, false)) = deferred {
-            self.f.get(flag);
-            self.f.op(I::I32Eqz);
-            self.f.op(I::If(BlockType::Empty));
-        }
-        self.f.get(h);
-        let start = self.f.body.len();
-        if self.cx().is_map(t) {
-            let (_, _, e) = self.entry(t)?;
-            self.f.helper(Helper::MapUnique { entry: e });
-        } else {
-            let (_, e) = self.elem(t)?;
-            self.f.helper(Helper::ListUnique { elem: e });
-        }
-        if self.f.origins.is_some() {
-            let subject = crate::views::count_subject(self.pool(), self.env(), t);
-            self.f.note_count(
-                start,
-                u32::try_from(self.b.anchor_len()).expect("TIR instructions"),
-                crate::views::CountAction::Unique,
-                &subject,
-                hd_tir::own::reason(self.b, i as usize),
-            );
-        }
-        self.f.set(h);
-        // Collection places are physical slots. Install the returned
-        // header at the same address, transferring its existing count.
-        if let Some(at) = at {
-            self.put_at(&at, h);
-        } else {
-            self.put_buffer(word, h)?;
-        }
-        if let Some((flag, cache)) = deferred {
-            if cache {
-                // Runtime object payloads are 8-aligned. Keep the successful
-                // header and its validity bit in one loop-carried local;
-                // even a null header has the initialized encoding 1.
-                self.f.get(h);
-                self.f.i32(1);
-                self.f.op(I::I32Or);
-            } else {
-                self.f.i32(1);
-            }
-            self.f.set(flag);
-            self.f.op(I::End);
-        }
-        if let Some((flag, _)) = cached {
-            let header = self.f.local(Val::I32);
-            self.f.get(flag);
-            self.f.i32(-2);
-            self.f.op(I::I32And);
-            self.f.set(header);
-            Ok(header)
-        } else {
-            Ok(h)
-        }
-    }
-
-    /// The `copy` or `borrow` read of `IsUnique` `i`'s place, through a
-    /// step, that stands right after it in its block: the change's operand, which takes the buffer the
-    /// check left ([`Em::read_walked`]).
-    fn read_after(&self, i: u32) -> Option<u32> {
-        use hd_tir::ir::ReadMode::{Borrow, Copy};
-        let blk = *self.topo.blk.get(i as usize).filter(|&&blk| blk != NONE)?;
-        let pos = self.topo.pos[i as usize];
-        let r = *self
-            .rec(self.b.data[blk as usize][0])
-            .get(pos as usize + 1)?;
-        let [a, mode] = self.b.data[r as usize];
-        let read =
-            self.b.tags[r as usize] == Tag::Read && [Copy as u32, Borrow as u32].contains(&mode);
-        let place = self
-            .b
-            .decode_place(a)
-            .filter(|p| read && !p.proj.is_empty())?;
-        (Some(place) == self.b.decode_place(self.b.data[i as usize][0])).then_some(r)
-    }
-
-    /// `Read` `i` of the place whose buffer the `IsUnique` right before it
-    /// left in local `h`: one walk for both.
-    pub(super) fn read_walked(&mut self, i: u32, h: u32) -> StageResult<()> {
-        self.f.get(h);
-        self.store(i)
     }
 
     /// `Read [$l]` `i` of an owned body, as its mode says: a copy takes a

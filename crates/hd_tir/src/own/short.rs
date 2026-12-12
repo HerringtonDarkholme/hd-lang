@@ -42,7 +42,6 @@ use hd_types::Ty;
 /// A resolved call's existing lowering kind, independent of loan eligibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallKind {
-    MapProbe,
     PointerRef,
     Other,
 }
@@ -132,7 +131,6 @@ impl Pass<'_> {
     fn call_kind(&self, x: u32) -> CallKind {
         let callee = self.b.callee(x as usize);
         match callee {
-            Some(c) if self.cx.cx.is_map_probe(&c) => CallKind::MapProbe,
             Some(c) if self.cx.cx.pointer_ref(&c) => CallKind::PointerRef,
             _ => CallKind::Other,
         }
@@ -188,17 +186,8 @@ impl Pass<'_> {
     fn loan_origin(&self, x: u32) -> Option<(u32, bool, Vec<u32>)> {
         let i = x as usize;
         match self.b.tags[i] {
-            Tag::Call if self.call_kind(x) == CallKind::MapProbe => {
-                let args = self.b.call_args(i);
-                (args.len() == 3).then_some((x, true, Vec::new()))
-            }
             Tag::Call if self.call_kind(x) == CallKind::PointerRef => Some((x, false, Vec::new())),
             Tag::Ref => Some((x, false, self.shared_elem_ref(x)?)),
-            Tag::Intrinsic
-                if IntrinsicOp::from_u32(self.b.data[i][0]) == Some(IntrinsicOp::MapGet) =>
-            {
-                Some((x, false, Vec::new()))
-            }
             _ => None,
         }
     }
@@ -709,8 +698,6 @@ impl Pass<'_> {
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap
             | Tag::ItemRef
             | Tag::RefIdentity
             | Tag::Block
@@ -754,13 +741,7 @@ impl Pass<'_> {
                 .is_some_and(|callee| !self.cx.cx.may_write(&callee)),
             Tag::Intrinsic => matches!(
                 IntrinsicOp::from_u32(self.b.data[k][0]),
-                Some(
-                    IntrinsicOp::ListLen
-                        | IntrinsicOp::MapLen
-                        | IntrinsicOp::StrIndex
-                        | IntrinsicOp::StrConcat
-                        | IntrinsicOp::StrEq
-                )
+                Some(IntrinsicOp::StrIndex | IntrinsicOp::StrConcat | IntrinsicOp::StrEq)
             ),
             _ => false,
         }

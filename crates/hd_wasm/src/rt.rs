@@ -10,7 +10,6 @@ use hd_types::{Ty, TyList};
 use wasm_encoder::BlockType;
 
 use crate::layout::{Addr, Leaf, LeafOps as _};
-use crate::map::{self, KeyOps};
 #[cfg(feature = "checked-report")]
 use crate::module::DescriptorKey;
 use crate::module::{
@@ -321,12 +320,6 @@ pub enum Helper {
     /// The last count of a buffer this body allocated and nothing else
     /// holds (`drop_word::FRESH`): straight to the free path.
     ReleaseFresh,
-    /// `(coll)`: one more count on a list's or a map's buffer
-    /// (`types.coll.value`), out of line: every copy of a collection
-    /// shares this one call, which tests null and static data inside,
-    /// where another known retain takes the inline test (about 36 bytes a
-    /// site, `count_tests`).
-    RetainColl,
     /// `(payload)`: one more count on each part of a new object's
     /// payload, laid out as `leaves`, that its construction copied in:
     /// each part's first leaf and how its type counts.
@@ -377,76 +370,8 @@ pub enum Helper {
     CopyElems {
         elem: Elem,
     },
-    /// `(list) -> list`: the list's buffer made its own before a change:
-    /// a buffer it shares is copied ([`Helper::ListCopy`]), and the
-    /// place's count goes to the copy.
-    ListUnique {
-        elem: Elem,
-    },
-    /// `(list) -> list`: [`Helper::ListUnique`]'s slow path, out of line:
-    /// a copy of the shared buffer at its length, whose elements take
-    /// their own counts; the old buffer loses one holder.
-    ListCopy {
-        elem: Elem,
-    },
-    /// `(list) -> list`: a `push`'s slow path: the list's buffer, its own already
-    /// (an owned body's `IsUnique` made it so), moved to one with room
-    /// for the `push` when full.
-    ListGrow {
-        elem: Elem,
-    },
     /// `() -> u64`: the next deterministic per-map seed for this run.
     MapSeed,
-    /// `(capacity, seed) -> table`: a new, empty map table (`map.rs`) with room
-    /// for `capacity` entries laid out as `entry`, its index cleared.
-    MapTable {
-        entry: map::Entry,
-    },
-    /// `(payload)`: the release glue of a map table: one count less on
-    /// each counted reference of each live entry.
-    DropEntries {
-        entry: map::Entry,
-    },
-    /// `(key..., seed) -> i32`: a key's bucket hash, made non-negative.
-    MapHash {
-        key: Vec<Val>,
-        ops: KeyOps,
-    },
-    /// `(table, hash, key) -> entry`: the number of the key's entry, or -1.
-    MapFind {
-        entry: map::Entry,
-        ops: KeyOps,
-    },
-    /// `(table, unused, key...) -> entry`: builtin lookup; with `probe`,
-    /// computes the original hashed probe and additionally returns its hash.
-    MapLookup {
-        entry: map::Entry,
-        ops: KeyOps,
-        probe: bool,
-    },
-    /// `(map, hash, key, value) -> map`: puts the entry, taking over one
-    /// count of the key and of the value; the map's table is its own
-    /// already, and moves when full.
-    MapPut {
-        entry: map::Entry,
-    },
-    /// `(map) -> map`: the map's full table moved to one with room.
-    MapGrow {
-        entry: map::Entry,
-    },
-    /// `(map, minimum) -> map`: reserve or resize storage once.
-    MapRehash {
-        entry: map::Entry,
-    },
-    /// `(map) -> map`: the map's table made its own before a change: a
-    /// table it shares is copied, its entries taking their own counts.
-    /// The reserved word stays 0.
-    MapUnique {
-        entry: map::Entry,
-    },
-    /// `(map, pos, end) -> slot`: the first live entry in `pos..end`, or
-    /// `end`.
-    MapSlotNext,
     /// `(data, params..) -> results`: a vtable slot (`emit/dyn_value.rs`):
     /// calls `target` with the payload, loaded from the box at `data` as
     /// `leaves`, or `data` itself without them, then the parameters.
@@ -490,35 +415,6 @@ pub enum Helper {
         given: Vec<(u32, RefLayout)>,
         ctx: Option<SlotCtx>,
     },
-    /// `(env, at, ctx) -> (usize, (K, V))?`: the step closure code of
-    /// std's `map_steps` (`map.rs`).
-    MapStep {
-        entry: map::Entry,
-        item: Box<crate::layout::Flat>,
-    },
-    /// `(list, n) -> list`: std's `list_truncate`: make the buffer the
-    /// list's own, release the elements from `n` on and set the length to
-    /// `n`. The reserved word stays 0.
-    ListTruncate {
-        elem: Elem,
-    },
-    /// `(list, extra, most) -> list`: std's `list_room`, the one move of
-    /// a list's buffer to a new capacity: room for `extra` more elements,
-    /// the list's own when `extra` is more than 0, and a capacity of at
-    /// most `most` unless the elements need more. A buffer with no room
-    /// for `len + extra` grows to that or twice the length plus 4,
-    /// whichever is more; any other move is to exactly `len + extra`. A
-    /// moved shared buffer's elements take their own counts; an owned
-    /// one's move. At most one new buffer.
-    ListRoom {
-        elem: Elem,
-    },
-    /// `(list, other) -> list`: std's `list_extend`: `other`'s elements
-    /// appended with one [`Helper::ListRoom`] and one `memory.copy`,
-    /// each taking its own counts. `other` may be the list itself.
-    ListExtend {
-        elem: Elem,
-    },
     /// `() -> TypeId`: a `TypeId` addressing its static descriptor.
     TypeIdOf(TypeIdParts),
     /// `() -> address`: the canonical static descriptor of a type.
@@ -530,14 +426,6 @@ pub enum Helper {
     DynTrap {
         params: Vec<Val>,
         results: Vec<Val>,
-    },
-    /// `(list: List[u8]) -> string`: a new string of the list's bytes,
-    /// which std has checked are UTF-8.
-    StrFromBytes,
-    /// `(address, length) -> List[u8]`: a new list of exactly the `length`
-    /// bytes at `address`, one sized buffer and one copy.
-    StrToBytes {
-        elem: Elem,
     },
     /// `(left, left_len, right, right_len) -> (address, length)`: takes the
     /// left string's count. An unshared buffer with tail room is extended in
@@ -782,11 +670,6 @@ pub enum Helper {
     NewFixedCycle {
         size: u32,
     },
-    /// `(list, kept) -> list`: a shared truncation copies only its kept
-    /// prefix, with the capacity a full copy would have requested.
-    ListCopyPrefix {
-        elem: Elem,
-    },
 }
 
 /// A list's element as the list glue sees it: its stride, its values in
@@ -828,12 +711,6 @@ pub enum Counted {
     Address {
         index: u32,
         known: bool,
-    },
-    /// A list's or a map's buffer, or a struct's whose one counted value
-    /// is one (`hd_mono::holds_coll`): a known address, retained out of
-    /// line ([`Helper::RetainColl`]).
-    Coll {
-        index: u32,
     },
     /// A sum whose one counted address says its variant: null for the
     /// empty one. It counts only when not null, as the variant's test
@@ -1089,14 +966,6 @@ impl Counted {
     ) {
         match *self {
             Counted::None => {}
-            Counted::Coll { index } if retain => {
-                get(f, index);
-                f.helper(Helper::RetainColl);
-            }
-            Counted::Coll { index } => {
-                get(f, index);
-                release_call(f, Addr::Known);
-            }
             Counted::Address { index, known } => {
                 get(f, index);
                 let addr = if known { Addr::Known } else { Addr::Ref };
@@ -1267,9 +1136,6 @@ pub(crate) fn counted_of_portion(
         {
             Counted::Optional { index, known }
         }
-        Count::Address { index, .. } if hd_mono::holds_coll(input.pool, input.env, t) => {
-            Counted::Coll { index }
-        }
         Count::Address { index, known } => Counted::Address { index, known },
         Count::Parts | Count::Call => {
             use hd_layout::shims::{Shim, in_place};
@@ -1380,8 +1246,6 @@ fn addresses(
             let index = first + index;
             out.push(if sum {
                 Counted::Optional { index, known }
-            } else if hd_mono::holds_coll(pool, env, t) {
-                Counted::Coll { index }
             } else {
                 Counted::Address { index, known }
             });
@@ -2998,9 +2862,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         args.iter()
             .map(|arg| match arg {
                 crate::task::HostArg::Str => 2,
-                crate::task::HostArg::Scalar(_)
-                | crate::task::HostArg::List(_)
-                | crate::task::HostArg::Span(_) => 1,
+                crate::task::HostArg::Scalar(_) | crate::task::HostArg::Span(_) => 1,
                 crate::task::HostArg::Buf(ty) => ty.value_count(),
             })
             .sum::<usize>()
@@ -3046,11 +2908,6 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::Alloc
         | H::Str
         | H::ListBuf { .. }
-        | H::ListUnique { .. }
-        | H::ListCopy { .. }
-        | H::ListGrow { .. }
-        | H::MapGrow { .. }
-        | H::MapUnique { .. }
         | H::PollCheck
         | H::CancelCheck
         | H::WakeTake
@@ -3060,9 +2917,10 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::CleanupCold
         | H::WaitCold
         | H::WaitPoll
-        | H::RuntimeType(_)
-        | H::Race { part: 0, .. }
-        | H::All { part: 0, .. } => (1, 1),
+        | H::RuntimeType(_) => (1, 1),
+        // A combinator frame's tasks: their owner, `span_base` and
+        // `span_len` (`std.task`).
+        H::Race { part: 0, .. } | H::All { part: 0, .. } => (3, 1),
         H::Opaque
         | H::FreeClass
         | H::FreeFrame
@@ -3071,11 +2929,9 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::RetainKnown
         | H::ReleaseKnown
         | H::ReleaseFresh
-        | H::RetainColl
         | H::DropParts { .. }
         | H::RetainFields { .. }
         | H::DropElems { .. }
-        | H::DropEntries { .. }
         | H::PackageHandleRelease { .. }
         | H::Fit
         | H::WakeMark
@@ -3110,33 +2966,20 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::NewFixedCycle { .. }
         | H::CtxFind
         | H::CtxNew
-        | H::ListTruncate { .. }
-        | H::ListCopyPrefix { .. }
-        | H::ListExtend { .. }
-        | H::StrToBytes { .. }
         | H::LebPut
         | H::WakerLive
         | H::TestPoll { .. }
         | H::TestPollPart { .. } => (2, 1),
         H::RowAdapter(row) => (row.params.len(), row.results.len()),
         H::ReleaseSpilled { leaves, .. } => (leaves.len(), 0),
-        H::MapTable { .. } => (2, 1),
-        H::MapHash { key, .. } => (key.len() + 1, 1),
-        H::MapFind { entry, .. } => (2 + entry.keys, 1),
-        H::MapLookup { entry, probe, .. } => (2 + entry.keys, if *probe { 2 } else { 1 }),
-        H::MapPut { entry } => (3 + entry.leaves.len(), 1),
-        H::MapSlotNext => (3, 1),
-        H::MapRehash { .. } => (2, 1),
-        H::ListRoom { .. } => (3, 1),
         H::DynSlot {
             params, results, ..
         }
         | H::DynRead {
             params, results, ..
         } => (1 + params.len(), results.len()),
-        H::MapStep { item, .. } => (3, item.mem.leaves.len()),
         H::DynTrap { params, results } => (params.len(), results.len()),
-        H::StrFromBytes | H::LebGet | H::CleanupPoll | H::All { part: 1, .. } => (1, 2),
+        H::LebGet | H::CleanupPoll | H::All { part: 1, .. } => (1, 2),
         H::StrAppend | H::FrameEnsure(_) => (4, 2),
         H::FmtInt { .. } => (2, 2),
         H::StrEq | H::BytesIndex | H::BytesMismatch => (4, 1),
@@ -3511,13 +3354,8 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         }
         Helper::ReleaseRef | Helper::ReleaseKnown | Helper::ReleaseFresh => release_ref(m, h),
         Helper::ReleaseDrain => release_drain(m),
-        Helper::RetainKnown | Helper::RetainColl => {
-            let name = if *h == Helper::RetainColl {
-                "rt:retain_coll"
-            } else {
-                "rt:retain_known"
-            };
-            let mut f = m.func(name, vec![Val::I32], vec![]);
+        Helper::RetainKnown => {
+            let mut f = m.func("rt:retain_known", vec![Val::I32], vec![]);
             f.get(0);
             f.call(Sym::Inst(m.runtime.retain_known));
             f
@@ -3535,23 +3373,9 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::CtxFind => ctx_find(m),
         Helper::CtxNew => ctx_new(m),
         Helper::CopyElems { elem } => copy_elems(elem, m),
-        Helper::ListUnique { elem } => list_unique(elem, m),
-        Helper::ListCopy { elem } => list_copy(elem, m),
-        Helper::ListCopyPrefix { elem } => list_copy_prefix(elem, m),
-        Helper::ListGrow { elem } => list_grow(elem, m),
-        Helper::MapSeed => map::seed(m),
+        Helper::MapSeed => map_seed(m),
         Helper::PathIsWindows => path_is_windows(m),
         Helper::StepForeign => step_foreign(m),
-        Helper::MapTable { entry } => map::table(m, entry),
-        Helper::DropEntries { entry } => map::drop_entries(m, entry),
-        Helper::MapHash { key, ops } => map::hash(m, key, ops),
-        Helper::MapFind { entry, ops } => map::find(m, entry, ops),
-        Helper::MapLookup { entry, ops, probe } => map::lookup(m, entry, ops, *probe),
-        Helper::MapPut { entry } => map::put(m, entry),
-        Helper::MapGrow { entry } => map::grow(entry, m),
-        Helper::MapRehash { entry } => map::rehash(entry, m),
-        Helper::MapUnique { entry } => map::unique(entry, m),
-        Helper::MapSlotNext => map::slot_next(m),
         Helper::DynSlot {
             target,
             body,
@@ -3625,20 +3449,14 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             ctx.as_ref(),
             m,
         ),
-        Helper::ListTruncate { elem } => list_truncate(m, elem),
-        Helper::ListRoom { elem } => list_room(elem, m),
-        Helper::ListExtend { elem } => list_extend(elem, m),
         Helper::TypeIdOf(parts) => type_id(parts, vec![], m),
         Helper::TypeInfo(parts) => type_info(parts, m),
         Helper::RuntimeType(parts) => type_id(parts, vec![Val::I32], m),
-        Helper::MapStep { entry, item } => map::step(m, entry, item),
         Helper::DynTrap { params, results } => {
             let mut f = m.func("rt:dyn_trap", params.clone(), results.clone());
             f.op(Instruction::Unreachable);
             f
         }
-        Helper::StrFromBytes => str_from_bytes(m),
-        Helper::StrToBytes { elem } => str_to_bytes(m, elem),
         Helper::StrAppend => str_append(m),
         Helper::BytesIndexSet(set) => {
             let params = if set.is_some() {
@@ -3696,11 +3514,8 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         }
     };
     #[cfg(feature = "checked-report")]
-    match h {
-        Helper::ListBuf { .. } | Helper::MapTable { .. } => {
-            checked_kind(&mut f, m, 5);
-        }
-        _ => {}
+    if let Helper::ListBuf { .. } = h {
+        checked_kind(&mut f, m, 5);
     }
     // The declaration must track its body constructor before wide lowering.
     // This verifies metadata consistency rather than inferring a signature
@@ -4735,8 +4550,7 @@ fn release_drain(m: &Module) -> Func {
 /// `{ leaves, parts }`, when one describes it: bit `k` for each payload
 /// word `k` that holds a known payload start or null, and nothing else
 /// counted. Every part must be such an address ([`Counted::Address`] or
-/// [`Counted::Optional`] of a known start, a collection's buffer
-/// [`Counted::Coll`]) or a small struct of them, an `i32` at a word
+/// [`Counted::Optional`] of a known start) or a small struct of them, an `i32` at a word
 /// offset below [`MASKED`]'s bit. A string's address (it may point into
 /// its block), a sum whose counted fields depend on its tag, a `Drop`
 /// hook or a payload past the mask's words keeps its glue. This is Pion's
@@ -4745,9 +4559,7 @@ fn release_drain(m: &Module) -> Func {
 pub(crate) fn drop_mask(leaves: &[Leaf], parts: &[(u32, Counted)]) -> Option<u32> {
     fn add(c: &Counted, first: u32, leaves: &[Leaf], mask: &mut u32) -> bool {
         match c {
-            Counted::Address { index, known: true }
-            | Counted::Optional { index, known: true }
-            | Counted::Coll { index } => {
+            Counted::Address { index, known: true } | Counted::Optional { index, known: true } => {
                 let Some(leaf) = leaves.get((first + index) as usize) else {
                     return false;
                 };
@@ -4986,21 +4798,6 @@ fn list_capacity_limit(elem: &Elem, m: &Module) -> Option<u32> {
     (u32::MAX - LIST_ELEMS - HEADER - slot).checked_div(elem.size)
 }
 
-/// Push geometric growth, clamped before multiplication to the addressable
-/// heap layout. This is not a language element-count restriction.
-fn list_growth_capacity(f: &mut Func, n: u32, most: u32) {
-    f.get(n);
-    f.u32(most.saturating_sub(4).div_ceil(2));
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::If(BlockType::Result(Val::I32.wasm())));
-    f.u32(most);
-    f.op(Instruction::Else);
-    f.get(n);
-    f.mul(2);
-    f.add(4);
-    f.op(Instruction::End);
-}
-
 /// [`Helper::ListBuf`]: a capacity whose bytes pass 4 GiB is `heap-exhausted`.
 fn list_buf(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:list_buf", vec![Val::I32], vec![Val::I32]);
@@ -5194,51 +4991,6 @@ fn type_info(parts: &TypeIdParts, m: &mut Module) -> Func {
     f
 }
 
-/// [`Helper::ListTruncate`].
-fn list_truncate(m: &Module, elem: &Elem) -> Func {
-    let mut f = m.func("rt:list_truncate", vec![Val::I32, Val::I32], vec![Val::I32]);
-    let (b, at, n) = (0, f.local(Val::I32), f.local(Val::I32));
-    f.get(b);
-    f.u32(HEADER);
-    f.op(Instruction::I32Sub);
-    unique_count(&mut f, m);
-    f.i32(1);
-    f.op(Instruction::I32Ne);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(b);
-    f.get(1);
-    f.cold_helper(
-        Helper::ListCopyPrefix { elem: elem.clone() },
-        vec![Val::I32, Val::I32],
-        vec![Val::I32],
-    );
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    if elem.counted.counts() {
-        f.get(b);
-        f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-        f.get(1);
-        f.op(Instruction::I32Sub);
-        f.set(n);
-        f.get(b);
-        f.u32(LIST_ELEMS);
-        f.op(Instruction::I32Add);
-        f.get(1);
-        f.u32(elem.size);
-        f.op(Instruction::I32Mul);
-        f.op(Instruction::I32Add);
-        f.set(at);
-        each_elem(&mut f, at, n, elem.size, &|f| {
-            count_elem(f, m, elem, at, false);
-        });
-    }
-    f.get(b);
-    f.get(1);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.get(b);
-    f
-}
-
 /// [`Helper::DropElems`].
 fn drop_elems(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:drop_elems", vec![Val::I32], vec![]);
@@ -5356,167 +5108,6 @@ fn copy_elems(elem: &Elem, m: &Module) -> Func {
     f
 }
 
-/// [`Helper::ListUnique`]: a buffer with more than one holder and no owner
-/// word is copied by [`Helper::ListCopy`], a cold call (`Func::cold_helper`).
-/// What a hot caller's engine inlines is then a few loads and a compare,
-/// not the copy loop and the allocator behind it.
-fn list_unique(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_unique", vec![Val::I32], vec![Val::I32]);
-    let b = 0;
-    f.get(b);
-    f.u32(HEADER);
-    f.op(Instruction::I32Sub);
-    unique_count(&mut f, m);
-    f.i32(1);
-    f.op(Instruction::I32Ne);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(b);
-    f.cold_helper(
-        Helper::ListCopy { elem: elem.clone() },
-        vec![Val::I32],
-        vec![Val::I32],
-    );
-    f.set(b);
-    f.op(Instruction::End);
-    f.get(b);
-    f
-}
-
-/// With a capacity on the stack: a new buffer for `elem` in local `nb`,
-/// holding a bitwise copy of the `n` elements of the buffer in local `b`,
-/// at length `n`. The caller settles the elements' counts.
-fn new_buffer_copy(f: &mut Func, elem: &Elem, b: u32, n: u32, nb: u32) {
-    f.helper(Helper::ListBuf { elem: elem.clone() });
-    f.set(nb);
-    f.get(nb);
-    f.get(n);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.get(nb);
-    f.u32(LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.get(b);
-    f.u32(LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.get(n);
-    f.u32(elem.size);
-    f.op(Instruction::I32Mul);
-    f.push(crate::bulk::copy(HEAP, HEAP));
-}
-
-/// [`Helper::ListCopy`]: a shared buffer is copied at its length; its
-/// elements take their own counts and the old buffer one holder less.
-fn list_copy(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_copy", vec![Val::I32], vec![Val::I32]);
-    let (b, n, nb) = (0, f.local(Val::I32), f.local(Val::I32));
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.set(n);
-    f.get(n);
-    new_buffer_copy(&mut f, elem, b, n, nb);
-    if elem.counts() {
-        f.get(nb);
-        f.u32(LIST_ELEMS);
-        f.op(Instruction::I32Add);
-        f.get(n);
-        f.helper(Helper::CopyElems { elem: elem.clone() });
-    }
-    f.get(b);
-    f.helper(Helper::ReleaseKnown);
-    f.get(nb);
-    f
-}
-
-/// [`Helper::ListCopyPrefix`]: keep the old copy's allocation request,
-/// but initialize and retain only the prefix before releasing this holder.
-/// The other holders keep the suffix alive; a last release drops it in
-/// the same order as a unique truncation. Copy work is O(kept * elem.size),
-/// and retains use O(kept * counted fields) glue. Final source destruction
-/// still visits its old length; allocation work and capacity are unchanged.
-fn list_copy_prefix(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func(
-        "rt:list_copy_prefix",
-        vec![Val::I32, Val::I32],
-        vec![Val::I32],
-    );
-    let (b, kept, nb) = (0, 1, f.local(Val::I32));
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    new_buffer_copy(&mut f, elem, b, kept, nb);
-    if elem.counts() {
-        f.get(nb);
-        f.u32(LIST_ELEMS);
-        f.op(Instruction::I32Add);
-        f.get(kept);
-        f.helper(Helper::CopyElems { elem: elem.clone() });
-    }
-    if elem.counts() {
-        let block = f.local(Val::I32);
-        take_last_count(&mut f, m, b, block, true, &|f| f.get(nb));
-        f.global_get(Global::Releasing);
-        f.op(Instruction::If(BlockType::Empty));
-        // Preserve the outer drain's whole-buffer ordering. Its prefix
-        // still has this copy's references when that drain runs.
-        link_pending(&mut f, block);
-        f.op(Instruction::Else);
-        // A holder can disappear during allocation/copy. At a final
-        // release, the kept references protect the prefix; dropping the
-        // old elements here preserves explicit suffix-drop order.
-        f.get(b);
-        f.helper(Helper::DropElems { elem: elem.clone() });
-        if m.fixed_allocations && m.runtime.checked.is_none() {
-            f.get(block);
-            f.helper(Helper::FreeClass);
-        } else {
-            f.get(block);
-            f.call(Sym::Inst(m.runtime.free));
-        }
-        f.op(Instruction::End);
-    } else {
-        f.get(b);
-        f.helper(Helper::ReleaseKnown);
-    }
-    f.get(nb);
-    f
-}
-
-/// [`Helper::ListGrow`]: a full buffer moves to
-/// one requesting twice its length plus 4 (clamped to the largest fitting
-/// capacity), and the old one, its elements moved and its length 0, loses
-/// the count the list held.
-fn list_grow(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_grow", vec![Val::I32], vec![Val::I32]);
-    let (b, n, nb) = (0, f.local(Val::I32), f.local(Val::I32));
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.set(n);
-    f.get(n);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::If(BlockType::Empty));
-    let most = list_capacity_limit(elem, m).unwrap_or(u32::MAX);
-    f.get(n);
-    f.u32(most);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::If(BlockType::Empty));
-    f.helper(Helper::Panic(
-        "heap-exhausted: a list does not fit the heap".into(),
-    ));
-    f.op(Instruction::End);
-    list_growth_capacity(&mut f, n, most);
-    new_buffer_copy(&mut f, elem, b, n, nb);
-    f.get(b);
-    f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.get(b);
-    f.helper(Helper::ReleaseKnown);
-    f.get(nb);
-    f.set(b);
-    f.op(Instruction::End);
-    f.get(b);
-    f
-}
-
 /// Read a count for a sole-owner decision. Unchecked builds emit only
 /// the original load; checked builds count the executed test in std.
 pub(crate) fn unique_count(f: &mut Func, m: &Module) {
@@ -5524,259 +5115,6 @@ pub(crate) fn unique_count(f: &mut Func, m: &Module) {
     if let Some(c) = m.runtime.checked {
         f.call(Sym::Inst(c.observe_unique));
     }
-}
-
-/// Pushes whether the buffer in local `b` is the list's own: one holder.
-fn buffer_own(f: &mut Func, b: u32, m: &Module) {
-    f.get(b);
-    f.u32(HEADER);
-    f.op(Instruction::I32Sub);
-    unique_count(f, m);
-    f.i32(1);
-    f.op(Instruction::I32Eq);
-}
-
-/// [`Helper::ListRoom`]. One rule for a reserve and a shrink: with
-/// `least = len + extra`, the buffer moves when it has no room for
-/// `least`, when it is shared and `least` is above the length, or when
-/// its capacity is above `most`. It moves to `least`, or to the growth of
-/// [`list_growth_capacity`] when that is more and it had no room. A
-/// reserve passes the largest `usize` as `most`, so it grows amortized; a
-/// shrink passes 0 and the length, so it moves to exactly the length. A
-/// shared buffer with room is copied at `least`, as Swift's
-/// `reserveCapacity` copies a non-unique buffer at the asked capacity.
-fn list_room(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_room", vec![Val::I32; 3], vec![Val::I32]);
-    let (b, extra, most) = (0, 1, 2);
-    let [n, least, own, cap, nb] = f.locals([Val::I32; 5]);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.set(n);
-    f.get(n);
-    f.get(extra);
-    f.op(Instruction::I32Add);
-    f.set(least);
-    // Unsigned addition overflows exactly when its result is below len.
-    // Reject before a capacity check or COW decision can bypass the error.
-    f.get(least);
-    f.get(n);
-    f.op(Instruction::I32LtU);
-    f.op(Instruction::If(BlockType::Empty));
-    f.helper(Helper::Panic(
-        "heap-exhausted: a list does not fit the heap".into(),
-    ));
-    f.op(Instruction::End);
-
-    // It moves when it has no room for `least`, or is shared while room
-    // is asked for (`least` above the length), or holds more than `most`.
-    f.get(least);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::LocalTee(cap));
-    f.get(n);
-    buffer_own(&mut f, b, m);
-    f.op(Instruction::LocalTee(own));
-    f.op(Instruction::Select);
-    f.op(Instruction::I32GtU);
-    f.get(cap);
-    f.get(most);
-    f.op(Instruction::I32GtU);
-    f.op(Instruction::I32Or);
-    f.op(Instruction::If(BlockType::Empty));
-    // `least`, or the growth when that is more and there was no room:
-    // the growth times whether there was none.
-    list_growth_capacity(&mut f, n, list_capacity_limit(elem, m).unwrap_or(u32::MAX));
-    f.get(least);
-    f.get(cap);
-    f.op(Instruction::I32GtU);
-    f.op(Instruction::I32Mul);
-    f.op(Instruction::LocalTee(nb));
-    f.get(least);
-    f.get(nb);
-    f.get(least);
-    f.op(Instruction::I32GtU);
-    f.op(Instruction::Select);
-    new_buffer_copy(&mut f, elem, b, n, nb);
-    f.get(own);
-    f.op(Instruction::If(BlockType::Empty));
-    // The list's own buffer: its elements move, and the old block is
-    // freed.
-    f.get(b);
-    f.i32(0);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    if elem.counts() {
-        f.op(Instruction::Else);
-        // A shared buffer keeps its elements: the copies take counts.
-        f.get(nb);
-        f.u32(LIST_ELEMS);
-        f.op(Instruction::I32Add);
-        f.get(n);
-        f.helper(Helper::CopyElems { elem: elem.clone() });
-    }
-    f.op(Instruction::End);
-    f.get(b);
-    f.helper(Helper::ReleaseKnown);
-    f.get(nb);
-    f.set(b);
-    f.op(Instruction::End);
-    f.get(b);
-    f
-}
-
-/// [`Helper::ListExtend`]: `other` the list's own buffer itself is read
-/// from wherever the reserve put it; its length was read first, so the
-/// copy is the elements before the call.
-fn list_extend(elem: &Elem, m: &Module) -> Func {
-    let mut f = m.func("rt:list_extend", vec![Val::I32, Val::I32], vec![Val::I32]);
-    let (b, src) = (0, 1);
-    let [count, alias, n, at] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
-    f.get(src);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.op(Instruction::LocalTee(count));
-    f.op(Instruction::If(BlockType::Empty));
-    // A buffer that is the list's own and also `other` moves or stays
-    // with the list; a shared one stays where it is for `other`.
-    f.get(src);
-    f.get(b);
-    f.op(Instruction::I32Eq);
-    buffer_own(&mut f, b, m);
-    f.op(Instruction::I32And);
-    f.set(alias);
-    reserve_room(&mut f, elem, b, count, m);
-    f.get(alias);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(b);
-    f.set(src);
-    f.op(Instruction::End);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.set(n);
-    f.get(b);
-    f.u32(LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.get(n);
-    f.u32(elem.size);
-    f.op(Instruction::I32Mul);
-    f.op(Instruction::I32Add);
-    f.set(at);
-    f.get(at);
-    f.get(src);
-    f.u32(LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.get(count);
-    f.u32(elem.size);
-    f.op(Instruction::I32Mul);
-    f.push(crate::bulk::copy(HEAP, HEAP));
-    if elem.counts() {
-        f.get(at);
-        f.get(count);
-        f.helper(Helper::CopyElems { elem: elem.clone() });
-    }
-    f.get(b);
-    f.get(n);
-    f.get(count);
-    f.op(Instruction::I32Add);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.op(Instruction::End);
-    f.get(b);
-    f
-}
-
-/// Room for local `extra` more elements in the list in local `b`: the
-/// inline test of a buffer the list owns alone with room left, else
-/// [`Helper::ListRoom`] with no most.
-fn reserve_room(f: &mut Func, elem: &Elem, b: u32, extra: u32, m: &Module) {
-    f.get(b);
-    f.u32(HEADER);
-    f.op(Instruction::I32Sub);
-    unique_count(f, m);
-    f.i32(1);
-    f.op(Instruction::I32Ne);
-    // len <= capacity, so the subtraction cannot wrap. Overflowing sums
-    // must reach ListRoom rather than falsely taking this fast path.
-    f.get(extra);
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.op(Instruction::I32Sub);
-    f.op(Instruction::I32GtU);
-    f.op(Instruction::I32Or);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(b);
-    f.get(extra);
-    f.i32(-1);
-    f.helper(Helper::ListRoom { elem: elem.clone() });
-    f.set(b);
-    f.op(Instruction::End);
-}
-
-/// [`Helper::StrFromBytes`]: takes a count of the list's buffer. An
-/// unshared buffer (count 1) becomes the string's: the view
-/// is its bytes in place. A shared one is copied into a string
-/// buffer and loses the count. No bytes is the static empty string.
-fn str_from_bytes(m: &Module) -> Func {
-    let mut f = m.func("rt:str_from_bytes", vec![Val::I32], vec![Val::I32; 2]);
-    let (b, n, s) = (0, f.local(Val::I32), f.local(Val::I32));
-    f.get(b);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.set(n);
-    f.get(n);
-    f.op(Instruction::If(BlockType::Empty));
-    {
-        f.get(b);
-        f.u32(HEADER);
-        f.op(Instruction::I32Sub);
-        unique_count(&mut f, m);
-        f.i32(1);
-        f.op(Instruction::I32Eq);
-        f.op(Instruction::If(BlockType::Empty));
-        f.get(b);
-        f.u32(LIST_ELEMS);
-        f.op(Instruction::I32Add);
-        f.get(n);
-        f.op(Instruction::Return);
-        f.op(Instruction::End);
-    }
-    f.get(n);
-    f.helper(Helper::Str);
-    f.set(s);
-    f.get(s);
-    f.get(b);
-    f.u32(LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.get(n);
-    f.push(crate::bulk::copy(HEAP, HEAP));
-    f.op(Instruction::Else);
-    f.u32(EMPTY);
-    f.set(s);
-    f.op(Instruction::End);
-    f.get(b);
-    f.helper(Helper::ReleaseKnown);
-    f.get(s);
-    f.get(n);
-    f
-}
-
-/// [`Helper::StrToBytes`]: the buffer has exactly the string's length,
-/// and no bytes is an empty list.
-fn str_to_bytes(m: &Module, elem: &Elem) -> Func {
-    let mut f = m.func("rt:str_to_bytes", vec![Val::I32; 2], vec![Val::I32]);
-    let b = f.local(Val::I32);
-    f.get(1);
-    f.helper(Helper::ListBuf { elem: elem.clone() });
-    f.set(b);
-    f.get(b);
-    f.get(1);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.get(b);
-    f.u32(LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.get(0);
-    f.get(1);
-    f.push(crate::bulk::copy(HEAP, HEAP));
-    f.get(b);
-    f
 }
 
 /// [`Helper::StrAppend`]: an empty suffix keeps the moved left count. A
@@ -5990,6 +5328,60 @@ pub(crate) fn grow_table(m: &Module, f: &mut Func, [tab, len]: [Global; 2], cap:
     f.global_set(tab);
     f.get(cap);
     f.global_set(len);
+}
+
+/// [`Helper::MapSeed`], std's `map_hash_seed`: bijective `SplitMix64`
+/// finalization of the run seed plus an odd counter stride. Distinct
+/// counter values yield distinct seeds within a run. Constant work and one
+/// counter increment per seed; replay supplies the same run seed and
+/// replays the same creation order.
+/// Prior art: Vigna's public-domain `SplitMix64`, <https://prng.di.unimi.it/splitmix.c>.
+fn map_seed(m: &Module) -> Func {
+    let mut f = m.func("rt:map_seed", vec![], vec![Val::I64]);
+    let value = f.local(Val::I64);
+    f.global_get(Global::HashSeedReady);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    f.call(Sym::Import(Import::new(
+        "hd:rt",
+        "hash_seed",
+        &[],
+        &[Val::I64],
+    )));
+    f.global_set(Global::HashSeed);
+    f.i32(1);
+    f.global_set(Global::HashSeedReady);
+    f.op(Instruction::End);
+    f.global_get(Global::MapSeedCounter);
+    f.op(Instruction::I64Const(
+        0x9e37_79b9_7f4a_7c15_u64.cast_signed(),
+    ));
+    f.op(Instruction::I64Add);
+    f.op(Instruction::LocalTee(value));
+    f.global_set(Global::MapSeedCounter);
+    f.get(value);
+    f.global_get(Global::HashSeed);
+    f.op(Instruction::I64Add);
+    f.set(value);
+    for (shift, factor) in [
+        (30, 0xbf58_476d_1ce4_e5b9_u64),
+        (27, 0x94d0_49bb_1331_11eb_u64),
+    ] {
+        f.get(value);
+        f.get(value);
+        f.op(Instruction::I64Const(shift));
+        f.op(Instruction::I64ShrU);
+        f.op(Instruction::I64Xor);
+        f.op(Instruction::I64Const(factor.cast_signed()));
+        f.op(Instruction::I64Mul);
+        f.set(value);
+    }
+    f.get(value);
+    f.get(value);
+    f.op(Instruction::I64Const(31));
+    f.op(Instruction::I64ShrU);
+    f.op(Instruction::I64Xor);
+    f
 }
 
 /// One immutable host fact, cached with three states in one guest global.

@@ -324,8 +324,6 @@ pub(super) fn proofs(
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap
             | Tag::RefIdentity
             | Tag::Ref
             | Tag::IsUnique

@@ -1,6 +1,5 @@
 mod borrow;
 mod control;
-mod list;
 mod refs;
 mod shape;
 mod susp;
