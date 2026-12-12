@@ -1,0 +1,2511 @@
+{
+  "hd": "target/dist/hd",
+  "commit": "f654e6df8aea444fc0cd3d9665ec313af7f15a67",
+  "finished": "2026-12-12T13:13:50.553Z",
+  "results": [
+    {
+      "metric": "edit-latency",
+      "name": "p50 check after an edit",
+      "value": "37 ms",
+      "target": "≤ 50 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "edit-latency",
+      "name": "p95 check after an edit",
+      "value": "42 ms",
+      "target": "≤ 200 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "cold-check",
+      "name": "median cold check, 10k lines",
+      "value": "225 ms",
+      "target": "≤ 1000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "test-latency",
+      "name": "median edit-then-test",
+      "value": "118 ms",
+      "target": "≤ 300 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "mistakes",
+      "name": "programs with exactly one diagnostic",
+      "value": "100.0%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "68 of 68"
+    },
+    {
+      "metric": "mistakes",
+      "name": "one diagnostic with the expected code",
+      "value": "100.0%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "68 of 68"
+    },
+    {
+      "metric": "mistakes",
+      "name": "fix-it makes hd check pass",
+      "value": "54.4%",
+      "target": "≥ 80.0%",
+      "status": "fail",
+      "note": "37 of 68 resolved; 37 offered a fix-it"
+    },
+    {
+      "metric": "mistakes",
+      "name": "largest diagnostic text (bytes / 4)",
+      "value": "70 tokens",
+      "target": "≤ 60 tokens",
+      "status": "fail",
+      "note": "largest: mut-on-binding-type; median 35 tokens, 139 B; 64 of 68 within"
+    },
+    {
+      "metric": "mistakes",
+      "name": "largest diagnostic JSON (bytes / 4)",
+      "value": "184 tokens",
+      "target": "≤ 60 tokens",
+      "status": "fail",
+      "note": "largest: interpolate-optional, 735 B; median 76 tokens, 303 B; 68 diagnostics"
+    },
+    {
+      "metric": "answer-size",
+      "name": "hd doc of a data type",
+      "value": "153 B",
+      "target": "≤ 1000 B",
+      "status": "pass"
+    },
+    {
+      "metric": "answer-size",
+      "name": "one failing hd test, text",
+      "value": "319 B",
+      "target": "≤ 800 B",
+      "status": "pass"
+    },
+    {
+      "metric": "answer-size",
+      "name": "one failing test, JSON object",
+      "value": "139 B",
+      "target": "≤ 400 B",
+      "status": "pass"
+    },
+    {
+      "metric": "answer-size",
+      "name": "one diagnostic, JSON object",
+      "value": "159 B",
+      "target": "≤ 600 B",
+      "status": "pass"
+    },
+    {
+      "metric": "determinism",
+      "name": "inputs with byte-identical output",
+      "value": "8 of 8",
+      "target": "all identical",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "overlapping-from: time at 4x",
+      "value": "150 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "overlapping-from: peak RSS at 4x",
+      "value": "95.9 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "overlapping-from: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 142.0 → 150.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-blocks: time at 4x",
+      "value": "127 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-blocks: peak RSS at 4x",
+      "value": "89.8 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-blocks: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 129.0 → 127.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-parens: time at 4x",
+      "value": "139 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-parens: peak RSS at 4x",
+      "value": "87.5 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-parens: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 137.0 → 139.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "method-chain: time at 4x",
+      "value": "128 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "method-chain: peak RSS at 4x",
+      "value": "92.6 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "method-chain: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 127.0 → 128.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "iterator-chain: time at 4x",
+      "value": "150 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "iterator-chain: peak RSS at 4x",
+      "value": "89.0 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "iterator-chain: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 132.0 → 150.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "wide-list-literal: time at 4x",
+      "value": "147 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "wide-list-literal: peak RSS at 4x",
+      "value": "95.4 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "wide-list-literal: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 195.0 → 147.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "large-enum-match: time at 4x",
+      "value": "135 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "large-enum-match: peak RSS at 4x",
+      "value": "94.3 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "large-enum-match: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 132.0 → 135.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-generic: time at 4x",
+      "value": "136 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-generic: peak RSS at 4x",
+      "value": "87.9 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-generic: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 137.0 → 136.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "question-chain: time at 4x",
+      "value": "126 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "question-chain: peak RSS at 4x",
+      "value": "94.8 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "question-chain: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 132.0 → 126.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "big-file: time at 4x",
+      "value": "227 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "big-file: peak RSS at 4x",
+      "value": "131.9 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "big-file: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "pass",
+      "note": "2x→4x; 168.0 → 227.0 ms, start-up 132.0 ms"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-items check",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 167310 → 686785 (4.10x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 24500 → 98000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-items build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 529999 → 2144858 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bang-chain check",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 162008 → 664675 (4.10x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bang-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 20500 → 82000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bang-chain build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 495000 → 2004680 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-items check",
+      "value": "4.09x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 166890 → 683237 (4.09x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 48000 → 192000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-items build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 703904 → 2831097 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-items check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 447220 → 1821238 (4.07x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 94000 → 376000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-items build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1459485 → 5877079 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "trait-items check",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 826649 → 3328856 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "trait-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 90000 → 360000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "trait-items build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1774219 → 7163991 (4.04x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "impl-methods check",
+      "value": "4.14x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 237144 → 982473 (4.14x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "impl-methods fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 34000 → 136000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "impl-methods build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 773007 → 3133612 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "traits-of-one-struct check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 593547 → 2404948 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "traits-of-one-struct fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 58500 → 234000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "traits-of-one-struct build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1195244 → 4845969 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "impls-of-one-trait check",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 521440 → 2117882 (4.06x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "impls-of-one-trait fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 58500 → 234000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "impls-of-one-trait build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1511889 → 6087496 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "operator-impls check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 653395 → 2643573 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "operator-impls fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 92000 → 368000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "operator-impls build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1564986 → 6301627 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "derive-items check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "trait_lookup 23498 → 93998 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "derive-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 82000 → 328000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "derive-items build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "trait_lookup 23498 → 93998 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "dyn-values check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 714992 → 2895117 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "dyn-values fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 62000 → 248000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "dyn-values build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 2328424 → 9355111 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "consts check",
+      "value": "4.20x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 44676 → 187638 (4.20x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "consts fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 15000 → 60000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "consts build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 286700 → 1154576 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "local-items check",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 498698 → 2026683 (4.06x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "local-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 79500 → 318000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "local-items build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1388924 → 5596291 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "syntax-items check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "item_body_checks 1900 → 7600 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "syntax-items fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 319800 → 1279200 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "syntax-items build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "item_body_checks 1900 → 7600 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain check",
+      "value": "4.16x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 123857 → 515611 (4.16x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 21000 → 84000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain-values check",
+      "value": "4.09x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 98572 → 403604 (4.09x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain-values fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 15000 → 60000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain-values build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 4900 → 19600 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "modules check",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 827444 → 3324226 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "modules fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 36000 → 144000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "modules build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1197590 → 4815542 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "use-names check",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 175780 → 719834 (4.10x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "use-names fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 36000 → 144000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "use-names build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 539291 → 2179118 (4.04x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-fns check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 253250 → 1031206 (4.07x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-fns fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 41500 → 166000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-fns build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 915617 → 3686604 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-params check",
+      "value": "4.14x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 12073 → 49948 (4.14x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-params fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 2500 → 10000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-params build",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 20385 → 83023 (4.07x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "param-bounds check",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 44368 → 180167 (4.06x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "param-bounds fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 7100 → 28400 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "param-bounds build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 55699 → 225227 (4.04x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "type-defaults check",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 998283 → 4001785 (4.01x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "type-defaults fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 118000 → 472000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "type-defaults build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 2073163 → 8334795 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "alias-chain check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "type_nodes 3399 → 13599 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "alias-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 9200 → 36800 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "alias-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "type_nodes 3399 → 13599 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "row-chain check",
+      "value": "4.09x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 190288 → 778898 (4.09x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "row-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 35000 → 140000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "row-chain build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 577616 → 2334102 (4.04x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "row-traits check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 2200 → 8800 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "row-traits fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 7400 → 29600 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "row-traits build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 2200 → 8800 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "closures check",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 156278 → 631728 (4.04x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "closures fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 28000 → 112000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "closures build",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 856850 → 3437558 (4.01x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-local-fns check",
+      "value": "4.11x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 194800 → 800312 (4.11x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-local-fns fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 42000 → 168000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-local-fns build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1116685 → 4493853 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "let-statements check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 33303 → 135899 (4.08x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "let-statements fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 20000 → 80000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "let-statements build",
+      "value": "4.09x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 285727 → 1169574 (4.09x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "matches check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 1000 → 4000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "matches fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 47000 → 188000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "matches build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 1000 → 4000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-arms check",
+      "value": "4.27x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 51050 → 218049 (4.27x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-arms fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 22500 → 90000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-arms build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 217546 → 882027 (4.05x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-patterns check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 1000 → 4000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-patterns fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 27500 → 110000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-patterns build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 1000 → 4000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "range-patterns check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 226539 → 925303 (4.08x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "range-patterns fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 59000 → 236000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "range-patterns build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 924143 → 3720810 (4.03x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "wide-struct check",
+      "value": "4.14x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 39672 → 164247 (4.14x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "wide-struct fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 27000 → 108000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "wide-struct build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 268628 → 1078692 (4.02x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "call-args check",
+      "value": "4.23x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 4157 → 17576 (4.23x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "call-args fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 2400 → 9600 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "call-args build",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 23027 → 93397 (4.06x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "binary-chain check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 2000 → 8000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "binary-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 2000 → 8000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "binary-chain build",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 37283 → 149434 (4.01x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "interpolation check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 1500 → 6000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "interpolation fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 1500 → 6000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "interpolation build",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 892207 → 3629061 (4.07x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "list-literal check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "join_work 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "list-literal fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 6000 → 24000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "list-literal build",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 61126 → 249286 (4.08x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "method-chain check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "trait_lookup 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "method-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 8000 → 32000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "method-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "trait_lookup 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "pipe-chain check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "pipe-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 3500 → 14000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "pipe-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "question-chain check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "question-chain fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 8500 → 34000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "question-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "scope_probes 500 → 2000 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "if-nest check",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)"
+    },
+    {
+      "metric": "scale",
+      "name": "if-nest fmt",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)"
+    },
+    {
+      "metric": "scale",
+      "name": "if-nest build",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)"
+    },
+    {
+      "metric": "scale",
+      "name": "block-nest check",
+      "value": "12.23x",
+      "target": "≤ 15.29x",
+      "status": "pass",
+      "note": "lexed_bytes 2240 → 27392 (12.23x, limit 15.29x)"
+    },
+    {
+      "metric": "scale",
+      "name": "block-nest fmt",
+      "value": "12.23x",
+      "target": "≤ 15.29x",
+      "status": "pass",
+      "note": "lexed_bytes 2240 → 27392 (12.23x, limit 15.29x)"
+    },
+    {
+      "metric": "scale",
+      "name": "block-nest build",
+      "value": "12.23x",
+      "target": "≤ 15.29x",
+      "status": "pass",
+      "note": "lexed_bytes 2240 → 27392 (12.23x, limit 15.29x)"
+    },
+    {
+      "metric": "scale",
+      "name": "for-nest check",
+      "value": "11.60x",
+      "target": "≤ 14.5x",
+      "status": "pass",
+      "note": "lexed_bytes 1616 → 18752 (11.60x, limit 14.50x)"
+    },
+    {
+      "metric": "scale",
+      "name": "for-nest fmt",
+      "value": "11.60x",
+      "target": "≤ 14.5x",
+      "status": "pass",
+      "note": "lexed_bytes 1616 → 18752 (11.60x, limit 14.50x)"
+    },
+    {
+      "metric": "scale",
+      "name": "for-nest build",
+      "value": "11.60x",
+      "target": "≤ 14.5x",
+      "status": "pass",
+      "note": "lexed_bytes 1616 → 18752 (11.60x, limit 14.50x)"
+    },
+    {
+      "metric": "scale",
+      "name": "while-nest check",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)"
+    },
+    {
+      "metric": "scale",
+      "name": "while-nest fmt",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)"
+    },
+    {
+      "metric": "scale",
+      "name": "while-nest build",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)"
+    },
+    {
+      "metric": "scale",
+      "name": "match-nest check",
+      "value": "12.83x",
+      "target": "≤ 16.03x",
+      "status": "pass",
+      "note": "lexed_bytes 4176 → 53568 (12.83x, limit 16.03x)"
+    },
+    {
+      "metric": "scale",
+      "name": "match-nest fmt",
+      "value": "12.83x",
+      "target": "≤ 16.03x",
+      "status": "pass",
+      "note": "lexed_bytes 4176 → 53568 (12.83x, limit 16.03x)"
+    },
+    {
+      "metric": "scale",
+      "name": "match-nest build",
+      "value": "12.83x",
+      "target": "≤ 16.03x",
+      "status": "pass",
+      "note": "lexed_bytes 4176 → 53568 (12.83x, limit 16.03x)"
+    },
+    {
+      "metric": "scale",
+      "name": "closure-nest check",
+      "value": "9.16x",
+      "target": "≤ 11.45x",
+      "status": "pass",
+      "note": "lexed_bytes 930 → 8520 (9.16x, limit 11.45x)"
+    },
+    {
+      "metric": "scale",
+      "name": "closure-nest fmt",
+      "value": "9.16x",
+      "target": "≤ 11.45x",
+      "status": "pass",
+      "note": "lexed_bytes 930 → 8520 (9.16x, limit 11.45x)"
+    },
+    {
+      "metric": "scale",
+      "name": "closure-nest build",
+      "value": "9.16x",
+      "target": "≤ 11.45x",
+      "status": "pass",
+      "note": "lexed_bytes 930 → 8520 (9.16x, limit 11.45x)"
+    },
+    {
+      "metric": "scale",
+      "name": "option-nest check",
+      "value": "4.19x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1724 → 7230 (4.19x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "option-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "option-nest build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 13169 → 52677 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "list-type-nest check",
+      "value": "4.18x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 902 → 3774 (4.18x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "list-type-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "list-type-nest build",
+      "value": "4.17x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 5434 → 22682 (4.17x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-nest check",
+      "value": "4.30x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1160 → 4984 (4.30x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-nest build",
+      "value": "4.80x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 6254 → 30034 (4.80x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "paren-nest check",
+      "value": "3.61x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "allocs 371 → 1341 (3.61x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "paren-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "paren-nest build",
+      "value": "3.77x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1229 → 4631 (3.77x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "arith-nest check",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 419 → 1679 (4.01x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "arith-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "arith-nest build",
+      "value": "4.70x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 6441 → 30252 (4.70x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bool-nest check",
+      "value": "3.95x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 377 → 1490 (3.95x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bool-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "bool-nest build",
+      "value": "4.30x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 3838 → 16493 (4.30x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bit-nest check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 512 → 2048 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bit-nest fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 512 → 2048 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "bit-nest build",
+      "value": "4.16x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 11563 → 48067 (4.16x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1911 → 7779 (4.07x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 336 → 1344 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest build",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 13159 → 52715 (4.01x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest-string check",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1932 → 7802 (4.04x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest-string fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 384 → 1536 (4.00x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest-string build",
+      "value": "4.31x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "control 406 → 1750 (4.31x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "if-expr-nest check",
+      "value": "3.75x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 361 → 1353 (3.75x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "if-expr-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "if-expr-nest build",
+      "value": "3.88x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "use_facts 667 → 2587 (3.88x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "call-nest check",
+      "value": "3.85x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 522 → 2012 (3.85x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "call-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "call-nest build",
+      "value": "3.13x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 4192 → 13134 (3.13x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "index-nest check",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "index-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "index-nest build",
+      "value": "3.85x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 3323 → 12791 (3.85x, limit 5.00x)"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-nest check",
+      "value": "10.74x",
+      "target": "≤ 13.42x",
+      "status": "pass",
+      "note": "lexed_bytes 1824 → 19584 (10.74x, limit 13.42x)"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-nest fmt",
+      "value": "10.74x",
+      "target": "≤ 13.42x",
+      "status": "pass",
+      "note": "lexed_bytes 1824 → 19584 (10.74x, limit 13.42x)"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-nest build",
+      "value": "10.74x",
+      "target": "≤ 13.42x",
+      "status": "pass",
+      "note": "lexed_bytes 1824 → 19584 (10.74x, limit 13.42x)"
+    },
+    {
+      "metric": "scale",
+      "name": "module-path-nest check",
+      "value": "10.95x",
+      "target": "≤ 14.36x",
+      "status": "pass",
+      "note": "lexed_bytes 1326 → 14526 (10.95x, limit 14.36x)"
+    },
+    {
+      "metric": "scale",
+      "name": "module-path-nest fmt",
+      "value": "11.49x",
+      "target": "≤ 14.36x",
+      "status": "pass",
+      "note": "lexed_bytes 1231 → 14143 (11.49x, limit 14.36x)"
+    },
+    {
+      "metric": "scale",
+      "name": "module-path-nest build",
+      "value": "10.95x",
+      "target": "≤ 14.36x",
+      "status": "pass",
+      "note": "lexed_bytes 1326 → 14526 (10.95x, limit 14.36x)"
+    },
+    {
+      "metric": "scale",
+      "name": "coverage: node kinds",
+      "value": "122/122",
+      "target": "122/122",
+      "status": "pass",
+      "note": "exempt: Error"
+    },
+    {
+      "metric": "scale",
+      "name": "coverage: node kinds repeated",
+      "value": "113/122",
+      "target": "reported",
+      "status": "pass",
+      "note": "in no repeat shape: ReturnStmt, RangeExpr, LogicalOrExpr, LogicalAndExpr, BitwiseOrExpr, BitwiseXorExpr, BitwiseAndExpr, ShiftExpr, WhileExpr; exempt: Error"
+    },
+    {
+      "metric": "scale",
+      "name": "coverage: node kinds nested",
+      "value": "59/122",
+      "target": "reported",
+      "status": "pass",
+      "note": "in no nest shape: EnumDecl, TraitDecl, ImplDecl, TypeDecl, TestsBlock, Decorator, DefaultValue, ConstParameter, LifetimeParameter, BoundList, WhereClause, WhereBound, TypeDefault, ConstArgument, AssociatedTypeBinding, NamedArgument, EmbeddedField, EnumVariant, VariantSharedData, AssociatedTypeDecl, Derivation, DiscardStmt, BreakStmt, ContinueStmt, UsingStmt, ElseIfClause, MatchGuard, PipeExpr, RefExpr, DerefExpr, PowerExpr, TryExpr, SuspendExpr, PathExpr, TypeArgsExpr, TrailingCallExpr, PlaceholderExpr, MapExpr, MapEntry, SpreadExpr, ComprehensionExpr, ComprehensionFor, ComprehensionIf, ContextExpr, ContextEntry, Interpolation, LiteralPattern, NamedPattern, DataPattern, DataPatternField, SpreadPattern, RangePattern, DynType, ImplType, RefType, UnionType, ParenType, FunctionType, ProjectionType, ContextType, RestType, InferType, MarkerBound; exempt: Error"
+    },
+    {
+      "metric": "recheck-precision",
+      "name": "modules rechecked, private body edit",
+      "value": "1",
+      "target": "≤ 1",
+      "status": "pass"
+    },
+    {
+      "metric": "recheck-precision",
+      "name": "modules rechecked, public signature edit",
+      "value": "3",
+      "target": "≤ 3",
+      "status": "pass",
+      "note": "m004 and its dependents"
+    },
+    {
+      "metric": "errors-per-run",
+      "name": "semantic: 10 mistakes reported once",
+      "value": "10 of 10",
+      "target": "all, once",
+      "status": "pass",
+      "note": "0 reported twice or more; 0 on other lines"
+    },
+    {
+      "metric": "errors-per-run",
+      "name": "mixed: 10 mistakes reported once",
+      "value": "10 of 10",
+      "target": "all, once",
+      "status": "pass",
+      "note": "0 reported twice or more; 0 on other lines"
+    },
+    {
+      "metric": "diag-location",
+      "name": "diagnostics on the mistake's line",
+      "value": "98.5%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "67 of 68; misses: operator-line-break@9"
+    },
+    {
+      "metric": "fixit-safety",
+      "name": "fix-its that add no error",
+      "value": "100.0%",
+      "target": "≥ 100.0%",
+      "status": "pass",
+      "note": "37 of 37 safe"
+    },
+    {
+      "metric": "fmt",
+      "name": "hd fmt, 10k lines",
+      "value": "25 ms",
+      "target": "≤ 200 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "fmt",
+      "name": "second hd fmt changes nothing",
+      "value": "no change",
+      "target": "idempotent",
+      "status": "pass"
+    },
+    {
+      "metric": "check-cost",
+      "name": "checked run time / unchecked run time",
+      "value": "2.31x",
+      "target": "≤ 1.30x",
+      "status": "fail",
+      "note": "median of 7 interleaved paired ratios; checked 312 ms, unchecked 135 ms"
+    },
+    {
+      "metric": "dev-speed",
+      "name": "geomean dev / optimized",
+      "value": "1.71x",
+      "target": "≤ 4.00x",
+      "status": "pass",
+      "note": "fib 0.98x, sum 2.53x, string-build 3.15x, map 1.22x, sort 1.53x"
+    },
+    {
+      "metric": "dev-speed",
+      "name": "worst case dev / optimized",
+      "value": "3.15x",
+      "target": "≤ 10.00x",
+      "status": "pass",
+      "note": "string-build"
+    },
+    {
+      "metric": "resources",
+      "name": "warm check, 10k lines: CPU time",
+      "value": "0.0 ms",
+      "target": "≤ 200 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "resources",
+      "name": "warm check, 10k lines: peak RSS",
+      "value": "26.6 MB",
+      "target": "≤ 50.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "resources",
+      "name": "check, small, cold",
+      "value": "0.18 CPU-s, 92.4 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 119 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "check, small, warm",
+      "value": "0.00 CPU-s, 26.3 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 7.0 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "test, small, cold",
+      "value": "1.07 CPU-s, 186.7 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 577 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "test, small, warm",
+      "value": "0.02 CPU-s, 48.8 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 19 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "build, small, cold",
+      "value": "0.99 CPU-s, 173.9 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 536 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "build, small, warm",
+      "value": "0.00 CPU-s, 26.5 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 7.0 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 10k, cold",
+      "value": "0.42 CPU-s, 128.3 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 239 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 10k, warm",
+      "value": "0.00 CPU-s, 26.6 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 8.0 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 10k, cold",
+      "value": "1.52 CPU-s, 230.5 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 854 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 10k, warm",
+      "value": "0.06 CPU-s, 64.2 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 42 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 10k, cold",
+      "value": "1.00 CPU-s, 176.7 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 543 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 10k, warm",
+      "value": "0.00 CPU-s, 26.8 MB",
+      "target": "completes ≤ 30 s",
+      "status": "pass",
+      "note": "wall 7.0 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 50k, cold",
+      "value": "1.37 CPU-s, 282.9 MB",
+      "target": "completes ≤ 150 s",
+      "status": "pass",
+      "note": "wall 731 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 50k, warm",
+      "value": "0.01 CPU-s, 32.1 MB",
+      "target": "completes ≤ 150 s",
+      "status": "pass",
+      "note": "wall 12 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 50k, cold",
+      "value": "3.38 CPU-s, 433.0 MB",
+      "target": "completes ≤ 150 s",
+      "status": "pass",
+      "note": "wall 1994 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 50k, warm",
+      "value": "0.18 CPU-s, 112.0 MB",
+      "target": "completes ≤ 150 s",
+      "status": "pass",
+      "note": "wall 114 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 50k, cold",
+      "value": "1.02 CPU-s, 186.3 MB",
+      "target": "completes ≤ 150 s",
+      "status": "pass",
+      "note": "wall 560 ms"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 50k, warm",
+      "value": "0.01 CPU-s, 32.6 MB",
+      "target": "completes ≤ 150 s",
+      "status": "pass",
+      "note": "wall 13 ms"
+    },
+    {
+      "metric": "long-session",
+      "name": "RSS growth, REPL inputs 100 to 1000",
+      "value": "30.0 MB",
+      "target": "≤ 22.0 MB",
+      "status": "fail",
+      "note": "RSS 130.5 MB at input 100, 129.4 MB at input 1000; build per input 100 ms at 50, 90 ms at 1000; 4 KiB pages"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: wall time",
+      "value": "3.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: CPU time",
+      "value": "0.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: peak RSS",
+      "value": "9.8 MB",
+      "target": "≤ 10.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: wall time",
+      "value": "5.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: CPU time",
+      "value": "0.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: peak RSS",
+      "value": "17.5 MB",
+      "target": "≤ 10.0 MB",
+      "status": "fail"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: wall time",
+      "value": "5.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: CPU time",
+      "value": "0.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: peak RSS",
+      "value": "17.3 MB",
+      "target": "≤ 10.0 MB",
+      "status": "fail"
+    },
+    {
+      "metric": "concurrency",
+      "name": "p95 latency at N = 4 vs N = 1",
+      "value": "1.53x",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "p95 129 ms at N = 1; 4 cores; total CPU 360 ms"
+    },
+    {
+      "metric": "concurrency",
+      "name": "p95 latency at N = 16 vs N = 1",
+      "value": "2.89x",
+      "target": "≤ 6.00x",
+      "status": "pass",
+      "note": "p95 129 ms at N = 1; 4 cores; total CPU 1000 ms"
+    },
+    {
+      "metric": "concurrency",
+      "name": "total CPU growth exponent, N = 1 to 16",
+      "value": "0.58",
+      "target": "< 1.00 (sublinear)",
+      "status": "pass",
+      "note": "200 ms at N = 1, 1000 ms at N = 16"
+    },
+    {
+      "metric": "disk",
+      "name": "artifacts per worktree",
+      "value": "0.0 MB",
+      "target": "≤ 10.0 MB",
+      "status": "pass",
+      "note": "10 files; HD_CACHE 20.3 MB, shared per user, not counted"
+    },
+    {
+      "metric": "disk",
+      "name": "toolchain, once per machine",
+      "value": "37.5 MB",
+      "target": "recorded, no target",
+      "status": "pass",
+      "note": "toolchain files: /home/runner/work/hd-lang/hd-lang/target/dist/hd"
+    },
+    {
+      "metric": "parallel-speedup",
+      "name": "speedup, 50k lines, 4 threads vs 1",
+      "value": "2.18x",
+      "target": "≥ 2.40x",
+      "status": "fail",
+      "note": "by --jobs"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "dependency cache, 8 concurrent fetches: no corruption",
+      "value": "intact",
+      "target": "no corruption",
+      "status": "pass"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "dependency cache, 8 concurrent fetches: fetched once",
+      "value": "2",
+      "target": "≤ 2, one check's connections",
+      "status": "pass",
+      "note": "connections to the remote"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "compilation cache, 8 concurrent checks: no corruption",
+      "value": "intact",
+      "target": "no corruption",
+      "status": "pass"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "compilation cache, 8 concurrent checks: written once",
+      "value": "36 files",
+      "target": "the files of one check's cache",
+      "status": "pass",
+      "note": "one check alone: 36 files"
+    },
+    {
+      "metric": "cache-growth",
+      "name": "cache size after 100 edits, cap 5 MB",
+      "value": "4.5 MB",
+      "target": "≤ 5.0 MB",
+      "status": "pass",
+      "note": "cap set by HD_CACHE_MAX_SIZE"
+    },
+    {
+      "metric": "io-per-check",
+      "name": "source files read, warm check after one edit",
+      "value": "1",
+      "target": "≤ 1",
+      "status": "pass",
+      "note": "80 stat'ed; 79 source files; edited src/m039.hd"
+    },
+    {
+      "metric": "fetch-dedup",
+      "name": "connections to the remote, 4 worktrees",
+      "value": "2",
+      "target": "= the first worktree's",
+      "status": "pass",
+      "note": "the first worktree's: 2"
+    },
+    {
+      "metric": "proptest-perf",
+      "name": "property cases per second",
+      "value": "94k/s",
+      "target": "≥ 100k/s",
+      "status": "fail",
+      "note": "6000 extra cases took 64 ms; hd test, median of 3"
+    },
+    {
+      "metric": "proptest-perf",
+      "name": "time to shrink a known failure",
+      "value": "0.0 ms",
+      "target": "≤ 1000 ms",
+      "status": "pass",
+      "note": "shrink=500 minus shrink=0, median of 3"
+    },
+    {
+      "metric": "unit-test-perf",
+      "name": "1,000 unit tests, warm",
+      "value": "52 ms",
+      "target": "≤ 1000 ms",
+      "status": "pass",
+      "note": "the run reports 1000 of 1000 passed"
+    },
+    {
+      "metric": "unit-test-perf",
+      "name": "overhead per unit test",
+      "value": "0.0 ms",
+      "target": "≤ 1.0 ms",
+      "status": "pass",
+      "note": "100 tests: 20 ms"
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "setup per integration test program",
+      "value": "1.1 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "10 programs: 36 ms for 21 tests, 1.7 ms per test"
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "total time growth in programs",
+      "value": "0.464",
+      "target": "exponent < 1 (sublinear)",
+      "status": "pass",
+      "note": "beyond the 0-program run: 9.0 ms at 2, 19 ms at 10 programs"
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "cost per doc test",
+      "value": "5.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "10 doc tests: 66 ms; the run reports 11 of 11 passed"
+    },
+    {
+      "metric": "runtime",
+      "name": "geomean hd / Node",
+      "value": "0.22x",
+      "target": "≤ 1.50x",
+      "status": "pass",
+      "note": "5 cases"
+    },
+    {
+      "metric": "runtime",
+      "name": "fib: hd / Node",
+      "value": "0.42x",
+      "target": "≤ 3.00x",
+      "status": "pass",
+      "note": "hd 3.1 ms (p10 3.1, p90 3.2), Node 7.4 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "runtime",
+      "name": "sum: hd / Node",
+      "value": "0.08x",
+      "target": "≤ 3.00x",
+      "status": "pass",
+      "note": "hd 3.9 ms (p10 3.9, p90 4.0), Node 50 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "runtime",
+      "name": "string-build: hd / Node",
+      "value": "0.17x",
+      "target": "≤ 3.00x",
+      "status": "pass",
+      "note": "hd 0.9 ms (p10 0.9, p90 0.9), Node 5.4 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "runtime",
+      "name": "map: hd / Node",
+      "value": "0.47x",
+      "target": "≤ 3.00x",
+      "status": "pass",
+      "note": "hd 3.2 ms (p10 3.1, p90 3.2), Node 7.0 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "runtime",
+      "name": "sort: hd / Node",
+      "value": "0.23x",
+      "target": "≤ 3.00x",
+      "status": "pass",
+      "note": "hd 4.6 ms (p10 4.5, p90 4.8), Node 20 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "allocations",
+      "name": "counted loop, bytes per iteration",
+      "value": "0.00 B/iter",
+      "target": "0 allocations (< 1 B/iter)",
+      "status": "pass",
+      "note": "release build, run as hd FILE.wasm"
+    },
+    {
+      "metric": "allocations",
+      "name": "list loop, bytes per iteration",
+      "value": "0.00 B/iter",
+      "target": "0 allocations (< 1 B/iter)",
+      "status": "pass",
+      "note": "release build, run as hd FILE.wasm"
+    },
+    {
+      "metric": "allocations",
+      "name": "map loop, bytes per iteration",
+      "value": "0.02 B/iter",
+      "target": "0 allocations (< 1 B/iter)",
+      "status": "pass",
+      "note": "release build, run as hd FILE.wasm"
+    },
+    {
+      "metric": "allocations",
+      "name": "iterator chain, bytes per iteration",
+      "value": "0.00 B/iter",
+      "target": "≤ 1 allocation (≤ 32 B/iter)",
+      "status": "pass",
+      "note": "release build, run as hd FILE.wasm"
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "tiny program, release Wasm size",
+      "value": "5102 B",
+      "target": "≤ 2048 B",
+      "status": "fail",
+      "note": "benchmarks: fib 4821 B, sum 4593 B, string-build 7451 B, map 6708 B, sort 11950 B"
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "tiny program, start to first output",
+      "value": "3.0 ms",
+      "target": "≤ 5.0 ms",
+      "status": "pass",
+      "note": "release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "peak heap, map: hd / Node",
+      "value": "0.47x",
+      "target": "≤ 2.00x",
+      "status": "pass",
+      "note": "hd +6.5 MB, Node +13.7 MB over an empty program"
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "peak heap, string-build: hd / Node",
+      "value": "0.13x",
+      "target": "≤ 2.00x",
+      "status": "pass",
+      "note": "hd +2.5 MB, Node +19.6 MB over an empty program"
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "Console println, per call",
+      "value": "1.8 µs",
+      "target": "≤ 1.0 µs",
+      "status": "fail",
+      "note": "100000 calls; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "Fs read_text!, per call",
+      "value": "4.0 µs",
+      "target": "≤ 10 µs",
+      "status": "pass",
+      "note": "10000 calls; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "serde boundary (list_dir!), per call",
+      "value": "10 µs",
+      "target": "≤ 5.0 µs",
+      "status": "fail",
+      "note": "10000 calls; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "await of a ready value, per await",
+      "value": "0.00 ns",
+      "target": "≤ 100 ns",
+      "status": "pass",
+      "note": "-5.0 ns per iteration; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "all! of two ready tasks, throughput",
+      "value": "16.0M/s",
+      "target": "≥ 1.0M/s",
+      "status": "pass",
+      "note": "125 ns per iteration; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "race! of two ready tasks, throughput",
+      "value": "10.0M/s",
+      "target": "≥ 1.0M/s",
+      "status": "pass",
+      "note": "200 ns per iteration; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "serde-throughput",
+      "name": "JSON encode, hd / Node MB/s",
+      "value": "0.22x",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "median of 7 interleaved paired ratios; hd 131 MB/s (45488 B document), Node 601 MB/s; HD work 418 ms over 1260 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "serde-throughput",
+      "name": "JSON decode, hd / Node MB/s",
+      "value": "0.25x",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "median of 7 interleaved paired ratios; hd 56 MB/s (45488 B document), Node 218 MB/s; HD work 422 ms over 540 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "text-throughput",
+      "name": "string build, hd / Node MB/s",
+      "value": "6.16x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "median of 7 interleaved paired ratios; hd 1102 MB/s (1088890 B document), Node 174 MB/s; HD work 471 ms over 500 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "text-throughput",
+      "name": "split, hd / Node MB/s",
+      "value": "1.93x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "median of 7 interleaved paired ratios; hd 734 MB/s (1088890 B document), Node 362 MB/s; HD work 453 ms over 320 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "text-throughput",
+      "name": "regex find_all, hd / Node MB/s",
+      "value": "0.56x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "median of 7 interleaved paired ratios; hd 58 MB/s (1088890 B document), Node 104 MB/s; HD work 541 ms over 30 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "dead-code",
+      "name": "Wasm bytes per 1,000 lines",
+      "value": "5206 B",
+      "target": "≤ 10240 B",
+      "status": "pass",
+      "note": "11499 B at 1075 lines, 58359 B at 10076 lines; release build, run as hd FILE.wasm"
+    },
+    {
+      "metric": "dead-code",
+      "name": "no unused std in the program",
+      "value": "none",
+      "target": "none",
+      "status": "pass",
+      "note": "908 B either way; checked sizes, and import and export names"
+    },
+    {
+      "metric": "long-run-memory",
+      "name": "RSS growth after warm-up, 1 min",
+      "value": "0.0 MB",
+      "target": "≤ 10.0 MB",
+      "status": "pass",
+      "note": "17758000 requests; RSS 26.0 MB after warm-up, 26.0 MB at the end; release build, run as hd FILE.cwasm"
+    },
+    {
+      "metric": "conformance",
+      "name": "pass rate, known failures excluded",
+      "value": "100.0%",
+      "target": "≥ 100.0%",
+      "status": "pass",
+      "note": "10436 of 10436 unlisted cases passed"
+    },
+    {
+      "metric": "conformance",
+      "name": "listed known failures",
+      "value": "0",
+      "target": "≤ 0",
+      "status": "pass",
+      "note": "KNOWN_FAILURES.tsv"
+    },
+    {
+      "metric": "incremental-soundness",
+      "name": "incremental equals clean, after each edit",
+      "value": "100.0%",
+      "target": "≥ 100.0%",
+      "status": "pass",
+      "note": "20 of 20 runs matched over 16 edits"
+    }
+  ],
+  "machine": {
+    "runner": "ubuntu-latest",
+    "cpus": 4,
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C"
+  }
+}
