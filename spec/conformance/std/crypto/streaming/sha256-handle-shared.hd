@@ -5,16 +5,16 @@
 use std.crypto.sha256.{Sha256, sha256}
 
 fn feed(hasher: *mut Sha256, bytes: List[u8]) -> void:
-    _ := hasher.update(bytes)
+    _ := hasher.update(&bytes)
 
 pub fn main() -> void $ Console:
     hasher := Sha256::new()
     alias := hasher
-    _ := alias.update([97])
+    _ := alias.update(&[97])
     feed(hasher, [98, 99])
     println(
-        "${hasher.finish() == sha256([97, 98, 99])} ${alias is hasher} ${Sha256::new() is hasher}",
+        "${hasher.finish() == sha256(&[97, 98, 99])} ${alias is hasher} ${Sha256::new() is hasher}",
     )
     keyed := Sha256::hmac([107])
     feed(keyed, [97])
-    println(keyed.finish() == Sha256::hmac([107]).update([97]).finish())
+    println(keyed.finish() == Sha256::hmac([107]).update(&[97]).finish())

@@ -16,7 +16,7 @@ impl Random for FixedBytes:
         out
 
 fn session() -> string $ Random:
-    hex_encode(fill(4))
+    hex_encode(&fill(4))
 
 tests:
     use std.testing.assert_equal

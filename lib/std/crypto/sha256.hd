@@ -11,7 +11,7 @@ use std.crypto.words_internal.{word_be as word}
 # The 32-byte SHA-256 digest of `bytes` (r-std-crypto.sha256).
 ## The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
 ## See [std-crypto.sha256](../../../spec/std/crypto.md#r-std-crypto.sha256).
-pub fn sha256(bytes: List[u8]) -> Digest:
+pub fn sha256(bytes: &List[u8]) -> Digest:
     Sha256::new().update(bytes).finish()
 
 type State = (u32, u32, u32, u32, u32, u32, u32, u32)
@@ -77,8 +77,8 @@ impl Sha256:
 
     ## Adds `bytes` to the message and returns the hasher, so calls chain.
     ## See [std-crypto.sha256.update-ref](../../../spec/std/crypto.md#r-std-crypto.sha256.update-ref).
-    pub fn update(*mut self, bytes: List[u8]) -> *mut Sha256:
-        self.core.absorb(&bytes)
+    pub fn update(*mut self, bytes: &List[u8]) -> *mut Sha256:
+        self.core.absorb(bytes)
         self
 
     ## Returns the digest of every byte added so far, or the HMAC-SHA256 under the key of `hmac`. The hasher is unchanged, so it can take more bytes.

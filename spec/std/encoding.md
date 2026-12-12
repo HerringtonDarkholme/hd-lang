@@ -27,7 +27,7 @@ in `text.bytes().collect()`.
 use std.encoding.hex.hex_encode
 
 fn hex_of(text: string) -> string:
-    hex_encode(text.bytes().collect())
+    hex_encode(&text.bytes().collect())
 ```
 
 ## Hex
@@ -39,7 +39,7 @@ use std.encoding.DecodeError
 use std.encoding.hex.{hex_decode, hex_encode}
 
 fn fingerprint(text: string) -> string:
-    hex_encode(text.bytes().collect())  # "666f6f" for "foo"
+    hex_encode(&text.bytes().collect())  # "666f6f" for "foo"
 
 fn key(text: string) -> List[u8]:
     match hex_decode(text):
@@ -49,7 +49,7 @@ fn key(text: string) -> List[u8]:
 
 | Rule | Function | Result |
 | --- | --- | --- |
-| r[std-encoding.hex.encode] `hex_encode` | `pub fn hex_encode(bytes: List[u8]) -> string` | the hex text of `bytes` |
+| r[std-encoding.hex.encode] `hex_encode` | `pub fn hex_encode(bytes: &List[u8]) -> string` | the hex text of `bytes` |
 | r[std-encoding.hex.decode] `hex_decode` | `pub fn hex_decode(text: string) -> Result[List[u8], DecodeError]` | `.Ok` of the bytes that `text` writes, or `.Err` of the first error |
 
 1. r[std-encoding.hex.encode.digits] `hex_encode` writes each byte in order as two digits, its high four bits first. The digits are `0` to `9` and the lowercase `a` to `f`.
@@ -86,10 +86,10 @@ use std.encoding.DecodeError
 use std.encoding.base64.Base64
 
 fn token(bytes: List[u8]) -> string:
-    Base64.Standard.encode(bytes)  # "Zm9vYg==" for the bytes of "foob"
+    Base64.Standard.encode(&bytes)  # "Zm9vYg==" for the bytes of "foob"
 
 fn jwt_part(bytes: List[u8]) -> string:
-    Base64.UrlNoPad.encode(bytes)  # "Zm9vYg" for the bytes of "foob"
+    Base64.UrlNoPad.encode(&bytes)  # "Zm9vYg" for the bytes of "foob"
 
 fn payload(text: string) -> Result[List[u8], DecodeError]:
     Base64.UrlNoPad.decode(text)
@@ -106,7 +106,7 @@ fn payload(text: string) -> Result[List[u8], DecodeError]:
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-encoding.base64.encode] `encode` | `pub fn encode(self, bytes: List[u8]) -> string` | the base64 text of `bytes` in the encoding `self` |
+| r[std-encoding.base64.encode] `encode` | `pub fn encode(self, bytes: &List[u8]) -> string` | the base64 text of `bytes` in the encoding `self` |
 | r[std-encoding.base64.decode] `decode` | `pub fn decode(self, text: string) -> Result[List[u8], DecodeError]` | `.Ok` of the bytes that `text` writes in the encoding `self`, or `.Err` of the first error |
 
 1. r[std-encoding.base64.alphabet] The alphabets differ in the symbols for the values 62 and 63 only.
@@ -130,7 +130,7 @@ fn payload(text: string) -> Result[List[u8], DecodeError]:
 use std.encoding.base64.Base64
 
 fn token(bytes: List[u8]) -> string:
-    Base64.Standard.encode(bytes)
+    Base64.Standard.encode(&bytes)
 
 fn padded() -> List[string]:
     [token("f".bytes().collect()), token("fo".bytes().collect()), token("foo".bytes().collect())]

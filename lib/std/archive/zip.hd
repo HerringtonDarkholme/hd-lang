@@ -537,7 +537,7 @@ impl EntryReader:
         self.produced += u64(out.len())
         if self.produced > self.entry.size:
             return .Err(.Mismatch(name))
-        self.check = crc32(out, self.check)
+        self.check = crc32(&out, self.check)
         if out.is_empty():
             self.done = true
             if self.produced != self.entry.size || self.check != self.entry.crc32:
@@ -814,7 +814,7 @@ impl[W < Write] Write for Writer[W]:
         let mut entry = match self.current:
             .Some(found) => found
             .None => return .Err(.Other("zip: write before start_file"))
-        entry.check = crc32(bytes, entry.check)
+        entry.check = crc32(&bytes, entry.check)
         entry.size += u64(bytes.len())
         out := match entry.compressor:
             .Some(compressor) => compressor.compress(bytes)

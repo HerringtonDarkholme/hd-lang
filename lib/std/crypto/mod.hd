@@ -17,7 +17,7 @@ impl Digest:
     ## The digest as lowercase hex text, two digits per byte.
     ## See [std-crypto.digest.to-hex](../../../spec/std/crypto.md#r-std-crypto.digest.to-hex).
     pub fn to_hex(self) -> string:
-        hex_encode(self.bytes)
+        hex_encode(&self.bytes)
 
 # Constant time over the bytes (r-std-crypto.digest.eq): the loop never
 # exits early and no branch reads a byte value. The lengths are compared

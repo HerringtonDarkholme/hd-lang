@@ -41,7 +41,7 @@ impl Base64:
     # (r-std-encoding.base64.encode.groups).
     ## The bytes as text in this encoding.
     ## See [std-encoding.base64.encode](../../../spec/std/encoding.md#r-std-encoding.base64.encode).
-    pub fn encode(self, bytes: List[u8]) -> string:
+    pub fn encode(self, bytes: &List[u8]) -> string:
         size := bytes.len()
         whole := size / 3
         rest := size - whole * 3
@@ -53,7 +53,7 @@ impl Base64:
         # 16 bytes, one vector, is the cutoff: a tuning constant (bench,
         # SIMD stage 5), not a limit.
         if size >= 16:
-            steps = self.encode_vectors(&bytes, &mut codes)
+            steps = self.encode_vectors(bytes, &mut codes)
         let index = steps * 12
         let at = steps * 16
         while index + 3 <= size:
@@ -460,7 +460,7 @@ tests:
         [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]
 
     fn check_both(encoding: Base64, bytes: List[u8]) -> void:
-        text := encoding.encode(bytes)
+        text := encoding.encode(&bytes)
         assert_equal(
             text,
             oracle_encode(encoding, bytes),
@@ -483,7 +483,7 @@ tests:
     ):
         for encoding in encodings():
             # 64 bytes: five whole steps, then a tail with padding.
-            good := encoding.encode(random_bytes(64, 5))
+            good := encoding.encode(&random_bytes(64, 5))
             # Every position of the first step, then the step edges, the
             # tail and the padding.
             let mut places: List[usize] = [for at in 0..16 => at]

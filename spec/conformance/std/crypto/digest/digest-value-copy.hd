@@ -6,8 +6,8 @@ use std.crypto.{Digest}
 use std.crypto.sha256.{sha256}
 
 pub fn main() -> void $ Console:
-    let mut digest = sha256([97, 98, 99])
+    let mut digest = sha256(&[97, 98, 99])
     copy := digest.clone()
     digest.bytes = []
-    println("${copy == sha256([97, 98, 99])} ${digest.bytes.len()}")
+    println("${copy == sha256(&[97, 98, 99])} ${digest.bytes.len()}")
     println(copy == digest)

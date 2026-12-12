@@ -24,7 +24,7 @@ fn summary!(gzipped: List[string]) -> List[string]:
             let mut lines: List[string] = []
             for e in archive.entries():
                 body := match archive.read!(e, 1 << 20):
-                    .Ok(b) => "${b.len()}:${md5(b).to_hex().slice(0, 8)}"
+                    .Ok(b) => "${b.len()}:${md5(&b).to_hex().slice(0, 8)}"
                     .Err(error) => "ERR $error"
                 lines.push(
                     "${e.name}|${debug(e.method)}|${e.size}|${e.compressed_size}|${e.crc32:x}|${e.modified.unix_milliseconds()}|${debug(e.mode)}|$body",

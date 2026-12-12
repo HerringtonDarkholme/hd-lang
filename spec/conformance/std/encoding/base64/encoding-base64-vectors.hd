@@ -10,7 +10,7 @@ fn bytes_of(text: string) -> List[u8]:
     text.bytes().collect()
 
 fn token(encoding: Base64, bytes: List[u8]) -> string:
-    encoding.encode(bytes)
+    encoding.encode(&bytes)
 
 fn payload(encoding: Base64, text: string) -> Result[List[u8], DecodeError]:
     encoding.decode(text)
@@ -87,8 +87,8 @@ tests:
         while count < 12:
             for encoding in [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]:
                 assert_equal(
-                    payload(encoding, token(encoding, bytes)),
-                    .Ok(bytes),
+                    payload(encoding, encoding.encode(&bytes)).as_ref(),
+                    .Ok(&bytes),
                     reason="round trip",
                 )
             bytes.push(u8(count * 29 + 200))

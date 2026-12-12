@@ -22,7 +22,7 @@ See [std-encoding.base64.variants](../../../spec/std/encoding.md#r-std-encoding.
 ### `Base64.encode`
 
 ```hd
-pub fn encode(self, bytes: List[u8]) -> string
+pub fn encode(self, bytes: &List[u8]) -> string
 ```
 
 The bytes as text in this encoding.

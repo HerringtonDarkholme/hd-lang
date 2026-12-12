@@ -140,23 +140,23 @@ tests:
             )
             assert(result.is_ok(), reason="a client that stopped reading is no server error")
         assert_equal(
-            *log,
-            [
+            &*log,
+            &[
                 "write 2 at 5000: the client read nothing for 5s",
                 "write 2 at 10000: the client read nothing for 5s",
             ],
             reason="one chunk read, one waiting, the next write fails after the deadline",
         )
         assert_equal(
-            *finished,
-            [(1, RequestEnd.Failed), (2, RequestEnd.Failed)],
+            &*finished,
+            &[(1, RequestEnd.Failed), (2, RequestEnd.Failed)],
             reason="the worker moved on to the next request",
         )
 
     it("an upload over `body` is TooLarge to whole-body readers and whole to reader()"):
         server := ScriptedServer::new()
         url := Url::parse("http://localhost/sum").expect("fixture URL")
-        server.send(Request::post(url).set_bytes("0123456789".to_utf8()))
+        server.send(Request::post(url.clone()).set_bytes("0123456789".to_utf8()))
         server.send(Request::post(url).set_bytes("0123".to_utf8()))
         seen := box::[List[Result[List[u8], BodyError]]]([])
         $.with(HttpServer=server.with_limits(ServerLimits { body: 4 })):
@@ -165,9 +165,9 @@ tests:
                 checksum!(request)
             )
                 .expect("queue")
-        assert_equal(seen[0], .Err(BodyError.TooLarge(4)), reason="longer than the limit")
-        assert_equal(seen[1], .Ok("0123".to_utf8()), reason="at the limit")
-        whole := Sha256::new().update("0123456789".to_utf8()).finish().to_hex()
+        assert_equal(&seen[0], &.Err(BodyError.TooLarge(4)), reason="longer than the limit")
+        assert_equal(&seen[1], &.Ok("0123".to_utf8()), reason="at the limit")
+        whole := Sha256::new().update(&"0123456789".to_utf8()).finish().to_hex()
         assert_equal(server.responses()[0].text(), .Ok(whole), reason="TooLarge did not claim it")
         assert_equal(
             server.responses()[1].status.code(),

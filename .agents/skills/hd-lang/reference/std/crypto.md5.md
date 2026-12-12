@@ -9,7 +9,7 @@ The MD5 digest of bytes, per RFC 1321.
 ## `md5`
 
 ```hd
-pub fn md5(bytes: List[u8]) -> Digest
+pub fn md5(bytes: &List[u8]) -> Digest
 ```
 
 The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
@@ -40,7 +40,7 @@ See [std-crypto.md5.hasher](../../../spec/std/crypto.md#r-std-crypto.md5.hasher)
 ### `Md5.update`
 
 ```hd
-pub fn update(*mut self, bytes: List[u8]) -> *mut Md5
+pub fn update(*mut self, bytes: &List[u8]) -> *mut Md5
 ```
 
 Adds `bytes` to the message and returns the hasher, so calls chain.

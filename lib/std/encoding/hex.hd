@@ -19,7 +19,7 @@ use std.simd.{Mask, Simd, lookup16}
 # Lowercase hex, two digits per byte (r-std-encoding.hex.encode).
 ## The bytes as lowercase hex text, two digits per byte.
 ## See [std-encoding.hex.encode](../../../spec/std/encoding.md#r-std-encoding.hex.encode).
-pub fn hex_encode(bytes: List[u8]) -> string:
+pub fn hex_encode(bytes: &List[u8]) -> string:
     size := bytes.len()
     # 16 bytes, one vector, is the cutoff: a tuning constant (bench, SIMD
     # stage 5), not a limit.
@@ -39,7 +39,7 @@ pub fn hex_encode(bytes: List[u8]) -> string:
 # the step before, as `size >= 16`. Kept out of line, so the byte loop's
 # caller does not take its body.
 @inline(.Never)
-fn encode_vectors(bytes: List[u8]) -> string:
+fn encode_vectors(bytes: &List[u8]) -> string:
     size := bytes.len()
     let mut codes = List::[u8]::filled(size * 2, 0)
     input := bytes
@@ -51,7 +51,7 @@ fn encode_vectors(bytes: List[u8]) -> string:
     while true:
         if size - index < 16:
             index = size - 16
-        byte := Simd::[u8, 16]::load(&input, index)
+        byte := Simd::[u8, 16]::load(input, index)
         let (first, second) = lookup16(digits, byte >> 4).interleave(lookup16(digits, byte & low))
         first.store(&mut codes, index * 2)
         second.store(&mut codes, index * 2 + 16)
@@ -195,7 +195,7 @@ tests:
         out
 
     fn check_both(bytes: List[u8]) -> void:
-        text := hex_encode(bytes)
+        text := hex_encode(&bytes)
         assert_equal(text, oracle_encode(bytes), reason="encode at ${bytes.len()}")
         assert_equal(hex_decode(text), oracle_decode(text), reason="decode at ${bytes.len()}")
         upper := text.upper()
@@ -205,12 +205,12 @@ tests:
         for count in 0..301:
             check_both(random_bytes(count, u64(count)))
         check_both(random_bytes(1 << 20, 1))
-        let odd = hex_encode(random_bytes(40, 2))
+        let odd = hex_encode(&random_bytes(40, 2))
         odd = "${odd}a"
         assert_equal(hex_decode(odd), oracle_decode(odd), reason="odd length")
 
     it("decode reports the first bad character at every position of three steps"):
-        good := hex_encode(random_bytes(48, 3))
+        good := hex_encode(&random_bytes(48, 3))
         for at in 0..96:
             for code in [0u8, 32, 47, 58, 64, 71, 96, 103, 127]:
                 let mut codes = good.to_utf8()

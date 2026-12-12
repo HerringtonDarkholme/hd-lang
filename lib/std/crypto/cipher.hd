@@ -412,7 +412,7 @@ tests:
         x := field_words(&vector("0388dace60b6a392f328c2b971b2fe78"))
         h := field_words(&vector("66e94bd4ef8a2c3b884cfa59ca342b2e"))
         assert_equal(
-            hex_encode(field_bytes(field_multiply(x, h))),
+            hex_encode(&field_bytes(field_multiply(x, h))),
             "5e2ec746917062882c85b0685353deb7",
             reason="GCM field product",
         )
@@ -604,7 +604,7 @@ tests:
             associated := vector(associated)
             plaintext := vector(plain)
             sealed := cipher.seal(nonce, plaintext, associated)
-            assert_equal(hex_encode(sealed), expected, reason="NIST ciphertext and tag")
+            assert_equal(hex_encode(&sealed), expected, reason="NIST ciphertext and tag")
             assert(cipher.open(nonce, sealed, associated) == .Ok(plaintext), reason="NIST open")
 
     it("general GCM nonce path follows Go's 1-byte and 128-byte vectors"):
@@ -651,7 +651,7 @@ tests:
             plain := vector(plaintext)
             associated := vector(associated)
             actual := cipher.seal(nonce, plain, associated)
-            assert_equal(hex_encode(actual), expected, reason="general nonce")
+            assert_equal(hex_encode(&actual), expected, reason="general nonce")
             assert(
                 cipher.open(nonce, actual, associated) == .Ok(plain),
                 reason="general nonce open",

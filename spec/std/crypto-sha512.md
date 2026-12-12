@@ -9,18 +9,18 @@ Status: standard library specification draft.
 use std.crypto.sha512.{sha512, Sha512}
 
 fn checksum(message: List[u8]) -> string:
-    sha512(message).to_hex()
+    sha512(&message).to_hex()
 
 fn chunks(first: List[u8], second: List[u8]) -> string:
-    Sha512::new().update(first).update(second).finish().to_hex()
+    Sha512::new().update(&first).update(&second).finish().to_hex()
 ```
 
 1. r[std-crypto-sha512.import] `std.crypto.sha512` declares `sha512` and `Sha512`, neither a prelude name.
-2. r[std-crypto-sha512.hash] `sha512(bytes: List[u8]) -> Digest` returns the SHA-512 digest of `bytes` in order, for messages shorter than 2¹²⁸ bits.
+2. r[std-crypto-sha512.hash] `sha512(bytes: &List[u8]) -> Digest` returns the SHA-512 digest of `bytes` in order, for messages shorter than 2¹²⁸ bits.
 3. r[std-crypto-sha512.result] The result is a [`Digest`](crypto.md#digest) containing 64 bytes, with each final state word written most significant byte first.
 4. r[std-crypto-sha512.streaming] `Sha512` is a struct with private fields, representing a streaming SHA-512 computation behind `*mut`.
 5. r[std-crypto-sha512.new] `Sha512::new() -> *mut Sha512` returns a fresh computation that has received no message bytes.
-6. r[std-crypto-sha512.update] `update(*mut self, bytes: List[u8]) -> *mut Sha512` appends `bytes` to the message and returns the same hasher.
+6. r[std-crypto-sha512.update] `update(*mut self, bytes: &List[u8]) -> *mut Sha512` appends `bytes` to the message and returns the same hasher.
 7. r[std-crypto-sha512.chunks] Splitting the message across `update` calls does not change the result.
 8. r[std-crypto-sha512.finish] `finish(&self) -> Digest` returns the digest so far without changing the hasher, which remains available for further input.
 9. r[std-crypto-sha512.oneshot] `sha512(bytes)` returns the same result as `Sha512::new().update(bytes).finish()`.
@@ -41,7 +41,7 @@ See also: [Crypto](crypto.md), [Encoding](encoding.md).
 use std.crypto.sha512.Sha512
 
 fn signature(key: List[u8], message: List[u8]) -> string:
-    Sha512::hmac(key).update(message).finish().to_hex()
+    Sha512::hmac(key).update(&message).finish().to_hex()
 ```
 
 1. r[std-crypto-sha512.hmac] `Sha512::hmac(key: List[u8]) -> *mut Sha512` returns a fresh computation whose `finish` returns HMAC-SHA512 under `key`, following RFC 2104.

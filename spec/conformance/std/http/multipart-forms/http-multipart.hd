@@ -110,7 +110,7 @@ tests:
         )
         assert_equal(
             first_boundary,
-            sha256(hashed).to_hex().slice(0, 60),
+            sha256(&hashed).to_hex().slice(0, 60),
             reason="60-character content hash",
         )
         same := encode(request(), Multipart::new().text("value", "plain")).expect("same encode")

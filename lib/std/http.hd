@@ -911,12 +911,11 @@ fn multipart_boundary(parts: &List[BufferedMultipartPart]) -> string:
     while true:
         hasher := Sha256::new()
         for part in parts:
-            hasher.update(multipart_part_header_bytes(part))
-            # The hasher consumes bytes that are still needed to encode the part.
-            hasher.update(part.bytes.clone())
-            hasher.update("\r\n".to_utf8())
+            hasher.update(&multipart_part_header_bytes(part))
+            hasher.update(&part.bytes)
+            hasher.update(&"\r\n".to_utf8())
         if counter > 0:
-            hasher.update(counter.to_string().to_utf8())
+            hasher.update(&counter.to_string().to_utf8())
         candidate := hasher.finish().to_hex().slice(0, 60)
         let collision = false
         for part in parts:

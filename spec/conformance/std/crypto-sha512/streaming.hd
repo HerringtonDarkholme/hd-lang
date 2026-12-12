@@ -2,10 +2,10 @@
 use std.crypto.sha512.{sha512, Sha512}
 
 fn checksum(message: List[u8]) -> string:
-    sha512(message).to_hex()
+    sha512(&message).to_hex()
 
 fn chunks(first: List[u8], second: List[u8]) -> string:
-    Sha512::new().update(first).update(second).finish().to_hex()
+    Sha512::new().update(&first).update(&second).finish().to_hex()
 
 tests:
     it("SHA-512 one-shot and streaming"):
@@ -20,19 +20,19 @@ tests:
             reason="FIPS abc",
         )
         message := [for index in 0..257 => u8(index)]
-        hasher := Sha512::new().update(message.slice(0, 112))
+        hasher := Sha512::new().update(&message.slice(0, 112))
         first := hasher.finish()
         assert(first == hasher.finish(), reason="non-destructive finish")
-        hasher.update(message.slice(112, message.len()))
-        assert(hasher.finish() == sha512(message), reason="multi-block continuation")
+        hasher.update(&message.slice(112, message.len()))
+        assert(hasher.finish() == sha512(&message), reason="multi-block continuation")
 
     it("HMAC-SHA512 accepts empty and overlong keys and streams"):
         key := [for _ in 0..131 => u8(0xaa)]
         let message: List[u8] = "Test Using Larger Than Block-Size Key - Hash Key First".bytes()
             .collect()
         expected := "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598"
-        hasher := Sha512::hmac(key).update(message.slice(0, 7))
-        hasher.update(message.slice(7, message.len()))
+        hasher := Sha512::hmac(key).update(&message.slice(0, 7))
+        hasher.update(&message.slice(7, message.len()))
         assert_equal(hasher.finish().to_hex(), expected, reason="RFC 4231 case 6")
         assert_equal(hasher.finish().to_hex(), expected, reason="repeat keyed finish")
-        assert(Sha512::hmac([]).update([]).finish().bytes.len() == 64, reason="empty key/message")
+        assert(Sha512::hmac([]).update(&[]).finish().bytes.len() == 64, reason="empty key/message")

@@ -8,7 +8,7 @@ fn counting(size: usize) -> List[u8]:
         bytes.push(u8(index * 7 + 3))
     bytes
 
-fn slice(bytes: List[u8], from: usize, to: usize) -> List[u8]:
+fn slice(bytes: &List[u8], from: usize, to: usize) -> List[u8]:
     let mut part: List[u8] = []
     for index in from..to:
         part.push(bytes[index])
@@ -20,17 +20,17 @@ fn repeated(byte: u8, count: usize) -> List[u8]:
         bytes.push(byte)
     bytes
 
-fn split_at(bytes: List[u8], cut: usize) -> bool:
+fn split_at(bytes: &List[u8], cut: usize) -> bool:
     streamed := Sha256::new()
-        .update(slice(bytes, 0, cut))
-        .update(slice(bytes, cut, bytes.len()))
+        .update(&slice(bytes, 0, cut))
+        .update(&slice(bytes, cut, bytes.len()))
         .finish()
     streamed == sha256(bytes)
 
-fn one_at_a_time(bytes: List[u8]) -> bool:
+fn one_at_a_time(bytes: &List[u8]) -> bool:
     hasher := Sha256::new()
     for byte in bytes:
-        hasher.update([byte])
+        hasher.update(&[*byte])
     hasher.finish() == sha256(bytes)
 
 tests:
@@ -43,29 +43,29 @@ tests:
             reason="the empty message",
         )
         assert(
-            Sha256::new().update([]).finish() == sha256([]),
+            Sha256::new().update(&[]).finish() == sha256(&[]),
             reason="an empty update changes nothing",
         )
 
     it("the NIST vectors in one update"):
         assert_equal(
-            Sha256::new().update([97, 98, 99]).finish().to_hex(),
+            Sha256::new().update(&[97, 98, 99]).finish().to_hex(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             reason="abc",
         )
         text := "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".bytes().collect()
         assert_equal(
-            Sha256::new().update(text).finish().to_hex(),
+            Sha256::new().update(&text).finish().to_hex(),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
             reason="448 bits",
         )
 
     it("the NIST vectors one byte at a time"):
-        assert(one_at_a_time([97, 98, 99]), reason="abc")
+        assert(one_at_a_time(&[97, 98, 99]), reason="abc")
         text := "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".bytes().collect()
-        assert(one_at_a_time(text), reason="448 bits")
+        assert(one_at_a_time(&text), reason="448 bits")
         assert_equal(
-            Sha256::new().update([97, 98, 99]).finish().to_hex(),
+            Sha256::new().update(&[97, 98, 99]).finish().to_hex(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             reason="abc again",
         )
@@ -73,13 +73,13 @@ tests:
     it("a split at every offset around the block boundaries"):
         bytes := counting(130)
         for cut in usize(0)..usize(131):
-            assert(split_at(bytes, cut), reason="a split at " + cut.to_string())
+            assert(split_at(&bytes, cut), reason="a split at " + cut.to_string())
 
     it("messages that end near a block boundary"):
         for size in [usize(0), 1, 54, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129]:
             bytes := counting(size)
-            assert(one_at_a_time(bytes), reason="one byte at a time, size " + size.to_string())
-            assert(split_at(bytes, size / 2), reason="halves, size " + size.to_string())
+            assert(one_at_a_time(&bytes), reason="one byte at a time, size " + size.to_string())
+            assert(split_at(&bytes, size / 2), reason="halves, size " + size.to_string())
 
     it("many updates of mixed sizes"):
         bytes := counting(1000)
@@ -88,17 +88,17 @@ tests:
         let step: usize = 1
         while at < bytes.len():
             to := if at + step < bytes.len(): at + step else: bytes.len()
-            hasher.update(slice(bytes, at, to))
+            hasher.update(&slice(&bytes, at, to))
             at = to
             step = step + 3
-        assert(hasher.finish() == sha256(bytes), reason="updates of growing size")
+        assert(hasher.finish() == sha256(&bytes), reason="updates of growing size")
 
     it("finish leaves the hasher unchanged"):
         hasher := Sha256::new()
-        hasher.update([97])
+        hasher.update(&[97])
         first := hasher.finish()
         assert(hasher.finish() == first, reason="finishing twice")
-        hasher.update([98, 99])
+        hasher.update(&[98, 99])
         assert_equal(
             hasher.finish().to_hex(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
@@ -107,4 +107,4 @@ tests:
 
     it("the one-shot digest is the streaming digest"):
         bytes := counting(200)
-        assert(sha256(bytes) == Sha256::new().update(bytes).finish(), reason="same digest")
+        assert(sha256(&bytes) == Sha256::new().update(&bytes).finish(), reason="same digest")

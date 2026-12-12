@@ -12,7 +12,7 @@ use std.crypto.words_internal.{rotl}
 # The 16-byte MD5 digest of `bytes` (r-std-crypto.md5).
 ## The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
 ## See [std-crypto.md5](../../../spec/std/crypto.md#r-std-crypto.md5).
-pub fn md5(bytes: List[u8]) -> Digest:
+pub fn md5(bytes: &List[u8]) -> Digest:
     Md5::new().update(bytes).finish()
 
 type State = (u32, u32, u32, u32)
@@ -60,8 +60,8 @@ impl Md5:
 
     ## Adds `bytes` to the message and returns the hasher, so calls chain.
     ## See [std-crypto.md5.hasher](../../../spec/std/crypto.md#r-std-crypto.md5.hasher).
-    pub fn update(*mut self, bytes: List[u8]) -> *mut Md5:
-        self.core.absorb(&bytes)
+    pub fn update(*mut self, bytes: &List[u8]) -> *mut Md5:
+        self.core.absorb(bytes)
         self
 
     ## Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.

@@ -224,9 +224,9 @@ impl Decompressor:
                 .Ok(_) => pass
                 .Err(offset) => return .Err(.Corrupt(self.body_offset + offset))
         if self.format == .Zlib:
-            self.check = adler32(out, self.check)
+            self.check = adler32(&out, self.check)
         else if self.format == .Gzip:
-            self.check = crc32(out, self.check)
+            self.check = crc32(&out, self.check)
             self.size = self.size.wrapping_add(u32(out.len()))
         if self.inflater.done() && self.inflater.pending() == 0:
             self.pending = self.inflater.unused()
@@ -323,7 +323,7 @@ fn header_length(bytes: &List[u8], format: Format) -> Result[usize?, CompressErr
         if n < at + 2:
             return .Ok(.None)
         stored := u32(bytes[at]) | (u32(bytes[at + 1]) << 8)
-        if crc32(bytes.slice(0, at)) & 65535 != stored:
+        if crc32(&bytes.slice(0, at)) & 65535 != stored:
             return .Err(invalid)
         at += 2
     .Ok(.Some(at))
@@ -362,9 +362,9 @@ impl Compressor:
     pub fn compress(&mut self, input: List[u8]) -> List[u8]:
         let mut out = self.start()
         if self.format == .Zlib:
-            self.check = adler32(input, self.check)
+            self.check = adler32(&input, self.check)
         else if self.format == .Gzip:
-            self.check = crc32(input, self.check)
+            self.check = crc32(&input, self.check)
             self.size = self.size.wrapping_add(u32(input.len()))
         self.deflater.write(&input)
         out.extend(self.deflater.take())

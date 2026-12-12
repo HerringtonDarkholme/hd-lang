@@ -2,10 +2,10 @@
 # Spec std/crypto SHA-256: std-crypto.sha256.fips, std-crypto.sha256.length, std-crypto.sha256.hex, std-crypto.digest.to-hex (ENCODING-SURFACE; task #224).
 use std.crypto.sha256.sha256
 fn checksum(text: string) -> string:
-    sha256(text.bytes().collect()).to_hex()
+    sha256(&text.bytes().collect()).to_hex()
 
 fn same_content(left: List[u8], right: List[u8]) -> bool:
-    sha256(left) == sha256(right)
+    sha256(&left) == sha256(&right)
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -30,7 +30,7 @@ tests:
         )
 
     it("32 bytes, high byte first"):
-        digest := sha256("abc".bytes().collect())
+        digest := sha256(&"abc".bytes().collect())
         assert_equal(digest.bytes.len(), 32, reason="32 bytes")
         assert_equal(digest.bytes[0], 0xba, reason="the high byte of the first word")
         assert_equal(digest.bytes[31], 0xad, reason="the low byte of the last word")
