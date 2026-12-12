@@ -1217,7 +1217,7 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
         if self.mapping():
             match self.reserved:
                 .Some(names) =>
-                    if names.get(key).is_some():
+                    if names.get(&(key)).copied().is_some():
                         return .Err(self.out.duplicate_key(key))
                 .None => pass
         self.out.key(key)
@@ -2333,7 +2333,7 @@ impl[T < Deserialize] Deserialize for List[T]:
         .Ok(found)
 
 # Keep handwritten Serialize: write the collection wire form rather than backing storage.
-impl[K < Copy & Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
+impl[K < Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
     fn regular() -> bool:
         K::distinct() && V::regular()
 
@@ -2345,7 +2345,7 @@ impl[K < Copy & Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
         out.end_map()
 
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
-impl[K < Copy & Eq & Hash & MapKey, V < Deserialize] Deserialize for Map[K, V]:
+impl[K < Eq & Hash & MapKey, V < Deserialize] Deserialize for Map[K, V]:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Map[K, V], R::Error]:
         input.begin_map()?
         let mut found: Map[K, V] = {}
@@ -2362,7 +2362,7 @@ impl[K < Copy & Eq & Hash & MapKey, V < Deserialize] Deserialize for Map[K, V]:
 # A set is a list of its elements in its iteration order
 # (r-std-serde.std.set-elements).
 # Keep handwritten Serialize: write the collection wire form rather than backing storage.
-impl[T < Copy & Eq & Hash & Serialize] Serialize for Set[T]:
+impl[T < Eq & Hash & Serialize] Serialize for Set[T]:
     fn regular() -> bool:
         T::regular()
 
@@ -2374,7 +2374,7 @@ impl[T < Copy & Eq & Hash & Serialize] Serialize for Set[T]:
 
 # A repeated element keeps one entry (r-std-serde.std.set-elements).
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
-impl[T < Copy & Eq & Hash & Deserialize] Deserialize for Set[T]:
+impl[T < Eq & Hash & Deserialize] Deserialize for Set[T]:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Set[T], R::Error]:
         input.begin_list()?
         let mut found: Set[T] = Set::new()

@@ -63,7 +63,7 @@ impl ArgParser:
         parser.arg(Arg { name: "help", kind: .Flag, short: 'h', help: "Print this help." })
 
     pub fn arg(*mut self, arg: Arg) -> *mut ArgParser:
-        if self.names.get(arg.name).is_some():
+        if self.names.get(&arg.name).is_some():
             panic("std.cli: argument ${arg.name} declared twice")
         index := self.declarations.len()
         if arg.kind == .Positional:
@@ -85,7 +85,7 @@ impl ArgParser:
             match arg.short:
                 .Some(short) =>
                     written := "-${short}"
-                    if self.options.get(written).is_some():
+                    if self.options.get(&written).is_some():
                         panic("std.cli: short option ${written} declared twice")
                     self.options[written] = index
                 .None => pass
@@ -98,7 +98,7 @@ impl ArgParser:
     pub fn command(*mut self, name: string, parser: ArgParser) -> *mut ArgParser:
         if self.positional_slots.len() > 0:
             panic("std.cli: a parser with positionals takes no commands")
-        if self.commands.get_ref(name).is_some():
+        if self.commands.get_ref(&name).is_some():
             panic("std.cli: command $name declared twice")
         self.commands[name] = parser
         self
@@ -133,7 +133,7 @@ impl ArgParser:
                 return .Err(CliError.Help(self.usage()))
             if only_positionals || argument == "-" || !argument.starts_with("-"):
                 if self.commands.len() > 0:
-                    parser := match self.commands.get_ref(argument):
+                    parser := match self.commands.get_ref(&argument):
                         .Some(parser) => parser
                         .None => return .Err(CliError.UnknownCommand(argument))
                     selected.push((argument, parser.parse_from(arguments, index)?))
@@ -176,7 +176,7 @@ impl ArgParser:
                             written = before
                             attached = .Some(after)
                         .None => pass
-                slot := match self.options.get(written):
+                slot := match self.options.get(&written).copied():
                     .None => return .Err(CliError.UnknownOption(written))
                     .Some(found) => found
                 option := &self.declarations[slot]
@@ -188,7 +188,10 @@ impl ArgParser:
                         return .Err(CliError.UnexpectedValue(option.name))
                     flags[option.name] = true
                     if option.repeated:
-                        flag_counts[option.name] = flag_counts.get(option.name).unwrap_or(0) + 1
+                        flag_counts[option.name] = (
+                            flag_counts.get(&option.name).copied().unwrap_or(0)
+                            + 1
+                        )
                 else:
                     match attached:
                         .Some(value) => store_value(option, value, &mut values, &mut histories)?
@@ -206,9 +209,9 @@ impl ArgParser:
         for arg in &self.declarations:
             if arg.required:
                 present := if arg.kind == .Flag:
-                    flags.get(arg.name).unwrap_or(false)
+                    flags.get(&arg.name).copied().unwrap_or(false)
                 else:
-                    values.get(arg.name).is_some()
+                    values.get(&arg.name).is_some()
                 if !present:
                     return .Err(CliError.MissingArgument(argument_name(arg)))
         .Ok(
@@ -254,7 +257,7 @@ impl ArgParser:
                 command_width = max(command_width, name.chars().count())
             for (name, parser) in &self.commands:
                 text.push("\n  ")
-                text.push(name)
+                text.push(*name)
                 if parser.about != "":
                     text.push("".pad_end(command_width - name.chars().count(), ' '))
                     text.push("  ")
@@ -275,7 +278,7 @@ impl ArgParser:
             for (slot, arg) in declarations:
                 if arg.kind != .Positional && arg.name != "help":
                     write_entry(text, terms[slot], arg, width)
-            help_slot := self.options.get("--help").expect("automatic help declaration")
+            help_slot := self.options.get(&"--help").copied().expect("automatic help declaration")
             write_entry(text, terms[help_slot], &self.declarations[help_slot], width)
         text.build()
 
@@ -312,7 +315,7 @@ fn store_value(
     values: &mut Map[string, string],
     histories: &mut Map[string, List[string]],
 ) -> Result[void, CliError]:
-    if !arg.repeated && values.get(arg.name).is_some():
+    if !arg.repeated && values.get(&arg.name).is_some():
         return .Err(CliError.InvalidValue(arg.name, "argument cannot be repeated"))
     if !arg.choices.is_empty() && !arg.choices.contains(&value):
         return .Err(
@@ -349,7 +352,7 @@ impl Parsed:
     pub fn flag(self, name: string) -> bool:
         if self.one_name.is_some() && self.one_name != .Some(name):
             return false
-        self.present_flags.get(name).unwrap_or(false)
+        self.present_flags.get(&name).copied().unwrap_or(false)
 
     ## The value of the option `name`, in `.Some`, or `.None` when it was absent.
     ## See [std-cli.parsed.named-value](../../spec/std/cli.md#r-std-cli.parsed.named-value).
@@ -358,22 +361,22 @@ impl Parsed:
             .Some(selected) =>
                 if name != selected:
                     return .None
-                match self.value_histories.get_ref(name):
+                match self.value_histories.get_ref(&name):
                     .Some(values) => return values.get(self.one_index)
                     .None =>
                         if self.one_index > 0:
                             return .None
             .None => pass
-        self.option_values.get(name)
+        self.option_values.get(&name).copied()
 
     ## A copy of every value of the named option or positional, in argument order.
     pub fn values(self, name: string) -> List[string]:
         if self.one_name.is_some():
             return self.value(name).map(fn(value): [value]).unwrap_or([])
-        match self.value_histories.get_ref(name):
+        match self.value_histories.get_ref(&name):
             .Some(buffer) => buffer.clone()
             .None =>
-                match self.option_values.get(name):
+                match self.option_values.get(&name).copied():
                     .Some(value) => [value]
                     .None => []
 
@@ -383,27 +386,27 @@ impl Parsed:
         if self.one_name.is_some() && self.one_name != .Some(name):
             return false
         (
-            self.present_flags.get(name).unwrap_or(false)
+            self.present_flags.get(&name).copied().unwrap_or(false)
             || (self.command_field == .Some(name) && !self.selected_command.is_empty())
             || self.has_value(name)
         )
 
     fn has_value(&self, name: string) -> bool:
         if self.one_name.is_some():
-            match self.value_histories.get_ref(name):
+            match self.value_histories.get_ref(&name):
                 .Some(values) => return self.one_index < values.len()
                 .None =>
                     if self.one_index > 0:
                         return false
-        self.option_values.contains_key(name)
+        self.option_values.contains_key(&name)
 
     fn count(&self, name: string) -> usize:
         if self.one_name.is_some():
             return if self.has(name): 1 else: 0
-        match self.value_histories.get_ref(name):
+        match self.value_histories.get_ref(&name):
             .Some(values) => return values.len()
             .None => pass
-        match self.flag_counts.get(name):
+        match self.flag_counts.get(&name).copied():
             .Some(count) => return count
             .None => pass
         if self.has(name): 1 else: 0

@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Map and Set operations accept non-Copy keys. Map lookups take `&K` and `get` returns a value reference; borrowed map/set iteration lends keys. Use `.copied()` for a copied lookup result and `map[&key]` for indexed reads. (#3071)
+
 - `Heap.peek()` now returns `(&T)?`, and Heap operations accept non-Copy
   elements with `T < Ord` (#3071). Use `.peek().copied()` to retain the
   old result for Copy elements, or borrow the returned element.

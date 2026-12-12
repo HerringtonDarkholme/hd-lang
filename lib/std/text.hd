@@ -1632,12 +1632,12 @@ fn trim_charset(text: string, chars: string, front: bool, back: bool) -> string:
     let start: usize = 0
     let end = bytes_len(text)
     if front:
-        while start < end && members.contains_key(scalar_at(text, start)):
+        while start < end && members.contains_key(&(scalar_at(text, start))):
             start = scalar_end(text, start)
     if back:
         while end > start:
             previous := scalar_start(text, end)
-            if !members.contains_key(scalar_at(text, previous)):
+            if !members.contains_key(&(scalar_at(text, previous))):
                 break
             end = previous
     bytes_slice(text, start, end)

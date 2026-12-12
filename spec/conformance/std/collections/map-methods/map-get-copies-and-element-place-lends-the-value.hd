@@ -1,5 +1,5 @@
 # test: Map.get copies the stored value, an indexed element place lends it, and lookups that miss give .None
-# std Collections: std-collections.map.get; Spec 13 Element References: ref.elem.map.
+# std Collections: std-collections.map.get-borrowed; Spec 13 Element References: ref.elem.map.
 struct Stock:
     name: string
     count: i32

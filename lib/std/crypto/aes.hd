@@ -40,6 +40,7 @@ pub enum AesError:
 
 ## An immutable expanded AES key for encryption and decryption.
 ## See [std-crypto-aes.type](../../../spec/std/crypto-aes.md#r-std-crypto-aes.type).
+@derive(Clone)
 pub struct Aes:
     keys: List[Planes]
 

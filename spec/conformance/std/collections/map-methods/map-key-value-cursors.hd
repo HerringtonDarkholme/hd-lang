@@ -1,5 +1,5 @@
 # test: map keys and values are lazy, independently advancing snapshot cursors
-# Spec std/collections Map Methods: std-collections.map.keys.cursor, .values.cursor, .cursor.snapshot, .keys.cursor-type, .values.cursor-type.
+# Spec std/collections Map Methods: std-collections.map.keys.ref-cursor, .values.cursor, .cursor.snapshot, .keys.cursor-type, .values.cursor-type.
 use std.collections.{MapKeys, MapValues}
 
 fn keys_after_return() -> MapKeys[string, List[string]]:

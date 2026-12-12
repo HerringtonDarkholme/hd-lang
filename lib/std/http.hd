@@ -1724,11 +1724,11 @@ fn encode_component(out: *mut StringBuilder, text: string, form: bool) -> void:
         index += 1
 
 ## Plain cookie data; time is supplied explicitly rather than read implicitly.
-@derive(Debug, Eq, Serialize, Deserialize)
+@derive(Clone, Debug, Eq, Serialize, Deserialize)
 pub struct CookieJar:
     cookies: List[StoredCookie]
 
-@derive(Debug, Eq, Serialize, Deserialize)
+@derive(Clone, Debug, Eq, Serialize, Deserialize)
 struct StoredCookie:
     name: string
     value: string
@@ -2364,7 +2364,7 @@ impl ScriptedHttp:
     ## See [std-http.scripted.reply-captured](../../spec/std/http.md#r-std-http.scripted.reply-captured).
     pub fn reply(&mut self, url: string, result: Result[Response, HttpError]) -> void:
         captured := scripted_result(&result, true)
-        match self.responses.get(url):
+        match self.responses.get(&(url)).copied():
             .Some(replies) => replies.items.push(captured)
             .None =>
                 # Boxed because the map stores this mutable reply queue after `reply` returns.
@@ -2386,7 +2386,7 @@ impl Http for ScriptedHttp:
         self.requests.push(captured)
 
         key := request.url.to_string()
-        match self.responses.get(key):
+        match self.responses.get(&(key)).copied():
             .Some(responses) =>
                 index := if responses.next < responses.items.len():
                     responses.next
@@ -3205,7 +3205,7 @@ impl HttpServer for HostServer:
             $.use(WireServer).cancelled!(id)
 
     fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
-        _ := self.shared.scoped.remove(id.sequence)
+        _ := self.shared.scoped.remove(&(id.sequence))
         $.with(WireServer=self.wire):
             $.use(WireServer).finish(id, end)
 
@@ -3214,7 +3214,7 @@ impl HttpServer for HostServer:
             $.use(WireServer).clock(id)
 
     fn providers(&mut self, id: RequestId) -> RequestProviders?:
-        if !self.shared.scoped.contains_key(id.sequence):
+        if !self.shared.scoped.contains_key(&(id.sequence)):
             return .None
         $.with(WireServer=self.wire):
             .Some(

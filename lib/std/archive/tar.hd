@@ -229,7 +229,7 @@ impl[R < Read] Archive[R]:
                 if flag == 103:
                     for (key, value) in records.entries():
                         if value.is_empty():
-                            _ := self.globals.remove(key)
+                            _ := self.globals.remove(&key)
                         else:
                             self.globals[key] = value
                 else:

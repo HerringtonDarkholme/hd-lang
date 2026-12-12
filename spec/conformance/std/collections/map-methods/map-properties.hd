@@ -1,7 +1,7 @@
 # test: map operation sequences agree with a list model and replay deterministically
 # Spec lang/04-type-system: types.map.eq-hash, types.map.order.deterministic,
 # types.map.order.unspecified, types.map.replace.in-place, types.map.semantics.
-# Spec std/collections: std-collections.map.contains-key, std-collections.map.keys.cursor,
+# Spec std/collections: std-collections.map.contains-key, std-collections.map.keys.ref-cursor,
 # std-collections.map.values.cursor, std-collections.map.cursor.borrow, std-collections.map.entries.
 use std.hash.Hasher
 use std.testing.{Arbitrary, Choices, assert, assert_equal, it_each, it_prop}
