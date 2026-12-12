@@ -5619,9 +5619,40 @@ impl Ck<'_, '_> {
         {
             return Ok(());
         }
-        let (vr, vt) = self.stored_expr(rhs, None, "through this index")?;
+        // The value takes the type the place stores, as a field store
+        // takes its field's, so `xs[i] = .None` names its enum.
+        let want = self.index_set_value(bt, kt)?;
+        let (vr, vt) = self.stored_expr(rhs, want, "through this index")?;
         self.trait_call_args(set, "index_set", br, bt, &[(kr, kt, key), (vr, vt, rhs)], s)?;
         Ok(())
+    }
+
+    /// The value type `V` that `IndexSet[kt, V]` of receiver type `bt`
+    /// (or what it refers to) stores, when the impl the key selects fixes
+    /// it; else none, and the stored value's own type selects the impl.
+    /// Cost: one trait solve, undone.
+    fn index_set_value(&mut self, bt: Ty, kt: Ty) -> StageResult<Option<Ty>> {
+        let pool = self.pool();
+        let target = self.ref_of(bt).map_or(bt, |(inner, _)| inner);
+        let snap = self.infer.snapshot();
+        let value = self.infer.fresh(pool, VarKind::General);
+        let goal = TraitRef {
+            trait_: self.cx.names.known.index_set,
+            self_ty: target,
+            args: pool.list(&[kt, value]),
+        };
+        let mut found = None;
+        if let Answer::Holds { learned, .. } = self.solve(goal)? {
+            for (v, t) in learned {
+                let var = pool.intern_ty(&TyData::Infer(v));
+                let _ = self.infer.unify(pool, var, t);
+            }
+            let t = self.resolved(self.infer.resolve(pool, value));
+            // A type with variables the solve made is undone below.
+            found = (!pool.has_infer(t)).then_some(t);
+        }
+        self.infer.rollback(snap);
+        Ok(found)
     }
 
     /// `cur op rhs` for a compound assignment.
