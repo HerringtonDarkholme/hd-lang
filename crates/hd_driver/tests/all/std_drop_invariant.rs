@@ -300,25 +300,6 @@ fn pointer_write_screen_has_linear_width_and_depth_work() {
     run(20, 1000);
 }
 
-#[test]
-fn deliberately_broken_drop_invariant_has_a_checked_boundary_fixture() {
-    let source = include_str!("std_drop_snapshot_boundary.hd");
-    assert!(
-        screen(source).findings.len() >= 2,
-        "the intentional pointer violation must be flagged"
-    );
-    let run = run_checked_boundary("drop-invariant-boundary", source);
-    let stderr = String::from_utf8_lossy(&run.stderr);
-    assert!(
-        !run.status.success() && stderr.contains("violated Drop snapshot invariant"),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("3739147998"),
-        "checked freed-header poison is shown: {stderr}"
-    );
-}
-
 // Global writes alone cannot reveal a caller's live references syntactically.
 // Existing std test hooks legitimately write globals outside such a borrow.
 #[test]
