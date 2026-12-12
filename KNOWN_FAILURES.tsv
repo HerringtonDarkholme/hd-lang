@@ -246,3 +246,4 @@ std/collections/map-methods/map-capacity-and-shrink.hd	#3081		std Copy bound rej
 std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 lang/references/element-references/element-reference-length-argument.hd	#3081	node	Conformance rejects the conflicting-access diagnostic set in all three Node profiles
+lang/types/transparent-aliases-and-newtypes/newtype-map-key-without-hash.hd	#3081	node	#3059 migration: unsatisfied-trait-bound diagnostic judgment fails (Tag does not implement Eq)
