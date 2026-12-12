@@ -25,7 +25,8 @@ use std.console.Console
 use std.io.{IoError, Read, Write}
 use std.collections.Deque
 use std.ops.AsyncDisposable
-use std.rt.{WaitCell, wait_cell, wait_signal}
+use std.mem.replace
+use std.rt.{utf8_valid_len, string_from_bytes, WaitCell, wait_cell, wait_signal}
 use std.text.{StringBuilder, Parse}
 use std.hash.Hasher
 use std.format.DebugWriter
@@ -453,7 +454,8 @@ impl Body:
         stream := match self.state.stream:
             .Some(stream) => stream
             .None =>
-                bytes := self.state.payload?
+                # Debug and equality still observe the payload after the read.
+                bytes := self.state.payload.clone()?
                 BodyStream::whole(bytes)
         self.state.used = true
         .Ok(BodyReader { stream: stream })
@@ -472,15 +474,14 @@ impl Body:
                 .Ok(stream.drain())
             .None =>
                 self.state.used = true
-                self.state.payload
+                # Keep the original payload observable through Debug and equality.
+                self.state.payload.clone()
 
     pub fn text(&self) -> Result[string, BodyError]:
         bytes := self.bytes()?
-        .Ok(
-            match string::from_utf8(bytes):
-                .Ok(text) => text
-                .Err(_) => lossy_text(bytes)
-        )
+        if utf8_valid_len(&bytes) < bytes.len():
+            return .Ok(lossy_text(bytes))
+        .Ok(string_from_bytes(bytes))
 
     pub fn json[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         text := self.text()?
@@ -488,9 +489,10 @@ impl Body:
 
     pub fn form[T < ?Copy & Deserialize](&self) -> Result[T, BodyError]:
         bytes := self.bytes()?
-        text := match string::from_utf8(bytes):
-            .Ok(text) => text
-            .Err(_) => return .Err(.Form(.Invalid("$", lossy_text(bytes))))
+        if utf8_valid_len(&bytes) < bytes.len():
+            return .Err(.Form(.Invalid("$", lossy_text(bytes))))
+        text := string_from_bytes(bytes)
+
         pairs := message_form_parse(&text).map_err(fn(error): BodyError.Form(error))?
         message_form_decode::[T](&pairs).map_err(fn(error): BodyError.Form(error))
 
@@ -514,7 +516,9 @@ impl Debug for Body:
         if self.state.stream.is_some():
             out.write("Body { streamed, used: ${self.state.used} }")
             return
-        length := self.state.payload.map(fn(bytes): bytes.len()).unwrap_or(0)
+        length := match &self.state.payload:
+            .Ok(bytes) => bytes.len()
+            .Err(_) => 0
         out.write("Body { len: $length, used: ${self.state.used} }")
 
 ## The writing end of a pipe body. Each `write!` waits while `capacity` chunks are unread, so a slow client slows the writer.
@@ -649,7 +653,7 @@ fn header_token_byte(byte: u8) -> bool:
 
 # Keep typed cookie components until the wire adapter checks them. Flattening
 # them early would hide a semicolon supplied as part of a cookie value.
-@derive(Debug, Eq)
+@derive(Debug, Eq, Clone)
 enum HeaderValue:
     Raw(text: string)
     RequestCookies(pairs: List[(string, string)])
@@ -681,7 +685,7 @@ impl Headers:
     ## Joins repeated values, except Set-Cookie, whose first line is returned.
     pub fn get(&self, name: HeaderName) -> string?:
         let mut values: List[string] = []
-        for (key, value) in self.pairs:
+        for (key, value) in &self.pairs:
             if key == name:
                 if name == HeaderName.SetCookie:
                     return .Some(value.text())
@@ -694,10 +698,10 @@ impl Headers:
         self.pairs.push((name, .Raw(value)))
 
     pub fn remove(&mut self, name: HeaderName) -> void:
-        self.pairs = self.pairs.filter(fn(pair): pair._0 != name)
+        self.pairs.retain(fn(pair): pair._0 != name)
 
     pub fn entries(&self) -> List[(HeaderName, string)]:
-        [for (name, value) in self.pairs => (name, value.text())]
+        [for (name, value) in &self.pairs => (name, value.text())]
 
     ## The first value for this request cookie name.
     pub fn request_cookie(&self, name: string) -> string?:
@@ -709,13 +713,13 @@ impl Headers:
     ## Cookie header pairs in received order, including repeated names.
     pub fn request_cookies(&self) -> List[(string, string)]:
         let mut cookies: List[(string, string)] = []
-        for (header, value) in self.pairs:
+        for (header, value) in &self.pairs:
             if header != HeaderName.Cookie:
                 continue
             match value:
                 .RequestCookies(pairs) =>
                     for pair in pairs:
-                        cookies.push(pair)
+                        cookies.push(*pair)
                 _ =>
                     for pair in parse_request_cookies(&value.text()):
                         cookies.push(pair)
@@ -731,7 +735,7 @@ impl Headers:
     ## Parses all Set-Cookie lines without combining them.
     pub fn response_cookies(&self) -> List[Cookie]:
         let mut cookies: List[Cookie] = []
-        for (name, value) in self.pairs:
+        for (name, value) in &self.pairs:
             if name == HeaderName.SetCookie:
                 match parse_response_cookie(&value.text()):
                     .Some(cookie) => cookies.push(cookie)
@@ -740,7 +744,7 @@ impl Headers:
 
     ## Replaces earlier Set-Cookie lines for exactly this cookie name.
     pub fn set_response_cookie(&mut self, cookie: Cookie) -> void:
-        self.pairs = self.pairs.filter(
+        self.pairs.retain(
             fn(pair):
                 (
                     pair._0 != HeaderName.SetCookie
@@ -763,7 +767,7 @@ impl From[Map[string, string]] for Headers:
     fn from(map: Map[string, string]) -> Headers:
         let mut pairs: List[(string, string)] = []
         for (name, value) in map:
-            pairs.push((*name, *value))
+            pairs.push((name, value))
         Headers::from(pairs)
 
 ## One named part of a buffered multipart/form-data message.
@@ -907,8 +911,9 @@ fn multipart_boundary(parts: &List[BufferedMultipartPart]) -> string:
     while true:
         hasher := Sha256::new()
         for part in parts:
-            hasher.update(multipart_part_header_bytes(&part))
-            hasher.update(part.bytes)
+            hasher.update(multipart_part_header_bytes(part))
+            # The hasher consumes bytes that are still needed to encode the part.
+            hasher.update(part.bytes.clone())
             hasher.update("\r\n".to_utf8())
         if counter > 0:
             hasher.update(counter.to_string().to_utf8())
@@ -924,7 +929,7 @@ fn multipart_boundary(parts: &List[BufferedMultipartPart]) -> string:
     panic("multipart boundary search is unbounded")
 
 fn multipart_validate_part_headers(headers: &Headers) -> Result[void, MultipartError]:
-    for (name, value) in headers.pairs:
+    for (name, value) in &headers.pairs:
         wire_name := name.wire_name()
         if name == HeaderName.ContentDisposition:
             return .Err(.Header(.InvalidValue(wire_name)))
@@ -976,14 +981,15 @@ fn multipart_part_header_bytes(part: &BufferedMultipartPart) -> List[u8]:
 
 fn multipart_append_part(out: &mut List[u8], part: &BufferedMultipartPart) -> void:
     out.extend(multipart_part_header_bytes(part))
-    out.extend(part.bytes)
+    for byte in &part.bytes:
+        out.push(*byte)
     multipart_append_text(out, "\r\n")
 
 fn multipart_encode(parts: &List[BufferedMultipartPart], boundary: &string) -> List[u8]:
     let mut out: List[u8] = []
     for part in parts:
         multipart_append_text(&mut out, "--$boundary\r\n")
-        multipart_append_part(&mut out, &part)
+        multipart_append_part(&mut out, part)
     multipart_append_text(&mut out, "--$boundary--\r\n")
     out
 
@@ -1657,7 +1663,7 @@ fn parse_http_url(text: string) -> Result[Url, HttpError]:
     .Ok(url)
 
 fn validate_headers(headers: &Headers) -> Result[void, HttpError]:
-    for (name, value) in headers.pairs:
+    for (name, value) in &headers.pairs:
         wire_name := name.wire_name()
         match wire_name.parse::[HeaderName]():
             .Err(_) => return .Err(.InvalidHeader(wire_name))
@@ -1855,11 +1861,14 @@ impl Client:
     ) -> Result[Response, HttpError] $ Http + Clock:
         validate_request(request)?
         now := $.use(Clock).now()
-        let mut current = *request
+        # Redirects mutate a private request while the caller keeps its original.
+        let mut current = request.clone()
         let mut bytes = request.bytes()?
         let followed: usize = 0
         while true:
-            let mut sent = Request { ...current, body: Body::from_bytes(bytes) }
+            # Each hop consumes a body and may add cookies. Keep the template for redirects.
+            let mut sent = current.clone()
+            sent.body = Body::from_bytes(bytes.clone())
             if sent.headers.get(.Cookie).is_none():
                 pairs := self.jar.cookies_for(&sent.url, now)
                 if !pairs.is_empty():
@@ -1939,7 +1948,9 @@ impl Response:
 
     pub fn ok(&self) -> Result[Response, HttpError]:
         code := self.status.code()
-        if code >= 400 && code <= 599: .Err(.Status(*self)) else: .Ok(*self)
+        # Return an owned response while the caller retains this one.
+        owned := self.clone()
+        if code >= 400 && code <= 599: .Err(.Status(owned)) else: .Ok(owned)
 
 ## Why a request failed, including transport, content-decoding and response-size failures.
 ## See [std-http.error.decl-unsupported-setting](../../spec/std/http.md#r-std-http.error.decl-unsupported-setting).
@@ -2020,9 +2031,9 @@ pub struct DnsResolver:
 ## Validates each server as a literal IPv4 or IPv6 address.
 ## See [std-http.settings.dns-servers](../../spec/std/http.md#r-std-http.settings.dns-servers).
 pub fn dns_servers(servers: List[string]) -> Result[DnsResolver, HttpConfigError]:
-    for server in servers:
-        if !url_ipv4(&server) && !url_ipv6(&server):
-            return .Err(.InvalidDnsServer(server))
+    for server in &servers:
+        if !url_ipv4(server) && !url_ipv6(server):
+            return .Err(.InvalidDnsServer(*server))
     .Ok(DnsResolver { servers: servers })
 
 ## One PEM certificate that extends the host's trusted roots.
@@ -2173,6 +2184,7 @@ fn host_provider[W < WireHttp & 'static](wire: W) -> *mut dyn Http:
 
 # A host provider's transport settings; each derived provider holds its own
 # copy, so no setting call changes the provider it was called on.
+@derive(Clone)
 struct HostSettings:
     dns_servers: List[string]? = .None
     tls_roots: List[string] = []
@@ -2189,6 +2201,10 @@ struct HostHttp:
 impl HostHttp:
     # The derived provider shares the host's wire authority, never the
     # receiver's local reference.
+    fn settings_snapshot(&self) -> HostSettings:
+        # A derived provider may change settings independently of its parent.
+        self.settings.clone()
+
     fn derived(&self, settings: HostSettings) -> *mut dyn Http:
         box(HostHttp { wire: self.wire, settings: settings })
 
@@ -2198,7 +2214,8 @@ impl Http for HostHttp:
         url := Url::parse(request.url.to_string())?
         headers := [for (name, value) in request.headers.entries() => (name.wire_name(), value)]
         body := request.body.bytes()?
-        settings := self.settings
+        # Each wire request owns settings that the provider keeps for future calls.
+        settings := self.settings.clone()
         identity := settings.tls_identity.map(
             fn(identity):
                 WireIdentity {
@@ -2226,23 +2243,31 @@ impl Http for HostHttp:
         response_from_wire(response)
 
     fn resolver(&self, resolver: DnsResolver) -> *mut dyn Http:
-        self.derived(HostSettings { ...self.settings, dns_servers: .Some(resolver.servers) })
+        self.derived(
+            HostSettings { ...self.settings_snapshot(), dns_servers: .Some(resolver.servers) },
+        )
 
     fn tls(&self, roots: List[Certificate], identity: Identity?) -> *mut dyn Http:
         pems := [for root in roots => root.pem]
-        self.derived(HostSettings { ...self.settings, tls_roots: pems, tls_identity: identity })
+        self.derived(
+            HostSettings { ...self.settings_snapshot(), tls_roots: pems, tls_identity: identity },
+        )
 
     fn connect_timeout(&self, limit: Duration) -> *mut dyn Http:
-        self.derived(HostSettings { ...self.settings, connect_timeout: .Some(limit) })
+        self.derived(HostSettings { ...self.settings_snapshot(), connect_timeout: .Some(limit) })
 
     fn tls_handshake_timeout(&self, limit: Duration) -> *mut dyn Http:
-        self.derived(HostSettings { ...self.settings, tls_handshake_timeout: .Some(limit) })
+        self.derived(
+            HostSettings { ...self.settings_snapshot(), tls_handshake_timeout: .Some(limit) },
+        )
 
     fn response_header_timeout(&self, limit: Duration) -> *mut dyn Http:
-        self.derived(HostSettings { ...self.settings, response_header_timeout: .Some(limit) })
+        self.derived(
+            HostSettings { ...self.settings_snapshot(), response_header_timeout: .Some(limit) },
+        )
 
     fn body_read_timeout(&self, limit: Duration) -> *mut dyn Http:
-        self.derived(HostSettings { ...self.settings, body_read_timeout: .Some(limit) })
+        self.derived(HostSettings { ...self.settings_snapshot(), body_read_timeout: .Some(limit) })
 
 fn response_from_wire(response: WireResponse) -> Result[Response, HttpError]:
     let url: Url? = .None
@@ -2281,7 +2306,9 @@ pub fn response_to_wire(response: &Response) -> Result[WireResponse, HttpError]:
             status: response.status.code(),
             headers: headers,
             body: body,
-            url: response.url.map(fn(url): url.to_string()).unwrap_or("")
+            url: match &response.url:
+                .Some(url) => url.to_string()
+                .None => ""
         }
     )
 
@@ -2337,7 +2364,7 @@ impl ScriptedHttp:
     ## Appends a result to this URL's reply queue.
     ## See [std-http.scripted.reply-captured](../../spec/std/http.md#r-std-http.scripted.reply-captured).
     pub fn reply(&mut self, url: string, result: Result[Response, HttpError]) -> void:
-        captured := scripted_result(result, true)
+        captured := scripted_result(&result, true)
         match self.responses.get(url):
             .Some(replies) => replies.items.push(captured)
             .None =>
@@ -2347,14 +2374,18 @@ impl ScriptedHttp:
     ## The received requests in order, including requests without a reply.
     ## See [std-http.scripted.received-bodies](../../spec/std/http.md#r-std-http.scripted.received-bodies).
     pub fn received(&self) -> List[Request]:
-        self.requests
+        # Return a snapshot without consuming the request log.
+        self.requests.clone()
 
 impl Http for ScriptedHttp:
     fn send!(&mut self, request: &Request, _redirects: usize) -> Result[Response, HttpError]:
         validate_request(request)?
         bytes := request.bytes()?
-        self.requests.push(Request { ...*request, body: Body::from_bytes(bytes) })
-        url := request.url
+        # Record the request independently of the caller and restore its consumed body.
+        let mut captured = request.clone()
+        captured.body = Body::from_bytes(bytes)
+        self.requests.push(captured)
+
         key := request.url.to_string()
         match self.responses.get(key):
             .Some(responses) =>
@@ -2362,10 +2393,12 @@ impl Http for ScriptedHttp:
                     responses.next
                 else:
                     responses.items.len() - 1
-                result := scripted_result(responses.items[index], false)
+                result := scripted_result(&responses.items[index], false)
                 if responses.next < responses.items.len():
                     responses.next += 1
-                result.map(fn(response): Response { ...response, url: .Some(url) })
+                # Attach the endpoint without taking it from the caller.
+                response := result?
+                .Ok(Response { ...response, url: .Some(request.url.clone()) })
             .None => .Err(.Connect("ScriptedHttp has no response for $key"))
 
 fn scripted_response(response: &Response, registration: bool) -> Response:
@@ -2373,17 +2406,22 @@ fn scripted_response(response: &Response, registration: bool) -> Response:
         panic("ScriptedHttp.reply: the response body was already read")
     if response.body.state.stream.is_some():
         # A streamed body cannot be replayed: every reply shares its one read.
-        return *response
-    Response { ...*response, body: Body::prepared(response.body.state.payload) }
+        return response.clone()
+    # A replay has its own read-once body and headers, separate from the script.
+    let mut replay = response.clone()
+    replay.body = Body::prepared(response.body.state.payload.clone())
+    replay
 
 fn scripted_result(
-    result: Result[Response, HttpError],
+    result: &Result[Response, HttpError],
     registration: bool,
 ) -> Result[Response, HttpError]:
     match result:
-        .Ok(response) => .Ok(scripted_response(&response, registration))
-        .Err(.Status(response)) => .Err(.Status(scripted_response(&response, registration)))
-        .Err(error) => .Err(error)
+        .Ok(response) => .Ok(scripted_response(response, registration))
+        .Err(.Status(response)) => .Err(.Status(scripted_response(response, registration)))
+        .Err(error) =>
+            # Keep the scripted error available for repeated sends.
+            .Err(error.clone())
 
 fn ascii_case_equal(left: string, right: string) -> bool:
     a := left.to_utf8()
@@ -2624,7 +2662,7 @@ pub trait HttpServer:
 
 ## The context of the request being handled, which `serve!` provides to each handler call.
 ## See [std-http.request-info.decl](../../spec/std/http.md#r-std-http.request-info.decl).
-pub trait RequestInfo:
+pub trait RequestInfo < ?Copy:
     ## The peer's IP address as text, or `.None` when the host does not expose it.
     fn client_address(&self) -> string?
 
@@ -2687,8 +2725,8 @@ impl RequestInfo for RequestState:
 fn drive_works!(state: *mut RequestState) -> void:
     while true:
         if !state.works.is_empty():
-            batch := state.works
-            state.works = []
+            batch := replace(&mut state.works, [])
+
             state.running += batch.len()
             let mut children: List[Suspend[void]] = [for work in batch => run_work(state, work)]
             children.push(drive_works(state))
@@ -3082,7 +3120,7 @@ impl HostServer:
             let source: *mut dyn Read = box(WireBody { wire: self.wire, id: wire.id })
             request = Request {
                 ...request,
-                body: Body::upload(wire.request.body, self.shared.limits.body, .Some(source)),
+                body: Body::upload(request.body.bytes()?, self.shared.limits.body, .Some(source)),
             }
         if wire.scoped:
             self.shared.scoped[wire.id.sequence] = wire.id
@@ -3307,12 +3345,10 @@ impl ScriptedServer:
     ## See [std-http.scripted-server.responses](../../spec/std/http.md#r-std-http.scripted-server.responses).
     pub fn responses(&self) -> List[Response]:
         let mut out: List[Response] = []
-        for answer in self.state.answers:
+        for answer in &self.state.answers:
             match answer:
-                .Some(response) =>
-                    out.push(
-                        Response { ...response, body: Body::prepared(response.body.state.payload) },
-                    )
+                .Some(response) => out.push(scripted_response(response, false))
+
                 .None => pass
         out
 

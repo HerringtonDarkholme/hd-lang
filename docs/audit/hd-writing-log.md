@@ -576,3 +576,23 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-11 | #3059 A OneOf membership | type | Dereferenced the query value for contains. | ``type-mismatch: in argument: expected &F, found F`` | Yes | Pass the reference directly. | GPT-6 (Codex) |
 | 2026-12-11 | #3059 A process status | Syntax | Imported `status!` with the effect marker. | ``syntax-error: expected ',' or '}' after an imported declaration name, found '!'`` | Yes | Import `status` and call `status!(command)`. | GPT-6 (Codex) |
 | 2026-12-11 | #3059 A span cursor | Name | Used @inline without importing it. | ``the property engine did not build: `inline` is not defined`` | Yes | Import inline from std.rt. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 process | Syntax | Used **record for two dereferences. | ``expected an expression, found '**'`` | Yes | Parenthesize the inner dereference. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 deque | Type | Qualified None with Option::[T]. | ```Option` is a type, not a value`` | Yes | Use the slot context after the indexed store fix. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 base64 | Type | Borrowed a borrowed byte list again. | ``in argument: expected &List[u8], found &(&List[u8])`` | Yes | Forward the byte reference. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 fs | Type | Dereferenced a map key. | ```*` reads through a reference, but this value has type string`` | Yes | Use the key as a value. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 json | Syntax | Indented read_item outside its guard. | ``expected an indented suite, found a line that is not indented deeper`` | Yes | Indent the read under the index check. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 json | Type | Used take on an entry list. | ``List[ObjectEntry] does not implement Default`` | Yes | Replace with an empty list. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 json | Type | Used take on a buffered object. | ``InlineObject? does not implement Default`` | Yes | Share the immutable tables and copy the cursor. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 json | Name | Used present outside the tagged arm. | ```present` is not defined`` | Yes | Read found.is_some() before consuming it. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 json | Type | Dereferenced a string pattern binding. | ```*` reads through a reference, but this value has type string`` | Yes | Compare the key directly. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 json | Type | Passed owned facts to the naming helper. | ``in argument: expected &Facts, found Facts`` | Yes | Borrow facts. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 hash | Name | Used ?Copy without the runtime import. | ``no trait named `Copy``` | Yes | Import Copy from std.core. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 task | Type | Dereferenced a copied slot payload. | ```*` reads through a reference, but this value has type U`` | Yes | Use the payload directly. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 url | Type | Dereferenced a tuple key. | ```*` reads through a reference, but this value has type string`` | Yes | Use the string binding. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 url | Type | Dereferenced a tuple value. | ```*` reads through a reference, but this value has type string`` | Yes | Return the value directly. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 url | Type | Passed a string binding to the encoder. | ``in argument: expected &string, found string`` | Yes | Borrow the component. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 http | Type | Pushed a borrowed cookie pair. | ``in inferred argument: expected (string, string), found &(string, string)`` | Yes | Dereference the pair. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 http | Type | Captured a borrowed request in map. | ``a local reference never escapes to a closure capture`` | Yes | Propagate the error before constructing the response. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 http | Type | Borrowed a success response twice. | ``in argument: expected &Response, found &(&Response)`` | Yes | Pass the existing reference. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 http | Type | Borrowed the status response twice. | ``in argument: expected &Response, found &(&Response)`` | Yes | Pass the existing reference. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 http | Type | Borrowed a recorded answer twice. | ``in argument: expected &Response, found &(&Response)`` | Yes | Pass the existing reference. | GPT-6 (Codex) |
