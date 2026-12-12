@@ -115,8 +115,8 @@ fn run{{i}}(x: i32) -> i32:
     let y = *r
     let m: Map[string, i32] = {"a": y}
     let xs = [y, y]
-    let ys = [xs..., y]
-    let zs = [for a in xs for b in ys if a != b => a + b]
+    let ys = [xs.clone()..., y]
+    let zs = [for a in &xs for b in &ys if a != b => *a + *b]
     let q = Wrap{{i}} { ...p, who: "v" }
     let pw = y ** 2
     let ints = Ints{{i}} { xs: [1] }
