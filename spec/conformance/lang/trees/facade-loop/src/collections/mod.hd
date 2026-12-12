@@ -1,1 +1,1 @@
-pub use pkg.collections.uniq_list.{UniqList}
+pub use pkg.collections.stack.{Stack}

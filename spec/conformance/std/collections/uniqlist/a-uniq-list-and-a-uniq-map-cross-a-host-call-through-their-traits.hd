@@ -1,5 +1,5 @@
 # test: a List and a Map cross a host call out of hd and back in through their traits, with non-copyable elements and values
-# Spec Collections, List: std-collections.uniq-list.as-span; Modules, Boundary Encoding: module.boundary.sequence, module.boundary.map-traits, module.boundary.collection-first.
+# Spec Collections, List: std-collections.list.as-span; Modules, Boundary Encoding: module.boundary.sequence, module.boundary.map-traits, module.boundary.collection-first.
 # fixture-runtime-profile: serde-vault
 use std.testing.assert_equal
 

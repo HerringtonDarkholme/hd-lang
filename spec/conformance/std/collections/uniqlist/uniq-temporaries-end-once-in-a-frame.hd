@@ -2,7 +2,7 @@
 # expect-stdout: 1
 # expect-stdout: 2
 # expect-stdout: 2
-# Spec std/collections List: std-collections.uniq-list.drop; Spec lang/11 Abandoning.
+# Spec std/collections List: std-collections.list.drop; Spec lang/11 Abandoning.
 use std.task.race
 use std.time.{Clock, ms, sleep}
 

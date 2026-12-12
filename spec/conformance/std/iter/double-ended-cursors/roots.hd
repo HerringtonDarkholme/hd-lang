@@ -90,9 +90,8 @@ tests:
         assert_equal(bytes.next_back(), .Some(195u8))
         assert_equal(bytes.next(), .None)
 
-    it("views spans and deques share front and back boundaries"):
+    it("spans and deques share front and back boundaries"):
         values := [+0, 1, 2, 3, 4]
-        assert_equal(values.view(1, 4).into_iter().rev().collect::[List[i32]](), [+3, 2, 1])
         let mut span = values.span().iter()
         assert_equal(*span.next_back().unwrap(), +4)
         assert_equal(*span.next().unwrap(), +0)

@@ -120,7 +120,7 @@ pub fn difference['a](&'a self, other: &'a Set[T]) -> Difference[T, 'a]
 ```
 
 A lazy cursor over the elements in this set but not `other`; it borrows both.
-See [std-collections.set.difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.difference.snapshots).
+See [std-collections.set.difference.borrows](../../../spec/std/collections.md#r-std-collections.set.difference.borrows).
 
 <a id="Set.symmetric_difference"></a>
 ### `Set.symmetric_difference`
@@ -130,7 +130,7 @@ pub fn symmetric_difference['a](&'a self, other: &'a Set[T]) -> SymmetricDiffere
 ```
 
 A lazy cursor over the elements belonging to exactly one of the sets; it borrows both.
-See [std-collections.set.symmetric-difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.snapshots).
+See [std-collections.set.symmetric-difference.borrows](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.borrows).
 
 <a id="Set.is_subset"></a>
 ### `Set.is_subset`

@@ -1,5 +1,5 @@
 # test: a newtype over a List moves, so a second use of a moved bag is an error and no copy shares the list
-# Spec std/collections List: std-collections.uniq-list.type. Spec 04 Newtypes: types.newtype.holds.
+# Spec std/collections List: std-collections.list.type. Spec 04 Newtypes: types.newtype.holds.
 
 type Bag(List[i32])
 

@@ -32,7 +32,7 @@ impl Validate for Account by Structure:
             context.reject("confirmation", "passwords must match")
 ```
 
-1. r[std-validate.trait.decl] `std.validate` declares `pub trait Validate < ?Copy & Inspectable` with `collect`, the defaulted completed-value callback `record`, and `validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]`.
+1. r[std-validate.trait.decl] `std.validate` declares `pub trait Validate < Inspectable` with `collect`, the defaulted completed-value callback `record`, and `validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]`.
 2. r[std-validate.trait.dispatch] `Validate` default-defines `length_of`, `text_of`, `partial_cmp_of`, `equal_to`, `unique_items`, and `path_name` as unavailable queries. Standard implementations override the operations they support. Its default `apply_attached` reads the member's exact rule facts through the `Field` handle; the optional implementation instead reads facts typed for its payload.
 3. r[std-validate.validated.same-value] `validated` returns the same value in `Ok` when no rule rejects it. It performs no conversion, normalization, or promise about a later mutation.
 4. r[std-validate.validated.positive-cap] `max_errors` must be positive. Zero returns `Definition`. A positive cap retains at most that many issues and stops starting later checks once it is reached.

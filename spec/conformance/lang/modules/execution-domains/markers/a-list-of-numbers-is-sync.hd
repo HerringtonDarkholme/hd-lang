@@ -1,0 +1,10 @@
+# test: a list and a map of numbers are Sync, since they own their elements and hold no counted buffer
+# Spec 10 Execution Domains: module.marker.sync.leaf.
+# expect-stdout: 2
+use std.meta.Sync
+
+fn need[T < Sync]() -> usize:
+    1
+
+pub fn main() -> void $ Console:
+    println("${need::[List[u32]]() + need::[Map[u32, u32]]()}")

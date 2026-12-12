@@ -1,6 +1,6 @@
 # test: unique list capacity, searches, bulk moves and draining preserve ownership and order
 # expect: test
-# Spec std/collections List: std-collections.uniq-list.capacity, std-collections.uniq-list.reserve, std-collections.uniq-list.extend, std-collections.uniq-list.contains, std-collections.uniq-list.index-of, std-collections.uniq-list.reverse, std-collections.uniq-list.dedup, std-collections.uniq-list.split-off, std-collections.uniq-list.append, std-collections.uniq-list.drain, std-collections.uniq-list.binary-search.
+# Spec std/collections List: std-collections.list.capacity, std-collections.list.reserve, std-collections.access.extend, std-collections.helper.contains-borrowed, std-collections.helper.contains-borrowed, std-collections.list.reverse, std-collections.helper.dedup-in-place, std-collections.list.split-off, std-collections.list.append, std-collections.list.drain, std-collections.list.binary-search.
 
 struct Item:
     key: i32
@@ -135,10 +135,7 @@ tests:
                 nested.push(inner)
                 index += 1
             let mut cursor = nested.drain(2..6)
-            assert_equal(
-                cursor.next().map(fn(inner: List[Item]) -> usize: inner.len()),
-                .Some(1),
-            )
+            assert_equal(cursor.next().map(fn(inner: List[Item]) -> usize: inner.len()), .Some(1))
             _ := cursor
             assert_equal(nested.len(), 4)
             for inner in nested.drain(0..4):

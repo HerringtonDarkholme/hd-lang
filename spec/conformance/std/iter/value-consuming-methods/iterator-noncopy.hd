@@ -12,16 +12,10 @@ fn tickets() -> List[Ticket]:
     items.push(Ticket { label: "b" })
     items
 
-fn each[I < Iterator[T], T, F < FnMut(T) -> void $ R, $ R](
-    source: I,
-    visit: F,
-) -> void $ R:
+fn each[I < Iterator[T], T, F < FnMut(T) -> void $ R, $ R](source: I, visit: F) -> void $ R:
     source.for_each(visit)
 
-fn mapped[I < Iterator[T], T, U, F < FnMut(T) -> U?](
-    source: I,
-    transform: F,
-) -> impl Iterator[U]:
+fn mapped[I < Iterator[T], T, U, F < FnMut(T) -> U?](source: I, transform: F) -> impl Iterator[U]:
     source.filter_map::[U, F](transform)
 
 tests:

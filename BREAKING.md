@@ -60,8 +60,9 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   too. `for x in xs` consumes `xs`, so a loop no longer walks a snapshot:
   loop over `&xs` to keep the list, or over `xs.clone()` to change it in
   the body. A cursor from `into_iter()` owns its list. List elements and
-  map values need not be `Copy`, and map keys and set items need only
-  `Eq` and `Hash` (`ref.copy.keys`).
+  map values need not be `Copy`. `Map[K, V]` and `Set[T]` are well-formed
+  for any `Eq` and `Hash` key, but their key operations still need a
+  `Copy` key on this release (`ref.copy.keys`).
 
   ```hd
   # before
@@ -78,6 +79,23 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
   To share one list between two holders, box it (`*mut List[T]`), and
   lend it to a call with `&List[T]` or `&mut List[T]`.
+
+- `UniqList[T]` and `UniqMap[K, V]` are now `List[T]` and `Map[K, V]`:
+  one type each, under the prelude names. Drop `use std.collections.UniqList`
+  and rename the type. `from_list` and `into_list` are gone, since the
+  value is already a `List`, and `to_list()` is `.clone()`. `ListView`
+  and `List.view` are gone too: `chunks` and `windows` return spans, and
+  `items.span().slice(start..end)` borrows a run.
+
+  ```hd
+  # before
+  use std.collections.UniqList
+  let mut items = UniqList::[i32].from_list([+1, 2])
+  window := values.view(1, 3)
+  # after
+  let mut items: List[i32] = [+1, 2]
+  window := values.span().slice(1..3)
+  ```
 
 - List and map indexing goes through `Index` and `IndexMut` as for any
   type, so an element reference borrows its whole collection

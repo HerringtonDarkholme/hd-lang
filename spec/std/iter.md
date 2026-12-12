@@ -19,10 +19,10 @@ The language tier keeps what the compiler knows by name
 
 | Item | Why it stays in the language tier |
 | --- | --- |
-| `Iterator[T < ?Copy]` | the prelude cursor trait that `for` advances through `next` |
+| `Iterator[T]` | the prelude cursor trait that `for` advances through `next` |
 | `ListIter[T]` and `MapEntries[K, V]` | the cursor types of a list's and a map's `into_iter`, which [Built-In Methods](../lang/10-modules.md#built-in-methods) names |
-| `Iterable[T < ?Copy]` and its impls | the lang item that drives `for` and comprehensions; `List`, `Map`, and the [iterable ranges](../lang/06-control-flow.md#range-iteration) implement it, not `Iterator` |
-| `FromListLiteral[T < ?Copy]` and `FromMapLiteral[K, V < ?Copy]` | the traits a [list](../lang/05-expressions.md#r-expr.list.builder) and a [map](../lang/05-expressions.md#r-expr.map.builder) literal build through |
+| `Iterable[T]` and its impls | the lang item that drives `for` and comprehensions; `List`, `Map`, and the [iterable ranges](../lang/06-control-flow.md#range-iteration) implement it, not `Iterator` |
+| `FromListLiteral[T]` and `FromMapLiteral[K, V]` | the traits a [list](../lang/05-expressions.md#r-expr.list.builder) and a [map](../lang/05-expressions.md#r-expr.map.builder) literal build through |
 
 Nothing in the language tier names an adapter, `collect`, or
 `FromIterator`. `collect` has no default target: the expected type or an
@@ -59,7 +59,7 @@ Option iterates without building a list for its payload.
 `from_fn` wraps a step closure in a concrete cursor whose callback type is
 kept for static dispatch.
 
-1. r[std-iter.from-fn.fn-mut-noncopy] `std.iter.from_fn[T < ?Copy, F < FnMut() -> T?](step: F) -> FromFn[T, F]` returns a cursor storing `F`; `FromFn[T < ?Copy, F < FnMut() -> T? = fn() -> T?]` defaults `F` so `FromFn[T]` remains the concrete dynamic-function spelling.
+1. r[std-iter.from-fn.fn-mut-noncopy] `std.iter.from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]` returns a cursor storing `F`; `FromFn[T, F < FnMut() -> T? = fn() -> T?]` defaults `F` so `FromFn[T]` remains the concrete dynamic-function spelling.
 2. r[std-iter.from-fn.every-next] Each `next` call on `FromFn[T]` calls its stored closure, including calls after `.None`.
 
 ## Iterator Adapters
@@ -77,19 +77,19 @@ fn first_evens(values: List[i32]) -> List[(usize, i32)]:
 | `filter` | `fn filter[F < FnMut(&T) -> bool](self, keep: F) -> Filter[Self, T, F]` | a new iterator over the items of `self` for which `keep` returns `true` |
 | `take` | `fn take(self, count: usize) -> Take[Self, T]` | a new iterator over the first `count` items of `self`, or fewer when `self` ends first |
 | `enumerate` | `fn enumerate(self) -> Enumerate[Self, T]` | a new iterator over `(index, item)` pairs, with `usize` indices counting from `0` |
-| `map` | `fn map[U < ?Copy, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]` | a new iterator over `transform(item)` for each item of `self`, in order |
-| r[std-iter.adapter.fold.fn-mut] `fold` | `fn fold[A, F < ?Copy & FnMut(A, T) -> A $ R, $ R](self, initial: A, step: F) -> A $ R` | the accumulator after `step` has combined it with each remaining item of `self`, in order, starting from `initial` |
-| r[std-iter.adapter.collect.value-target] `collect` | `fn collect[C < ?Copy & FromIterator[T]](self) -> C` | a `C` built from the remaining items of `self`, as [What Collect Builds](#what-collect-builds) specifies |
+| `map` | `fn map[U, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]` | a new iterator over `transform(item)` for each item of `self`, in order |
+| r[std-iter.adapter.fold.fn-mut] `fold` | `fn fold[A, F < FnMut(A, T) -> A $ R, $ R](self, initial: A, step: F) -> A $ R` | the accumulator after `step` has combined it with each remaining item of `self`, in order, starting from `initial` |
+| r[std-iter.adapter.collect.value-target] `collect` | `fn collect[C < FromIterator[T]](self) -> C` | a `C` built from the remaining items of `self`, as [What Collect Builds](#what-collect-builds) specifies |
 
 1. r[std-iter.adapter.filter.borrow-fn-mut] The `filter` default method stores its callback type with signature `fn filter[F < FnMut(&T) -> bool](self, keep: F) -> Filter[Self, T, F]`; `Filter[I, T, F < FnMut(&T) -> bool = fn(&T) -> bool]` defaults `F` for written type annotations.
 2. r[std-iter.adapter.take.value] The `take` default method has signature `fn take(self, count: usize) -> Take[Self, T]`.
 3. r[std-iter.adapter.enumerate.value] The `enumerate` default method has signature `fn enumerate(self) -> Enumerate[Self, T]`.
-4. r[std-iter.adapter.map.fn-mut-noncopy] The `map` default method stores its callback type with signature `fn map[U < ?Copy, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]`; `MapIter[I, T, U, F < FnMut(T) -> U = fn(T) -> U]` defaults `F` for written type annotations.
+4. r[std-iter.adapter.map.fn-mut-noncopy] The `map` default method stores its callback type with signature `fn map[U, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]`; `MapIter[I, T, U, F < FnMut(T) -> U = fn(T) -> U]` defaults `F` for written type annotations.
 5. r[std-iter.adapter.skip.value] The `skip` default method has signature `fn skip(self, count: usize) -> Skip[Self, T]`.
 6. r[std-iter.adapter.take-while.borrow-fn-mut] The `take_while` default method stores its callback type with signature `fn take_while[F < FnMut(&T) -> bool](self, keep: F) -> TakeWhile[Self, T, F]`; `TakeWhile[I, T, F < FnMut(&T) -> bool = fn(&T) -> bool]` defaults `F` for written type annotations.
-7. r[std-iter.adapter.zip.noncopy-iterable] `zip[U < ?Copy, J < ?Copy & Iterable[U]]` returns `Zip[Self, T, U, J]`, which stores `J::IntoIter` by value.
-8. r[std-iter.adapter.chain.noncopy-iterable] `chain[J < ?Copy & Iterable[T]]` returns `Chain[Self, T, J]`, which stores `J::IntoIter` by value.
-9. r[std-iter.adapter.flat-map.fn-mut-noncopy] The `flat_map` default method stores its callback type with signature `fn flat_map[U < ?Copy, J < ?Copy & Iterable[U], F < FnMut(T) -> J](self, transform: F) -> FlatMap[Self, T, U, J, F]`; `FlatMap[I, T, U, J, F < FnMut(T) -> J = fn(T) -> J]` defaults `F` for written type annotations.
+7. r[std-iter.adapter.zip.noncopy-iterable] `zip[U, J < Iterable[U]]` returns `Zip[Self, T, U, J]`, which stores `J::IntoIter` by value.
+8. r[std-iter.adapter.chain.noncopy-iterable] `chain[J < Iterable[T]]` returns `Chain[Self, T, J]`, which stores `J::IntoIter` by value.
+9. r[std-iter.adapter.flat-map.fn-mut-noncopy] The `flat_map` default method stores its callback type with signature `fn flat_map[U, J < Iterable[U], F < FnMut(T) -> J](self, transform: F) -> FlatMap[Self, T, U, J, F]`; `FlatMap[I, T, U, J, F < FnMut(T) -> J = fn(T) -> J]` defaults `F` for written type annotations.
 
 1. r[std-iter.adapter.trait-defaults] Adapters are default methods of the prelude `Iterator[T]` trait and require no import.
 2. r[std-iter.adapter.lazy] Calling `filter`, `take`, or `enumerate` does not advance `self`.
@@ -98,7 +98,7 @@ fn first_evens(values: List[i32]) -> List[(usize, i32)]:
 5. r[std-iter.adapter.take.limit] The iterator that `take` returns calls `next` on `self` at most `count` times.
 6. r[std-iter.adapter.fold.owned-drain] `fold` advances `self` until `next` returns `.None`, which exhausts the owned cursor.
 7. r[std-iter.adapter.owned-source] Lazy adapters take `self` by value and store that source value in their returned concrete adapter.
-8. r[std-iter.adapter.mutable-reference-forwarding-noncopy] A mutable reference to an `I < ?Copy & Iterator[T]` implements `Iterator[T]` by forwarding `next` to the referenced cursor.
+8. r[std-iter.adapter.mutable-reference-forwarding-noncopy] A mutable reference to an `I < Iterator[T]` implements `Iterator[T]` by forwarding `next` to the referenced cursor.
 9. r[std-iter.adapter.owned-draining-value] `fold`, `collect`, `any`, `all`, `find`, and `count` take `self` by value and advance their cursor; passing a mutable cursor reference advances the referenced cursor instead.
 10. r[std-iter.adapter.named-layout] Each adapter is a named generic struct holding its source and its callback or traversal state.
 11. r[std-iter.adapter.dyn-bridge] `DynIterator[T]` is an ordinary concrete cursor storing an erased mutable iterator reference and forwarding `next` to it.
@@ -107,7 +107,7 @@ fn first_evens(values: List[i32]) -> List[(usize, i32)]:
 14. r[std-iter.adapter.callback-row.map] The `transform` callback of `map` has the empty row too.
 15. r[std-iter.adapter.fold.row] The `step` callback of `fold` may have a requirement row `R`, and `fold` then requires `R`.
 16. r[std-iter.adapter.callback-row.capture] A `keep` or `transform` closure whose body uses a requirement key has that key in its row, even inside a `$.with` block. So it does not fit. Error: `type-mismatch`.
-17. r[std-iter.protocol.noncopy] `Iterator[T < ?Copy]`, `Iterable[T < ?Copy]`, and `FromIterator[T < ?Copy]` accept non-copyable item types. Each trait is itself declared `< ?Copy`, so a non-copyable cursor or collection may implement it.
+17. r[std-iter.protocol.noncopy] `Iterator[T]`, `Iterable[T]`, and `FromIterator[T]` accept non-copyable item types. No trait has a `Copy` supertrait, so a non-copyable cursor or collection may implement each.
 18. r[std-iter.adapter.looking-borrow] A looking callback receives `&T` only for the call. `filter` and `take_while` may then move the same item onward, and `find` may return it.
 
 ```text
@@ -166,12 +166,12 @@ fn has_blank(lines: List[string]) -> bool:
 | --- | --- | --- |
 | `skip` | `fn skip(self, count: usize) -> Skip[Self, T]` | a new iterator over the items of `self` after the first `count` |
 | `take_while` | `fn take_while[F < FnMut(&T) -> bool](self, keep: F) -> TakeWhile[Self, T, F]` | a new iterator over the items of `self` before the first one for which `keep` returns `false` |
-| `zip` | `fn zip[U < ?Copy, J < ?Copy & Iterable[U]](self, other: J) -> Zip[Self, T, U, J]` | a new iterator over pairs of the items of `self` and `other` at the same position, which ends when either ends |
-| `chain` | `fn chain[J < ?Copy & Iterable[T]](self, other: J) -> Chain[Self, T, J]` | a new iterator over the items of `self`, then those of `other` |
-| `flat_map` | `fn flat_map[U < ?Copy, J < ?Copy & Iterable[U], F < FnMut(T) -> J](self, transform: F) -> FlatMap[Self, T, U, J, F]` | a new iterator over the items of each iterable that `transform(item)` returns, in order |
-| r[std-iter.adapter.any.fn-mut] `any` | `fn any[F < ?Copy & FnMut(&T) -> bool](self, test: F) -> bool` | whether `test` returns `true` for some remaining item of `self` |
-| r[std-iter.adapter.all.fn-mut] `all` | `fn all[F < ?Copy & FnMut(&T) -> bool](self, test: F) -> bool` | whether `test` returns `true` for every remaining item of `self` |
-| r[std-iter.adapter.find.fn-mut] `find` | `fn find[F < ?Copy & FnMut(&T) -> bool](self, test: F) -> T?` | the first remaining item of `self` for which `test` returns `true`, or `.None` |
+| `zip` | `fn zip[U, J < Iterable[U]](self, other: J) -> Zip[Self, T, U, J]` | a new iterator over pairs of the items of `self` and `other` at the same position, which ends when either ends |
+| `chain` | `fn chain[J < Iterable[T]](self, other: J) -> Chain[Self, T, J]` | a new iterator over the items of `self`, then those of `other` |
+| `flat_map` | `fn flat_map[U, J < Iterable[U], F < FnMut(T) -> J](self, transform: F) -> FlatMap[Self, T, U, J, F]` | a new iterator over the items of each iterable that `transform(item)` returns, in order |
+| r[std-iter.adapter.any.fn-mut] `any` | `fn any[F < FnMut(&T) -> bool](self, test: F) -> bool` | whether `test` returns `true` for some remaining item of `self` |
+| r[std-iter.adapter.all.fn-mut] `all` | `fn all[F < FnMut(&T) -> bool](self, test: F) -> bool` | whether `test` returns `true` for every remaining item of `self` |
+| r[std-iter.adapter.find.fn-mut] `find` | `fn find[F < FnMut(&T) -> bool](self, test: F) -> T?` | the first remaining item of `self` for which `test` returns `true`, or `.None` |
 | r[std-iter.adapter.count.value] `count` | `fn count(self) -> usize` | the number of remaining items of `self` |
 | r[std-iter.adapter.min.value] `min` | `fn min(self) -> T? where T < Ord` | the smallest remaining item of `self` by `Ord`, or `.None` |
 | r[std-iter.adapter.max.value] `max` | `fn max(self) -> T? where T < Ord` | the largest remaining item of `self` by `Ord`, or `.None` |
@@ -233,8 +233,8 @@ fn first_two[I < Iterator[i32]](source: *mut I) -> List[i32]:
 ```
 
 1. r[std-iter.by-ref.method] `Iterator[T].by_ref(&mut self) -> ByRef[Self]` returns a borrowed cursor.
-2. r[std-iter.by-ref.layout-noncopy] `ByRef[I < ?Copy]` stores one mutable reference to its source cursor.
-3. r[std-iter.by-ref.next-noncopy] For `I < ?Copy & Iterator[T]`, `ByRef[I]` implements `Iterator[T]` by forwarding `next` to that source.
+2. r[std-iter.by-ref.layout-noncopy] `ByRef[I]` stores one mutable reference to its source cursor.
+3. r[std-iter.by-ref.next-noncopy] For `I < Iterator[T]`, `ByRef[I]` implements `Iterator[T]` by forwarding `next` to that source.
 4. r[std-iter.by-ref.progress] Adapting or draining a `ByRef` value advances the original cursor.
 5. r[std-iter.by-ref.permission] Calling `by_ref` requires a writable cursor place or a mutable reference. Error: `not-writable`.
 
@@ -254,11 +254,11 @@ fn leading_digits(text: string) -> string:
 ```
 
 1. r[std-iter.peekable.method] `Iterator[T]` provides `fn peekable(self) -> Peekable[Self, T]`, consuming its source without advancing it.
-2. r[std-iter.peekable.type] `std.iter` declares `Peekable[I < ?Copy & Iterator[T], T < ?Copy]`, which implements `Iterator[T]`.
+2. r[std-iter.peekable.type] `std.iter` declares `Peekable[I < Iterator[T], T]`, which implements `Iterator[T]`.
 3. r[std-iter.peekable.storage] A `Peekable` stores its source and at most one result of that source's `next`, including a `.None` result.
 4. r[std-iter.peekable.peek] `Peekable[I, T].peek(&mut self) -> Option[&T]` returns a local reference to the cached item, fetching one result only when uncached.
 5. r[std-iter.peekable.next] `Peekable.next` consumes a cached result when present, or calls the source's `next` once otherwise.
-6. r[std-iter.peekable.next-if] `Peekable[I, T].next_if[F < ?Copy & FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?` consumes the next item only when `predicate` accepts it.
+6. r[std-iter.peekable.next-if] `Peekable[I, T].next_if[F < FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?` consumes the next item only when `predicate` accepts it.
 7. r[std-iter.peekable.rejected] `next_if` retains a rejected item for subsequent lookahead or consumption and returns `.None`.
 8. r[std-iter.peekable.empty] When no item is present, `next_if` retains the `.None` result, returns `.None`, and does not call `predicate`.
 9. r[std-iter.peekable.nonfused] Consuming a cached `.None` permits the next operation to query the source again, so `Peekable` does not fuse a non-fused source.
@@ -272,8 +272,8 @@ fn leading_digits(text: string) -> string:
 
 `Sum[T]` and `Product[T]` build an aggregate from cursor items.
 
-1. r[std-iter.sum.trait-noncopy-cursor] `Sum[T < ?Copy]` declares `fn sum[I < ?Copy & Iterator[T]](items: I) -> Self`.
-2. r[std-iter.product.trait-noncopy-cursor] `Product[T < ?Copy]` declares `fn product[I < ?Copy & Iterator[T]](items: I) -> Self`.
+1. r[std-iter.sum.trait-noncopy-cursor] `Sum[T]` declares `fn sum[I < Iterator[T]](items: I) -> Self`.
+2. r[std-iter.product.trait-noncopy-cursor] `Product[T]` declares `fn product[I < Iterator[T]](items: I) -> Self`.
 3. r[std-iter.sum.numeric] Every numeric `T` implements `Sum[T]`.
 4. r[std-iter.product.numeric] Every numeric `T` implements `Product[T]`.
 5. r[std-iter.sum.method] `Iterator[T]` provides `fn sum[S < Sum[T]](self) -> S`.
@@ -318,11 +318,11 @@ The collection being built implements the `std.iter` trait
 `FromIterator[T]`:
 
 ```text
-trait FromIterator[T < ?Copy] < ?Copy:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Self
+trait FromIterator[T]:
+    fn from_iter[I < Iterator[T]](items: I) -> Self
 ```
 
-1. r[std-iter.collect.generic-noncopy-cursor] `FromIterator[T < ?Copy].from_iter[I < ?Copy & Iterator[T]](items: I) -> Self` builds a collection from the owned cursor.
+1. r[std-iter.collect.generic-noncopy-cursor] `FromIterator[T].from_iter[I < Iterator[T]](items: I) -> Self` builds a collection from the owned cursor.
 2. r[std-iter.prelude.from-iterator] `std.iter` also declares `FromIterator`, which is not a prelude name. Code imports it to implement or name it, as in `use std.iter.FromIterator`, and a `collect` call needs no import.
 3. r[std-iter.collect.call] `collect` returns `C::from_iter(self)`.
 4. r[std-iter.collect.expected] `C` is solved like any call-site type argument: from the expected type, or from an explicit list such as `collect::[Map[string, i32]]()`. Its type arguments may be `_` ([`types.generic.placeholder.local`](../lang/04-type-system.md#r-types.generic.placeholder.local)): `let names: List[_] = words.into_iter().collect()`.
@@ -336,8 +336,8 @@ The standard library implements `FromIterator` for these prelude types:
 | r[std-iter.collect.list] List | `List[T]` | `T` | every remaining item, in order |
 | [String collection](#r-std-iter.collect.string) | `string` | `char` | UTF-8 text, as specified below |
 | r[std-iter.collect.map-last] Map | `Map[K, V]` | `(K, V)` | one entry per pair; for an equal key the later value wins |
-| r[std-iter.collect.result] All results | `Result[C, E]`, where `C < ?Copy & FromIterator[T]` | `Result[T, E]` | `.Ok` of the `C` collected from the `.Ok` payloads, or the first `.Err` |
-| r[std-iter.collect.option] All values | `C?`, where `C < ?Copy & FromIterator[T]` | `T?` | `.Some` of the `C` collected from the `.Some` payloads, or `.None` at the first `.None` |
+| r[std-iter.collect.result] All results | `Result[C, E]`, where `C < FromIterator[T]` | `Result[T, E]` | `.Ok` of the `C` collected from the `.Ok` payloads, or the first `.Err` |
+| r[std-iter.collect.option] All values | `C?`, where `C < FromIterator[T]` | `T?` | `.Some` of the `C` collected from the `.Some` payloads, or `.None` at the first `.None` |
 
 1. r[std-iter.collect.owned-drain] Collecting into a `List` or a `Map` advances `self` until `next` returns `.None`, which exhausts the owned cursor.
 2. r[std-iter.collect.owned-stop] Collecting into a `Result` or an optional stops at the first `.Err` or `.None` and leaves the rest of the owned cursor unread.
@@ -367,13 +367,13 @@ one of two `std.iter` traits, as
 [`expr.map.builder`](../lang/05-expressions.md#r-expr.map.builder) specify:
 
 ```text
-trait FromListLiteral[T < ?Copy] < ?Copy:
+trait FromListLiteral[T]:
     fn literal_with_capacity(capacity: usize) -> Self
     fn literal_push(&mut self, item: T) -> void
-    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
+    fn literal_extend[I < Iterable[T]](&mut self, items: I) -> void
     fn literal_extend_run(&mut self, run: Run[T]) -> void
 
-trait FromMapLiteral[K, V < ?Copy] < ?Copy:
+trait FromMapLiteral[K, V]:
     fn literal_with_capacity(capacity: usize) -> Self
     fn literal_insert(&mut self, key: K, value: V) -> void
 ```
@@ -411,8 +411,8 @@ fn demo() -> i32:
 
 | Receiver | Method |
 | --- | --- |
-| `List[T]` | `map[U, F < ?Copy & FnMut(&T) -> U](&self, transform: F) -> List[U]` |
-| `T?` | `map[U, F < ?Copy & FnMut(T) -> U](self, transform: F) -> U?` |
+| `List[T]` | `map[U, F < FnMut(&T) -> U](&self, transform: F) -> List[U]` |
+| `T?` | `map[U, F < FnMut(T) -> U](self, transform: F) -> U?` |
 
 1. r[std-iter.method.map] `List.map` and optional `map` are non-suspending and evaluate the transform in source order.
 2. r[std-iter.option.map.fn-mut] Optional `map` accepts a generic mutable callback and moves a present payload into it exactly once; `.None` never invokes it.
@@ -449,12 +449,12 @@ fn selected(values: List[i32]) -> List[i32]:
 
 1. r[std-iter.last.value] `Iterator.last(self) -> T?` returns the final remaining item in `.Some`, or `.None` when the cursor yields none.
 2. r[std-iter.last.drain] `last` consumes its cursor through the first `.None`, retaining only its most recent item.
-3. r[std-iter.position.value] `position[F < ?Copy & FnMut(T) -> bool $ R, $ R](&mut self, test: F) -> usize? $ R` returns the first matching item's zero-based remaining index.
+3. r[std-iter.position.value] `position[F < FnMut(T) -> bool $ R, $ R](&mut self, test: F) -> usize? $ R` returns the first matching item's zero-based remaining index.
 4. r[std-iter.position.progress] `position` stops immediately after that item; without a match it stops at the first `.None` and returns `.None`.
 5. r[std-iter.position.callback] Each visited item moves into `test` exactly once, and a later call continues from the cursor's current position.
-6. r[std-iter.for-each.value] `for_each[F < ?Copy & FnMut(T) -> void $ R, $ R](self, visit: F) -> void $ R` moves each remaining item into `visit`, in order.
+6. r[std-iter.for-each.value] `for_each[F < FnMut(T) -> void $ R, $ R](self, visit: F) -> void $ R` moves each remaining item into `visit`, in order.
 7. r[std-iter.for-each.drain] `for_each` consumes its cursor through the first `.None`; an empty cursor invokes no callback.
-8. r[std-iter.filter-map.value] `filter_map[U < ?Copy, F < ?Copy & FnMut(T) -> U?](self, transform: F) -> FilterMap[Self, T, U, F]` stores its source and callback without advancing them.
+8. r[std-iter.filter-map.value] `filter_map[U, F < FnMut(T) -> U?](self, transform: F) -> FilterMap[Self, T, U, F]` stores its source and callback without advancing them.
 9. r[std-iter.filter-map.next] Each `FilterMap.next` advances until `transform(item)` returns `.Some(value)`, which it yields, or the source returns `.None`.
 10. r[std-iter.filter-map.order] Each visited item moves into `transform` exactly once, and present results retain source order.
 11. r[std-iter.filter-map.row] The lazy callback has the empty row required by `Iterator.next`; a requirement-bearing callback is a `type-mismatch`.
@@ -462,7 +462,7 @@ fn selected(values: List[i32]) -> List[i32]:
 13. r[std-iter.value-methods.generic] These methods accept non-copyable items, cursors, and callbacks; `position` and `for_each` forward each callback's requirement row.
 14. r[std-iter.value-methods.dyn] The inherent methods on `dyn Iterator[T]` use the existing `DynIterator` bridge and share its referenced cursor's progress.
 15. r[std-iter.value-methods.cost] Each operation uses constant iterator state and linear work in the number of visited source items, excluding callback and item release costs.
-16. r[std-iter.filter-map.type] The public `FilterMap[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < ?Copy & FnMut(T) -> U? = fn(T) -> U?]` names the adapter's stored types.
+16. r[std-iter.filter-map.type] The public `FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]` names the adapter's stored types.
 
 > **Why.** These signatures and stopping rules follow Rust's `Iterator` methods.
 > hd uses direct `next` loops because its protocol has no `try_fold` hook.
@@ -485,7 +485,7 @@ fn indexed(items: List[i32]) -> List[(usize, i32)]:
 
 1. r[std-iter.collect.string] `string` implements `FromIterator[char]`, encoding every yielded Unicode scalar in UTF-8, in source order.
 2. r[std-iter.collect.string.empty] An empty character cursor collects to the empty string.
-3. r[std-iter.collect.string.stop] String collection stops at the first `.None` and accepts any `I < ?Copy & Iterator[char]`.
+3. r[std-iter.collect.string.stop] String collection stops at the first `.None` and accepts any `I < Iterator[char]`.
 4. r[std-iter.collect.string.cost] Collection takes amortized linear time in the emitted bytes and uses one growing output buffer, excluding source advancement costs.
 5. r[std-iter.list.iter.borrow] The inherent `List[T].iter['a](&'a self) -> SpanIter[T, 'a]` borrows items as `&'a T`, without moving, copying or retaining the list.
 6. r[std-iter.list.enumerate.references] The inherent `List[T].enumerate['a](&'a self) -> Enumerate[SpanIter[T, 'a], &'a T]` is equivalent to `self.iter().enumerate()`.
@@ -494,7 +494,7 @@ fn indexed(items: List[i32]) -> List[(usize, i32)]:
 
 > **Why.** String collection follows Rust's `FromIterator<char>` and writes through the existing UTF-8 builder without per-character strings.
 > The protocol has no size hint; its output buffer therefore grows amortized.
-> `List.enumerate` is the owner's requested convenience spelling for the existing iterator adapter, with identical laziness and snapshot costs.
+> `List.enumerate` is the owner's requested convenience spelling for the existing iterator adapter, with identical laziness and costs.
 
 ## Double Ended Cursors
 
@@ -505,19 +505,19 @@ fn reversed(text: string) -> string:
     text.chars().rev().collect()
 ```
 
-1. r[std-iter.double-ended.trait] `std.iter.DoubleEndedIterator[T < ?Copy] < ?Copy & Iterator[T]` declares `fn next_back(&mut self) -> T?`.
+1. r[std-iter.double-ended.trait] `std.iter.DoubleEndedIterator[T] < Iterator[T]` declares `fn next_back(&mut self) -> T?`.
 2. r[std-iter.double-ended.shared] `next` and `next_back` remove opposite ends of the same remaining sequence, without crossing or yielding an item twice.
 3. r[std-iter.double-ended.empty] `next_back` returns `.None` when no remaining item exists.
 4. r[std-iter.double-ended.rev] `DoubleEndedIterator.rev(self) -> Rev[Self, T]` stores its source without advancing, allocating, or buffering items.
 5. r[std-iter.double-ended.rev-next] `Rev[I, T].next` delegates to `I.next_back`, and `Rev[I, T].next_back` delegates to `I.next`.
 6. r[std-iter.double-ended.concrete-rev] Each standard double ended cursor has an inherent `rev` with the same behavior, requiring no trait import.
-7. r[std-iter.double-ended.exact] `std.iter.ExactSizeIterator[T < ?Copy] < ?Copy & Iterator[T]` declares `fn len(&self) -> usize`, returning the exact remaining count in constant time.
+7. r[std-iter.double-ended.exact] `std.iter.ExactSizeIterator[T] < Iterator[T]` declares `fn len(&self) -> usize`, returning the exact remaining count in constant time.
 8. r[std-iter.double-ended.roots] The following standard cursors implement `DoubleEndedIterator`, and implement `ExactSizeIterator` where the table states.
 
 | Cursor | Exact remaining count |
 | --- | --- |
 | `ListIter`, `OptionIter`, `Bytes` | yes |
-| `UniqListIter`, `UniqListIntoIter`, `UniqListDrain`, `ListDrain` | yes |
+| `ListIter`, `ListIntoIter`, `ListDrain` | yes |
 | `ListViewIter`, `SpanIter`, `DequeIter` | yes |
 | `Chars`, `CharIndices` | no |
 | `RangeIter[T]` for every integer type | only `i8`, `u8`, `i16`, `u16` |
@@ -591,9 +591,9 @@ fn running_totals(values: List[i32]) -> List[i32]:
 | --- | --- | --- |
 | r[std-iter.step-by] `step_by` | `fn step_by(self, step: usize) -> StepBy[Self, T]` | the first item, then every `step`th item after it |
 | r[std-iter.fuse] `fuse` | `fn fuse(self) -> Fuse[Self, T]` | the items of `self` up to its first `.None`, and `.None` from then on |
-| r[std-iter.scan] `scan` | `fn scan[S, U < ?Copy, F < FnMut(&mut S, T) -> U?](self, initial: S, step: F) -> Scan[Self, T, S, U, F]` | `step(&mut state, item)` for each item, with `state` starting at `initial`, until a step returns `.None` |
+| r[std-iter.scan] `scan` | `fn scan[S, U, F < FnMut(&mut S, T) -> U?](self, initial: S, step: F) -> Scan[Self, T, S, U, F]` | `step(&mut state, item)` for each item, with `state` starting at `initial`, until a step returns `.None` |
 | r[std-iter.skip-while] `skip_while` | `fn skip_while[F < FnMut(&T) -> bool](self, skip: F) -> SkipWhile[Self, T, F]` | the items from the first one `skip` rejects onward |
-| r[std-iter.map-while] `map_while` | `fn map_while[U < ?Copy, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]` | `transform(item)` for each item, until it returns `.None` |
+| r[std-iter.map-while] `map_while` | `fn map_while[U, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]` | `transform(item)` for each item, until it returns `.None` |
 | r[std-iter.inspect] `inspect` | `fn inspect[F < FnMut(&T) -> void](self, observe: F) -> Inspect[Self, T, F]` | the items of `self`, after `observe(&item)` for each |
 
 1. r[std-iter.step-by.zero] A zero `step` panics when `step_by` is called. Panic: `explicit-panic`.
@@ -620,15 +620,15 @@ fn first_error(values: List[i32]) -> Result[i32, string]:
 | Rule | Method | Result |
 | --- | --- | --- |
 | r[std-iter.nth] `nth` | `fn nth(&mut self, n: usize) -> T?` | the item `n` places ahead, after consuming it and the items before it; `.None` when fewer remain |
-| r[std-iter.min-by] `min_by` | `fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, compare: F) -> T? $ R` | the least item by `compare`, the first of equal ones |
-| r[std-iter.max-by] `max_by` | `fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, compare: F) -> T? $ R` | the greatest item by `compare`, the last of equal ones |
-| r[std-iter.partition] `partition` | `fn partition[C < ?Copy & FromIterator[T], F < ?Copy & FnMut(&T) -> bool $ R, $ R](self, keep: F) -> (C, C) $ R` | a `C` of the items `keep` accepts and a `C` of the rest, each in order |
+| r[std-iter.min-by] `min_by` | `fn min_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, compare: F) -> T? $ R` | the least item by `compare`, the first of equal ones |
+| r[std-iter.max-by] `max_by` | `fn max_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, compare: F) -> T? $ R` | the greatest item by `compare`, the last of equal ones |
+| r[std-iter.partition] `partition` | `fn partition[C < FromIterator[T], F < FnMut(&T) -> bool $ R, $ R](self, keep: F) -> (C, C) $ R` | a `C` of the items `keep` accepts and a `C` of the rest, each in order |
 | r[std-iter.unzip] `unzip` | `fn unzip[A, B, CA < FromIterator[A], CB < FromIterator[B]](self) -> (CA, CB)` for pair items | a `CA` of the first halves and a `CB` of the second halves, in order |
-| r[std-iter.try-fold] `try_fold` | `fn try_fold[A, E, F < ?Copy & FnMut(A, T) -> Result[A, E] $ R, $ R](&mut self, initial: A, step: F) -> Result[A, E] $ R` | `.Ok` of the folded total, or the first `.Err` a step returns |
-| r[std-iter.find-map] `find_map` | `fn find_map[U < ?Copy, F < ?Copy & FnMut(T) -> U? $ R, $ R](&mut self, transform: F) -> U? $ R` | the first `.Some` that `transform` returns, or `.None` |
-| r[std-iter.reduce] `reduce` | `fn reduce[F < ?Copy & FnMut(T, T) -> T $ R, $ R](self, step: F) -> T? $ R` | the items folded with `step`, starting from the first; `.None` for no items |
-| r[std-iter.eq] `eq` | `fn eq[J < ?Copy & Iterable[T]](self, other: J) -> bool` for `T < Eq` | whether both yield equal items, as many of each |
-| r[std-iter.cmp] `cmp` | `fn cmp[J < ?Copy & Iterable[T]](self, other: J) -> Ordering` for `T < Ord` | the lexicographic order of the items of `self` against those of `other` |
+| r[std-iter.try-fold] `try_fold` | `fn try_fold[A, E, F < FnMut(A, T) -> Result[A, E] $ R, $ R](&mut self, initial: A, step: F) -> Result[A, E] $ R` | `.Ok` of the folded total, or the first `.Err` a step returns |
+| r[std-iter.find-map] `find_map` | `fn find_map[U, F < FnMut(T) -> U? $ R, $ R](&mut self, transform: F) -> U? $ R` | the first `.Some` that `transform` returns, or `.None` |
+| r[std-iter.reduce] `reduce` | `fn reduce[F < FnMut(T, T) -> T $ R, $ R](self, step: F) -> T? $ R` | the items folded with `step`, starting from the first; `.None` for no items |
+| r[std-iter.eq] `eq` | `fn eq[J < Iterable[T]](self, other: J) -> bool` for `T < Eq` | whether both yield equal items, as many of each |
+| r[std-iter.cmp] `cmp` | `fn cmp[J < Iterable[T]](self, other: J) -> Ordering` for `T < Ord` | the lexicographic order of the items of `self` against those of `other` |
 | r[std-iter.is-sorted] `is_sorted` | `fn is_sorted(self) -> bool` for `T < PartialOrd` | whether each item is less than or equal to the next |
 
 1. r[std-iter.stops-early] `nth`, `try_fold`, and `find_map` take `&mut self` and stop at the item that decides the answer, so the items after it stay unread. `eq`, `cmp`, and `is_sorted` also stop at the first item that decides it.

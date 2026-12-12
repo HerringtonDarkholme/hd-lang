@@ -1,5 +1,5 @@
 # test: consuming a large unique list moves each item once and preserves order
-# Spec std/collections: std-collections.uniq-list.into-iter.linear, std-collections.uniq-list.into-iter.release-rest.
+# Spec std/collections: std-collections.list.into-iter.linear, std-collections.list.into-iter.release-rest.
 # expect: test
 use std.iter.Iterable
 

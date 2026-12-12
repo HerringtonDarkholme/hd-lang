@@ -1,6 +1,6 @@
 # test: Map.reserve preserves entries, order and other copies
 # Spec std/collections Map Methods: std-collections.map.reserve,
-# std-collections.map.reserve-copy.
+# std-collections.map.reserve.
 tests:
     it("reserves empty and populated maps without changing their entries"):
         let mut values: Map[usize, string] = {}

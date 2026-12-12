@@ -10,6 +10,6 @@ pub fn main() -> void $ Console:
     let mut items = List::[u8]::filled(5, 0)
     v := Simd::[u8, 4]::from_list([7, 8, 9, 10])
     v.store_select(&mut items, usize::max_value(), Mask::splat(true))
-    println(debug(items.to_list()))
+    println(debug(items.clone()))
     v.store_select(&mut items, 3, Mask::[u8, 4]::first_n(1) | ~Mask::[u8, 4]::first_n(3))
-    println(debug(items.to_list()))
+    println(debug(items.clone()))

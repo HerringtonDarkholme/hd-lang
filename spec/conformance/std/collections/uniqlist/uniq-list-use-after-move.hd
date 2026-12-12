@@ -1,5 +1,5 @@
 # test: List is non-copyable, so assigning it moves it and a later use of the source is rejected
-# Spec std/collections List: std-collections.uniq-list.type.
+# Spec std/collections List: std-collections.list.type.
 
 fn moved() -> usize:
     let mut first = List::[i32].new()

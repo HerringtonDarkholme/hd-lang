@@ -1,0 +1,12 @@
+# test: List.slice returns a new list value, so a `let mut` binding of it may grow while the source keeps its elements
+# std Collections, List Slices: std-collections.list.slice.value.
+# expect: test
+tests:
+    use std.testing.assert_equal
+
+    it("grows the slice"):
+        items := [1, 2, 3, 4]
+        let mut part = items.slice(1, 3)
+        part.push(9)
+        assert_equal(part, [2, 3, 9], reason="the slice grows")
+        assert_equal(items, [1, 2, 3, 4], reason="the list is unchanged")

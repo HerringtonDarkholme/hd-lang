@@ -1,6 +1,6 @@
 # test: a Map lends, iterates, collects, and moves non-copyable values
 # expect: test
-# Spec std/collections Map: std-collections.uniq-map.get-or-insert, std-collections.uniq-map.into-iter.
+# Spec std/collections Map: std-collections.map.get-or-insert, std-collections.map.into-iter.
 use std.iter.Iterable
 
 struct Parcel:

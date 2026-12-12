@@ -1,6 +1,6 @@
 # test: a unique list parameter ends once whether a path moves it, a part of it, or neither
 # expect: test
-# Spec std/collections List: std-collections.uniq-list.drop.
+# Spec std/collections List: std-collections.list.drop.
 
 struct Parcel:
     label: string

@@ -19,9 +19,7 @@ fn bump[T < IndexMut[(usize, usize)] & Index[(usize, usize), Out = i32]](g: &mut
     let k: (usize, usize) = (1, 0)
     g[k] += +10
 
-fn bump_first[T < Index[(usize, usize), Out = i32] & IndexMut[(usize, usize)]](
-    g: &mut T,
-) -> void:
+fn bump_first[T < Index[(usize, usize), Out = i32] & IndexMut[(usize, usize)]](g: &mut T) -> void:
     g[(0, 1)] += +20
 
 fn bump_sub[T < IndexMut[(usize, usize), Out = i32]](g: &mut T) -> void:

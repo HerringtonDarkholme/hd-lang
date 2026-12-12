@@ -985,12 +985,12 @@ The module `std.meta` declares the derivation protocol. The compiler
 supplies every body written `pass`:
 
 ```text
-pub trait Structure < ?Copy:
+pub trait Structure:
     fn facts() -> Facts
     fn name() -> string
-    fn walk[W < ?Copy & Walker[Self]](&self, w: &mut W) -> Result[void, W::Error]
-    fn describe[D < ?Copy & Describer[Self]](d: &mut D) -> Result[void, D::Error]
-    fn build[S < ?Copy & Source[Self]](s: &mut S) -> Result[Self, S::Error]
+    fn walk[W < Walker[Self]](&self, w: &mut W) -> Result[void, W::Error]
+    fn describe[D < Describer[Self]](d: &mut D) -> Result[void, D::Error]
+    fn build[S < Source[Self]](s: &mut S) -> Result[Self, S::Error]
 
 pub struct Member:
     pub name: string
@@ -1019,65 +1019,65 @@ pub enum SelfRef:
     Optional
     Required
 
-pub type Field[S < ?Copy, F < ?Copy] = *FieldRecord[S, F]
+pub type Field[S, F] = *FieldRecord[S, F]
 
-pub struct FieldRecord[S < ?Copy, F < ?Copy]:
+pub struct FieldRecord[S, F]:
     pub info: Member
 
-impl[S < ?Copy, F < ?Copy] FieldRecord[S, F]:
+impl[S, F] FieldRecord[S, F]:
     pub fn get['a](&self, s: &'a S) -> &'a F: pass
     pub fn has_default(&self) -> bool: pass
     pub fn default(&self) -> F?: pass
     pub fn fact[M](&self) -> M?: pass
 
-pub type Variant[S < ?Copy] = *VariantRecord[S]
+pub type Variant[S] = *VariantRecord[S]
 
-pub struct VariantRecord[S < ?Copy]:
+pub struct VariantRecord[S]:
     pub info: VariantInfo
 
-impl[S < ?Copy] VariantRecord[S]:
+impl[S] VariantRecord[S]:
     pub fn holds(&self, s: &S) -> bool: pass
 
-pub type Members[S < ?Copy] = *MembersRecord[S]
+pub type Members[S] = *MembersRecord[S]
 
-pub struct MembersRecord[S < ?Copy]:
+pub struct MembersRecord[S]:
     pub infos: List[Member]
 
-impl[S < ?Copy] MembersRecord[S]:
+impl[S] MembersRecord[S]:
     pub fn at(&self, position: usize) -> Key[S]?: pass
     pub fn find(&self, matches: fn(Member) -> bool) -> Key[S]?: pass
     pub fn id(&self) -> usize: pass
 
-pub type Key[S < ?Copy] = *KeyRecord[S]
+pub type Key[S] = *KeyRecord[S]
 
-pub struct KeyRecord[S < ?Copy]:
+pub struct KeyRecord[S]:
     pub info: Member
 
-pub trait Walker[S < ?Copy] < ?Copy:
+pub trait Walker[S]:
     type Error
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]:
         self.variant(v)
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]:
+    fn data_member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]:
         self.member(h, value)
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
     fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, Self::Error]: pass
 
-pub trait Describer[S < ?Copy] < ?Copy:
+pub trait Describer[S]:
     type Error
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
 
-pub trait Source[S < ?Copy] < ?Copy:
+pub trait Source[S]:
     type Error
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]:
-        self.variant([choice])
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], Self::Error]
+        self.variant(&[choice])
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], Self::Error]
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
-    fn data_member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]:
+    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]:
         self.member(h, previous)
-    fn member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
 ```
 
 1. r[annot.structure.decl] The standard module `std.meta` declares `Structure`, `Facts`, `Member`, `VariantInfo`, `Field`, `FieldRecord`, `Variant`, `VariantRecord`, `Members`, `MembersRecord`, `Key`, `KeyRecord`, `Walker`, `Describer`, and `Source`. `Facts`, `Member`, `VariantInfo` and the four record types are struct values: a copy is independent of the value it was copied from. `Field`, `Variant`, `Members`, and `Key` are read-only counted references to a `FieldRecord`, `VariantRecord`, `MembersRecord`, and `KeyRecord` respectively.
@@ -1683,17 +1683,18 @@ fn demo() -> List[string]:
 
 #### Build
 
-1. r[annot.build.enum-variant] Generated `build` first calls `s.variant(choices)` once for an enum or tuple, with every variant in declaration order.
-2. r[annot.build.data-variant-hook] For a struct, generated `build` first calls `s.data_variant(choice)` with its one variant.
-3. r[annot.build.next-option] It then calls `s.next(members)` with the chosen variant's members, repeatedly, until the source returns `.Ok(.None)`.
-4. r[annot.build.enum-member] For each enum or tuple member key, it calls `s.member(h, previous)`, where `previous` is the value already read for that member, or `.None`.
-5. r[annot.build.data-member-hook] For each struct member key, it calls `s.data_member(h, previous)`, where `previous` is the value already read for that member, or `.None`.
-6. r[annot.build.missing-after-none] After `.Ok(.None)`, it calls `s.missing(h)` once for each member that the source never named.
-7. r[annot.build.construct] It then constructs the chosen variant from one local per member, and returns it.
-8. r[annot.build.errors] The first `.Err` from a source method ends the build and is returned. Generated code never creates an error value of its own.
-9. r[annot.build.foreign-key] A key that does not name one of the chosen variant's members is a checked runtime panic with category `structure-variant-mismatch`.
-10. r[annot.build.shared] `build` never reads shared constructor data: the chosen variant's `->` expression fixes it.
-11. r[annot.build.data-hook-defaults] `Source`'s default `data_variant` calls `self.variant([choice])`, and its default `data_member` calls `self.member(h, previous)`.
+1. r[annot.build.enum-variant] Generated `build` first calls `s.variant(choices)` once for an enum or tuple, where `choices` borrows the type's variant directory: a list of every variant in declaration order.
+2. r[annot.build.variant-directory] A type's variant directory is built once and lives as long as the program, as a member directory does ([`annot.structure.members.key-entry`](#r-annot.structure.members.key-entry)). Every `build` of the type borrows the same directory, and none copies it.
+3. r[annot.build.data-variant-hook] For a struct, generated `build` first calls `s.data_variant(choice)` with its one variant.
+4. r[annot.build.next-option] It then calls `s.next(members)` with the chosen variant's members, repeatedly, until the source returns `.Ok(.None)`.
+5. r[annot.build.enum-member] For each enum or tuple member key, it calls `s.member(h, previous)`, where `previous` is the value already read for that member, or `.None`.
+6. r[annot.build.data-member-hook] For each struct member key, it calls `s.data_member(h, previous)`, where `previous` is the value already read for that member, or `.None`.
+7. r[annot.build.missing-after-none] After `.Ok(.None)`, it calls `s.missing(h)` once for each member that the source never named.
+8. r[annot.build.construct] It then constructs the chosen variant from one local per member, and returns it.
+9. r[annot.build.errors] The first `.Err` from a source method ends the build and is returned. Generated code never creates an error value of its own.
+10. r[annot.build.foreign-key] A key that does not name one of the chosen variant's members is a checked runtime panic with category `structure-variant-mismatch`.
+11. r[annot.build.shared] `build` never reads shared constructor data: the chosen variant's `->` expression fixes it.
+12. r[annot.build.data-hook-defaults] `Source`'s default `data_variant` calls `self.variant(&[choice])`, borrowing a list of its one variant, and its default `data_member` calls `self.member(h, previous)`.
 
 ```hd
 use std.ops.Default
@@ -1940,7 +1941,7 @@ impl[S] Walker[S] for Encoder:
 ```
 
 1. r[annot.walker.strengthen-member-hook] An implementation of `Walker`, `Describer`, or `Source` may strengthen the bound on a generic parameter that stands for a walked member's type. This applies to `member`, `data_member`, and `rest`; it does not apply to `missing`.
-2. r[annot.walker.missing-fixed] A `Source` implementation must not strengthen the bound on `missing[F]`: it keeps the trait's `F < ?Copy`, so a member of any type may be missing.
+2. r[annot.walker.missing-fixed] A `Source` implementation must not strengthen the bound on `missing[F]`: it keeps the trait's unbounded `F`, so a member of any type may be missing.
 3. r[annot.walker.missing-fixed.error] A strengthened bound on `missing[F]` is an error, reported at the implementation method. Error: `trait-method-signature`.
 4. r[annot.walker.not-sealed] `Walker`, `Describer`, and `Source` are not sealed. Any package may implement them.
 5. r[annot.walker.obligation] Every member that a derivation walks, describes, or builds must satisfy the strengthened bounds of the walker, describer, or source that the template passes.
@@ -2200,15 +2201,15 @@ trait, and [Serde](../std/serde.md) lists every method, with the data-type,
 variant-form, keyed-reading and `skip` hooks it leaves out.
 
 ```text
-pub trait Serialize < ?Copy:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]
+pub trait Serialize:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
     fn is_absent(&self) -> bool:
         false
 
-pub trait Deserialize < ?Copy:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
+pub trait Deserialize:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
 
-pub trait Serializer < ?Copy:
+pub trait Serializer:
     type Error
     fn null(&mut self) -> Result[void, Self::Error]
     fn bool(&mut self, value: bool) -> Result[void, Self::Error]
@@ -2236,7 +2237,7 @@ pub enum ValueKind:
     Map
     Bytes
 
-pub trait Deserializer < ?Copy:
+pub trait Deserializer:
     type Error
     type Mark < Copy
     fn mark(&mut self) -> Self::Mark

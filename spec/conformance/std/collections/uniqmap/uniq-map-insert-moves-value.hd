@@ -1,5 +1,5 @@
 # test: inserting into a Map moves a non-copyable value
-# Spec std/collections Map: std-collections.uniq-map.insert.
+# Spec std/collections Map: std-collections.map.insert.value.
 
 struct Parcel:
     label: string

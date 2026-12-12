@@ -152,9 +152,9 @@ fn port(value: i32?) -> i32:
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-option.unwrap-or-else.value] `unwrap_or_else` | `fn unwrap_or_else[F < ?Copy & FnMut() -> T $ R, $ R](self, mut fallback: F) -> T $ R` | The payload of `.Some`, or `fallback()` for `.None` |
-| r[std-option.or-else.value] `or_else` | `fn or_else[F < ?Copy & FnMut() -> T? $ R, $ R](self, mut fallback: F) -> T? $ R` | The optional itself for `.Some`, or `fallback()` for `.None` |
-| r[std-option.filter.value] `filter` | `fn filter[F < ?Copy & FnMut(&T) -> bool $ R, $ R](self, mut predicate: F) -> T? $ R` | Keeps `.Some(value)` exactly when `predicate(&value)` is true; otherwise `.None` |
+| r[std-option.unwrap-or-else.value] `unwrap_or_else` | `fn unwrap_or_else[F < FnMut() -> T $ R, $ R](self, mut fallback: F) -> T $ R` | The payload of `.Some`, or `fallback()` for `.None` |
+| r[std-option.or-else.value] `or_else` | `fn or_else[F < FnMut() -> T? $ R, $ R](self, mut fallback: F) -> T? $ R` | The optional itself for `.Some`, or `fallback()` for `.None` |
+| r[std-option.filter.value] `filter` | `fn filter[F < FnMut(&T) -> bool $ R, $ R](self, mut predicate: F) -> T? $ R` | Keeps `.Some(value)` exactly when `predicate(&value)` is true; otherwise `.None` |
 
 1. r[std-option.lazy.inherent] These inherent methods need no import and accept payloads and callbacks that are not copied.
 2. r[std-option.lazy.fallback-once] Each fallback is called exactly once for `.None`, and never for `.Some`.
@@ -195,12 +195,12 @@ fn needs_port(port: i32?) -> bool:
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-option.is-some-and] `is_some_and` | `fn is_some_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Some(value)`, and `false` for `.None` |
-| r[std-option.is-none-or] `is_none_or` | `fn is_none_or[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Some(value)`, and `true` for `.None` |
-| r[std-option.map-or] `map_or` | `fn map_or[U, F < ?Copy & FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R` | `transform(value)` for `.Some(value)`, and `fallback` for `.None` |
-| r[std-option.map-or-else] `map_or_else` | `fn map_or_else[U, D < ?Copy & FnMut() -> U $ R, F < ?Copy & FnMut(T) -> U $ R, $ R](self, mut fallback: D, mut transform: F) -> U $ R` | `transform(value)` for `.Some(value)`, and `fallback()` for `.None` |
-| r[std-option.ok-or-else] `ok_or_else` | `fn ok_or_else[E, F < ?Copy & FnMut() -> E $ R, $ R](self, mut error: F) -> Result[T, E] $ R` | `.Ok(value)` for `.Some(value)`, and `.Err(error())` for `.None` |
-| r[std-option.inspect] `inspect` | `fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> T? $ R` | the optional itself, after `observe(&value)` for `.Some(value)` |
+| r[std-option.is-some-and] `is_some_and` | `fn is_some_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Some(value)`, and `false` for `.None` |
+| r[std-option.is-none-or] `is_none_or` | `fn is_none_or[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Some(value)`, and `true` for `.None` |
+| r[std-option.map-or] `map_or` | `fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R` | `transform(value)` for `.Some(value)`, and `fallback` for `.None` |
+| r[std-option.map-or-else] `map_or_else` | `fn map_or_else[U, D < FnMut() -> U $ R, F < FnMut(T) -> U $ R, $ R](self, mut fallback: D, mut transform: F) -> U $ R` | `transform(value)` for `.Some(value)`, and `fallback()` for `.None` |
+| r[std-option.ok-or-else] `ok_or_else` | `fn ok_or_else[E, F < FnMut() -> E $ R, $ R](self, mut error: F) -> Result[T, E] $ R` | `.Ok(value)` for `.Some(value)`, and `.Err(error())` for `.None` |
+| r[std-option.inspect] `inspect` | `fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> T? $ R` | the optional itself, after `observe(&value)` for `.Some(value)` |
 | r[std-option.unwrap-or-default] `unwrap_or_default` | `fn unwrap_or_default(self) -> T` on `T?` for `T < Default` | `value` for `.Some(value)`, and `T::default()` for `.None` |
 
 1. r[std-option.mapped.inherent] All seven are inherent methods that `std` declares on `T?`, so they need no `use`. Each but `unwrap_or_default` accepts a payload that is not copied.
@@ -250,7 +250,7 @@ fn bumped(start: i32?) -> i32:
 | r[std-option.replace] `replace` | `fn replace(&mut self, value: T) -> T?` | the optional, with `.Some(value)` left in its place |
 | r[std-option.insert] `insert` | `fn insert(&mut self, value: T) -> &mut T` | a writable reference to `value`, after storing `.Some(value)` |
 | r[std-option.get-or-insert] `get_or_insert` | `fn get_or_insert(&mut self, value: T) -> &mut T` | a writable reference to the payload, after storing `.Some(value)` for `.None` |
-| r[std-option.get-or-insert-with] `get_or_insert_with` | `fn get_or_insert_with[F < ?Copy & FnMut() -> T $ R, $ R](&mut self, mut make: F) -> &mut T $ R` | a writable reference to the payload, after storing `.Some(make())` for `.None` |
+| r[std-option.get-or-insert-with] `get_or_insert_with` | `fn get_or_insert_with[F < FnMut() -> T $ R, $ R](&mut self, mut make: F) -> &mut T $ R` | a writable reference to the payload, after storing `.Some(make())` for `.None` |
 
 1. r[std-option.in-place.write] A write through the returned reference changes the payload inside the optional.
 2. r[std-option.insert.drops] `insert` drops the payload it replaces. `get_or_insert` keeps a present payload and drops `value`.

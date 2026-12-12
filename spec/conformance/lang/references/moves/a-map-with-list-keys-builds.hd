@@ -1,0 +1,9 @@
+# test: a map whose key type is a list is well-formed, since a list implements Eq and Hash, though it is not Copy
+# Spec 13 Copy: ref.copy.keys.
+# expect-stdout: 0 true
+fn empty() -> Map[List[string], i32]:
+    Map::new()
+
+pub fn main() -> void $ Console:
+    groups := empty()
+    println("${groups.len()} ${groups.is_empty()}")

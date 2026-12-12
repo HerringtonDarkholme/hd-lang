@@ -263,7 +263,7 @@ The standard library defines `PartialOrd`, `Ord`, and `Ordering` in
 
 | Rule | Trait | Requires |
 | --- | --- | --- |
-| r[trait.cmp.equality] Equality | `Eq < ?Copy` | `fn eq(&self, other: &Self) -> bool` |
+| r[trait.cmp.equality] Equality | `Eq` | `fn eq(&self, other: &Self) -> bool` |
 | r[trait.cmp.partial-ordering] Partial ordering | `PartialOrd < Eq` | `fn partial_cmp(&self, other: &Self) -> Ordering?`, where `.None` means unordered |
 | r[trait.cmp.total-ordering] Ordering | `Ord < PartialOrd` | `fn cmp(&self, other: &Self) -> Ordering` |
 
@@ -273,7 +273,7 @@ The standard library defines `PartialOrd`, `Ord`, and `Ordering` in
 4. r[trait.cmp.reflexive] An `Eq` implementation must be reflexive: `x.eq(&x)` is `true` for every value `x`.
 5. r[trait.cmp.ord-agree] An `Ord` implementation must agree with the type's `PartialOrd` implementation.
 6. r[trait.cmp.laws] These semantic laws are obligations of the implementer; ordinary trait checking cannot prove them.
-7. r[trait.cmp.eq.noncopy] `Eq` is declared `< ?Copy`, so a non-copyable type may implement equality.
+7. r[trait.cmp.eq.noncopy] `Eq` has no `Copy` supertrait, so a non-copyable type may implement equality.
 7. r[trait.cmp.float-eq] Floating-point types implement `Eq` with IEEE 754 semantics, so NaN is unequal even to itself. This is the one documented exception to the reflexive law.
 8. r[trait.cmp.float-ord] Floating-point types implement `PartialOrd` but not `Ord`, because NaN is unordered.
 9. r[trait.cmp.operators-comparison] `==`, `!=`, and the relational operators invoke the comparison traits. The other operators invoke the `std.ops` traits of [Operator Traits](05-expressions.md#operator-traits).
@@ -295,7 +295,7 @@ fn demo(a: Level, b: Level) -> bool:
 The standard library also defines `Hash` and `Hasher` in `std.hash`:
 
 ```text
-trait Hasher < ?Copy:
+trait Hasher:
     fn write(&mut self, bytes: &List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
     fn write_u16(&mut self, value: u16) -> void
@@ -308,8 +308,8 @@ trait Hasher < ?Copy:
     fn write_i64(&mut self, value: i64) -> void
     fn write_str(&mut self, text: string) -> void
 
-trait Hash < ?Copy:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void
+trait Hash:
+    fn hash[H < Hasher](&self, state: &mut H) -> void
 ```
 
 1. r[trait.hash.module] The standard library declares `Hash` and `Hasher` in [`std.core`](10-modules.md#core-layer), and `std.hash` re-exports them.
@@ -323,9 +323,9 @@ trait Hash < ?Copy:
 9. r[trait.hash.string-bytes] `write_str(text)` writes the UTF-8 bytes of `text`, with no length.
 10. r[trait.hash.override-equivalent] An implementation may override a typed method, but it must give the same result as writing the specified bytes through `write`.
 11. r[trait.hash.mut-receiver] `Hasher` methods take `&mut self`, so they change the hasher in place and the caller observes the changed state.
-12. r[trait.hash.generic-hasher] `Hash.hash` declares `H < ?Copy & Hasher` and takes `&mut H`, so calls to `H`'s `Hasher` methods dispatch statically.
+12. r[trait.hash.generic-hasher] `Hash.hash` declares `H < Hasher` and takes `&mut H`, so calls to `H`'s `Hasher` methods dispatch statically.
 13. r[trait.hash.self-ref] `Hash.hash` takes its value as `&self`, so `value.hash(state)` lends `value` to the call, as any `&self` receiver is lent, and copies nothing.
-14. r[trait.hash.noncopy] `Hash` is declared `< ?Copy`, so a non-copyable type may implement hashing.
+14. r[trait.hash.noncopy] `Hash` has no `Copy` supertrait, so a non-copyable type may implement hashing.
 
 > **Note.** A key that holds a reference can still change through another
 > reference to the same place, potentially leaving its map entry unreachable.
@@ -479,7 +479,7 @@ The standard library declares the general conversion trait `From` in
 `std.convert`:
 
 ```text
-trait From[T < ?Copy] < ?Copy:
+trait From[T]:
     fn from(value: T) -> Self
 ```
 
@@ -649,7 +649,7 @@ The standard library declares `Debug` in `std.format`, beside `Display`, to
 show a value's structure:
 
 ```text
-trait Debug < ?Copy:
+trait Debug:
     fn debug(&self, out: *mut DebugWriter) -> void
 ```
 
@@ -666,7 +666,7 @@ fn describe(point: Point) -> string:
 ```
 
 1. r[trait.debug.module] `std.format` declares `Debug` and `DebugWriter`. `Debug` is a prelude name.
-2. r[trait.debug.noncopy] `Debug` is declared `< ?Copy`, so a non-copyable type may implement debug rendering.
+2. r[trait.debug.noncopy] `Debug` has no `Copy` supertrait, so a non-copyable type may implement debug rendering.
 3. r[trait.debug.method-ref] `Debug` declares `fn debug(&self, out: *mut DebugWriter) -> void`, which writes the value's structure through `out`, a reference to the one writer of the whole value.
 4. r[trait.debug.writer] `DebugWriter` is the standard structured writer. An implementation describes the value through its builder calls, such as one call per field, rather than raw text.
 5. r[trait.debug.std-impls] `std` implements `Debug` for the primitives, collections, `T?`, and `Result`, each when its type arguments implement `Debug`.
@@ -971,11 +971,11 @@ impl Replace for string:
     fn replace(&mut self, caps: &Caps) -> string:
         *self
 
-impl[F < ?Copy & FnMut(&Caps) -> string] Replace for F:
+impl[F < FnMut(&Caps) -> string] Replace for F:
     fn replace(&mut self, caps: &Caps) -> string:
         (*self)(caps)
 
-fn apply[R < ?Copy & Replace](mut r: R) -> string:
+fn apply[R < Replace](mut r: R) -> string:
     r.replace(&Caps { whole: "ab" })
 
 fn uses() -> string:
@@ -2591,12 +2591,12 @@ The standard module `std.meta` lets a program erase a value so that its
 concrete type can be recovered later:
 
 ```text
-trait Inspectable < ?Copy:
+trait Inspectable:
     fn runtime_type(&self) -> TypeId
 
 impl dyn Inspectable:
-    pub fn downcast_ref[T < ?Copy & Inspectable](&self) -> (&T)?
-    pub fn downcast_mut[T < ?Copy & Inspectable](&mut self) -> (&mut T)?
+    pub fn downcast_ref[T < Inspectable](&self) -> (&T)?
+    pub fn downcast_mut[T < Inspectable](&mut self) -> (&mut T)?
 
 impl TypeId:
     pub fn of[T < Inspectable]() -> TypeId

@@ -1,7 +1,7 @@
 # test: cloning a List clones each element in order into an independent list
 # expect-stdout: 2 1
 # expect-stdout: 1 0
-# Spec std/collections List: std-collections.uniq-list.clone.
+# Spec std/collections List: std-collections.list.clone.
 
 pub fn main() -> void $ Console:
     let mut rows = List::[List[string]].new()

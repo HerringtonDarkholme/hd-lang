@@ -2,20 +2,20 @@
 
 Collections: `List`, `Map`, `Set`, `Deque`, `Heap` and spans.
 
-- [`List`](spec/std/collections.md#r-std-collections.uniq-list.type): re-export of `std.collections.list.List`
-- [`ListIter`](spec/std/collections.md#r-std-collections.uniq-list.iter): re-export of `std.collections.list.ListIter`
-- [`ListIterMut`](spec/std/collections.md#r-std-collections.uniq-list.iter-mut): re-export of `std.collections.list.ListIterMut`
-- [`ListDrain`](spec/std/collections.md#r-std-collections.uniq-list.drain): re-export of `std.collections.list.ListDrain`
-- [`ListIntoIter`](spec/std/collections.md#r-std-collections.uniq-list.into-iter): re-export of `std.collections.list.ListIntoIter`
+- [`List`](spec/std/collections.md#r-std-collections.list.type): re-export of `std.collections.list.List`
+- [`ListIter`](spec/std/collections.md#r-std-collections.list.iter): re-export of `std.collections.list.ListIter`
+- [`ListIterMut`](spec/std/collections.md#r-std-collections.list.iter-mut): re-export of `std.collections.list.ListIterMut`
+- [`ListDrain`](spec/std/collections.md#r-std-collections.list.drain): re-export of `std.collections.list.ListDrain`
+- [`ListIntoIter`](spec/std/collections.md#r-std-collections.list.into-iter): re-export of `std.collections.list.ListIntoIter`
 - [`counts`](spec/std/collections.md#r-std-collections.list.counts): re-export of `std.collections.list.counts`
 - [`list_extend_run`](spec/std/collections.md#r-std-collections.list.literal): re-export of `std.collections.list.list_extend_run`
-- [`Map`](spec/std/collections.md#r-std-collections.uniq-map.type): re-export of `std.collections.map.Map`
-- [`MapIter`](spec/std/collections.md#r-std-collections.uniq-map.iter): re-export of `std.collections.map.MapIter`
-- [`MapIterMut`](spec/std/collections.md#r-std-collections.uniq-map.iter-mut): re-export of `std.collections.map.MapIterMut`
-- [`MapKeys`](spec/std/collections.md#r-std-collections.uniq-map.keys): re-export of `std.collections.map.MapKeys`
-- [`MapValues`](spec/std/collections.md#r-std-collections.uniq-map.values): re-export of `std.collections.map.MapValues`
-- [`MapDrain`](spec/std/collections.md#r-std-collections.uniq-map.drain): re-export of `std.collections.map.MapDrain`
-- [`MapIntoIter`](spec/std/collections.md#r-std-collections.uniq-map.into-iter): re-export of `std.collections.map.MapIntoIter`
+- [`Map`](spec/std/collections.md#r-std-collections.map.type): re-export of `std.collections.map.Map`
+- [`MapIter`](spec/std/collections.md#r-std-collections.map.iter): re-export of `std.collections.map.MapIter`
+- [`MapIterMut`](spec/std/collections.md#r-std-collections.map.iter-mut): re-export of `std.collections.map.MapIterMut`
+- [`MapKeys`](spec/std/collections.md#r-std-collections.map.keys.cursor): re-export of `std.collections.map.MapKeys`
+- [`MapValues`](spec/std/collections.md#r-std-collections.map.values.cursor): re-export of `std.collections.map.MapValues`
+- [`MapDrain`](spec/std/collections.md#r-std-collections.map.drain): re-export of `std.collections.map.MapDrain`
+- [`MapIntoIter`](spec/std/collections.md#r-std-collections.map.into-iter): re-export of `std.collections.map.MapIntoIter`
 - [`Span`](spec/std/collections.md#r-std-collections.span.type): re-export of `std.collections.span.Span`
 - [`SpanMut`](spec/std/collections.md#r-std-collections.span-mut.type): re-export of `std.collections.span.SpanMut`
 - [`SpanIter`](spec/std/collections.md#r-std-collections.span.cursor): re-export of `std.collections.span.SpanIter`

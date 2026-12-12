@@ -1,0 +1,5 @@
+# test: Span.slice with a start after its end panics
+# std Collections, Spans: std-collections.span.slice-range.
+items := [1, 2, 3]
+let start: usize = 2
+part := items.span().slice(start..1) # panic: index-out-of-bounds

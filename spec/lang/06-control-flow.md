@@ -179,19 +179,19 @@ fn present(found: List[i32?]) -> void:
 
 ### Iteration Protocols
 
-A `for` loop uses the prelude traits `Iterable[T < ?Copy]` and
-`Iterator[T < ?Copy]`:
+A `for` loop uses the prelude traits `Iterable[T]` and
+`Iterator[T]`:
 
 ```text
-trait Iterator[T < ?Copy] < ?Copy:
+trait Iterator[T]:
     fn next(&mut self) -> T?
 
-trait Iterable[T < ?Copy] < ?Copy:
+trait Iterable[T]:
     type IntoIter < Iterator[T]
     fn into_iter(self) -> Self::IntoIter
 ```
 
-1. r[flow.for.iterator.noncopy-trait] `Iterator[T < ?Copy] < ?Copy` is a prelude trait declaring `fn next(&mut self) -> T?`.
+1. r[flow.for.iterator.noncopy-trait] `Iterator[T]` is a prelude trait, with no `Copy` supertrait, declaring `fn next(&mut self) -> T?`.
 2. r[flow.for.iterator.user-impl] A user-defined type may implement `Iterator[T]` with its own traversal state.
 3. r[flow.for.collection-cursor.private] `std.iter.FromFn[T]` is a concrete cursor with one private `step: fn() -> T?` field.
 4. r[flow.for.iterator.next.trait] Calling `next` advances the cursor through its implementation of `Iterator[T]`.
@@ -205,7 +205,7 @@ trait Iterable[T < ?Copy] < ?Copy:
 12. r[flow.for.string-explicit] A loop over a string's contents iterates `chars()`, `char_indices()`, or `bytes()`, which [String Methods](10-modules.md#string-methods) defines.
 13. r[flow.for.accepts-owned-cursor] `for` accepts an `Iterable[T]`, a value implementing `Iterator[T]`, or a mutable reference to such a cursor.
 14. r[flow.for.iterable.into-iter] When the iterable expression's type implements `Iterable[T]`, the loop calls `into_iter` once and advances the resulting cursor. A list or a map is no exception: the loop consumes it, as [Consuming And Borrowing Loops](#consuming-and-borrowing-loops) states.
-15. r[flow.for.iterable.noncopy-cursor] `Iterable[T < ?Copy] < ?Copy` declares the associated cursor type `IntoIter`, bounded by `Iterator[T]`, and `into_iter` returns a value of it. Each implementation names its cursor type, as in `type IntoIter = ListIter[T]`.
+15. r[flow.for.iterable.noncopy-cursor] `Iterable[T]`, with no `Copy` supertrait, declares the associated cursor type `IntoIter`, bounded by `Iterator[T]`, and `into_iter` returns a value of it. Each implementation names its cursor type, as in `type IntoIter = ListIter[T]`.
 16. r[flow.for.iterable.static-cursor] The loop holds the `IntoIter` value `into_iter` returned as its own writable copy, as it holds an iterator source, and calls its `next` through that type's `Iterator[T]` implementation, with no trait value.
 17. r[flow.for.iterator.owned-source] When the source is an iterator, the loop calls `next` on its owned binding without calling `into_iter`.
 18. r[flow.for.iterator.owned-position] Iteration starts at the copied cursor's current position and exhausts that copy unless the loop exits early.

@@ -1,0 +1,7 @@
+# test: a chunks_exact cursor is a shared borrow of its list, so a push while the cursor lives is an error
+# Spec std/collections List Methods: std-collections.list.chunks-exact.
+fn demo() -> usize:
+    let mut items = [+1, +2, +3, +4]
+    let mut pieces = items.chunks_exact(2)
+    items.push(+5) # diagnostic: conflicting-access
+    pieces.next().map(fn(piece) -> usize: piece.len()).unwrap_or(0)

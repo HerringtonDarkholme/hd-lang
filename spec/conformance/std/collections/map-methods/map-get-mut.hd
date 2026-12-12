@@ -1,5 +1,5 @@
 # test: optional mutable map values preserve copies, order, and missing entries
-# Spec: std-collections.map.get-mut.optional, std-collections.map.get-mut.copy, std-collections.map.get-mut.reference.
+# Spec: std-collections.map.get-mut.optional, std-collections.map.get-mut.optional, std-collections.map.get-mut.reference.
 use std.testing.assert_equal
 
 struct Wide:

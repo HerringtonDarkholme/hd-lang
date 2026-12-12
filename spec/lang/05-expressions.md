@@ -275,7 +275,7 @@ declaration is:
 ```text
 use std.text.StringBuilder
 
-trait Display < ?Copy:
+trait Display:
     fn to_string(&self) -> string
 
     fn write(&self, out: &mut StringBuilder) -> void:
@@ -719,9 +719,19 @@ scores := {"Ada": 10, "Grace": 12}
 12. r[expr.list.builder.default] A list literal with no expected type, or with one inference has not decided, is the `FromListLiteral` implementation that [`@literal_default`](14-annotations.md#r-annot.literal-default.use) marks, std's `List[T]`.
 
 ```hd
-use std.collections.UniqList
+use std.iter.FromListLiteral
 
-fn demo(more: List[i32]) -> UniqList[i32]:
+struct Total:
+    sum: i32
+
+impl FromListLiteral[i32] for Total:
+    fn literal_with_capacity(capacity: usize) -> Total:
+        Total { sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.sum += item
+
+fn demo(more: List[i32]) -> Total:
     [1, 2, more...]
 ```
 
@@ -1031,18 +1041,18 @@ fn rotate(ring: &mut Ring) -> i32:
 `std.ops` declares them in this shape:
 
 ```text
-pub trait Index[K < ?Copy] < ?Copy:
+pub trait Index[K]:
     type Out
     fn index(&self, key: K) -> &Self::Out
 
-pub trait IndexMut[K < ?Copy] < ?Copy & Index[K]:
+pub trait IndexMut[K] < Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 
-pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
+pub trait IndexSet[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void
 ```
 
-1. r[expr.index.trait.std-places] `std.ops` declares `Index`, `IndexMut`, and `IndexSet` as shown above, each with `< ?Copy` on `Self`.
+1. r[expr.index.trait.std-places] `std.ops` declares `Index`, `IndexMut`, and `IndexSet` as shown above, with no `Copy` bound on `Self` or on a parameter.
 2. r[expr.index.trait.mutable-output] `IndexMut[K]` extends `Index[K]` and uses its associated type `Out`.
 3. r[expr.index.trait.shared-place] For a non-built-in receiver, a type parameter included, `r[k]` names the place returned by `Index::[K]::index(&r, k)`.
 4. r[expr.index.trait.read-copy] Reading `r[k]` copies the value from that place, with type `Out`; a non-copyable value cannot move out through the reference. Error: `move-out-of-place`.
@@ -1281,11 +1291,11 @@ fn badge(count: Cell[i32]) -> string:
 `std.ops` declares them in this shape:
 
 ```text
-pub trait Apply < ?Copy:
+pub trait Apply:
     type Out
     fn apply(self) -> Self::Out
 
-pub trait Update[V < ?Copy] < ?Copy:
+pub trait Update[V]:
     fn update(&mut self, value: V) -> void
 ```
 
@@ -1977,11 +1987,11 @@ fn net(price: Money, refund: Money) -> Money:
 unary ones without the argument:
 
 ```text
-pub trait Add[Rhs < ?Copy = Self] < ?Copy:
+pub trait Add[Rhs = Self]:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 
-pub trait Neg < ?Copy:
+pub trait Neg:
     type Out
     fn neg(self) -> Self::Out
 ```

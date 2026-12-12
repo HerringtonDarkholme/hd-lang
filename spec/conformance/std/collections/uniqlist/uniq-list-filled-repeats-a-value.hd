@@ -1,5 +1,5 @@
 # test: List::filled makes count copies of a value
-# Spec std/collections.md: std-collections.uniq-list.filled.
+# Spec std/collections.md: std-collections.list.filled.
 # expect-stdout: [7, 7, 7] 3
 # expect-stdout: [] 0
 

@@ -144,13 +144,13 @@ fn bucket(key: string) -> u64:
 6. r[std-hash.default.finish-digest] `finish(self) -> u64` returns the digest of the bytes written so far and does not change the hasher.
 7. r[std-hash.default.typed-writes] `DefaultHasher` overrides every [typed `Hasher` method](../lang/09-traits.md#r-trait.hash.typed-methods) to process the specified bytes without building a list.
 8. r[std-hash.hash-of-local] `hash_of[T < Hash](value: T) -> u64` hashes through a mutable borrow of a local `DefaultHasher`, then returns its `finish()`.
-9. r[std-hash.map.foldhash-fast] `Map` and `UniqMap` bucket keys by the low 32 bits of foldhash 0.2's `fast` hash.
+9. r[std-hash.map.foldhash-fast] `Map` buckets keys by the low 32 bits of foldhash 0.2's `fast` hash.
 10. r[std-hash.map.seed-word] Each map stores one 64-bit seed.
 11. r[std-hash.map.seed-new] A new map takes its seed by mixing the run seed with the next value of a per-run counter.
 12. r[std-hash.map.seed-empty] Whenever a nonempty map becomes empty, it takes a fresh seed.
 13. r[std-hash.map.seed-copy] A copy-on-write copy of a `Map` preserves its source's seed.
 14. r[std-hash.map.seed-replay] Replaying a run's recorded seed and map operations reproduces its map seeds.
-15. r[std-hash.map.order-independent] `Map` and `UniqMap` iteration order does not depend on bucket hashes or seeds.
+15. r[std-hash.map.order-independent] `Map` iteration order does not depend on bucket hashes or seeds.
 
 > **Why.** A general hash that must stay the same forever locks the
 > language into its algorithm, as `String.hashCode` locked Java. Go, Python
@@ -164,7 +164,7 @@ fn bucket(key: string) -> u64:
 > **Note.** A digest is reproducible within one toolchain, so a test may
 > compare two digests. A test that asserts a literal digest, or a program
 > that stores one, uses [`Fnv1a`](#fnv-1a-hasher). With a fixed seed, keys
-> chosen to collide stay colliding. So `Map` and `UniqMap` do not bucket keys
+> chosen to collide stay colliding. So `Map` does not bucket keys
 > by `DefaultHasher`, but give each map its own seed.
 
 > **Why.** A fixed bucket hash lets one chosen collision pattern apply to
@@ -239,7 +239,7 @@ fn same_hash(a: &string, b: &string) -> bool:
     hash_of(a) == hash_of(b)  # true when *a == *b
 ```
 
-1. r[std-hash.reference.noncopy] `std.hash` implements `Hash` for each reference type, `*T`, `*mut T`, `&T`, and `&mut T`, when `T < ?Copy & Hash`. A reference writes the bytes of the value it refers to, so a reference and its value hash alike.
+1. r[std-hash.reference.noncopy] `std.hash` implements `Hash` for each reference type, `*T`, `*mut T`, `&T`, and `&mut T`, when `T < Hash`. A reference writes the bytes of the value it refers to, so a reference and its value hash alike.
 2. r[std-hash.reference.derived] A derived `Hash` reaches this implementation for a reference field, as [`std-hash.derive.hash.references`](#r-std-hash.derive.hash.references) states.
 
 ## Checksums
@@ -263,7 +263,7 @@ fn check_values() -> (u32, u32):
 2. r[std-hash.crc32.value] `crc32(bytes, start)` is the CRC-32 of RFC 1952, section 8: the ISO 3309 CRC with the reflected polynomial `0xedb88320`. The register starts as the complement of `start` and takes each byte low bit first. The result is the register's complement. With `start` 0 it is the CRC-32 of `bytes` alone.
 3. r[std-hash.adler32.value] `adler32(bytes, start)` is the Adler-32 of RFC 1950, section 8.2. The sum `a` starts as `start & 0xffff` and `b` as `start >> 16`. Each byte adds to `a`, then `a` adds to `b`, both modulo 65521. The result is `(b << 16) | a`. With `start` 1 it is the Adler-32 of `bytes` alone.
 4. r[std-hash.checksum.fold] For byte lists `a` and `b`, `crc32(&b, crc32(&a))` equals `crc32(&(a + b))` and `adler32(&b, adler32(&a))` equals `adler32(&(a + b))`. Empty `bytes` returns `start`.
-5. r[std-hash.checksum.cost] Each call takes time linear in `bytes.len()`. `crc32` allocates nothing. `adler32` allocates nothing below a length that std sets as a tuning constant. From that length on, it copies `bytes` once into a `UniqList`: one allocation and one copy, linear in the length.
+5. r[std-hash.checksum.cost] Each call takes time linear in `bytes.len()`. `crc32` allocates nothing. `adler32` allocates nothing below a length that std sets as a tuning constant. From that length on, it copies `bytes` once into a `List`: one allocation and one copy, linear in the length.
 6. r[std-hash.checksum.vectors] The functions give these values:
 
 | Bytes | `crc32` | `adler32` |

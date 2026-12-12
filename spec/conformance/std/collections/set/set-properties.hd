@@ -1,7 +1,7 @@
 # test: Set operation sequences agree with a linear model under constant hash collisions
 # Spec std/collections: std-collections.set.distinct, std-collections.set.len,
 # std-collections.set.contains-borrowed, std-collections.set.insert, std-collections.set.remove,
-# std-collections.set.iter, std-collections.set.snapshot, std-collections.set.eq,
+# std-collections.set.iter, std-collections.set.cursor.borrow, std-collections.set.eq,
 # std-collections.set.collect-distinct; types.map.order.deterministic.
 # General iteration has the map's deterministic but unspecified order.
 # Only collect's separate rule promises first-occurrence order.

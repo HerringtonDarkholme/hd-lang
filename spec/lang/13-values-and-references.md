@@ -2290,7 +2290,8 @@ fn export(photo: Photo) -> Photo:
 12. r[ref.copy.trait.explicit] A trait's `Self` is `Copy` only when the trait names `Copy` among its supertraits, directly or through another supertrait. A bound on such a trait implies `Copy`, and an implementation of it for a type that is not `Copy` is an error. Error: `missing-supertrait-implementation`.
 13. r[ref.copy.trait.reference] A `&mut dyn` value meets no bound on a trait that implies `Copy`. Error: `unsatisfied-trait-bound`.
 14. r[ref.copy.list-map] [`std.core`](10-modules.md#core-layer) declares `impl !Copy` for `List[T]` and `Map[K, V]`, so a list, a map, and every type that holds one are not `Copy` ([`types.coll.move`](04-type-system.md#r-types.coll.move)). `Set`, `Deque`, and `Heap` hold one, so they are not `Copy` either.
-15. r[ref.copy.keys] A map's key type and a `Set`'s item type need not be `Copy`: they implement `Eq` and `Hash` ([`trait.hash.map-key`](09-traits.md#r-trait.hash.map-key)), and nothing more. A list's, a `Deque`'s, and a `Heap`'s element type, and a map's value type, may be any type. A key that is not `Copy` moves into the map that stores it.
+15. r[ref.copy.keys] `Map[K, V]` and `Set[T]` are well-formed for any key or item type that implements `Eq` and `Hash` ([`trait.hash.map-key`](09-traits.md#r-trait.hash.map-key)), `Copy` or not. Each operation's bounds are those of its std signature, and on this release the key operations, `insert`, the lookups and `IndexSet`, still require a `Copy` key, so a call of one with a key that is not `Copy` is an error. A list's, a `Deque`'s, and a `Heap`'s element type, and a map's value type, may be any type. Error: `unsatisfied-trait-bound`.
+16. r[ref.copy.keys.index-set] On this release `Map` implements `IndexSet` only for a `Copy` key, so a store `m[k] = v` with a key type that is not `Copy` is an error. Error: `invalid-assignment-target`.
 
 ```text
 struct Photo:
@@ -2359,8 +2360,8 @@ fn handed[T < Stored](item: T) -> (T, u32):
 > Rust. A generic body that copies a value then states it in its
 > signature, so a caller sees from the signature alone whether it may pass
 > a value that moves, and a type that is not `Copy` meets every bound that
-> does not name `Copy`. `?Copy` lifted the earlier default and now relaxes
-> nothing.
+> does not name `Copy`. The relaxed bound lifted the earlier default and
+> now relaxes nothing.
 
 See also: [Sealed Traits](09-traits.md#sealed-traits),
 [Generic Bounds And Static Dispatch](09-traits.md#generic-bounds-and-static-dispatch).

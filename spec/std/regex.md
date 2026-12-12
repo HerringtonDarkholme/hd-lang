@@ -465,8 +465,8 @@ its `Deserialize` implementation. `pattern.decode::[Hit](line)` combines
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-regex.replace.replacer] `replace` | `pub fn replace[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string` | `text` with the match `find` returns replaced |
-| r[std-regex.replace-all.replacer] `replace_all` | `pub fn replace_all[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string` | `text` with each match `find_all` returns replaced |
+| r[std-regex.replace.replacer] `replace` | `pub fn replace[R < Replacer](&self, text: string, replacement: R) -> string` | `text` with the match `find` returns replaced |
+| r[std-regex.replace-all.replacer] `replace_all` | `pub fn replace_all[R < Replacer](&self, text: string, replacement: R) -> string` | `text` with each match `find_all` returns replaced |
 | r[std-regex.split.iterator] `split` | `pub fn split(&self, text: string) -> Split` | the pieces of `text` around each match `find_all` returns |
 
 1. r[std-regex.split.type] `std.regex.Split` implements `Iterator[string]`, yielding the pieces in order as their separating matches are found.
@@ -520,7 +520,7 @@ fn fields(line: string) -> List[string]:
 
 ### Replacers
 
-1. r[std-regex.replacer.decl] `std.regex` exports `pub trait Replacer < ?Copy`, which describes how a match is replaced.
+1. r[std-regex.replacer.decl] `std.regex` exports `pub trait Replacer`, which describes how a match is replaced.
 
 | Rule | Method | Meaning |
 | --- | --- | --- |
@@ -532,7 +532,7 @@ fn fields(line: string) -> List[string]:
 4. r[std-regex.replacer.literal.once] A replacement operation calls `no_expansion` at most once.
 5. r[std-regex.replacer.string] `string`, `&string` and `&mut string` implement `Replacer` with the template expansion above.
 6. r[std-regex.replacer.string.literal] Their `no_expansion` returns `.Some` of the string when it contains no `$`, and `.None` otherwise.
-7. r[std-regex.replacer.callable] `impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F` appends the string returned by `(*self)(captures)`.
+7. r[std-regex.replacer.callable] `impl[F < FnMut(&Captures) -> string] Replacer for F` appends the string returned by `(*self)(captures)`.
 8. r[std-regex.replacer.callback.once] Each match being replaced invokes a callable replacer exactly once, in source order.
 9. r[std-regex.replacer.callback.none] With no match, a callable replacer is not invoked.
 10. r[std-regex.replacer.callback.groups] The callback receives that match's [Captures](#captures), with group zero holding the whole match.
@@ -543,7 +543,7 @@ fn fields(line: string) -> List[string]:
 ```text
 use std.regex.{Regex, Replacer}
 
-fn rewrite[R < ?Copy & Replacer](text: string, replacement: R) -> string:
+fn rewrite[R < Replacer](text: string, replacement: R) -> string:
     Regex.new("[a-z]+").expect("pattern").replace_all(text, replacement)
 
 fn numbered(text: string) -> string:

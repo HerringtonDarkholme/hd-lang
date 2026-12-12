@@ -261,7 +261,7 @@ itself, so they keep their copies.
   keeps that retain, with a reason.
 - **`List`/`Map` against `UniqList`/`UniqMap`**
   ([Collection Values](../../spec/lang/04-type-system.md#collection-values),
-  [UniqList](../../spec/std/collections.md#uniqlist)). Copy-on-write
+  [UniqList](../../spec/std/collections.md#list-ownership)). Copy-on-write
   buffers get `IsUnique` only with "may be shared". A `UniqList` is not
   `Copy`: it is moved, never retained, and never checked. The verifier
   rejects any `Retain` of a non-`Copy` value, and checked builds trap on

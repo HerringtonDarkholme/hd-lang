@@ -1,5 +1,5 @@
 # test: set difference cursors are deterministic snapshots and relations short circuit correctly
-# Spec: std-collections.set.difference.type, std-collections.set.difference.snapshots, std-collections.set.symmetric-difference.type, std-collections.set.symmetric-difference.snapshots, std-collections.set.relation.subset, std-collections.set.relation.superset, std-collections.set.relation.disjoint.
+# Spec: std-collections.set.difference.type, std-collections.set.difference.borrows, std-collections.set.symmetric-difference.type, std-collections.set.symmetric-difference.borrows, std-collections.set.relation.subset, std-collections.set.relation.superset, std-collections.set.relation.disjoint.
 use std.collections.{Set, Difference, SymmetricDifference}
 use std.testing.assert_equal
 
