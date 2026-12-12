@@ -245,14 +245,8 @@ impl Origins {
         id
     }
 
-    /// The slot of the fact of type identity `want` in the `Facts` that
-    /// `origin` is or, for a `find(&self)` receiver, borrows.
     #[must_use]
     pub fn find(&self, origin: Origin, want: u32) -> Option<Option<usize>> {
-        let origin = match self.nodes.get(origin as usize) {
-            Some(Node::Reference(inner)) => *inner,
-            _ => origin,
-        };
         self.slots
             .get(&self.field(origin, 0))?
             .as_ref()
