@@ -5873,7 +5873,12 @@ impl Ck<'_, '_> {
             }
         }
         traits.extend(
-            (self.cx.names.known.sealed().supplied().into_iter()).filter(|d| *d != DefId::NONE),
+            self.cx
+                .names
+                .known
+                .sealed()
+                .rowless()
+                .filter(|d| *d != DefId::NONE),
         );
         let index = self.method_index();
         for tr in traits {
@@ -6273,8 +6278,7 @@ impl Ck<'_, '_> {
                 .names
                 .known
                 .sealed()
-                .supplied()
-                .into_iter()
+                .rowless()
                 .filter(|d| *d != DefId::NONE),
         );
         crate::work::scan_work(tables.len() + found.len());
@@ -6296,7 +6300,7 @@ impl Ck<'_, '_> {
         };
         let impls = hd_types::solver::Impls::Owned(self.cx.impls);
         tables.iter().any(|&at| impls.has_rows(at, trait_, key))
-            || self.cx.names.known.sealed().supplied().contains(&trait_)
+            || self.cx.names.known.sealed().answers_without_rows(trait_)
     }
 
     /// `trait.bound.depth.limit`: the lookup of `name` needs a proof deeper

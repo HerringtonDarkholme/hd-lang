@@ -84,7 +84,7 @@ impl[S] Source[S] for Seeds:
         .Ok(key)
     fn member[F < Sample](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::seed(self.start + h.info.position))
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the source provides every member")
 
 impl[T < Tuple] Sample for T by Structure:

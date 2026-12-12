@@ -42,7 +42,7 @@ impl[S] Source[S] for Counter:
         self.next = self.next + 1
         .Ok(F::from_num(self.next))
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, string]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, string]:
         .Err("missing " + h.info.name)
 
 impl[T] Fill for T by Structure:

@@ -722,7 +722,7 @@ impl[S] Source[S] for CliSource[S]:
             return .Ok(field.default().expect("a declared default"))
         F::read(self.parsed, arg)
 
-    fn missing[F](&mut self, field: Field[S, F]) -> Result[F, CliError]:
+    fn missing[F < ?Copy](&mut self, field: Field[S, F]) -> Result[F, CliError]:
         panic("std.cli: the source names every member")
 
 fn cli_arg[S, F < Cli](field: Field[S, F]) -> Arg:

@@ -50,7 +50,7 @@ impl[S] Source[S] for Partial[S]:
         self.log.push("member ${h.info.name}")
         .Ok(F::default())
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, string]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, string]:
         self.log.push("missing ${h.info.name}")
         match h.default():
             .Some(value) => .Ok(value)

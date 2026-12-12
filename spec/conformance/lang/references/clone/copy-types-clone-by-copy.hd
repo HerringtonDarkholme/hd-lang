@@ -1,0 +1,19 @@
+# expect-stdout: 7 seven 1,2 3,4
+# test: a Copy type with no Clone implementation of its own clones by copying, and a Copy parameter meets a Clone bound
+# Spec lang/13 ref.clone.copy, ref.clone.copy.parameter.
+struct Point:
+    x: i32
+    y: i32
+
+fn twice[T < ?Copy & Clone](value: &T) -> (T, T):
+    (value.clone(), value.clone())
+
+fn pair[T](value: T) -> (T, T):
+    twice(&value)
+
+pub fn main() -> void $ Console:
+    n := 7.clone()
+    word := "seven".clone()
+    p := Point { x: 1, y: 2 }.clone()
+    q := pair(Point { x: 3, y: 4 })._1
+    println("$n $word ${p.x},${p.y} ${q.x},${q.y}")

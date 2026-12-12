@@ -513,8 +513,8 @@ tests:
 
 `@derive(...)` writes a trait's implementation from a type's fields:
 equality, ordering, hashing, debug text, JSON, command-line options,
-validation and test data. Values copy, so there is no `Clone`
-([design/derive.md](design/derive.md)).
+validation and test data, and `Clone` for an explicit `value.clone()`
+of a type that moves ([design/derive.md](design/derive.md)).
 
 ```hd
 @derive(Eq, PartialOrd, Ord, Hash, Debug)

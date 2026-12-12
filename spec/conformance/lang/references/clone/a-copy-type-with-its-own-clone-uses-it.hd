@@ -1,0 +1,17 @@
+# expect-stdout: 5 1
+# test: a Copy type that implements Clone itself clones through that implementation
+# Spec lang/13 ref.clone.written.
+struct Tally:
+    value: i32
+    clones: *mut i32
+
+impl Clone for Tally:
+    fn clone(&self) -> Tally:
+        *self.clones = *self.clones + 1
+        Tally { value: self.value, clones: self.clones }
+
+pub fn main() -> void $ Console:
+    clones := box(0)
+    t := Tally { value: 5, clones: clones }
+    u := t.clone()
+    println("${u.value} ${*clones}")

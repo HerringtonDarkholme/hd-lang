@@ -23,7 +23,7 @@ use std.rt.{panic_with}
 use std.rt.{string_bytes}
 
 # `Copy` is declared in std.core, which `List` and `Map` name.
-pub use std.core.{Copy}
+pub use std.core.{Copy, Clone}
 
 # Both markers are typed fact types (r-annot.typed-fact.declare), so a
 # marker on `fn ms(n: i64) -> Millis` checks like
@@ -734,7 +734,7 @@ impl[S] Source[S] for DefaultSource[S]:
     fn member[F < Default](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::default())
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the default source names every member")
 
 impl[T < Integer] DoubleEndedIterator[T] for RangeIter[T]:

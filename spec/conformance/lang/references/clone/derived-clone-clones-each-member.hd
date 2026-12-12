@@ -1,0 +1,39 @@
+# expect-stdout: a b 3 2
+# expect-stdout: c 3
+# test: a derived Clone builds the value's own variant with each member cloned in declaration order
+# Spec lang/13 ref.clone.derive.
+struct Part:
+    name: string
+    clones: *mut i32
+
+impl !Copy for Part
+
+impl Clone for Part:
+    fn clone(&self) -> Part:
+        *self.clones = *self.clones + 1
+        Part { name: self.name, clones: self.clones }
+
+@derive(Clone)
+struct Whole:
+    first: Part
+    second: Part
+    count: i32
+
+@derive(Clone)
+enum Choice:
+    Empty
+    One(Part)
+
+pub fn main() -> void $ Console:
+    clones := box(0)
+    whole := Whole {
+        first: Part { name: "a", clones: clones },
+        second: Part { name: "b", clones: clones },
+        count: 3,
+    }
+    copy := whole.clone()
+    println("${copy.first.name} ${copy.second.name} ${copy.count} ${*clones}")
+    choice := Choice::One(Part { name: "c", clones: clones })
+    match choice.clone():
+        .One(part) => println("${part.name} ${*clones}")
+        .Empty => println("empty")

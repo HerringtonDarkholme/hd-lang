@@ -40,16 +40,6 @@ pub fn new(value: T) -> Arc[T]
 A new `Arc` that owns `value`, with a strong count of one.
 See [std-sync.arc.new](spec/std/sync.md#r-std-sync.arc.new).
 
-<a id="Arc.clone"></a>
-### `Arc.clone`
-
-```hd
-pub fn clone(&self) -> Arc[T]
-```
-
-Another `Arc` that owns the same value.
-See [std-sync.arc.clone](spec/std/sync.md#r-std-sync.arc.clone).
-
 <a id="Arc.get"></a>
 ### `Arc.get`
 
@@ -140,16 +130,6 @@ pub fn upgrade(&self) -> Arc[T]?
 
 A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
 See [std-sync.weak.upgrade](spec/std/sync.md#r-std-sync.weak.upgrade).
-
-<a id="Weak.clone"></a>
-### `Weak.clone`
-
-```hd
-pub fn clone(&self) -> Weak[T]
-```
-
-Another `Weak` to the same value.
-See [std-sync.weak.clone](spec/std/sync.md#r-std-sync.weak.clone).
 
 <a id="LoadOrdering"></a>
 ## `LoadOrdering`

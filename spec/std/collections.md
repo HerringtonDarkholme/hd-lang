@@ -120,6 +120,7 @@ Its surface is:
 44. r[std-collections.uniq-list.pinned-moves] `append`, `drain`, `extend`, `insert`, `reserve`, and `push` can move the list's elements, so each holds the whole list, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict); `append` also holds `other`. Called through an alias while a reference into an element of a held list is live, each panics. Panic: `borrow-conflict`.
 45. r[std-collections.uniq-list.filled] For `T < Copy`, `UniqList::[T]::filled(count, value)` returns a new list of `count` elements, each `value`, in one allocation.
 46. r[std-collections.uniq-list.into-list] For `T < Copy`, `into_list(self)` consumes the list and returns a `List` of its elements in order. The elements move: one allocation of the list's buffer and one copy of their `len * size_of(T)` bytes, with no element counted or dropped.
+47. r[std-collections.uniq-list.clone] For `T < ?Copy & Clone`, `UniqList[T]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a list of the same length with each element cloned, in order, in one allocation.
 
 > Note: hd's `Range[usize]` also represents inclusive bounds, as in `drain(1..=3)`.
 > As with [`Span.slice`](#r-std-collections.span.slice), open bounds are written explicitly: `drain(0..items.len())` drains the whole list.
@@ -195,6 +196,7 @@ This surface has no literal construction.
 27. r[std-collections.uniq-map.index-set] Its `IndexSet[K, V]` implementation inserts or replaces the key's value, moving `V` and dropping any previous value.
 28. r[std-collections.uniq-map.pinned-bulk] `drain`, `retain`, and `reserve` hold the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
 29. r[std-collections.uniq-map.pinned-insert] `insert`, `get_or_insert`, `extend`, and the `IndexSet` implementation (`map[key] = value`) can rehash the map's buffer, so each holds the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
+30. r[std-collections.uniq-map.clone] For `V < ?Copy & Clone`, `UniqMap[K, V]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a map with the same entries, iteration order, capacity and seed, each value cloned, without rehashing a key.
 
 ## List And Map Values
 

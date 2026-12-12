@@ -2086,6 +2086,7 @@ fn demo(c: &mut Counter) -> void:
 15. r[ref.move.use.partial] A use of a partly moved binding is an error when it reaches a moved field: a use of the whole binding, of the moved field, or of a place inside that field. Its other fields stay usable. A moved payload counts as a moved field, so matching the binding again is such a use. Error: `use-of-moved-value`.
 16. r[ref.move.use.forms] A use is a read of the binding or of a place through it, a write through it, a reference to it, or a closure that captures it. A closure captures the whole binding.
 17. r[ref.move.reassign] Assigning the binding a new value makes it usable again. Assigning a moved field a new value makes that field usable again, and the binding whole when no other field is moved.
+18. r[ref.move.use.clone-fix] When the whole binding's type implements [`Clone`](#clone), and one site other than the use moves it, the diagnostic offers a fix-it. It writes `.clone()` after that site, so the binding is not moved. A loop's move that reaches its own next iteration is that site. A field shorthand takes no fix-it.
 
 | Site | Example |
 | --- | --- |
@@ -2360,6 +2361,70 @@ fn handed[T < ?Copy & Stored](item: T) -> (T, u32):
 
 See also: [Sealed Traits](09-traits.md#sealed-traits),
 [Generic Bounds And Static Dispatch](09-traits.md#generic-bounds-and-static-dispatch).
+
+### Clone
+
+`Clone` duplicates a value on request. A `Copy` value copies on every
+use; a value that moves copies only through an explicit `clone()`.
+
+```hd
+@derive(Clone)
+struct Draft:
+    title: string
+    parts: Parts
+
+struct Parts:
+    count: i32
+
+impl !Copy for Parts
+
+impl Clone for Parts:
+    fn clone(&self) -> Parts:
+        Parts { count: self.count }
+
+fn branch(draft: &Draft) -> (Draft, usize):
+    copy := draft.clone()
+    n := 3.clone()
+    (copy, n)
+```
+
+1. r[ref.clone.trait] `Clone` is a trait that [`std.core`](10-modules.md#core-layer) declares and `std.ops` re-exports, in the prelude. Its `Self` need not be `Copy`, and its one method is `fn clone(&self) -> Self`.
+2. r[ref.clone.copy] A `Copy` type that no implementation of `Clone` names implements `Clone`. Its `clone` returns a copy of the value.
+3. r[ref.clone.copy.parameter] So a type parameter that is `Copy` meets a `Clone` bound.
+4. r[ref.clone.written] A type may implement `Clone` itself, whether or not it is `Copy`. A `Copy` type with its own implementation clones through that implementation.
+5. r[ref.clone.derive] `@derive(Clone)` implements `Clone` for a struct or an enum. Its `clone` builds the value's own variant, with each member cloned in declaration order.
+6. r[ref.clone.derive.member] Each member type of a derived `Clone` must implement `Clone`. Error: `member-not-derivable`.
+7. r[ref.clone.tuple] Every tuple type whose element types implement `Clone` implements it, cloning each element in order. A rest element clones as its list.
+8. r[ref.clone.union] Every anonymous union whose member types implement `Clone` implements it, cloning the active member.
+9. r[ref.clone.std] `T?` implements `Clone` when `T` does, and `Result[T, E]` when `T` and `E` do. Each clones its payload.
+10. r[ref.clone.mut-reference] A `&mut T` is not `Copy` and does not implement `Clone`. Error: `unsatisfied-trait-bound`.
+
+```text
+struct Parts:
+    count: i32
+
+impl !Copy for Parts
+
+@derive(Clone)  # error: member-not-derivable
+struct Draft:
+    parts: Parts
+
+fn duplicate[T < ?Copy](value: &T) -> T:
+    value.clone()  # error: unknown-method
+
+fn keep[T < ?Copy & Clone](value: &T) -> T:
+    value.clone()
+
+fn edit(target: &mut i32) -> void:
+    other := keep(&target)  # error: unsatisfied-trait-bound
+```
+
+> **Why.** Rust's design: `Clone` is the explicit duplicate, and every
+> `Copy` type is `Clone`. hd's `Copy` is structural rather than declared,
+> so a `Copy` type gets its `Clone` the same way, with no `@derive` to
+> write.
+
+See also: [Copy](#copy), [Typed Derivation](14-annotations.md#typed-derivation).
 
 ## Not Yet Checked
 

@@ -452,6 +452,27 @@ impl[K < Eq & Hash, V < ?Copy] Iterator[(K, V)] for UniqMapIntoIter[K, V]:
                 .Deleted => place.write(.Deleted)
         .None
 
+# A clone keeps the table's layout and seed, as hashbrown's `RawTable`
+# clone does: each slot is cloned in place and the probe index is copied
+# as bytes, so nothing is rehashed. Cost: O(capacity) bytes plus one
+# value clone per entry.
+impl[K < Eq & Hash, V < ?Copy & Clone] Clone for UniqMap[K, V]:
+    ## Returns a map with the same entries, in the same order, each value cloned.
+    ## See [std-collections.uniq-map.clone](../../../spec/std/collections.md#r-std-collections.uniq-map.clone).
+    fn clone(&self) -> UniqMap[K, V]:
+        let mut out = UniqMap::[K, V].allocate_seeded(self.entry_capacity, self.seed)
+        let index: usize = 0
+        while index < self.used:
+            let slot: UniqMapSlot[K, V] = match self.slots.at(index).as_ref():
+                .Occupied(hash, key, value) => .Occupied(hash, key, value.clone())
+                .Deleted => .Deleted
+            out.slots.at(index).write(slot)
+            index += 1
+        copy_bytes(out.index_base(), self.index_base(), self.entry_capacity / 4 * 40)
+        out.size = self.size
+        out.used = self.used
+        out
+
 impl[K < Eq & Hash, V < ?Copy] Iterable[(K, V)] for UniqMap[K, V]:
     type IntoIter = UniqMapIntoIter[K, V]
     fn iter(self) -> UniqMapIntoIter[K, V]:

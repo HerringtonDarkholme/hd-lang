@@ -278,6 +278,12 @@ pub struct KnownItems {
     /// The `Copy` marker (`ref.copy.marker`), a sealed trait the compiler
     /// answers from a type's structure.
     pub copy: DefId,
+    /// `Clone` (`ref.clone.trait`), which every `Copy` type with no
+    /// implementation of its own meets through `copy_clone`
+    /// (`ref.clone.copy`).
+    pub clone: DefId,
+    /// `std.core.copy_clone`, the `clone` that fallback selects.
+    pub copy_clone: DefId,
     /// `Marker`, `Send`, `Sync`, `Wire` (`module.marker.std`,
     /// `module.marker.sync`) and `Remote` (`module.remote.std`).
     pub marker: DefId,
@@ -455,6 +461,7 @@ impl KnownItems {
             union_type: self.union_type,
             static_bound: self.static_bound,
             copy: self.copy,
+            clone: self.clone,
             list: self.list,
             map: self.map,
             suspend: self.suspend,
@@ -597,6 +604,8 @@ impl KnownItems {
             async_disposable: item("std.ops", "AsyncDisposable"),
             auto_closing: item("std.ops", "AutoClosing"),
             copy,
+            clone: item(CORE_MODULE, "Clone"),
+            copy_clone: item(CORE_MODULE, "copy_clone"),
             eq: item(CORE_MODULE, "Eq"),
             partial_ord: item("std.cmp", "PartialOrd"),
             ord: item("std.cmp", "Ord"),
@@ -831,7 +840,7 @@ pub const PRELUDE: &[(&str, &[&str])] = &[
     ("std.iter", &["Iterator", "Iterable"]),
     ("std.console", &["Console", "ConsoleError", "println"]),
     (TASK_MODULE, &["Suspend"]),
-    ("std.ops", &["Copy"]),
+    ("std.ops", &["Copy", "Clone"]),
 ];
 
 /// The prelude names of test code (`module.prelude.test-assertions`): bound only

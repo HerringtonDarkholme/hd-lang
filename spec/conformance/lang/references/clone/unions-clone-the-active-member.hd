@@ -1,0 +1,25 @@
+# expect-stdout: u 1
+# test: an anonymous union whose members implement Clone clones the active member
+# Spec lang/13 ref.clone.union.
+struct Part:
+    name: string
+    clones: *mut i32
+
+impl !Copy for Part
+
+impl Clone for Part:
+    fn clone(&self) -> Part:
+        *self.clones = *self.clones + 1
+        Part { name: self.name, clones: self.clones }
+
+type Choice = Part | i32
+
+fn name(value: Choice) -> string:
+    match value:
+        ._0(part) => part.name
+        ._1(n) => "$n"
+
+pub fn main() -> void $ Console:
+    clones := box(0)
+    let value: Choice = ._0(Part { name: "u", clones: clones })
+    println("${name(value.clone())} ${*clones}")

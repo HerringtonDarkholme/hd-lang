@@ -4104,7 +4104,12 @@ impl Ck<'_, '_> {
     pub(crate) fn supplied_holds(&mut self, tref: TraitRef) -> StageResult<Option<Evidence>> {
         let pool = self.pool();
         let self_ty = self.resolved(tref.self_ty);
-        if !self.cx.names.known.sealed().supplies(tref.trait_)
+        if !self
+            .cx
+            .names
+            .known
+            .sealed()
+            .answers_without_rows(tref.trait_)
             && !matches!(pool.get(self_ty), TyData::TraitValue { .. })
         {
             return Ok(None);
@@ -6369,7 +6374,7 @@ impl Ck<'_, '_> {
         self.check_local_ref_types();
         let mut move_facts = crate::moves::MoveFacts::default();
         if let Some(mut cx) = self.move_base() {
-            move_facts = self.check_moves(root, &mut cx);
+            move_facts = self.check_moves(root, &mut cx)?;
             self.check_moves_out_of_place(&mut cx);
             self.check_guard_views(&mut cx);
             self.settle_unbound_disposables(&mut cx);

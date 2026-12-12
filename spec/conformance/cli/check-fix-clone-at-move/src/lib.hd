@@ -1,0 +1,15 @@
+pub struct Shelf:
+    pub count: i32
+
+impl !Copy for Shelf
+
+impl Clone for Shelf:
+    fn clone(&self) -> Shelf:
+        Shelf { count: self.count }
+
+fn keep(shelf: Shelf) -> Shelf:
+    shelf
+
+pub fn both(shelf: Shelf) -> i32:
+    kept := keep(shelf)
+    kept.count + shelf.count

@@ -1022,10 +1022,10 @@ pub trait Source[S < ?Copy] < ?Copy:
         self.variant([choice])
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], Self::Error]
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]:
+    fn data_member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]:
         self.member(h, previous)
-    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+    fn member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
 ```
 
 1. r[annot.structure.decl] The standard module `std.meta` declares `Structure`, `Facts`, `Member`, `VariantInfo`, `Field`, `FieldRecord`, `Variant`, `VariantRecord`, `Members`, `MembersRecord`, `Key`, `KeyRecord`, `Walker`, `Describer`, and `Source`. `Facts`, `Member`, `VariantInfo` and the four record types are struct values: a copy is independent of the value it was copied from. `Field`, `Variant`, `Members`, and `Key` are read-only counted references to a `FieldRecord`, `VariantRecord`, `MembersRecord`, and `KeyRecord` respectively.
@@ -1849,18 +1849,17 @@ struct Stats:
 struct CopySource[S]:
     old: S
 
-impl[S] Source[S] for CopySource[S]:  # variant, next, and member elided
+impl[S] Source[S] for CopySource[S]:  # variant, next, and missing elided
     type Error = never
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
-        .Ok(*h.get(&self.old))
+    fn member[F < Clone](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
+        .Ok(h.get(&self.old).clone())
 ```
 
 > **Note.** A walker that holds a second value, such as a diff, checks
-> `v.holds(other)` in `variant` before any `h.get(other)`. The
-> standard-library `Clone` trait, listed in
-> STDLIB, declares `clone(self)`, whose source reads each member from the
-> value, as `CopySource` does.
+> `v.holds(other)` in `variant` before any `h.get(other)`. The derived
+> [`Clone`](13-values-and-references.md#clone) reads each member from the
+> value through its handle, as `CopySource` does.
 
 > **Note.** Handles are constants, and each generated call passes a
 > constant dictionary, so a traversal allocates nothing per member.
@@ -1889,7 +1888,7 @@ impl[S] Walker[S] for Encoder:
 ```
 
 1. r[annot.walker.strengthen-member-hook] An implementation of `Walker`, `Describer`, or `Source` may strengthen the bound on a generic parameter that stands for a walked member's type. This applies to `member`, `data_member`, and `rest`; it does not apply to `missing`.
-2. r[annot.walker.missing-fixed] A `Source` implementation must not strengthen the bound on `missing[F]`: it keeps the trait's unbounded `F`.
+2. r[annot.walker.missing-fixed] A `Source` implementation must not strengthen the bound on `missing[F]`: it keeps the trait's `F < ?Copy`, so a member of any type may be missing.
 3. r[annot.walker.missing-fixed.error] A strengthened bound on `missing[F]` is an error, reported at the implementation method. Error: `trait-method-signature`.
 4. r[annot.walker.not-sealed] `Walker`, `Describer`, and `Source` are not sealed. Any package may implement them.
 5. r[annot.walker.obligation] Every member that a derivation walks, describes, or builds must satisfy the strengthened bounds of the walker, describer, or source that the template passes.

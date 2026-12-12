@@ -3,7 +3,7 @@
 use std.num.Num
 use std.ops.Tuple
 use std.meta.inline
-use std.meta.{Structure, UnionType, Walker, Variant, Field}
+use std.meta.{Structure, UnionType, Walker, Source, Variant, Field, Members, Key}
 
 # std.core: the language's core declarations
 # (spec/lang/10-modules.md#core-layer). The compiler supplies the
@@ -19,6 +19,21 @@ use std.meta.{Structure, UnionType, Walker, Variant, Field}
 ## See [ref.copy.marker](../../../spec/lang/13-values-and-references.md#r-ref.copy.marker).
 pub trait Copy:
     pass
+
+# The explicit duplication trait (spec/lang/13-values-and-references.md#clone).
+# A prelude name.
+## A type whose values `clone` duplicates. Every `Copy` type is `Clone`: one with no implementation of its own clones by copying. `@derive(Clone)` clones each member.
+## See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone.trait).
+pub trait Clone < ?Copy:
+    ## Returns a value equal to this one that owns its own parts.
+    ## See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone.trait).
+    fn clone(&self) -> Self
+
+# The `clone` of a `Copy` type with no `Clone` implementation of its own
+# (r-ref.clone.copy). The compiler selects it for such a type; nothing
+# calls it by name.
+fn copy_clone[T](value: &T) -> T:
+    *value
 
 ## The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
 ## See [trait.cmp.equality](../../../spec/lang/09-traits.md#r-trait.cmp.equality).
@@ -456,3 +471,78 @@ impl[T < ?Copy & Tuple] Hash for T by Structure:
     fn hash[H < Hasher](&self, state: &mut H) -> void:
         let mut w = HashWalker::[T, H] { state: state }
         _ := Structure::walk(self, &mut w)
+
+# Keep handwritten Clone: `Option` is compiler-declared, so it has no
+# declaration to derive from (r-ref.clone.std).
+impl[T < ?Copy & Clone] Clone for T?:
+    ## `.None`, or `.Some` of a clone of the payload.
+    ## See [ref.clone.std](../../../spec/lang/13-values-and-references.md#r-ref.clone.std).
+    fn clone(&self) -> T?:
+        match self:
+            .Some(value) => .Some(value.clone())
+            .None => .None
+
+# Keep handwritten Clone: `Result` is compiler-declared, so it has no
+# declaration to derive from (r-ref.clone.std).
+impl[T < ?Copy & Clone, E < ?Copy & Clone] Clone for Result[T, E]:
+    ## The same variant, with a clone of its payload.
+    ## See [ref.clone.std](../../../spec/lang/13-values-and-references.md#r-ref.clone.std).
+    fn clone(&self) -> Result[T, E]:
+        match self:
+            .Ok(value) => .Ok(value.clone())
+            .Err(error) => .Err(error.clone())
+
+# Derived `Clone` (r-ref.clone.derive): the value's own variant, with each
+# member cloned in declaration order.
+impl[T < ?Copy] Clone for T by Structure:
+    fn clone(&self) -> T:
+        let mut s = CloneSource::[T] { old: self, at: 0 }
+        match T::build(&mut s):
+            .Ok(value) => value
+            .Err(_) => panic("a clone never fails")
+
+# Union `Clone`: the ordinary enum derivation over the active positional case.
+impl[T < ?Copy & UnionType] Clone for T by Structure:
+    fn clone(&self) -> T:
+        let mut s = CloneSource::[T] { old: self, at: 0 }
+        match T::build(&mut s):
+            .Ok(value) => value
+            .Err(_) => panic("a clone never fails")
+
+# Tuple `Clone`: each element cloned, in order, at every size
+# (r-ref.clone.tuple). A rest element clones as its list.
+impl[T < ?Copy & Tuple] Clone for T by Structure:
+    fn clone(&self) -> T:
+        let mut s = CloneSource::[T] { old: self, at: 0 }
+        match T::build(&mut s):
+            .Ok(value) => value
+            .Err(_) => panic("a clone never fails")
+
+# Builds a value with `old`'s variant and a clone of each of its members.
+# The fields are public because the prototype checks the instantiated
+# source in the deriving module.
+struct CloneSource[S < ?Copy, 'a]:
+    pub old: &'a S
+    pub at: usize
+
+impl['a, S < ?Copy] Source[S] for CloneSource[S, 'a]:
+    type Error = never
+
+    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], never]:
+        for choice in choices:
+            if choice.holds(self.old):
+                return .Ok(choice)
+        panic("a value holds one of its type's variants")
+
+    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:
+        if self.at >= members.infos.len():
+            return .Ok(.None)
+        info := members.infos[self.at]
+        self.at = self.at + 1
+        .Ok(members.at(info.position))
+
+    fn member[F < ?Copy & Clone](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
+        .Ok(h.get(self.old).clone())
+
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
+        panic("the clone source names every member")

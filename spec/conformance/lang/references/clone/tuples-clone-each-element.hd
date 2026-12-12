@@ -1,0 +1,19 @@
+# expect-stdout: x 1 1
+# test: a tuple whose elements implement Clone clones each element in order
+# Spec lang/13 ref.clone.tuple.
+struct Part:
+    name: string
+    clones: *mut i32
+
+impl !Copy for Part
+
+impl Clone for Part:
+    fn clone(&self) -> Part:
+        *self.clones = *self.clones + 1
+        Part { name: self.name, clones: self.clones }
+
+pub fn main() -> void $ Console:
+    clones := box(0)
+    pair := (Part { name: "x", clones: clones }, 1)
+    copy := pair.clone()
+    println("${copy._0.name} ${copy._1} ${*clones}")

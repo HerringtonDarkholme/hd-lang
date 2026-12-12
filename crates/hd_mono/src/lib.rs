@@ -197,6 +197,12 @@ pub trait ProgramEnv: LayoutEnv {
     /// The compiler-known `std.rt.Drop` trait and its one method. `None`
     /// lets a partial environment omit std's runtime declaration.
     fn drop_items(&self) -> Option<(DefId, DefId)>;
+    /// `std.core.copy_clone`, the `clone` of a `Copy` type that no `Clone`
+    /// impl names (`ref.clone.copy`); `DefId::NONE` in a partial
+    /// environment.
+    fn copy_clone(&self) -> DefId {
+        DefId::NONE
+    }
     /// Whether `impl_` is a `@derive` implementation on a nominal
     /// newtype: its methods forward to the base type's implementation,
     /// so with erased newtypes calls use the base method directly and
@@ -2648,6 +2654,23 @@ impl Cx<'_> {
         Ok(Some(self.instance_target(key, method, args)))
     }
 
+    /// A `Copy` type's fallback `Clone` (`ref.clone.copy`): the ordinary
+    /// std body `copy_clone` at the type, as rustc's builtin `Clone`
+    /// candidates lower to a copy shim. `None` for any other trait.
+    fn copy_clone_target(
+        &mut self,
+        trait_: DefId,
+        self_ty: Ty,
+        parent: InstId,
+    ) -> StageResult<Option<CallTarget>> {
+        let copy_clone = self.env.copy_clone();
+        if trait_ != self.env.decls().sealed().clone || copy_clone == DefId::NONE {
+            return Ok(None);
+        }
+        self.target(copy_clone, self.pool.list(&[self_ty]), parent)
+            .map(Some)
+    }
+
     /// A call of `dbg_printer`, `debug_texts`, `wire_put`, `wire_take`,
     /// `remote`, `serve`, `unique` or `build_id`, whose body the compiler writes at
     /// the exact argument (`ProgramEnv::dbg_body`): an instance keyed like
@@ -2773,6 +2796,9 @@ impl Cx<'_> {
         let (impl_, impl_args) = match self.select(trait_, self_ty, trait_args, choice)? {
             Picked::Impl(d, a) => (d, a),
             Picked::Builtin => {
+                if let Some(t) = self.copy_clone_target(trait_, self_ty, parent)? {
+                    return Ok(t);
+                }
                 if let Some(t) = self.supplied_target(method, self_ty, targs, parent)? {
                     return Ok(t);
                 }
@@ -3842,7 +3868,12 @@ impl Cx<'_> {
                                     self.supplied_target(method, self_ty, &targs, id)?
                                 }
                                 (ChoiceKind::Builtin, _) => {
-                                    self.supplied_target(method, self_ty, &targs, id)?
+                                    match self.copy_clone_target(trait_, self_ty, id)? {
+                                        Some(t) => Some(t),
+                                        None => {
+                                            self.supplied_target(method, self_ty, &targs, id)?
+                                        }
+                                    }
                                 }
                                 _ => None,
                             };

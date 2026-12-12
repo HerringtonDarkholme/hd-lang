@@ -37,6 +37,10 @@ pub struct SealedTraits {
     /// part of it held by value is a `&mut`, a type declared `!Copy`, or a
     /// type parameter without the bound.
     pub copy: DefId,
+    /// `Clone` (`ref.clone.trait`). Impls answer it; a `Copy` type that no
+    /// impl head matches meets it by copy (`ref.clone.copy`). No row
+    /// answers it, so it is not among [`Self::supplied`].
+    pub clone: DefId,
     /// `List` and `Map`, values with copy-on-write (`types.coll.value`),
     /// so `AnyVal` types.
     pub list: DefId,
@@ -76,6 +80,7 @@ impl Default for SealedTraits {
             union_type: DefId::NONE,
             static_bound: DefId::NONE,
             copy: DefId::NONE,
+            clone: DefId::NONE,
             list: DefId::NONE,
             map: DefId::NONE,
             suspend: DefId::NONE,
@@ -94,6 +99,21 @@ impl SealedTraits {
     #[must_use]
     pub fn supplies(&self, trait_: DefId) -> bool {
         trait_ != DefId::NONE && self.supplied().contains(&trait_)
+    }
+
+    /// Whether a goal on `trait_` may hold with no impl row: a row of this
+    /// module answers it ([`Self::supplies`]), or it is `Clone`, which a
+    /// `Copy` type meets by copy (`ref.clone.copy`).
+    #[must_use]
+    pub fn answers_without_rows(&self, trait_: DefId) -> bool {
+        self.supplies(trait_) || (trait_ != DefId::NONE && trait_ == self.clone)
+    }
+
+    /// The traits a goal may hold on with no impl row
+    /// ([`Self::answers_without_rows`]); `DefId::NONE` for one std does
+    /// not declare.
+    pub fn rowless(&self) -> impl Iterator<Item = DefId> {
+        self.supplied().into_iter().chain([self.clone])
     }
 
     /// The traits a row of this module answers goals on

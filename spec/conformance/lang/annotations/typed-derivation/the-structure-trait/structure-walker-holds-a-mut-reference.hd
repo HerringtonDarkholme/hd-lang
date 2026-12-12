@@ -54,7 +54,7 @@ impl['a, S] Source[S] for Counter['a]:
         *self.made = *self.made + 1
         .Ok(value)
 
-    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the counter names every member")
 
 impl[T] Report for T by Structure:

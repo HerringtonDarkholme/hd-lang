@@ -1,0 +1,17 @@
+# expect-stdout: 2 1
+# test: a type that is not Copy clones through its own implementation, and the clone is independent
+# Spec lang/13 ref.clone.written.
+struct Counter:
+    count: i32
+
+impl !Copy for Counter
+
+impl Clone for Counter:
+    fn clone(&self) -> Counter:
+        Counter { count: self.count }
+
+pub fn main() -> void $ Console:
+    let mut first = Counter { count: 1 }
+    second := first.clone()
+    first.count = 2
+    println("${first.count} ${second.count}")
