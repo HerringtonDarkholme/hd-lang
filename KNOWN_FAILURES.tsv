@@ -219,7 +219,6 @@ std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejec
 lang/references/element-references/element-reference-length-argument.hd	#3081	node	Conformance rejects the conflicting-access diagnostic set in all three Node profiles
 lang/types/transparent-aliases-and-newtypes/newtype-map-key-without-hash.hd	#3081	node	#3059 migration: unsatisfied-trait-bound diagnostic judgment fails (Tag does not implement Eq)
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
-lang/functions/crossing-closures/crossing-send-captures-cross-unique.hd	#3076	node@dev	explicit Send capture snapshots produce incorrect stdout in dev; optimized passes
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized	Collect invariant: Read copy of non-Copy Dir after explicit Clone
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized+checked	Collect invariant: Read copy of non-Copy Dir after explicit Clone
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@optimized+checked	explicit cloned reference record exits at runtime; dev and optimized pass
