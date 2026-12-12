@@ -1985,7 +1985,7 @@ impl Timeline:
     # The earliest live pending sleep, after dropping the dead entries above it.
     fn earliest(&mut self) -> Due?:
         while true:
-            top := self.due.peek()?
+            top := self.due.peek().copied()?
             if top.sleep.live:
                 return .Some(top)
             _ := self.due.pop()

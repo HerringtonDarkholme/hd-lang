@@ -18,14 +18,14 @@ struct Point:
 
 pub fn main() -> void $ Console:
     nums := [+1, +2, +3, +4, +5, +6]
-    doubled := [for n in nums if n % 2 == 0 && n > 2 => n * 2]
+    doubled := [for n in &nums if n % 2 == 0 && n > 2 => n * 2]
     println("${doubled[0]} ${doubled[1]} ${doubled.len()}")
     pairs := [for (a, b) in [(+1, +2), (+3, +4)] for tag in ["x", "y"] => "${a}${tag}${b}"]
     println("${pairs[0]} ${pairs[1]} ${pairs[2]} ${pairs[3]}")
-    evens := [for n in nums if n < 5 if n % 2 == 0 => n]
+    evens := [for n in &nums if n < 5 if n % 2 == 0 => *n]
     println("${evens[0]} ${evens[1]}")
     rows := [("a", +1), ("b", +2), ("c", +3)]
-    kept := [for (name, score) in rows if score != 2 => "${name}=${score}"]
+    kept := [for (name, score) in &rows if score != 2 => "${name}=${score}"]
     println("${kept[0]} ${kept[1]}")
     points := [Point { x: +1, y: +2 }, Point { x: +3, y: +4 }]
     sums := [for Point { x, y } in points => x + y]

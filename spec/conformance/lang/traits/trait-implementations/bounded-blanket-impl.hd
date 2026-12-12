@@ -2,17 +2,17 @@
 # Spec 09 Traits: trait.overlap.generic, trait.target.arguments, trait.dyn.convert.reference-values.
 
 trait Score:
-    fn score(self) -> i32
+    fn score(&self) -> i32
 
 struct Point:
     value: i32
 
 impl Score for Point:
-    fn score(self) -> i32:
+    fn score(&self) -> i32:
         self.value
 
 impl[Item < Score] Score for List[Item]:
-    fn score(self) -> i32:
+    fn score(&self) -> i32:
         self[0].score()
 
 fn dynamic_score() -> i32:

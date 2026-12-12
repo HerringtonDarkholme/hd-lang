@@ -1739,17 +1739,18 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
     };
     let p = b.view(a);
     let d = match b.tags[i] {
-        // A read the ownership passes decided copies or moves its value,
-        // which holds no reference or only counted ones: the value carries
-        // its own counts and lives on nothing it was read from, as a string
-        // or a `*T` read out of a list's element (a counted reference is
-        // never made from a local one, [`owns_referents`]). Before that
-        // decision (`Use`) the read may still borrow ([`super::derive`]),
-        // so it lives on its root.
+        // A read the ownership passes decided copies or moves its value:
+        // the value carries its own counts and lives on nothing it was
+        // read from, as a string or a `*T` read out of a list's element (a
+        // counted reference is never made from a local one,
+        // [`owns_referents`]). A local reference it holds points where the
+        // place's did, which its value's origins say (`Column::Value`),
+        // not into the place: `best = seen[0]` of a `List[&User]` borrows
+        // no `seen`, as in Rust. Before that decision (`Use`) the read may
+        // still borrow ([`super::derive`]), so it lives on its root.
         Tag::Read
             if (w == ReadMode::Copy as u32 || w == ReadMode::Move as u32)
                 && !t.cells
-                && (!holds(cx, b.ty[i]) || cx.counted_refs_only(b.ty[i]))
                 && !t.addr[i] =>
         {
             Origins::default()
@@ -1834,10 +1835,17 @@ fn holds(cx: &dyn OwnCx, ty: hd_types::Ty) -> bool {
 /// made only from a counted one, never from the local references the call
 /// is lent. So it points into no local storage its arguments reach, as
 /// rule 5's roots already read it: a `take_stdout(&mut child)` pipe read
-/// after `child` moves into `wait!` (#2613). Frame cells aside, where what
-/// a call may keep escapes through `keeps_arg` and the origins stay.
+/// after `child` moves into `wait!` (#2613). So does a function value a
+/// call returns: it never captures a local reference
+/// (`ref.local.escape.fn-capture`), and a closure whose environment lives
+/// in this frame (rule 8) never leaves it, so no call returns one. A
+/// function value made from `&holder` thus leaves `holder` free to move
+/// into its own call. Frame cells aside, where what a call may keep
+/// escapes through `keeps_arg` and the origins stay.
 fn owns_referents(b: &Body, cx: &dyn OwnCx, t: &Tables, i: usize) -> bool {
-    !t.cells && matches!(b.tags[i], Tag::Call | Tag::CallValue) && cx.counted_refs_only(b.ty[i])
+    !t.cells
+        && matches!(b.tags[i], Tag::Call | Tag::CallValue)
+        && (cx.counted_refs_only(b.ty[i]) || cx.function_value(b.ty[i]))
 }
 
 /// [`step`]'s origins: what a value or a local may point into.
@@ -1998,5 +2006,27 @@ fn step_val(
             m |= t.of(x);
         }
     });
+    // A call's result may point wherever its arguments reach, not only
+    // where they point: `next(&mut it)` of a cursor over `&users` returns
+    // a reference into `users`, which the cursor's local holds. So it
+    // takes what the locals it points into hold, to a fixed point (at
+    // most one step per candidate), as a read through a reference does.
+    if matches!(tag, Tag::Call | Tag::CallValue) {
+        // An address argument points where the storage it was read out of
+        // lies: `Ptr.as_ref` of a cursor's buffer address is a reference
+        // into the list the cursor walks.
+        for op in ops.iter() {
+            if Ref(op.value).as_inst().is_some() && t.addr[op.value as usize] {
+                m |= t.addressed(op.value);
+            }
+        }
+        loop {
+            let more = t.holdings(&m).without(&m);
+            if more.is_empty() {
+                break;
+            }
+            m |= more;
+        }
+    }
     t.grow_fact(Column::Value, i, m) | changed
 }

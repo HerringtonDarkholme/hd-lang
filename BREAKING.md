@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `Heap.peek()` now returns `(&T)?`, and Heap operations accept non-Copy
+  elements with `T < Ord` (#3071). Use `.peek().copied()` to retain the
+  old result for Copy elements, or borrow the returned element.
+  `to_sorted_list()` requires `T < Clone & Ord` because it keeps the heap
+  and returns an independent list.
+
 - Property test inputs now require `Clone`: `it_prop` takes
   `T < Arbitrary & Clone & Debug`, and `it_prop_with` takes
   `T < Clone & Debug` (#3080). Derive or implement `Clone` for a

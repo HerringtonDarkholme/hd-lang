@@ -23,7 +23,7 @@ fn serve_all_104(handlers: List[fn() -> void $ Db + Clock]) -> void:
 
 fn wire_104() -> void:
     narrows := [narrow, other]
-    let wide: List[fn() -> void $ Db + Clock] = [narrows...]
+    let wide: List[fn() -> void $ Db + Clock] = [narrows.clone()...]
     serve_all_104(wide)
     serve_all_104([narrows...])
     serve_all_104([narrow, other])

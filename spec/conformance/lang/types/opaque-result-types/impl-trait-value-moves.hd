@@ -1,0 +1,16 @@
+# test: an opaque result whose trait does not imply Copy moves, even when its hidden type would copy
+# Spec 13 Values And References: ref.copy.opaque. Spec 04 Type System: types.opaque.no-leakage.
+trait Number:
+    fn number(&self) -> i32
+
+impl Number for i32:
+    fn number(&self) -> i32:
+        *self
+
+fn make() -> impl Number:
+    +1
+
+pub fn main() -> void $ Console:
+    original := make()
+    moved := original
+    println("${original.number()} ${moved.number()}") # diagnostic: use-of-moved-value

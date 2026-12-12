@@ -4,6 +4,7 @@
 # Spec 13 Copy: a copy of a collection is a value of its own.
 use std.meta.inline
 
+@derive(Clone)
 struct Holder:
     items: List[i64]
 
@@ -21,14 +22,14 @@ fn hold_struct(h: Holder) -> Holder:
 
 fn passed_by_value() -> void $ Console:
     let mut a = Holder { items: [1, 2] }
-    b := hold_struct(a)
+    b := hold_struct(a.clone())
     a.set(3)
     println("${a.items[0]} ${b.items[0]}")
 
 fn copied_after_a_binding() -> void $ Console:
     let mut a = Holder { items: [1, 2] }
     n := a.size()
-    b := a
+    b := a.clone()
     a.set(i64(n))
     println("${a.items[0]} ${b.items[0]}")
 

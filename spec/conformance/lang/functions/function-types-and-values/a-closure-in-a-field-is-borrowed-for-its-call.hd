@@ -1,0 +1,23 @@
+# test: a closure that is not Copy, held in a field and called through a reference to its holder, is borrowed for the call, so the holder keeps it for the next call
+# Spec 05 Expressions: expr.call.callee-place. Spec 07 Functions: fn.trait.mut.call.
+# expect-stdout: true true 3
+use std.ops.{Fn, FnMut}
+
+struct Holder[F]:
+    keep: F
+    n: i32
+
+fn poke[F < Fn(i32) -> bool](holder: &mut Holder[F]) -> bool:
+    (holder.keep)(holder.n)
+
+fn twice[F < FnMut(i32) -> void](mut f: F) -> void:
+    f(1)
+    f.call_mut((2,))
+
+pub fn main() -> void $ Console:
+    let xs: List[i32] = [1, 2]
+    let mut h = Holder { keep: fn(x: i32) -> bool: xs.len() < usize(x), n: 3 }
+    let first = poke(&mut h)
+    let mut seen: List[i32] = []
+    twice(fn(x): seen.push(x))
+    println("$first ${poke(&mut h)} ${seen.len() + 1}")
