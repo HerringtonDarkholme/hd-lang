@@ -76,9 +76,7 @@ fn replaced_optional(input: Names) -> usize:
     let mut source = input
     let value: Names? = source
 > app/main/replaced_optional
->   retain app.main.Names [first.0, second.0] (conservative: copy read)
->   retain app.main.Names [first.0, second.0] (conservative: Coerce)
->   release app.main.Names [first.0, second.0] (last use)
+>   retain app.main.Names [first.0, second.0] (stored)
     source.second = "fresh"
 >   release string (overwritten)
     churn := source.first + "!"
@@ -292,9 +290,7 @@ fn replaced_optional(input: Names) -> usize:
     let mut source = input
     let value: Names? = source
 > app/main/replaced_optional
->   retain app.main.Names [first.0, second.0] (conservative: copy read)
->   retain app.main.Names [first.0, second.0] (conservative: Coerce)
->   release app.main.Names [first.0, second.0] (last use)
+>   retain app.main.Names [first.0, second.0] (stored)
     source.second = "fresh"
 >   release string (overwritten)
     churn := source.first + "!"
@@ -504,9 +500,7 @@ fn replaced_optional(input: Names) -> usize:
     let mut source = input
     let value: Names? = source
 > app/main/replaced_optional
->   retain app.main.Names [first.0, second.0] (conservative: copy read)
->   retain app.main.Names [first.0, second.0] (conservative: Coerce)
->   release app.main.Names [first.0, second.0] (last use)
+>   retain app.main.Names [first.0, second.0] (stored)
     source.second = "fresh"
 >   release string (overwritten)
     churn := source.first + "!"

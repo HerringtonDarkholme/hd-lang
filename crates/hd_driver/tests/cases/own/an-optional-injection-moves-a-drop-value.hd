@@ -1,0 +1,16 @@
+# @dump: stdout
+# @build: dev | checked | release
+# Wrapping a value that owns a `Drop` in `.Some` through an optional
+# expected type moves it, as `.Some(v)` does; a checked build that freed it twice would trap.
+use std.collections.UniqList
+
+fn make(n: i32) -> UniqList[i32]?:
+    let mut items = UniqList::[i32].new()
+    items.push(n)
+    let wrapped: UniqList[i32]? = items
+    wrapped
+
+pub fn main() -> void $ Console:
+    match make(4):
+        .Some(items) => println(items[0])
+        .None => println(0)

@@ -2094,8 +2094,7 @@ fn rc_sources_with(b: &Body, cx: &dyn OwnCx, mut visit: impl FnMut(usize)) -> Ve
         if b.tags[i] == Tag::Scope {
             continue;
         }
-        let some = b.tags[i] == Tag::Coerce
-            && b.record(b.data[i][1]).first() == Some(&(crate::ir::Coercion::WrapSome as u32));
+        let some = b.wraps_some(i);
         let variant = match b.tags[i] {
             Tag::NewStruct | Tag::NewTuple => None,
             Tag::NewVariant => Some(b.data[i][0]),
