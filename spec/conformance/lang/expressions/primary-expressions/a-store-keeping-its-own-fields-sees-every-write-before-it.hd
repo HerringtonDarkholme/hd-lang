@@ -18,6 +18,7 @@ pub trait Tick:
 fn host_wait!() -> void $ Tick:
     $.use(Tick).tick!("")
 
+@derive(Clone)
 struct Item:
     batches: List[i64]
     depots: Map[string, i64]
@@ -30,7 +31,7 @@ fn show(label: string, it: &Item) -> void $ Console:
     println("$label ${it.batches[0]} ${it.depots.get("a").unwrap_or(-1)} ${it.r}")
 
 fn store_between(items: &mut List[Item]) -> void:
-    previous := items[0]
+    previous := items[0].clone()
     items[0].batches = [5]
     items[0] = Item { ...previous, r: 2 }
 
@@ -39,7 +40,7 @@ fn grow(items: &mut List[Item]) -> usize:
     +7
 
 fn call_between(items: &mut List[Item]) -> void:
-    items[0] = Item { ...items[0], r: grow(items) }
+    items[0] = Item { ...items[0].clone(), r: grow(items) }
 
 fn grow_one(p: &mut Item) -> usize:
     p.batches = [9]
@@ -48,14 +49,14 @@ fn grow_one(p: &mut Item) -> usize:
 # Written out, each field is read where it stands, so the call comes after
 # `batches`, and the store has the old buffer. The spec's order applies.
 fn written_out_call(p: &mut Item) -> void:
-    *p = Item { batches: p.batches, depots: p.depots, r: grow_one(p) }
+    *p = Item { batches: p.batches.clone(), depots: p.depots.clone(), r: grow_one(p) }
 
 fn closure_between() -> void $ Console:
     h := box(make(1))
     change := fn() -> usize:
         h.batches = [9]
         +7
-    *h = Item { ...*h, r: change() }
+    *h = Item { ...(*h).clone(), r: change() }
     show("closure", h)
 
 fn written_out_closure() -> void $ Console:
@@ -63,7 +64,7 @@ fn written_out_closure() -> void $ Console:
     change := fn() -> usize:
         h.batches = [9]
         +7
-    *h = Item { depots: h.depots, batches: h.batches, r: change() }
+    *h = Item { depots: h.depots.clone(), batches: h.batches.clone(), r: change() }
     h.batches = [h.batches[0] + 8]
     show("written-out-closure", h)
 
@@ -73,12 +74,12 @@ fn write_through(q: *mut Item) -> usize:
 
 fn pointer_between() -> void $ Console:
     h := box(make(1))
-    *h = Item { ...*h, r: write_through(h) }
+    *h = Item { ...(*h).clone(), r: write_through(h) }
     show("pointer", h)
 
 fn written_out_pointer() -> void $ Console:
     h := box(make(1))
-    *h = Item { batches: h.batches, depots: h.depots, r: write_through(h) }
+    *h = Item { batches: h.batches.clone(), depots: h.depots.clone(), r: write_through(h) }
     h.batches = [h.batches[0] + 8]
     show("written-out-pointer", h)
 
@@ -89,15 +90,15 @@ fn write_later!(q: *mut Item) -> usize $ Tick:
 
 fn suspension_between!() -> void $ Console + Tick:
     h := box(make(1))
-    *h = Item { ...*h, r: write_later!(h) }
+    *h = Item { ...(*h).clone(), r: write_later!(h) }
     show("suspension", h)
 
 fn other_index(items: &mut List[Item], i: usize, j: usize) -> void:
-    items[i] = Item { ...items[j], r: 3 }
+    items[i] = Item { ...items[j].clone(), r: 3 }
 
 fn index_changes(items: &mut List[Item]) -> void:
     let mut i: usize = 0
-    previous := items[i]
+    previous := items[i].clone()
     i = 1
     items[i] = Item { ...previous, r: 4 }
 

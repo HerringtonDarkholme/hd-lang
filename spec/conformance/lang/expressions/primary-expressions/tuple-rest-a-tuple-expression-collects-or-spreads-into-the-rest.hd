@@ -29,7 +29,7 @@ pub fn main() -> void $ Console:
     println(total(t))
     println(total((1, 2)))
     tail := [+7, 8, 9]
-    println(total((1, 2, tail...)))
+    println(total((1, 2, tail.clone()...)))
     println(rest_of((0, 3, 4))[1])
     println(rest_of((0,)).len())
     println(label("a", 1, 2, 3))

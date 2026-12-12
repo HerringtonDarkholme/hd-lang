@@ -1,7 +1,7 @@
 # test: generic list element
 
-fn first[T](items: &List[T]) -> T:
-    items[0]
+fn first[T < Clone](items: &List[T]) -> T:
+    items[0].clone()
 
 fn main() -> i32:
     numbers := [+40, 2]

@@ -74,7 +74,7 @@ fn arm_part(step: Step, flag: bool) -> usize:
 
 pub fn main!() -> void $ Console:
     entries := [entry("a"), entry("b")]
-    a := in_loop(entries, true)
+    a := in_loop(entries.clone(), true)
     b := in_loop(entries, false)
     c := in_parameter(entry("a"), true)
     d := in_parameter(entry("a"), false)
