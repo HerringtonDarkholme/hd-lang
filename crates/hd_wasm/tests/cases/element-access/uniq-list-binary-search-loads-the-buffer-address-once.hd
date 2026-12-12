@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release
-# @helper: std/collections.uniq_list/impl[T < ?Copy & Ord] List[T].binary_search
+# @helper: std/collections.list/impl[T] List[T].binary_search
 # `binary_search` takes the list as `&self`: its loop calls the element
 # comparison, yet loads the buffer address once, before the loop (#1706):
 # the comparison's write summary says it writes nothing (#2374).

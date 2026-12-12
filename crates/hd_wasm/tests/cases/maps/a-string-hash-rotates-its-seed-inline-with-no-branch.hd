@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: wasmtime release
-# @helper: std/rt.hash/hash_bytes
+# @helper: std/rt.hash/hash_key
 # A string key's hash uses i64.rotr for the length-dependent seed rotate
 # (#2929), with no helper call, shift pair, or zero-count branch.
 fn has(names: &Map[string, i32], name: string) -> bool:

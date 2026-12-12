@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: wasmtime release
-# @helpers: list_truncate list_copy_prefix list_copy
-# expected: truncation keeps its unique suffix-drop loop and sends only
-# shared buffers to the cold prefix copy. A point replacement still uses
-# the full-length copy, retaining its untouched suffix.
+# @helper: std/collections.list/impl[T] List[T].truncate
+# Truncation drops its suffix's elements in one loop and copies nothing: a
+# list's buffer is its own. A point replacement drops the old element and
+# stores the new one in place.
 fn truncate(values: &mut List[string], keep: usize) -> void:
     values.truncate(keep)
 

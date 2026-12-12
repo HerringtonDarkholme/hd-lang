@@ -1,7 +1,8 @@
 # @dump: wat
-# @helpers: list_room
+# @helper: std/collections.list/impl[T] List[T].capacity
+# @helper: std/collections.list/impl[T] List[T] #2.shrink_to_fit
 # A capacity read loads the buffer header; shrinking copies the initialized
-# prefix once and takes element counts only when the old buffer is shared.
+# prefix once and takes no element count: a list's buffer is its own.
 fn capacity(items: &List[string]) -> usize:
     items.capacity()
 

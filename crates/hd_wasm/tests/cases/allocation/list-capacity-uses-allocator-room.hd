@@ -1,5 +1,6 @@
 # @dump: wat
-# @helpers: list_buf list_grow
+# @helper: std/collections.list/impl[T] List[T].reserve_for
+# @helper: std/rt.memory/impl[T] Buffer[T].grow
 # expected: capacity comes from the allocated block's room; zero-sized elements use the maximum count
 fn push_i32(values: &mut List[i32], value: i32) -> void:
     values.push(value)

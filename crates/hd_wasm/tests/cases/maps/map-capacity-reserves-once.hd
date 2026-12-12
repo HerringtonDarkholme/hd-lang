@@ -1,7 +1,8 @@
 # @dump: wat
-# @helpers: map_rehash
+# @helper: std/collections.map/impl[K, V] Map[K, V].reserve
+# @helper: std/collections.map/impl[K, V] Map[K, V].rehash
 # Capacity is rounded once; rehash shares automatic growth's cached-hash
-# move walk and first makes shared storage unique.
+# move walk.
 fn reserved(capacity: usize) -> Map[string, usize]:
     Map::with_capacity(capacity)
 

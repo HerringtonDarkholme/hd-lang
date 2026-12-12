@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: wasmtime release
-# @helper: drop_elems
+# @helper: std/collections.list/impl[T] Drop for List[T].drop
 # Neighbour of a-list-of-strings-frees-each-last-count-with-no-drain: an
 # element that counts as a struct of two strings is no single leaf, so
 # each string still goes through `rt:release_ref` and its drain.

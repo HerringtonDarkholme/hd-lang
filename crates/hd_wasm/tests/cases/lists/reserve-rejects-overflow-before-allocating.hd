@@ -1,6 +1,7 @@
 # @dump: wat
-# @helpers: list_room
-# Reject a wrapping element count before capacity or COW can bypass it;
+# @helper: std/collections.list/impl[T] List[T].reserve
+# @helper: std/rt.memory/impl[T] Buffer[T].grow
+# Reject a wrapping element count before capacity can bypass it;
 # geometric growth clamps before multiplying and uses the existing heap panic.
 fn reserve(items: &mut List[usize], additional: usize) -> void:
     items.reserve(additional)
