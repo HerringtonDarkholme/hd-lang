@@ -105,7 +105,7 @@ See [std-testing.runner.case.mode](spec/std/testing.md#r-std-testing.runner.case
 ## `TestExecution`
 
 ```hd
-pub trait TestExecution < ?Copy:
+pub trait TestExecution:
     fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
     fn buffer(&mut self, address: usize) -> void
     fn show(&mut self, text: string) -> void
@@ -165,7 +165,7 @@ See [std-testing.choices.bool](spec/std/testing.md#r-std-testing.choices.bool).
 ### `Choices.choose`
 
 ```hd
-pub fn choose[T](&mut self, items: List[T]) -> T
+pub fn choose[T](&mut self, mut items: List[T]) -> T
 ```
 
 Draws one of `items`; earlier items shrink first.
@@ -185,7 +185,7 @@ See [std-testing.choices.list-max-ref](spec/std/testing.md#r-std-testing.choices
 ### `Choices.map`
 
 ```hd
-pub fn map[K < Eq & Hash, V](
+pub fn map[K < Copy & Eq & Hash, V](
     &mut self,
     max: usize,
     key: fn(&mut Choices) -> K,
@@ -230,7 +230,7 @@ See [std-testing.choices.draw](spec/std/testing.md#r-std-testing.choices.draw).
 ## `Arbitrary`
 
 ```hd
-pub trait Arbitrary < ?Copy:
+pub trait Arbitrary:
     fn arbitrary(c: &mut Choices) -> Self
 ```
 
@@ -241,7 +241,7 @@ See [std-testing.arbitrary](spec/std/testing.md#r-std-testing.arbitrary).
 ## `it_each`
 
 ```hd
-pub fn it_each[A, T < ?Copy & Termination, $ R](
+pub fn it_each[A, T < Termination, $ R](
     name: string,
     rows: List[A],
     ignore: string? = .None,
@@ -258,7 +258,7 @@ See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.
 ## `it_prop`
 
 ```hd
-pub fn it_prop[T < Arbitrary & Debug, R < ?Copy & Termination, $ Q](
+pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
     name: string,
     ignore: string? = .None,
     expect_panic: string? = .None,
@@ -279,7 +279,7 @@ See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.
 ## `it_prop_with`
 
 ```hd
-pub fn it_prop_with[T < Debug, R < ?Copy & Termination, $ Q](
+pub fn it_prop_with[T < Debug, R < Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
     ignore: string? = .None,
@@ -313,7 +313,7 @@ See [module.testing.assert-panic](spec/lang/10-modules.md#r-module.testing.asser
 ## `assert_equal`
 
 ```hd
-pub fn assert_equal[T < ?Copy & Eq & Debug](actual: T, expected: T, reason: string = "") -> void
+pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void
 ```
 
 Compares two values and fails the assertion when they are unequal.

@@ -5,7 +5,7 @@
 struct User:
     name: string
 
-fn pick[T < ?Copy](left: T, right: T) -> T:
+fn pick[T](left: T, right: T) -> T:
     left
 
 fn first(owned: List[*mut User], shared: List[*User]) -> List[*User]:

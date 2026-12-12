@@ -30,7 +30,7 @@ impl[S] Source[S] for Recorder:
     fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, string]:
         .Err("unread")
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, string]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, string]:
         .Err("missing " + h.info.name)
 
 trait IdA:

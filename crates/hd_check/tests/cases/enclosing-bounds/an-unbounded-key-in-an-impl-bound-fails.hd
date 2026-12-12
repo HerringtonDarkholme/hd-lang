@@ -1,5 +1,5 @@
 # @dump: diagnostics
-trait Holds[T < ?Copy]:
+trait Holds[T]:
     fn get(self) -> T
 
 struct Wrap[K, V, H]:

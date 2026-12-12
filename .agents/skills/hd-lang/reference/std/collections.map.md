@@ -14,7 +14,7 @@
 ## `Map`
 
 ```hd
-pub struct Map[K < Eq & Hash, V < ?Copy]:
+pub struct Map[K < Eq & Hash, V]:
     # private fields omitted
 ```
 
@@ -60,6 +60,26 @@ pub fn is_empty(&self) -> bool
 
 True exactly when the map has no entries.
 See [std-collections.uniq-map.len](../../../spec/std/collections.md#r-std-collections.uniq-map.len).
+
+<a id="Map.clear"></a>
+### `Map.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
+
+Removes every entry and drops every value.
+See [std-collections.uniq-map.clear](../../../spec/std/collections.md#r-std-collections.uniq-map.clear).
+
+<a id="Map.capacity"></a>
+### `Map.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
+
+Returns how many entries the map holds before it grows.
+See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collections.map.capacity).
 
 <a id="Map.get_ref"></a>
 ### `Map.get_ref`
@@ -135,7 +155,7 @@ See [std-collections.uniq-map.reserve](../../../spec/std/collections.md#r-std-co
 ### `Map.retain`
 
 ```hd
-pub fn retain[F < ?Copy & FnMut(&K, &mut V) -> bool](&mut self, mut keep: F) -> void
+pub fn retain[F < FnMut(&K, &mut V) -> bool](&mut self, mut keep: F) -> void
 ```
 
 Keeps the entries accepted by `keep`, which may change their values in place.
@@ -145,7 +165,7 @@ See [std-collections.uniq-map.retain.fn-mut](../../../spec/std/collections.md#r-
 ### `Map.extend`
 
 ```hd
-pub fn extend[I < ?Copy & Iterable[(K, V)]](&mut self, other: I) -> void
+pub fn extend[I < Iterable[(K, V)]](&mut self, other: I) -> void
 ```
 
 Moves each key-value pair into the map; a later equal key replaces the former value.
@@ -201,26 +221,6 @@ pub fn remove(&mut self, key: K) -> V?
 Removes the entry for `key` and moves out its value, or returns `.None` when absent.
 See [std-collections.uniq-map.remove](../../../spec/std/collections.md#r-std-collections.uniq-map.remove).
 
-<a id="Map.clear"></a>
-### `Map.clear`
-
-```hd
-pub fn clear(&mut self) -> void
-```
-
-Removes every entry and drops every value.
-See [std-collections.uniq-map.clear](../../../spec/std/collections.md#r-std-collections.uniq-map.clear).
-
-<a id="Map.capacity"></a>
-### `Map.capacity`
-
-```hd
-pub fn capacity(&self) -> usize
-```
-
-Returns how many entries the map holds before it grows.
-See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collections.map.capacity).
-
 <a id="Map.shrink_to_fit"></a>
 ### `Map.shrink_to_fit`
 
@@ -265,7 +265,7 @@ See [std-collections.map.most-common](../../../spec/std/collections.md#r-std-col
 ## `MapIter`
 
 ```hd
-pub struct MapIter[K < Eq & Hash, V < ?Copy, 'a]:
+pub struct MapIter[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
@@ -276,7 +276,7 @@ See [std-collections.uniq-map.iter](../../../spec/std/collections.md#r-std-colle
 ## `MapIterMut`
 
 ```hd
-pub struct MapIterMut[K < Eq & Hash, V < ?Copy, 'a]:
+pub struct MapIterMut[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
@@ -287,7 +287,7 @@ See [std-collections.uniq-map.iter-mut](../../../spec/std/collections.md#r-std-c
 ## `MapKeys`
 
 ```hd
-pub struct MapKeys[K < Eq & Hash, V < ?Copy, 'a]:
+pub struct MapKeys[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
@@ -298,7 +298,7 @@ See [std-collections.uniq-map.keys](../../../spec/std/collections.md#r-std-colle
 ## `MapValues`
 
 ```hd
-pub struct MapValues[K < Eq & Hash, V < ?Copy, 'a]:
+pub struct MapValues[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
@@ -309,7 +309,7 @@ See [std-collections.uniq-map.values](../../../spec/std/collections.md#r-std-col
 ## `MapDrain`
 
 ```hd
-pub struct MapDrain[K < Eq & Hash, V < ?Copy, 'a]:
+pub struct MapDrain[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
@@ -320,7 +320,7 @@ See [std-collections.uniq-map.drain](../../../spec/std/collections.md#r-std-coll
 ## `MapIntoIter`
 
 ```hd
-pub struct MapIntoIter[K < Eq & Hash, V < ?Copy]:
+pub struct MapIntoIter[K < Eq & Hash, V]:
     # private fields omitted
 ```
 

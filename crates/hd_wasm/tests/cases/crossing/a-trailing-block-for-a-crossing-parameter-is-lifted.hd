@@ -12,10 +12,10 @@
 # unlifted and its call trapped.
 use std.meta.{Send, Wire}
 
-fn run_wire[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn run_wire[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
-fn run_send[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn run_send[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 fn wire(base: i32, words: List[string]) -> i32:

@@ -34,7 +34,7 @@ struct Unread:
     map: bool
 
 impl Deserialize for Unread:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Unread, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Unread, R::Error]:
         map := match input.peek()?:
             .Map => true
             _ => false
@@ -43,7 +43,7 @@ impl Deserialize for Unread:
 struct Skip: pass
 
 impl Deserialize for Skip:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Skip, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Skip, R::Error]:
         _ := input.peek()?
         .Ok(Skip {})
 

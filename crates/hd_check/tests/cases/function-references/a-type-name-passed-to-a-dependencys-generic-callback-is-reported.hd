@@ -14,5 +14,5 @@ pub struct Box[T]:
     items: List[T]
 
 impl[T] Box[T]:
-    pub fn map[U, F < ?Copy & FnMut(T) -> U](&self, mut f: F) -> Box[U]:
+    pub fn map[U, F < FnMut(T) -> U](&self, mut f: F) -> Box[U]:
         Box { items: [for x in self.items => f(x)] }

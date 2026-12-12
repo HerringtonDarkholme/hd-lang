@@ -7,7 +7,7 @@ use pkg.shelf.{Feet, Meters}
 
 impl !Copy for Meters
 
-fn keep[T < ?Copy](value: T) -> void:
+fn keep[T](value: T) -> void:
     pass
 
 fn twice(m: Meters, f: Feet) -> void:

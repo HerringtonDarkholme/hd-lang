@@ -13,7 +13,7 @@ impl Drop for Token:
     fn drop(&mut self) -> void:
         drops = drops + 1
 
-trait Measure < ?Copy:
+trait Measure:
     fn amount(&self) -> usize
 
 struct Owner:
@@ -40,19 +40,19 @@ impl Measure for Package:
     fn amount(&self) -> usize:
         self.owner.amount() + self.text.len()
 
-trait Observer[T < ?Copy & Measure]:
+trait Observer[T < Measure]:
     fn observe(&self, value: T) -> usize
 
-trait Relay[T < ?Copy]:
+trait Relay[T]:
     fn relay(&self, value: T) -> T
 
 struct Worker: pass
 
-impl[T < ?Copy & Measure] Observer[T] for Worker:
+impl[T < Measure] Observer[T] for Worker:
     fn observe(&self, value: T) -> usize:
         value.amount()
 
-impl[T < ?Copy] Relay[T] for Worker:
+impl[T] Relay[T] for Worker:
     fn relay(&self, value: T) -> T:
         value
 

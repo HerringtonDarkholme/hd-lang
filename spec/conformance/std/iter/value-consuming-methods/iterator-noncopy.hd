@@ -12,13 +12,13 @@ fn tickets() -> List[Ticket]:
     items.push(Ticket { label: "b" })
     items
 
-fn each[I < ?Copy & Iterator[T], T < ?Copy, F < ?Copy & FnMut(T) -> void $ R, $ R](
+fn each[I < Iterator[T], T, F < FnMut(T) -> void $ R, $ R](
     source: I,
     visit: F,
 ) -> void $ R:
     source.for_each(visit)
 
-fn mapped[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < ?Copy & FnMut(T) -> U?](
+fn mapped[I < Iterator[T], T, U, F < FnMut(T) -> U?](
     source: I,
     transform: F,
 ) -> impl Iterator[U]:

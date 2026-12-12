@@ -29,7 +29,7 @@ struct Pair:
 
 impl !Copy for Pair
 
-fn identity[T < ?Copy](value: T) -> T:
+fn identity[T](value: T) -> T:
     value
 
 fn moved(id: usize) -> usize:
@@ -149,19 +149,19 @@ fn moved_enum(present: bool) -> usize:
         .Empty => 1
         .Value(token) => token.id
 
-fn relayed![T < ?Copy](value: T) -> T:
+fn relayed![T](value: T) -> T:
     identity(value)
 
-enum Slot[T < ?Copy]:
+enum Slot[T]:
     Vacant
     Held(T)
 
-impl[T < ?Copy] !Copy for Slot[T]
+impl[T] !Copy for Slot[T]
 
-fn relayed_slot![T < ?Copy](value: Slot[T]) -> Slot[T]:
+fn relayed_slot![T](value: Slot[T]) -> Slot[T]:
     identity(value)
 
-fn relayed_option![T < ?Copy](value: T?) -> T?:
+fn relayed_option![T](value: T?) -> T?:
     identity(value)
 
 struct Named:
@@ -170,26 +170,26 @@ struct Named:
 
 impl !Copy for Named
 
-struct ReadRoom[T < ?Copy]:
+struct ReadRoom[T]:
     text: string
     guard: T
 
-impl[T < ?Copy] !Copy for ReadRoom[T]
+impl[T] !Copy for ReadRoom[T]
 
-struct ReadContainer[T < ?Copy]:
+struct ReadContainer[T]:
     room: ReadRoom[T]
 
-impl[T < ?Copy] !Copy for ReadContainer[T]
+impl[T] !Copy for ReadContainer[T]
 
-impl[T < ?Copy] ReadRoom[T]:
+impl[T] ReadRoom[T]:
     fn length(&self) -> usize:
         self.text.len()
 
-fn room_length[T < ?Copy](room: &ReadRoom[T]) -> usize:
+fn room_length[T](room: &ReadRoom[T]) -> usize:
     room.length()
 
 @inline(.Never)
-fn container_length[T < ?Copy](container: &ReadContainer[T]) -> usize:
+fn container_length[T](container: &ReadContainer[T]) -> usize:
     field := &container.room
     room_length(field)
 
@@ -255,7 +255,7 @@ type Wrapped(Token)
 
 type Rewrapped(Wrapped)
 
-type Around[T < ?Copy](T)
+type Around[T](T)
 
 struct WrapHolder:
     wrapped: Wrapped
@@ -409,7 +409,7 @@ fn returned_boxes() -> usize:
 let hook_at: usize = 0
 
 @intrinsic("mem_ref_address")
-fn address_of[T < ?Copy](target: &T) -> usize:
+fn address_of[T](target: &T) -> usize:
     panic("intrinsic")
 
 struct Spot:

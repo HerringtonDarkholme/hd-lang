@@ -127,7 +127,7 @@ See [std-regex.captures-at](spec/std/regex.md#r-std-regex.captures-at).
 ### `Regex.decode`
 
 ```hd
-pub fn decode[T < ?Copy & Deserialize](self, text: string) -> Result[T, RegexError]
+pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]
 ```
 
 Decodes the first match as a record through its Deserialize implementation.
@@ -147,7 +147,7 @@ See [std-regex.captures-all.iterator](spec/std/regex.md#r-std-regex.captures-all
 ### `Regex.replace`
 
 ```hd
-pub fn replace[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string
+pub fn replace[R < Replacer](&self, text: string, replacement: R) -> string
 ```
 
 The text with its leftmost match replaced by a template or capture callback.
@@ -157,7 +157,7 @@ See [std-regex.replace.replacer](spec/std/regex.md#r-std-regex.replace.replacer)
 ### `Regex.replace_all`
 
 ```hd
-pub fn replace_all[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string
+pub fn replace_all[R < Replacer](&self, text: string, replacement: R) -> string
 ```
 
 The text with every non-overlapping match replaced by a template or capture callback.
@@ -261,7 +261,7 @@ See [std-regex.captures.name](spec/std/regex.md#r-std-regex.captures.name).
 ### `Captures.decode`
 
 ```hd
-pub fn decode[T < ?Copy & Deserialize](self) -> Result[T, RegexError]
+pub fn decode[T < Deserialize](self) -> Result[T, RegexError]
 ```
 
 Decodes this capture set as a record through its Deserialize implementation.
@@ -295,7 +295,7 @@ See [std-regex.error.variants-with-decode](spec/std/regex.md#r-std-regex.error.v
 ## `Replacer`
 
 ```hd
-pub trait Replacer < ?Copy:
+pub trait Replacer:
     fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void
     fn no_expansion(&mut self) -> string?
 ```

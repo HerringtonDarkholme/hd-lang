@@ -3,17 +3,17 @@
 # A small generic reader may inline through its reference without
 # copying a uniquely owned receiver or its buffer (#1346).
 
-struct Room[T < ?Copy]:
+struct Room[T]:
     address: usize
     owner: List[T]
 
-impl[T < ?Copy] !Copy for Room[T]
+impl[T] !Copy for Room[T]
 
-impl[T < ?Copy] Room[T]:
+impl[T] Room[T]:
     fn at(&self, index: usize) -> usize:
         self.address + index * 4
 
-fn address[T < ?Copy](room: &Room[T], index: usize) -> usize:
+fn address[T](room: &Room[T], index: usize) -> usize:
     room.at(index)
 
 fn caller(room: &Room[u32], index: usize) -> usize:

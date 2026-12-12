@@ -23,10 +23,10 @@ enum Packet:
 impl !Copy for Packet
 
 @derive(Debug, Serialize, Eq, PartialOrd, Ord, Hash)
-struct Envelope[T < ?Copy]:
+struct Envelope[T]:
     value: T
 
-impl[T < ?Copy] !Copy for Envelope[T]
+impl[T] !Copy for Envelope[T]
 
 pub fn main() -> void:
     conn := Conn { id: 7, name: "db" }

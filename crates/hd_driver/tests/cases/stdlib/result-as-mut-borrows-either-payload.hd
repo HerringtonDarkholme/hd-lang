@@ -1,5 +1,5 @@
 # @dump: wat counts
-# @helper: std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut
+# @helper: std/result/impl[T, E] Result[T, E].as_mut
 # @build: dev | checked | release | release checked
 # expected: the result lends a writable payload; no retain or release acquires it.
 struct Item:

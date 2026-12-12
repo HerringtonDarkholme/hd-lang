@@ -50,7 +50,7 @@ impl[F < Fn(string) -> bool] Pokes for Holder[F]:
     fn poke_once(&mut self) -> bool:
         poke(self)
 
-fn drain[H < ?Copy & Pokes](holder: H) -> bool:
+fn drain[H < Pokes](holder: H) -> bool:
     let mut own = holder
     own.poke_once()
 

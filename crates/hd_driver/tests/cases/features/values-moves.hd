@@ -16,7 +16,7 @@ struct Album:
 fn keep[T](x: T) -> void:
     pass
 
-fn hold[T < ?Copy](x: T) -> T:
+fn hold[T](x: T) -> T:
     x
 
 fn export(photo: Photo) -> Photo:

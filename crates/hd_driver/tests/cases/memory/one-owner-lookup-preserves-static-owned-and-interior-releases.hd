@@ -28,7 +28,7 @@ fn balance(value: string) -> void:
 
 let destroyed: usize = 0
 
-trait Label < ?Copy:
+trait Label:
     fn size(&self) -> usize
 
 struct Owner:

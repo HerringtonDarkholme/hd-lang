@@ -38,7 +38,7 @@ See [module.entry.exit-code](spec/lang/10-modules.md#r-module.entry.exit-code).
 ## `Termination`
 
 ```hd
-pub trait Termination < ?Copy:
+pub trait Termination:
     fn report(self) -> ExitCode
 ```
 
@@ -502,7 +502,7 @@ See [std-process.command.status](spec/std/process.md#r-std-process.command.statu
 ## `Process`
 
 ```hd
-pub trait Process < ?Copy:
+pub trait Process:
     fn id(&self) -> u32
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]
@@ -567,7 +567,7 @@ See [std-process.child.provider](spec/std/process.md#r-std-process.child.provide
 ## `ChildStdin`
 
 ```hd
-pub trait ChildStdin < ?Copy & Write:
+pub trait ChildStdin < Write:
     fn host_handle(&self) -> u64?
     fn close(&mut self) -> void
 ```
@@ -589,7 +589,7 @@ See [std-process.pipe.host-handle](spec/std/process.md#r-std-process.pipe.host-h
 ## `ChildOutput`
 
 ```hd
-pub trait ChildOutput < ?Copy & Read:
+pub trait ChildOutput < Read:
     fn host_handle(&self) -> u64?
 ```
 

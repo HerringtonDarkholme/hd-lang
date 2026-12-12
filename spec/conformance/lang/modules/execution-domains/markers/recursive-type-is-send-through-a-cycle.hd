@@ -6,7 +6,7 @@ enum Tree:
     Leaf(i32)
     Node(List[Tree])
 
-fn share[T < ?Copy & Send](value: T) -> void:
+fn share[T < Send](value: T) -> void:
     pass
 
 fn demo(t: Tree) -> void:

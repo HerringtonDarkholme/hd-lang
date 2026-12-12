@@ -22,7 +22,7 @@ struct Carrier[T]:
     value: T
 
 @inline(.Never)
-fn keep[T < ?Copy](value: T) -> T:
+fn keep[T](value: T) -> T:
     value
 
 @inline(.Never)

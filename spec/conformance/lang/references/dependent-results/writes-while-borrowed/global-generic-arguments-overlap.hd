@@ -1,6 +1,6 @@
 # test: generic calls reject overlapping top-level arguments
 # Spec 13 Writes While Borrowed: ref.excl.args.
-fn read[T < ?Copy](xs: &T, alias: &mut T) -> void:
+fn read[T](xs: &T, alias: &mut T) -> void:
     pass
 
 let mut VALUE = [+1]

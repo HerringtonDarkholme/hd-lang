@@ -167,12 +167,12 @@ impl Serialize for Path:
     fn regular() -> bool:
         true
 
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.text(string(*self))
 
 # Keep handwritten Deserialize: one text value instead of a newtype wrapper.
 impl Deserialize for Path:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Path, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Path, R::Error]:
         .Ok(Path(input.text("Path")?))
 
 # Keep handwritten Debug: keep the Path wrapper; a derived newtype Debug delegates to string.

@@ -11,7 +11,7 @@
 ## `Deque`
 
 ```hd
-pub struct Deque[T < ?Copy]:
+pub struct Deque[T]:
     # private fields omitted
 ```
 
@@ -158,6 +158,17 @@ pub fn get(&self, index: usize) -> T?
 Returns a copy of the element `index` places from the front in `.Some`, so `get(0)` is the front. An `index` that is not less than `len` gives `.None`.
 See [std-collections.deque.get-copy](../../../spec/std/collections.md#r-std-collections.deque.get-copy).
 
+<a id="Deque.resize"></a>
+### `Deque.resize`
+
+```hd
+pub fn resize(&mut self, len: usize, value: T) -> void
+```
+
+Changes the length to `len`: removes the elements after the first
+`len`, or adds copies of `value` after the back.
+See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
+
 <a id="Deque.insert"></a>
 ### `Deque.insert`
 
@@ -208,7 +219,7 @@ See [std-collections.deque.truncate](../../../spec/std/collections.md#r-std-coll
 ### `Deque.extend`
 
 ```hd
-pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void
+pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
 ```
 
 Adds each element of `other` after the back, in iteration order.
@@ -237,22 +248,11 @@ keeps the first `at`; an `at` greater than `len` panics with
 `index-out-of-bounds`.
 See [std-collections.deque.split-off](../../../spec/std/collections.md#r-std-collections.deque.split-off).
 
-<a id="Deque.resize"></a>
-### `Deque.resize`
-
-```hd
-pub fn resize(&mut self, len: usize, value: T) -> void
-```
-
-Changes the length to `len`: removes the elements after the first
-`len`, or adds copies of `value` after the back.
-See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
-
 <a id="Deque.retain"></a>
 ### `Deque.retain`
 
 ```hd
-pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
 ```
 
 Keeps the elements for which `keep` is true, front to back, and
@@ -338,7 +338,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `DequeBorrowIter`
 
 ```hd
-pub struct DequeBorrowIter[T < ?Copy, 'a]:
+pub struct DequeBorrowIter[T, 'a]:
     # private fields omitted
 ```
 

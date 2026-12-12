@@ -4,7 +4,7 @@
 # computed outside any hd implementation.
 use std.hash.Fnv1a
 
-fn fnv_of[T < ?Copy & Hash](value: T) -> u64:
+fn fnv_of[T < Hash](value: T) -> u64:
     let mut hasher = Fnv1a::new()
     value.hash(&mut hasher)
     hasher.finish()

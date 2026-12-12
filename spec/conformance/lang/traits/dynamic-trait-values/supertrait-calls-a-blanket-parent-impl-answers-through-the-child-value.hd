@@ -3,10 +3,10 @@
 trait Score:
     fn score(self) -> i32
 
-trait Measure < ?Copy:
+trait Measure:
     fn measure(self) -> i32
 
-trait Scored < ?Copy & Measure:
+trait Scored < Measure:
     fn marker(self) -> i32
 
 struct Point:

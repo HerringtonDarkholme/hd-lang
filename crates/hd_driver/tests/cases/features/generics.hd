@@ -1,6 +1,6 @@
 # @dump: tir own counts wat
 # @build: v8 release
-# Feature: generic functions, copyable and `?Copy` (#1364).
+# Feature: generic functions, with and without a `Copy` bound (#1364).
 # expected: `use_generic` takes no count for `ident(s)` or `size(&xs)`;
 # `first` retains only the element it returns; `keep` moves its value
 # into the list with no count.

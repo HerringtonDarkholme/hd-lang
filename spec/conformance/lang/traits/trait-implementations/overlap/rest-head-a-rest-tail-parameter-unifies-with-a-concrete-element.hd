@@ -1,6 +1,6 @@
 # test: a rest tail parameter unifies with a concrete element
 # Spec: trait.overlap.unify; types.tuple.rest.same.
-trait Pick[A] < ?Copy:
+trait Pick[A]:
     fn pick(self, value: A) -> i32
 
 impl[T] Pick[i32] for (i32, List[T]...):

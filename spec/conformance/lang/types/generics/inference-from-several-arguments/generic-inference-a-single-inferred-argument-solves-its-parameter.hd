@@ -1,5 +1,5 @@
 # test: generic inference a single inferred argument solves its parameter
-fn keep[T < ?Copy](value: T) -> void:
+fn keep[T](value: T) -> void:
     pass
 
 fn run[A](item: List[A]) -> void:

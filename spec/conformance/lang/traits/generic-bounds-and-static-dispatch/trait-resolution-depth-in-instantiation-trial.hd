@@ -25,16 +25,16 @@ impl Walk for A:
     fn go(&self) -> i32:
         0
 
-struct S[T < ?Copy]:
+struct S[T]:
     v: T
 
-impl[T < ?Copy & Walk] Walk for S[T]:
+impl[T < Walk] Walk for S[T]:
     fn go(&self) -> i32:
         1
 
-type Quad[T < ?Copy] = S[S[S[S[T]]]]
-type Sixteen[T < ?Copy] = Quad[Quad[Quad[Quad[T]]]]
-type S70[T < ?Copy] = Sixteen[Sixteen[Sixteen[Sixteen[Quad[S[S[T]]]]]]]
+type Quad[T] = S[S[S[S[T]]]]
+type Sixteen[T] = Quad[Quad[Quad[Quad[T]]]]
+type S70[T] = Sixteen[Sixteen[Sixteen[Sixteen[Quad[S[S[T]]]]]]]
 
 fn in_candidates(a: A, d: S70[A]) -> i32:
     a.conv(fn(v): v + d.go()) # diagnostic: trait-resolution-depth

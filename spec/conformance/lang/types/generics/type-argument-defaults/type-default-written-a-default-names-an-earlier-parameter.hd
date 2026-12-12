@@ -5,7 +5,7 @@
 # expect-stdout: b
 type Twin[A, B = A] = (A, B)
 
-struct Holder[T, U < ?Copy = List[T]]:
+struct Holder[T, U = List[T]]:
     first: T
     rest: U
 

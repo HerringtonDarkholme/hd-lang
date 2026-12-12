@@ -10,7 +10,7 @@ Conversion: the trait `From`, which postfix `?` uses, and `TryFrom`.
 ## `From`
 
 ```hd
-pub trait From[T < ?Copy] < ?Copy:
+pub trait From[T]:
     fn from(value: T) -> Self
 ```
 

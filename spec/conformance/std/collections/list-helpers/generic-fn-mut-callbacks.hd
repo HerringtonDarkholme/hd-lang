@@ -5,13 +5,13 @@
 # expect: test
 use std.ops.FnMut
 
-fn generic_any[F < ?Copy & FnMut(&i32) -> bool](values: &List[i32], predicate: F) -> bool:
+fn generic_any[F < FnMut(&i32) -> bool](values: &List[i32], predicate: F) -> bool:
     values.any(predicate)
 
 fn positive(value: &i32) -> bool:
     *value > 0
 
-fn optional_map[F < ?Copy & FnMut(i32) -> i32](value: i32?, transform: F) -> i32?:
+fn optional_map[F < FnMut(i32) -> i32](value: i32?, transform: F) -> i32?:
     value.map(transform)
 
 tests:

@@ -11,7 +11,7 @@ struct Pair:
 impl !Copy for Mixed
 impl !Copy for Pair
 
-fn set[T < ?Copy](o: &mut (T?), v: T) -> void:
+fn set[T](o: &mut (T?), v: T) -> void:
     match o:
         .Some(p) => *p = v
         .None => pass

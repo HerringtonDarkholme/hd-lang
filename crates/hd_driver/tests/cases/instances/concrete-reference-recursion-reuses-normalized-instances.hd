@@ -1,22 +1,22 @@
 # @dump: stdout wat
 # @build: dev | checked
 # Finite concrete calls share unobserved reference permissions, including cycles.
-fn shared[T < ?Copy](n: i32) -> i32:
+fn shared[T](n: i32) -> i32:
     if n == 0:
         return 0
     shared::[&i32](n - 1) + 1
 
-fn changing[T < ?Copy](n: i32) -> i32:
+fn changing[T](n: i32) -> i32:
     if n == 0:
         return 0
     changing::[&mut i32](n - 1) + 1
 
-fn left[T < ?Copy](n: i32) -> i32:
+fn left[T](n: i32) -> i32:
     if n == 0:
         return 0
     right::[&mut i32](n - 1) + 1
 
-fn right[T < ?Copy](n: i32) -> i32:
+fn right[T](n: i32) -> i32:
     if n == 0:
         return 0
     left::[&i32](n - 1) + 1

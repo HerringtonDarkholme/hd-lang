@@ -8,10 +8,10 @@ use std.meta.inline
 use std.ops.{Default, FnMut}
 use std.rt.{Ptr, address_of}
 
-impl[T < ?Copy] T?:
+impl[T] T?:
     ## `.Some` of `transform(value)` for a `.Some`, and `.None` for a `.None`.
     ## See [std-iter.option.map.fn-mut](../../spec/std/iter.md#r-std-iter.option.map.fn-mut).
-    pub fn map[U, F < ?Copy & FnMut(T) -> U](self, mut transform: F) -> U?:
+    pub fn map[U, F < FnMut(T) -> U](self, mut transform: F) -> U?:
         match self:
             .Some(value) => .Some(transform(value))
             .None => .None
@@ -90,7 +90,7 @@ impl['a, T < Copy] (&'a T)?:
             .None => .None
 
 # Established lazy fallbacks and filtering (#2283).
-impl[T < ?Copy] T?:
+impl[T] T?:
     ## The payload of `.Some`; panics with `explicit-panic` for `.None`.
     ## See [std-option.unwrap.value](../../spec/std/option.md#r-std-option.unwrap.value).
     pub fn unwrap(self) -> T:
@@ -100,21 +100,21 @@ impl[T < ?Copy] T?:
 
     ## The payload, or one call of `fallback` for `.None`.
     ## See [std-option.unwrap-or-else.value](../../spec/std/option.md#r-std-option.unwrap-or-else.value).
-    pub fn unwrap_or_else[F < ?Copy & FnMut() -> T $ R, $ R](self, mut fallback: F) -> T $ R:
+    pub fn unwrap_or_else[F < FnMut() -> T $ R, $ R](self, mut fallback: F) -> T $ R:
         match self:
             .Some(value) => value
             .None => fallback()
 
     ## The optional itself, or one call of `fallback` for `.None`.
     ## See [std-option.or-else.value](../../spec/std/option.md#r-std-option.or-else.value).
-    pub fn or_else[F < ?Copy & FnMut() -> T? $ R, $ R](self, mut fallback: F) -> T? $ R:
+    pub fn or_else[F < FnMut() -> T? $ R, $ R](self, mut fallback: F) -> T? $ R:
         match self:
             .Some(_) => self
             .None => fallback()
 
     ## Keeps a present payload only when `predicate` accepts its reference.
     ## See [std-option.filter.value](../../spec/std/option.md#r-std-option.filter.value).
-    pub fn filter[F < ?Copy & FnMut(&T) -> bool $ R, $ R](self, mut predicate: F) -> T? $ R:
+    pub fn filter[F < FnMut(&T) -> bool $ R, $ R](self, mut predicate: F) -> T? $ R:
         match self:
             .Some(value) =>
                 if predicate(&value): .Some(value) else: .None
@@ -129,35 +129,31 @@ impl[T] T?:
             .None => .Err(message(text))
 
 # Rust core::option parity (#2871).
-impl[T < ?Copy] T?:
+impl[T] T?:
     ## True for a `.Some` whose value `predicate` accepts; `false` for a `.None`.
     ## See [std-option.is-some-and](../../spec/std/option.md#r-std-option.is-some-and).
-    pub fn is_some_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
+    pub fn is_some_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Some(value) => predicate(value)
             .None => false
 
     ## True for a `.None`, or for a `.Some` whose value `predicate` accepts.
     ## See [std-option.is-none-or](../../spec/std/option.md#r-std-option.is-none-or).
-    pub fn is_none_or[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
+    pub fn is_none_or[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Some(value) => predicate(value)
             .None => true
 
     ## `transform(value)` for a `.Some`, and `fallback` for a `.None`.
     ## See [std-option.map-or](../../spec/std/option.md#r-std-option.map-or).
-    pub fn map_or[U, F < ?Copy & FnMut(T) -> U $ R, $ R](
-        self,
-        fallback: U,
-        mut transform: F,
-    ) -> U $ R:
+    pub fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R:
         match self:
             .Some(value) => transform(value)
             .None => fallback
 
     ## `transform(value)` for a `.Some`, and one call of `fallback` for a `.None`.
     ## See [std-option.map-or-else](../../spec/std/option.md#r-std-option.map-or-else).
-    pub fn map_or_else[U, D < ?Copy & FnMut() -> U $ R, F < ?Copy & FnMut(T) -> U $ R, $ R](
+    pub fn map_or_else[U, D < FnMut() -> U $ R, F < FnMut(T) -> U $ R, $ R](
         self,
         mut fallback: D,
         mut transform: F,
@@ -168,7 +164,7 @@ impl[T < ?Copy] T?:
 
     ## `.Ok` of the value for a `.Some`, and `.Err` of one call of `error` for a `.None`.
     ## See [std-option.ok-or-else](../../spec/std/option.md#r-std-option.ok-or-else).
-    pub fn ok_or_else[E, F < ?Copy & FnMut() -> E $ R, $ R](self, mut error: F) -> Result[T, E] $ R:
+    pub fn ok_or_else[E, F < FnMut() -> E $ R, $ R](self, mut error: F) -> Result[T, E] $ R:
         match self:
             .Some(value) => .Ok(value)
             .None => .Err(error())
@@ -230,17 +226,14 @@ impl[T < ?Copy] T?:
 
     ## A writable reference to the payload, first storing `.Some(make())` for a `.None`.
     ## See [std-option.get-or-insert-with](../../spec/std/option.md#r-std-option.get-or-insert-with).
-    pub fn get_or_insert_with[F < ?Copy & FnMut() -> T $ R, $ R](
-        &mut self,
-        mut make: F,
-    ) -> &mut T $ R:
+    pub fn get_or_insert_with[F < FnMut() -> T $ R, $ R](&mut self, mut make: F) -> &mut T $ R:
         if self.is_none():
             *self = .Some(make())
         self.payload()
 
     ## Calls `observe` with a reference to the payload of a `.Some`, and returns the optional.
     ## See [std-option.inspect](../../spec/std/option.md#r-std-option.inspect).
-    pub fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> T? $ R:
+    pub fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> T? $ R:
         match &self:
             .Some(value) => observe(value)
             .None => pass
@@ -260,7 +253,7 @@ impl[T < Default] T?:
             .Some(value) => value
             .None => T::default()
 
-impl[T < ?Copy, U < ?Copy] (T, U)?:
+impl[T, U] (T, U)?:
     ## A `.Some` pair split into two `.Some`s, and `.None` into two `.None`s.
     ## See [std-option.unzip](../../spec/std/option.md#r-std-option.unzip).
     pub fn unzip(self) -> (T?, U?):
@@ -268,7 +261,7 @@ impl[T < ?Copy, U < ?Copy] (T, U)?:
             .Some((left, right)) => (.Some(left), .Some(right))
             .None => (.None, .None)
 
-impl[T < ?Copy] T??:
+impl[T] T??:
     ## The inner optional of a `.Some`, and `.None` for a `.None`.
     ## See [std-option.flatten](../../spec/std/option.md#r-std-option.flatten).
     pub fn flatten(self) -> T?:
@@ -276,7 +269,7 @@ impl[T < ?Copy] T??:
             .Some(inner) => inner
             .None => .None
 
-impl[T < ?Copy, E < ?Copy] Result[T, E]?:
+impl[T, E] Result[T, E]?:
     ## `.Ok(.Some(value))` for `.Some(.Ok(value))`, `.Err(error)` for `.Some(.Err(error))`, and `.Ok(.None)` for `.None`.
     ## See [std-option.transpose](../../spec/std/option.md#r-std-option.transpose).
     pub fn transpose(self) -> Result[T?, E]:

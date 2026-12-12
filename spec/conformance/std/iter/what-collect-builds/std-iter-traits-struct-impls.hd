@@ -24,7 +24,7 @@ struct Bag:
     pulls: usize
 
 impl FromIterator[i32] for Bag:
-    fn from_iter[I < ?Copy & Iterator[i32]](items: I) -> Bag:
+    fn from_iter[I < Iterator[i32]](items: I) -> Bag:
         let mut cursor = items
         let mut bag = Bag { items: [], pulls: 0 }
         for item in cursor:

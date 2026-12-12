@@ -124,7 +124,7 @@ pub use std.rt.{checked, checked_report} # not in the browser build
 ## helper behavior and raw ownership still require review of this invariant.
 ## See [module.rt.drop.caller-read](../../../spec/lang/10-modules.md#r-module.rt.drop.caller-read).
 ## See [module.rt.drop.glue](../../../spec/lang/10-modules.md#r-module.rt.drop.glue).
-pub trait Drop < ?Copy:
+pub trait Drop:
     fn drop(&mut self) -> void
 
 # The private seed bridge shared by Map and Map. The bucket algorithms
@@ -138,7 +138,7 @@ pub fn map_hash_seed() -> u64:
 ## Makes each counted buffer `value` holds its own: one that another holder counts is copied, and the buffers in it in turn. The compiler supplies each instance's body, which calls the functions below on each part that may hold one.
 ## See [fn.crossing.mode.unique](../../../spec/lang/07-functions.md#r-fn.crossing.mode.unique).
 @intrinsic("crossing_unique")
-pub fn unique[T < ?Copy](value: &mut T) -> void:
+pub fn unique[T](value: &mut T) -> void:
     panic("intrinsic")
 
 # The host path dialect is an immutable fact, with no capability requirement.

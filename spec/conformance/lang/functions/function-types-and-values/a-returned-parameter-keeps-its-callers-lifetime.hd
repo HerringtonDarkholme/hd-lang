@@ -2,7 +2,7 @@ use std.meta.inline
 use std.testing.assert_equal
 
 @inline(.Never)
-fn same[T < ?Copy](value: T) -> T:
+fn same[T](value: T) -> T:
     value
 
 @inline(.Never)

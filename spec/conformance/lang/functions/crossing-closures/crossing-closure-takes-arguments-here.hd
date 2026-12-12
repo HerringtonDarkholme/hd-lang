@@ -3,10 +3,10 @@
 # expect-stdout: 47 thumb-2
 use std.meta.Wire
 
-fn twice[T < ?Copy & Wire](code: fn(i32, string) -> T + Wire) -> T:
+fn twice[T < Wire](code: fn(i32, string) -> T + Wire) -> T:
     code(2, "-")
 
-fn later![T < ?Copy & Wire](code: fn!(i32) -> T + Wire) -> T:
+fn later![T < Wire](code: fn!(i32) -> T + Wire) -> T:
     code!(40)
 
 fn bump!(n: i32) -> i32:

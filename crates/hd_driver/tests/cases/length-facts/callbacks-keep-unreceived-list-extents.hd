@@ -6,7 +6,7 @@ use std.meta.inline
 use std.ops.FnMut
 
 @inline(.Never)
-fn arrange[F < ?Copy & FnMut(&usize, &usize) -> Ordering](
+fn arrange[F < FnMut(&usize, &usize) -> Ordering](
     xs: &mut List[usize],
     start: usize,
     end: usize,

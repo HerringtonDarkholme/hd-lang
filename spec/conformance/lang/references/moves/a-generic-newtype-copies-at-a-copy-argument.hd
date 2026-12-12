@@ -1,7 +1,7 @@
-# test: a generic newtype at a Copy argument is Copy, also through a newtype over it, even when its parameter is declared ?Copy
+# test: a generic newtype at a Copy argument is Copy, also through a newtype over it, even when its parameter has no Copy bound
 # expect-stdout: 4 4
 # Spec 04 Newtypes: types.newtype.holds. Spec 13 Copy: ref.copy.structure.
-type Around[T < ?Copy](T)
+type Around[T](T)
 
 type Twice(Around[i32])
 

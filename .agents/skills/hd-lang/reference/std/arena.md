@@ -31,7 +31,7 @@ See [std-arena.new](spec/std/arena.md#r-std-arena.new).
 ### `Arena.alloc`
 
 ```hd
-pub fn alloc[T < ?Copy](&self, val: T) -> &mut T
+pub fn alloc[T](&self, val: T) -> &mut T
 ```
 
 Moves `val` into the arena and lends it writable while the arena is

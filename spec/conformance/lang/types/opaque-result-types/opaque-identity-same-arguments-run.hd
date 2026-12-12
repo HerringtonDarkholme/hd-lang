@@ -31,7 +31,7 @@ fn outer[T, N < const i32, $ R](value: T) -> impl Eq:
         +4
     inner()
 
-fn same[T < ?Copy](left: T, right: T) -> void:
+fn same[T](left: T, right: T) -> void:
     pass
 
 pub fn main() -> void $ Console:

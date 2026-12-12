@@ -10,7 +10,7 @@ fn source(width: usize, depth: usize) -> String {
     let inputs = vec!["T"; width].join(", ");
     let concrete = vec!["string"; width].join(", ");
     let mut s = format!(
-        "fn make[T < ?Copy]() -> fn(fn({inputs}) -> usize, {inputs}) -> usize:\n    fn(callback: fn({inputs}) -> usize"
+        "fn make[T]() -> fn(fn({inputs}) -> usize, {inputs}) -> usize:\n    fn(callback: fn({inputs}) -> usize"
     );
     for k in 0..width {
         let _ = write!(s, ", p{k}: T");

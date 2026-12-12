@@ -115,7 +115,7 @@ fn none!() -> u32:
 
 # A `Send` crossing that runs its closure here and gives its value: the
 # captures cross as they would into a thread (fn.crossing.mode.unique).
-fn crossed[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn crossed[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 # The count of the block that holds `address`, 0 in static data.
@@ -131,7 +131,7 @@ fn bytes_of(text: &string) -> usize:
     string_bytes(*text).address
 
 @intrinsic("mem_ref_address")
-fn address_of[T < ?Copy](target: &T) -> usize:
+fn address_of[T](target: &T) -> usize:
     panic("intrinsic")
 
 # Whether two strings view different bytes.

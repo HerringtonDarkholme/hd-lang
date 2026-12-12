@@ -14,7 +14,7 @@ struct Shelf:
 
 impl !Copy for Shelf
 
-trait Count < ?Copy:
+trait Count:
     fn count(&self) -> usize
 
 impl Count for Shelf:

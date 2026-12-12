@@ -17,12 +17,12 @@ fn md5_of_stream!(bytes: List[u8]) -> Result[string, IoError]:
     _ := copy!(&mut input, hasher)?
     .Ok(hasher.finish().to_hex())
 
-fn md5sum![R < ?Copy & Read](input: &mut R) -> Result[string, IoError]:
+fn md5sum![R < Read](input: &mut R) -> Result[string, IoError]:
     hasher := Md5::new()
     _ := copy!(input, hasher)?
     .Ok(hasher.finish().to_hex())
 
-fn written![W < ?Copy & Write](sink: &mut W, pieces: &List[List[u8]]) -> Result[void, IoError]:
+fn written![W < Write](sink: &mut W, pieces: &List[List[u8]]) -> Result[void, IoError]:
     for piece in pieces:
         sink.write!(piece.clone())?
     sink.flush!()

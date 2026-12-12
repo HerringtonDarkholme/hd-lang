@@ -2,14 +2,14 @@
 # Spec 10 Markers: module.marker.table.shared-sync, module.marker.parameter.
 use std.meta.{Send, Sync}
 
-fn share[T < ?Copy & Send](value: T) -> void:
+fn share[T < Send](value: T) -> void:
     pass
 
-fn both[T < ?Copy & Send & Sync](value: &T) -> void:
+fn both[T < Send & Sync](value: &T) -> void:
     share(value)
 
-fn send_only[T < ?Copy & Send](value: &T) -> void:
+fn send_only[T < Send](value: &T) -> void:
     share(value) # diagnostic: unsatisfied-trait-bound
 
-fn nested[T < ?Copy & Send & Sync](value: &(T, i32)) -> void:
+fn nested[T < Send & Sync](value: &(T, i32)) -> void:
     share(value)

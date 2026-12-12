@@ -20,11 +20,11 @@ impl Drop for Token:
     fn drop(&mut self) -> void:
         drops = drops + 1
 
-enum Slot[T < ?Copy]:
+enum Slot[T]:
     Vacant
     Held(T)
 
-impl[T < ?Copy] !Copy for Slot[T]
+impl[T] !Copy for Slot[T]
 
 struct Outer:
     pair: (usize, (string, Token))
@@ -36,7 +36,7 @@ impl !Copy for Outer
 
 @inline(.Never)
 # subject
-fn identity[T < ?Copy](value: T) -> T:
+fn identity[T](value: T) -> T:
     value
 
 @inline(.Never)

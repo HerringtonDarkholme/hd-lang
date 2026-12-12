@@ -3,7 +3,7 @@
 struct User:
     name: string
 
-trait Repository[T] < ?Copy:
+trait Repository[T]:
     fn count(self) -> i32
 
 struct MemoryUsers:

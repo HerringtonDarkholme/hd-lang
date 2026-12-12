@@ -10,7 +10,7 @@ Moving values in and out of places: `replace`, `swap` and `take`.
 ## `replace`
 
 ```hd
-pub fn replace[T < ?Copy](dest: &mut T, value: T) -> T
+pub fn replace[T](dest: &mut T, value: T) -> T
 ```
 
 Puts `value` in the place `dest` refers to and gives back the value it held.
@@ -20,7 +20,7 @@ See [std-mem.replace](spec/std/mem.md#r-std-mem.replace).
 ## `swap`
 
 ```hd
-pub fn swap[T < ?Copy](a: &mut T, b: &mut T) -> void
+pub fn swap[T](a: &mut T, b: &mut T) -> void
 ```
 
 Exchanges the values of the two places.
@@ -30,7 +30,7 @@ See [std-mem.swap](spec/std/mem.md#r-std-mem.swap).
 ## `take`
 
 ```hd
-pub fn take[T < ?Copy & Default](dest: &mut T) -> T
+pub fn take[T < Default](dest: &mut T) -> T
 ```
 
 Gives back the value of the place `dest` refers to, leaving `T::default()` there.

@@ -27,7 +27,7 @@ struct Rest[U]:
 struct Shown:
     item: *dyn Show
 
-fn rest[U < ?Copy & 'static, J < ?Copy & Iterable[U] & 'static](other: J) -> Rest[U]:
+fn rest[U < 'static, J < Iterable[U] & 'static](other: J) -> Rest[U]:
     Rest { items: box(other.into_iter()) }
 
 pub fn main() -> void $ Console:

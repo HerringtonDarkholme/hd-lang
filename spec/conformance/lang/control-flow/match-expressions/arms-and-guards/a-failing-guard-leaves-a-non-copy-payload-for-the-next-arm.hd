@@ -69,7 +69,7 @@ fn captured(small: Photo?) -> u32:
         .Some(photo) => keep(photo) + 100
         _ => 0
 
-fn generic[T < ?Copy](item: T?, ok: fn(&T) -> bool, take: fn(T) -> u32) -> u32:
+fn generic[T](item: T?, ok: fn(&T) -> bool, take: fn(T) -> u32) -> u32:
     match item:
         .Some(x) if ok(&x) => take(x)
         .Some(x) => take(x) + 100

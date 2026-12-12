@@ -6,10 +6,10 @@ use std.meta.{Send, Sync}
 struct Holder:
     items: List[i32]
 
-fn need_both[T < ?Copy & Send & Sync]() -> void:
+fn need_both[T < Send & Sync]() -> void:
     pass
 
-fn need_send[T < ?Copy & Send]() -> void:
+fn need_send[T < Send]() -> void:
     pass
 
 fn plain() -> void:

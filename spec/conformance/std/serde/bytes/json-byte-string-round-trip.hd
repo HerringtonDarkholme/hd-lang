@@ -10,10 +10,10 @@ struct Blob:
     value: List[u8]
 
 impl Serialize for Blob:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.bytes(self.value.clone())
 impl Deserialize for Blob:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Blob, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Blob, R::Error]:
         .Ok(Blob { value: input.bytes("bytes")? })
 
 @derive(Serialize, Deserialize, Eq, Debug)

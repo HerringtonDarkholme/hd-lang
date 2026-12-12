@@ -4,12 +4,12 @@
 use std.meta.cold
 
 @derive(Clone)
-struct Record[T < ?Copy]:
+struct Record[T]:
     kept: T
     name: string
 
 @cold
-fn update[T < ?Copy](base: Record[T], name: string) -> Record[T]:
+fn update[T](base: Record[T], name: string) -> Record[T]:
     Record::[T] { ...base, name }
 
 pub fn main() -> void $ Console:

@@ -14,7 +14,7 @@ pub trait Source:
 pub trait Log:
     fn line(self) -> string
 
-pub struct Pair[A, B < ?Copy]:
+pub struct Pair[A, B]:
     pub a: A
     pub b: B
 
@@ -25,7 +25,7 @@ pub type Swap[X, Y] = Pair[Y, X]
 pub type Same[X, Y] = Swap[Y, X]
 pub type Twice[S < Source] = (S::Item, S::Item)
 pub type Nested[S < Source] = (Twice[S], Twice[S])
-pub type Filled[T, U < ?Copy = List[T]] = Pair[T, U]
+pub type Filled[T, U = List[T]] = Pair[T, U]
 pub type Held[T] = Holder[T]
 pub type WithLog[$ R] = $ R + Log
 pub type Job[$ R] = fn() -> void $ WithLog[$ R]

@@ -2,6 +2,6 @@
 # Spec 07 Crossing Closures: fn.crossing.parameter.uses.
 use std.meta.Wire
 
-fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn run[T < Wire](code: fn() -> T + Wire) -> T:
     kept := code # diagnostic: crossing-closure-not-literal
     kept()

@@ -1,5 +1,5 @@
 # test: a constructor target over a parameter is valid
-trait Describe < ?Copy:
+trait Describe:
     fn describe(self) -> string
 
 struct Box[T]:

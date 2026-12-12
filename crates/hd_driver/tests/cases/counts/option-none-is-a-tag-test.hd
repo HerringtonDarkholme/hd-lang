@@ -14,7 +14,7 @@ fn none_first(value: string?) -> bool:
 fn none_first_ne(value: string?) -> bool:
     .None != value
 
-fn generic[T < ?Copy & Eq](value: &(T?)) -> bool:
+fn generic[T < Eq](value: &(T?)) -> bool:
     value == .None
 
 fn borrowed(value: &(string?)) -> bool:

@@ -1,7 +1,7 @@
 # test: a generic supertrait takes the child arguments
 # expect-stdout: 2
 # expect-stdout: apple
-trait Source[Output < ?Copy]:
+trait Source[Output]:
     fn source(self) -> Output
 
 trait Wrapped[Item] < Source[List[Item]]:

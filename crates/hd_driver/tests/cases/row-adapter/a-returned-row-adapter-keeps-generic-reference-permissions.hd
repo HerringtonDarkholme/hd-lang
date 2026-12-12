@@ -8,21 +8,21 @@ trait Supply:
 
 trait NamedSupply < Supply
 
-trait TypedSupply[T < ?Copy] < Supply
+trait TypedSupply[T] < Supply
 
 @inline(.Never)
-fn discard[T < ?Copy](value: T) -> usize $ Supply:
+fn discard[T](value: T) -> usize $ Supply:
     $.use(Supply).get()
 
 @inline(.Never)
-fn widen[T < ?Copy](value: T, work: fn(T) -> usize $ Supply) -> (fn(T) -> usize $ NamedSupply):
+fn widen[T](value: T, work: fn(T) -> usize $ Supply) -> (fn(T) -> usize $ NamedSupply):
     work
 
 fn read() -> usize $ Supply:
     $.use(Supply).get()
 
 @inline(.Never)
-fn adapt_keys[T < ?Copy](
+fn adapt_keys[T](
     value: T,
     work: fn() -> usize $ Supply,
 ) -> (fn() -> usize $ TypedSupply[T]):

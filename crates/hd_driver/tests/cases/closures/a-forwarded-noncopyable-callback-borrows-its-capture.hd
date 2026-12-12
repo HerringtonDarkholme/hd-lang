@@ -4,7 +4,7 @@
 use std.ops.FnMut
 use std.testing.assert_equal
 
-fn apply[G < ?Copy & FnMut(&i32, &mut bool) -> bool](mut callback: G) -> bool:
+fn apply[G < FnMut(&i32, &mut bool) -> bool](mut callback: G) -> bool:
     let mut value = +1
     let mut present = true
     let mut all = true
@@ -15,7 +15,7 @@ fn apply[G < ?Copy & FnMut(&i32, &mut bool) -> bool](mut callback: G) -> bool:
     all
 
 # subject
-fn forward[F < ?Copy & FnMut(&i32) -> bool](mut predicate: F) -> bool:
+fn forward[F < FnMut(&i32) -> bool](mut predicate: F) -> bool:
     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
 
 pub fn main() -> void:

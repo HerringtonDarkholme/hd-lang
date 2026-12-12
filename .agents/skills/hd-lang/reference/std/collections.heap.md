@@ -130,7 +130,7 @@ See [std-collections.heap.clear](../../../spec/std/collections.md#r-std-collecti
 ### `Heap.extend`
 
 ```hd
-pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void
+pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
 ```
 
 Adds each element of `other`, in O(added * log(len)) or O(len)
@@ -152,7 +152,7 @@ See [std-collections.heap.append](../../../spec/std/collections.md#r-std-collect
 ### `Heap.retain`
 
 ```hd
-pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
 ```
 
 Keeps the elements for which `keep` is true and removes the rest;

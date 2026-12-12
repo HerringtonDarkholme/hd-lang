@@ -206,7 +206,7 @@ impl[T] Deque[T]:
 
     ## Adds each element of `other` after the back, in iteration order.
     ## See [std-collections.deque.extend](../../../spec/std/collections.md#r-std-collections.deque.extend).
-    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+    pub fn extend[I < Iterable[T]](&mut self, other: I) -> void:
         for item in other:
             self.push_back(item)
 
@@ -245,7 +245,7 @@ impl[T] Deque[T]:
     ## Keeps the elements for which `keep` is true, front to back, and
     ## removes the rest; `keep` runs once per element, from the front.
     ## See [std-collections.deque.retain](../../../spec/std/collections.md#r-std-collections.deque.retain).
-    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+    pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
         let kept: usize = 0
         for index in 0..self.count:
             match replace(&mut self.slots[self.slot(index)], .None):
@@ -426,7 +426,7 @@ impl[T] Iterator[T] for DequeIter[T]:
 # Collect directly into the ring buffer, in front-to-back order.
 # See r-std-collections.deque.collect.
 impl[T] FromIterator[T] for Deque[T]:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Deque[T]:
+    fn from_iter[I < Iterator[T]](items: I) -> Deque[T]:
         let mut cursor = items
         let mut queue: Deque[T] = Deque::new()
         while true:

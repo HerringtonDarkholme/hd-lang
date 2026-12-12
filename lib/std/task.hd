@@ -33,7 +33,7 @@ impl[W, I < Layer[W], O < Layer[I::Wrapped]] Layer[W] for (I, O):
 
 ## Wraps work with a policy and invokes the returned function once.
 ## See [std-task.apply.decl](../../spec/std/task.md#r-std-task.apply.decl).
-pub fn apply![T < ?Copy, U < ?Copy, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
+pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
     policy: P,
     work: fn!() -> T $ R,
 ) -> U $ S:
@@ -47,7 +47,7 @@ pub fn apply![T < ?Copy, U < ?Copy, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped 
 # compiler's.
 ## Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
 ## See [req.combinator.race-signature](../../spec/lang/11-requirements-and-suspension.md#r-req.combinator.race-signature).
-pub fn race![T < ?Copy](tasks...: List[Suspend[T]]) -> T:
+pub fn race![T](tasks...: List[Suspend[T]]) -> T:
     let mut tasks = tasks
     base := tasks.span_base()
     len := tasks.span_len()
@@ -85,7 +85,7 @@ pub enum CleanupEnd:
 # frame holds its one cleanup; each call waits on it through a cleanup
 # frame, whose polling body is the compiler's, so any number of calls
 # share the cleanup and none restarts it (r-req.cancel.shared).
-impl[T < ?Copy] Suspend[T]:
+impl[T] Suspend[T]:
     ## Stops the job, waits until its cleanup has ended, and returns how it ended.
     ## See [req.cancel.bang.v2](../../spec/lang/11-requirements-and-suspension.md#r-req.cancel.bang.v2).
     pub fn cancel!(self) -> CleanupEnd:
@@ -105,7 +105,7 @@ impl[T < ?Copy] Suspend[T]:
 # cleanup too, so a cancelled waiter folds it into its own
 # (r-req.cancel.nested.using-split).
 @intrinsic("task_cleanup_frame")
-fn cleanup_frame[T < ?Copy](task: Suspend[T]) -> Suspend[bool]:
+fn cleanup_frame[T](task: Suspend[T]) -> Suspend[bool]:
     panic("intrinsic")
 
 # `abandon()`: runs the task's own cancel synchronously, in a mode in
@@ -113,7 +113,7 @@ fn cleanup_frame[T < ?Copy](task: Suspend[T]) -> Suspend[bool]:
 # point instead of waited for (r-req.abandon.unwind). The compiler
 # supplies the body.
 @intrinsic("task_abandon")
-fn abandon_task[T < ?Copy](task: Suspend[T]) -> void:
+fn abandon_task[T](task: Suspend[T]) -> void:
     panic("intrinsic")
 
 # The polling frame of `race!`. Each poll polls the unfinished tasks in
@@ -124,11 +124,7 @@ fn abandon_task[T < ?Copy](task: Suspend[T]) -> void:
 # the frame borrows for its life: the caller keeps the list, which drops
 # the tasks after the frame.
 @intrinsic("task_race_frame")
-fn race_frame[T < ?Copy](
-    tasks: &mut List[Suspend[T]],
-    base: Ptr[Suspend[T]],
-    len: usize,
-) -> Suspend[T]:
+fn race_frame[T](tasks: &mut List[Suspend[T]], base: Ptr[Suspend[T]], len: usize) -> Suspend[T]:
     panic("intrinsic")
 
 # The homogeneous list frame. It keeps each result at its child's index
@@ -214,7 +210,7 @@ pub struct TimeLimit:
     cleanup: Duration? = .None
 
 ## See [std-task.policy.time-limit.layer](../../spec/std/task.md#r-std-task.policy.time-limit.layer).
-impl[T < ?Copy, E < ?Copy & From[TimedOut], $ R] Layer[fn!() -> Result[T, E] $ R] for TimeLimit:
+impl[T, E < From[TimedOut], $ R] Layer[fn!() -> Result[T, E] $ R] for TimeLimit:
     type Wrapped = fn!() -> Result[T, E] $ R + Clock
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R + Clock):
         fn!() -> Result[T, E] $ R + Clock:
@@ -376,7 +372,7 @@ impl Error for TimedOut
 # deadline passes (r-std-task.policy.time-limit.cleanup-deadline).
 ## Runs `work` and returns its value, or `.Err(TimedOut)` when `limit` passes first; `cleanup` bounds the wait for the work's cleanup.
 ## See [std-task.policy.time-limit.layer](../../spec/std/task.md#r-std-task.policy.time-limit.layer).
-fn timeout_value![T < ?Copy, $ R](
+fn timeout_value![T, $ R](
     limit: Duration,
     cleanup: Duration? = .None,
     work: fn!() -> T $ R,
@@ -391,7 +387,7 @@ fn timeout_value![T < ?Copy, $ R](
 
 ## Returns the work's Result directly, converting a timeout into its error type.
 ## See [std-task.policy.time-limit.layer](../../spec/std/task.md#r-std-task.policy.time-limit.layer).
-fn timeout_result![T < ?Copy, E < ?Copy & From[TimedOut], $ R](
+fn timeout_result![T, E < From[TimedOut], $ R](
     limit: Duration,
     cleanup: Duration? = .None,
     work: fn!() -> Result[T, E] $ R,
@@ -401,27 +397,27 @@ fn timeout_result![T < ?Copy, E < ?Copy & From[TimedOut], $ R](
         .Err(error) => .Err(E::from(error))
 
 # Which child of `timeout!`'s race completed first.
-enum TimeoutEnd[T < ?Copy]:
+enum TimeoutEnd[T]:
     Done(T)
     Expired
 
-fn timeout_work![T < ?Copy](job: Suspend[T]) -> TimeoutEnd[T]:
+fn timeout_work![T](job: Suspend[T]) -> TimeoutEnd[T]:
     .Done(job!())
 
-fn timeout_expire![T < ?Copy](limit: Duration) -> TimeoutEnd[T] $ Clock:
+fn timeout_expire![T](limit: Duration) -> TimeoutEnd[T] $ Clock:
     sleep!(limit)
     .Expired
 
 # The bound's child: it waits until the race cancels it, and its dispose
 # bounds the work's cleanup.
-fn timeout_bound![T < ?Copy](job: Suspend[T], cleanup: Duration) -> TimeoutEnd[T] $ Clock:
+fn timeout_bound![T](job: Suspend[T], cleanup: Duration) -> TimeoutEnd[T] $ Clock:
     using! bound = CleanupBound { job: job, cleanup: cleanup, clock: $.use(Clock) }
     let forever: Suspend[TimeoutEnd[T]] = pending_frame()
     forever!()
 
 # The cleanup bound of `timeout!`: the work, the bound, and the clock that
 # measures it.
-struct CleanupBound[T < ?Copy, 'a]:
+struct CleanupBound[T, 'a]:
     job: Suspend[T, 'a]
     cleanup: Duration
     clock: *mut dyn Clock
@@ -432,7 +428,7 @@ struct CleanupBound[T < ?Copy, 'a]:
 # cooperative: a cleanup that is computing is never interrupted
 # (r-std-task.timeout.cleanup-cooperative). A finished work's cleanup has
 # ended, so its `cancel!()` wins at once.
-impl[T < ?Copy, 'a] AsyncDisposable for CleanupBound[T, 'a]:
+impl[T, 'a] AsyncDisposable for CleanupBound[T, 'a]:
     fn dispose!(&mut self) -> void:
         started := self.clock.monotonic()
         _ := race!(self.job.cancel(), cleanup_deadline(self.job, self.clock, self.cleanup, started))
@@ -440,7 +436,7 @@ impl[T < ?Copy, 'a] AsyncDisposable for CleanupBound[T, 'a]:
 # Abandons `job` once `cleanup` has passed since `started`: at once when
 # it already has, so a bound of 0 abandons whatever still waits
 # (r-std-task.timeout.cleanup-zero).
-fn cleanup_deadline![T < ?Copy](
+fn cleanup_deadline![T](
     job: Suspend[T],
     clock: &mut dyn Clock,
     cleanup: Duration,
@@ -457,7 +453,7 @@ fn cleanup_deadline![T < ?Copy](
 # supplies it, since every suspension hd code can build completes once a
 # host operation, a child or a signalled wait cell does.
 @intrinsic("task_pending_frame")
-fn pending_frame[T < ?Copy]() -> Suspend[T]:
+fn pending_frame[T]() -> Suspend[T]:
     panic("intrinsic")
 
 # Runs `work` on every item with at most `limit` calls in flight and

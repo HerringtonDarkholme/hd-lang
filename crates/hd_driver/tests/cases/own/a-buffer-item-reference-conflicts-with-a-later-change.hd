@@ -7,13 +7,13 @@ struct Parcel:
 
 impl !Copy for Parcel
 
-struct Bag[T < ?Copy]:
+struct Bag[T]:
     buffer: Buffer[T]
     len: usize
 
-impl[T < ?Copy] !Copy for Bag[T]
+impl[T] !Copy for Bag[T]
 
-impl[T < ?Copy] Bag[T]:
+impl[T] Bag[T]:
     fn first['a](&'a self) -> &'a T:
         self.buffer.at(0).as_ref()
 

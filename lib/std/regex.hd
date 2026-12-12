@@ -143,7 +143,7 @@ pub enum RegexError:
 
 ## A template string or a stateful callback that appends a match's replacement.
 ## See [std-regex.replacer.decl](../../spec/std/regex.md#r-std-regex.replacer.decl).
-pub trait Replacer < ?Copy:
+pub trait Replacer:
     ## Appends the replacement for `captures`; group zero is the whole match.
     ## See [std-regex.replacer.append](../../spec/std/regex.md#r-std-regex.replacer.append).
     fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void
@@ -174,7 +174,7 @@ impl['a] Replacer for &'a mut string:
     fn no_expansion(&mut self) -> string?:
         if self.contains("\$"): .None else: .Some(*(*self))
 
-impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F:
+impl[F < FnMut(&Captures) -> string] Replacer for F:
     fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
         output.push((*self)(captures))
 
@@ -290,7 +290,7 @@ impl Regex:
 
     ## Decodes the first match as a record through its Deserialize implementation.
     ## See [std-regex.decode.regex](../../spec/std/regex.md#r-std-regex.decode.regex).
-    pub fn decode[T < ?Copy & Deserialize](self, text: string) -> Result[T, RegexError]:
+    pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]:
         match self.captures(text):
             .Some(captures) => captures.decode::[T]()
             .None => .Err(.NoMatch)
@@ -306,22 +306,17 @@ impl Regex:
     # groups come from the Pike VM when the replacer needs captures.
     ## The text with its leftmost match replaced by a template or capture callback.
     ## See [std-regex.replace.replacer](../../spec/std/regex.md#r-std-regex.replace.replacer).
-    pub fn replace[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string:
+    pub fn replace[R < Replacer](&self, text: string, replacement: R) -> string:
         self.replacing(text, replacement, true)
 
     # `text` with each match that `find_all` returns replaced
     # (r-std-regex.replace-all.replacer).
     ## The text with every non-overlapping match replaced by a template or capture callback.
     ## See [std-regex.replace-all.replacer](../../spec/std/regex.md#r-std-regex.replace-all.replacer).
-    pub fn replace_all[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string:
+    pub fn replace_all[R < Replacer](&self, text: string, replacement: R) -> string:
         self.replacing(text, replacement, false)
 
-    fn replacing[R < ?Copy & Replacer](
-        &self,
-        text: string,
-        mut replacement: R,
-        first_only: bool,
-    ) -> string:
+    fn replacing[R < Replacer](&self, text: string, mut replacement: R, first_only: bool) -> string:
         first := self.first_literal(text)
         if first < 0:
             return text
@@ -566,7 +561,7 @@ impl Captures:
 
     ## Decodes this capture set as a record through its Deserialize implementation.
     ## See [std-regex.decode.captures](../../spec/std/regex.md#r-std-regex.decode.captures).
-    pub fn decode[T < ?Copy & Deserialize](self) -> Result[T, RegexError]:
+    pub fn decode[T < Deserialize](self) -> Result[T, RegexError]:
         let mut reader = CaptureReader { captures: self }
         T::deserialize(&mut reader)
 

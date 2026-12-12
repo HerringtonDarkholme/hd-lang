@@ -13,7 +13,7 @@ impl !Copy for Bag
 fn cross(code: fn() -> i32 + Send) -> i32:
     code()
 
-fn post[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn post[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
 pub fn main() -> void $ Console:

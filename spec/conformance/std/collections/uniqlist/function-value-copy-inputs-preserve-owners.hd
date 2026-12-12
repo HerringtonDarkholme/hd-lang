@@ -23,11 +23,11 @@ struct OwnedPacket:
 impl !Copy for OwnedPacket
 
 @inline(.Never)
-fn invoke[A < ?Copy, B < ?Copy](callback: fn(A) -> B, value: A) -> B:
+fn invoke[A, B](callback: fn(A) -> B, value: A) -> B:
     callback(value)
 
 @inline(.Never)
-fn invoke_spread[Args < ?Copy & Tuple, O < ?Copy](callback: Fn[Args, O, $()], value: Args) -> O:
+fn invoke_spread[Args < Tuple, O](callback: Fn[Args, O, $()], value: Args) -> O:
     callback(value...)
 
 fn own_append(mut values: List[usize], extra: usize) -> List[usize]:
@@ -45,7 +45,7 @@ fn invoke_pair(callback: fn(string, string) -> string, left: string, right: stri
 fn width(value: string) -> usize:
     value.len()
 
-fn identity[T < ?Copy](value: T) -> T:
+fn identity[T](value: T) -> T:
     value
 
 fn save(value: string) -> fn() -> string:

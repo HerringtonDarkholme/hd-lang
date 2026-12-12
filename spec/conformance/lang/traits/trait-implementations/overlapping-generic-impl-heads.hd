@@ -1,7 +1,7 @@
 # test: generic implementation heads cannot overlap after substitution
 # Spec 09 Traits: trait.overlap.definition, trait.overlap.error.
 
-trait Marker < ?Copy
+trait Marker
 
 impl[Value] Marker for List[Value]
 impl Marker for List[i32] # diagnostic: overlapping-impl

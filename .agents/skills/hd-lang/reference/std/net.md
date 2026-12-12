@@ -38,7 +38,7 @@ See [std-net.error.decl](spec/std/net.md#net-errors).
 ## `Net`
 
 ```hd
-pub trait Net < ?Copy:
+pub trait Net:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
     fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]
@@ -92,7 +92,7 @@ See [std-net.helper.bind-udp.decl](spec/std/net.md#r-std-net.helper.bind-udp.dec
 ## `TcpStream`
 
 ```hd
-pub trait TcpStream < ?Copy & AsyncDisposable:
+pub trait TcpStream < AsyncDisposable:
     fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
     fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
@@ -108,7 +108,7 @@ See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
 ## `TcpListener`
 
 ```hd
-pub trait TcpListener < ?Copy & AsyncDisposable:
+pub trait TcpListener < AsyncDisposable:
     fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
     fn local_address(self) -> Result[(string, u16), NetError]
@@ -135,7 +135,7 @@ See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
 ## `UdpSocket`
 
 ```hd
-pub trait UdpSocket < ?Copy & AsyncDisposable:
+pub trait UdpSocket < AsyncDisposable:
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
     fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]

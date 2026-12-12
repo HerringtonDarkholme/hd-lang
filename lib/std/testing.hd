@@ -75,7 +75,7 @@ pub struct CaseRequest:
 # (`std.testing.engine`) chose, its draws, its input's text.
 ## The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
 ## See [std-testing.runner.declares-ref.reference-values](../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
-pub trait TestExecution < ?Copy:
+pub trait TestExecution:
     # Reports the caps and the example count, and returns the case to run
     # (r-std-testing.runner.start-case). Once the engine has nothing left to
     # run, the runner ends the case instead
@@ -891,7 +891,7 @@ impl Choices:
 # A type's default generator (spec/std/testing.md#property-tests).
 ## A type's default generator, which `it_prop` and `Choices.draw` use.
 ## See [std-testing.arbitrary](../../spec/std/testing.md#r-std-testing.arbitrary).
-pub trait Arbitrary < ?Copy:
+pub trait Arbitrary:
     fn arbitrary(c: &mut Choices) -> Self
 
 # Derived `Arbitrary` (spec/std/testing.md#derived-arbitrary). The template
@@ -975,7 +975,7 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
             .Some(tuned) => tuned.gen
         .Ok(arbitrary_member(&mut *self.c, recursive, gen))
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, NoFiniteValue]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, NoFiniteValue]:
         panic("an arbitrary source names every member")
 
 # `std` implements `Arbitrary` for the primitives, `string`, `List`, `Map`,
@@ -1089,7 +1089,7 @@ impl[A < Arbitrary, B < Arbitrary, C < Arbitrary] Arbitrary for (A, B, C):
 # (module.testing.direct-call), so these bodies never run.
 ## Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_each[A, T < ?Copy & Termination, $ R](
+pub fn it_each[A, T < Termination, $ R](
     name: string,
     rows: List[A],
     ignore: string? = .None,
@@ -1103,7 +1103,7 @@ pub fn it_each[A, T < ?Copy & Termination, $ R](
 ## After half the draw limit, derived recursive members take their simplest
 ## values, and containers in those members stop at their next continuation.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_prop[T < Arbitrary & Debug, R < ?Copy & Termination, $ Q](
+pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
     name: string,
     ignore: string? = .None,
     expect_panic: string? = .None,
@@ -1121,7 +1121,7 @@ pub fn it_prop[T < Arbitrary & Debug, R < ?Copy & Termination, $ Q](
 ## before ten valid cases fail the test. Draw a seed and expand it into a
 ## long input when the input needs more than 256 choices.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_prop_with[T < Debug, R < ?Copy & Termination, $ Q](
+pub fn it_prop_with[T < Debug, R < Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
     ignore: string? = .None,
@@ -1295,13 +1295,13 @@ pub fn assert(condition: bool, reason: string = "") -> void:
 ## Compares two values and fails the assertion when they are unequal.
 ## See [module.testing.assertions.signatures](../../spec/lang/10-modules.md#r-module.testing.assertions.signatures).
 @track_caller
-pub fn assert_equal[T < ?Copy & Eq & Debug](actual: T, expected: T, reason: string = "") -> void:
+pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void:
     check_equal(actual, expected, reason)
 
 # The check of `assert_equal`, the frame a failure names in std. A failure
 # shows a nonempty reason and both values as `debug` renders them
 # (spec/lang/10-modules.md#r-module.testing.assert-equal-debug).
-fn check_equal[T < ?Copy & Eq & Debug](actual: T, expected: T, reason: string) -> void:
+fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
     if actual != expected:
         details := "actual ${debug(actual)}, expected ${debug(expected)}"
         message := if reason == "": details else: "${reason}: ${details}"

@@ -1,5 +1,5 @@
 # @dump: diagnostics
-trait Pick[A] < ?Copy:
+trait Pick[A]:
     fn pick(self, value: A) -> i32
 
 impl[T] Pick[i32] for (T, List[T]...):

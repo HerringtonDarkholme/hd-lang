@@ -21,7 +21,7 @@ struct Fifteen:
     l: usize
 
 # 17 scalars: the closure's 16 and the Arc.
-struct Holder[F < ?Copy]:
+struct Holder[F]:
     keep: F
     arc: Arc[string]
 

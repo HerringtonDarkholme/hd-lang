@@ -3,7 +3,7 @@
 use std.meta.Send
 use std.sync.Arc
 
-fn spawn[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn spawn[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 counter := Arc::new(5i64)

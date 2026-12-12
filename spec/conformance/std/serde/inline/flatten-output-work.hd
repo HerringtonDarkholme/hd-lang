@@ -76,7 +76,7 @@ impl Serializer for TraceWriter:
         self.open -= 1
 
 @derive(Serialize)
-struct Layer[T < ?Copy]:
+struct Layer[T]:
     @flatten()
     inner: T
 

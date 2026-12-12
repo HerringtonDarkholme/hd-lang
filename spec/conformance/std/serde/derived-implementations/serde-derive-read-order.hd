@@ -202,7 +202,7 @@ enum Limit:
     Max(count: i64)
 
 impl Deserialize for Limit:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Limit, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Limit, R::Error]:
         match input.peek()?:
             .Text =>
                 text := input.text("Limit")?

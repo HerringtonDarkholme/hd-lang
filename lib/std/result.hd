@@ -7,24 +7,24 @@ use std.iter.OptionIter
 use std.ops.{Default, FnMut}
 use std.meta.{cold, inline}
 
-impl[T < ?Copy, E < ?Copy] Result[T, E]:
+impl[T, E] Result[T, E]:
     ## `.Ok` of `transform(value)` for an `.Ok`, and the error unchanged for an `.Err`.
     ## See [std-result.map](../../spec/std/result.md#r-std-result.map).
-    pub fn map[U < ?Copy](self, transform: fn(T) -> U) -> Result[U, E]:
+    pub fn map[U](self, transform: fn(T) -> U) -> Result[U, E]:
         match self:
             .Ok(value) => .Ok(transform(value))
             .Err(error) => .Err(error)
 
     ## `.Err` of `transform(error)` for an `.Err`, and the value unchanged for an `.Ok`.
     ## See [std-result.map-err](../../spec/std/result.md#r-std-result.map-err).
-    pub fn map_err[F < ?Copy](self, transform: fn(E) -> F) -> Result[T, F]:
+    pub fn map_err[F](self, transform: fn(E) -> F) -> Result[T, F]:
         match self:
             .Ok(value) => .Ok(value)
             .Err(error) => .Err(transform(error))
 
     ## For an `.Ok`, `transform(value)`; for an `.Err`, the error unchanged.
     ## See [std-result.and-then](../../spec/std/result.md#r-std-result.and-then).
-    pub fn and_then[U < ?Copy](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]:
+    pub fn and_then[U](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]:
         match self:
             .Ok(value) => transform(value)
             .Err(error) => .Err(error)
@@ -80,7 +80,7 @@ impl[T < ?Copy, E < ?Copy] Result[T, E]:
 
 # `expect` needs the error's text, so it sits in its own impl with the bound
 # (r-std-result.expect.bound).
-impl[T < ?Copy, E < ?Copy & Display] Result[T, E]:
+impl[T, E < Display] Result[T, E]:
     ## The value of an `.Ok`; for an `.Err` it panics with `message: error`.
     ## See [std-result.expect](../../spec/std/result.md#r-std-result.expect).
     @inline(.Always)
@@ -89,17 +89,17 @@ impl[T < ?Copy, E < ?Copy & Display] Result[T, E]:
             .Ok(value) => value
             .Err(error) => expect_failed(message, &error)
 
-impl[T < ?Copy, E < ?Copy] Result[T, E]:
+impl[T, E] Result[T, E]:
     ## The successful payload, or one call of `fallback` with the error.
     ## See [std-result.unwrap-or-else.value](../../spec/std/result.md#r-std-result.unwrap-or-else.value).
-    pub fn unwrap_or_else[F < ?Copy & FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R:
+    pub fn unwrap_or_else[F < FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R:
         match self:
             .Ok(value) => value
             .Err(error) => fallback(error)
 
     ## Keeps an `.Ok`, or replaces an `.Err` through `fallback`.
     ## See [std-result.or-else.value](../../spec/std/result.md#r-std-result.or-else.value).
-    pub fn or_else[E2 < ?Copy, F < ?Copy & FnMut(E) -> Result[T, E2] $ R, $ R](
+    pub fn or_else[E2, F < FnMut(E) -> Result[T, E2] $ R, $ R](
         self,
         mut fallback: F,
     ) -> Result[T, E2] $ R:
@@ -107,7 +107,7 @@ impl[T < ?Copy, E < ?Copy] Result[T, E]:
             .Ok(value) => .Ok(value)
             .Err(error) => fallback(error)
 
-impl[T < ?Copy, E < ?Copy & Debug] Result[T, E]:
+impl[T, E < Debug] Result[T, E]:
     ## The successful payload; an error panics with its debug text.
     ## See [std-result.unwrap.value](../../spec/std/result.md#r-std-result.unwrap.value).
     pub fn unwrap(self) -> T:
@@ -135,7 +135,7 @@ impl Error for ContextError:
 
 # Wraps an `.Err(e)` in a `ContextError`; `.Ok` passes through
 # (r-std-error.context.ok, r-std-error.context.erased-wrapper).
-impl[T < ?Copy, E < ?Copy & Error & 'static] Result[T, E]:
+impl[T, E < Error & 'static] Result[T, E]:
     ## For an `.Err`, wraps the error with `message` as its context; an `.Ok` is unchanged.
     ## See [std-error.context.result-home](../../spec/std/error.md#r-std-error.context.result-home).
     pub fn context(self, message: string) -> Result[T, *dyn Error]:
@@ -156,50 +156,42 @@ impl Debug for ContextError:
             .finish()
 
 # Rust core::result parity (#2872).
-impl[T < ?Copy, E < ?Copy] Result[T, E]:
+impl[T, E] Result[T, E]:
     ## True for an `.Ok` whose value `predicate` accepts; `false` for an `.Err`.
     ## See [std-result.is-ok-and](../../spec/std/result.md#r-std-result.is-ok-and).
-    pub fn is_ok_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
+    pub fn is_ok_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Ok(value) => predicate(value)
             .Err(_) => false
 
     ## True for an `.Err` whose error `predicate` accepts; `false` for an `.Ok`.
     ## See [std-result.is-err-and](../../spec/std/result.md#r-std-result.is-err-and).
-    pub fn is_err_and[F < ?Copy & FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
+    pub fn is_err_and[F < FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R:
         match self:
             .Ok(_) => false
             .Err(error) => predicate(error)
 
     ## `transform(value)` for an `.Ok`, and `fallback` for an `.Err`.
     ## See [std-result.map-or](../../spec/std/result.md#r-std-result.map-or).
-    pub fn map_or[U < ?Copy, F < ?Copy & FnMut(T) -> U $ R, $ R](
-        self,
-        fallback: U,
-        mut transform: F,
-    ) -> U $ R:
+    pub fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R:
         match self:
             .Ok(value) => transform(value)
             .Err(_) => fallback
 
     ## `transform(value)` for an `.Ok`, and `fallback(error)` for an `.Err`.
     ## See [std-result.map-or-else](../../spec/std/result.md#r-std-result.map-or-else).
-    pub fn map_or_else[
-        U < ?Copy,
-        D < ?Copy & FnMut(E) -> U $ R,
-        F < ?Copy & FnMut(T) -> U $ R,
-        $ R,
-    ](self, mut fallback: D, mut transform: F) -> U $ R:
+    pub fn map_or_else[U, D < FnMut(E) -> U $ R, F < FnMut(T) -> U $ R, $ R](
+        self,
+        mut fallback: D,
+        mut transform: F,
+    ) -> U $ R:
         match self:
             .Ok(value) => transform(value)
             .Err(error) => fallback(error)
 
     ## Calls `observe` with a reference to the value of an `.Ok`, and returns the result.
     ## See [std-result.inspect](../../spec/std/result.md#r-std-result.inspect).
-    pub fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](
-        self,
-        mut observe: F,
-    ) -> Result[T, E] $ R:
+    pub fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R:
         match &self:
             .Ok(value) => observe(value)
             .Err(_) => pass
@@ -207,10 +199,7 @@ impl[T < ?Copy, E < ?Copy] Result[T, E]:
 
     ## Calls `observe` with a reference to the error of an `.Err`, and returns the result.
     ## See [std-result.inspect-err](../../spec/std/result.md#r-std-result.inspect-err).
-    pub fn inspect_err[F < ?Copy & FnMut(&E) -> void $ R, $ R](
-        self,
-        mut observe: F,
-    ) -> Result[T, E] $ R:
+    pub fn inspect_err[F < FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R:
         match &self:
             .Ok(_) => pass
             .Err(error) => observe(error)
@@ -218,19 +207,19 @@ impl[T < ?Copy, E < ?Copy] Result[T, E]:
 
     ## `other` for an `.Ok`, and the error unchanged for an `.Err`.
     ## See [std-result.and](../../spec/std/result.md#r-std-result.and).
-    pub fn and[U < ?Copy](self, other: Result[U, E]) -> Result[U, E]:
+    pub fn and[U](self, other: Result[U, E]) -> Result[U, E]:
         match self:
             .Ok(_) => other
             .Err(error) => .Err(error)
 
     ## The value unchanged for an `.Ok`, and `other` for an `.Err`.
     ## See [std-result.or](../../spec/std/result.md#r-std-result.or).
-    pub fn or[F < ?Copy](self, other: Result[T, F]) -> Result[T, F]:
+    pub fn or[F](self, other: Result[T, F]) -> Result[T, F]:
         match self:
             .Ok(value) => .Ok(value)
             .Err(_) => other
 
-impl[T < ?Copy & Default, E < ?Copy] Result[T, E]:
+impl[T < Default, E] Result[T, E]:
     ## The value of an `.Ok`, and `T::default()` for an `.Err`.
     ## See [std-result.unwrap-or-default](../../spec/std/result.md#r-std-result.unwrap-or-default).
     pub fn unwrap_or_default(self) -> T:
@@ -238,7 +227,7 @@ impl[T < ?Copy & Default, E < ?Copy] Result[T, E]:
             .Ok(value) => value
             .Err(_) => T::default()
 
-impl[T < ?Copy & Debug, E < ?Copy] Result[T, E]:
+impl[T < Debug, E] Result[T, E]:
     ## The error of an `.Err`; an `.Ok` panics with its debug text.
     ## See [std-result.unwrap-err](../../spec/std/result.md#r-std-result.unwrap-err).
     pub fn unwrap_err(self) -> E:
@@ -247,7 +236,7 @@ impl[T < ?Copy & Debug, E < ?Copy] Result[T, E]:
             .Err(error) => error
 
 # `expect_err` needs the value's text, as `expect` needs the error's.
-impl[T < ?Copy & Display, E < ?Copy] Result[T, E]:
+impl[T < Display, E] Result[T, E]:
     ## The error of an `.Err`; for an `.Ok` it panics with `message: value`.
     ## See [std-result.expect-err](../../spec/std/result.md#r-std-result.expect-err).
     pub fn expect_err(self, message: string) -> E:
@@ -255,13 +244,13 @@ impl[T < ?Copy & Display, E < ?Copy] Result[T, E]:
             .Ok(value) => panic("${message}: ${value}")
             .Err(error) => error
 
-impl[T < ?Copy, E < ?Copy] Result[T, E]:
+impl[T, E] Result[T, E]:
     ## An iterator over the value of an `.Ok`: one item, or none for an `.Err`.
     ## See [std-result.into-iter](../../spec/std/result.md#r-std-result.into-iter).
     pub fn into_iter(self) -> OptionIter[T]:
         self.ok().into_iter()
 
-impl[T < ?Copy, E < ?Copy] Result[Result[T, E], E]:
+impl[T, E] Result[Result[T, E], E]:
     ## The inner result of an `.Ok`, and the error unchanged for an `.Err`.
     ## See [std-result.flatten](../../spec/std/result.md#r-std-result.flatten).
     pub fn flatten(self) -> Result[T, E]:
@@ -269,7 +258,7 @@ impl[T < ?Copy, E < ?Copy] Result[Result[T, E], E]:
             .Ok(inner) => inner
             .Err(error) => .Err(error)
 
-impl[T < ?Copy, E < ?Copy] Result[T?, E]:
+impl[T, E] Result[T?, E]:
     ## `.Some(.Ok(value))` for `.Ok(.Some(value))`, `.None` for `.Ok(.None)`, and `.Some(.Err(error))` for `.Err(error)`.
     ## See [std-result.transpose](../../spec/std/result.md#r-std-result.transpose).
     pub fn transpose(self) -> Result[T, E]?:

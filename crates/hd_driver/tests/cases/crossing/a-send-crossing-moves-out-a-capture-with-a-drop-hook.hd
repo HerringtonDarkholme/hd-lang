@@ -6,7 +6,7 @@
 # (`sub_flags::ONCE`), and is freed once.
 use std.meta.Send
 
-fn run[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn run[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 pub fn main() -> void $ Console:

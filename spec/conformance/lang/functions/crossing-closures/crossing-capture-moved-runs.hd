@@ -9,7 +9,7 @@ struct Image:
 
 impl !Copy for Image
 
-fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn run[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
 fn shrink(photo: Image, side: u32) -> Image:

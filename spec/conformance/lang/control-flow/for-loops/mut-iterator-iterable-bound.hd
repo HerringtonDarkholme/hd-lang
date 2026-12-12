@@ -1,7 +1,7 @@
 # test: a mutable iterator does not satisfy an Iterable bound, while a list does
 # Spec 06 Iteration Protocols: flow.for.iterator.iterable-bound, flow.for.iterable-collections (batch 24 IT2).
 
-fn count[I < ?Copy & Iterable[i32]](source: I) -> i32:
+fn count[I < Iterable[i32]](source: I) -> i32:
     let total = +0
     for item in source:
         total = total + item

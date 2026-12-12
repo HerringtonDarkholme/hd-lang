@@ -44,7 +44,7 @@ impl[S] Source[S] for Sparse[S]:
             .Some(value) => .Ok(value)
             .None => .Err("no member default")
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, string]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, string]:
         self.missing += 1
         match h.default():
             .Some(value) => .Ok(value)

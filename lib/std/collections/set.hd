@@ -10,7 +10,7 @@ use std.ops.FnMut
 # nothing.
 ## A set holds distinct elements, in the order they were inserted.
 ## See [std-collections.set.operation-surface.parity](../../../spec/std/collections.md#r-std-collections.set.operation-surface.parity).
-pub struct Set[T < ?Copy & Eq & Hash]:
+pub struct Set[T < Eq & Hash]:
     entries: Map[T, void]
 
 impl[T < Copy & Eq & Hash] Clone for Set[T]:
@@ -46,12 +46,12 @@ impl[T < Copy & Eq & Hash] Set[T]:
 
     ## Keeps the elements selected by `keep`, in their existing order.
     ## See [std-collections.set.retain.ordered](../../../spec/std/collections.md#r-std-collections.set.retain.ordered).
-    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+    pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
         self.entries.retain(fn(key: &T, _present: &mut void) -> bool: keep(key))
 
     ## Adds every element of `other`, in iteration order, ignoring duplicates.
     ## See [std-collections.set.extend.iterable](../../../spec/std/collections.md#r-std-collections.set.extend.iterable).
-    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+    pub fn extend[I < Iterable[T]](&mut self, other: I) -> void:
         # cost: one insertion per source element; no scan of accumulated keys.
         for value in other:
             _ := self.insert(value)
@@ -271,7 +271,7 @@ impl[T < Copy & Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
 
 # A set of the distinct items (r-std-collections.set.collect-distinct).
 impl[T < Copy & Eq & Hash] FromIterator[T] for Set[T]:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Set[T]:
+    fn from_iter[I < Iterator[T]](items: I) -> Set[T]:
         let mut cursor = items
         let mut collected: Set[T] = Set::new()
         while true:

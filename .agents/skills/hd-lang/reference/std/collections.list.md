@@ -17,7 +17,7 @@
 ## `List`
 
 ```hd
-pub struct List[T < ?Copy]:
+pub struct List[T]:
     # private fields omitted
 ```
 
@@ -88,7 +88,7 @@ See [std-collections.uniq-list.reserve](../../../spec/std/collections.md#r-std-c
 ### `List.extend`
 
 ```hd
-pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void
+pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
 ```
 
 Moves every item from `other` onto the end, in iteration order.
@@ -220,7 +220,7 @@ See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-
 ### `List.find_ref`
 
 ```hd
-pub fn find_ref[F < ?Copy & FnMut(&T) -> bool, 'a](&'a self, mut test: F) -> (&'a T)?
+pub fn find_ref[F < FnMut(&T) -> bool, 'a](&'a self, mut test: F) -> (&'a T)?
 ```
 
 Returns a reference to the first element for which `test` is true, or `.None`.
@@ -230,7 +230,7 @@ See [std-collections.uniq-list.find-ref](../../../spec/std/collections.md#r-std-
 ### `List.any`
 
 ```hd
-pub fn any[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool
+pub fn any[F < FnMut(&T) -> bool](&self, mut test: F) -> bool
 ```
 
 True when `test` is true for at least one element, stopping at the first.
@@ -240,7 +240,7 @@ See [std-collections.uniq-list.any-all.fn-mut](../../../spec/std/collections.md#
 ### `List.all`
 
 ```hd
-pub fn all[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool
+pub fn all[F < FnMut(&T) -> bool](&self, mut test: F) -> bool
 ```
 
 True when `test` is true for every element, stopping at the first false.
@@ -320,7 +320,7 @@ See [std-collections.uniq-list.truncate](../../../spec/std/collections.md#r-std-
 ### `List.retain`
 
 ```hd
-pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
 ```
 
 Keeps the elements for which `keep` is true, in order, and drops the rest.
@@ -330,7 +330,7 @@ See [std-collections.uniq-list.retain](../../../spec/std/collections.md#r-std-co
 ### `List.sort_by`
 
 ```hd
-pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void
+pub fn sort_by[F < FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void
 ```
 
 Stably sorts the elements in ascending order by `compare`, in place.
@@ -340,7 +340,7 @@ See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-coll
 ### `List.sort_by_key`
 
 ```hd
-pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, mut key: F) -> void
+pub fn sort_by_key[K < Ord, F < FnMut(&T) -> K](&mut self, mut key: F) -> void
 ```
 
 Stably sorts the elements by `key(element)`, calling `key` once per element.
@@ -450,7 +450,7 @@ See [std-collections.list.swap-remove](../../../spec/std/collections.md#r-std-co
 ### `List.splice`
 
 ```hd
-pub fn splice['a, I < ?Copy & Iterable[T]](
+pub fn splice['a, I < Iterable[T]](
     &'a mut self,
     range: Range[usize],
     items: I,
@@ -464,7 +464,7 @@ See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collect
 ### `List.resize_with`
 
 ```hd
-pub fn resize_with[F < ?Copy & FnMut() -> T](&mut self, len: usize, mut make: F) -> void
+pub fn resize_with[F < FnMut() -> T](&mut self, len: usize, mut make: F) -> void
 ```
 
 Grows by calling make for each appended element, or truncates to len.
@@ -474,7 +474,7 @@ See [std-collections.list.resize-with](../../../spec/std/collections.md#r-std-co
 ### `List.binary_search_by`
 
 ```hd
-pub fn binary_search_by[F < ?Copy & FnMut(&T) -> Ordering](
+pub fn binary_search_by[F < FnMut(&T) -> Ordering](
     &self,
     mut compare: F,
 ) -> Result[usize, usize]
@@ -487,7 +487,7 @@ See [std-collections.list.binary-search-by](../../../spec/std/collections.md#r-s
 ### `List.binary_search_by_key`
 
 ```hd
-pub fn binary_search_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](
+pub fn binary_search_by_key[K < Ord, F < FnMut(&T) -> K](
     &self,
     value: &K,
     mut key: F,
@@ -501,7 +501,7 @@ See [std-collections.list.binary-search-by-key](../../../spec/std/collections.md
 ### `List.partition_point`
 
 ```hd
-pub fn partition_point[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> usize
+pub fn partition_point[F < FnMut(&T) -> bool](&self, mut test: F) -> usize
 ```
 
 Returns the boundary between a true prefix and a false suffix.
@@ -511,7 +511,7 @@ See [std-collections.list.partition-point](../../../spec/std/collections.md#r-st
 ### `List.position`
 
 ```hd
-pub fn position[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> usize?
+pub fn position[F < FnMut(&T) -> bool](&self, mut test: F) -> usize?
 ```
 
 Returns the first matching index, stopping at that element.
@@ -521,7 +521,7 @@ See [std-collections.list.position](../../../spec/std/collections.md#r-std-colle
 ### `List.dedup_by_key`
 
 ```hd
-pub fn dedup_by_key[K < Eq, F < ?Copy & FnMut(&T) -> K](&mut self, mut key: F) -> void
+pub fn dedup_by_key[K < Eq, F < FnMut(&T) -> K](&mut self, mut key: F) -> void
 ```
 
 Keeps the first of each consecutive equal-key run, caching the last kept key.
@@ -531,7 +531,7 @@ See [std-collections.list.dedup-by-key](../../../spec/std/collections.md#r-std-c
 ### `List.is_sorted_by_key`
 
 ```hd
-pub fn is_sorted_by_key[K < PartialOrd, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> bool
+pub fn is_sorted_by_key[K < PartialOrd, F < FnMut(&T) -> K](&self, mut key: F) -> bool
 ```
 
 True when successive keys are nondecreasing; unordered pairs are false.
@@ -551,7 +551,7 @@ See [std-collections.list.shrink-to-fit](../../../spec/std/collections.md#r-std-
 ### `List.map`
 
 ```hd
-pub fn map[U < ?Copy, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]
+pub fn map[U, F < FnMut(&T) -> U](&self, mut transform: F) -> List[U]
 ```
 
 Returns a new list with `transform` applied to each element, in order.
@@ -561,10 +561,7 @@ See [std-collections.list.map](../../../spec/std/collections.md#r-std-collection
 ### `List.flat_map`
 
 ```hd
-pub fn flat_map[U < ?Copy, I < ?Copy & Iterable[U], F < ?Copy & FnMut(&T) -> I](
-    &self,
-    mut transform: F,
-) -> List[U]
+pub fn flat_map[U, I < Iterable[U], F < FnMut(&T) -> I](&self, mut transform: F) -> List[U]
 ```
 
 Applies `transform` to each element and concatenates the results, in order.
@@ -664,7 +661,7 @@ See [std-collections.list.slice](../../../spec/std/collections.md#r-std-collecti
 ### `List.filter`
 
 ```hd
-pub fn filter[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> List[T]
+pub fn filter[F < FnMut(&T) -> bool](&self, mut keep: F) -> List[T]
 ```
 
 Returns a new list of copies of the elements for which `keep` is true, in list order.
@@ -704,7 +701,7 @@ See [std-collections.list.zip](../../../spec/std/collections.md#r-std-collection
 ### `List.sorted_by_key`
 
 ```hd
-pub fn sorted_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]
+pub fn sorted_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> List[T]
 ```
 
 Returns copies of the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
@@ -714,10 +711,7 @@ See [std-collections.list.sorted-by-key](../../../spec/std/collections.md#r-std-
 ### `List.group_by`
 
 ```hd
-pub fn group_by[K < Eq & Hash, F < ?Copy & FnMut(&T) -> K](
-    &self,
-    mut key: F,
-) -> Map[K, List[T]]
+pub fn group_by[K < Copy & Eq & Hash, F < FnMut(&T) -> K](&self, mut key: F) -> Map[K, List[T]]
 ```
 
 Groups copies of the elements by `key(element)`, each group in list order.
@@ -727,7 +721,7 @@ See [std-collections.list.group-by](../../../spec/std/collections.md#r-std-colle
 ### `List.partition`
 
 ```hd
-pub fn partition[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T])
+pub fn partition[F < FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T])
 ```
 
 Splits copies of the elements into those for which `keep` is true and the rest, each in list order.
@@ -737,7 +731,7 @@ See [std-collections.list.partition](../../../spec/std/collections.md#r-std-coll
 ### `List.find`
 
 ```hd
-pub fn find[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> T?
+pub fn find[F < FnMut(&T) -> bool](&self, mut test: F) -> T?
 ```
 
 Returns a copy of the first element for which `test` is true, in `.Some`, or `.None`.
@@ -747,7 +741,7 @@ See [std-collections.list.find](../../../spec/std/collections.md#r-std-collectio
 ### `List.sorted_by`
 
 ```hd
-pub fn sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]
+pub fn sorted_by[F < FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]
 ```
 
 Returns a new list in ascending order by `compare`. The sort is stable.
@@ -757,7 +751,7 @@ See [std-collections.list.sorted-by](../../../spec/std/collections.md#r-std-coll
 ### `List.min_by`
 
 ```hd
-pub fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
+pub fn min_by[F < FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
 ```
 
 Returns a copy of the first minimum under compare, or None for an empty list.
@@ -767,7 +761,7 @@ See [std-collections.list.min-by](../../../spec/std/collections.md#r-std-collect
 ### `List.max_by`
 
 ```hd
-pub fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
+pub fn max_by[F < FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
 ```
 
 Returns a copy of the last maximum under compare, or None for an empty list.
@@ -777,7 +771,7 @@ See [std-collections.list.max-by](../../../spec/std/collections.md#r-std-collect
 ### `List.min_by_key`
 
 ```hd
-pub fn min_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?
+pub fn min_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> T?
 ```
 
 Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
@@ -787,7 +781,7 @@ See [std-collections.list.min-by-key](../../../spec/std/collections.md#r-std-col
 ### `List.max_by_key`
 
 ```hd
-pub fn max_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?
+pub fn max_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> T?
 ```
 
 Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.
@@ -887,7 +881,7 @@ See [std-collections.list.join](../../../spec/std/collections.md#r-std-collectio
 ## `counts`
 
 ```hd
-pub fn counts[T < Eq & Hash](items: List[T]) -> Map[T, usize]
+pub fn counts[T < Copy & Eq & Hash](items: List[T]) -> Map[T, usize]
 ```
 
 The elements that occur in `items`, each with how many times it occurs.
@@ -897,7 +891,7 @@ See [std-collections.list.counts](../../../spec/std/collections.md#r-std-collect
 ## `ListSplice`
 
 ```hd
-pub struct ListSplice[T < ?Copy, I < ?Copy & Iterable[T], 'a]:
+pub struct ListSplice[T, I < Iterable[T], 'a]:
     # private fields omitted
 ```
 
@@ -918,7 +912,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `ChunksExact`
 
 ```hd
-pub struct ChunksExact[T < ?Copy, 'a]:
+pub struct ChunksExact[T, 'a]:
     # private fields omitted
 ```
 
@@ -949,7 +943,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `ListIter`
 
 ```hd
-pub struct ListIter[T < ?Copy, 'a]:
+pub struct ListIter[T, 'a]:
     # private fields omitted
 ```
 
@@ -970,7 +964,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `ListIterMut`
 
 ```hd
-pub struct ListIterMut[T < ?Copy, 'a]:
+pub struct ListIterMut[T, 'a]:
     # private fields omitted
 ```
 
@@ -981,7 +975,7 @@ See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-
 ## `ListDrain`
 
 ```hd
-pub struct ListDrain[T < ?Copy, 'a]:
+pub struct ListDrain[T, 'a]:
     # private fields omitted
 ```
 
@@ -1002,7 +996,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `ListIntoIter`
 
 ```hd
-pub struct ListIntoIter[T < ?Copy]:
+pub struct ListIntoIter[T]:
     # private fields omitted
 ```
 
@@ -1023,7 +1017,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `list_extend_run`
 
 ```hd
-pub fn list_extend_run[T < ?Copy](items: &mut List[T], run: Run[T]) -> void
+pub fn list_extend_run[T](items: &mut List[T], run: Run[T]) -> void
 ```
 
 Moves the run's items in at the end of `items` with one reservation and one copy.

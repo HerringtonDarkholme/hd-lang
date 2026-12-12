@@ -23,7 +23,7 @@ impl Show for (i64, bool):
     fn show(self) -> string:
         "an i64 pair"
 
-impl[T < ?Copy] Show for *mut T:
+impl[T] Show for *mut T:
     fn show(self) -> string:
         "any box reference"
 

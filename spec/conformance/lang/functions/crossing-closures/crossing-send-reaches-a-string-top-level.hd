@@ -2,7 +2,7 @@
 # Spec 07 Crossing Closures: fn.crossing.global.send; Spec 10 Markers: module.marker.sync.leaf.
 use std.meta.Send
 
-fn spawn[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn spawn[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 greeting := "hello"

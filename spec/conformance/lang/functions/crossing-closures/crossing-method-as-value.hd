@@ -6,7 +6,7 @@ struct Pool:
     size: i32
 
 impl Pool:
-    fn run[T < ?Copy & Wire](&self, code: fn() -> T + Wire) -> T:
+    fn run[T < Wire](&self, code: fn() -> T + Wire) -> T:
         code()
 
 fn demo(pool: *mut Pool, xs: *mut List[i32]) -> usize:

@@ -22,7 +22,7 @@ fn mutable(slot: &mut Slot) -> &mut Conn:
         .Occupied(_, item) => item
         .Empty => panic("empty")
 
-fn generic[T < ?Copy](slot: &mut (T?)) -> &mut T:
+fn generic[T](slot: &mut (T?)) -> &mut T:
     match slot:
         .Some(item) => item
         .None => panic("empty")

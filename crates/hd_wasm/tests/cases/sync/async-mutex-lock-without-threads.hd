@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: program release
-# @helper: std/sync/impl[T < ?Copy] AsyncMutex[T].lock
+# @helper: std/sync/impl[T] AsyncMutex[T].lock
 # The per-operation cost of `AsyncMutex` in a program that starts no
 # thread (module.rt.thread.reachable): every step is a plain load and
 # store, no held-locks count is kept, and no guard is taken. A waiter

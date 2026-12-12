@@ -42,7 +42,7 @@ What the compiler knows about code: domain markers, function facts, type identit
 ## `Marker`
 
 ```hd
-pub trait Marker < ?Copy
+pub trait Marker
 ```
 
 A trait with no members that says what may cross into one kind of domain.
@@ -142,7 +142,7 @@ See [annot.target.declarations](spec/lang/14-annotations.md#r-annot.target.decla
 ## `Inspectable`
 
 ```hd
-pub trait Inspectable < ?Copy:
+pub trait Inspectable:
     fn runtime_type(&self) -> TypeId
 ```
 
@@ -164,7 +164,7 @@ See [module.prelude.inspect-reference-api](spec/lang/10-modules.md#r-module.prel
 ### `TypeId.of`
 
 ```hd
-pub fn of[T < ?Copy & Inspectable]() -> TypeId
+pub fn of[T < Inspectable]() -> TypeId
 ```
 
 The `TypeId` of `T`.
@@ -444,7 +444,7 @@ See [annot.structure.self-ref-enum](spec/lang/14-annotations.md#r-annot.structur
 ## `Field`
 
 ```hd
-pub type Field[HdS < ?Copy, HdF < ?Copy] = *FieldRecord[HdS, HdF]
+pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 ```
 
 A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
@@ -454,7 +454,7 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 ## `FieldRecord`
 
 ```hd
-pub struct FieldRecord[HdS < ?Copy, HdF < ?Copy]:
+pub struct FieldRecord[HdS, HdF]:
     pub info: Member
     # private fields omitted
 ```
@@ -516,7 +516,7 @@ See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.f
 ## `Variant`
 
 ```hd
-pub type Variant[HdS < ?Copy] = *VariantRecord[HdS]
+pub type Variant[HdS] = *VariantRecord[HdS]
 ```
 
 A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
@@ -526,7 +526,7 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 ## `VariantRecord`
 
 ```hd
-pub struct VariantRecord[HdS < ?Copy]:
+pub struct VariantRecord[HdS]:
     pub info: VariantInfo
     # private fields omitted
 ```
@@ -558,7 +558,7 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 ## `Key`
 
 ```hd
-pub type Key[HdS < ?Copy] = *KeyRecord[HdS]
+pub type Key[HdS] = *KeyRecord[HdS]
 ```
 
 A found member's key: a reference to its `KeyRecord`.
@@ -568,7 +568,7 @@ See [annot.structure.members.key-entry](spec/lang/14-annotations.md#r-annot.stru
 ## `KeyRecord`
 
 ```hd
-pub struct KeyRecord[HdS < ?Copy]:
+pub struct KeyRecord[HdS]:
     pub info: Member
     # private fields omitted
 ```
@@ -580,7 +580,7 @@ See [annot.structure.members.key-entry](spec/lang/14-annotations.md#r-annot.stru
 ## `Members`
 
 ```hd
-pub type Members[HdS < ?Copy] = *MembersRecord[HdS]
+pub type Members[HdS] = *MembersRecord[HdS]
 ```
 
 The members of the type being derived: a reference to their `MembersRecord`.
@@ -590,7 +590,7 @@ See [annot.structure.members.at-option](spec/lang/14-annotations.md#r-annot.stru
 ## `MembersRecord`
 
 ```hd
-pub struct MembersRecord[HdS < ?Copy]:
+pub struct MembersRecord[HdS]:
     pub infos: List[Member]
     # private fields omitted
 ```
@@ -642,12 +642,12 @@ See [annot.structure.members.find-option](spec/lang/14-annotations.md#r-annot.st
 ## `Walker`
 
 ```hd
-pub trait Walker[S < ?Copy] < ?Copy:
+pub trait Walker[S]:
     type Error
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
     fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, Self::Error]
 ```
 
@@ -658,10 +658,10 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 ## `Describer`
 
 ```hd
-pub trait Describer[S < ?Copy] < ?Copy:
+pub trait Describer[S]:
     type Error
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
 ```
 
 The protocol that describes a type variant and member by member, without a value.
@@ -671,14 +671,14 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 ## `Source`
 
 ```hd
-pub trait Source[S < ?Copy] < ?Copy:
+pub trait Source[S]:
     type Error
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], Self::Error]
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
-    fn data_member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
 ```
 
 The protocol that builds a value: it chooses a variant and supplies each member.

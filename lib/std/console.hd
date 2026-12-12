@@ -14,7 +14,7 @@ use std.text.StringBuilder
 # (spec/lang/10-modules.md#r-module.console.write-sync.never-suspends).
 ## The host capability to write unchanged output text and error text.
 ## See [module.console.host-trait](../../spec/lang/10-modules.md#r-module.console.host-trait).
-pub trait Console < ?Copy:
+pub trait Console:
     ## The provider's byte writer for standard output.
     ## See [std-console.output.handle](../../spec/std/console.md#r-std-console.output.handle).
     fn stdout(&mut self) -> *mut dyn Write
@@ -45,7 +45,7 @@ pub trait Console < ?Copy:
 # through its lines (spec/std/console.md#r-std-console.input.mut-ref.reference-values).
 ## The host capability to read a line of input.
 ## See [std-console.input.decl](../../spec/std/console.md#r-std-console.input.decl).
-pub trait ConsoleInput < ?Copy:
+pub trait ConsoleInput:
     fn read_line!(&mut self) -> Result[string?, ConsoleError]
 
     # The rest of the input. The default body cannot see whether the last
@@ -213,14 +213,14 @@ impl Console for MemoryConsole:
 # An `.Err` is an ordinary panic.
 ## Writes `value`'s `Display` text and a line ending to the `Console` provider that covers the call; it panics when the write fails.
 ## See [module.console.println-one-write-sync](../../spec/lang/10-modules.md#r-module.console.println-one-write-sync).
-pub fn println[T < ?Copy & Display](value: T) -> void $ Console:
+pub fn println[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_sync("${value.to_string()}\n").is_err():
         panic("println: write_sync returned .Err(ConsoleError)")
 
 ## Writes Display text without a newline to the covering Console provider; it panics when the write fails.
 ## See [std-console.print.decl](../../spec/std/console.md#r-std-console.print.decl).
-pub fn print[T < ?Copy & Display](value: T) -> void $ Console:
+pub fn print[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_sync("$value").is_err():
         panic("print: write_sync returned .Err(ConsoleError)")
@@ -229,14 +229,14 @@ pub fn print[T < ?Copy & Display](value: T) -> void $ Console:
 # provider's `write_error_sync` as `println` calls `write_sync`.
 ## Like `println`, but it writes the line as error output.
 ## See [std-console.eprintln.decl](../../spec/std/console.md#r-std-console.eprintln.decl).
-pub fn eprintln[T < ?Copy & Display](value: T) -> void $ Console:
+pub fn eprintln[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_error_sync("$value\n").is_err():
         panic("eprintln: write_error_sync returned .Err(ConsoleError)")
 
 ## Writes Display text to stderr without adding a newline.
 ## See [std-console.eprint.decl](../../spec/std/console.md#r-std-console.eprint.decl).
-pub fn eprint[T < ?Copy & Display](value: T) -> void $ Console:
+pub fn eprint[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_error_sync("$value").is_err():
         panic("eprint: write_error_sync returned .Err(ConsoleError)")
@@ -331,7 +331,7 @@ use std.io.{Cursor, IoError, Read, Write}
 # is one host call that takes the next bytes the input has, at most `max`.
 ## The input's byte reader, as a provider's `stdin` returns it.
 ## See [std-console.stdin.handle](../../spec/std/console.md#r-std-console.stdin.handle).
-pub trait StdinHandle < ?Copy & Read
+pub trait StdinHandle < Read
 
 impl StdinHandle for Cursor
 

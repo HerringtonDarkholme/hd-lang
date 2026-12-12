@@ -2,7 +2,7 @@
 # Spec 04 Generic Representation: types.generic.unobservable; how generic code stores a function value is not observable.
 use std.ops.Fn
 
-struct Queue[T < ?Copy]:
+struct Queue[T]:
     jobs: T
 
 fn first_job[T](jobs: List[fn() -> T]) -> T:
@@ -16,7 +16,7 @@ fn score_first[T](scorers: List[fn(T) -> i32], value: T) -> i32:
     scorer := scorers[0]
     scorer(value)
 
-fn run_queued[T < ?Copy](queue: Queue[List[fn() -> T]]) -> T:
+fn run_queued[T](queue: Queue[List[fn() -> T]]) -> T:
     job := queue.jobs[0]
     job()
 

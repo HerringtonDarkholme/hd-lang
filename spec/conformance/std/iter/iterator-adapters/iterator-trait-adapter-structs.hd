@@ -17,7 +17,7 @@ struct Bag:
     values: List[i32]
 
 impl FromIterator[i32] for Bag:
-    fn from_iter[I < ?Copy & Iterator[i32]](items: I) -> Bag:
+    fn from_iter[I < Iterator[i32]](items: I) -> Bag:
         let mut cursor = items
         let mut values: List[i32] = []
         for item in cursor:
@@ -28,7 +28,7 @@ struct First[T]:
     value: T?
 
 impl[T] FromIterator[T] for First[T]:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> First[T]:
+    fn from_iter[I < Iterator[T]](items: I) -> First[T]:
         let mut cursor = items
         First { value: cursor.next() }
 

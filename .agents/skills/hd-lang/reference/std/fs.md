@@ -229,7 +229,7 @@ See [std-fs.entry.readonly](spec/std/fs.md#r-std-fs.entry.readonly).
 ## `FsRead`
 
 ```hd
-pub trait FsRead < ?Copy:
+pub trait FsRead:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
     fn read_text!(&self, path: Path) -> Result[string, FsError]
     fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
@@ -279,7 +279,7 @@ pub fn set_modified(self, time: Timestamp) -> FileTimes
 ## `File`
 
 ```hd
-pub trait File < ?Copy & Read & ReadAt & Write & Seek & AsyncDisposable:
+pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
     fn host_handle(&self) -> u64?
     fn set_len!(&mut self, length: u64) -> Result[void, IoError]
     fn sync_all!(&mut self) -> Result[void, IoError]
@@ -468,7 +468,7 @@ See [std-fs.options.provider](spec/std/fs.md#r-std-fs.options.provider).
 ## `FsWrite`
 
 ```hd
-pub trait FsWrite < ?Copy:
+pub trait FsWrite:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]

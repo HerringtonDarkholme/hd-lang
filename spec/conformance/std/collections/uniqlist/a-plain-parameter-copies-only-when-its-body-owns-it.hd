@@ -9,7 +9,7 @@ fn word(i: i32) -> string:
     "held$i"
 
 @cold
-fn same[T < ?Copy](value: T) -> T:
+fn same[T](value: T) -> T:
     value
 
 @cold

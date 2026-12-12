@@ -6,7 +6,7 @@ struct Token:
 impl !Copy for Token
 
 pub fn main() -> void $ Console:
-    fn apply_local[F < ?Copy & Fn() -> i32](f: F) -> i32:
+    fn apply_local[F < Fn() -> i32](f: F) -> i32:
         f()
 
     let b = Token { n: 2 }

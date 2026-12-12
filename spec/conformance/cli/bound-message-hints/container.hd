@@ -1,4 +1,4 @@
-trait Container[T] < ?Copy:
+trait Container[T]:
     pass
 
 struct Wrapper[T]:
@@ -7,7 +7,7 @@ struct Wrapper[T]:
 impl[T] Container[T] for Wrapper[T]:
     pass
 
-fn describe[C < ?Copy & Container[i32]](value: C) -> void:
+fn describe[C < Container[i32]](value: C) -> void:
     pass
 
 fn run() -> void:

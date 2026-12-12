@@ -13,13 +13,13 @@ impl Eq for Key:
         *self.cell == *other.cell
 
 impl Hash for Key:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
         (*self.cell).hash(state)
 
-fn need_send[T < ?Copy & Send]() -> void:
+fn need_send[T < Send]() -> void:
     pass
 
-fn need_sync[T < ?Copy & Sync]() -> void:
+fn need_sync[T < Sync]() -> void:
     pass
 
 fn keys() -> void:

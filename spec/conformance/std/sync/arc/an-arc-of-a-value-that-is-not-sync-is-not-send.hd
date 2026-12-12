@@ -3,7 +3,7 @@
 use std.meta.Send
 use std.sync.Arc
 
-fn share[T < ?Copy & Send](value: T) -> void:
+fn share[T < Send](value: T) -> void:
     pass
 
 fn main() -> void:

@@ -1268,7 +1268,7 @@ fn kind_name(kind: ValueKind) -> string:
         .Map => "map"
         .Bytes => "bytes"
 
-fn scalars[R < ?Copy & Deserializer](
+fn scalars[R < Deserializer](
     input: &mut R,
     state: &mut ProbeState,
 ) -> Result[void, R::Error]:
@@ -1290,7 +1290,7 @@ fn scalars[R < ?Copy & Deserializer](
     error := input.invalid("x")
     state.failed("invalid", error)
 
-fn probe[R < ?Copy & Deserializer](
+fn probe[R < Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1319,7 +1319,7 @@ fn probe[R < ?Copy & Deserializer](
             probe_enum(input, state, depth)
         _ => scalars(input, state)
 
-fn probe_list[R < ?Copy & Deserializer](
+fn probe_list[R < Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1347,7 +1347,7 @@ fn probe_list[R < ?Copy & Deserializer](
     scalars(input, state)
 
 # With `items_first`, the first value is read with `next_item`.
-fn probe_map[R < ?Copy & Deserializer](
+fn probe_map[R < Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1383,7 +1383,7 @@ fn probe_map[R < ?Copy & Deserializer](
     state.log.push("map end")
     .Ok(())
 
-fn probe_record[R < ?Copy & Deserializer](
+fn probe_record[R < Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1406,7 +1406,7 @@ fn probe_record[R < ?Copy & Deserializer](
             .Err(error) => return state.failed("record item", error)
     scalars(input, state)
 
-fn probe_enum[R < ?Copy & Deserializer](
+fn probe_enum[R < Deserializer](
     input: &mut R,
     state: &mut ProbeState,
     depth: i32,
@@ -1449,7 +1449,7 @@ struct Probe:
     log: string
 
 impl Deserialize for Probe:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Probe, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Probe, R::Error]:
         input.begin_list()?
         _ := input.next_item()?
         stop := i32(input.int("stop")?)

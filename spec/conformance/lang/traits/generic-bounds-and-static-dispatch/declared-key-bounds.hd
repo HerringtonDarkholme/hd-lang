@@ -1,6 +1,6 @@
 # test: an impl target, a signature, and a field that write Map[K, V] accept K when each declaration bounds it by Eq & Hash
 # Spec 09 Generic Bounds And Static Dispatch: trait.bound.no-implied (owner decision IMPLIED-BOUNDS = A, task #261).
-trait Catalog < ?Copy:
+trait Catalog:
     fn catalog_name(self) -> string
 
 impl[K < Eq & Hash, V] Catalog for Map[K, V]:

@@ -71,7 +71,7 @@ impl Serializer for Calls:
     fn end_variant(&mut self) -> Result[void, never]:
         self.add("end-variant")
 
-fn calls[T < ?Copy & Serialize](value: T) -> string:
+fn calls[T < Serialize](value: T) -> string:
     let mut out = Calls { log: "" }
     _ := value.serialize(&mut out)
     out.log

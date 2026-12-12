@@ -8,14 +8,14 @@ The methods of `Result[T, E]`.
 ## `Result`
 
 ```hd
-impl[T < ?Copy, E < ?Copy] Result[T, E]
+impl[T, E] Result[T, E]
 ```
 
 <a id="Result.map"></a>
 ### `Result.map`
 
 ```hd
-pub fn map[U < ?Copy](self, transform: fn(T) -> U) -> Result[U, E]
+pub fn map[U](self, transform: fn(T) -> U) -> Result[U, E]
 ```
 
 `.Ok` of `transform(value)` for an `.Ok`, and the error unchanged for an `.Err`.
@@ -25,7 +25,7 @@ See [std-result.map](spec/std/result.md#r-std-result.map).
 ### `Result.map_err`
 
 ```hd
-pub fn map_err[F < ?Copy](self, transform: fn(E) -> F) -> Result[T, F]
+pub fn map_err[F](self, transform: fn(E) -> F) -> Result[T, F]
 ```
 
 `.Err` of `transform(error)` for an `.Err`, and the value unchanged for an `.Ok`.
@@ -35,7 +35,7 @@ See [std-result.map-err](spec/std/result.md#r-std-result.map-err).
 ### `Result.and_then`
 
 ```hd
-pub fn and_then[U < ?Copy](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]
+pub fn and_then[U](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]
 ```
 
 For an `.Ok`, `transform(value)`; for an `.Err`, the error unchanged.
@@ -125,7 +125,7 @@ See [std-result.expect](spec/std/result.md#r-std-result.expect).
 ### `Result.unwrap_or_else`
 
 ```hd
-pub fn unwrap_or_else[F < ?Copy & FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R
+pub fn unwrap_or_else[F < FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R
 ```
 
 The successful payload, or one call of `fallback` with the error.
@@ -135,7 +135,7 @@ See [std-result.unwrap-or-else.value](spec/std/result.md#r-std-result.unwrap-or-
 ### `Result.or_else`
 
 ```hd
-pub fn or_else[E2 < ?Copy, F < ?Copy & FnMut(E) -> Result[T, E2] $ R, $ R](
+pub fn or_else[E2, F < FnMut(E) -> Result[T, E2] $ R, $ R](
     self,
     mut fallback: F,
 ) -> Result[T, E2] $ R
@@ -168,7 +168,7 @@ See [std-error.context.result-home](spec/std/error.md#r-std-error.context.result
 ### `Result.is_ok_and`
 
 ```hd
-pub fn is_ok_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R
+pub fn is_ok_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R
 ```
 
 True for an `.Ok` whose value `predicate` accepts; `false` for an `.Err`.
@@ -178,7 +178,7 @@ See [std-result.is-ok-and](spec/std/result.md#r-std-result.is-ok-and).
 ### `Result.is_err_and`
 
 ```hd
-pub fn is_err_and[F < ?Copy & FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R
+pub fn is_err_and[F < FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R
 ```
 
 True for an `.Err` whose error `predicate` accepts; `false` for an `.Ok`.
@@ -188,11 +188,7 @@ See [std-result.is-err-and](spec/std/result.md#r-std-result.is-err-and).
 ### `Result.map_or`
 
 ```hd
-pub fn map_or[U < ?Copy, F < ?Copy & FnMut(T) -> U $ R, $ R](
-    self,
-    fallback: U,
-    mut transform: F,
-) -> U $ R
+pub fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R
 ```
 
 `transform(value)` for an `.Ok`, and `fallback` for an `.Err`.
@@ -202,12 +198,11 @@ See [std-result.map-or](spec/std/result.md#r-std-result.map-or).
 ### `Result.map_or_else`
 
 ```hd
-pub fn map_or_else[
-    U < ?Copy,
-    D < ?Copy & FnMut(E) -> U $ R,
-    F < ?Copy & FnMut(T) -> U $ R,
-    $ R,
-](self, mut fallback: D, mut transform: F) -> U $ R
+pub fn map_or_else[U, D < FnMut(E) -> U $ R, F < FnMut(T) -> U $ R, $ R](
+    self,
+    mut fallback: D,
+    mut transform: F,
+) -> U $ R
 ```
 
 `transform(value)` for an `.Ok`, and `fallback(error)` for an `.Err`.
@@ -217,10 +212,7 @@ See [std-result.map-or-else](spec/std/result.md#r-std-result.map-or-else).
 ### `Result.inspect`
 
 ```hd
-pub fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](
-    self,
-    mut observe: F,
-) -> Result[T, E] $ R
+pub fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R
 ```
 
 Calls `observe` with a reference to the value of an `.Ok`, and returns the result.
@@ -230,10 +222,7 @@ See [std-result.inspect](spec/std/result.md#r-std-result.inspect).
 ### `Result.inspect_err`
 
 ```hd
-pub fn inspect_err[F < ?Copy & FnMut(&E) -> void $ R, $ R](
-    self,
-    mut observe: F,
-) -> Result[T, E] $ R
+pub fn inspect_err[F < FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R
 ```
 
 Calls `observe` with a reference to the error of an `.Err`, and returns the result.
@@ -243,7 +232,7 @@ See [std-result.inspect-err](spec/std/result.md#r-std-result.inspect-err).
 ### `Result.and`
 
 ```hd
-pub fn and[U < ?Copy](self, other: Result[U, E]) -> Result[U, E]
+pub fn and[U](self, other: Result[U, E]) -> Result[U, E]
 ```
 
 `other` for an `.Ok`, and the error unchanged for an `.Err`.
@@ -253,7 +242,7 @@ See [std-result.and](spec/std/result.md#r-std-result.and).
 ### `Result.or`
 
 ```hd
-pub fn or[F < ?Copy](self, other: Result[T, F]) -> Result[T, F]
+pub fn or[F](self, other: Result[T, F]) -> Result[T, F]
 ```
 
 The value unchanged for an `.Ok`, and `other` for an `.Err`.

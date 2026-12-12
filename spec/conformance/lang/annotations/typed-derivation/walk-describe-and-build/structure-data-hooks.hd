@@ -85,7 +85,7 @@ impl[S] Source[S] for Counter:
     fn member[F < Seed](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         panic("an enum is not built in this fixture")
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the counter names every member")
 
 trait Make:

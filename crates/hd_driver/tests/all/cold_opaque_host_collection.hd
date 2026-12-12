@@ -9,7 +9,7 @@ pub struct Payload:
     owner: List[usize]
 
 impl Serialize for Payload:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         self.values.serialize(out)
 
 pub trait Parent:

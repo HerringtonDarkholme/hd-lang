@@ -4,7 +4,7 @@
 use std.ops.Tuple
 use std.meta.{Structure, Field, Variant, Members, Key, Walker, Describer, Source}
 
-trait Sample < ?Copy:
+trait Sample:
     fn render(self) -> string
     fn seed(start: usize) -> Self
     fn layout() -> string
@@ -84,7 +84,7 @@ impl[S] Source[S] for Seeds:
         .Ok(key)
     fn member[F < Sample](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::seed(self.start + h.info.position))
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the source provides every member")
 
 impl[T < Tuple & Copy] Sample for T by Structure:

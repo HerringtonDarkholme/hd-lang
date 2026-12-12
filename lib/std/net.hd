@@ -42,7 +42,7 @@ impl From[TimedOut] for NetError:
 
 ## The host capability trait: DNS lookup, TCP, and UDP.
 ## See [std-net.trait.decl-composed](../../spec/std/net.md#r-std-net.trait.decl-composed).
-pub trait Net < ?Copy:
+pub trait Net:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]
     fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]
@@ -70,7 +70,7 @@ pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError
 
 ## A TCP stream: a closable handle that a `using!` binding disposes.
 ## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
-pub trait TcpStream < ?Copy & AsyncDisposable:
+pub trait TcpStream < AsyncDisposable:
     fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
     fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
@@ -80,7 +80,7 @@ pub trait TcpStream < ?Copy & AsyncDisposable:
 
 ## A TCP listener: a closable handle that a `using!` binding disposes.
 ## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
-pub trait TcpListener < ?Copy & AsyncDisposable:
+pub trait TcpListener < AsyncDisposable:
     fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
     fn local_address(self) -> Result[(string, u16), NetError]
@@ -96,7 +96,7 @@ pub struct Datagram:
 
 ## A UDP socket: a closable handle that a `using!` binding disposes.
 ## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
-pub trait UdpSocket < ?Copy & AsyncDisposable:
+pub trait UdpSocket < AsyncDisposable:
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
     fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]

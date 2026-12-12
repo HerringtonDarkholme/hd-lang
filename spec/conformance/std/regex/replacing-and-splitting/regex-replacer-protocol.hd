@@ -27,7 +27,7 @@ impl Replacer for Native:
         self.count += 1
         output.push("v${self.count}")
 
-fn literal_of[R < ?Copy & Replacer](mut replacement: R) -> string?:
+fn literal_of[R < Replacer](mut replacement: R) -> string?:
     replacement.no_expansion()
 
 tests:

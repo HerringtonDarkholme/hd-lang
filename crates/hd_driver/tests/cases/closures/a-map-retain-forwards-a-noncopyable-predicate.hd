@@ -4,7 +4,7 @@
 use std.ops.FnMut
 use std.testing.assert_equal
 
-fn retain[F < ?Copy & FnMut(&i32) -> bool](entries: &mut Map[i32, bool], mut keep: F) -> void:
+fn retain[F < FnMut(&i32) -> bool](entries: &mut Map[i32, bool], mut keep: F) -> void:
     entries.retain(fn(key: &i32, _present: &mut bool) -> bool: keep(key))
 
 pub fn main() -> void:

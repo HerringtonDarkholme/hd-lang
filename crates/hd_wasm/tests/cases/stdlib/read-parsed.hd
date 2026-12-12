@@ -16,7 +16,7 @@ impl Parse for Leaf:
         if text.is_empty(): .Err(()) else: .Ok(Leaf { text })
 
 impl Deserialize for Leaf:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
         read_parsed(input, "Leaf")
 
 # subject

@@ -21,16 +21,16 @@ impl[T < Fast] Fast for List[T]:
 
 struct Probe: pass
 
-impl[S < ?Copy] Describer[S] for Probe:
+impl[S] Describer[S] for Probe:
     type Error = void
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
         .Ok(())
 
-    fn member[F < ?Copy & Fast](&mut self, h: Field[S, F]) -> Result[void, void]:
+    fn member[F < Fast](&mut self, h: Field[S, F]) -> Result[void, void]:
         if F::regular(): .Ok(()) else: .Err(())
 
-impl[T < ?Copy] Fast for T by Structure:
+impl[T] Fast for T by Structure:
     fn regular() -> bool:
         let mut p = Probe {}
         T::describe(&mut p).is_ok()

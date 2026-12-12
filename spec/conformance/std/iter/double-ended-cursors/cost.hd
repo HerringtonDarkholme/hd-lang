@@ -21,7 +21,7 @@ impl DoubleEndedIterator[usize] for Cursor:
         self.back -= 1
         .Some(self.back)
 
-fn reverse[I < ?Copy & DoubleEndedIterator[usize]](items: I) -> List[usize]:
+fn reverse[I < DoubleEndedIterator[usize]](items: I) -> List[usize]:
     items.rev().collect()
 
 tests:

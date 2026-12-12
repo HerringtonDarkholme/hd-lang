@@ -11,7 +11,7 @@
 # `scalar` captures no buffer, and the crossing adds nothing.
 use std.meta.Send
 
-fn run[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn run[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 fn shared(items: List[i32]) -> usize:

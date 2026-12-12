@@ -19,7 +19,7 @@ use std.time.Clock
 ## A marker for interface traits whose methods another target may run.
 ## Every type has it; a trait that extends it is a remote trait.
 ## See [module.remote.std](../../spec/lang/10-modules.md#r-module.remote.std).
-pub trait Remote < ?Copy
+pub trait Remote
 
 ## How one crossing failed.
 ## See [module.cross.decl](../../spec/lang/10-modules.md#r-module.cross.decl).
@@ -41,7 +41,7 @@ pub enum CrossError:
 
 ## Carries call frames to one home.
 ## See [module.remote.items](../../spec/lang/10-modules.md#r-module.remote.items).
-pub trait Transport < ?Copy:
+pub trait Transport:
     ## Sends one call frame and returns the encoded reply.
     fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 
@@ -68,7 +68,7 @@ pub enum Reply:
 ## The objects one domain serves, and the request factory that gives each
 ## incoming call record `C` a root and a session.
 ## See [module.remote.items](../../spec/lang/10-modules.md#r-module.remote.items).
-pub struct Home[S, C < ?Copy]:
+pub struct Home[S, C]:
     make: fn!(&C) -> Result[Rooted[S], Refused]
     objects: *mut Objects
 
@@ -80,7 +80,7 @@ pub struct Home[S, C < ?Copy]:
 ## See [std-remote.home.per-request](../../spec/std/remote.md#r-std-remote.home.per-request).
 pub fn per_request[
     S < 'static,
-    C < ?Copy & 'static,
+    C < 'static,
     F < Fn(&C) -> Suspend[Result[Rooted[S], Refused]] & 'static,
 ](make: F) -> *mut Home[S, C] $ Random + Clock:
     objects := box(
@@ -91,7 +91,7 @@ pub fn per_request[
 ## A home with one root and one peer, as a worker has. Each call gets a
 ## copy of `root`, so state that outlives a call sits behind a box.
 ## See [std-remote.home.fixed](../../spec/std/remote.md#r-std-remote.home.fixed).
-pub fn home[S < Copy & 'static, C < ?Copy & 'static](
+pub fn home[S < Copy & 'static, C < 'static](
     root: S,
     session: Session,
 ) -> *mut Home[S, C] $ Random + Clock:
@@ -178,7 +178,7 @@ pub fn http_handler![S](request: Request, home: &mut Home[S, Request]) -> Respon
 ## `LoopbackWorkers` answers in this instance.
 ## See [std-remote.workers.trait](../../spec/std/remote.md#r-std-remote.workers.trait).
 @host
-pub trait Workers < ?Copy:
+pub trait Workers:
     ## Sends one crossing's frame to a worker and returns its encoded reply.
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 
@@ -188,7 +188,7 @@ impl dyn Workers:
     ## that cannot reach a worker, or whose answer does not decode, is a
     ## `CrossError`.
     ## See [std-remote.workers.run](../../spec/std/remote.md#r-std-remote.workers.run).
-    pub fn run![T < ?Copy & Wire](&mut self, code: fn() -> T + Wire) -> Result[T, CrossError]:
+    pub fn run![T < Wire](&mut self, code: fn() -> T + Wire) -> Result[T, CrossError]:
         let mut out = WireOut { bytes: [] }
         out.leb(build_id())
         out.bytes.extend(crossing_sent(code))
@@ -223,7 +223,7 @@ pub fn worker_answer(frame: List[u8]) -> List[u8]:
 ## and their replies. Only `worker_serve` uses it.
 ## See [std-remote.workers.port](../../spec/std/remote.md#r-std-remote.workers.port).
 @host
-pub trait WorkerPort < ?Copy:
+pub trait WorkerPort:
     ## Waits for the next frame, or `.None` once the parent sends no more.
     fn next(&mut self) -> List[u8]?
     ## Sends the reply to the frame `next` gave.
@@ -252,7 +252,7 @@ impl Workers for LoopbackWorkers:
 # A `Wire` crossing parameter's frame (fn.crossing.lift): the number of the
 # function its literal was lifted to, then its encoded captures.
 @intrinsic("crossing_sent")
-fn crossing_sent[T < ?Copy](code: fn() -> T + Wire) -> List[u8]:
+fn crossing_sent[T](code: fn() -> T + Wire) -> List[u8]:
     panic("intrinsic")
 
 # The key of the step this instance runs; empty in any other instance.
@@ -268,7 +268,7 @@ running := box(RunningStep { key: "" })
 ## its row, and it may suspend. `std.durable.step_do!` calls it where the
 ## host runs steps in step instances.
 ## See [std-remote.steps.run.named](../../spec/std/remote.md#r-std-remote.steps.run.named).
-pub fn step_run![T < ?Copy & Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R:
+pub fn step_run![T < Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R:
     # Before the step starts: the step instance has only the run's host
     # providers (std-remote.steps.run.providers), and no transport back
     # to this instance (std-remote.steps.run.captures).
@@ -353,7 +353,7 @@ fn panic_with(category: string, message: string) -> never:
 # A suspending `Wire` crossing parameter's frame (fn.crossing.lift), as
 # `crossing_sent` gives a worker crossing's.
 @intrinsic("step_sent")
-fn step_sent[T < ?Copy, $ R](code: fn!() -> T + Wire $ R) -> List[u8] $ R:
+fn step_sent[T, $ R](code: fn!() -> T + Wire $ R) -> List[u8] $ R:
     panic("intrinsic")
 
 # The host's step operation: runs `frame` in a new step instance and
@@ -373,7 +373,7 @@ fn step_pick[$ R](number: u32, captures: List[u8]) -> Suspend[List[u8]]? $ R:
 
 # A lifted literal's run in a step instance, as `step_pick`'s arm starts
 # it: its result's encoded `Reply.Ran`.
-fn step_ran![T < ?Copy](run: Suspend[T]) -> List[u8]:
+fn step_ran![T](run: Suspend[T]) -> List[u8]:
     value := run!()
     # The instance answers as a home that ends with this reply
     # (std-remote.steps.serve.home).
@@ -393,7 +393,7 @@ pub fn remote[T < Remote](transport: *mut dyn Transport) -> *mut T:
 ## Answers one call frame for a home whose root type is `S`, and returns
 ## an encoded `Reply`.
 ## See [module.remote.handle-call](../../spec/lang/10-modules.md#r-module.remote.handle-call).
-pub fn handle_call![S, C < ?Copy](
+pub fn handle_call![S, C](
     home: &mut Home[S, C],
     rooted: &mut Rooted[S],
     frame: List[u8],
@@ -439,7 +439,7 @@ fn build_number() -> u64:
 # One remote call: a reply that ran is the method's public result as the
 # home encoded it; a refusal, a transport failure or a reply that does not
 # decode is case `_1` (module.remote.stub.reply, module.remote.stub.decode).
-fn stub_call![A < ?Copy, V, E](
+fn stub_call![A, V, E](
     stub: &mut Stub,
     interface: u64,
     method: u64,
@@ -511,7 +511,7 @@ fn serve_args[A](served: Served) -> A?:
 # A method's public result, as the reply that it ran
 # (module.remote.handle-call.run). An object it returns is served from
 # then on, for the caller's session.
-fn serve_ran[R < ?Copy](head: Served, result: R) -> List[u8]:
+fn serve_ran[R](head: Served, result: R) -> List[u8]:
     let mut out = WireOut { bytes: [], home: .Some(head.objects), session: head.session }
     wire_put::[R]()(&result, &mut out)
     wire_encode(&Reply.Ran(out.bytes))
@@ -697,7 +697,7 @@ impl WireIn:
 # that sends it: its number, then its captures. Out of line, so each
 # literal's code holds one call for the path that sends.
 @inline(.Never)
-fn crossing_frame[C < ?Copy](number: u64, captures: C) -> List[u8]:
+fn crossing_frame[C](number: u64, captures: C) -> List[u8]:
     let mut out = WireOut { bytes: [] }
     out.leb(number)
     wire_put::[C]()(&captures, &mut out)
@@ -726,7 +726,7 @@ fn crossing_run(number: u32, captures: List[u8]) -> List[u8]?:
     panic("intrinsic")
 
 # A lifted literal's encoded result, in `crossing_run`.
-fn crossing_reply[T < ?Copy](value: T) -> List[u8]?:
+fn crossing_reply[T](value: T) -> List[u8]?:
     .Some(wire_encode(&value))
 
 fn crossing_unknown() -> List[u8]?:
@@ -743,17 +743,17 @@ fn type_number[T]() -> u64:
     panic("intrinsic")
 
 # Encodes `value` as its `Wire` tree.
-fn wire_encode[T < ?Copy](value: &T) -> List[u8]:
+fn wire_encode[T](value: &T) -> List[u8]:
     let mut out = WireOut { bytes: [] }
     wire_put::[T]()(value, &mut out)
     out.bytes
 
 # Decodes a `T` that `bytes` holds exactly, or `.None`.
-fn wire_decode[T < ?Copy](bytes: List[u8]) -> T?:
+fn wire_decode[T](bytes: List[u8]) -> T?:
     wire_read(WireIn { bytes: bytes, at: 0 })
 
 # Decodes a `T` that the rest of `input` holds exactly, or `.None`.
-fn wire_read[T < ?Copy](input: WireIn) -> T?:
+fn wire_read[T](input: WireIn) -> T?:
     let mut input = input
     value := wire_take::[T]()(&mut input)?
     if input.at != input.bytes.len():
@@ -763,11 +763,11 @@ fn wire_read[T < ?Copy](input: WireIn) -> T?:
 # Select the encoder and the decoder of `T`. Only this private body's
 # type-directed selection is compiler supplied.
 @intrinsic("wire_put")
-fn wire_put[T < ?Copy]() -> fn(&T, &mut WireOut) -> void:
+fn wire_put[T]() -> fn(&T, &mut WireOut) -> void:
     panic("intrinsic")
 
 @intrinsic("wire_take")
-fn wire_take[T < ?Copy]() -> fn(&mut WireIn) -> T?:
+fn wire_take[T]() -> fn(&mut WireIn) -> T?:
     panic("intrinsic")
 
 fn wire_put_bool(value: &bool, out: &mut WireOut) -> void:
@@ -963,10 +963,10 @@ impl[T] WireStructural for T by Structure:
 
 # An enum's or union's variant writes its index; a struct's, tuple's or
 # newtype's one variant (`of_data`) writes nothing.
-struct WirePut[S < ?Copy, 'a]:
+struct WirePut[S, 'a]:
     pub out: &'a mut WireOut
 
-impl['a, S < ?Copy] Walker[S] for WirePut[S, 'a]:
+impl['a, S] Walker[S] for WirePut[S, 'a]:
     type Error = never
 
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, never]:
@@ -977,16 +977,16 @@ impl['a, S < ?Copy] Walker[S] for WirePut[S, 'a]:
             self.out.leb(u64(v.info.index))
         .Ok(())
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         wire_put::[F]()(value, &mut *self.out)
         .Ok(())
 
 # Reads the variant index of an enum or union, then each member in order.
-struct WireTake[S < ?Copy, 'a]:
+struct WireTake[S, 'a]:
     pub input: &'a mut WireIn
     pub at: usize
 
-impl['a, S < ?Copy] Source[S] for WireTake[S, 'a]:
+impl['a, S] Source[S] for WireTake[S, 'a]:
     type Error = void
 
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], void]:
@@ -1010,7 +1010,7 @@ impl['a, S < ?Copy] Source[S] for WireTake[S, 'a]:
             .Some(value) => .Ok(value)
             .None => .Err(())
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, void]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, void]:
         .Err(())
 
 # The codec's round trips over every `Wire` type form, its bytes against

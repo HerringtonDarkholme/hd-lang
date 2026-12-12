@@ -1,7 +1,7 @@
 # test: a use as a value is instantiated
 # Rules: fn.local.declare, fn.generic.call-list.
 # expect-stdout: 2 2 2
-fn apply[A < ?Copy, B < ?Copy](value: A, f: fn(A) -> B) -> B:
+fn apply[A, B](value: A, f: fn(A) -> B) -> B:
     f(value)
 
 fn sizes() -> string:

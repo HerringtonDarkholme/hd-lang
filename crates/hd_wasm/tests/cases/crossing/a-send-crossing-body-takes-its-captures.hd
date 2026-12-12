@@ -6,7 +6,7 @@
 # frees its block alone. The body drops what it took at its exit.
 use std.meta.Send
 
-fn run[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn run[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 fn send(items: List[i32], word: string) -> usize:

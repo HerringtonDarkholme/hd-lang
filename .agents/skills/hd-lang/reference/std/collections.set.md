@@ -76,7 +76,7 @@ See [std-collections.set.clear.value](../../../spec/std/collections.md#r-std-col
 ### `Set.retain`
 
 ```hd
-pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
 ```
 
 Keeps the elements selected by `keep`, in their existing order.
@@ -86,7 +86,7 @@ See [std-collections.set.retain.ordered](../../../spec/std/collections.md#r-std-
 ### `Set.extend`
 
 ```hd
-pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void
+pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
 ```
 
 Adds every element of `other`, in iteration order, ignoring duplicates.

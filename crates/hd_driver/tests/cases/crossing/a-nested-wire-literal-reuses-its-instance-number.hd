@@ -5,7 +5,7 @@ use std.meta.inline
 use std.meta.Wire
 
 @inline(.Never)
-fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn run[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
 @inline(.Never)

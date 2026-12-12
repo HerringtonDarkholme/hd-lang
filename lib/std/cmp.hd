@@ -33,12 +33,12 @@ impl Ordering:
 # `.None` means unordered.
 ## Partial ordering: `partial_cmp` answers `.None` when the two values are unordered, as NaN is.
 ## See [trait.cmp.partial-ordering](../../spec/lang/09-traits.md#r-trait.cmp.partial-ordering).
-pub trait PartialOrd < ?Copy & Eq:
+pub trait PartialOrd < Eq:
     fn partial_cmp(&self, other: &Self) -> Ordering?
 
 ## Total ordering: `cmp` always answers, and agrees with the type's `PartialOrd`.
 ## See [trait.cmp.total-ordering](../../spec/lang/09-traits.md#r-trait.cmp.total-ordering).
-pub trait Ord < ?Copy & PartialOrd:
+pub trait Ord < PartialOrd:
     fn cmp(&self, other: &Self) -> Ordering
 
 # The smaller of two values; `a` when they are equal (r-std-cmp.min-max.tie.v2).
@@ -149,7 +149,7 @@ impl[T < PartialOrd] PartialOrd for List[T]:
 
 # `.None` is less than every present value
 # (spec/lang/05-expressions.md#r-expr.ord.std.optional).
-impl[T < ?Copy & PartialOrd] PartialOrd for T?:
+impl[T < PartialOrd] PartialOrd for T?:
     fn partial_cmp(&self, other: &Self) -> Ordering?:
         match self:
             .Some(left) =>
@@ -174,7 +174,7 @@ impl[T < Ord] Ord for List[T]:
             return .Greater
         .Equal
 
-impl[T < ?Copy & Ord] Ord for T?:
+impl[T < Ord] Ord for T?:
     fn cmp(&self, other: &Self) -> Ordering:
         match self:
             .Some(left) =>
@@ -191,7 +191,7 @@ impl[T < ?Copy & Ord] Ord for T?:
 # members compare in declaration order until one differs. `other`'s
 # variant index is read first, by a walk that stops at its variant and
 # runs no member's code.
-impl[T < ?Copy] PartialOrd for T by Structure:
+impl[T] PartialOrd for T by Structure:
     fn partial_cmp(&self, other: &T) -> Ordering?:
         let mut probe = VariantIndex::[T] { index: 0 }
         _ := Structure::walk(other, &mut probe)
@@ -203,7 +203,7 @@ impl[T < ?Copy] PartialOrd for T by Structure:
         _ := Structure::walk(self, &mut w)
         w.result
 
-impl[T < ?Copy] Ord for T by Structure:
+impl[T] Ord for T by Structure:
     fn cmp(&self, other: &T) -> Ordering:
         let mut probe = VariantIndex::[T] { index: 0 }
         _ := Structure::walk(other, &mut probe)
@@ -212,10 +212,10 @@ impl[T < ?Copy] Ord for T by Structure:
         w.result
 
 # Reads a value's variant index, then stops.
-struct VariantIndex[S < ?Copy]:
+struct VariantIndex[S]:
     pub index: usize
 
-impl[S < ?Copy] Walker[S] for VariantIndex[S]:
+impl[S] Walker[S] for VariantIndex[S]:
     type Error = bool
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, bool]:
@@ -226,16 +226,16 @@ impl[S < ?Copy] Walker[S] for VariantIndex[S]:
     fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, bool]:
         self.member(h, items)
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
         .Ok(())
 
 # Holds the order once it is decided, and stops the walk.
-struct PartialOrderWalker[S < ?Copy, 'a]:
+struct PartialOrderWalker[S, 'a]:
     pub other: &'a S
     pub other_index: usize
     pub result: Ordering?
 
-impl['a, S < ?Copy] Walker[S] for PartialOrderWalker[S, 'a]:
+impl['a, S] Walker[S] for PartialOrderWalker[S, 'a]:
     type Error = bool
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, bool]:
@@ -254,7 +254,7 @@ impl['a, S < ?Copy] Walker[S] for PartialOrderWalker[S, 'a]:
     fn rest[T < PartialOrd](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, bool]:
         self.member(h, items)
 
-    fn member[F < ?Copy & PartialOrd](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
+    fn member[F < PartialOrd](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
         let order = value.partial_cmp(h.get(self.other))
         match order:
             .Some(decided) =>
@@ -265,12 +265,12 @@ impl['a, S < ?Copy] Walker[S] for PartialOrderWalker[S, 'a]:
         self.result = order
         .Err(true)
 
-struct OrderWalker[S < ?Copy, 'a]:
+struct OrderWalker[S, 'a]:
     pub other: &'a S
     pub other_index: usize
     pub result: Ordering
 
-impl['a, S < ?Copy] Walker[S] for OrderWalker[S, 'a]:
+impl['a, S] Walker[S] for OrderWalker[S, 'a]:
     type Error = bool
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, bool]:
@@ -287,7 +287,7 @@ impl['a, S < ?Copy] Walker[S] for OrderWalker[S, 'a]:
     fn rest[T < Ord](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, bool]:
         self.member(h, items)
 
-    fn member[F < ?Copy & Ord](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
+    fn member[F < Ord](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
         let order = value.cmp(h.get(self.other))
         match order:
             .Equal => return .Ok(())
@@ -295,13 +295,13 @@ impl['a, S < ?Copy] Walker[S] for OrderWalker[S, 'a]:
         self.result = order
         .Err(true)
 
-impl[T < ?Copy & Tuple] PartialOrd for T by Structure:
+impl[T < Tuple] PartialOrd for T by Structure:
     fn partial_cmp(&self, other: &T) -> Ordering?:
         let mut w = PartialOrderWalker::[T] { other: other, other_index: 0, result: .Some(.Equal) }
         _ := Structure::walk(self, &mut w)
         w.result
 
-impl[T < ?Copy & Tuple] Ord for T by Structure:
+impl[T < Tuple] Ord for T by Structure:
     fn cmp(&self, other: &T) -> Ordering:
         let mut w = OrderWalker::[T] { other: other, other_index: 0, result: .Equal }
         _ := Structure::walk(self, &mut w)
@@ -323,7 +323,7 @@ impl[T] Eq for Id[T]:
 
 # Keep handwritten Hash: hash the reference identity instead of its referent.
 impl[T] Hash for Id[T]:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
         identity_of(self.target).hash(state)
 
 # The place a reference refers to, as `is` compares it: the data object
@@ -344,7 +344,7 @@ impl Eq for RefIdentity:
 # their field path.
 # Keep handwritten Hash: hash only the serial and field path; the base is an identity reference.
 impl Hash for RefIdentity:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
         self.serial.hash(state)
         self.key.hash(state)
 
@@ -361,12 +361,12 @@ pub struct DeepVisits:
 
 ## Values that `deep_equal` compares member by member, through references, ending on cycles; `@derive(DeepEq)` writes it.
 ## See [std-cmp.deep-equal.trait-ref](../../spec/std/cmp.md#r-std-cmp.deep-equal.trait-ref).
-pub trait DeepEq < ?Copy:
+pub trait DeepEq:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 
 ## Whether `left` and `right` are equal member by member, through references; a pair of references met again while comparing counts as equal, so a comparison of cyclic structures ends.
 ## See [std-cmp.deep-equal.decl](../../spec/std/cmp.md#r-std-cmp.deep-equal.decl).
-pub fn deep_equal[T < ?Copy & DeepEq](left: T, right: T) -> bool:
+pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool:
     let mut visits = DeepVisits { pairs: {} }
     left.deep_eq(&right, &mut visits)
 
@@ -387,7 +387,7 @@ impl DeepEq for string:
     fn deep_eq(&self, other: &string, visits: &mut DeepVisits) -> bool:
         *self == *other
 
-impl[T < ?Copy & DeepEq] DeepEq for T?:
+impl[T < DeepEq] DeepEq for T?:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool:
         match self:
             .Some(left) =>
@@ -399,7 +399,7 @@ impl[T < ?Copy & DeepEq] DeepEq for T?:
                     .Some(_) => false
                     .None => true
 
-impl[T < ?Copy & DeepEq, E < ?Copy & DeepEq] DeepEq for Result[T, E]:
+impl[T < DeepEq, E < DeepEq] DeepEq for Result[T, E]:
     fn deep_eq(&self, other: &Result[T, E], visits: &mut DeepVisits) -> bool:
         match self:
             .Ok(left) =>
@@ -411,7 +411,7 @@ impl[T < ?Copy & DeepEq, E < ?Copy & DeepEq] DeepEq for Result[T, E]:
                     .Ok(_) => false
                     .Err(right) => left.deep_eq(right, visits)
 
-impl[T < ?Copy & DeepEq] DeepEq for List[T]:
+impl[T < DeepEq] DeepEq for List[T]:
     fn deep_eq(&self, other: &List[T], visits: &mut DeepVisits) -> bool:
         if self.len() != other.len():
             return false
@@ -423,7 +423,7 @@ impl[T < ?Copy & DeepEq] DeepEq for List[T]:
         true
 
 # Keys match by `Eq`, as a map finds them; values compare deeply.
-impl[K < Copy & Eq & Hash, V < ?Copy & DeepEq] DeepEq for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < DeepEq] DeepEq for Map[K, V]:
     fn deep_eq(&self, other: &Map[K, V], visits: &mut DeepVisits) -> bool:
         if self.len() != other.len():
             return false
@@ -473,7 +473,7 @@ impl[T < DeepEq] DeepEq for &T:
 
 # Derived `DeepEq` (r-std-cmp.deep-equal.derive): the same variant, and
 # every member deeply equal, in declaration order.
-impl[T < ?Copy] DeepEq for T by Structure:
+impl[T] DeepEq for T by Structure:
     fn deep_eq(&self, other: &T, visits: &mut DeepVisits) -> bool:
         let mut w = DeepEqualWalker::[T] { other: other, visits: visits }
         match Structure::walk(self, &mut w):
@@ -489,11 +489,11 @@ impl[T < Tuple] DeepEq for T by Structure:
 
 # The fields are public because the prototype checks the instantiated
 # walker in the deriving module. A walk's `.Err` only stops it.
-struct DeepEqualWalker[S < ?Copy, 'a]:
+struct DeepEqualWalker[S, 'a]:
     pub other: &'a S
     pub visits: &'a mut DeepVisits
 
-impl['a, S < ?Copy] Walker[S] for DeepEqualWalker[S, 'a]:
+impl['a, S] Walker[S] for DeepEqualWalker[S, 'a]:
     type Error = bool
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, bool]:
@@ -504,7 +504,7 @@ impl['a, S < ?Copy] Walker[S] for DeepEqualWalker[S, 'a]:
     fn rest[T < DeepEq](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, bool]:
         self.member(h, items)
 
-    fn member[F < ?Copy & DeepEq](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
+    fn member[F < DeepEq](&mut self, h: Field[S, F], value: &F) -> Result[void, bool]:
         if value.deep_eq(h.get(self.other), &mut *self.visits):
             return .Ok(())
         .Err(false)

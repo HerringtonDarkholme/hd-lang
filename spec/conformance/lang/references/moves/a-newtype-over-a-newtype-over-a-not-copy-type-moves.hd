@@ -9,7 +9,7 @@ type Album(Photo)
 
 type Shelf(Album)
 
-fn keep[T < ?Copy](value: T) -> void:
+fn keep[T](value: T) -> void:
     pass
 
 pub fn main() -> void $ Console:

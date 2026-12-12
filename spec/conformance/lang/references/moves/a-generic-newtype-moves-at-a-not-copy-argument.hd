@@ -5,9 +5,9 @@ struct Photo:
 
 impl !Copy for Photo
 
-type Around[T < ?Copy](T)
+type Around[T](T)
 
-fn keep[T < ?Copy](value: T) -> void:
+fn keep[T](value: T) -> void:
     pass
 
 pub fn main() -> void $ Console:

@@ -5,7 +5,7 @@ use std.ops.Fn
 struct Counter:
     count: i32
 
-fn keep[T < ?Copy](x: T) -> void:
+fn keep[T](x: T) -> void:
     pass
 
 fn run(f: impl Fn() -> i32) -> i32:

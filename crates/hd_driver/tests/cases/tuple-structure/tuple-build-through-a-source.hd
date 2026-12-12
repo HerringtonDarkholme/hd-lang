@@ -31,7 +31,7 @@ impl[S] Source[S] for Filler[S]:
     fn member[F < Fill](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::fill())
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the filler names every member")
 
 impl Fill for i32:

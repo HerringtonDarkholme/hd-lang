@@ -10,7 +10,7 @@ enum Chain['a]:
     Leaf(*Point)
     Link(&'a Chain['a])
 
-fn read_at_once[T < ?Copy & Sync](value: T) -> void:
+fn read_at_once[T < Sync](value: T) -> void:
     pass
 
 fn demo(c: Chain) -> void:

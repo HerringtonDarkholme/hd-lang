@@ -3,7 +3,7 @@
 # strings' counts (`module.marker.sync.meaning`).
 use std.meta.Sync
 
-fn need_sync[T < ?Copy & Sync]() -> void:
+fn need_sync[T < Sync]() -> void:
     pass
 
 fn shared() -> void:

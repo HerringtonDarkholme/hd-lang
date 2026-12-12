@@ -118,7 +118,7 @@ See [expr.literal-fn.fn-only](spec/lang/05-expressions.md#r-expr.literal-fn.fn-o
 ## `Add`
 
 ```hd
-pub trait Add[Rhs < ?Copy = Self] < ?Copy:
+pub trait Add[Rhs = Self]:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 ```
@@ -130,7 +130,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Sub`
 
 ```hd
-pub trait Sub[Rhs < ?Copy = Self] < ?Copy:
+pub trait Sub[Rhs = Self]:
     type Out
     fn sub(self, rhs: Rhs) -> Self::Out
 ```
@@ -142,7 +142,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Mul`
 
 ```hd
-pub trait Mul[Rhs < ?Copy = Self] < ?Copy:
+pub trait Mul[Rhs = Self]:
     type Out
     fn mul(self, rhs: Rhs) -> Self::Out
 ```
@@ -154,7 +154,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Div`
 
 ```hd
-pub trait Div[Rhs < ?Copy = Self] < ?Copy:
+pub trait Div[Rhs = Self]:
     type Out
     fn div(self, rhs: Rhs) -> Self::Out
 ```
@@ -166,7 +166,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Rem`
 
 ```hd
-pub trait Rem[Rhs < ?Copy = Self] < ?Copy:
+pub trait Rem[Rhs = Self]:
     type Out
     fn rem(self, rhs: Rhs) -> Self::Out
 ```
@@ -178,7 +178,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Neg`
 
 ```hd
-pub trait Neg < ?Copy:
+pub trait Neg:
     type Out
     fn neg(self) -> Self::Out
 ```
@@ -190,7 +190,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `BitAnd`
 
 ```hd
-pub trait BitAnd[Rhs < ?Copy = Self] < ?Copy:
+pub trait BitAnd[Rhs = Self]:
     type Out
     fn bit_and(self, rhs: Rhs) -> Self::Out
 ```
@@ -202,7 +202,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `BitOr`
 
 ```hd
-pub trait BitOr[Rhs < ?Copy = Self] < ?Copy:
+pub trait BitOr[Rhs = Self]:
     type Out
     fn bit_or(self, rhs: Rhs) -> Self::Out
 ```
@@ -214,7 +214,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `BitXor`
 
 ```hd
-pub trait BitXor[Rhs < ?Copy = Self] < ?Copy:
+pub trait BitXor[Rhs = Self]:
     type Out
     fn bit_xor(self, rhs: Rhs) -> Self::Out
 ```
@@ -226,7 +226,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Not`
 
 ```hd
-pub trait Not < ?Copy:
+pub trait Not:
     type Out
     fn not(self) -> Self::Out
 ```
@@ -238,7 +238,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Shl`
 
 ```hd
-pub trait Shl[Rhs < ?Copy = Self] < ?Copy:
+pub trait Shl[Rhs = Self]:
     type Out
     fn shl(self, rhs: Rhs) -> Self::Out
 ```
@@ -250,7 +250,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Shr`
 
 ```hd
-pub trait Shr[Rhs < ?Copy = Self] < ?Copy:
+pub trait Shr[Rhs = Self]:
     type Out
     fn shr(self, rhs: Rhs) -> Self::Out
 ```
@@ -262,7 +262,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Index`
 
 ```hd
-pub trait Index[K < ?Copy] < ?Copy:
+pub trait Index[K]:
     type Out
     fn index(&self, key: K) -> &Self::Out
 ```
@@ -274,7 +274,7 @@ See [expr.index.trait.std-places](spec/lang/05-expressions.md#r-expr.index.trait
 ## `IndexMut`
 
 ```hd
-pub trait IndexMut[K < ?Copy] < ?Copy & Index[K]:
+pub trait IndexMut[K] < Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 ```
 
@@ -285,7 +285,7 @@ See [expr.index.trait.mutable-place](spec/lang/05-expressions.md#r-expr.index.tr
 ## `IndexSet`
 
 ```hd
-pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
+pub trait IndexSet[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void
 ```
 
@@ -296,7 +296,7 @@ See [expr.index.trait.std-places](spec/lang/05-expressions.md#r-expr.index.trait
 ## `Apply`
 
 ```hd
-pub trait Apply < ?Copy:
+pub trait Apply:
     type Out
     fn apply(self) -> Self::Out
 ```
@@ -308,7 +308,7 @@ See [expr.call.apply.std-ref](spec/lang/05-expressions.md#r-expr.call.apply.std-
 ## `Update`
 
 ```hd
-pub trait Update[V < ?Copy] < ?Copy:
+pub trait Update[V]:
     fn update(&mut self, value: V) -> void
 ```
 
@@ -330,7 +330,7 @@ See [flow.using.disposable.row](spec/lang/06-control-flow.md#r-flow.using.dispos
 ## `AsyncDisposable`
 
 ```hd
-pub trait AsyncDisposable[$ R = $()] < ?Copy:
+pub trait AsyncDisposable[$ R = $()]:
     fn dispose!(&mut self) -> void $ R
 ```
 
@@ -587,7 +587,7 @@ The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
 ## `Default`
 
 ```hd
-pub trait Default < ?Copy:
+pub trait Default:
     fn default() -> Self
 ```
 
@@ -615,7 +615,7 @@ See [std-ops.default.derive.marker](spec/std/ops.md#r-std-ops.default.derive.mar
 ## `Tuple`
 
 ```hd
-pub trait Tuple < ?Copy
+pub trait Tuple
 ```
 
 The empty sealed marker trait that every tuple type implements, `()` and `(A,)` included.
@@ -625,7 +625,7 @@ See [fn.type.ctor.tuple-trait](spec/lang/07-functions.md#r-fn.type.ctor.tuple-tr
 ## `FnMut`
 
 ```hd
-pub trait FnMut[I < ?Copy & Tuple, O < ?Copy, $ R = $()]:
+pub trait FnMut[I < Tuple, O, $ R = $()]:
     fn call_mut(&mut self, args: I) -> O $ R
 ```
 
@@ -645,7 +645,7 @@ Calls this function with the parameter tuple `args`; the call may change its cap
 ## `Fn`
 
 ```hd
-pub trait Fn[I < ?Copy & Tuple, O < ?Copy, $ R = $()] < FnMut[I, O, $ R]:
+pub trait Fn[I < Tuple, O, $ R = $()] < FnMut[I, O, $ R]:
     fn call(&self, args: I) -> O $ R
 ```
 

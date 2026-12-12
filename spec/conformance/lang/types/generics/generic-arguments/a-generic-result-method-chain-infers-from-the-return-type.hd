@@ -10,7 +10,7 @@ impl HasLength for string:
 struct NonEmpty[F]:
     min: usize
 
-struct Each[F < ?Copy]:
+struct Each[F]:
     min: usize
 
 struct Optional[F]:

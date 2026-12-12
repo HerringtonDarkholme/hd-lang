@@ -134,7 +134,7 @@ fn release_map() -> void:
     _ := items.insert(3, Token { kind: 2 })
     _ := items.remove(4)
 
-fn release_cursor[T < ?Copy](value: T) -> void:
+fn release_cursor[T](value: T) -> void:
     pass
 
 fn release_list_cursor(taken: usize) -> void:

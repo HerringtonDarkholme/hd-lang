@@ -2,7 +2,7 @@
 # Spec std/regex Replacing And Splitting: std-regex.replacer.decl, std-regex.replacer.callable, std-regex.replace-all.replacer, std-regex.replacer.callback.once, std-regex.replacer.callback.none, std-regex.replacer.callback.literal, std-regex.replacer.callback.groups, std-regex.replacer.callback.empty, std-regex.replacer.callback.state.
 use std.regex.{Regex, Captures, Replacer}
 
-fn via[R < ?Copy & Replacer](regex: &Regex, text: string, replacement: R) -> string:
+fn via[R < Replacer](regex: &Regex, text: string, replacement: R) -> string:
     regex.replace_all(text, replacement)
 
 fn shout(captures: &Captures) -> string:

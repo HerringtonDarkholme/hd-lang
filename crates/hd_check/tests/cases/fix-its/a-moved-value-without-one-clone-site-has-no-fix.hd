@@ -23,7 +23,7 @@ struct Pair:
     left: Parts
     right: Parts
 
-fn keep[T < ?Copy](value: T) -> T:
+fn keep[T](value: T) -> T:
     value
 
 fn no_clone(bare: Bare) -> i32:

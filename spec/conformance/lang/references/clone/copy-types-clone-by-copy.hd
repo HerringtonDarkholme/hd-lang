@@ -5,7 +5,7 @@ struct Point:
     x: i32
     y: i32
 
-fn twice[T < ?Copy & Clone](value: &T) -> (T, T):
+fn twice[T < Clone](value: &T) -> (T, T):
     (value.clone(), value.clone())
 
 fn pair[T < Copy](value: T) -> (T, T):

@@ -22,7 +22,7 @@ pub fn main() -> void:
     wrapped.qty += 3
     assert_equal(wrapped.qty, 10)
 
-fn borrow[T < ?Copy](item: &mut (T?)) -> &mut T:
+fn borrow[T](item: &mut (T?)) -> &mut T:
     match item:
         .Some(value) => value
         .None => panic("absent")

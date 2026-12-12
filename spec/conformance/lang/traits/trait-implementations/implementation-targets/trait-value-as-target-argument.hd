@@ -1,5 +1,5 @@
 # test: a trait value type may be a type argument of an implementation target
 # Spec 09 Traits: trait.target.trait-value.argument.reference-values.
-trait Marker < ?Copy
+trait Marker
 
 impl Marker for List[*dyn Display]

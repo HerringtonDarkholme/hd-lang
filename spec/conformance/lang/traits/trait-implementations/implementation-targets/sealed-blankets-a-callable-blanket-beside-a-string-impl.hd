@@ -12,15 +12,15 @@ impl Rep for string:
     fn rep(&mut self, caps: &Caps) -> string:
         "<" + *self + ">"
 
-impl[F < ?Copy & FnMut(&Caps) -> string] Rep for F:
+impl[F < FnMut(&Caps) -> string] Rep for F:
     fn rep(&mut self, caps: &Caps) -> string:
         (*self)(caps)
 
-fn apply[R < ?Copy & Rep](mut r: R) -> string:
+fn apply[R < Rep](mut r: R) -> string:
     let caps = Caps { whole: "ab" }
     r.rep(&caps) + r.rep(&caps)
 
-fn via[R < ?Copy & Rep](r: R) -> string:
+fn via[R < Rep](r: R) -> string:
     apply(r)
 
 fn shout(caps: &Caps) -> string:

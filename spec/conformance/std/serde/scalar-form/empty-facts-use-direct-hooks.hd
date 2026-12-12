@@ -10,10 +10,10 @@ struct Leaf:
     value: i32
 
 impl Serialize for Leaf:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.int(i64(self.value))
 
-    fn serialize_field[W < ?Copy & Serializer](
+    fn serialize_field[W < Serializer](
         &self,
         out: &mut W,
         facts: Facts,
@@ -22,10 +22,10 @@ impl Serialize for Leaf:
         self.serialize(out)
 
 impl Deserialize for Leaf:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Leaf, R::Error]:
         .Ok(Leaf { value: i32::deserialize(input)? })
 
-    fn deserialize_field[R < ?Copy & Deserializer](
+    fn deserialize_field[R < Deserializer](
         input: &mut R,
         facts: Facts,
     ) -> Result[Leaf, R::Error]:

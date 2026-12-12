@@ -60,7 +60,7 @@ See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.renam
 ## `SkipNone`
 
 ```hd
-pub struct SkipNone[F < ?Copy]
+pub struct SkipNone[F]
 ```
 
 Omits an optional member when it is None.
@@ -70,7 +70,7 @@ See [std-serde.skip-none.fact.phantom](../../../spec/std/serde.md#r-std-serde.sk
 ## `skip_none`
 
 ```hd
-pub fn skip_none[T < ?Copy]() -> SkipNone[T?]
+pub fn skip_none[T]() -> SkipNone[T?]
 ```
 
 Marks an optional member for omission when absent.
@@ -238,17 +238,13 @@ See [std-serde.member-name.precedence](../../../spec/std/serde.md#r-std-serde.me
 ## `Serialize`
 
 ```hd
-pub trait Serialize < ?Copy:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]
-    fn serialize_field[W < ?Copy & Serializer](
-        &self,
-        out: &mut W,
-        facts: Facts,
-    ) -> Result[void, W::Error]
+pub trait Serialize:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]
+    fn serialize_field[W < Serializer](&self, out: &mut W, facts: Facts) -> Result[void, W::Error]
     fn is_absent(&self) -> bool
     fn regular() -> bool
-    fn inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?
-    fn inline_fields[W < ?Copy & Serializer](variant: usize?) -> InlineFields
+    fn inline_shape[W < Serializer](variant: usize?) -> InlineShape?
+    fn inline_fields[W < Serializer](variant: usize?) -> InlineFields
 ```
 
 A type that can write itself to a `Serializer`; the compiler knows it for the boundary rule.
@@ -268,13 +264,10 @@ See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
 ## `Deserialize`
 
 ```hd
-pub trait Deserialize < ?Copy:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
-    fn deserialize_inline[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
-    fn deserialize_field[R < ?Copy & Deserializer](
-        input: &mut R,
-        facts: Facts,
-    ) -> Result[Self, R::Error]
+pub trait Deserialize:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]
 ```
 
 A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
@@ -284,7 +277,7 @@ See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.m
 ## `read_parsed`
 
 ```hd
-pub fn read_parsed[T < Parse, R < ?Copy & Deserializer](
+pub fn read_parsed[T < Parse, R < Deserializer](
     input: &mut R,
     expected: string,
 ) -> Result[T, R::Error]
@@ -334,7 +327,7 @@ See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
 ## `Serializer`
 
 ```hd
-pub trait Serializer < ?Copy:
+pub trait Serializer:
     fn invalid(&mut self, expected: string) -> Self::Error
     fn inline_output(&mut self) -> (&mut dyn Serializer[Error = Self::Error], bool)
     fn enter_inline(&mut self, member: string, inherit: bool) -> void
@@ -401,7 +394,7 @@ See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.m
 ## `Deserializer`
 
 ```hd
-pub trait Deserializer < ?Copy:
+pub trait Deserializer:
     type Error
     type Mark < Copy
     fn mark(&mut self) -> Self::Mark
@@ -437,7 +430,7 @@ pub trait Deserializer < ?Copy:
     fn end_variant(&mut self) -> Result[void, Self::Error]
     fn invalid(&mut self, expected: string) -> Self::Error
     fn prepare_fields(&mut self, members: &List[Member], facts: Facts) -> Result[void, Self::Error]
-    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]
+    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]
     fn is_absent(&mut self) -> bool
     fn keyed(&self) -> bool
     fn next_field(

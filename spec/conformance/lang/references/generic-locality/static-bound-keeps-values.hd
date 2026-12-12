@@ -19,7 +19,7 @@ fn later[T < 'static & Copy](value: T) -> fn() -> T:
 fn label[N < Named & 'static & Copy](value: N) -> fn() -> string:
     fn() -> string: value.name()
 
-fn forward[T < ?Copy & 'static](value: T) -> *mut T:
+fn forward[T < 'static](value: T) -> *mut T:
     keep(value)
 
 pub fn main() -> void:

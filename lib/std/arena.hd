@@ -59,7 +59,7 @@ impl Arena:
     ## lent. Each call lends a value no other result shares.
     ## See [std-arena.alloc](../../spec/std/arena.md#r-std-arena.alloc).
     @inline(.Always)
-    pub fn alloc[T < ?Copy](&self, val: T) -> &mut T:
+    pub fn alloc[T](&self, val: T) -> &mut T:
         at := Ptr::[T] { address: self.bump(size_of::[T](), align_of::[T]()) }
         at.write(val)
         if needs_drop::[T]():
@@ -142,7 +142,7 @@ fn free_chunks(chunk: usize) -> void:
 
 # Drops the value of `T` at `address`: reading it out moves it here, and
 # its drop runs at this function's end.
-fn drop_at[T < ?Copy](address: usize) -> void:
+fn drop_at[T](address: usize) -> void:
     _ := Ptr::[T] { address: address }.read()
 
 fn round_up(n: usize, align: usize) -> usize:

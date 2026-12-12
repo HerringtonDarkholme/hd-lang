@@ -10,7 +10,7 @@ enum Shape:
     Dot(at: Point)
     Line(points: List[Point])
 
-fn post[T < ?Copy & Wire](value: T) -> T:
+fn post[T < Wire](value: T) -> T:
     value
 
 fn demo(p: Point) -> Shape:

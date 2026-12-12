@@ -7,7 +7,7 @@ use std.ops.Fn
 use std.meta.inline
 
 @inline(.Never)
-fn hold_carrier[T < ?Copy](value: (usize, T)) -> T:
+fn hold_carrier[T](value: (usize, T)) -> T:
     value._1
 
 struct Cell:

@@ -4,10 +4,10 @@
 trait Score:
     fn score(self) -> i32
 
-trait Measure < ?Copy:
+trait Measure:
     fn measure(self) -> i32
 
-trait Scored < ?Copy & Measure:
+trait Scored < Measure:
     fn marker(self) -> i32
 
 struct Point:
@@ -30,7 +30,7 @@ fn dynamic_parent_dictionary() -> i32:
     let dynamic: &dyn Scored = &points
     dynamic.measure()
 
-fn read_parent[T < ?Copy & Scored](value: T) -> i32:
+fn read_parent[T < Scored](value: T) -> i32:
     value.measure()
 
 fn bounded_parent_dictionary() -> i32:

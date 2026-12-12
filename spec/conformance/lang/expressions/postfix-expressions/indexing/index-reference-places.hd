@@ -106,7 +106,7 @@ fn next_key(calls: *mut usize) -> usize:
 fn selected(pool: &mut Pool) -> &mut Conn:
     &mut pool[0]
 
-fn selected_generic[C < ?Copy & IndexMut[usize]](container: &mut C) -> &mut C::Out:
+fn selected_generic[C < IndexMut[usize]](container: &mut C) -> &mut C::Out:
     &mut container[0]
 
 fn receiver(pool: &mut Pool, calls: *mut usize) -> &mut Pool:

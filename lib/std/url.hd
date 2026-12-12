@@ -189,12 +189,12 @@ impl Url:
             segments.push(decoded)
         segments
 
-    pub fn query_as[T < ?Copy & Deserialize](&self) -> Result[T, FormError]:
+    pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]:
         match self.query_error:
             .Some(error) => .Err(error)
             .None => message_form_decode::[T](&self.query)
 
-    pub fn set_query_as[T < ?Copy & Serialize](&mut self, value: T) -> void:
+    pub fn set_query_as[T < Serialize](&mut self, value: T) -> void:
         self.force_query = false
         match message_form_encode(value):
             .Ok(pairs) =>

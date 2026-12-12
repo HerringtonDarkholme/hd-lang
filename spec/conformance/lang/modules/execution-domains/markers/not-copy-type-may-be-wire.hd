@@ -8,7 +8,7 @@ struct Image:
 
 impl !Copy for Image
 
-fn post[T < ?Copy & Wire](value: T) -> T:
+fn post[T < Wire](value: T) -> T:
     value
 
 fn demo(photo: Image) -> u32:

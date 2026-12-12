@@ -2,7 +2,7 @@
 fn make[T, $ R, N < const i32](value: T) -> (impl Eq, List[impl Eq]):
     (+1, [+2])
 
-fn same[T < ?Copy](left: T, right: T) -> void:
+fn same[T](left: T, right: T) -> void:
     pass
 
 fn uses() -> void:

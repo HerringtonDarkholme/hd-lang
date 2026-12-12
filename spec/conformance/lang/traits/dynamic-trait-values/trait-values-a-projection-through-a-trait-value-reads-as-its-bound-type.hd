@@ -1,6 +1,6 @@
 # test: trait values a projection through a trait value reads as its bound type
 # Rules: trait.dyn.member.other-with-opaque, trait.dyn.binding.signatures, trait.dyn.bound.reference-dispatch.
-trait Lookup < ?Copy:
+trait Lookup:
     type Key
     type Value
     fn find(self, key: Self::Key) -> Self::Value?

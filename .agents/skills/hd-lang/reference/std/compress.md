@@ -232,7 +232,7 @@ See [std-compress.compressor.finish](spec/std/compress.md#r-std-compress.compres
 ## `Encoder`
 
 ```hd
-pub struct Encoder[W < ?Copy & Write]:
+pub struct Encoder[W < Write]:
     # private fields omitted
 ```
 
@@ -263,7 +263,7 @@ See [std-compress.encoder.finish](spec/std/compress.md#r-std-compress.encoder.fi
 ## `Decoder`
 
 ```hd
-pub struct Decoder[R < ?Copy & Read]:
+pub struct Decoder[R < Read]:
     # private fields omitted
 ```
 

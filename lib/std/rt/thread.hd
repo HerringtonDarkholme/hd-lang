@@ -60,7 +60,7 @@ pub fn held_locks_add(delta: i32) -> void:
 
 ## A new thread's block, with two owners, its caller and its thread, for work that returns a `T`; `std.thread` moves the work into it and starts the thread, or runs it here with `run_here`.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
-pub fn new_block[T < ?Copy]() -> usize:
+pub fn new_block[T]() -> usize:
     frames := alloc(FRAMES)
     block := alloc(RESULT + size_of::[T]())
     store_u32(block, u32(frames + FRAMES))
@@ -73,7 +73,7 @@ pub fn new_block[T < ?Copy]() -> usize:
 
 ## Runs the work in `block` on this thread, as a thread that ended at once, for a host that starts no threads.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
-pub fn run_here[T < ?Copy](block: usize) -> void:
+pub fn run_here[T](block: usize) -> void:
     produce::[T](block)
     isolate_result::[T](block)
     if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
@@ -98,7 +98,7 @@ pub fn running(thread: usize) -> u32:
 
 ## The value the work of `thread` returned, once `wait` gave `true`; it is taken once.
 ## See [module.rt.thread.wait](../../../spec/lang/10-modules.md#r-module.rt.thread.wait).
-pub fn take[T < ?Copy](thread: usize) -> T:
+pub fn take[T](thread: usize) -> T:
     # A scope may also wait, but only the result consumer owns its graph.
     _ := adopt(usize(atomic_swap_u32(thread + CANDIDATES, 0)))
     store_u32(thread + HANDOFF, TAKEN)
@@ -106,7 +106,7 @@ pub fn take[T < ?Copy](thread: usize) -> T:
 
 ## Gives up the value of `thread`'s work unless it was taken: it is dropped here when the work returned, else on its thread.
 ## See [module.rt.thread.abandon](../../../spec/lang/10-modules.md#r-module.rt.thread.abandon).
-pub fn abandon[T < ?Copy](thread: usize) -> void:
+pub fn abandon[T](thread: usize) -> void:
     if atomic_compare_exchange_u32(thread + HANDOFF, PENDING, ABANDONED) == STORED:
         if atomic_compare_exchange_u32(thread + HANDOFF, STORED, TAKEN) == STORED:
             # STORED publishes the detached collector as well as the value.
@@ -127,7 +127,7 @@ pub fn release(thread: usize) -> void:
 
 ## A new thread's work, which its instance runs on `block`: the call takes the closure's captures (fn.crossing.once), and its value goes to the block unless the block's owner gave it up first. The instance then frees its runtime's tables and calls the block's `exit`.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
-pub fn run[T < ?Copy](block: usize) -> void:
+pub fn run[T](block: usize) -> void:
     produce::[T](block)
     if atomic_load_u32(block + HANDOFF) == ABANDONED:
         discard::[T](block)
@@ -146,17 +146,17 @@ pub fn run[T < ?Copy](block: usize) -> void:
 
 # Returning from these helpers completes every owned temporary's drop
 # before run detaches or publishes this instance's candidate buffer.
-fn produce[T < ?Copy](block: usize) -> void:
+fn produce[T](block: usize) -> void:
     code := Ptr::[fn() -> T] { address: block + WORK }.read()
     Ptr::[T] { address: block + RESULT }.write(code())
 
 # A refused host spawn leaves this instance alive. Separate the result
 # from aliases retained in its garbage before the handle can cross threads.
 # A real worker instead transfers its complete collector, with no result walk.
-fn isolate_result[T < ?Copy](block: usize) -> void:
+fn isolate_result[T](block: usize) -> void:
     unique(Ptr::[T] { address: block + RESULT }.as_mut())
 
-fn discard[T < ?Copy](block: usize) -> void:
+fn discard[T](block: usize) -> void:
     _ := Ptr::[T] { address: block + RESULT }.read()
 
 # A thread's last step, once its work returned and its instance freed

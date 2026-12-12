@@ -1,9 +1,9 @@
 # @dump: diagnostics
 # Shared substitution keeps composite aliases and defaults in the active body's pool.
 type Values[T] = List[T]
-type Defaulted[T, U < ?Copy = List[T]] = (T, U)
+type Defaulted[T, U = List[T]] = (T, U)
 
-struct Pair[T, U < ?Copy = List[T]]:
+struct Pair[T, U = List[T]]:
     first: T
     rest: U
 

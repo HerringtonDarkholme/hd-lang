@@ -7,7 +7,7 @@ fn lists(flag: bool):
 fn maps(flag: bool):
     if flag: { "a": 1 } else: {}
 
-fn identity[T < ?Copy](value: T) -> T:
+fn identity[T](value: T) -> T:
     value
 
 fn boxed() -> *List[i32]:

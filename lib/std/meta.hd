@@ -16,7 +16,7 @@ use std.rt.{address_of, Ptr}
 ## A trait with no members that says what may cross into one kind of domain.
 ## A trait that names it as a supertrait is a marker.
 ## See [module.marker.definition](../../spec/lang/10-modules.md#r-module.marker.definition).
-pub trait Marker < ?Copy
+pub trait Marker
 
 ## A value that may be copied, moved or lent to another thread of the same memory.
 ## See [module.marker.send](../../spec/lang/10-modules.md#r-module.marker.send).
@@ -106,18 +106,18 @@ pub use std.rt.{InlineHint, inline, Cold, cold}
 
 ## The sealed trait of types with a runtime identity, which the compiler supplies.
 ## See [module.prelude.inspect-reference-api](../../spec/lang/10-modules.md#r-module.prelude.inspect-reference-api).
-pub trait Inspectable < ?Copy:
+pub trait Inspectable:
     fn runtime_type(&self) -> TypeId
 
 impl dyn Inspectable:
     ## Recovers the original shared reference when its concrete type is `T`.
     @intrinsic("downcast_ref")
-    pub fn downcast_ref[T < ?Copy & Inspectable](&self) -> (&T)?:
+    pub fn downcast_ref[T < Inspectable](&self) -> (&T)?:
         panic("intrinsic")
 
     ## Recovers the original mutable reference when its concrete type is `T`.
     @intrinsic("downcast_mut")
-    pub fn downcast_mut[T < ?Copy & Inspectable](&mut self) -> (&mut T)?:
+    pub fn downcast_mut[T < Inspectable](&mut self) -> (&mut T)?:
         panic("intrinsic")
 
 # One canonical descriptor per identity in the compiled program. The
@@ -143,7 +143,7 @@ impl Sync for TypeId
 impl TypeId:
     ## The `TypeId` of `T`.
     @intrinsic("type_id_of")
-    pub fn of[T < ?Copy & Inspectable]() -> TypeId:
+    pub fn of[T < Inspectable]() -> TypeId:
         panic("intrinsic")
 
 # Keep handwritten Eq: descriptor identity ignores the descriptive name.
@@ -154,7 +154,7 @@ impl Eq for TypeId:
 # The descriptor address is deterministic within a build, as TypeId's
 # equality and hash promise. It is not a cross-build or boundary tag.
 impl Hash for TypeId:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
         self.info.address.hash(state)
 
 # Keep handwritten Display: display only the descriptive type name; this is not an Error.
@@ -301,11 +301,11 @@ pub enum SelfRef:
 # handle is one address that no count changes.
 ## A member's handle: a reference to its `FieldRecord`, which holds its `Member` information plus the calls a template needs.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub type Field[HdS < ?Copy, HdF < ?Copy] = *FieldRecord[HdS, HdF]
+pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 
 ## What a member's handle refers to: its `Member` information plus the calls a template needs.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub struct FieldRecord[HdS < ?Copy, HdF < ?Copy]:
+pub struct FieldRecord[HdS, HdF]:
     ## The member's information.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
     pub info: Member
@@ -313,7 +313,7 @@ pub struct FieldRecord[HdS < ?Copy, HdF < ?Copy]:
     hd_has_default: bool
     hd_default: fn() -> HdF?
 
-impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF]:
+impl[HdS, HdF] FieldRecord[HdS, HdF]:
     ## Reads the member's value from `s`.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
     pub fn get['a](&self, s: &'a HdS) -> &'a HdF:
@@ -339,17 +339,17 @@ impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF]:
 # compiler builds once per instance in static data.
 ## A variant's handle: a reference to its `VariantRecord`, which holds its `VariantInfo` plus the check that a value holds it.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub type Variant[HdS < ?Copy] = *VariantRecord[HdS]
+pub type Variant[HdS] = *VariantRecord[HdS]
 
 ## What a variant's handle refers to: its `VariantInfo` plus the check that a value holds it.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub struct VariantRecord[HdS < ?Copy]:
+pub struct VariantRecord[HdS]:
     ## The variant's information.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
     pub info: VariantInfo
     hd_holds: fn(&HdS) -> bool
 
-impl[HdS < ?Copy] VariantRecord[HdS]:
+impl[HdS] VariantRecord[HdS]:
     ## Whether `s` holds this variant.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
     pub fn holds(&self, s: &HdS) -> bool:
@@ -359,28 +359,28 @@ impl[HdS < ?Copy] VariantRecord[HdS]:
 # its address is its id, as a `TypeId` is its descriptor's address.
 ## A found member's key: a reference to its `KeyRecord`.
 ## See [annot.structure.members.key-entry](../../spec/lang/14-annotations.md#r-annot.structure.members.key-entry).
-pub type Key[HdS < ?Copy] = *KeyRecord[HdS]
+pub type Key[HdS] = *KeyRecord[HdS]
 
 ## What a member's key refers to: the member's information and target type.
 ## See [annot.structure.members.key-entry](../../spec/lang/14-annotations.md#r-annot.structure.members.key-entry).
-pub struct KeyRecord[HdS < ?Copy]:
+pub struct KeyRecord[HdS]:
     pub info: Member
     hd_type: fn(HdS) -> bool
 
 ## The members of the type being derived: a reference to their `MembersRecord`.
 ## See [annot.structure.members.at-option](../../spec/lang/14-annotations.md#r-annot.structure.members.at-option).
-pub type Members[HdS < ?Copy] = *MembersRecord[HdS]
+pub type Members[HdS] = *MembersRecord[HdS]
 
 # `hd_keys[k]` is the key of `infos[k]`.
 ## What a member directory refers to: the members, which a template looks up by position or by a match.
 ## See [annot.structure.members.at-option](../../spec/lang/14-annotations.md#r-annot.structure.members.at-option).
-pub struct MembersRecord[HdS < ?Copy]:
+pub struct MembersRecord[HdS]:
     ## The members' information, in order.
     ## See [annot.structure.members.at-option](../../spec/lang/14-annotations.md#r-annot.structure.members.at-option).
     pub infos: List[Member]
     hd_keys: List[Key[HdS]]
 
-impl[HdS < ?Copy] MembersRecord[HdS]:
+impl[HdS] MembersRecord[HdS]:
     ## The directory's id: one `usize` per member directory in the program, the same at every use of it, which a reader keys its per-type tables by.
     ## See [annot.structure.members.id](../../spec/lang/14-annotations.md#r-annot.structure.members.id).
     pub fn id(&self) -> usize:
@@ -416,36 +416,36 @@ impl[HdS < ?Copy] MembersRecord[HdS]:
 # (annot.structure.protocol-ref), so a struct walker changes in place.
 ## The protocol that walks a value variant and member by member.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub trait Walker[S < ?Copy] < ?Copy:
+pub trait Walker[S]:
     type Error
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]:
         self.variant(v)
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]:
+    fn data_member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]:
         self.member(h, value)
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
     fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, Self::Error]:
         self.member(h, items)
 
 ## The protocol that describes a type variant and member by member, without a value.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub trait Describer[S < ?Copy] < ?Copy:
+pub trait Describer[S]:
     type Error
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
 
 ## The protocol that builds a value: it chooses a variant and supplies each member.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub trait Source[S < ?Copy] < ?Copy:
+pub trait Source[S]:
     type Error
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]:
         self.variant([choice])
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], Self::Error]
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
-    fn data_member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]:
+    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]:
         self.member(h, previous)
-    fn member[F < ?Copy](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
 
 # A fact on a source implementation: generated `build` fills each member
 # that declares a default from it and never offers that member to the

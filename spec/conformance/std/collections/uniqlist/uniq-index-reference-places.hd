@@ -7,7 +7,7 @@ struct Conn:
 
 impl !Copy for Conn
 
-fn selected[C < ?Copy & IndexMut[usize]](pool: &mut C) -> &mut C::Out:
+fn selected[C < IndexMut[usize]](pool: &mut C) -> &mut C::Out:
     &mut pool[0]
 
 pub fn main() -> void:

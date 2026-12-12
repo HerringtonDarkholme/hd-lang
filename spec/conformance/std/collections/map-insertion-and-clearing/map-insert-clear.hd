@@ -14,7 +14,7 @@ impl Eq for Key:
         self.number == other.number
 
 impl Hash for Key:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
         self.calls.count += 1
         state.write_i32(self.number)
 

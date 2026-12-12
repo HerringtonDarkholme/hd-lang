@@ -26,7 +26,7 @@ See [ref.copy.marker](../../../spec/lang/13-values-and-references.md#r-ref.copy.
 ## `Clone`
 
 ```hd
-pub trait Clone < ?Copy:
+pub trait Clone:
     fn clone(&self) -> Self
 ```
 
@@ -47,7 +47,7 @@ See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone
 ## `Eq`
 
 ```hd
-pub trait Eq < ?Copy:
+pub trait Eq:
     fn eq(&self, other: &Self) -> bool
 ```
 
@@ -58,7 +58,7 @@ See [trait.cmp.equality](../../../spec/lang/09-traits.md#r-trait.cmp.equality).
 ## `Hasher`
 
 ```hd
-pub trait Hasher < ?Copy:
+pub trait Hasher:
     fn write(&mut self, bytes: List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
     fn write_u16(&mut self, value: u16) -> void
@@ -179,8 +179,8 @@ See [trait.hash.typed-methods](../../../spec/lang/09-traits.md#r-trait.hash.type
 ## `Hash`
 
 ```hd
-pub trait Hash < ?Copy:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void
+pub trait Hash:
+    fn hash[H < Hasher](&self, state: &mut H) -> void
 ```
 
 A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.

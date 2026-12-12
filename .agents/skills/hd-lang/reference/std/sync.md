@@ -23,7 +23,7 @@ Shared ownership and shared state across threads.
 ## `Arc`
 
 ```hd
-pub struct Arc[T < ?Copy]:
+pub struct Arc[T]:
     # private fields omitted
 ```
 
@@ -114,7 +114,7 @@ See [std-sync.arc.try-unwrap](spec/std/sync.md#r-std-sync.arc.try-unwrap).
 ## `Weak`
 
 ```hd
-pub struct Weak[T < ?Copy]:
+pub struct Weak[T]:
     # private fields omitted
 ```
 
@@ -363,7 +363,7 @@ See [std-sync.atomic.max](spec/std/sync.md#r-std-sync.atomic.max).
 ## `Mutex`
 
 ```hd
-pub struct Mutex[T < ?Copy & Send & Sync]:
+pub struct Mutex[T < Send & Sync]:
     # private fields omitted
 ```
 
@@ -384,7 +384,7 @@ See [std-sync.mutex.new](spec/std/sync.md#r-std-sync.mutex.new).
 ### `Mutex.lock`
 
 ```hd
-pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R
+pub fn lock[R](&self, body: fn(&mut T) -> R) -> R
 ```
 
 Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
@@ -394,7 +394,7 @@ See [std-sync.mutex.lock](spec/std/sync.md#r-std-sync.mutex.lock).
 ### `Mutex.try_lock`
 
 ```hd
-pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?
+pub fn try_lock[R](&self, body: fn(&mut T) -> R) -> R?
 ```
 
 Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
@@ -445,7 +445,7 @@ See [std-sync.condvar.new](spec/std/sync.md#r-std-sync.condvar.new).
 ### `Condvar.wait_while`
 
 ```hd
-pub fn wait_while[T < ?Copy & Send & Sync, R < ?Copy](
+pub fn wait_while[T < Send & Sync, R](
     &self,
     mutex: &Mutex[T],
     condition: fn(&mut T) -> bool,
@@ -532,7 +532,7 @@ See [std-sync.barrier.leader](spec/std/sync.md#r-std-sync.barrier.leader).
 ## `AsyncMutex`
 
 ```hd
-pub struct AsyncMutex[T < ?Copy]:
+pub struct AsyncMutex[T]:
     # private fields omitted
 ```
 
@@ -553,7 +553,7 @@ See [std-sync.async-mutex.new](spec/std/sync.md#r-std-sync.async-mutex.new).
 ### `AsyncMutex.lock`
 
 ```hd
-pub fn lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S
+pub fn lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S
 ```
 
 Suspends until the lock is this task's, then calls `body` with the value and returns its result. `body` may suspend; the lock ends when it returns or is cancelled.
@@ -563,7 +563,7 @@ See [std-sync.async-mutex.lock](spec/std/sync.md#r-std-sync.async-mutex.lock).
 ### `AsyncMutex.try_lock`
 
 ```hd
-pub fn try_lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S
+pub fn try_lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S
 ```
 
 Calls `body` as `lock!` does when no task holds the lock; else `.None` at once, without calling it.
@@ -593,7 +593,7 @@ See [std-sync.async-mutex.get-mut](spec/std/sync.md#r-std-sync.async-mutex.get-m
 ## `OnceLock`
 
 ```hd
-pub struct OnceLock[T < ?Copy]:
+pub struct OnceLock[T]:
     # private fields omitted
 ```
 
@@ -654,7 +654,7 @@ See [std-sync.once.into-inner](spec/std/sync.md#r-std-sync.once.into-inner).
 ## `LazyLock`
 
 ```hd
-pub struct LazyLock[T < ?Copy]:
+pub struct LazyLock[T]:
     # private fields omitted
 ```
 
@@ -685,7 +685,7 @@ See [std-sync.lazy.get](spec/std/sync.md#r-std-sync.lazy.get).
 ## `RwLock`
 
 ```hd
-pub struct RwLock[T < ?Copy]:
+pub struct RwLock[T]:
     # private fields omitted
 ```
 
@@ -706,7 +706,7 @@ See [std-sync.rwlock.new](spec/std/sync.md#r-std-sync.rwlock.new).
 ### `RwLock.read`
 
 ```hd
-pub fn read[R < ?Copy](&self, body: fn(&T) -> R) -> R
+pub fn read[R](&self, body: fn(&T) -> R) -> R
 ```
 
 Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
@@ -716,7 +716,7 @@ See [std-sync.rwlock.read](spec/std/sync.md#r-std-sync.rwlock.read).
 ### `RwLock.write`
 
 ```hd
-pub fn write[R < ?Copy](&self, body: fn(&mut T) -> R) -> R
+pub fn write[R](&self, body: fn(&mut T) -> R) -> R
 ```
 
 Waits until no thread reads or writes, then calls `body` with the value and returns its result.

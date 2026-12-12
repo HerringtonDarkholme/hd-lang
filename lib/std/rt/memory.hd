@@ -12,7 +12,7 @@ use std.rt.cycle.hold_room
 # The address is used only while the original place remains alive. Std uses
 # it for static member IDs and borrowed, stack-resident scalar scratch.
 @intrinsic("mem_ref_address")
-pub fn address_of[T < ?Copy](target: &T) -> usize:
+pub fn address_of[T](target: &T) -> usize:
     panic("intrinsic")
 
 @intrinsic("mem_pages")
@@ -201,11 +201,11 @@ pub fn atomic_fence() -> void:
 
 ## The address of a value of type `T` in the heap. A copy of a `Ptr[T]` copies the address, never the value.
 ## See [module.rt.ptr.type](../../../spec/lang/10-modules.md#r-module.rt.ptr.type).
-pub struct Ptr[T < ?Copy]:
+pub struct Ptr[T]:
     ## The address of the value's first byte.
     pub address: usize
 
-impl[T < ?Copy] Ptr[T]:
+impl[T] Ptr[T]:
     ## Moves the value at the address out and gives it; the heap there then holds none.
     ## See [module.rt.ptr.read](../../../spec/lang/10-modules.md#r-module.rt.ptr.read).
     @intrinsic("ptr_read")
@@ -239,32 +239,32 @@ impl[T < ?Copy] Ptr[T]:
 ## The number of heap bytes one value of `T` takes.
 ## See [module.rt.ptr.size-of](../../../spec/lang/10-modules.md#r-module.rt.ptr.size-of).
 @intrinsic("ptr_size_of")
-pub fn size_of[T < ?Copy]() -> usize:
+pub fn size_of[T]() -> usize:
     panic("intrinsic")
 
 ## The alignment, in bytes, at which the heap places a value of `T`.
 ## See [module.rt.ptr.align-of](../../../spec/lang/10-modules.md#r-module.rt.ptr.align-of).
 @intrinsic("ptr_align_of")
-pub fn align_of[T < ?Copy]() -> usize:
+pub fn align_of[T]() -> usize:
     panic("intrinsic")
 
 ## Whether dropping a value of `T` does anything: it holds a counted reference or a `Drop` value.
 ## See [module.rt.ptr.needs-drop](../../../spec/lang/10-modules.md#r-module.rt.ptr.needs-drop).
 @intrinsic("ptr_needs_drop")
-pub fn needs_drop[T < ?Copy]() -> bool:
+pub fn needs_drop[T]() -> bool:
     panic("intrinsic")
 
 ## Raw memory with one owner: room for `capacity()` values of `T`. It knows nothing about the values in it: dropping it frees the room and drops none of them.
 ## See [module.rt.buffer.type](../../../spec/lang/10-modules.md#r-module.rt.buffer.type).
-pub struct Buffer[T < ?Copy]:
+pub struct Buffer[T]:
     # The room's first value: the field's type names `T`, so a marker
     # reads the buffer's values as its parts (`module.marker.structural`).
     ptr: Ptr[T]
     capacity: usize
 
-impl[T < ?Copy] !Copy for Buffer[T]
+impl[T] !Copy for Buffer[T]
 
-impl[T < ?Copy] Buffer[T]:
+impl[T] Buffer[T]:
     ## A new buffer with room for `capacity` values of `T`, whose bytes hold no value yet.
     ## See [module.rt.buffer.new](../../../spec/lang/10-modules.md#r-module.rt.buffer.new).
     pub fn new(capacity: usize) -> Buffer[T]:
@@ -304,7 +304,7 @@ impl[T < ?Copy] Buffer[T]:
         self.ptr = Ptr::[T] { address: next }
         self.capacity = capacity
 
-impl[T < ?Copy] Drop for Buffer[T]:
+impl[T] Drop for Buffer[T]:
     # module.rt.drop.caller-read: the hook frees only its own room, which
     # the holder's references into it borrow, so none is live here.
     fn drop(&mut self) -> void:
@@ -313,7 +313,7 @@ impl[T < ?Copy] Drop for Buffer[T]:
 
 ## A collection whose values of `T` sit one after another in the heap: a host boundary reads them at `span_base()`, `span_len()` of them.
 ## See [module.rt.as-span.decl](../../../spec/lang/10-modules.md#r-module.rt.as-span.decl).
-pub trait AsSpan[T < ?Copy] < ?Copy:
+pub trait AsSpan[T]:
     ## The place of the first value.
     fn span_base(&self) -> Ptr[T]
     ## How many values follow it.
@@ -321,16 +321,16 @@ pub trait AsSpan[T < ?Copy] < ?Copy:
 
 ## An owning cursor over values of `T` in a room of its own: it hands them over by move, front first, and frees the room when dropped, dropping the values it still holds.
 ## See [module.rt.run.type](../../../spec/lang/10-modules.md#r-module.rt.run.type).
-pub struct Run[T < ?Copy]:
+pub struct Run[T]:
     buffer: Buffer[T]
     at: usize
     end: usize
 
-impl[T < ?Copy] !Copy for Run[T]
+impl[T] !Copy for Run[T]
 
 ## The run of the first `len` values of the room at `address`, which `room(len, size_of[T]())` made and whose values the caller wrote: the run owns them and the room.
 ## See [module.rt.run.of-room](../../../spec/lang/10-modules.md#r-module.rt.run.of-room).
-pub fn run_of_room[T < ?Copy](address: usize, len: usize) -> Run[T]:
+pub fn run_of_room[T](address: usize, len: usize) -> Run[T]:
     Run::[T] {
         buffer: Buffer::[T] { ptr: Ptr::[T] { address: address }, capacity: len },
         at: 0,
@@ -338,14 +338,14 @@ pub fn run_of_room[T < ?Copy](address: usize, len: usize) -> Run[T]:
     }
 
 ## The room of `run` and how many values it holds, when the run still holds every value it was made with, else `.None`: the caller then owns them and the room, and the run holds none.
-pub fn room_of_run[T < ?Copy](run: &mut Run[T]) -> (Buffer[T], usize)?:
+pub fn room_of_run[T](run: &mut Run[T]) -> (Buffer[T], usize)?:
     if run.at != 0:
         return .None
     len := run.end
     run.at = len
     .Some((run.buffer.take(), len))
 
-impl[T < ?Copy] Run[T]:
+impl[T] Run[T]:
     ## The place of the first value the run still holds.
     ## See [module.rt.run.rest](../../../spec/lang/10-modules.md#r-module.rt.run.rest).
     pub fn rest(&self) -> Ptr[T]:
@@ -371,7 +371,7 @@ impl[T < ?Copy] Run[T]:
         .Some(self.buffer.at(index).read())
 
 # The values still held drop first; the buffer field then frees the room.
-impl[T < ?Copy] Drop for Run[T]:
+impl[T] Drop for Run[T]:
     fn drop(&mut self) -> void:
         let index = self.at
         while index < self.end:

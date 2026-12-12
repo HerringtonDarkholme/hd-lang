@@ -11,7 +11,7 @@ fn length(values: List[i32], extra: usize) -> usize:
 
 @inline(.Never)
 # subject
-fn spread[Args < ?Copy & Tuple](callback: Fn[Args, usize, $()], arguments: Args) -> usize:
+fn spread[Args < Tuple](callback: Fn[Args, usize, $()], arguments: Args) -> usize:
     callback(arguments...)
 
 @inline(.Never)

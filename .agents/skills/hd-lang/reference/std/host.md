@@ -73,7 +73,7 @@ See [std-host.signals.scripted](spec/std/host.md#r-std-host.signals.scripted).
 ## `Env`
 
 ```hd
-pub trait Env < ?Copy:
+pub trait Env:
     fn get(&self, name: string) -> string?
     fn names(&self) -> List[string]
     fn vars(&self) -> List[(string, string)]
@@ -126,7 +126,7 @@ See [std-host.env-as.shared-error-signature](spec/std/host.md#r-std-host.env-as.
 ## `env_decode`
 
 ```hd
-pub fn env_decode[T < ?Copy & Deserialize](prefix: string = "") -> Result[T, HostError] $ Env
+pub fn env_decode[T < Deserialize](prefix: string = "") -> Result[T, HostError] $ Env
 ```
 
 Reads a record from its declared environment variables through Deserialize.
@@ -172,7 +172,7 @@ See [std-host.map-env.new](spec/std/host.md#r-std-host.map-env.new).
 ## `Sys`
 
 ```hd
-pub trait Sys < ?Copy:
+pub trait Sys:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]

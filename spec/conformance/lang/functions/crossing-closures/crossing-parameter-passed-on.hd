@@ -2,10 +2,10 @@
 # Spec 07 Crossing Closures: fn.crossing.literal, fn.crossing.parameter.uses.
 use std.meta.Wire
 
-fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn run[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
-fn logged[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn logged[T < Wire](code: fn() -> T + Wire) -> T:
     run(code)
 
 fn demo(n: i32) -> i32:

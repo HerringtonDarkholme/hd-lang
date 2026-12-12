@@ -1295,7 +1295,7 @@ impl Debug for JsonObject:
 # The `Json` of a value (r-std-json.to-json.fallible).
 ## The `Json` that `value`'s `serialize` writes, or its first write error.
 ## See [std-json.to-json.fallible](../../../spec/std/json.md#r-std-json.to-json.fallible).
-pub fn to_json[T < ?Copy & Serialize](value: T) -> Result[Json, JsonWriteError]:
+pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]:
     writer := &mut JsonWriter {
         result: Json.Null,
         pending: "",
@@ -1311,7 +1311,7 @@ pub fn to_json[T < ?Copy & Serialize](value: T) -> Result[Json, JsonWriteError]:
 # (r-std-json.from-json).
 ## The `T` that `T::deserialize` reads from `value`, or the first error it finds.
 ## See [std-json.from-json](../../../spec/std/json.md#r-std-json.from-json).
-pub fn from_json[T < ?Copy & Deserialize](value: Json) -> Result[T, JsonError]:
+pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]:
     let mut reader = JsonReader::new(value)
     T::deserialize(&mut reader)
 
@@ -1320,7 +1320,7 @@ pub fn from_json[T < ?Copy & Deserialize](value: Json) -> Result[T, JsonError]:
 # does not write directly goes through the tree, which defines the text.
 ## The compact JSON text of `value`, or its first write error.
 ## See [std-json.encode.fallible](../../../spec/std/json.md#r-std-json.encode.fallible).
-pub fn encode[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
+pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]:
     if T::regular():
         let mut writer = TextWriter::[TrustedText]::new(false)
         _ := value.serialize(&mut writer)
@@ -1336,7 +1336,7 @@ pub fn encode[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]
 # falls back.
 ## The pretty JSON text of `value`, or its first write error.
 ## See [std-json.encode-pretty.fallible](../../../spec/std/json.md#r-std-json.encode-pretty.fallible).
-pub fn encode_pretty[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
+pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]:
     if T::regular():
         let mut writer = TextWriter::[TrustedText]::new(true)
         _ := value.serialize(&mut writer)
@@ -1350,7 +1350,7 @@ pub fn encode_pretty[T < ?Copy & Serialize](value: T) -> Result[string, JsonWrit
 # Read the text once through the typed deserializer (r-std-json.decode.direct.v2).
 ## Reads a typed value from JSON text in one pass.
 ## See [std-json.decode.direct.v2](../../../spec/std/json.md#r-std-json.decode.direct.v2).
-pub fn decode[T < ?Copy & Deserialize](text: string) -> Result[T, JsonError]:
+pub fn decode[T < Deserialize](text: string) -> Result[T, JsonError]:
     # One pass: the key-loop reader reads the text in order, and the
     # derived walk takes the keys in any order. Only a failed or unfinished
     # read goes on: a syntax error anywhere in the text wins over the
@@ -1377,7 +1377,7 @@ impl Serialize for Json:
     fn regular() -> bool:
         true
 
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         match self:
             .Null => out.null()
             .Bool(flag) => out.bool(flag)
@@ -1405,7 +1405,7 @@ impl Serialize for Json:
 
 # Keep handwritten Deserialize: read the JSON value itself, not an externally tagged enum.
 impl Deserialize for Json:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Json, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Json, R::Error]:
         match input.peek()?:
             .Null =>
                 _ := input.is_null()?
@@ -3444,7 +3444,7 @@ impl Deserializer for JsonReader:
         self.inline_objects[last] = .Some(buffer)
         .Ok(())
 
-    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
+    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
         last := self.top()?
         buffer := match self.inline_objects[last]:
             .Some(found) => found
@@ -3493,11 +3493,11 @@ impl Deserializer for JsonReader:
 # `regular()` holds never calls it. These stay last so no existing item ID
 # changes.
 @cold
-fn encode_fallback[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
+fn encode_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
     .Ok("${to_json(value)?}")
 
 @cold
-fn encode_pretty_fallback[T < ?Copy & Serialize](value: T) -> Result[string, JsonWriteError]:
+fn encode_pretty_fallback[T < Serialize](value: T) -> Result[string, JsonWriteError]:
     .Ok(to_json(value)?.pretty())
 
 # ---------------------------------------------------------------------------
@@ -4600,7 +4600,7 @@ impl Deserializer for StreamReader:
             self.store_inline(top, .Some(InlineObject::new()))
         .Ok(())
 
-    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
+    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, JsonError]:
         top := self.top()?
         buffer := match self.inline_object(top):
             .Some(found) => found
@@ -4832,12 +4832,12 @@ pub enum StreamError:
 
 ## Returns the cursor that decodes the JSON texts of `source` one at a time.
 ## See [std-json.stream.decl](../../../spec/std/json.md#r-std-json.stream.decl).
-pub fn decode_stream[R < ?Copy & Read](source: R) -> JsonStream[R]:
+pub fn decode_stream[R < Read](source: R) -> JsonStream[R]:
     JsonStream { source: source, buffer: [], at: 0, offset: 0, failed: false }
 
 ## The JSON texts of a `Read` source, separated by optional whitespace; `next!` decodes the next one.
 ## See [std-json.stream.decl](../../../spec/std/json.md#r-std-json.stream.decl).
-pub struct JsonStream[R < ?Copy & Read]:
+pub struct JsonStream[R < Read]:
     source: R
     # The chunk last read, its first unread byte, and the stream offset of
     # its first byte.
@@ -4846,10 +4846,10 @@ pub struct JsonStream[R < ?Copy & Read]:
     offset: usize
     failed: bool
 
-impl[R < ?Copy & Read] JsonStream[R]:
+impl[R < Read] JsonStream[R]:
     ## Returns the next value as a `T`, its error, or `.None` at the end of the source or after an error.
     ## See [std-json.stream.next](../../../spec/std/json.md#r-std-json.stream.next).
-    pub fn next![T < ?Copy & Deserialize](&mut self) -> Result[T, StreamError]?:
+    pub fn next![T < Deserialize](&mut self) -> Result[T, StreamError]?:
         if self.failed:
             return .None
         let found = match self.frame!():

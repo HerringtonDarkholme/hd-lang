@@ -51,7 +51,7 @@ struct Guarded:
     value: i64
 
 impl Deserialize for Guarded:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Guarded, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Guarded, R::Error]:
         input.begin_map()?
         _ := input.next_key()?
         .Ok(Guarded { value: input.int("i64")? })

@@ -11,7 +11,7 @@ Authenticated encryption over AES: AES-GCM.
 ## `Block`
 
 ```hd
-pub trait Block < ?Copy:
+pub trait Block:
     fn block_size(&self) -> usize
     fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
 ```
@@ -37,7 +37,7 @@ See [std-crypto-cipher.error](../../../spec/std/crypto-cipher.md#r-std-crypto-ci
 ## `Gcm`
 
 ```hd
-pub struct Gcm[B < ?Copy & Block]:
+pub struct Gcm[B < Block]:
     # private fields omitted
 ```
 
@@ -123,7 +123,7 @@ See [std-crypto-cipher.gcm.open](../../../spec/std/crypto-cipher.md#r-std-crypto
 ## `Ctr`
 
 ```hd
-pub struct Ctr[B < ?Copy & Block]:
+pub struct Ctr[B < Block]:
     # private fields omitted
 ```
 

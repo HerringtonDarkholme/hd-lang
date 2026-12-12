@@ -7,7 +7,7 @@ use std.meta.annotate
 @annotate::[F](.Fn)
 struct Handler[F]: pass
 
-fn handler[R < ?Copy]() -> Handler[fn(i64) -> R]:
+fn handler[R]() -> Handler[fn(i64) -> R]:
     Handler::[fn(i64) -> R] {}
 
 @handler

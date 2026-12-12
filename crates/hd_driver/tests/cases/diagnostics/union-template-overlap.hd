@@ -4,21 +4,21 @@
 # template conflicts with explicit implementations of that same trait.
 use std.meta.{Field, Structure, UnionType, Variant, Walker}
 
-trait Probe < ?Copy:
+trait Probe:
     fn eq(&self, other: &Self) -> bool
 
 struct Noop: pass
 
-impl[S < ?Copy] Walker[S] for Noop:
+impl[S] Walker[S] for Noop:
     type Error = never
 
     fn variant(&mut self, value: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy](&mut self, field: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F](&mut self, field: Field[S, F], value: &F) -> Result[void, never]:
         .Ok(())
 
-impl[T < ?Copy & UnionType] Probe for T by Structure:
+impl[T < UnionType] Probe for T by Structure:
     fn eq(&self, other: &Self) -> bool:
         let mut walker = Noop {}
         _ := Structure::walk(self, &mut walker)

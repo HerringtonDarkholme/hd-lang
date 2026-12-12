@@ -140,7 +140,7 @@ fn read_id(p: Part) -> i32: i32(p.id.len())
 fn read_big(b: Big) -> i32: b.f1 + i32(b.name.len())
 
 @inline(.Never)
-fn read_any[T < ?Copy](x: T) -> i32: 1
+fn read_any[T](x: T) -> i32: 1
 
 impl Part:
     @inline(.Never)

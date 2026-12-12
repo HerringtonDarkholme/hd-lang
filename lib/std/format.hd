@@ -19,7 +19,7 @@ use std.float_text_internal.{f32_text, f64_text}
 # (spec/lang/05-expressions.md#string-interpolation).
 ## The canonical text trait: string interpolation writes a value through it.
 ## See [expr.interp.display](../../spec/lang/05-expressions.md#r-expr.interp.display).
-pub trait Display < ?Copy:
+pub trait Display:
     fn to_string(&self) -> string
 
     # Interpolation writes a value through `write`
@@ -34,24 +34,24 @@ pub trait Display < ?Copy:
 
 ## The debug-text trait: `debug(value)` and `dbg` write a value through it, field by field.
 ## See [trait.debug.module](../../spec/lang/09-traits.md#r-trait.debug.module).
-pub trait Debug < ?Copy:
+pub trait Debug:
     fn debug(&self, out: *mut DebugWriter) -> void
 
 # A union's Display forwards directly to its active payload.
-struct UnionText[S < ?Copy]:
+struct UnionText[S]:
     pub text: string
 
-impl[S < ?Copy] Walker[S] for UnionText[S]:
+impl[S] Walker[S] for UnionText[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy & Display](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Display](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.text = value.to_string()
         .Ok(())
 
-impl[T < ?Copy & UnionType] Display for T by Structure:
+impl[T < UnionType] Display for T by Structure:
     fn to_string(&self) -> string:
         let mut w = UnionText::[T] { text: "" }
         _ := Structure::walk(self, &mut w)
@@ -417,7 +417,7 @@ impl Display for string:
 # (r-std-format.display.reference), as Rust's `&T` does, and its `write`
 # runs the referent's (r-std-format.display.reference.write).
 # Keep handwritten Display: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Display] Display for *T:
+impl[T < Display] Display for *T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
@@ -425,7 +425,7 @@ impl[T < ?Copy & Display] Display for *T:
         (*(*self)).write(out)
 
 # Keep handwritten Display: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Display] Display for *mut T:
+impl[T < Display] Display for *mut T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
@@ -433,7 +433,7 @@ impl[T < ?Copy & Display] Display for *mut T:
         (*(*self)).write(out)
 
 # Keep handwritten Display: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Display] Display for &T:
+impl[T < Display] Display for &T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
@@ -441,7 +441,7 @@ impl[T < ?Copy & Display] Display for &T:
         (*(*self)).write(out)
 
 # Keep handwritten Display: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Display] Display for &mut T:
+impl[T < Display] Display for &mut T:
     fn to_string(&self) -> string:
         (*(*self)).to_string()
 
@@ -662,34 +662,34 @@ impl Debug for string:
 # reference (r-std-format.debug.reference-noncopy), so a derived `Debug` prints a
 # tree through its `&` links. A cycle runs until the stack is exhausted.
 # Keep handwritten Debug: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Debug] Debug for *T:
+impl[T < Debug] Debug for *T:
     fn debug(&self, out: *mut DebugWriter) -> void:
         (*(*self)).debug(out)
 
 # Keep handwritten Debug: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Debug] Debug for *mut T:
+impl[T < Debug] Debug for *mut T:
     fn debug(&self, out: *mut DebugWriter) -> void:
         (*(*self)).debug(out)
 
 # Keep handwritten Debug: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Debug] Debug for &T:
+impl[T < Debug] Debug for &T:
     fn debug(&self, out: *mut DebugWriter) -> void:
         (*(*self)).debug(out)
 
 # Keep handwritten Debug: delegate through the reference; structural derivation is for its referent.
-impl[T < ?Copy & Debug] Debug for &mut T:
+impl[T < Debug] Debug for &mut T:
     fn debug(&self, out: *mut DebugWriter) -> void:
         (*(*self)).debug(out)
 
 # Keep handwritten Debug: render builtin variants, which have no declaration to decorate.
-impl[T < ?Copy & Debug] Debug for T?:
+impl[T < Debug] Debug for T?:
     fn debug(&self, out: *mut DebugWriter) -> void:
         match self:
             .Some(value) => out.debug_tuple("Option.Some").field(value).finish()
             .None => out.write("Option.None")
 
 # Keep handwritten Debug: render builtin variants, which have no declaration to decorate.
-impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E]:
+impl[T < Debug, E < Debug] Debug for Result[T, E]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         match self:
             .Ok(value) => out.debug_tuple("Result.Ok").field(value).finish()
@@ -707,7 +707,7 @@ impl[K < Copy & Debug & Eq & Hash, V < Debug] Debug for Map[K, V]:
 # `Debug` writes for `value` (spec/std/format.md#r-std-format.debug.render).
 ## Returns the text that `Debug` writes for `value`: stable, field by field, multi-line, and consistently indented.
 ## See [std-format.debug.render](../../spec/std/format.md#r-std-format.debug.render).
-pub fn debug[T < ?Copy & Debug](value: T) -> string:
+pub fn debug[T < Debug](value: T) -> string:
     # Boxed because Debug builder values store the writer in pointer fields.
     out := box(DebugWriter { parts: [], limited: false, pretty: false, depth: 0, active: [] })
     value.debug(out)
@@ -723,7 +723,7 @@ pub fn debug[T < ?Copy & Debug](value: T) -> string:
 ## Prints each value's debug text with its call site, for troubleshooting.
 ## See [module.dbg.declaration](../../spec/lang/10-modules.md#r-module.dbg.declaration).
 @track_caller
-pub fn dbg[Args < ?Copy & Tuple](values...: Args) -> void:
+pub fn dbg[Args < Tuple](values...: Args) -> void:
     at := Location::caller()
     if !at.in_root_package():
         return
@@ -742,7 +742,7 @@ pub fn dbg[Args < ?Copy & Tuple](values...: Args) -> void:
 # element's text, laid out after the head's width (r-module.dbg.layout).
 # As a `@track_caller` function it passes `dbg`'s record on to `debug_texts`.
 @track_caller
-fn dbg_lines[Args < ?Copy & Tuple](place: string, heads: List[string], values: Args) -> void:
+fn dbg_lines[Args < Tuple](place: string, heads: List[string], values: Args) -> void:
     let mut columns: List[usize] = []
     for head in &heads:
         columns.push(head.len())
@@ -780,7 +780,7 @@ fn dbg_source(text: string) -> string:
 ## See [module.dbg.texts](../../spec/lang/10-modules.md#r-module.dbg.texts).
 @track_caller
 @intrinsic("debug_texts")
-fn debug_texts[Args < ?Copy & Tuple](values: Args, columns: List[usize]) -> List[string]:
+fn debug_texts[Args < Tuple](values: Args, columns: List[usize]) -> List[string]:
     panic("intrinsic")
 
 # Writes one `dbg` line to the program's debug output, which is no effect and
@@ -975,29 +975,29 @@ impl[T] DbgStructural for T by Structure:
         _ := Structure::walk(self, &mut fields)
         fields.tuple.finish()
 
-struct DbgNamed[S < ?Copy]:
+struct DbgNamed[S]:
     pub fields: DebugStruct
 
-impl[S < ?Copy] Walker[S] for DbgNamed[S]:
+impl[S] Walker[S] for DbgNamed[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         _ := self.fields.part(h.info.name, value, dbg_printer::[&F]())
         .Ok(())
 
-struct DbgFields[S < ?Copy]:
+struct DbgFields[S]:
     pub tuple: DebugTuple
 
-impl[S < ?Copy] Walker[S] for DbgFields[S]:
+impl[S] Walker[S] for DbgFields[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         show := dbg_printer::[&F]()
         if h.info.positional:
             _ := self.tuple.part(value, show)
@@ -1018,7 +1018,7 @@ impl[S < ?Copy] Walker[S] for DbgFields[S]:
 # with positional members first and named ones as `name=value`. A first
 # walk reads the variant and counts its members, so the builder is chosen
 # before any field is written.
-impl[T < ?Copy] Debug for T by Structure:
+impl[T] Debug for T by Structure:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut shape = DebugShape::[T] { name: "", of_data: false, members: 0, positional: 0 }
         _ := Structure::walk(self, &mut shape)
@@ -1036,7 +1036,7 @@ impl[T < ?Copy] Debug for T by Structure:
         fields.tuple.finish()
 
 # Union `Debug`: the ordinary enum derivation with `Union._k` case names.
-impl[T < ?Copy & UnionType] Debug for T by Structure:
+impl[T < UnionType] Debug for T by Structure:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut shape = DebugShape::[T] { name: "", of_data: false, members: 0, positional: 0 }
         _ := Structure::walk(self, &mut shape)
@@ -1048,13 +1048,13 @@ impl[T < ?Copy & UnionType] Debug for T by Structure:
 # The value's variant name, and how many of its members are positional.
 # The fields are public because the prototype checks the instantiated
 # walker in the program that uses it.
-struct DebugShape[S < ?Copy]:
+struct DebugShape[S]:
     pub name: string
     pub of_data: bool
     pub members: usize
     pub positional: usize
 
-impl[S < ?Copy] Walker[S] for DebugShape[S]:
+impl[S] Walker[S] for DebugShape[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
@@ -1066,17 +1066,17 @@ impl[S < ?Copy] Walker[S] for DebugShape[S]:
     fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, never]:
         self.member(h, items)
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.members = self.members + 1
         if h.info.positional:
             self.positional = self.positional + 1
         .Ok(())
 
 # Writes each member as a named field.
-struct DebugNamed[S < ?Copy]:
+struct DebugNamed[S]:
     pub fields: DebugStruct
 
-impl[S < ?Copy] Walker[S] for DebugNamed[S]:
+impl[S] Walker[S] for DebugNamed[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
@@ -1087,7 +1087,7 @@ impl[S < ?Copy] Walker[S] for DebugNamed[S]:
     fn rest[T < Debug](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, never]:
         self.member(h, items)
 
-    fn member[F < ?Copy & Debug](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Debug](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         _ := self.fields.field(h.info.name, value)
         .Ok(())
 
@@ -1095,7 +1095,7 @@ impl[S < ?Copy] Walker[S] for DebugNamed[S]:
 # `debug_tuple("")`, a field per element, then `finish`, at every size. The
 # walker implements `rest`, so a rest element's items are fields too
 # (spec/lang/09-traits.md#r-trait.debug.tuples.rest).
-impl[T < ?Copy & Tuple] Debug for T by Structure:
+impl[T < Tuple] Debug for T by Structure:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut w = DebugFields::[T] { tuple: out.debug_tuple("") }
         _ := Structure::walk(self, &mut w)
@@ -1105,16 +1105,16 @@ impl[T < ?Copy & Tuple] Debug for T by Structure:
 # a named one as `name=value`.
 # The field is public because the prototype checks the instantiated walker
 # in the program that uses it.
-struct DebugFields[S < ?Copy]:
+struct DebugFields[S]:
     pub tuple: DebugTuple
 
-impl[S < ?Copy] Walker[S] for DebugFields[S]:
+impl[S] Walker[S] for DebugFields[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy & Debug](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Debug](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         if h.info.positional:
             _ := self.tuple.field(value)
         else:
@@ -1131,7 +1131,7 @@ impl[S < ?Copy] Walker[S] for DebugFields[S]:
 # size. One element ends with a comma, as in `(1,)`
 # (r-expr.interp.std.tuple.one), and a rest element's items are written
 # inline (r-expr.interp.std.tuple.rest-inline).
-impl[T < ?Copy & Tuple] Display for T by Structure:
+impl[T < Tuple] Display for T by Structure:
     fn to_string(&self) -> string:
         let mut w = TupleText::[T] { parts: [] }
         _ := Structure::walk(self, &mut w)
@@ -1143,16 +1143,16 @@ impl[T < ?Copy & Tuple] Display for T by Structure:
 # Each element's text, joined once at the end, since a rest element can
 # hold any number of items. The field is public because the prototype
 # checks the instantiated walker in the program that uses it.
-struct TupleText[S < ?Copy]:
+struct TupleText[S]:
     pub parts: List[string]
 
-impl[S < ?Copy] Walker[S] for TupleText[S]:
+impl[S] Walker[S] for TupleText[S]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy & Display](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Display](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.parts.push("$value")
         .Ok(())
 

@@ -17,23 +17,23 @@ use std.rt.{Buffer, Ptr, copy_bytes, size_of}
 # by a branch on every element. Keep Ord comparisons static; a generic
 # mutable callback is stored inline in DriftByFn, borrowed once through the
 # existing sort kernel. No comparator environment is retained per comparison.
-pub trait DriftOrder[T < ?Copy]:
+pub trait DriftOrder[T]:
     fn less(&mut self, left: &T, right: &T) -> bool
 
 struct DriftByOrd:
     unused: bool
 
-impl[T < ?Copy & Ord] DriftOrder[T] for DriftByOrd:
+impl[T < Ord] DriftOrder[T] for DriftByOrd:
     # `<` is the ascending order `Ord` agrees with (trait.cmp.ord-agree),
     # and a relation with no branch for every primitive.
     @inline
     fn less(&mut self, left: &T, right: &T) -> bool:
         left < right
 
-struct DriftByFn[F < ?Copy]:
+struct DriftByFn[F]:
     compare: F
 
-impl[T < ?Copy, F < ?Copy & FnMut(&T, &T) -> Ordering] DriftOrder[T] for DriftByFn[F]:
+impl[T, F < FnMut(&T, &T) -> Ordering] DriftOrder[T] for DriftByFn[F]:
     @inline
     fn less(&mut self, left: &T, right: &T) -> bool:
         match (self.compare)(left, right):
@@ -44,11 +44,11 @@ impl[T < ?Copy, F < ?Copy & FnMut(&T, &T) -> Ordering] DriftOrder[T] for DriftBy
 # length hidden until the raw moving range is whole again. Both
 # list representations use one non-owning contiguous range, as Swift's
 # sort(by:) does after Array.withUnsafeMutableBufferPointer makes COW unique.
-pub fn sort_storage[T < ?Copy & Ord](items: Ptr[T], size: usize) -> void:
+pub fn sort_storage[T < Ord](items: Ptr[T], size: usize) -> void:
     let mut by = DriftByOrd { unused: false }
     drift_sort(items, size, &mut by)
 
-pub fn sort_storage_by[T < ?Copy, F < ?Copy & FnMut(&T, &T) -> Ordering](
+pub fn sort_storage_by[T, F < FnMut(&T, &T) -> Ordering](
     items: Ptr[T],
     size: usize,
     compare: F,
@@ -60,20 +60,16 @@ pub fn sort_storage_by[T < ?Copy, F < ?Copy & FnMut(&T, &T) -> Ordering](
 # never drops elements or frees storage. Keep the existing kernel's small
 # header-by-reference ABI: passing a bare address regressed Wasmtime's
 # native List sort in the #2914 base/head experiment.
-struct DriftStorage[T < ?Copy]:
+struct DriftStorage[T]:
     data: Ptr[T]
 
-impl[T < ?Copy] DriftStorage[T]:
+impl[T] DriftStorage[T]:
     @inline(.Always)
     fn at(&self, index: usize) -> Ptr[T]:
         self.data.offset(index)
 
 @inline(.Always)
-pub fn drift_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
-    items: Ptr[T],
-    size: usize,
-    by: &mut O,
-) -> void:
+pub fn drift_sort[T, O < DriftOrder[T]](items: Ptr[T], size: usize, by: &mut O) -> void:
     storage := DriftStorage::[T] { data: items }
     drift_sort_range(&storage, size, by)
 
@@ -83,7 +79,7 @@ struct DriftRun:
     sorted: bool
 
 @inline
-fn drift_less[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_less[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     left: usize,
@@ -93,7 +89,7 @@ fn drift_less[T < ?Copy, O < ?Copy & DriftOrder[T]](
 
 # Each loop reads the element address into a local once: a raw store may
 # write any address, so a load through `items` repeats after every store.
-fn drift_insertion_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_insertion_sort[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     start: usize,
@@ -115,7 +111,7 @@ fn drift_insertion_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
             data.offset(hole).write(value)
         index += 1
 
-fn drift_reverse[T < ?Copy](items: &DriftStorage[T], start: usize, end: usize) -> void:
+fn drift_reverse[T](items: &DriftStorage[T], start: usize, end: usize) -> void:
     let left = start
     let right = end
     while left + 1 < right:
@@ -127,7 +123,7 @@ fn drift_reverse[T < ?Copy](items: &DriftStorage[T], start: usize, end: usize) -
 
 # Finds an ascending run, or a strictly descending run which may be reversed
 # without changing the order of equal elements.
-fn drift_natural_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_natural_run[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     start: usize,
@@ -151,7 +147,7 @@ fn drift_natural_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
 # a select picks and steps both cursors by the comparison, with no branch
 # on it (`merge_up`, `merge_down`). A panic is unrecoverable
 # (flow.panic.def), so no step keeps both runs whole while `less` runs.
-fn drift_merge[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_merge[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
@@ -203,7 +199,7 @@ fn drift_merge[T < ?Copy, O < ?Copy & DriftOrder[T]](
     # The rest of the left run is already in place; the right one fills the gap.
     copy_bytes(data.offset(left).address, room.offset(middle).address, (right - middle) * size)
 
-fn drift_merge_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_merge_sort[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
@@ -239,7 +235,7 @@ fn drift_log2(value: usize) -> usize:
 
 # Rust 1.81's sampled pivot policy: medians from the first, middle and
 # last eighth, recursively sampled for regions of at least 64 elements.
-fn drift_sample_median[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_sample_median[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     first: usize,
@@ -271,7 +267,7 @@ fn drift_sample_median[T < ?Copy, O < ?Copy & DriftOrder[T]](
 # element goes left when it is below `pivot`, or with `le` when the pivot
 # is not below it. As `partition_one`, a select picks the slot, so no
 # branch depends on the comparison, which is a coin flip on random input.
-fn drift_partition[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_partition[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
@@ -310,7 +306,7 @@ fn drift_partition[T < ?Copy, O < ?Copy & DriftOrder[T]](
 # and a pivot no greater than its ancestor splits off the equal elements,
 # which are then done. `pivots` holds one copy per depth; `remaining` only
 # falls along a recursion chain, so each live copy has its own slot.
-fn drift_quick_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_quick_sort[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
@@ -356,7 +352,7 @@ fn drift_quick_sort[T < ?Copy, O < ?Copy & DriftOrder[T]](
         last = first + less
     drift_insertion_sort(items, by, first, last)
 
-fn drift_sort_lazy_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_sort_lazy_run[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
@@ -366,7 +362,7 @@ fn drift_sort_lazy_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
 ) -> void:
     drift_quick_sort(items, by, scratch, pivots, start, end, 2 * drift_log2(end - start), .None)
 
-fn drift_logical_merge[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_logical_merge[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     scratch: &Buffer[T],
@@ -395,7 +391,7 @@ fn drift_sqrt_approx(size: usize) -> usize:
     shift := (1 + drift_log2(size | 1)) / 2
     ((1usize << shift) + (size >> shift)) / 2
 
-fn drift_create_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
+fn drift_create_run[T, O < DriftOrder[T]](
     items: &DriftStorage[T],
     by: &mut O,
     start: usize,
@@ -413,11 +409,7 @@ fn drift_create_run[T < ?Copy, O < ?Copy & DriftOrder[T]](
 
 # Driftsort's top-level policy: preserve long natural runs, keep the other
 # runs lazy for stable quicksort, and merge them in powersort order.
-fn drift_sort_range[T < ?Copy, O < ?Copy & DriftOrder[T]](
-    items: &DriftStorage[T],
-    size: usize,
-    by: &mut O,
-) -> void:
+fn drift_sort_range[T, O < DriftOrder[T]](items: &DriftStorage[T], size: usize, by: &mut O) -> void:
     if size < 2:
         return
     if size <= 16:

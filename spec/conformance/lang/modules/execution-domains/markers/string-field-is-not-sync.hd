@@ -5,7 +5,7 @@ use std.meta.Sync
 struct Named:
     name: string
 
-fn read_at_once[T < ?Copy & Sync](value: T) -> void:
+fn read_at_once[T < Sync](value: T) -> void:
     pass
 
 fn demo(n: Named) -> void:

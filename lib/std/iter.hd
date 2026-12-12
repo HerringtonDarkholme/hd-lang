@@ -21,7 +21,7 @@ use std.num.Num
 use std.cmp.{Ord, Ordering, PartialOrd}
 
 ## A cursor that yields its next item, or None when exhausted.
-pub trait Iterator[T < ?Copy] < ?Copy:
+pub trait Iterator[T]:
     fn next(&mut self) -> T?
 
     fn sum[S < Sum[T]](self) -> S:
@@ -38,7 +38,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     fn peekable(self) -> Peekable[Self, T]:
         Peekable { source: self, peeked: .None }
 
-    fn map[U < ?Copy, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]:
+    fn map[U, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]:
         MapIter { source: self, transform: transform }
 
     fn filter[F < FnMut(&T) -> bool](self, keep: F) -> Filter[Self, T, F]:
@@ -46,10 +46,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Lazily yields each present result of `transform`, in source order.
     ## See [std-iter.filter-map.value](../../spec/std/iter.md#r-std-iter.filter-map.value).
-    fn filter_map[U < ?Copy, F < ?Copy & FnMut(T) -> U?](
-        self,
-        transform: F,
-    ) -> FilterMap[Self, T, U, F]:
+    fn filter_map[U, F < FnMut(T) -> U?](self, transform: F) -> FilterMap[Self, T, U, F]:
         FilterMap { source: self, transform: transform }
 
     fn take(self, count: usize) -> Take[Self, T]:
@@ -64,13 +61,13 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     fn take_while[F < FnMut(&T) -> bool](self, keep: F) -> TakeWhile[Self, T, F]:
         TakeWhile { source: self, keep: keep, open: true }
 
-    fn zip[U < ?Copy, J < ?Copy & Iterable[U]](self, other: J) -> Zip[Self, T, U, J]:
+    fn zip[U, J < Iterable[U]](self, other: J) -> Zip[Self, T, U, J]:
         Zip { source: self, rest: other.into_iter() }
 
-    fn chain[J < ?Copy & Iterable[T]](self, other: J) -> Chain[Self, T, J]:
+    fn chain[J < Iterable[T]](self, other: J) -> Chain[Self, T, J]:
         Chain { source: self, rest: other.into_iter(), first: true, last: true }
 
-    fn flat_map[U < ?Copy, J < ?Copy & Iterable[U], F < FnMut(T) -> J](
+    fn flat_map[U, J < Iterable[U], F < FnMut(T) -> J](
         self,
         transform: F,
     ) -> FlatMap[Self, T, U, J, F]:
@@ -79,7 +76,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     # Stops at the first item that passes, leaving the rest unread.
     ## True when `test` accepts an item; it stops at the first one.
     ## See [std-iter.adapter.any.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.any.fn-mut).
-    fn any[F < ?Copy & FnMut(&T) -> bool](self, mut test: F) -> bool:
+    fn any[F < FnMut(&T) -> bool](self, mut test: F) -> bool:
         let mut cursor = self
         while true:
             match cursor.next():
@@ -92,7 +89,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     # Stops at the first item that fails, leaving the rest unread.
     ## True when `test` accepts every item; it stops at the first one it rejects.
     ## See [std-iter.adapter.all.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.all.fn-mut).
-    fn all[F < ?Copy & FnMut(&T) -> bool](self, mut test: F) -> bool:
+    fn all[F < FnMut(&T) -> bool](self, mut test: F) -> bool:
         let mut cursor = self
         while true:
             match cursor.next():
@@ -105,7 +102,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     # The first item that passes, leaving the rest unread.
     ## The first item that `test` accepts, in `.Some`, or `.None`.
     ## See [std-iter.adapter.find.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.find.fn-mut).
-    fn find[F < ?Copy & FnMut(&T) -> bool](self, mut test: F) -> T?:
+    fn find[F < FnMut(&T) -> bool](self, mut test: F) -> T?:
         let mut cursor = self
         while true:
             match cursor.next():
@@ -127,7 +124,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## The first matching item's remaining index; keeps this cursor after that item.
     ## See [std-iter.position.value](../../spec/std/iter.md#r-std-iter.position.value).
-    fn position[F < ?Copy & FnMut(T) -> bool $ R, $ R](&mut self, mut test: F) -> usize? $ R:
+    fn position[F < FnMut(T) -> bool $ R, $ R](&mut self, mut test: F) -> usize? $ R:
         let index: usize = 0
         while true:
             match self.next():
@@ -139,7 +136,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Calls `visit` once for each remaining item, in order.
     ## See [std-iter.for-each.value](../../spec/std/iter.md#r-std-iter.for-each.value).
-    fn for_each[F < ?Copy & FnMut(T) -> void $ R, $ R](self, mut visit: F) -> void $ R:
+    fn for_each[F < FnMut(T) -> void $ R, $ R](self, mut visit: F) -> void $ R:
         let mut cursor = self
         while true:
             match cursor.next():
@@ -194,7 +191,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Folds the remaining items into `initial`: `step(accumulator, item)` per item, in order.
     ## See [std-iter.adapter.fold.fn-mut](../../spec/std/iter.md#r-std-iter.adapter.fold.fn-mut).
-    fn fold[A, F < ?Copy & FnMut(A, T) -> A $ R, $ R](self, initial: A, mut step: F) -> A $ R:
+    fn fold[A, F < FnMut(A, T) -> A $ R, $ R](self, initial: A, mut step: F) -> A $ R:
         let mut cursor = self
         let total = initial
         while true:
@@ -208,7 +205,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     # (spec/std/iter.md#what-collect-builds).
     ## A `C` built from the remaining items of `self`; the target is named by the expected type or the type argument, as `List[_]`.
     ## See [std-iter.adapter.collect.value-target](../../spec/std/iter.md#r-std-iter.adapter.collect.value-target).
-    fn collect[C < ?Copy & FromIterator[T]](self) -> C:
+    fn collect[C < FromIterator[T]](self) -> C:
         C::from_iter(self)
 
     # Rust Iterator parity (#2873).
@@ -226,11 +223,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Yields `step(&mut state, item)` for each item until a step returns `.None`.
     ## See [std-iter.scan](../../spec/std/iter.md#r-std-iter.scan).
-    fn scan[S, U < ?Copy, F < FnMut(&mut S, T) -> U?](
-        self,
-        initial: S,
-        step: F,
-    ) -> Scan[Self, T, S, U, F]:
+    fn scan[S, U, F < FnMut(&mut S, T) -> U?](self, initial: S, step: F) -> Scan[Self, T, S, U, F]:
         Scan { source: self, state: initial, step: step }
 
     ## Skips items while `skip` accepts them, then yields every item from the first one it rejects.
@@ -240,7 +233,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Yields `transform(item)` while it is `.Some`.
     ## See [std-iter.map-while](../../spec/std/iter.md#r-std-iter.map-while).
-    fn map_while[U < ?Copy, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]:
+    fn map_while[U, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]:
         MapWhile { source: self, transform: transform }
 
     ## Yields the items of `self`, calling `observe` with a reference to each first.
@@ -260,7 +253,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## The least item by `compare`, the first of equal ones, or `.None`.
     ## See [std-iter.min-by](../../spec/std/iter.md#r-std-iter.min-by).
-    fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
+    fn min_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
         let mut cursor = self
         let best = match cursor.next():
             .Some(item) => item
@@ -276,7 +269,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## The greatest item by `compare`, the last of equal ones, or `.None`.
     ## See [std-iter.max-by](../../spec/std/iter.md#r-std-iter.max-by).
-    fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
+    fn max_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R:
         let mut cursor = self
         let best = match cursor.next():
             .Some(item) => item
@@ -292,7 +285,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Two collections: the items `keep` accepts, and the rest, each in order.
     ## See [std-iter.partition](../../spec/std/iter.md#r-std-iter.partition).
-    fn partition[C < ?Copy & FromIterator[T], F < ?Copy & FnMut(&T) -> bool $ R, $ R](
+    fn partition[C < FromIterator[T], F < FnMut(&T) -> bool $ R, $ R](
         self,
         mut keep: F,
     ) -> (C, C) $ R:
@@ -310,7 +303,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Two collections: the first and the second halves of each pair item, in order.
     ## See [std-iter.unzip](../../spec/std/iter.md#r-std-iter.unzip).
-    fn unzip[A < ?Copy, B < ?Copy, CA < ?Copy & FromIterator[A], CB < ?Copy & FromIterator[B]](
+    fn unzip[A, B, CA < FromIterator[A], CB < FromIterator[B]](
         self,
     ) -> (CA, CB) where T < PairItem[A, B]:
         let mut cursor = self
@@ -330,7 +323,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Folds items with `step` until it returns `.Err`, which it returns at once; the rest stay unread.
     ## See [std-iter.try-fold](../../spec/std/iter.md#r-std-iter.try-fold).
-    fn try_fold[A, E, F < ?Copy & FnMut(A, T) -> Result[A, E] $ R, $ R](
+    fn try_fold[A, E, F < FnMut(A, T) -> Result[A, E] $ R, $ R](
         &mut self,
         initial: A,
         mut step: F,
@@ -344,10 +337,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## The first `.Some` that `transform` returns; the rest stay unread.
     ## See [std-iter.find-map](../../spec/std/iter.md#r-std-iter.find-map).
-    fn find_map[U < ?Copy, F < ?Copy & FnMut(T) -> U? $ R, $ R](
-        &mut self,
-        mut transform: F,
-    ) -> U? $ R:
+    fn find_map[U, F < FnMut(T) -> U? $ R, $ R](&mut self, mut transform: F) -> U? $ R:
         while true:
             match self.next():
                 .Some(item) =>
@@ -359,7 +349,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## Folds the items with `step`, starting from the first; `.None` for no items.
     ## See [std-iter.reduce](../../spec/std/iter.md#r-std-iter.reduce).
-    fn reduce[F < ?Copy & FnMut(T, T) -> T $ R, $ R](self, mut step: F) -> T? $ R:
+    fn reduce[F < FnMut(T, T) -> T $ R, $ R](self, mut step: F) -> T? $ R:
         let mut cursor = self
         let total = match cursor.next():
             .Some(item) => item
@@ -372,7 +362,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## True when `self` and `other` yield equal items, as many of each.
     ## See [std-iter.eq](../../spec/std/iter.md#r-std-iter.eq).
-    fn eq[J < ?Copy & Iterable[T]](self, other: J) -> bool where T < Eq:
+    fn eq[J < Iterable[T]](self, other: J) -> bool where T < Eq:
         let mut left = self
         let mut right = other.into_iter()
         while true:
@@ -386,7 +376,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     ## The lexicographic order of the items of `self` against those of `other`.
     ## See [std-iter.cmp](../../spec/std/iter.md#r-std-iter.cmp).
-    fn cmp[J < ?Copy & Iterable[T]](self, other: J) -> Ordering where T < Ord:
+    fn cmp[J < Iterable[T]](self, other: J) -> Ordering where T < Ord:
         let mut left = self
         let mut right = other.into_iter()
         while true:
@@ -419,28 +409,28 @@ pub trait Iterator[T < ?Copy] < ?Copy:
         true
 
 # The item type of `unzip`: a pair, split into its halves.
-trait PairItem[A < ?Copy, B < ?Copy] < ?Copy:
+trait PairItem[A, B]:
     fn split(self) -> (A, B)
 
-impl[A < ?Copy, B < ?Copy] PairItem[A, B] for (A, B):
+impl[A, B] PairItem[A, B] for (A, B):
     fn split(self) -> (A, B):
         self
 
 ## A cursor that borrows another cursor and shares its progress.
-pub struct ByRef[I < ?Copy]:
+pub struct ByRef[I]:
     inner: *mut I
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for ByRef[I]:
+impl[I < Iterator[T], T] Iterator[T] for ByRef[I]:
     @inline
     fn next(&mut self) -> T?:
         self.inner.next()
 
 ## A cursor with one cached next result, including a cached exhausted result.
-pub struct Peekable[I < ?Copy & Iterator[T], T < ?Copy]:
+pub struct Peekable[I < Iterator[T], T]:
     source: I
     peeked: (T?)?
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T]:
+impl[I < Iterator[T], T] Peekable[I, T]:
     ## Borrows the next item without consuming it from this cursor.
     ## See [std-iter.peekable.peek](../../spec/std/iter.md#r-std-iter.peekable.peek).
     pub fn peek(&mut self) -> (&T)?:
@@ -453,7 +443,7 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T]:
 
     ## Consumes the next item only when `predicate` accepts a reference to it.
     ## See [std-iter.peekable.next-if](../../spec/std/iter.md#r-std-iter.peekable.next-if).
-    pub fn next_if[F < ?Copy & FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?:
+    pub fn next_if[F < FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?:
         # Rust Peekable::next_if restores a rejected item or an exhausted result.
         # cost: at most one source call and one predicate call, with inline storage.
         match self.next():
@@ -464,7 +454,7 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T]:
             .None => self.peeked = .Some(.None)
         .None
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T]:
+impl[I < Iterator[T], T] Iterator[T] for Peekable[I, T]:
     @inline
     fn next(&mut self) -> T?:
         # Transfer and immediately replace the optional through the existing raw
@@ -479,11 +469,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T]:
             .None => self.source.next()
 
 ## A total built from the items of a cursor.
-pub trait Sum[T < ?Copy]:
-    fn sum[I < ?Copy & Iterator[T]](items: I) -> Self
+pub trait Sum[T]:
+    fn sum[I < Iterator[T]](items: I) -> Self
 
 impl[T < Num] Sum[T] for T:
-    fn sum[I < ?Copy & Iterator[T]](items: I) -> T:
+    fn sum[I < Iterator[T]](items: I) -> T:
         let mut cursor = items
         let total = T::zero()
         while true:
@@ -493,11 +483,11 @@ impl[T < Num] Sum[T] for T:
         total
 
 ## A product built from the items of a cursor.
-pub trait Product[T < ?Copy]:
-    fn product[I < ?Copy & Iterator[T]](items: I) -> Self
+pub trait Product[T]:
+    fn product[I < Iterator[T]](items: I) -> Self
 
 impl[T < Num] Product[T] for T:
-    fn product[I < ?Copy & Iterator[T]](items: I) -> T:
+    fn product[I < Iterator[T]](items: I) -> T:
         let mut cursor = items
         let total = T::one()
         while true:
@@ -506,25 +496,25 @@ impl[T < Num] Product[T] for T:
                 .None => break
         total
 
-impl[T < ?Copy, I < ?Copy & Iterator[T]] Iterator[T] for &mut I:
+impl[T, I < Iterator[T]] Iterator[T] for &mut I:
     @inline
     fn next(&mut self) -> T?:
         Iterator::[T]::next(*self)
 
-impl[T < ?Copy, I < ?Copy & Iterator[T]] Iterator[T] for *mut I:
+impl[T, I < Iterator[T]] Iterator[T] for *mut I:
     @inline
     fn next(&mut self) -> T?:
         (*self).next()
 
 ## A concrete cursor forwarding to an erased iterator reference.
-pub struct DynIterator[T < ?Copy]:
+pub struct DynIterator[T]:
     source: *mut dyn Iterator[T]
 
-impl[T < ?Copy] Iterator[T] for DynIterator[T]:
+impl[T] Iterator[T] for DynIterator[T]:
     fn next(&mut self) -> T?:
         self.source.next()
 
-impl[T < ?Copy] dyn Iterator[T]:
+impl[T] dyn Iterator[T]:
     pub fn sum[S < Sum[T]](*mut self) -> S:
         DynIterator { source: self }.sum::[S]()
 
@@ -537,16 +527,13 @@ impl[T < ?Copy] dyn Iterator[T]:
     pub fn peekable(*mut self) -> Peekable[DynIterator[T], T]:
         DynIterator { source: self }.peekable()
 
-    pub fn map[U < ?Copy, F < FnMut(T) -> U](
-        *mut self,
-        transform: F,
-    ) -> MapIter[DynIterator[T], T, U, F]:
+    pub fn map[U, F < FnMut(T) -> U](*mut self, transform: F) -> MapIter[DynIterator[T], T, U, F]:
         DynIterator { source: self }.map::[U, F](transform)
 
     pub fn filter[F < FnMut(&T) -> bool](*mut self, keep: F) -> Filter[DynIterator[T], T, F]:
         DynIterator { source: self }.filter::[F](keep)
 
-    pub fn filter_map[U < ?Copy, F < ?Copy & FnMut(T) -> U?](
+    pub fn filter_map[U, F < FnMut(T) -> U?](
         *mut self,
         transform: F,
     ) -> FilterMap[DynIterator[T], T, U, F]:
@@ -564,47 +551,44 @@ impl[T < ?Copy] dyn Iterator[T]:
     pub fn take_while[F < FnMut(&T) -> bool](*mut self, keep: F) -> TakeWhile[DynIterator[T], T, F]:
         DynIterator { source: self }.take_while::[F](keep)
 
-    pub fn zip[U < ?Copy, J < ?Copy & Iterable[U]](
-        *mut self,
-        other: J,
-    ) -> Zip[DynIterator[T], T, U, J]:
+    pub fn zip[U, J < Iterable[U]](*mut self, other: J) -> Zip[DynIterator[T], T, U, J]:
         DynIterator { source: self }.zip::[U, J](other)
 
-    pub fn chain[J < ?Copy & Iterable[T]](*mut self, other: J) -> Chain[DynIterator[T], T, J]:
+    pub fn chain[J < Iterable[T]](*mut self, other: J) -> Chain[DynIterator[T], T, J]:
         DynIterator { source: self }.chain::[J](other)
 
-    pub fn flat_map[U < ?Copy, J < ?Copy & Iterable[U], F < FnMut(T) -> J](
+    pub fn flat_map[U, J < Iterable[U], F < FnMut(T) -> J](
         *mut self,
         transform: F,
     ) -> FlatMap[DynIterator[T], T, U, J, F]:
         DynIterator { source: self }.flat_map::[U, J, F](transform)
 
-    pub fn any[F < ?Copy & FnMut(&T) -> bool](*mut self, test: F) -> bool:
+    pub fn any[F < FnMut(&T) -> bool](*mut self, test: F) -> bool:
         DynIterator { source: self }.any(test)
 
-    pub fn all[F < ?Copy & FnMut(&T) -> bool](*mut self, test: F) -> bool:
+    pub fn all[F < FnMut(&T) -> bool](*mut self, test: F) -> bool:
         DynIterator { source: self }.all(test)
 
-    pub fn find[F < ?Copy & FnMut(&T) -> bool](*mut self, test: F) -> T?:
+    pub fn find[F < FnMut(&T) -> bool](*mut self, test: F) -> T?:
         DynIterator { source: self }.find(test)
 
     pub fn last(*mut self) -> T?:
         DynIterator { source: self }.last()
 
-    pub fn position[F < ?Copy & FnMut(T) -> bool $ R, $ R](*mut self, test: F) -> usize? $ R:
+    pub fn position[F < FnMut(T) -> bool $ R, $ R](*mut self, test: F) -> usize? $ R:
         let mut cursor = DynIterator { source: self }
         cursor.position(test)
 
-    pub fn for_each[F < ?Copy & FnMut(T) -> void $ R, $ R](*mut self, visit: F) -> void $ R:
+    pub fn for_each[F < FnMut(T) -> void $ R, $ R](*mut self, visit: F) -> void $ R:
         DynIterator { source: self }.for_each(visit)
 
     pub fn count(*mut self) -> usize:
         DynIterator { source: self }.count()
 
-    pub fn fold[A, F < ?Copy & FnMut(A, T) -> A $ R, $ R](*mut self, initial: A, step: F) -> A $ R:
+    pub fn fold[A, F < FnMut(A, T) -> A $ R, $ R](*mut self, initial: A, step: F) -> A $ R:
         DynIterator { source: self }.fold::[A, F](initial, step)
 
-    pub fn collect[C < ?Copy & FromIterator[T]](*mut self) -> C:
+    pub fn collect[C < FromIterator[T]](*mut self) -> C:
         DynIterator { source: self }.collect::[C]()
 
     pub fn step_by(*mut self, step: usize) -> StepBy[DynIterator[T], T]:
@@ -613,7 +597,7 @@ impl[T < ?Copy] dyn Iterator[T]:
     pub fn fuse(*mut self) -> Fuse[DynIterator[T], T]:
         DynIterator { source: self }.fuse()
 
-    pub fn scan[S, U < ?Copy, F < FnMut(&mut S, T) -> U?](
+    pub fn scan[S, U, F < FnMut(&mut S, T) -> U?](
         *mut self,
         initial: S,
         step: F,
@@ -623,7 +607,7 @@ impl[T < ?Copy] dyn Iterator[T]:
     pub fn skip_while[F < FnMut(&T) -> bool](*mut self, skip: F) -> SkipWhile[DynIterator[T], T, F]:
         DynIterator { source: self }.skip_while::[F](skip)
 
-    pub fn map_while[U < ?Copy, F < FnMut(T) -> U?](
+    pub fn map_while[U, F < FnMut(T) -> U?](
         *mut self,
         transform: F,
     ) -> MapWhile[DynIterator[T], T, U, F]:
@@ -636,19 +620,19 @@ impl[T < ?Copy] dyn Iterator[T]:
         let mut cursor = DynIterator { source: self }
         cursor.nth(n)
 
-    pub fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](*mut self, compare: F) -> T? $ R:
+    pub fn min_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](*mut self, compare: F) -> T? $ R:
         DynIterator { source: self }.min_by(compare)
 
-    pub fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering $ R, $ R](*mut self, compare: F) -> T? $ R:
+    pub fn max_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](*mut self, compare: F) -> T? $ R:
         DynIterator { source: self }.max_by(compare)
 
-    pub fn partition[C < ?Copy & FromIterator[T], F < ?Copy & FnMut(&T) -> bool $ R, $ R](
+    pub fn partition[C < FromIterator[T], F < FnMut(&T) -> bool $ R, $ R](
         *mut self,
         keep: F,
     ) -> (C, C) $ R:
         DynIterator { source: self }.partition::[C, F](keep)
 
-    pub fn try_fold[A, E, F < ?Copy & FnMut(A, T) -> Result[A, E] $ R, $ R](
+    pub fn try_fold[A, E, F < FnMut(A, T) -> Result[A, E] $ R, $ R](
         *mut self,
         initial: A,
         step: F,
@@ -656,20 +640,17 @@ impl[T < ?Copy] dyn Iterator[T]:
         let mut cursor = DynIterator { source: self }
         cursor.try_fold(initial, step)
 
-    pub fn find_map[U < ?Copy, F < ?Copy & FnMut(T) -> U? $ R, $ R](
-        *mut self,
-        transform: F,
-    ) -> U? $ R:
+    pub fn find_map[U, F < FnMut(T) -> U? $ R, $ R](*mut self, transform: F) -> U? $ R:
         let mut cursor = DynIterator { source: self }
         cursor.find_map(transform)
 
-    pub fn reduce[F < ?Copy & FnMut(T, T) -> T $ R, $ R](*mut self, step: F) -> T? $ R:
+    pub fn reduce[F < FnMut(T, T) -> T $ R, $ R](*mut self, step: F) -> T? $ R:
         DynIterator { source: self }.reduce(step)
 
-    pub fn eq[J < ?Copy & Iterable[T]](*mut self, other: J) -> bool where T < Eq:
+    pub fn eq[J < Iterable[T]](*mut self, other: J) -> bool where T < Eq:
         DynIterator { source: self }.eq(other)
 
-    pub fn cmp[J < ?Copy & Iterable[T]](*mut self, other: J) -> Ordering where T < Ord:
+    pub fn cmp[J < Iterable[T]](*mut self, other: J) -> Ordering where T < Ord:
         DynIterator { source: self }.cmp(other)
 
     pub fn is_sorted(*mut self) -> bool where T < PartialOrd:
@@ -677,12 +658,12 @@ impl[T < ?Copy] dyn Iterator[T]:
 
 ## A cursor yielding the first item of its source, then every `skip + 1`th.
 ## See [std-iter.step-by](../../spec/std/iter.md#r-std-iter.step-by).
-pub struct StepBy[I < ?Copy & Iterator[T], T < ?Copy]:
+pub struct StepBy[I < Iterator[T], T]:
     source: I
     skip: usize
     first: bool
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for StepBy[I, T]:
+impl[I < Iterator[T], T] Iterator[T] for StepBy[I, T]:
     @inline
     fn next(&mut self) -> T?:
         if self.first:
@@ -692,11 +673,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for StepBy[I, T]:
 
 ## A cursor that stays exhausted after its source's first `.None`.
 ## See [std-iter.fuse](../../spec/std/iter.md#r-std-iter.fuse).
-pub struct Fuse[I < ?Copy & Iterator[T], T < ?Copy]:
+pub struct Fuse[I < Iterator[T], T]:
     source: I
     done: bool
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Fuse[I, T]:
+impl[I < Iterator[T], T] Iterator[T] for Fuse[I, T]:
     @inline
     fn next(&mut self) -> T?:
         if self.done:
@@ -709,14 +690,12 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Fuse[I, T]:
 
 ## A cursor threading a state through `step` for each source item.
 ## See [std-iter.scan](../../spec/std/iter.md#r-std-iter.scan).
-pub struct Scan[I < ?Copy & Iterator[T], T < ?Copy, S, U < ?Copy, F < FnMut(&mut S, T) -> U?]:
+pub struct Scan[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?]:
     source: I
     state: S
     step: F
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, S, U < ?Copy, F < FnMut(&mut S, T) -> U?] Iterator[
-    U,
-] for Scan[I, T, S, U, F]:
+impl[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?] Iterator[U] for Scan[I, T, S, U, F]:
     @inline
     fn next(&mut self) -> U?:
         match self.source.next():
@@ -725,12 +704,12 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, S, U < ?Copy, F < FnMut(&mut S, T) -> U
 
 ## A cursor skipping a leading run of items its callback accepts.
 ## See [std-iter.skip-while](../../spec/std/iter.md#r-std-iter.skip-while).
-pub struct SkipWhile[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+pub struct SkipWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
     source: I
     skip: F
     skipping: bool
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for SkipWhile[I, T, F]:
+impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for SkipWhile[I, T, F]:
     @inline
     fn next(&mut self) -> T?:
         while self.skipping:
@@ -744,21 +723,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for 
 
 ## A cursor mapping items while its callback returns `.Some`.
 ## See [std-iter.map-while](../../spec/std/iter.md#r-std-iter.map-while).
-pub struct MapWhile[
-    I < ?Copy & Iterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    F < FnMut(T) -> U? = fn(T) -> U?,
-]:
+pub struct MapWhile[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
     source: I
     transform: F
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U?] Iterator[U] for MapWhile[
-    I,
-    T,
-    U,
-    F,
-]:
+impl[I < Iterator[T], T, U, F < FnMut(T) -> U?] Iterator[U] for MapWhile[I, T, U, F]:
     @inline
     fn next(&mut self) -> U?:
         match self.source.next():
@@ -767,11 +736,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U?] Iterator
 
 ## A cursor that shows each item to a callback before yielding it.
 ## See [std-iter.inspect](../../spec/std/iter.md#r-std-iter.inspect).
-pub struct Inspect[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> void = fn(&T) -> void]:
+pub struct Inspect[I < Iterator[T], T, F < FnMut(&T) -> void = fn(&T) -> void]:
     source: I
     observe: F
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> void] Iterator[T] for Inspect[I, T, F]:
+impl[I < Iterator[T], T, F < FnMut(&T) -> void] Iterator[T] for Inspect[I, T, F]:
     @inline
     fn next(&mut self) -> T?:
         match self.source.next():
@@ -780,27 +749,22 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> void] Iterator[T] for 
                 .Some(item)
             .None => .None
 
-pub struct FromFn[T < ?Copy, F < FnMut() -> T? = fn() -> T?]:
+pub struct FromFn[T, F < FnMut() -> T? = fn() -> T?]:
     step: F
 
-pub fn from_fn[T < ?Copy, F < FnMut() -> T?](step: F) -> FromFn[T, F]:
+pub fn from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]:
     FromFn { step: step }
 
-impl[T < ?Copy, F < FnMut() -> T?] Iterator[T] for FromFn[T, F]:
+impl[T, F < FnMut() -> T?] Iterator[T] for FromFn[T, F]:
     @inline
     fn next(&mut self) -> T?:
         (self.step)()
 
-pub struct MapIter[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U = fn(T) -> U]:
+pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
     source: I
     transform: F
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U] Iterator[U] for MapIter[
-    I,
-    T,
-    U,
-    F,
-]:
+impl[I < Iterator[T], T, U, F < FnMut(T) -> U] Iterator[U] for MapIter[I, T, U, F]:
     @inline
     fn next(&mut self) -> U?:
         match self.source.next():
@@ -808,18 +772,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U] Iterator[
             .None => .None
 
 ## A lazy cursor yielding the present results of a value-consuming callback.
-pub struct FilterMap[
-    I < ?Copy & Iterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    F < ?Copy & FnMut(T) -> U? = fn(T) -> U?,
-]:
+pub struct FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
     source: I
     transform: F
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < ?Copy & FnMut(T) -> U?] Iterator[
-    U,
-] for FilterMap[I, T, U, F]:
+impl[I < Iterator[T], T, U, F < FnMut(T) -> U?] Iterator[U] for FilterMap[I, T, U, F]:
     @inline
     fn next(&mut self) -> U?:
         while true:
@@ -830,11 +787,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, F < ?Copy & FnMut(T) -> U?] 
                 .Some(value) => return .Some(value)
                 .None => pass
 
-pub struct Filter[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+pub struct Filter[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
     source: I
     keep: F
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for Filter[I, T, F]:
+impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for Filter[I, T, F]:
     @inline
     fn next(&mut self) -> T?:
         while true:
@@ -844,11 +801,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for 
             if (self.keep)(&item):
                 return .Some(item)
 
-pub struct Take[I < ?Copy & Iterator[T], T < ?Copy]:
+pub struct Take[I < Iterator[T], T]:
     source: I
     left: usize
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Take[I, T]:
+impl[I < Iterator[T], T] Iterator[T] for Take[I, T]:
     @inline
     fn next(&mut self) -> T?:
         if self.left == 0:
@@ -856,11 +813,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Take[I, T]:
         self.left -= 1
         self.source.next()
 
-pub struct Enumerate[I < ?Copy & Iterator[T], T < ?Copy]:
+pub struct Enumerate[I < Iterator[T], T]:
     source: I
     index: usize
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[(usize, T)] for Enumerate[I, T]:
+impl[I < Iterator[T], T] Iterator[(usize, T)] for Enumerate[I, T]:
     @inline
     fn next(&mut self) -> (usize, T)?:
         match self.source.next():
@@ -870,11 +827,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[(usize, T)] for Enumerate[I, T
                 .Some(pair)
             .None => .None
 
-pub struct Skip[I < ?Copy & Iterator[T], T < ?Copy]:
+pub struct Skip[I < Iterator[T], T]:
     source: I
     left: usize
 
-impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Skip[I, T]:
+impl[I < Iterator[T], T] Iterator[T] for Skip[I, T]:
     @inline
     fn next(&mut self) -> T?:
         while self.left > 0:
@@ -884,12 +841,12 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Skip[I, T]:
                 .None => return .None
         self.source.next()
 
-pub struct TakeWhile[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool = fn(&T) -> bool]:
+pub struct TakeWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
     source: I
     keep: F
     open: bool
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for TakeWhile[I, T, F]:
+impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for TakeWhile[I, T, F]:
     @inline
     fn next(&mut self) -> T?:
         if !self.open:
@@ -902,13 +859,11 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, F < FnMut(&T) -> bool] Iterator[T] for 
                 .None
             .None => .None
 
-pub struct Zip[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U]]:
+pub struct Zip[I < Iterator[T], T, U, J < Iterable[U]]:
     source: I
     rest: J::IntoIter
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U]] Iterator[
-    (T, U),
-] for Zip[I, T, U, J]:
+impl[I < Iterator[T], T, U, J < Iterable[U]] Iterator[(T, U)] for Zip[I, T, U, J]:
     @inline
     fn next(&mut self) -> (T, U)?:
         match self.source.next():
@@ -918,13 +873,13 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, U < ?Copy, J < ?Copy & Iterable[U]] Ite
                     .None => .None
             .None => .None
 
-pub struct Chain[I < ?Copy & Iterator[T], T < ?Copy, J < ?Copy & Iterable[T]]:
+pub struct Chain[I < Iterator[T], T, J < Iterable[T]]:
     source: I
     rest: J::IntoIter
     first: bool
     last: bool
 
-impl[I < ?Copy & Iterator[T], T < ?Copy, J < ?Copy & Iterable[T]] Iterator[T] for Chain[I, T, J]:
+impl[I < Iterator[T], T, J < Iterable[T]] Iterator[T] for Chain[I, T, J]:
     @inline
     fn next(&mut self) -> T?:
         if self.first:
@@ -933,26 +888,20 @@ impl[I < ?Copy & Iterator[T], T < ?Copy, J < ?Copy & Iterable[T]] Iterator[T] fo
                 .None => self.first = false
         if self.last: self.rest.next() else: .None
 
-pub struct FlatMap[
-    I < ?Copy & Iterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U],
-    F < FnMut(T) -> J = fn(T) -> J,
-]:
+pub struct FlatMap[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J = fn(T) -> J]:
     source: I
     transform: F
     part: J::IntoIter?
     back: J::IntoIter?
     done: bool
 
-impl[
-    I < ?Copy & Iterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U],
-    F < FnMut(T) -> J,
-] Iterator[U] for FlatMap[I, T, U, J, F]:
+impl[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J] Iterator[U] for FlatMap[
+    I,
+    T,
+    U,
+    J,
+    F,
+]:
     @inline
     fn next(&mut self) -> U?:
         while true:
@@ -978,8 +927,8 @@ impl[
 # A collection built from the items of an iterator. It is not a prelude name.
 ## What `collect` builds: a target that gathers items of `T`.
 ## See [std-iter.collect.generic-noncopy-cursor](../../spec/std/iter.md#r-std-iter.collect.generic-noncopy-cursor).
-pub trait FromIterator[T < ?Copy] < ?Copy:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Self
+pub trait FromIterator[T]:
+    fn from_iter[I < Iterator[T]](items: I) -> Self
 
 # What a list literal builds (spec/lang/05-expressions.md#r-expr.list.builder):
 # `[a, b, xs...]` of type `C` is `C.literal_with_capacity(2)`, then
@@ -988,14 +937,14 @@ pub trait FromIterator[T < ?Copy] < ?Copy:
 ## A type a list literal builds: an empty value with room for the written
 ## items, then each item and each spread in order.
 ## See [expr.list.builder](../../spec/lang/05-expressions.md#r-expr.list.builder).
-pub trait FromListLiteral[T < ?Copy] < ?Copy:
+pub trait FromListLiteral[T]:
     ## An empty value with room for `capacity` written items.
     fn literal_with_capacity(capacity: usize) -> Self
     ## Adds one written item at the end.
     fn literal_push(&mut self, item: T) -> void
     ## Adds a spread's items at the end, in order: by default, one
     ## `literal_push` each.
-    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
+    fn literal_extend[I < Iterable[T]](&mut self, items: I) -> void:
         for item in items:
             self.literal_push(item)
     ## Moves a run's items in at the end, in order: by default, one
@@ -1015,7 +964,7 @@ pub trait FromListLiteral[T < ?Copy] < ?Copy:
 ## A type a map literal builds: an empty value with room for the written
 ## entries, then each entry in order.
 ## See [expr.map.builder](../../spec/lang/05-expressions.md#r-expr.map.builder).
-pub trait FromMapLiteral[K, V < ?Copy] < ?Copy:
+pub trait FromMapLiteral[K, V]:
     ## An empty value with room for `capacity` written entries.
     fn literal_with_capacity(capacity: usize) -> Self
     ## Adds one written entry; a later entry with an equal key wins.
@@ -1024,7 +973,7 @@ pub trait FromMapLiteral[K, V < ?Copy] < ?Copy:
 # A list literal with no expected type is a `List`
 # (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[T < ?Copy] FromListLiteral[T] for List[T]:
+impl[T] FromListLiteral[T] for List[T]:
     ## `let list: List[T] = [a, b, xs...]` reserves room for the written
     ## items, then pushes each item and moves in each spread's, in order.
     ## See [std-collections.list.literal](../../spec/std/collections.md#r-std-collections.list.literal).
@@ -1034,7 +983,7 @@ impl[T < ?Copy] FromListLiteral[T] for List[T]:
     fn literal_push(&mut self, item: T) -> void:
         self.push(item)
 
-    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
+    fn literal_extend[I < Iterable[T]](&mut self, items: I) -> void:
         self.extend(items)
 
     ## Moves the run's items in at the end with one reservation and one copy.
@@ -1045,7 +994,7 @@ impl[T < ?Copy] FromListLiteral[T] for List[T]:
 # A map literal with no expected type is a `Map`
 # (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[K < Copy & Eq & Hash, V < ?Copy] FromMapLiteral[K, V] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:
     ## `let map: Map[K, V] = {k: v, ...}` reserves room for the written
     ## entries, then inserts each in order; a later equal key wins.
     ## See [std-collections.map.literal](../../spec/std/collections.md#r-std-collections.map.literal).
@@ -1055,11 +1004,11 @@ impl[K < Copy & Eq & Hash, V < ?Copy] FromMapLiteral[K, V] for Map[K, V]:
     fn literal_insert(&mut self, key: K, value: V) -> void:
         _ := self.insert(key, value)
 
-struct ResultItems[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy]:
+struct ResultItems[I < Iterator[Result[T, E]], T, E]:
     source: I
     failure: *mut Option[E]
 
-impl[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy] Iterator[T] for ResultItems[I, T, E]:
+impl[I < Iterator[Result[T, E]], T, E] Iterator[T] for ResultItems[I, T, E]:
     @inline
     fn next(&mut self) -> T?:
         match self.source.next():
@@ -1071,10 +1020,8 @@ impl[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy] Iterator[T] for R
                         .None
             .None => .None
 
-impl[T < ?Copy, E < Copy & 'static, C < ?Copy & FromIterator[T]] FromIterator[
-    Result[T, E],
-] for Result[C, E]:
-    fn from_iter[I < ?Copy & Iterator[Result[T, E]]](items: I) -> Result[C, E]:
+impl[T, E < Copy & 'static, C < FromIterator[T]] FromIterator[Result[T, E]] for Result[C, E]:
+    fn from_iter[I < Iterator[Result[T, E]]](items: I) -> Result[C, E]:
         # Boxed because the adapter stores this flag in a pointer field while `from_iter` runs.
         failure := box::[E?](.None)
         payloads := ResultItems { source: items, failure: failure }
@@ -1083,11 +1030,11 @@ impl[T < ?Copy, E < Copy & 'static, C < ?Copy & FromIterator[T]] FromIterator[
             .Some(error) => .Err(error)
             .None => .Ok(collected)
 
-struct OptionItems[I < ?Copy & Iterator[T?], T < ?Copy]:
+struct OptionItems[I < Iterator[T?], T]:
     source: I
     missing: *mut bool
 
-impl[I < ?Copy & Iterator[T?], T < ?Copy] Iterator[T] for OptionItems[I, T]:
+impl[I < Iterator[T?], T] Iterator[T] for OptionItems[I, T]:
     @inline
     fn next(&mut self) -> T?:
         match self.source.next():
@@ -1099,8 +1046,8 @@ impl[I < ?Copy & Iterator[T?], T < ?Copy] Iterator[T] for OptionItems[I, T]:
                         .None
             .None => .None
 
-impl[T < ?Copy, C < ?Copy & FromIterator[T]] FromIterator[T?] for C?:
-    fn from_iter[I < ?Copy & Iterator[T?]](items: I) -> C?:
+impl[T, C < FromIterator[T]] FromIterator[T?] for C?:
+    fn from_iter[I < Iterator[T?]](items: I) -> C?:
         # Boxed because the adapter stores this flag in a pointer field while `from_iter` runs.
         missing := box(false)
         payloads := OptionItems { source: items, missing: missing }
@@ -1113,7 +1060,7 @@ impl[T < ?Copy, C < ?Copy & FromIterator[T]] FromIterator[T?] for C?:
 # so iterating it needs no trait value.
 ## What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
 ## See [flow.for.iterable.cursor](../../spec/lang/06-control-flow.md#r-flow.for.iterable.cursor).
-pub trait Iterable[T < ?Copy] < ?Copy:
+pub trait Iterable[T]:
     type IntoIter < Iterator[T]
     fn into_iter(self) -> Self::IntoIter
 
@@ -1122,7 +1069,7 @@ pub trait Iterable[T < ?Copy] < ?Copy:
 # spec/lang/06-control-flow.md#r-flow.for.iterator.owned-source).
 
 ## A cursor whose front and back share the same remaining sequence.
-pub trait DoubleEndedIterator[T < ?Copy] < ?Copy & Iterator[T]:
+pub trait DoubleEndedIterator[T] < Iterator[T]:
     fn next_back(&mut self) -> T?
 
     ## Reverses the remaining sequence without advancing or buffering it.
@@ -1130,68 +1077,66 @@ pub trait DoubleEndedIterator[T < ?Copy] < ?Copy & Iterator[T]:
         Rev { source: self }
 
 ## A cursor with a constant-time exact remaining item count.
-pub trait ExactSizeIterator[T < ?Copy] < ?Copy & Iterator[T]:
+pub trait ExactSizeIterator[T] < Iterator[T]:
     fn len(&self) -> usize
 
 ## A lazy reversal of a double-ended cursor.
-pub struct Rev[I < ?Copy, T < ?Copy]:
+pub struct Rev[I, T]:
     source: I
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] Iterator[T] for Rev[I, T]:
+impl[I < DoubleEndedIterator[T], T] Iterator[T] for Rev[I, T]:
     @inline
     fn next(&mut self) -> T?:
         self.source.next_back()
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] DoubleEndedIterator[T] for Rev[I, T]:
+impl[I < DoubleEndedIterator[T], T] DoubleEndedIterator[T] for Rev[I, T]:
     @inline
     fn next_back(&mut self) -> T?:
         self.source.next()
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] ExactSizeIterator[
-    T,
-] for Rev[I, T]:
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] ExactSizeIterator[T] for Rev[I, T]:
     fn len(&self) -> usize:
         self.source.len()
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] DoubleEndedIterator[T] for ByRef[I]:
+impl[I < DoubleEndedIterator[T], T] DoubleEndedIterator[T] for ByRef[I]:
     @inline
     fn next_back(&mut self) -> T?:
         self.inner.next_back()
 
-impl[I < ?Copy & ExactSizeIterator[T], T < ?Copy] ExactSizeIterator[T] for ByRef[I]:
+impl[I < ExactSizeIterator[T], T] ExactSizeIterator[T] for ByRef[I]:
     fn len(&self) -> usize:
         self.inner.len()
 
-impl[T < ?Copy, I < ?Copy & DoubleEndedIterator[T]] DoubleEndedIterator[T] for &mut I:
+impl[T, I < DoubleEndedIterator[T]] DoubleEndedIterator[T] for &mut I:
     @inline
     fn next_back(&mut self) -> T?:
         DoubleEndedIterator::[T]::next_back(*self)
 
-impl[T < ?Copy, I < ?Copy & DoubleEndedIterator[T]] DoubleEndedIterator[T] for *mut I:
+impl[T, I < DoubleEndedIterator[T]] DoubleEndedIterator[T] for *mut I:
     @inline
     fn next_back(&mut self) -> T?:
         (*self).next_back()
 
-impl[T < ?Copy, I < ?Copy & ExactSizeIterator[T]] ExactSizeIterator[T] for &mut I:
+impl[T, I < ExactSizeIterator[T]] ExactSizeIterator[T] for &mut I:
     fn len(&self) -> usize:
         ExactSizeIterator::[T]::len(*self)
 
-impl[T < ?Copy, I < ?Copy & ExactSizeIterator[T]] ExactSizeIterator[T] for *mut I:
+impl[T, I < ExactSizeIterator[T]] ExactSizeIterator[T] for *mut I:
     fn len(&self) -> usize:
         (*self).len()
 
-pub struct DynDoubleEndedIterator[T < ?Copy]:
+pub struct DynDoubleEndedIterator[T]:
     source: *mut dyn DoubleEndedIterator[T]
 
-impl[T < ?Copy] Iterator[T] for DynDoubleEndedIterator[T]:
+impl[T] Iterator[T] for DynDoubleEndedIterator[T]:
     fn next(&mut self) -> T?:
         self.source.next()
 
-impl[T < ?Copy] DoubleEndedIterator[T] for DynDoubleEndedIterator[T]:
+impl[T] DoubleEndedIterator[T] for DynDoubleEndedIterator[T]:
     fn next_back(&mut self) -> T?:
         self.source.next_back()
 
-impl[T < ?Copy] dyn DoubleEndedIterator[T]:
+impl[T] dyn DoubleEndedIterator[T]:
     pub fn by_ref(*mut self) -> DynDoubleEndedIterator[T]:
         DynDoubleEndedIterator { source: self }
 
@@ -1200,27 +1145,32 @@ impl[T < ?Copy] dyn DoubleEndedIterator[T]:
     pub fn rev(*mut self) -> Rev[DynDoubleEndedIterator[T], T]:
         Rev { source: DynDoubleEndedIterator { source: self } }
 
-impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    F < FnMut(T) -> U,
-] DoubleEndedIterator[U] for MapIter[I, T, U, F]:
+impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] DoubleEndedIterator[U] for MapIter[
+    I,
+    T,
+    U,
+    F,
+]:
     @inline
     fn next_back(&mut self) -> U?:
         match self.source.next_back():
             .Some(item) => .Some((self.transform)(item))
             .None => .None
 
-impl[I < ?Copy & ExactSizeIterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U] ExactSizeIterator[
+impl[I < ExactSizeIterator[T], T, U, F < FnMut(T) -> U] ExactSizeIterator[U] for MapIter[
+    I,
+    T,
     U,
-] for MapIter[I, T, U, F]:
+    F,
+]:
     fn len(&self) -> usize:
         self.source.len()
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy, F < FnMut(&T) -> bool] DoubleEndedIterator[
+impl[I < DoubleEndedIterator[T], T, F < FnMut(&T) -> bool] DoubleEndedIterator[T] for Filter[
+    I,
     T,
-] for Filter[I, T, F]:
+    F,
+]:
     @inline
     fn next_back(&mut self) -> T?:
         while true:
@@ -1230,12 +1180,12 @@ impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy, F < FnMut(&T) -> bool] Doubl
             if (self.keep)(&item):
                 return .Some(item)
 
-impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    F < ?Copy & FnMut(T) -> U?,
-] DoubleEndedIterator[U] for FilterMap[I, T, U, F]:
+impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U?] DoubleEndedIterator[U] for FilterMap[
+    I,
+    T,
+    U,
+    F,
+]:
     @inline
     fn next_back(&mut self) -> U?:
         while true:
@@ -1246,9 +1196,7 @@ impl[
                 .Some(value) => return .Some(value)
                 .None => pass
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] DoubleEndedIterator[
-    T,
-] for Take[I, T]:
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] DoubleEndedIterator[T] for Take[I, T]:
     @inline
     fn next_back(&mut self) -> T?:
         if self.left == 0:
@@ -1260,26 +1208,24 @@ impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] Doubl
         self.left -= 1
         self.source.next_back()
 
-impl[I < ?Copy & ExactSizeIterator[T], T < ?Copy] ExactSizeIterator[T] for Take[I, T]:
+impl[I < ExactSizeIterator[T], T] ExactSizeIterator[T] for Take[I, T]:
     fn len(&self) -> usize:
         size := self.source.len()
         if size < self.left: size else: self.left
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] DoubleEndedIterator[
-    T,
-] for Skip[I, T]:
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] DoubleEndedIterator[T] for Skip[I, T]:
     @inline
     fn next_back(&mut self) -> T?:
         if self.source.len() <= self.left:
             return .None
         self.source.next_back()
 
-impl[I < ?Copy & ExactSizeIterator[T], T < ?Copy] ExactSizeIterator[T] for Skip[I, T]:
+impl[I < ExactSizeIterator[T], T] ExactSizeIterator[T] for Skip[I, T]:
     fn len(&self) -> usize:
         size := self.source.len()
         if size > self.left: size - self.left else: 0
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] DoubleEndedIterator[
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] DoubleEndedIterator[
     (usize, T),
 ] for Enumerate[I, T]:
     @inline
@@ -1288,15 +1234,15 @@ impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] Doubl
             .Some(item) => .Some((self.index + self.source.len(), item))
             .None => .None
 
-impl[I < ?Copy & ExactSizeIterator[T], T < ?Copy] ExactSizeIterator[(usize, T)] for Enumerate[I, T]:
+impl[I < ExactSizeIterator[T], T] ExactSizeIterator[(usize, T)] for Enumerate[I, T]:
     fn len(&self) -> usize:
         self.source.len()
 
 impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    J < ?Copy & Iterable[T, IntoIter = R],
-    R < ?Copy & DoubleEndedIterator[T],
+    I < DoubleEndedIterator[T],
+    T,
+    J < Iterable[T, IntoIter = R],
+    R < DoubleEndedIterator[T],
 ] DoubleEndedIterator[T] for Chain[I, T, J]:
     @inline
     fn next_back(&mut self) -> T?:
@@ -1307,11 +1253,11 @@ impl[
         if self.first: self.source.next_back() else: .None
 
 impl[
-    I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U, IntoIter = R],
-    R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],
+    I < DoubleEndedIterator[T] & ExactSizeIterator[T],
+    T,
+    U,
+    J < Iterable[U, IntoIter = R],
+    R < DoubleEndedIterator[U] & ExactSizeIterator[U],
 ] DoubleEndedIterator[(T, U)] for Zip[I, T, U, J]:
     @inline
     fn next_back(&mut self) -> (T, U)?:
@@ -1328,11 +1274,11 @@ impl[
             _ => .None
 
 impl[
-    I < ?Copy & ExactSizeIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U, IntoIter = R],
-    R < ?Copy & ExactSizeIterator[U],
+    I < ExactSizeIterator[T],
+    T,
+    U,
+    J < Iterable[U, IntoIter = R],
+    R < ExactSizeIterator[U],
 ] ExactSizeIterator[(T, U)] for Zip[I, T, U, J]:
     fn len(&self) -> usize:
         left := self.source.len()
@@ -1340,11 +1286,11 @@ impl[
         if left < right: left else: right
 
 impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U, IntoIter = R],
-    R < ?Copy & DoubleEndedIterator[U],
+    I < DoubleEndedIterator[T],
+    T,
+    U,
+    J < Iterable[U, IntoIter = R],
+    R < DoubleEndedIterator[U],
     F < FnMut(T) -> J,
 ] DoubleEndedIterator[U] for FlatMap[I, T, U, J, F]:
     @inline
@@ -1369,75 +1315,65 @@ impl[
                 self.part = .None
             return front_item
 
-impl[I < ?Copy] ByRef[I]:
+impl[I] ByRef[I]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
-    pub fn rev[T < ?Copy](self) -> Rev[Self, T] where I < DoubleEndedIterator[T]:
+    pub fn rev[T](self) -> Rev[Self, T] where I < DoubleEndedIterator[T]:
         Rev { source: self }
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] Rev[I, T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
-impl[T < ?Copy] DynDoubleEndedIterator[T]:
+impl[I < DoubleEndedIterator[T], T] Rev[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy, U < ?Copy, F < FnMut(T) -> U] MapIter[
-    I,
-    T,
-    U,
-    F,
-]:
+impl[T] DynDoubleEndedIterator[T]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, T]:
+        Rev { source: self }
+
+impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] MapIter[I, T, U, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
-impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy, F < FnMut(&T) -> bool] Filter[I, T, F]:
+impl[I < DoubleEndedIterator[T], T, F < FnMut(&T) -> bool] Filter[I, T, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
-impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    F < ?Copy & FnMut(T) -> U?,
-] FilterMap[I, T, U, F]:
+impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U?] FilterMap[I, T, U, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, U]:
         Rev { source: self }
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] Take[I, T]:
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Take[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] Skip[I, T]:
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Skip[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
-impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] Enumerate[I, T]:
+impl[I < DoubleEndedIterator[T] & ExactSizeIterator[T], T] Enumerate[I, T]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, (usize, T)]:
         Rev { source: self }
 
 impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    J < ?Copy & Iterable[T, IntoIter = R],
-    R < ?Copy & DoubleEndedIterator[T],
+    I < DoubleEndedIterator[T],
+    T,
+    J < Iterable[T, IntoIter = R],
+    R < DoubleEndedIterator[T],
 ] Chain[I, T, J]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
@@ -1445,11 +1381,11 @@ impl[
         Rev { source: self }
 
 impl[
-    I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U, IntoIter = R],
-    R < ?Copy & DoubleEndedIterator[U] & ExactSizeIterator[U],
+    I < DoubleEndedIterator[T] & ExactSizeIterator[T],
+    T,
+    U,
+    J < Iterable[U, IntoIter = R],
+    R < DoubleEndedIterator[U] & ExactSizeIterator[U],
 ] Zip[I, T, U, J]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
@@ -1457,11 +1393,11 @@ impl[
         Rev { source: self }
 
 impl[
-    I < ?Copy & DoubleEndedIterator[T],
-    T < ?Copy,
-    U < ?Copy,
-    J < ?Copy & Iterable[U, IntoIter = R],
-    R < ?Copy & DoubleEndedIterator[U],
+    I < DoubleEndedIterator[T],
+    T,
+    U,
+    J < Iterable[U, IntoIter = R],
+    R < DoubleEndedIterator[U],
     F < FnMut(T) -> J,
 ] FlatMap[I, T, U, J, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
@@ -1471,29 +1407,29 @@ impl[
 
 ## A cursor yielding an optional's payload once, if present.
 ## See [std-iter.option.iterable-cursor](../../spec/std/iter.md#r-std-iter.option.iterable-cursor).
-pub struct OptionIter[T < ?Copy]:
+pub struct OptionIter[T]:
     value: T?
 
-impl[T < ?Copy] Iterator[T] for OptionIter[T]:
+impl[T] Iterator[T] for OptionIter[T]:
     @inline
     fn next(&mut self) -> T?:
         self.value.take()
 
-impl[T < ?Copy] Iterable[T] for T?:
+impl[T] Iterable[T] for T?:
     type IntoIter = OptionIter[T]
     fn into_iter(self) -> OptionIter[T]:
         OptionIter { value: self }
 
-impl[T < ?Copy] DoubleEndedIterator[T] for OptionIter[T]:
+impl[T] DoubleEndedIterator[T] for OptionIter[T]:
     @inline
     fn next_back(&mut self) -> T?:
         self.next()
 
-impl[T < ?Copy] ExactSizeIterator[T] for OptionIter[T]:
+impl[T] ExactSizeIterator[T] for OptionIter[T]:
     fn len(&self) -> usize:
         if self.value.is_some(): 1 else: 0
 
-impl[T < ?Copy] OptionIter[T]:
+impl[T] OptionIter[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
@@ -1501,7 +1437,7 @@ impl[T < ?Copy] OptionIter[T]:
 
 # Rust's String::from_iter<char>: encode scalars into one growing UTF-8 buffer.
 impl FromIterator[char] for string:
-    fn from_iter[I < ?Copy & Iterator[char]](items: I) -> string:
+    fn from_iter[I < Iterator[char]](items: I) -> string:
         let mut cursor = items
         let mut output = List::[u8].new()
         while true:

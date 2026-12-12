@@ -13,7 +13,7 @@ impl FromListLiteral[i32] for Log:
     fn literal_push(&mut self, item: i32) -> void:
         self.items.push(item)
 
-    fn literal_extend[I < ?Copy & Iterable[i32]](&mut self, items: I) -> void:
+    fn literal_extend[I < Iterable[i32]](&mut self, items: I) -> void:
         for item in items:
             self.items.push(item)
 

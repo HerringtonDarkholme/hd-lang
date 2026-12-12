@@ -3,10 +3,10 @@
 # expect-stdout: 42 ["ab", "theirs"] ["ab"]
 use std.meta.{Send, Wire}
 
-fn wire[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn wire[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
-fn send[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn send[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 pub fn main() -> void $ Console:

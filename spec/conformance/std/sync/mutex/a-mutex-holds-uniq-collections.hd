@@ -8,7 +8,7 @@ struct Index:
     order: List[u64]
     total: u64
 
-fn shared[T < ?Copy & Send & Sync](value: &T) -> void:
+fn shared[T < Send & Sync](value: &T) -> void:
     pass
 
 fn fine(index: &Mutex[Index]) -> void:

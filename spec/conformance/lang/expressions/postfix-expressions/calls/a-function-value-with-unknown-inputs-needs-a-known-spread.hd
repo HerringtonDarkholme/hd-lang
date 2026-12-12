@@ -2,7 +2,7 @@
 # Spec 05 Positional Spreads: expr.call.spread.unknown.
 use std.ops.Fn
 
-fn make[T < ?Copy]() -> T:
+fn make[T]() -> T:
     panic("unused")
 
 fn call() -> i32:

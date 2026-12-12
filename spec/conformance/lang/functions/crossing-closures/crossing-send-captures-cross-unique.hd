@@ -6,7 +6,7 @@
 # expect-stdout: {"k": ["abab"]} 1
 use std.meta.Send
 
-fn run[T < ?Copy & Send](code: fn() -> T + Send) -> T:
+fn run[T < Send](code: fn() -> T + Send) -> T:
     code()
 
 fn with_theirs(items: List[string]) -> List[string]:

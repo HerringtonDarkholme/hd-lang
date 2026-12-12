@@ -13,7 +13,7 @@ impl FromListLiteral[i32] for Tally:
     fn literal_push(&mut self, item: i32) -> void:
         self.sum += item * 10
 
-fn three[C < ?Copy & FromListLiteral[i32]]() -> C:
+fn three[C < FromListLiteral[i32]]() -> C:
     [1, 2, 3]
 
 pub fn main() -> void $ Console:

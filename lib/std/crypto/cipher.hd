@@ -33,7 +33,7 @@ type Field = (u32, u32, u32, u32)
 
 ## An immutable block cipher writing into caller-provided storage.
 ## See [std-crypto-cipher.block](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.block).
-pub trait Block < ?Copy:
+pub trait Block:
     fn block_size(&self) -> usize
     fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
 
@@ -60,13 +60,13 @@ pub enum CipherError:
 
 ## Galois/Counter Mode with a fixed nonce size and authentication tag size.
 ## See [std-crypto-cipher.gcm](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm).
-pub struct Gcm[B < ?Copy & Block]:
+pub struct Gcm[B < Block]:
     block: B
     hash: Field
     nonce_length: usize
     tag_length: usize
 
-impl[B < ?Copy & Block] Gcm[B]:
+impl[B < Block] Gcm[B]:
     ## Uses 12-byte nonces and 16-byte tags, as Go's NewGCM does.
     ## See [std-crypto-cipher.gcm.new](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.gcm.new).
     pub fn new(block: B) -> Result[Gcm[B], CipherError]:
@@ -170,14 +170,14 @@ impl[B < ?Copy & Block] Gcm[B]:
 
 ## Counter mode, retaining unused keystream bytes across calls.
 ## See [std-crypto-cipher.ctr](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr).
-pub struct Ctr[B < ?Copy & Block]:
+pub struct Ctr[B < Block]:
     block: B
     counter: List[u8]
     mask: List[u8]
     used: usize
     width: usize
 
-impl[B < ?Copy & Block] Ctr[B]:
+impl[B < Block] Ctr[B]:
     ## Starts with the given full-width big-endian counter.
     ## See [std-crypto-cipher.ctr.new](../../../spec/std/crypto-cipher.md#r-std-crypto-cipher.ctr.new).
     pub fn new(block: B, iv: List[u8]) -> *mut Ctr[B]:
@@ -236,7 +236,7 @@ fn initial_counter(h: Field, nonce: &List[u8]) -> List[u8]:
         return counter
     field_bytes(finish_lengths(h, absorb(h, (0, 0, 0, 0), nonce, nonce.len()), 0, nonce.len()))
 
-fn counter_crypt[B < ?Copy & Block](
+fn counter_crypt[B < Block](
     cipher: &B,
     counter: &mut List[u8],
     bytes: &List[u8],
@@ -657,11 +657,11 @@ tests:
                 reason="general nonce open",
             )
 
-    struct Counted[B < ?Copy & Block]:
+    struct Counted[B < Block]:
         base: B
         calls: *mut usize
 
-    impl[B < ?Copy & Block] Block for Counted[B]:
+    impl[B < Block] Block for Counted[B]:
         fn block_size(&self) -> usize:
             self.base.block_size()
 

@@ -8,7 +8,7 @@ const LIMIT: i32 = 10
 
 pub struct Value: pass
 
-enum Cell[T < ?Copy]:
+enum Cell[T]:
     Full(value: T)
     Empty
 

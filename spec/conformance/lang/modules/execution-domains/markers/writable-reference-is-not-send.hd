@@ -5,7 +5,7 @@ use std.meta.Send
 struct Point:
     x: i32
 
-fn share[T < ?Copy & Send](value: T) -> void:
+fn share[T < Send](value: T) -> void:
     pass
 
 fn demo(p: &mut Point) -> void:

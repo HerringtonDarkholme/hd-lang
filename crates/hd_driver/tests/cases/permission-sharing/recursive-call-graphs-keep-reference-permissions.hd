@@ -1,6 +1,6 @@
 # @dump: functions
 # expected: a recursive call graph keeps mutable and shared reference instances distinct
-fn walk[T < ?Copy](value: T, steps: usize) -> usize:
+fn walk[T](value: T, steps: usize) -> usize:
     if steps == 0:
         return 0
     walk(value, steps - 1)

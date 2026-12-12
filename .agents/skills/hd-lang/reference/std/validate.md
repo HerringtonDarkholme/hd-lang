@@ -123,7 +123,7 @@ Records one value problem at the current path.
 ## `Validate`
 
 ```hd
-pub trait Validate < ?Copy & Inspectable:
+pub trait Validate < Inspectable:
     fn collect(&self, context: &mut ValidationContext) -> void
     fn record(&self, context: &mut ValidationContext) -> void
     fn validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]
@@ -133,11 +133,7 @@ pub trait Validate < ?Copy & Inspectable:
     fn equal_to(&self, other: &Self) -> bool?
     fn unique_items(&self) -> bool?
     fn path_name(&self) -> string?
-    fn apply_attached[S < ?Copy](
-        &self,
-        field: Field[S, Self],
-        context: &mut ValidationContext,
-    ) -> void
+    fn apply_attached[S](&self, field: Field[S, Self], context: &mut ValidationContext) -> void
 ```
 
 A value that can validate itself and its nested values.
@@ -164,7 +160,7 @@ Returns the same value when valid, without coercion or normalization.
 ## `Rule`
 
 ```hd
-pub trait Rule[F < ?Copy] < ?Copy:
+pub trait Rule[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void
 ```
 
@@ -174,7 +170,7 @@ Applies one statically dispatched rule. Concrete built-in facts contain only rul
 ## `HasLength`
 
 ```hd
-pub trait HasLength < ?Copy:
+pub trait HasLength:
     fn length(&self) -> usize
 ```
 
@@ -184,7 +180,7 @@ Strings count Unicode scalars; collections count elements or entries.
 ## `Range`
 
 ```hd
-pub struct Range[F < ?Copy]:
+pub struct Range[F]:
     # private fields omitted
 ```
 
@@ -192,7 +188,7 @@ pub struct Range[F < ?Copy]:
 ## `Min`
 
 ```hd
-pub struct Min[F < ?Copy]:
+pub struct Min[F]:
     # private fields omitted
 ```
 
@@ -200,7 +196,7 @@ pub struct Min[F < ?Copy]:
 ## `Max`
 
 ```hd
-pub struct Max[F < ?Copy]:
+pub struct Max[F]:
     # private fields omitted
 ```
 
@@ -208,7 +204,7 @@ pub struct Max[F < ?Copy]:
 ## `Length`
 
 ```hd
-pub struct Length[F < ?Copy]:
+pub struct Length[F]:
     # private fields omitted
 ```
 
@@ -216,7 +212,7 @@ pub struct Length[F < ?Copy]:
 ## `MinLength`
 
 ```hd
-pub struct MinLength[F < ?Copy]:
+pub struct MinLength[F]:
     # private fields omitted
 ```
 
@@ -224,7 +220,7 @@ pub struct MinLength[F < ?Copy]:
 ## `MaxLength`
 
 ```hd
-pub struct MaxLength[F < ?Copy]:
+pub struct MaxLength[F]:
     # private fields omitted
 ```
 
@@ -232,7 +228,7 @@ pub struct MaxLength[F < ?Copy]:
 ## `ByteLength`
 
 ```hd
-pub struct ByteLength[F < ?Copy]:
+pub struct ByteLength[F]:
     # private fields omitted
 ```
 
@@ -240,7 +236,7 @@ pub struct ByteLength[F < ?Copy]:
 ## `Pattern`
 
 ```hd
-pub struct Pattern[F < ?Copy]:
+pub struct Pattern[F]:
     # private fields omitted
 ```
 
@@ -248,7 +244,7 @@ pub struct Pattern[F < ?Copy]:
 ## `Email`
 
 ```hd
-pub struct Email[F < ?Copy]:
+pub struct Email[F]:
     # private fields omitted
 ```
 
@@ -256,7 +252,7 @@ pub struct Email[F < ?Copy]:
 ## `Url`
 
 ```hd
-pub struct Url[F < ?Copy]:
+pub struct Url[F]:
     # private fields omitted
 ```
 
@@ -264,7 +260,7 @@ pub struct Url[F < ?Copy]:
 ## `Uuid`
 
 ```hd
-pub struct Uuid[F < ?Copy]:
+pub struct Uuid[F]:
     # private fields omitted
 ```
 
@@ -272,7 +268,7 @@ pub struct Uuid[F < ?Copy]:
 ## `OneOf`
 
 ```hd
-pub struct OneOf[F < ?Copy]:
+pub struct OneOf[F]:
     # private fields omitted
 ```
 
@@ -280,7 +276,7 @@ pub struct OneOf[F < ?Copy]:
 ## `Unique`
 
 ```hd
-pub struct Unique[F < ?Copy]:
+pub struct Unique[F]:
     # private fields omitted
 ```
 
@@ -288,7 +284,7 @@ pub struct Unique[F < ?Copy]:
 ## `Check`
 
 ```hd
-pub struct Check[F < ?Copy]:
+pub struct Check[F]:
     # private fields omitted
 ```
 
@@ -296,7 +292,7 @@ pub struct Check[F < ?Copy]:
 ## `range`
 
 ```hd
-pub fn range[F < ?Copy & PartialOrd](low: F, high: F, message: string? = .None) -> Range[F]
+pub fn range[F < PartialOrd](low: F, high: F, message: string? = .None) -> Range[F]
 ```
 
 An inclusive lower and upper bound.
@@ -305,7 +301,7 @@ An inclusive lower and upper bound.
 ## `at_least`
 
 ```hd
-pub fn at_least[F < ?Copy & PartialOrd](bound: F, message: string? = .None) -> Min[F]
+pub fn at_least[F < PartialOrd](bound: F, message: string? = .None) -> Min[F]
 ```
 
 An inclusive lower bound.
@@ -314,7 +310,7 @@ An inclusive lower bound.
 ## `max`
 
 ```hd
-pub fn max[F < ?Copy & PartialOrd](bound: F, message: string? = .None) -> Max[F]
+pub fn max[F < PartialOrd](bound: F, message: string? = .None) -> Max[F]
 ```
 
 An inclusive upper bound.
@@ -323,11 +319,7 @@ An inclusive upper bound.
 ## `length`
 
 ```hd
-pub fn length[F < ?Copy & HasLength](
-    minimum: usize,
-    maximum: usize,
-    message: string? = .None,
-) -> Length[F]
+pub fn length[F < HasLength](minimum: usize, maximum: usize, message: string? = .None) -> Length[F]
 ```
 
 An inclusive character or collection length range.
@@ -336,7 +328,7 @@ An inclusive character or collection length range.
 ## `min_length`
 
 ```hd
-pub fn min_length[F < ?Copy & HasLength](minimum: usize, message: string? = .None) -> MinLength[F]
+pub fn min_length[F < HasLength](minimum: usize, message: string? = .None) -> MinLength[F]
 ```
 
 An inclusive minimum character or collection length.
@@ -345,7 +337,7 @@ An inclusive minimum character or collection length.
 ## `max_length`
 
 ```hd
-pub fn max_length[F < ?Copy & HasLength](maximum: usize, message: string? = .None) -> MaxLength[F]
+pub fn max_length[F < HasLength](maximum: usize, message: string? = .None) -> MaxLength[F]
 ```
 
 An inclusive maximum character or collection length.
@@ -417,7 +409,7 @@ No two list elements compare equal.
 ## `check`
 
 ```hd
-pub fn check[F < ?Copy, G < 'static & Fn(&F) -> Result[void, Problem]](
+pub fn check[F, G < 'static & Fn(&F) -> Result[void, Problem]](
     test: G,
     message: string? = .None,
 ) -> Check[F]

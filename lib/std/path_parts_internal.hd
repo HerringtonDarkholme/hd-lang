@@ -274,7 +274,7 @@ pub enum GlobPiece:
 
 # A pattern piece over items `T`: a star matches any run of items, the
 # empty run included, and every other piece matches exactly one item.
-trait WildcardPiece[T] < ?Copy:
+trait WildcardPiece[T]:
     fn is_star(&self) -> bool
     fn accepts(&self, item: &T) -> bool
 
@@ -301,7 +301,7 @@ impl WildcardPiece[char] for GlobPiece:
 # but a star takes one item, so an earlier star never needs retrying. This
 # is Go's `path.Match` and the `glob` crate's scheme: O(items × pieces) in
 # the worst case, with no exponential backtracking.
-fn wildcard_matches[T, P < ?Copy & WildcardPiece[T]](pieces: &List[P], items: &List[T]) -> bool:
+fn wildcard_matches[T, P < WildcardPiece[T]](pieces: &List[P], items: &List[T]) -> bool:
     let at: usize = 0
     let in_pattern: usize = 0
     let star: usize? = .None

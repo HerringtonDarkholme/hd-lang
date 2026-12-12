@@ -75,7 +75,7 @@ impl Serializer for Sink:
         self.add("end-variant")
 
 # Writes value into a sink with room calls, and gives the result and the log.
-fn write[T < ?Copy & Serialize](value: T, room: i32) -> (Result[void, string], string):
+fn write[T < Serialize](value: T, room: i32) -> (Result[void, string], string):
     let mut out = Sink { room: room, log: "" }
     result := value.serialize(&mut out)
     (result, out.log)

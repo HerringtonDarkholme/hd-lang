@@ -31,7 +31,7 @@ Execution boundaries: homes, served functions, workers, and the HTTP adapters.
 ## `Remote`
 
 ```hd
-pub trait Remote < ?Copy
+pub trait Remote
 ```
 
 A marker for interface traits whose methods another target may run.
@@ -92,7 +92,7 @@ The call named an object its destination does not serve.
 ## `Transport`
 
 ```hd
-pub trait Transport < ?Copy:
+pub trait Transport:
     fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 ```
 
@@ -172,7 +172,7 @@ It did not run.
 ## `Home`
 
 ```hd
-pub struct Home[S, C < ?Copy]:
+pub struct Home[S, C]:
     # private fields omitted
 ```
 
@@ -186,7 +186,7 @@ See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
 ```hd
 pub fn per_request[
     S < 'static,
-    C < ?Copy & 'static,
+    C < 'static,
     F < Fn(&C) -> Suspend[Result[Rooted[S], Refused]] & 'static,
 ](make: F) -> *mut Home[S, C] $ Random + Clock
 ```
@@ -202,7 +202,7 @@ See [std-remote.home.per-request](spec/std/remote.md#r-std-remote.home.per-reque
 ## `home`
 
 ```hd
-pub fn home[S < Copy & 'static, C < ?Copy & 'static](
+pub fn home[S < Copy & 'static, C < 'static](
     root: S,
     session: Session,
 ) -> *mut Home[S, C] $ Random + Clock
@@ -266,7 +266,7 @@ See [std-remote.http.handler](spec/std/remote.md#r-std-remote.http.handler).
 ## `Workers`
 
 ```hd
-pub trait Workers < ?Copy:
+pub trait Workers:
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 ```
 
@@ -302,7 +302,7 @@ See [std-remote.workers.answer](spec/std/remote.md#r-std-remote.workers.answer).
 ## `WorkerPort`
 
 ```hd
-pub trait WorkerPort < ?Copy:
+pub trait WorkerPort:
     fn next(&mut self) -> List[u8]?
     fn reply(&mut self, frame: List[u8]) -> void
 ```
@@ -356,7 +356,7 @@ See [std-remote.workers.loopback](spec/std/remote.md#r-std-remote.workers.loopba
 ## `step_run`
 
 ```hd
-pub fn step_run![T < ?Copy & Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R
+pub fn step_run![T < Wire, $ R](name: string, code: fn!() -> T + Wire $ R) -> T $ R
 ```
 
 Runs `code`, the step named `name`, in a new step instance, another
@@ -408,7 +408,7 @@ See [module.remote.builtin.remote](spec/lang/10-modules.md#r-module.remote.built
 ## `handle_call`
 
 ```hd
-pub fn handle_call![S, C < ?Copy](
+pub fn handle_call![S, C](
     home: &mut Home[S, C],
     rooted: &mut Rooted[S],
     frame: List[u8],

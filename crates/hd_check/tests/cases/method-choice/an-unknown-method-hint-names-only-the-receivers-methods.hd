@@ -39,7 +39,7 @@ fn trait_value(d: &dyn Named) -> i32:
 pub fn main() -> void:
     pass
 # @file: shelf.hd
-pub trait Tagged < ?Copy:
+pub trait Tagged:
     fn tag(self) -> i32
 
 pub trait Named:

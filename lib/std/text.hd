@@ -2793,7 +2793,7 @@ impl StringBuilder:
 
     ## Keeps only the scalars `keep` accepts, in one pass.
     ## See [std-text.builder.retain](../../spec/std/text.md#r-std-text.builder.retain).
-    pub fn retain[F < ?Copy & FnMut(char) -> bool](&mut self, keep: F) -> void:
+    pub fn retain[F < FnMut(char) -> bool](&mut self, keep: F) -> void:
         self.bytes.retain(keep)
 
     ## Removes the bytes in `range` and iterates their scalars.

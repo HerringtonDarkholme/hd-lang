@@ -11,7 +11,7 @@ struct Token:
     text: string
 
 impl Deserialize for Token:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Token, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Token, R::Error]:
         text := input.text("token")?
         .Ok(Token { text: text.upper() })
 

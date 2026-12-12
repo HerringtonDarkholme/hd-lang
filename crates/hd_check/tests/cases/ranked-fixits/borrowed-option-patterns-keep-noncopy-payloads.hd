@@ -14,7 +14,7 @@ fn writable(value: &mut Option[Item]) -> bool:
         .Some(_) => true
         .None => false
 
-fn generic[T < ?Copy](value: &Option[T]) -> bool:
+fn generic[T](value: &Option[T]) -> bool:
     match value:
         .Some(_) => true
         .None => false

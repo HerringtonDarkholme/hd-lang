@@ -106,7 +106,7 @@ impl[T < Copy & Ord] Heap[T]:
 # Build in linear comparisons by sifting each non-leaf bottom-up.
 # See r-std-collections.heap.collect, r-std-collections.heap.collect.linear.
 impl[T < Copy & Ord] FromIterator[T] for Heap[T]:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Heap[T]:
+    fn from_iter[I < Iterator[T]](items: I) -> Heap[T]:
         let mut cursor = items
         let mut heap: Heap[T] = Heap::new()
         while true:
@@ -190,7 +190,7 @@ impl[T < Copy & Ord] Heap[T]:
     ## Adds each element of `other`, in O(added * log(len)) or O(len)
     ## comparisons, whichever is fewer.
     ## See [std-collections.heap.extend](../../../spec/std/collections.md#r-std-collections.heap.extend).
-    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+    pub fn extend[I < Iterable[T]](&mut self, other: I) -> void:
         start := self.items.len()
         for item in other:
             self.items.push(item)
@@ -209,7 +209,7 @@ impl[T < Copy & Ord] Heap[T]:
     ## Keeps the elements for which `keep` is true and removes the rest;
     ## `keep` runs once per element, in an unspecified order.
     ## See [std-collections.heap.retain](../../../spec/std/collections.md#r-std-collections.heap.retain).
-    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+    pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
         size := self.items.len()
         # The elements before the first one removed keep their places, so
         # only those after it need their order restored.

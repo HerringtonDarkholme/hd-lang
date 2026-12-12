@@ -12,7 +12,7 @@ Random numbers: the host capability `Random` and its deterministic provider.
 ## `Random`
 
 ```hd
-pub trait Random < ?Copy:
+pub trait Random:
     fn next_u64(&mut self) -> u64
     fn fill(&mut self, count: usize) -> List[u8]
 ```
@@ -117,7 +117,7 @@ See [std-random.rng.bool-ref](spec/std/random.md#r-std-random.rng.bool-ref).
 ### `Rng.choose`
 
 ```hd
-pub fn choose[T](&mut self, items: List[T]) -> T?
+pub fn choose[T](&mut self, mut items: List[T]) -> T?
 ```
 
 One of `items`, each with the same chance, or `.None` for an empty list.

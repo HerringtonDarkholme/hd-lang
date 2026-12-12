@@ -4,7 +4,7 @@
 use pkg.shapes.{Wrapper, make}
 use std.meta.{Send, Sync, Wire}
 
-fn need[T < ?Copy & Send & Sync & Wire]() -> void:
+fn need[T < Send & Sync & Wire]() -> void:
     pass
 
 fn check() -> void:

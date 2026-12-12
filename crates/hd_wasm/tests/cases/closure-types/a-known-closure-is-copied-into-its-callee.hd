@@ -14,14 +14,14 @@ use std.ops.{Fn, FnMut}
 use std.meta.inline
 
 @inline(.Never)
-fn each[F < ?Copy & FnMut(i64) -> i64](xs: &List[i64], mut f: F) -> i64:
+fn each[F < FnMut(i64) -> i64](xs: &List[i64], mut f: F) -> i64:
     let mut total = 0
     for x in xs:
         total += f(x)
     total
 
 @inline(.Never)
-fn keep[F < ?Copy & Fn(i64) -> bool](xs: &List[i64], f: F) -> i64:
+fn keep[F < Fn(i64) -> bool](xs: &List[i64], f: F) -> i64:
     let mut count = 0
     for x in xs:
         if f(x):
@@ -29,17 +29,17 @@ fn keep[F < ?Copy & Fn(i64) -> bool](xs: &List[i64], f: F) -> i64:
     count
 
 @inline(.Never)
-fn lengths[F < ?Copy & Fn(i64) -> usize](xs: &List[i64], f: F) -> usize:
+fn lengths[F < Fn(i64) -> usize](xs: &List[i64], f: F) -> usize:
     let mut total: usize = 0
     for x in xs:
         total += f(x)
     total
 
 @inline(.Never)
-fn once[F < ?Copy & Fn(i64) -> i64](x: i64, f: F) -> i64:
+fn once[F < Fn(i64) -> i64](x: i64, f: F) -> i64:
     f(x) + 1
 
-fn lift[F < ?Copy & Fn(i64) -> i64](x: i64, f: F) -> i64:
+fn lift[F < Fn(i64) -> i64](x: i64, f: F) -> i64:
     f(x) * 2
 
 fn scale(xs: &List[i64], k: i64) -> i64:

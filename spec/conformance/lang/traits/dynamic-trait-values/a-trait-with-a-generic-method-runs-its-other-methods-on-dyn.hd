@@ -16,7 +16,7 @@ impl Ops for Tag:
     fn take[T](&self, a: T) -> T:
         a
 
-trait Source < ?Copy:
+trait Source:
     fn next_value(&mut self) -> i32
     fn doubled[$ R](&mut self, then: fn(i32) -> i32 $ R) -> i32 $ R:
         then(self.next_value()) * 2
@@ -35,7 +35,7 @@ fn by_value(s: &dyn Ops) -> string:
 fn by_bound[S < Ops](s: &S) -> i32:
     s.twice(s.take(+1), fn(x: i32) -> i32: x + 1)
 
-fn default_through_dyn[S < ?Copy & Source](s: S) -> i32:
+fn default_through_dyn[S < Source](s: S) -> i32:
     let mut s = s
     s.doubled(fn(x: i32) -> i32: x + 1)
 

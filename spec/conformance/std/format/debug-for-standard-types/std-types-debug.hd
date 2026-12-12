@@ -9,7 +9,7 @@ use std.random.SeededRandom
 use std.text.{EscapeError, StringBuilder, Utf8Error}
 use std.time.{Clock, Duration, Instant, ManualClock, Timestamp, s}
 
-fn shown[T < ?Copy & Debug](value: T) -> string:
+fn shown[T < Debug](value: T) -> string:
     debug(&value)
 
 fn timeout_text(timeout: Duration) -> string:

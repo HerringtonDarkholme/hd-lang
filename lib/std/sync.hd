@@ -57,30 +57,30 @@ LOCKED := u32(0xffffffff)
 
 ## An owner of a `T` that several threads may hold at once. A clone shares the value and adds to its count; the drop of the last one drops the value.
 ## See [std-sync.arc.new](../../spec/std/sync.md#r-std-sync.arc.new).
-pub struct Arc[T < ?Copy]:
+pub struct Arc[T]:
     block: usize
 
-impl[T < ?Copy] !Copy for Arc[T]
+impl[T] !Copy for Arc[T]
 
 ## A reference to an `Arc`'s value that does not keep it alive.
 ## See [std-sync.weak.downgrade](../../spec/std/sync.md#r-std-sync.weak.downgrade).
-pub struct Weak[T < ?Copy]:
+pub struct Weak[T]:
     block: usize
 
-impl[T < ?Copy] !Copy for Weak[T]
+impl[T] !Copy for Weak[T]
 
 ## Threads that hold an `Arc` read its value at once and may drop it last, so it needs a `T` that is both.
 ## See [std-sync.arc.send](../../spec/std/sync.md#r-std-sync.arc.send).
-impl[T < ?Copy & Send & Sync] Send for Arc[T]
+impl[T < Send & Sync] Send for Arc[T]
 
-impl[T < ?Copy & Send & Sync] Sync for Arc[T]
+impl[T < Send & Sync] Sync for Arc[T]
 
 ## See [std-sync.weak.send](../../spec/std/sync.md#r-std-sync.weak.send).
-impl[T < ?Copy & Send & Sync] Send for Weak[T]
+impl[T < Send & Sync] Send for Weak[T]
 
-impl[T < ?Copy & Send & Sync] Sync for Weak[T]
+impl[T < Send & Sync] Sync for Weak[T]
 
-impl[T < ?Copy] Arc[T]:
+impl[T] Arc[T]:
     ## A new `Arc` that owns `value`, with a strong count of one.
     ## See [std-sync.arc.new](../../spec/std/sync.md#r-std-sync.arc.new).
     pub fn new(value: T) -> Arc[T]:
@@ -152,14 +152,14 @@ impl[T < ?Copy] Arc[T]:
         release_weak(block)
         .Ok(value)
 
-impl[T < ?Copy] Clone for Arc[T]:
+impl[T] Clone for Arc[T]:
     ## Another `Arc` that owns the same value.
     ## See [std-sync.arc.clone](../../spec/std/sync.md#r-std-sync.arc.clone).
     fn clone(&self) -> Arc[T]:
         _ := atomic_add_u32(self.block, 1)
         Arc::[T] { block: self.block }
 
-impl[T < ?Copy] Drop for Arc[T]:
+impl[T] Drop for Arc[T]:
     fn drop(&mut self) -> void:
         # A handle `try_unwrap` emptied owns nothing.
         if self.block == 0 || atomic_sub_u32(self.block, 1) != 1:
@@ -170,7 +170,7 @@ impl[T < ?Copy] Drop for Arc[T]:
         _ := Ptr::[T] { address: self.block + VALUE }.read()
         release_weak(self.block)
 
-impl[T < ?Copy] Weak[T]:
+impl[T] Weak[T]:
     ## A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
     ## See [std-sync.weak.upgrade](../../spec/std/sync.md#r-std-sync.weak.upgrade).
     pub fn upgrade(&self) -> Arc[T]?:
@@ -182,14 +182,14 @@ impl[T < ?Copy] Weak[T]:
                 return .Some(Arc::[T] { block: self.block })
         .None
 
-impl[T < ?Copy] Clone for Weak[T]:
+impl[T] Clone for Weak[T]:
     ## Another `Weak` to the same value.
     ## See [std-sync.weak.clone](../../spec/std/sync.md#r-std-sync.weak.clone).
     fn clone(&self) -> Weak[T]:
         _ := atomic_add_u32(self.block + WEAK, 1)
         Weak::[T] { block: self.block }
 
-impl[T < ?Copy] Drop for Weak[T]:
+impl[T] Drop for Weak[T]:
     fn drop(&mut self) -> void:
         release_weak(self.block)
 
@@ -490,7 +490,7 @@ fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
 
 ## A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `List` and `Map` among them.
 ## See [std-sync.mutex.holds](../../spec/std/sync.md#r-std-sync.mutex.holds).
-pub struct Mutex[T < ?Copy & Send & Sync]:
+pub struct Mutex[T < Send & Sync]:
     # The lock word, as Drepper's three-state futex mutex and Rust's
     # `sys::sync::mutex::futex`: 0 FREE, 1 HELD, or 2 WAITED when a thread
     # waits on it. Only the atomic calls below read or write it, and only
@@ -499,18 +499,18 @@ pub struct Mutex[T < ?Copy & Send & Sync]:
     state: u32
     value: T
 
-impl[T < ?Copy & Send & Sync] !Copy for Mutex[T]
+impl[T < Send & Sync] !Copy for Mutex[T]
 
 ## Threads may share a `Mutex` and move its value: it holds no counted buffer.
 ## See [std-sync.mutex.send](../../spec/std/sync.md#r-std-sync.mutex.send).
-impl[T < ?Copy & Send & Sync] Send for Mutex[T]
+impl[T < Send & Sync] Send for Mutex[T]
 
-impl[T < ?Copy & Send & Sync] Sync for Mutex[T]
+impl[T < Send & Sync] Sync for Mutex[T]
 
 # The lock word's states are literals below, so no load reads them:
 # 0 FREE, 1 HELD, 2 WAITED.
 
-impl[T < ?Copy & Send & Sync] Mutex[T]:
+impl[T < Send & Sync] Mutex[T]:
     ## A mutex that owns `value`, unlocked.
     ## See [std-sync.mutex.new](../../spec/std/sync.md#r-std-sync.mutex.new).
     pub fn new(value: T) -> Mutex[T]:
@@ -519,7 +519,7 @@ impl[T < ?Copy & Send & Sync] Mutex[T]:
     ## Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
     ## See [std-sync.mutex.lock](../../spec/std/sync.md#r-std-sync.mutex.lock).
     @inline(.Always)
-    pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
+    pub fn lock[R](&self, body: fn(&mut T) -> R) -> R:
         at := address_of(&self.state)
         if !threaded():
             # No other thread exists, so a held word is this one's.
@@ -537,7 +537,7 @@ impl[T < ?Copy & Send & Sync] Mutex[T]:
     ## Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
     ## See [std-sync.mutex.try-lock](../../spec/std/sync.md#r-std-sync.mutex.try-lock).
     @inline(.Always)
-    pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?:
+    pub fn try_lock[R](&self, body: fn(&mut T) -> R) -> R?:
         at := address_of(&self.state)
         if !threaded():
             if load_u32(at) != u32(0):
@@ -637,7 +637,7 @@ impl Condvar:
 
     ## Locks `mutex`, waits while `condition` holds for its value, then calls `body` with the value and returns its result.
     ## See [std-sync.condvar.wait-while](../../spec/std/sync.md#r-std-sync.condvar.wait-while).
-    pub fn wait_while[T < ?Copy & Send & Sync, R < ?Copy](
+    pub fn wait_while[T < Send & Sync, R](
         &self,
         mutex: &Mutex[T],
         condition: fn(&mut T) -> bool,
@@ -752,22 +752,22 @@ fn panic_with(category: string, message: string) -> never:
 
 ## A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend. A waiting task suspends, and the waiters take the lock in the order they asked for it.
 ## See [std-sync.async-mutex.lock](../../spec/std/sync.md#r-std-sync.async-mutex.lock).
-pub struct AsyncMutex[T < ?Copy]:
+pub struct AsyncMutex[T]:
     # The lock word and the waiters (`Waiters`). Only its methods touch
     # it, and only a holder writes `value`, through `lock!`'s reference
     # (`module.rt.memory.store.shared`).
     waiters: Waiters
     value: T
 
-impl[T < ?Copy] !Copy for AsyncMutex[T]
+impl[T] !Copy for AsyncMutex[T]
 
 ## Threads may share an `AsyncMutex` when its value holds no counted buffer: its holders on each thread change it. The tasks of one thread share one of any value.
 ## See [std-sync.async-mutex.send](../../spec/std/sync.md#r-std-sync.async-mutex.send).
-impl[T < ?Copy & Send & Sync] Send for AsyncMutex[T]
+impl[T < Send & Sync] Send for AsyncMutex[T]
 
-impl[T < ?Copy & Send & Sync] Sync for AsyncMutex[T]
+impl[T < Send & Sync] Sync for AsyncMutex[T]
 
-impl[T < ?Copy] AsyncMutex[T]:
+impl[T] AsyncMutex[T]:
     ## A lock that owns `value`, unlocked.
     ## See [std-sync.async-mutex.new](../../spec/std/sync.md#r-std-sync.async-mutex.new).
     pub fn new(value: T) -> AsyncMutex[T]:
@@ -778,7 +778,7 @@ impl[T < ?Copy] AsyncMutex[T]:
 
     ## Suspends until the lock is this task's, then calls `body` with the value and returns its result. `body` may suspend; the lock ends when it returns or is cancelled.
     ## See [std-sync.async-mutex.lock](../../spec/std/sync.md#r-std-sync.async-mutex.lock).
-    pub fn lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S:
+    pub fn lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S:
         if !self.waiters.take():
             self.waiters.wait!()
         using held = Ptr::[Waiters] { address: address_of(&self.waiters) }.as_mut()
@@ -786,7 +786,7 @@ impl[T < ?Copy] AsyncMutex[T]:
 
     ## Calls `body` as `lock!` does when no task holds the lock; else `.None` at once, without calling it.
     ## See [std-sync.async-mutex.try-lock](../../spec/std/sync.md#r-std-sync.async-mutex.try-lock).
-    pub fn try_lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S:
+    pub fn try_lock![R, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S:
         if !self.waiters.take():
             return .None
         using held = Ptr::[Waiters] { address: address_of(&self.waiters) }.as_mut()
@@ -1024,7 +1024,7 @@ fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
 
 ## A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
 ## See [std-sync.once.new](../../spec/std/sync.md#r-std-sync.once.new).
-pub struct OnceLock[T < ?Copy]:
+pub struct OnceLock[T]:
     # 0 EMPTY, 1 RUNNING while a `set` or an `init` fills the value, 2
     # WAITED when a thread waits for that, 3 DONE. Only the atomic calls
     # below touch it, and `value` is written once, before DONE, through
@@ -1032,15 +1032,15 @@ pub struct OnceLock[T < ?Copy]:
     state: u32
     value: T?
 
-impl[T < ?Copy] !Copy for OnceLock[T]
+impl[T] !Copy for OnceLock[T]
 
 ## Threads may share a `OnceLock` when its value holds no counted buffer: they read it at once.
 ## See [std-sync.once.send](../../spec/std/sync.md#r-std-sync.once.send).
-impl[T < ?Copy & Send & Sync] Send for OnceLock[T]
+impl[T < Send & Sync] Send for OnceLock[T]
 
-impl[T < ?Copy & Send & Sync] Sync for OnceLock[T]
+impl[T < Send & Sync] Sync for OnceLock[T]
 
-impl[T < ?Copy] OnceLock[T]:
+impl[T] OnceLock[T]:
     ## An empty cell.
     ## See [std-sync.once.new](../../spec/std/sync.md#r-std-sync.once.new).
     pub fn new() -> OnceLock[T]:
@@ -1127,13 +1127,13 @@ fn finish(at: usize) -> void:
 
 ## A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
 ## See [std-sync.lazy.new](../../spec/std/sync.md#r-std-sync.lazy.new).
-pub struct LazyLock[T < ?Copy]:
+pub struct LazyLock[T]:
     cell: OnceLock[T]
     init: fn() -> T
 
-impl[T < ?Copy] !Copy for LazyLock[T]
+impl[T] !Copy for LazyLock[T]
 
-impl[T < ?Copy] LazyLock[T]:
+impl[T] LazyLock[T]:
     ## A cell whose first `get` calls `init`.
     ## See [std-sync.lazy.new](../../spec/std/sync.md#r-std-sync.lazy.new).
     pub fn new(init: fn() -> T) -> LazyLock[T]:
@@ -1146,7 +1146,7 @@ impl[T < ?Copy] LazyLock[T]:
 
 ## A `T` that many threads read at once, or one thread writes.
 ## See [std-sync.rwlock.new](../../spec/std/sync.md#r-std-sync.rwlock.new).
-pub struct RwLock[T < ?Copy]:
+pub struct RwLock[T]:
     # The readers that hold the lock, or WRITTEN (u32 max) while a writer
     # does; the threads asleep on it; and the writers that wait, which
     # new readers yield to, so readers never starve a writer. Only the
@@ -1157,15 +1157,15 @@ pub struct RwLock[T < ?Copy]:
     writers: u32
     value: T
 
-impl[T < ?Copy] !Copy for RwLock[T]
+impl[T] !Copy for RwLock[T]
 
 ## Threads may share a `RwLock` when its value holds no counted buffer: its readers read it at once.
 ## See [std-sync.rwlock.send](../../spec/std/sync.md#r-std-sync.rwlock.send).
-impl[T < ?Copy & Send & Sync] Send for RwLock[T]
+impl[T < Send & Sync] Send for RwLock[T]
 
-impl[T < ?Copy & Send & Sync] Sync for RwLock[T]
+impl[T < Send & Sync] Sync for RwLock[T]
 
-impl[T < ?Copy] RwLock[T]:
+impl[T] RwLock[T]:
     ## A lock that owns `value`, unlocked.
     ## See [std-sync.rwlock.new](../../spec/std/sync.md#r-std-sync.rwlock.new).
     pub fn new(value: T) -> RwLock[T]:
@@ -1174,7 +1174,7 @@ impl[T < ?Copy] RwLock[T]:
     ## Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
     ## See [std-sync.rwlock.read](../../spec/std/sync.md#r-std-sync.rwlock.read).
     @inline(.Always)
-    pub fn read[R < ?Copy](&self, body: fn(&T) -> R) -> R:
+    pub fn read[R](&self, body: fn(&T) -> R) -> R:
         at := address_of(&self.state)
         sleepers := address_of(&self.sleepers)
         if !threaded():
@@ -1203,7 +1203,7 @@ impl[T < ?Copy] RwLock[T]:
     ## Waits until no thread reads or writes, then calls `body` with the value and returns its result.
     ## See [std-sync.rwlock.write](../../spec/std/sync.md#r-std-sync.rwlock.write).
     @inline(.Always)
-    pub fn write[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
+    pub fn write[R](&self, body: fn(&mut T) -> R) -> R:
         at := address_of(&self.state)
         sleepers := address_of(&self.sleepers)
         if !threaded():

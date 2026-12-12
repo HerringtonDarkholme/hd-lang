@@ -14,7 +14,7 @@ enum Choice:
     Text(string)
     Number(i64)
 
-fn stopped[T < ?Copy](value: T?) -> T:
+fn stopped[T](value: T?) -> T:
     match value:
         .Some(found) => found
         .None => panic_with("integer-overflow", "typed range failure")

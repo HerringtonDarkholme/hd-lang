@@ -63,14 +63,14 @@ pub fn string_from_bytes(bytes: List[u8]) -> string:
 # Internal byte storage used only with valid UTF-8 and no outstanding element
 # references. `spare` reserves room without changing the initialized length;
 # `advance` commits the bytes the caller initialized in that room.
-pub trait TextSink < ?Copy:
+pub trait TextSink:
     fn append_text(&mut self, text: string) -> void
     fn append_signed(&mut self, value: i64) -> void
     fn append_unsigned(&mut self, value: u64) -> void
 
 # A value constructor available only inside std, so sibling modules can
 # keep a local builder without exposing its representation or API.
-pub trait TextBuilderValue < ?Copy:
+pub trait TextBuilderValue:
     fn new_value() -> Self
 
 # A private unique byte accumulator: Buffer owns the room and frees it,
@@ -318,7 +318,7 @@ pub fn collection_capacity_sum(left: usize, right: usize) -> usize:
         panic_with("heap-exhausted", "collection capacity does not fit the address space")
     left + right
 
-pub trait ByteBuffer < ?Copy & TextSink:
+pub trait ByteBuffer < TextSink:
     fn push_byte(&mut self, byte: u8) -> void
     fn spare(&mut self, additional: usize) -> Ptr[u8]
     fn advance(&mut self, count: usize) -> void
@@ -575,7 +575,7 @@ impl TextBuffer:
     # Rust's one pass: each kept scalar moves left over the removed bytes,
     # once. `keep` cannot reach this buffer while the call runs, since the
     # receiver's loan is exclusive (r-ref.excl.alias.call-loan).
-    pub fn retain[F < ?Copy & FnMut(char) -> bool](&mut self, mut keep: F) -> void:
+    pub fn retain[F < FnMut(char) -> bool](&mut self, mut keep: F) -> void:
         end := self.len
         let read: usize = 0
         let write: usize = 0

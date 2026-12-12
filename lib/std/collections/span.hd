@@ -11,12 +11,12 @@ use std.rt.{inline, panic_with}
 # lifetime keeps the list and its elements live for every read.
 ## A read-only live view of a list. It borrows the list, so it cannot outlive it.
 ## See [std-collections.span.type](../../../spec/std/collections.md#r-std-collections.span.type).
-pub struct Span[T < ?Copy, 'a]:
+pub struct Span[T, 'a]:
     items: &'a List[T]
     start: usize
     end: usize
 
-impl[T < ?Copy, 'a] Span[T, 'a]:
+impl[T, 'a] Span[T, 'a]:
     ## Returns the number of elements in the span.
     ## See [std-collections.span.len](../../../spec/std/collections.md#r-std-collections.span.len).
     pub fn len(&self) -> usize:
@@ -46,7 +46,7 @@ impl[T < ?Copy, 'a] Span[T, 'a]:
             panic_with("index-out-of-bounds", "span slice out of bounds")
         Span { items: self.items, start: self.start + range.start, end: self.start + stop }
 
-impl[T < ?Copy & Eq, 'a] Span[T, 'a]:
+impl[T < Eq, 'a] Span[T, 'a]:
     # Morris-Pratt (r-std-collections.span.index-of-span) with a skip loop:
     # while nothing is matched, the scan looks for the needle's first
     # element alone, four elements a round, as Go's `bytes.Index` and
@@ -118,7 +118,7 @@ impl[T < ?Copy & Eq, 'a] Span[T, 'a]:
 # The Morris-Pratt border table of `needle`: entry `j` is the length of the
 # longest proper prefix of `needle[0..=j]` that is also its suffix. At most
 # 2 * needle.len() comparisons.
-fn borders[T < ?Copy & Eq, 'b](needle: Span[T, 'b]) -> List[usize]:
+fn borders[T < Eq, 'b](needle: Span[T, 'b]) -> List[usize]:
     pattern := needle.items
     from := needle.start
     count := needle.len()
@@ -136,7 +136,7 @@ fn borders[T < ?Copy & Eq, 'b](needle: Span[T, 'b]) -> List[usize]:
         j += 1
     border
 
-impl[T < ?Copy, 'a] Index[usize] for Span[T, 'a]:
+impl[T, 'a] Index[usize] for Span[T, 'a]:
     type Out = T
     fn index(&self, key: usize) -> &T:
         if key >= self.len():
@@ -145,12 +145,12 @@ impl[T < ?Copy, 'a] Index[usize] for Span[T, 'a]:
 
 ## A mutable live view of a list. It borrows the list exclusively, so it cannot outlive it.
 ## See [std-collections.span-mut.type](../../../spec/std/collections.md#r-std-collections.span-mut.type).
-pub struct SpanMut[T < ?Copy, 'a]:
+pub struct SpanMut[T, 'a]:
     items: &'a mut List[T]
     start: usize
     end: usize
 
-impl[T < ?Copy, 'a] SpanMut[T, 'a]:
+impl[T, 'a] SpanMut[T, 'a]:
     ## Returns the number of elements in the span.
     ## See [std-collections.span-mut.len](../../../spec/std/collections.md#r-std-collections.span-mut.len).
     pub fn len(&self) -> usize:
@@ -194,20 +194,20 @@ impl[T < Copy, 'a] SpanMut[T, 'a]:
             self.items[self.start + index] = value
             index = index + 1
 
-impl[T < ?Copy, 'a] Index[usize] for SpanMut[T, 'a]:
+impl[T, 'a] Index[usize] for SpanMut[T, 'a]:
     type Out = T
     fn index(&self, key: usize) -> &T:
         if key >= self.len():
             panic_with("index-out-of-bounds", "mutable span index out of bounds")
         &self.items[self.start + key]
 
-impl[T < ?Copy, 'a] IndexMut[usize] for SpanMut[T, 'a]:
+impl[T, 'a] IndexMut[usize] for SpanMut[T, 'a]:
     fn index_mut(&mut self, key: usize) -> &mut T:
         if key >= self.len():
             panic_with("index-out-of-bounds", "mutable span index out of bounds")
         &mut self.items[self.start + key]
 
-impl[T < ?Copy, 'a] IndexSet[usize, T] for SpanMut[T, 'a]:
+impl[T, 'a] IndexSet[usize, T] for SpanMut[T, 'a]:
     fn index_set(&mut self, key: usize, value: T) -> void:
         if key >= self.len():
             panic_with("index-out-of-bounds", "mutable span index out of bounds")
@@ -215,12 +215,12 @@ impl[T < ?Copy, 'a] IndexSet[usize, T] for SpanMut[T, 'a]:
 
 ## The cursor of a span's `iter`: the span's elements in order, each borrowed from its list.
 ## See [std-collections.span.cursor](../../../spec/std/collections.md#r-std-collections.span.cursor).
-pub struct SpanIter[T < ?Copy, 'a]:
+pub struct SpanIter[T, 'a]:
     span: Span[T, 'a]
     at: usize
     end: usize
 
-impl[T < ?Copy, 'a] Iterator[&'a T] for SpanIter[T, 'a]:
+impl[T, 'a] Iterator[&'a T] for SpanIter[T, 'a]:
     @inline
     fn next(&mut self) -> (&'a T)?:
         if self.at >= self.end:
@@ -229,7 +229,7 @@ impl[T < ?Copy, 'a] Iterator[&'a T] for SpanIter[T, 'a]:
         self.at = self.at + 1
         self.span.get(at)
 
-impl[T < ?Copy, 'a] DoubleEndedIterator[(&'a T)] for SpanIter[T, 'a]:
+impl[T, 'a] DoubleEndedIterator[(&'a T)] for SpanIter[T, 'a]:
     @inline
     fn next_back(&mut self) -> (&'a T)?:
         if self.at >= self.end:
@@ -237,18 +237,18 @@ impl[T < ?Copy, 'a] DoubleEndedIterator[(&'a T)] for SpanIter[T, 'a]:
         self.end -= 1
         self.span.get(self.end)
 
-impl[T < ?Copy, 'a] ExactSizeIterator[(&'a T)] for SpanIter[T, 'a]:
+impl[T, 'a] ExactSizeIterator[(&'a T)] for SpanIter[T, 'a]:
     fn len(&self) -> usize:
         self.end - self.at
 
-impl[T < ?Copy, 'a] SpanIter[T, 'a]:
+impl[T, 'a] SpanIter[T, 'a]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, (&'a T)]:
         DoubleEndedIterator::[_]::rev(self)
 
-pub fn list_span[T < ?Copy, 'a](items: &'a List[T]) -> Span[T, 'a]:
+pub fn list_span[T, 'a](items: &'a List[T]) -> Span[T, 'a]:
     Span { items: items, start: 0, end: items.len() }
 
-pub fn list_span_mut[T < ?Copy, 'a](items: &'a mut List[T]) -> SpanMut[T, 'a]:
+pub fn list_span_mut[T, 'a](items: &'a mut List[T]) -> SpanMut[T, 'a]:
     SpanMut { items: items, start: 0, end: items.len() }

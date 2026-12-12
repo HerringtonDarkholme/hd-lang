@@ -7,7 +7,7 @@ use std.meta.{Inspectable, TypeId}
 
 type Choice = i32 | string
 
-fn same_type[T < ?Copy & Inspectable](value: T, id: TypeId) -> bool:
+fn same_type[T < Inspectable](value: T, id: TypeId) -> bool:
     value.runtime_type() == id
 
 pub fn main() -> void $ Console:

@@ -3,7 +3,7 @@
 use std.meta.Wire
 use std.sync.Arc
 
-fn post[T < ?Copy & Wire](value: T) -> void:
+fn post[T < Wire](value: T) -> void:
     pass
 
 fn main() -> void:

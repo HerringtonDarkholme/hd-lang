@@ -1770,7 +1770,7 @@ impl Slots:
         for round in 0..64:
             self.items.push("new-" + "x".repeat(40 + round))
 @inline(.Never)
-fn keep[T < ?Copy](value: T) -> T:
+fn keep[T](value: T) -> T:
     value
 fn probe(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
     pair := keep((p.get_ref().expect("slot"), q.get_ref().expect("slot")))

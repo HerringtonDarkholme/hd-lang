@@ -9,7 +9,7 @@
 struct Cursor:
     at: i32
 
-trait Walk < ?Copy:
+trait Walk:
     fn rest(self) -> i32
 
 impl Walk for Cursor:
@@ -35,17 +35,17 @@ impl Cursor:
         self.at = self.at + 7
         self.at
 
-trait Bump < ?Copy:
+trait Bump:
     fn bump(self) -> i32
 
 impl Bump for &mut Cursor:
     fn bump(self) -> i32:
         -100
 
-trait Label < ?Copy:
+trait Label:
     fn label(self) -> i32
 
-impl[W < ?Copy & Walk] Label for *mut W:
+impl[W < Walk] Label for *mut W:
     fn label(self) -> i32:
         -5
 

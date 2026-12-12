@@ -9,7 +9,7 @@ pub struct Token:
     secret: i64
 
 impl Serialize for Token:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.end_map()
 
 pub trait Vault:

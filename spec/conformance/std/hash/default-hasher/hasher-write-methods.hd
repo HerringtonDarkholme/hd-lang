@@ -77,7 +77,7 @@ impl Eq for ByteKey:
         self.padding == other.padding
 
 impl Hash for ByteKey:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
         for _index in 0..self.padding:
             state.write([23])
         if self.typed:

@@ -5,17 +5,17 @@
 # expect-stdout: 8
 # expect-stdout: 5
 
-trait Like[T] < ?Copy:
+trait Like[T]:
     fn count(&self) -> usize
 
 impl[T] Like[T] for List[T]:
     fn count(&self) -> usize:
         self.len()
 
-fn generic[L < ?Copy & Like[i32]](x: &L) -> usize:
+fn generic[L < Like[i32]](x: &L) -> usize:
     x.count()
 
-fn inside[U < ?Copy & Like[i32]](u: &U) -> usize:
+fn inside[U < Like[i32]](u: &U) -> usize:
     generic(&[1, 2, 3]) + generic(u)
 
 trait Twice:

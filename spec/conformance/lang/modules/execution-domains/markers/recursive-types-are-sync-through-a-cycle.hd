@@ -18,7 +18,7 @@ enum Growth['a, T]:
     Leaf(T)
     More(&'a Growth['a, (T, T)])
 
-fn read_at_once[T < ?Copy & Sync](value: T) -> void:
+fn read_at_once[T < Sync](value: T) -> void:
     pass
 
 fn demo(c: Chain, a: A, g: Growth[i32]) -> void:

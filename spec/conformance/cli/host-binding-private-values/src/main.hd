@@ -12,11 +12,11 @@ pub struct Token:
     hidden: string
 
 impl Serialize for Token:
-    fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.text("custom:${self.hidden}")
 
 impl Deserialize for Token:
-    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Token, R::Error]:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Token, R::Error]:
         .Ok(Token { hidden: input.text("Token")? })
 
 @host

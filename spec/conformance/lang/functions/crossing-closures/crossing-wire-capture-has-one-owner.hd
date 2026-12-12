@@ -6,7 +6,7 @@
 # expect-stdout: 0
 use std.meta.Wire
 
-fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
+fn run[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
 fn skip(code: fn() -> usize + Wire) -> usize:

@@ -311,7 +311,7 @@ See [std-text.builder.remove](spec/std/text.md#r-std-text.builder.remove).
 ### `StringBuilder.retain`
 
 ```hd
-pub fn retain[F < ?Copy & FnMut(char) -> bool](&mut self, keep: F) -> void
+pub fn retain[F < FnMut(char) -> bool](&mut self, keep: F) -> void
 ```
 
 Keeps only the scalars `keep` accepts, in one pass.

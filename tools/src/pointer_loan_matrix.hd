@@ -254,12 +254,12 @@ fn forwarder(cs: Selection) -> (string, string):
     if cs.call == "generic":
         return (
             ", through a never-inlined generic forwarder",
-            "use std.meta.inline\n\n@inline(.Never)\nfn hold_generic[T < ?Copy](value: T) -> T:\n    value\n\n",
+            "use std.meta.inline\n\n@inline(.Never)\nfn hold_generic[T](value: T) -> T:\n    value\n\n",
         )
     if cs.call == "carrier":
         return (
             ", through a never-inlined padded tuple carrier",
-            "use std.meta.inline\n\n@inline(.Never)\nfn hold_carrier[T < ?Copy](value: (usize, T)) -> T:\n    value._1\n\n",
+            "use std.meta.inline\n\n@inline(.Never)\nfn hold_carrier[T](value: (usize, T)) -> T:\n    value._1\n\n",
         )
     if cs.call != "call":
         return ("", "")

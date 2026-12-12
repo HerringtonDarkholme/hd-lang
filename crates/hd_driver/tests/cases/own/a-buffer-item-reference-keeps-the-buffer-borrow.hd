@@ -2,5 +2,5 @@
 # @build: std
 use std.rt.memory.Buffer
 
-fn element['a, T < ?Copy](buffer: &'a Buffer[T]) -> &'a T:
+fn element['a, T](buffer: &'a Buffer[T]) -> &'a T:
     buffer.at(0).as_ref()

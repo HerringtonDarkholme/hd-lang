@@ -1,6 +1,6 @@
 # test: string collection accepts a noncopy cursor
 
-fn collected[I < ?Copy & Iterator[char]](source: I) -> string:
+fn collected[I < Iterator[char]](source: I) -> string:
     source.collect()
 
 tests:

@@ -16,7 +16,7 @@ fn present(slot: &(List[i32]?)) -> bool:
         .Some(_) => true
         .None => false
 
-fn swap_out[T < ?Copy](slot: &mut (T?), next: T) -> T?:
+fn swap_out[T](slot: &mut (T?), next: T) -> T?:
     old := slot.take()
     vacated := slot.replace(next)
     if vacated.is_some():

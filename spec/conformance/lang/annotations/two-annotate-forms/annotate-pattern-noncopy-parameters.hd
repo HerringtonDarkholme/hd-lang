@@ -3,11 +3,11 @@ use std.meta
 use std.meta.annotate as targets
 
 @targets::[T](.Field)
-struct StructFact[T < ?Copy]: pass
+struct StructFact[T]: pass
 
 @meta.annotate::[T](.Field)
-enum EnumFact[T < ?Copy]:
+enum EnumFact[T]:
     Value
 
 @targets::[fn(T) -> R](.Fn, .Field)
-struct FunctionFact[T < ?Copy, R < ?Copy]: pass
+struct FunctionFact[T, R]: pass

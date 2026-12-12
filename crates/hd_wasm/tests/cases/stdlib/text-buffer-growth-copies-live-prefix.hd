@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: std release
 # @helper: std/rt.bytes/impl TextBuffer #2.grow_bytes
-# @helper: std/rt.memory/impl[T < ?Copy] Buffer[T].grow
+# @helper: std/rt.memory/impl[T] Buffer[T].grow
 # expected: private text growth copies len; generic Buffer growth copies its full room.
 use std.rt.memory.Buffer
 use std.text.StringBuilder

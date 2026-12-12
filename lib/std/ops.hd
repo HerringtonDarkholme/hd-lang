@@ -70,73 +70,73 @@ pub struct Template[T]:
 # left operand's implementation (r-expr.op.desugar).
 ## The trait of the `+` operator: `a + b` is the call `Add::add(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Add[Rhs < ?Copy = Self] < ?Copy:
+pub trait Add[Rhs = Self]:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the binary `-` operator: `a - b` is the call `Sub::sub(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Sub[Rhs < ?Copy = Self] < ?Copy:
+pub trait Sub[Rhs = Self]:
     type Out
     fn sub(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `*` operator: `a * b` is the call `Mul::mul(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Mul[Rhs < ?Copy = Self] < ?Copy:
+pub trait Mul[Rhs = Self]:
     type Out
     fn mul(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `/` operator: `a / b` is the call `Div::div(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Div[Rhs < ?Copy = Self] < ?Copy:
+pub trait Div[Rhs = Self]:
     type Out
     fn div(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `%` operator: `a % b` is the call `Rem::rem(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Rem[Rhs < ?Copy = Self] < ?Copy:
+pub trait Rem[Rhs = Self]:
     type Out
     fn rem(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the unary `-` operator: `-a` is the call `Neg::neg(a)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Neg < ?Copy:
+pub trait Neg:
     type Out
     fn neg(self) -> Self::Out
 
 ## The trait of the `&` operator: `a & b` is the call `BitAnd::bitand(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait BitAnd[Rhs < ?Copy = Self] < ?Copy:
+pub trait BitAnd[Rhs = Self]:
     type Out
     fn bit_and(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `|` operator: `a | b` is the call `BitOr::bitor(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait BitOr[Rhs < ?Copy = Self] < ?Copy:
+pub trait BitOr[Rhs = Self]:
     type Out
     fn bit_or(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `^` operator: `a ^ b` is the call `BitXor::bitxor(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait BitXor[Rhs < ?Copy = Self] < ?Copy:
+pub trait BitXor[Rhs = Self]:
     type Out
     fn bit_xor(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `!` operator: `!a` is the call `Not::not(a)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Not < ?Copy:
+pub trait Not:
     type Out
     fn not(self) -> Self::Out
 
 ## The trait of the `<<` operator: `a << b` is the call `Shl::shl(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Shl[Rhs < ?Copy = Self] < ?Copy:
+pub trait Shl[Rhs = Self]:
     type Out
     fn shl(self, rhs: Rhs) -> Self::Out
 
 ## The trait of the `>>` operator: `a >> b` is the call `Shr::shr(a, b)`.
 ## See [expr.op.trait.std](../../spec/lang/05-expressions.md#r-expr.op.trait.std).
-pub trait Shr[Rhs < ?Copy = Self] < ?Copy:
+pub trait Shr[Rhs = Self]:
     type Out
     fn shr(self, rhs: Rhs) -> Self::Out
 
@@ -144,18 +144,18 @@ pub trait Shr[Rhs < ?Copy = Self] < ?Copy:
 # (spec/lang/05-expressions.md#index-traits).
 ## Lends the element place of `r[k]`. Reading copies its value; `&r[k]` borrows it.
 ## See [expr.index.trait.std-places](../../spec/lang/05-expressions.md#r-expr.index.trait.std-places).
-pub trait Index[K < ?Copy] < ?Copy:
+pub trait Index[K]:
     type Out
     fn index(&self, key: K) -> &Self::Out
 
 ## Lends a mutable element place for `&mut r[k]`, field writes, and compound assignment.
 ## See [expr.index.trait.mutable-place](../../spec/lang/05-expressions.md#r-expr.index.trait.mutable-place).
-pub trait IndexMut[K < ?Copy] < ?Copy & Index[K]:
+pub trait IndexMut[K] < Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 
 ## The trait of assigning `r[k] = v`: it is the call `IndexSet::[K, V]::index_set(r, k, v)`.
 ## See [expr.index.trait.std-places](../../spec/lang/05-expressions.md#r-expr.index.trait.std-places).
-pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
+pub trait IndexSet[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void
 
 # `v()` and `v() = x` on a value that is not a function: a callable value
@@ -163,13 +163,13 @@ pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
 # through it (spec/lang/05-expressions.md#callable-values). Neither takes a key.
 ## The trait of calling a value: `v()` is the call `Apply::apply(v)`.
 ## See [expr.call.apply.std-ref](../../spec/lang/05-expressions.md#r-expr.call.apply.std-ref).
-pub trait Apply < ?Copy:
+pub trait Apply:
     type Out
     fn apply(self) -> Self::Out
 
 ## The trait of assigning to a call: `v() = x` is the call `Update::[V]::update(v, x)`.
 ## See [expr.call.apply.std-ref](../../spec/lang/05-expressions.md#r-expr.call.apply.std-ref).
-pub trait Update[V < ?Copy] < ?Copy:
+pub trait Update[V]:
     fn update(&mut self, value: V) -> void
 
 # A `using` binding disposes its value at scope exit through this trait
@@ -185,7 +185,7 @@ pub trait Disposable[$ R = $()]:
 # `using!` needs no import.
 ## A value that releases what it holds when a `using!` binding of it ends. `dispose!` may suspend, is best-effort, and reports nothing. Its cleanup may require the row `R`, which defaults to the empty row.
 ## See [flow.using.async-disposable.row](../../spec/lang/06-control-flow.md#r-flow.using.async-disposable.row).
-pub trait AsyncDisposable[$ R = $()] < ?Copy:
+pub trait AsyncDisposable[$ R = $()]:
     fn dispose!(&mut self) -> void $ R
 
 # The compiler-known marker for a value returned by an `@auto_closing`
@@ -548,7 +548,7 @@ impl Add[string] for string:
 # not a prelude name; code imports it as `use std.ops.Default`.
 ## A type's default value, which `T::default()` returns.
 ## See [std-ops.default.trait](../../spec/std/ops.md#r-std-ops.default.trait).
-pub trait Default < ?Copy:
+pub trait Default:
     fn default() -> Self
 
 # The standard implementations (spec/std/ops.md#standard-implementations).
@@ -704,7 +704,7 @@ impl[S] Source[S] for DefaultSource[S]:
     fn member[F < Default](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::default())
 
-    fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]:
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the default source names every member")
 
 impl[T < Integer] DoubleEndedIterator[T] for RangeIter[T]:
@@ -761,18 +761,18 @@ impl ExactSizeIterator[u16] for RangeIter[u16]:
 # compiler implements it, as it does `Inspectable` (r-trait.sealed.tuple).
 ## The empty sealed marker trait that every tuple type implements, `()` and `(A,)` included.
 ## See [fn.type.ctor.tuple-trait](../../spec/lang/07-functions.md#r-fn.type.ctor.tuple-trait).
-pub trait Tuple < ?Copy
+pub trait Tuple
 
 ## The static-dispatch trait implemented by every function value, for a callee that may change its captures.
 ## See [fn.trait.mut.decl](../../spec/lang/07-functions.md#r-fn.trait.mut.decl).
-pub trait FnMut[I < ?Copy & Tuple, O < ?Copy, $ R = $()]:
+pub trait FnMut[I < Tuple, O, $ R = $()]:
     ## Calls this function with the parameter tuple `args`; the call may change its captures.
     @intrinsic("fn_mut_call")
     fn call_mut(&mut self, args: I) -> O $ R
 
 ## The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
 ## See [fn.trait.decl](../../spec/lang/07-functions.md#r-fn.trait.decl).
-pub trait Fn[I < ?Copy & Tuple, O < ?Copy, $ R = $()] < FnMut[I, O, $ R]:
+pub trait Fn[I < Tuple, O, $ R = $()] < FnMut[I, O, $ R]:
     ## Calls this function with the parameter tuple `args`.
     @intrinsic("fn_call")
     fn call(&self, args: I) -> O $ R

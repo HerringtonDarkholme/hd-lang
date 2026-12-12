@@ -84,7 +84,7 @@ fn call(w: u32) -> u32:
         .Some(p) if p.width > 3 => keep(p)
         other => width(other) + 100
 
-fn generic[T < ?Copy](item: T?, n: i32, take: fn(T?) -> u32) -> u32:
+fn generic[T](item: T?, n: i32, take: fn(T?) -> u32) -> u32:
     match item:
         .Some(_) if n == 1 => 1
         other => take(other)

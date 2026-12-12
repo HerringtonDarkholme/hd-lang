@@ -17,11 +17,11 @@ fn has(xs: &List[usize?], v: usize) -> bool:
             return true
     false
 
-enum Maybe[T < ?Copy]:
+enum Maybe[T]:
     Just(T)
     Nothing
 
-impl[T < ?Copy & Eq] Eq for Maybe[T]:
+impl[T < Eq] Eq for Maybe[T]:
     fn eq(&self, other: &Self) -> bool:
         match self:
             .Just(left) =>
@@ -50,7 +50,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 fn clear(text: &mut string) -> void:
     *text = ""
 
-impl[T < ?Copy] Maybe[T]:
+impl[T] Maybe[T]:
     fn update(&mut self, change: fn(&mut T) -> void) -> void:
         match self:
             .Just(item) => change(item)

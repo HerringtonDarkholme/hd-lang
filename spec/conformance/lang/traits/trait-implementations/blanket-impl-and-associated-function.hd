@@ -1,5 +1,5 @@
 # Spec 09 Traits: trait.target.arguments, trait.inherent.assoc-call.
-trait Notifier < ?Copy:
+trait Notifier:
     fn notify(self, message: string) -> void
 
 impl[N < Notifier] Notifier for List[N]:

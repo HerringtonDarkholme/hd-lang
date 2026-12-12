@@ -33,14 +33,14 @@ fn fn_fact[T < Num, R]() -> FnFact[T, R]:
 @annotate::[F](.Fn)
 struct Handler[F]: pass
 
-fn handler[R < ?Copy]() -> Handler[fn(i64) -> R]:
+fn handler[R]() -> Handler[fn(i64) -> R]:
     Handler::[fn(i64) -> R] {}
 
 @annotate::[F](.Field)
-struct Fallback[F < ?Copy]:
+struct Fallback[F]:
     make: fn() -> F?
 
-fn fallback[F < ?Copy, G < Fn() -> F? & 'static](make: G) -> Fallback[F]:
+fn fallback[F, G < Fn() -> F? & 'static](make: G) -> Fallback[F]:
     Fallback::[F] { make: fn(): make() }
 
 fn missing[T]() -> T?:

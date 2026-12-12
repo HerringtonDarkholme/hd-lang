@@ -16,7 +16,7 @@ impl[S] Describer[S] for Counter:
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, never]:
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, never]:
         self.count += 1
         .Ok(())
 
