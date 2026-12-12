@@ -855,14 +855,12 @@ impl Ck<'_, '_> {
     }
 
     /// Whether the interpolated expression `e` passes its address to
-    /// `Display.write` (`expr.interp.display.ref`): a place outside
-    /// any element whose value is no reference and no string, of a known
+    /// `Display.write` (`expr.interp.display.ref`): a place, an element's
+    /// included, whose value is no reference and no string, of a known
     /// type.
     fn display_place(&self, e: NodeRef<'_>) -> bool {
-        !Self::in_element(e)
-            && self
-                .peek_place_ty(e)
-                .is_some_and(|t| self.displayed_by_ref(t))
+        self.peek_place_ty(e)
+            .is_some_and(|t| self.displayed_by_ref(t))
     }
 
     /// Whether the local `l`, interpolated by name, passes its address to
@@ -1629,13 +1627,14 @@ impl Ck<'_, '_> {
 
     /// Whether `e` is an operand of `==`, `!=` or an ordering operator
     /// `op` that passes its address to `Eq.eq` or `PartialOrd.partial_cmp`
-    /// (`expr.eq.trait.ref`, `expr.ord.trait.ref`): a place outside any
-    /// element whose value is no reference, with a type no built-in
+    /// (`expr.eq.trait.ref`, `expr.ord.trait.ref`): a place, a list
+    /// element or a map value included, whose value is no reference, with
+    /// a type no built-in
     /// operator covers. A right operand's place must have the left's type
     /// `left`, or one that differs only in open literal classes, which the
     /// comparison itself decides (`types.literal.local.class.open`).
     fn operand_place(&mut self, op: TokenKind, e: NodeRef<'_>, left: Option<Ty>) -> bool {
-        if !Self::by_ref_op(op) || Self::in_element(e) {
+        if !Self::by_ref_op(op) {
             return false;
         }
         let pool = self.pool();
@@ -1695,19 +1694,6 @@ impl Ck<'_, '_> {
         }
         let (v, vt) = self.emit_deref(r, t, n.index());
         (v, vt, false)
-    }
-
-    /// Whether the place `e` lies in a list element or a map value. Its
-    /// address would make the collection unique and pin it, so `==`
-    /// reads such an operand into a new local instead.
-    fn in_element(e: NodeRef<'_>) -> bool {
-        match e.kind() {
-            SyntaxKind::IndexExpr => true,
-            SyntaxKind::ParenExpr | SyntaxKind::FieldExpr | SyntaxKind::DerefExpr => {
-                e.children().next().is_some_and(Self::in_element)
-            }
-            _ => false,
-        }
     }
 
     /// Whether `op` is `==`, `!=`, `<`, `<=`, `>` or `>=`, whose trait

@@ -1,0 +1,23 @@
+# test: a message reads a member whose type is not copied through a reference, and a copied member by value
+# Spec 14 Error Derivation: annot.error.message.scope; Spec 13 Matches: ref.match.borrow.
+# expect-stdout: missing a, b after line 3
+# expect-stdout: 1 names clash
+# expect-stdout: missing a, b after line 3
+fn joined(names: &List[string]) -> string:
+    let text = ""
+    for name in names:
+        text = if text == "": *name else: "${text}, ${name}"
+    text
+
+@error
+pub enum LoadError:
+    @error("missing ${joined(names)} after line ${line}")
+    Missing(names: List[string], line: i32)
+    @error("${names.len()} names clash")
+    Clash(names: List[string])
+
+pub fn main() -> void $ Console:
+    missing := LoadError.Missing(["a", "b"], 3)
+    println(missing.to_string())
+    println(LoadError.Clash(["x"]).to_string())
+    println(missing.to_string())

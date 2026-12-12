@@ -1974,7 +1974,7 @@ pub enum HttpError:
     @error("$message")
     Other(message: string)
     @error(
-        "HTTP status ${response.status.code()} for ${status_url(response.url.map(fn(url): url.to_string()).unwrap_or(""))}"
+        "HTTP status ${response.status.code()} for ${status_url(response.url.as_ref().map(fn(url): url.to_string()).unwrap_or(""))}"
     )
     Status(response: Response)
     @error("invalid header ${name}")

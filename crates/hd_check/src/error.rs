@@ -151,17 +151,8 @@ impl Target<'_, '_> {
         let blk = ck.b.open_block();
         let p = ck.b.local(pty, pname, local_flags::PARAM, at.index());
         // `Display.to_string` and `Error.source` take `&self`; the arms
-        // read the value it refers to.
-        let (p, pty) = if matches!(g, Generated::Display | Generated::Error) {
-            let r = ck.b.get(p, pty, at.index());
-            let (v, vt) = ck.emit_deref(r, pty, at.index());
-            let sym = cx.names.syms.intern("$self");
-            let l = ck.b.local(vt, sym, local_flags::ASSIGNED, at.index());
-            ck.set_local(l, v, at.index());
-            (l, vt)
-        } else {
-            (p, pty)
-        };
+        // read the members in the place it refers to, so a member that is
+        // not copied is lent, never copied out with its value.
         // The members' types over the implementation's own parameters.
         let own = |t: Ty| {
             cx.names.pool.subst(t, &|q: ParamRef| {
@@ -235,7 +226,10 @@ impl Target<'_, '_> {
         others.push(last);
         let e = self.dispatch(ck, p, ret, &others, arm)?;
         let other = ck.b.close_block(eb, Some(e), ret, at);
-        let v = ck.b.get(p.0, p.1, at);
+        // The value the receiver is, or refers to for `&self`, read whole
+        // for its tag.
+        let r = ck.b.get(p.0, p.1, at);
+        let v = ck.emit_deref(r, p.1, at).0;
         let index = u32::try_from(k).unwrap_or(u32::MAX);
         let rec = ck.b.refs_record(&[Ref(index), then, other]);
         Ok(ck.b.emit(Tag::SwitchTag, v.0, rec, ret, at))
@@ -250,23 +244,45 @@ impl Target<'_, '_> {
     }
 
     /// Member `j` of variant `vi` read from the value in `p`.
-    fn read(
+    /// The place of member `j` of variant `vi` in the receiver `p`, or in
+    /// the value it refers to.
+    fn member_place(
         &self,
         ck: &mut Ck<'_, '_>,
         (p, pty): (LocalId, Ty),
         vi: usize,
         j: usize,
-        t: Ty,
-    ) -> Ref {
-        let at = self.shape.variants[vi].members[j].node.index();
-        let v = ck.b.get(p, pty, at);
-        let field = u32::try_from(j).unwrap_or(u32::MAX);
-        if self.shape.is_enum {
-            let index = u32::try_from(vi).unwrap_or(u32::MAX);
-            ck.b.payload(v, index, field, t, at)
-        } else {
-            ck.b.field(v, field, t, at)
+    ) -> u32 {
+        use hd_tir::ir::{Place, PlaceRoot, Proj};
+        let mut proj = Vec::new();
+        if ck.ref_of(pty).is_some() {
+            proj.push(Proj::Deref);
         }
+        if self.shape.is_enum {
+            proj.push(Proj::Variant(u32::try_from(vi).unwrap_or(u32::MAX)));
+        }
+        proj.push(Proj::Field(u32::try_from(j).unwrap_or(u32::MAX)));
+        ck.b.place(&Place {
+            root: PlaceRoot::Local(p),
+            proj,
+        })
+    }
+
+    /// Member `j` of variant `vi`, of type `t`, read out of its place.
+    fn read(&self, ck: &mut Ck<'_, '_>, p: (LocalId, Ty), vi: usize, j: usize, t: Ty) -> Ref {
+        let at = self.shape.variants[vi].members[j].node.index();
+        let word = self.member_place(ck, p, vi, j);
+        ck.b.emit(Tag::Read, word, hd_tir::ir::ReadMode::Use as u32, t, at)
+    }
+
+    /// A shared reference to member `j` of variant `vi`, of type `t`.
+    fn lend(&self, ck: &mut Ck<'_, '_>, p: (LocalId, Ty), vi: usize, j: usize, t: Ty) -> (Ref, Ty) {
+        let at = self.shape.variants[vi].members[j].node.index();
+        let word = self.member_place(ck, p, vi, j);
+        let rt = ck.ref_ty(t, false, false);
+        let r =
+            ck.b.emit(Tag::Ref, word, hd_tir::ir::ref_word::LOCAL, rt, at);
+        (r, rt)
     }
 
     /// The member types of variant `vi`, when its members line up with its
@@ -299,8 +315,14 @@ impl Target<'_, '_> {
                     if !used.contains(&name) {
                         continue;
                     }
+                    // A member that is not copied is lent: the message
+                    // reads it through `&` (`annot.error.message.scope`).
                     let t = own(f.ty);
-                    let r = self.read(ck, p, vi, j, t);
+                    let (r, t) = if ck.copies(t) {
+                        (self.read(ck, p, vi, j, t), t)
+                    } else {
+                        self.lend(ck, p, vi, j, t)
+                    };
                     let sym = names.syms.intern(&name);
                     let at = v.members[j].node.index();
                     let l = ck.b.local(t, sym, local_flags::ASSIGNED, at);
@@ -338,8 +360,7 @@ impl Target<'_, '_> {
             (Message::Transparent, Some([f])) => {
                 let node = v.members[0].node;
                 let t = own(f.ty);
-                let r = self.read(ck, p, vi, 0, t);
-                let r = ck.eq_operand_ref((r, t, false), node);
+                let (r, _) = self.lend(ck, p, vi, 0, t);
                 let display = names.known.display;
                 Ok(ck.trait_call_args(display, "to_string", r, t, &[], node)?.0)
             }
@@ -378,8 +399,7 @@ impl Target<'_, '_> {
         if let (Message::Transparent, [f]) = (v.message, fs) {
             let node = v.members[0].node;
             let t = own(f.ty);
-            let r = self.read(ck, p, vi, 0, t);
-            let r = ck.eq_operand_ref((r, t, false), node);
+            let (r, _) = self.lend(ck, p, vi, 0, t);
             let error = ck.cx.names.known.error;
             let (c, ct) = ck.trait_call_args(error, "source", r, t, &[], node)?;
             return Ok(ck.coerce(c, ct, ret, node, "a cause", ExpectPosition::General));

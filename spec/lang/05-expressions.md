@@ -290,7 +290,7 @@ trait Display:
 6. r[expr.interp.write.measured] Each segment uses its type's `Display.write` text; each override runs once and may have its output retained for assembly.
 7. r[expr.interp.write.order] A segment's `write` runs after its expression is evaluated and before the next segment's expression.
 8. r[expr.interp.builder.push] When the string is the one argument of `StringBuilder.push`, the receiver may serve as the string's builder. Its pieces and values are then pushed and written to the receiver itself, but not before every value that is not a name or a field path has been evaluated.
-9. r[expr.interp.display.ref] `Display.write` takes the value by reference, so `"$x"` calls `Display::write(&x, out)`. An embedded expression that is a place passes its address, as a `&self` receiver does by [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address). Any other expression, and a list element or a map value, is held in a new local that the call refers to. So interpolation never moves its values.
+9. r[expr.interp.display.ref] `Display.write` takes the value by reference, so `"$x"` calls `Display::write(&x, out)`. An embedded expression that is a place, a list element or a map value included, passes its address, as a `&self` receiver does by [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address). Any other expression is held in a new local that the call refers to. So interpolation never moves its values.
 10. r[expr.interp.no-display] An embedded expression whose type does not implement `Display` is an error. Error: `unsatisfied-trait-bound`.
 11. r[expr.interp.no-fallback] There is no fallback conversion through `Any`, runtime reflection, or debug output.
 12. r[expr.interp.std] The standard library provides `Display` implementations for ordinary printable primitive types and `string`.
@@ -1781,7 +1781,7 @@ fn demo(a: bool, b: bool) -> bool:
 ### Equality
 
 1. r[expr.eq.calls-eq] `==` calls `Eq.eq` and `!=` negates that result.
-2. r[expr.eq.trait.ref] `Eq.eq` takes both operands by reference, so `a == b` is `Eq::eq(&a, &b)`. An operand that is a place passes its address, as a `&self` receiver does by [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address). Any other operand, and a list element or a map value, is held in a new local that the call refers to. So `==` and `!=` never move their operands.
+2. r[expr.eq.trait.ref] `Eq.eq` takes both operands by reference, so `a == b` is `Eq::eq(&a, &b)`. An operand that is a place, a list element or a map value included, passes its address, as a `&self` receiver does by [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address). Any other operand is held in a new local that the call refers to. So `==` and `!=` never move their operands.
 3. r[expr.eq.std] Standard-library implementations provide value equality for primitives, optional and result values, tuples, lists, and maps when their elements support equality.
 4. r[expr.eq.map-order] Map equality is independent of entry order.
 5. r[expr.eq.no-implicit] A user-defined struct or enum type has no implicit `Eq` implementation, even if all its members are comparable. Its author must explicitly implement or request derivation of the trait.
@@ -1818,7 +1818,7 @@ fn neither() -> bool:
 ### Ordering
 
 1. r[expr.ord.partial-cmp] `<`, `<=`, `>`, and `>=` use `PartialOrd.partial_cmp`.
-2. r[expr.ord.trait.ref] `PartialOrd.partial_cmp` takes both operands by reference, so `a < b` tests `PartialOrd::partial_cmp(&a, &b)`. Operands pass as they do to `Eq.eq` by [`expr.eq.trait.ref`](#r-expr.eq.trait.ref): a place passes its address, and any other operand, a list element, or a map value is held in a new local. So the relational operators never move their operands.
+2. r[expr.ord.trait.ref] `PartialOrd.partial_cmp` takes both operands by reference, so `a < b` tests `PartialOrd::partial_cmp(&a, &b)`. Operands pass as they do to `Eq.eq` by [`expr.eq.trait.ref`](#r-expr.eq.trait.ref): a place, a list element or a map value included, passes its address, and any other operand is held in a new local. So the relational operators never move their operands.
 3. r[expr.ord.std] The standard library implements `PartialOrd.partial_cmp` for compatible numeric values, characters, strings, tuples, lists, and optionals.
 4. r[expr.ord.std.char-scalar] Characters are ordered by Unicode scalar value.
 5. r[expr.ord.std.string-bytes] Strings are ordered lexicographically by byte, which for valid UTF-8 is the order by scalar value.

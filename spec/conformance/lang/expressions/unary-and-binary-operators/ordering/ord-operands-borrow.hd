@@ -1,4 +1,4 @@
-# test: `<`, `<=`, `>` and `>=` pass each operand to `PartialOrd.partial_cmp` by reference: a place passes its address, and a temporary or a list element is held in a new local
+# test: `<`, `<=`, `>` and `>=` pass each operand to `PartialOrd.partial_cmp` by reference: a place, a list element included, passes its address, and a temporary is held in a new local
 # Spec 05 Ordering: expr.ord.trait.ref.
 struct Probe:
     n: i32
@@ -28,6 +28,6 @@ tests:
         assert(probe > fresh(), reason="a temporary is a new place")
         assert(fresh() >= fresh(), reason="each temporary is its own place")
 
-    it("holds a list element in its own local"):
+    it("passes a list element's address"):
         probes := [Probe { n: 1 }]
-        assert(probes[0] > probes[0], reason="each element read is its own place")
+        assert(probes[0] <= probes[0], reason="one element on both sides")

@@ -59,7 +59,7 @@ impl Violation:
 @error
 @derive(Clone)
 pub enum ValidationError:
-    @error("${format_issues(&issues, truncated)}")
+    @error("${format_issues(issues, truncated)}")
     Invalid(issues: List[Violation], truncated: bool)
     @error("invalid validation rule: $reason")
     Definition(path: List[PathStep], reason: string)
