@@ -1045,7 +1045,17 @@ fn specialize_swept(
     }
     // Remove unreachable instructions, not just their calls: otherwise the
     // emitter could still reserve suspension states and frame fields.
-    let live = mark(&out);
+    let mut live = mark(&out);
+    // A loan begun in an arm that never runs never begins, so its close
+    // after the decision goes too.
+    for i in 0..out.len() {
+        if live[i]
+            && out.tags[i] == Tag::LoanClose
+            && live.get(out.data[i][0] as usize) == Some(&false)
+        {
+            live[i] = false;
+        }
+    }
     for (i, reached) in live.iter().enumerate() {
         if !reached {
             out.tags[i] = Tag::Block;
@@ -1053,7 +1063,6 @@ fn specialize_swept(
             out.ty[i] = Ty::VOID;
         }
     }
-    let mut live = live;
     if shapes.is_some() {
         dead_values(&mut out, values, &mut live, empty);
     }

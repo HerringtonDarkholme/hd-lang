@@ -375,7 +375,8 @@ pub(crate) fn apply(b: &mut Body, topo: &Topology, t: &mut Tables) -> Result<(),
 
 /// Keeps the instructions of `order`, in that order, and renumbers the
 /// body, leaving each old instruction's new number in `new_of` (`NONE`:
-/// deleted). A pass that rebuilds block records (moving members between
+/// deleted). A kept `LoanClose` of a deleted `LoanBegin` becomes an empty
+/// block. A pass that rebuilds block records (moving members between
 /// blocks, adding blocks) lists the result in evaluation order, a
 /// block's members before the block, and every instruction it leaves out
 /// is deleted with its side rows. Cost: one pass over the columns and
@@ -388,6 +389,21 @@ pub fn reorder(b: &mut Body, order: &[u32], new_of: &mut Vec<u32>) -> Result<(),
     new_of.resize(b.len(), NONE);
     for (new, &old) in order.iter().enumerate() {
         new_of[old as usize] = u32_of(new);
+    }
+    // A loan whose `LoanBegin` goes never began, as a decided switch's
+    // dropped arm began it: its closes, which do nothing for a loan not
+    // held, go with it.
+    let mut empty = NONE;
+    for &old in order {
+        let c = old as usize;
+        if b.tags[c] == Tag::LoanClose && new_of.get(b.data[c][0] as usize) == Some(&NONE) {
+            if empty == NONE {
+                empty = b.push_record(&[]);
+            }
+            b.tags[c] = Tag::Block;
+            b.data[c] = [empty, NONE];
+            b.ty[c] = Ty::VOID;
+        }
     }
     permute_columns(b, order);
     crate::ir::renumber(b, &mut crate::ir::Through { new_of, konst: 0 })
