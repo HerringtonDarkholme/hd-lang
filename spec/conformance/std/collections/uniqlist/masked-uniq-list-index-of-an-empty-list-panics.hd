@@ -1,5 +1,5 @@
 # test: a List index masked by its wrapped length minus one panics when the list is empty and nothing tested its length
-# Spec std/collections List: std-collections.uniq-list.index-places.
+# Spec std/collections List: std-collections.list.index-places.
 
 fn ring(xs: &List[i32], head: usize, n: usize) -> i32:
     let sum = +0

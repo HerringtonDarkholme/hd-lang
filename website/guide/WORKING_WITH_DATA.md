@@ -277,8 +277,8 @@ tests:
 Two locks hold a value that only one holder changes at a time. Pick by
 what the holder does while it holds the lock. `Mutex` is for threads and
 short bodies: `lock` blocks its thread until the lock is free, and its
-body cannot wait. It holds plain data, with a list or map as `UniqList`
-or `UniqMap`. `AsyncMutex` is for tasks whose body must wait while it
+body cannot wait. It holds plain data, such as numbers and lists and
+maps of them. `AsyncMutex` is for tasks whose body must wait while it
 holds the lock, such as frames written to one connection: `lock!`
 suspends the task instead of its thread, the body may call `!`
 functions, and waiting tasks take the lock in the order they asked for

@@ -1,5 +1,5 @@
 # test: extend appends counted elements with their own counts in order, by itself doubles, and copies a shared receiver first
-# std Collections, List Access And Building: std-collections.access.extend, std-collections.access.extend.self, std-collections.value.own-copy.
+# std Collections, List Access And Building: std-collections.access.extend, std-collections.access.extend, std-collections.value.own-copy.
 @derive(Eq, Debug)
 struct Bag:
     name: string

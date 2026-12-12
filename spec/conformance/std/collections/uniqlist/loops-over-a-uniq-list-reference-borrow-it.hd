@@ -1,7 +1,7 @@
 # test: a loop over &list or &mut list borrows a List through its reference Iterable implementations
 # expect-stdout: a b
 # expect-stdout: a! b! 2
-# Spec std/collections List: std-collections.uniq-list.iterable-ref, std-collections.uniq-list.iter-mut.
+# Spec std/collections List: std-collections.list.iterable-ref, std-collections.list.iter-mut.
 
 pub fn main() -> void $ Console:
     let mut list = List::[string].new()

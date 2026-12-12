@@ -25,12 +25,6 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("derived std structs retain field labels and order"):
-        xs := [+1, +2, +3]
-        assert_equal(
-            debug(xs.view(0, 2)),
-            "ListView { items: [1, 2, 3], start: 0, end: 2 }",
-            reason="the view holds the list value",
-        )
         assert_equal(debug(Reverse { value: +4 }), "Reverse { value: 4 }", reason="generic field")
         assert_equal(
             debug(Annotate { kinds: [.Fn, .Data] }),

@@ -1,0 +1,7 @@
+# test: a loop over a reference to a set borrows the set, so an insert into it in the body is an error
+# Spec std/collections Set: std-collections.set.cursor.borrow.
+use std.collections.Set
+
+fn shift(set: &mut Set[i32]) -> void:
+    for item in &*set:
+        _ := set.insert(item + 10) # diagnostic: conflicting-access

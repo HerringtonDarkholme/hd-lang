@@ -1,6 +1,6 @@
 # test: both sort families preserve stable records across lazy and natural-run merges
 # expect: test
-# Spec std/collections: std-collections.helper.sort.stable, std-collections.uniq-list.sort.
+# Spec std/collections: std-collections.helper.sort.stable, std-collections.helper.sort.
 
 struct Entry:
     key: usize

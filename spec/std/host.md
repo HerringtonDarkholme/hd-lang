@@ -21,7 +21,7 @@ program's arguments, `Args`, are read in `std.cli`
 `Env` reads environment variables:
 
 ```text
-pub trait Env < ?Copy:
+pub trait Env:
     fn get(&self, name: string) -> string?
     fn names(&self) -> List[string]
 ```
@@ -179,7 +179,7 @@ tests:
 and Rust's `current_dir` and `current_exe`:
 
 ```text
-pub trait Sys < ?Copy:
+pub trait Sys:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]

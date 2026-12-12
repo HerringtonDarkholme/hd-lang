@@ -11,7 +11,7 @@ grep -il 'backoff' reference/std/*.md
 ```
 
 A collection type's methods are on the page of the module that declares
-it: `UniqList` is in [collections.uniq_list.md](collections.uniq_list.md).
+it: `Deque` is in [collections.deque.md](collections.deque.md).
 For a body or an edge case, read the std source
 ([explore](../explore.md), step 5).
 

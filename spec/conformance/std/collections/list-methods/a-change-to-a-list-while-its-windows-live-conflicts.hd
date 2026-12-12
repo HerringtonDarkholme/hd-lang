@@ -1,0 +1,7 @@
+# test: windows and chunks are shared borrows of their list, so a change to the list while a span lives is an error
+# Spec std/collections List Methods: std-collections.list.window-borrow.
+fn demo() -> i32:
+    let mut items = [+1, +2, +3]
+    windows := items.windows(2)
+    items[1] = +20 # diagnostic: conflicting-access
+    windows[0][1]

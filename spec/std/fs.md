@@ -108,7 +108,7 @@ pub struct Entry:
 ## Reading
 
 ```text
-pub trait FsRead < ?Copy:
+pub trait FsRead:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
     fn read_text!(&self, path: Path) -> Result[string, FsError]
     fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
@@ -133,7 +133,7 @@ pub trait FsRead < ?Copy:
 ## Writing
 
 ```text
-pub trait FsWrite < ?Copy:
+pub trait FsWrite:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]

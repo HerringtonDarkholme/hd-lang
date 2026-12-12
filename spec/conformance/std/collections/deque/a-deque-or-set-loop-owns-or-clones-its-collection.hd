@@ -1,0 +1,47 @@
+# test: a loop over a copy of a deque's or a set's elements may change the original, and a loop over the deque itself consumes it
+# Spec std/collections Deque: std-collections.deque.iter.consume. Set: std-collections.set.cursor.borrow.
+use std.collections.{Deque, Set}
+
+fn grow(queue: &mut Deque[i32]) -> void:
+    let mut items: List[i32] = []
+    for item in queue.iter():
+        items.push(*item)
+    for item in items:
+        queue.push_back(item * 10)
+
+fn shift(set: &mut Set[i32]) -> void:
+    for item in set.clone():
+        _ := set.insert(item + 10)
+        _ := set.remove(item)
+
+fn total(queue: Deque[i32]) -> i32:
+    let sum = +0
+    for item in queue:
+        sum += item
+    sum
+
+tests:
+    use std.testing.assert_equal
+
+    it("a push after copying the deque's elements out"):
+        let mut queue: Deque[i32] = Deque::new()
+        queue.push_back(1)
+        queue.push_back(2)
+        grow(&mut queue)
+        assert_equal(queue.len(), 4, reason="each item pushed once")
+        assert_equal(queue.back(), .Some(20), reason="the last push")
+
+    it("a consuming loop owns the deque"):
+        let mut queue: Deque[i32] = Deque::new()
+        queue.push_back(1)
+        queue.push_back(2)
+        assert_equal(total(queue), 3, reason="the loop saw both items")
+
+    it("an insert and a remove while walking a clone of a set"):
+        let mut set: Set[i32] = Set::new()
+        _ := set.insert(1)
+        _ := set.insert(2)
+        shift(&mut set)
+        assert_equal(set.len(), 2, reason="two elements moved")
+        assert_equal(set.contains(&11), true, reason="1 moved")
+        assert_equal(set.contains(&1), false, reason="1 is gone")

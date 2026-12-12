@@ -2,7 +2,7 @@
 # expect-stdout: a 10
 # expect-stdout: b 20
 # expect-stdout: 2
-# Spec std/collections Map: std-collections.uniq-map.iterable-ref, std-collections.uniq-map.iter-mut.
+# Spec std/collections Map: std-collections.map.iterable-ref, std-collections.map.iter-mut.
 
 pub fn main() -> void $ Console:
     let mut map = Map::[string, i32].new()

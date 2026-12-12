@@ -1268,10 +1268,7 @@ fn kind_name(kind: ValueKind) -> string:
         .Map => "map"
         .Bytes => "bytes"
 
-fn scalars[R < Deserializer](
-    input: &mut R,
-    state: &mut ProbeState,
-) -> Result[void, R::Error]:
+fn scalars[R < Deserializer](input: &mut R, state: &mut ProbeState) -> Result[void, R::Error]:
     match input.bool("b"):
         .Ok(found) => state.log.push("bool $found")
         .Err(error) => state.failed("bool", error)?

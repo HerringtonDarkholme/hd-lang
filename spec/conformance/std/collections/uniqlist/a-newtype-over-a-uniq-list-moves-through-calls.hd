@@ -1,6 +1,6 @@
 # test: a newtype over a List moves through calls, fields and a return, and its list is released once
 # expect-stdout: 3 3
-# Spec std/collections List: std-collections.uniq-list.type. Spec 04 Newtypes: types.newtype.holds.
+# Spec std/collections List: std-collections.list.type. Spec 04 Newtypes: types.newtype.holds.
 
 type Bag(List[i32])
 

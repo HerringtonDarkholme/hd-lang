@@ -1,5 +1,5 @@
 # test: every Heap edit changes only the heap it is called on; a copy that shares its storage keeps its elements
-# Spec std/collections Heap: std-collections.heap.copy-on-write.
+# Spec std/collections Heap: std-collections.struct.value.
 use std.collections.Heap
 
 fn filled() -> Heap[string]:

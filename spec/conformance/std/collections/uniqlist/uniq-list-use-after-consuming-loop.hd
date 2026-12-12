@@ -1,5 +1,5 @@
 # test: iterating a List consumes it, so using the list after the loop is rejected
-# Spec std/collections List: std-collections.uniq-list.into-iter.
+# Spec std/collections List: std-collections.list.into-iter.
 
 fn consumed() -> usize:
     let mut items = List::[i32].new()

@@ -1,6 +1,6 @@
 # test: an element reference keeps a captured unique list alive past the closure
 # expect: test
-# Spec std/collections List: std-collections.uniq-list.get-ref.
+# Spec std/collections List: std-collections.list.get-ref.
 
 fn first_len(words: List[string]) -> usize:
     count := fn() -> usize: words.len()

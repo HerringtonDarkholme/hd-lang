@@ -22,7 +22,7 @@ pub struct List[T]:
 ```
 
 A uniquely owned growable list that may hold non-copyable elements.
-See [std-collections.uniq-list.type](../../../spec/std/collections.md#r-std-collections.uniq-list.type).
+See [std-collections.list.type](../../../spec/std/collections.md#r-std-collections.list.type).
 
 <a id="List.new"></a>
 ### `List.new`
@@ -32,7 +32,7 @@ pub fn new() -> List[T]
 ```
 
 Returns an empty list with no reserved element capacity.
-See [std-collections.uniq-list.new](../../../spec/std/collections.md#r-std-collections.uniq-list.new).
+See [std-collections.list.with-capacity](../../../spec/std/collections.md#r-std-collections.list.with-capacity).
 
 <a id="List.with_capacity"></a>
 ### `List.with_capacity`
@@ -42,7 +42,7 @@ pub fn with_capacity(capacity: usize) -> List[T]
 ```
 
 Returns an empty list with room for at least `capacity` elements before it grows.
-See [std-collections.uniq-list.new](../../../spec/std/collections.md#r-std-collections.uniq-list.new).
+See [std-collections.list.with-capacity](../../../spec/std/collections.md#r-std-collections.list.with-capacity).
 
 <a id="List.len"></a>
 ### `List.len`
@@ -52,7 +52,7 @@ pub fn len(&self) -> usize
 ```
 
 Returns the number of elements in the list.
-See [std-collections.uniq-list.len](../../../spec/std/collections.md#r-std-collections.uniq-list.len).
+See [std-collections.list.len](../../../spec/std/collections.md#r-std-collections.list.len).
 
 <a id="List.is_empty"></a>
 ### `List.is_empty`
@@ -62,7 +62,7 @@ pub fn is_empty(&self) -> bool
 ```
 
 True exactly when the list has no elements.
-See [std-collections.uniq-list.len](../../../spec/std/collections.md#r-std-collections.uniq-list.len).
+See [std-collections.list.len](../../../spec/std/collections.md#r-std-collections.list.len).
 
 <a id="List.capacity"></a>
 ### `List.capacity`
@@ -72,7 +72,7 @@ pub fn capacity(&self) -> usize
 ```
 
 Returns the number of elements the current buffer can hold without growing.
-See [std-collections.uniq-list.capacity](../../../spec/std/collections.md#r-std-collections.uniq-list.capacity).
+See [std-collections.list.capacity](../../../spec/std/collections.md#r-std-collections.list.capacity).
 
 <a id="List.reserve"></a>
 ### `List.reserve`
@@ -82,7 +82,7 @@ pub fn reserve(&mut self, additional: usize) -> void
 ```
 
 Reserves room for at least `additional` more elements without changing the length.
-See [std-collections.uniq-list.reserve](../../../spec/std/collections.md#r-std-collections.uniq-list.reserve).
+See [std-collections.list.reserve](../../../spec/std/collections.md#r-std-collections.list.reserve).
 
 <a id="List.extend"></a>
 ### `List.extend`
@@ -92,7 +92,7 @@ pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
 ```
 
 Moves every item from `other` onto the end, in iteration order.
-See [std-collections.uniq-list.extend](../../../spec/std/collections.md#r-std-collections.uniq-list.extend).
+See [std-collections.access.extend](../../../spec/std/collections.md#r-std-collections.access.extend).
 
 <a id="List.reverse"></a>
 ### `List.reverse`
@@ -102,7 +102,7 @@ pub fn reverse(&mut self) -> void
 ```
 
 Reverses the order of the elements in place.
-See [std-collections.uniq-list.reverse](../../../spec/std/collections.md#r-std-collections.uniq-list.reverse).
+See [std-collections.list.reverse](../../../spec/std/collections.md#r-std-collections.list.reverse).
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
 
@@ -114,7 +114,7 @@ pub fn split_off(&mut self, at: usize) -> List[T]
 ```
 
 Moves the suffix starting at `at` into a new list, preserving this list's capacity.
-See [std-collections.uniq-list.split-off](../../../spec/std/collections.md#r-std-collections.uniq-list.split-off).
+See [std-collections.list.split-off](../../../spec/std/collections.md#r-std-collections.list.split-off).
 
 <a id="List.append"></a>
 ### `List.append`
@@ -124,7 +124,7 @@ pub fn append(&mut self, other: &mut List[T]) -> void
 ```
 
 Moves all of `other` after this list's elements, leaving `other` empty with its capacity.
-See [std-collections.uniq-list.append](../../../spec/std/collections.md#r-std-collections.uniq-list.append).
+See [std-collections.list.append](../../../spec/std/collections.md#r-std-collections.list.append).
 
 <a id="List.drain"></a>
 ### `List.drain`
@@ -134,7 +134,7 @@ pub fn drain['a](&'a mut self, range: Range[usize]) -> ListDrain[T, 'a]
 ```
 
 Borrows the list and moves the selected elements out through a cursor.
-See [std-collections.uniq-list.drain](../../../spec/std/collections.md#r-std-collections.uniq-list.drain).
+See [std-collections.list.drain](../../../spec/std/collections.md#r-std-collections.list.drain).
 
 <a id="List.get_ref"></a>
 ### `List.get_ref`
@@ -144,7 +144,7 @@ pub fn get_ref['a](&'a self, index: usize) -> (&'a T)?
 ```
 
 Returns a shared reference to the element at `index`, or `.None` outside the list.
-See [std-collections.uniq-list.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.get-ref).
+See [std-collections.list.get-ref](../../../spec/std/collections.md#r-std-collections.list.get-ref).
 
 <a id="List.get_mut"></a>
 ### `List.get_mut`
@@ -154,7 +154,7 @@ pub fn get_mut['a](&'a mut self, index: usize) -> (&'a mut T)?
 ```
 
 Returns a mutable reference to the element at `index`, or `.None` outside the list.
-See [std-collections.uniq-list.get-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.get-mut).
+See [std-collections.list.get-mut](../../../spec/std/collections.md#r-std-collections.list.get-mut).
 
 <a id="List.first_ref"></a>
 ### `List.first_ref`
@@ -164,7 +164,7 @@ pub fn first_ref['a](&'a self) -> (&'a T)?
 ```
 
 Returns a shared reference to the first element, or `.None` for an empty list.
-See [std-collections.uniq-list.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.get-ref).
+See [std-collections.list.get-ref](../../../spec/std/collections.md#r-std-collections.list.get-ref).
 
 <a id="List.first_mut"></a>
 ### `List.first_mut`
@@ -174,7 +174,7 @@ pub fn first_mut['a](&'a mut self) -> (&'a mut T)?
 ```
 
 Returns a mutable reference to the first element, or `.None` for an empty list.
-See [std-collections.uniq-list.get-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.get-mut).
+See [std-collections.list.get-mut](../../../spec/std/collections.md#r-std-collections.list.get-mut).
 
 <a id="List.last_ref"></a>
 ### `List.last_ref`
@@ -184,7 +184,7 @@ pub fn last_ref['a](&'a self) -> (&'a T)?
 ```
 
 Returns a shared reference to the last element, or `.None` for an empty list.
-See [std-collections.uniq-list.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.get-ref).
+See [std-collections.list.get-ref](../../../spec/std/collections.md#r-std-collections.list.get-ref).
 
 <a id="List.last_mut"></a>
 ### `List.last_mut`
@@ -194,7 +194,7 @@ pub fn last_mut['a](&'a mut self) -> (&'a mut T)?
 ```
 
 Returns a mutable reference to the last element, or `.None` for an empty list.
-See [std-collections.uniq-list.get-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.get-mut).
+See [std-collections.list.get-mut](../../../spec/std/collections.md#r-std-collections.list.get-mut).
 
 <a id="List.iter"></a>
 ### `List.iter`
@@ -204,7 +204,7 @@ pub fn iter['a](&'a self) -> ListIter[T, 'a]
 ```
 
 Returns a cursor that borrows and yields the list's elements in order.
-See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
+See [std-collections.list.iter](../../../spec/std/collections.md#r-std-collections.list.iter).
 
 <a id="List.iter_mut"></a>
 ### `List.iter_mut`
@@ -214,7 +214,7 @@ pub fn iter_mut['a](&'a mut self) -> ListIterMut[T, 'a]
 ```
 
 Returns a cursor that borrows the list mutably and yields a writable reference to each element in order.
-See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.iter-mut).
+See [std-collections.list.iter-mut](../../../spec/std/collections.md#r-std-collections.list.iter-mut).
 
 <a id="List.find_ref"></a>
 ### `List.find_ref`
@@ -224,7 +224,7 @@ pub fn find_ref[F < FnMut(&T) -> bool, 'a](&'a self, mut test: F) -> (&'a T)?
 ```
 
 Returns a reference to the first element for which `test` is true, or `.None`.
-See [std-collections.uniq-list.find-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.find-ref).
+See [std-collections.list.find-ref](../../../spec/std/collections.md#r-std-collections.list.find-ref).
 
 <a id="List.any"></a>
 ### `List.any`
@@ -234,7 +234,7 @@ pub fn any[F < FnMut(&T) -> bool](&self, mut test: F) -> bool
 ```
 
 True when `test` is true for at least one element, stopping at the first.
-See [std-collections.uniq-list.any-all.fn-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.any-all.fn-mut).
+See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
 
 <a id="List.all"></a>
 ### `List.all`
@@ -244,7 +244,7 @@ pub fn all[F < FnMut(&T) -> bool](&self, mut test: F) -> bool
 ```
 
 True when `test` is true for every element, stopping at the first false.
-See [std-collections.uniq-list.any-all.fn-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.any-all.fn-mut).
+See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
 
 <a id="List.push"></a>
 ### `List.push`
@@ -254,7 +254,7 @@ pub fn push(&mut self, value: T) -> void
 ```
 
 Moves `value` onto the end of the list.
-See [std-collections.uniq-list.push](../../../spec/std/collections.md#r-std-collections.uniq-list.push).
+See [std-collections.list.push](../../../spec/std/collections.md#r-std-collections.list.push).
 
 <a id="List.pop"></a>
 ### `List.pop`
@@ -264,7 +264,7 @@ pub fn pop(&mut self) -> T?
 ```
 
 Moves and returns the last element, or `.None` for an empty list.
-See [std-collections.uniq-list.push](../../../spec/std/collections.md#r-std-collections.uniq-list.push).
+See [std-collections.list.push](../../../spec/std/collections.md#r-std-collections.list.push).
 
 <a id="List.insert"></a>
 ### `List.insert`
@@ -274,7 +274,7 @@ pub fn insert(&mut self, index: usize, value: T) -> void
 ```
 
 Moves `value` to `index` and shifts the later elements one place toward the end.
-See [std-collections.uniq-list.insert](../../../spec/std/collections.md#r-std-collections.uniq-list.insert).
+See [std-collections.list.insert](../../../spec/std/collections.md#r-std-collections.list.insert).
 
 <a id="List.remove"></a>
 ### `List.remove`
@@ -284,7 +284,7 @@ pub fn remove(&mut self, index: usize) -> T
 ```
 
 Moves and returns the element at `index`, shifting later elements one place toward the start.
-See [std-collections.uniq-list.remove-indexed](../../../spec/std/collections.md#r-std-collections.uniq-list.remove-indexed).
+See [std-collections.list.remove-indexed](../../../spec/std/collections.md#r-std-collections.list.remove-indexed).
 
 <a id="List.swap"></a>
 ### `List.swap`
@@ -294,7 +294,7 @@ pub fn swap(&mut self, left: usize, right: usize) -> void
 ```
 
 Exchanges the elements at `left` and `right` without copying either one.
-See [std-collections.uniq-list.swap](../../../spec/std/collections.md#r-std-collections.uniq-list.swap).
+See [std-collections.list.swap](../../../spec/std/collections.md#r-std-collections.list.swap).
 
 <a id="List.truncate"></a>
 ### `List.truncate`
@@ -304,7 +304,7 @@ pub fn truncate(&mut self, len: usize) -> void
 ```
 
 Drops every element at `len` and after; a larger `len` has no effect.
-See [std-collections.uniq-list.truncate](../../../spec/std/collections.md#r-std-collections.uniq-list.truncate).
+See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
 
 <a id="List.clear"></a>
 ### `List.clear`
@@ -314,7 +314,7 @@ pub fn clear(&mut self) -> void
 ```
 
 Drops every element, leaving the list empty.
-See [std-collections.uniq-list.truncate](../../../spec/std/collections.md#r-std-collections.uniq-list.truncate).
+See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
 
 <a id="List.retain"></a>
 ### `List.retain`
@@ -324,7 +324,7 @@ pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
 ```
 
 Keeps the elements for which `keep` is true, in order, and drops the rest.
-See [std-collections.uniq-list.retain](../../../spec/std/collections.md#r-std-collections.uniq-list.retain).
+See [std-collections.list.retain](../../../spec/std/collections.md#r-std-collections.list.retain).
 
 <a id="List.sort_by"></a>
 ### `List.sort_by`
@@ -334,7 +334,7 @@ pub fn sort_by[F < FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void
 ```
 
 Stably sorts the elements in ascending order by `compare`, in place.
-See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
+See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
 
 <a id="List.sort_by_key"></a>
 ### `List.sort_by_key`
@@ -344,7 +344,7 @@ pub fn sort_by_key[K < Ord, F < FnMut(&T) -> K](&mut self, mut key: F) -> void
 ```
 
 Stably sorts the elements by `key(element)`, calling `key` once per element.
-See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
+See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
 
 <a id="List.contains"></a>
 ### `List.contains`
@@ -354,7 +354,7 @@ pub fn contains(&self, value: &T) -> bool
 ```
 
 True exactly when an element equals `value`.
-See [std-collections.uniq-list.contains](../../../spec/std/collections.md#r-std-collections.uniq-list.contains).
+See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
 
 <a id="List.index_of"></a>
 ### `List.index_of`
@@ -364,7 +364,7 @@ pub fn index_of(&self, value: &T) -> usize?
 ```
 
 Returns the index of the first equal element, or `.None`.
-See [std-collections.uniq-list.index-of](../../../spec/std/collections.md#r-std-collections.uniq-list.index-of).
+See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
 
 <a id="List.dedup"></a>
 ### `List.dedup`
@@ -374,7 +374,7 @@ pub fn dedup(&mut self) -> void
 ```
 
 Removes consecutive equal elements, keeping the first in each run.
-See [std-collections.uniq-list.dedup](../../../spec/std/collections.md#r-std-collections.uniq-list.dedup).
+See [std-collections.helper.dedup-in-place](../../../spec/std/collections.md#r-std-collections.helper.dedup-in-place).
 
 <a id="List.filled"></a>
 ### `List.filled`
@@ -384,7 +384,7 @@ pub fn filled(count: usize, value: T) -> List[T]
 ```
 
 A new list of `count` copies of `value`: one allocation.
-See [std-collections.uniq-list.filled](../../../spec/std/collections.md#r-std-collections.uniq-list.filled).
+See [std-collections.list.filled](../../../spec/std/collections.md#r-std-collections.list.filled).
 
 <a id="List.get"></a>
 ### `List.get`
@@ -394,7 +394,7 @@ pub fn get(&self, index: usize) -> T?
 ```
 
 Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
-See [std-collections.uniq-list.get](../../../spec/std/collections.md#r-std-collections.uniq-list.get).
+See [std-collections.access.get-copy](../../../spec/std/collections.md#r-std-collections.access.get-copy).
 
 <a id="List.first"></a>
 ### `List.first`
@@ -404,7 +404,7 @@ pub fn first(&self) -> T?
 ```
 
 Returns a copy of the first element, or `.None` for an empty list.
-See [std-collections.uniq-list.first-last](../../../spec/std/collections.md#r-std-collections.uniq-list.first-last).
+See [std-collections.access.first-last-copy](../../../spec/std/collections.md#r-std-collections.access.first-last-copy).
 
 <a id="List.last"></a>
 ### `List.last`
@@ -414,7 +414,7 @@ pub fn last(&self) -> T?
 ```
 
 Returns a copy of the last element, or `.None` for an empty list.
-See [std-collections.uniq-list.first-last](../../../spec/std/collections.md#r-std-collections.uniq-list.first-last).
+See [std-collections.access.first-last-copy](../../../spec/std/collections.md#r-std-collections.access.first-last-copy).
 
 <a id="List.binary_search"></a>
 ### `List.binary_search`
@@ -424,7 +424,7 @@ pub fn binary_search(&self, value: &T) -> Result[usize, usize]
 ```
 
 Searches a sorted list, returning a matching index or the insertion index.
-See [std-collections.uniq-list.binary-search](../../../spec/std/collections.md#r-std-collections.uniq-list.binary-search).
+See [std-collections.list.binary-search](../../../spec/std/collections.md#r-std-collections.list.binary-search).
 
 <a id="List.sort"></a>
 ### `List.sort`
@@ -434,7 +434,7 @@ pub fn sort(&mut self) -> void
 ```
 
 Stably sorts the elements in ascending order by `Ord`, in place.
-See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
+See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
 
 <a id="List.swap_remove"></a>
 ### `List.swap_remove`
@@ -948,7 +948,7 @@ pub struct ListIter[T, 'a]:
 ```
 
 A cursor that borrows a `List` and yields its elements by reference.
-See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
+See [std-collections.list.iter](../../../spec/std/collections.md#r-std-collections.list.iter).
 
 <a id="ListIter.rev"></a>
 ### `ListIter.rev`
@@ -969,7 +969,7 @@ pub struct ListIterMut[T, 'a]:
 ```
 
 A cursor that borrows a `List` mutably and yields a writable reference to each element.
-See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.iter-mut).
+See [std-collections.list.iter-mut](../../../spec/std/collections.md#r-std-collections.list.iter-mut).
 
 <a id="ListDrain"></a>
 ## `ListDrain`
@@ -980,7 +980,7 @@ pub struct ListDrain[T, 'a]:
 ```
 
 A borrowing cursor that moves a list range out and restores the remaining tail on drop.
-See [std-collections.uniq-list.drain](../../../spec/std/collections.md#r-std-collections.uniq-list.drain).
+See [std-collections.list.drain](../../../spec/std/collections.md#r-std-collections.list.drain).
 
 <a id="ListDrain.rev"></a>
 ### `ListDrain.rev`
@@ -1001,7 +1001,7 @@ pub struct ListIntoIter[T]:
 ```
 
 The consuming cursor of a `List`; it moves the elements out in order.
-See [std-collections.uniq-list.into-iter](../../../spec/std/collections.md#r-std-collections.uniq-list.into-iter).
+See [std-collections.list.into-iter](../../../spec/std/collections.md#r-std-collections.list.into-iter).
 
 <a id="ListIntoIter.rev"></a>
 ### `ListIntoIter.rev`

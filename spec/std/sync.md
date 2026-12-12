@@ -134,7 +134,6 @@ A `Mutex[T]` holds a `T` that one thread at a time reads and writes,
 inside `lock`:
 
 ```hd
-use std.collections.UniqList
 use std.sync.Mutex
 
 struct Totals:
@@ -151,14 +150,14 @@ fn visit(size: u32) -> u64:
         t.hits
     )
 
-fn keep(seen: &Mutex[UniqList[u32]], page: u32) -> usize:
-    seen.lock(fn(pages: &mut UniqList[u32]) -> usize:
+fn keep(seen: &Mutex[List[u32]], page: u32) -> usize:
+    seen.lock(fn(pages: &mut List[u32]) -> usize:
         pages.push(page)
         pages.len()
     )
 ```
 
-1. r[std-sync.mutex.holds] `Mutex[T]` takes a `T` that is `Send` and `Sync`: it holds no counted buffer ([`module.marker.sync.meaning`](../lang/10-modules.md#r-module.marker.sync.meaning)). So it holds integers, `bool`, `char`, and structs and enums of them, and a list or a map as `UniqList` or `UniqMap`. Another `T` is an error that names the field holding the counted buffer ([`module.marker.unsatisfied.part`](../lang/10-modules.md#r-module.marker.unsatisfied.part)). Error: `unsatisfied-trait-bound`.
+1. r[std-sync.mutex.holds] `Mutex[T]` takes a `T` that is `Send` and `Sync`: it holds no counted buffer ([`module.marker.sync.meaning`](../lang/10-modules.md#r-module.marker.sync.meaning)). So it holds integers, `bool`, `char`, and structs and enums of them, and a `List` or a `Map` of them. Another `T` is an error that names the field holding the counted buffer ([`module.marker.unsatisfied.part`](../lang/10-modules.md#r-module.marker.unsatisfied.part)). Error: `unsatisfied-trait-bound`.
 2. r[std-sync.mutex.new] `Mutex::new(value)` returns an unlocked `Mutex[T]` that owns `value`.
 3. r[std-sync.mutex.lock] `m.lock(body)` waits until no thread holds the lock, then holds it, calls `body` with a `&mut T` to the value, ends the lock, and returns what `body` returned. A waiting thread is blocked: it does not suspend.
 4. r[std-sync.mutex.lock.order] Every write `body` makes happens before what a later holder's `body` reads.

@@ -1,5 +1,5 @@
 # test: mutable lookups hash and search once at n and 10n, even after COW
-# Spec: std-collections.map.get-mut.probe-once, std-collections.map.get-mut.copy.
+# Spec: std-collections.map.get-mut.probe-once, std-collections.map.get-mut.optional.
 use std.hash.Hasher
 use std.testing.assert_equal
 

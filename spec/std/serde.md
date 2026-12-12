@@ -23,7 +23,7 @@ A format sees one value as a tree of calls on its writer:
 ```text
 use std.encoding.{Serialize, Serializer}
 
-fn write_pair[W < ?Copy & Serializer](out: &mut W, name: string, count: i64) -> Result[void, W::Error]:
+fn write_pair[W < Serializer](out: &mut W, name: string, count: i64) -> Result[void, W::Error]:
     out.begin_list(2)?
     out.text(name)?
     out.int(count)?
@@ -59,7 +59,7 @@ fn write_pair[W < ?Copy & Serializer](out: &mut W, name: string, count: i64) -> 
 10. r[std-serde.model.bytes-default] `Serializer.bytes(value: List[u8])` defaults to a list of unsigned integers, preserving byte order.
 11. r[std-serde.model.bytes-opt-in] A byte string is selected by calling `bytes`; ordinary `List[u8]` serialization remains a list.
 12. r[std-serde.model.bytes-value-kind] `ValueKind` includes `Bytes` for a format whose next value is a native byte string.
-13. r[std-serde.model.affine-writer] `Serializer` and the writer parameter of `Serialize.serialize` allow `?Copy`, so a writer adapter may borrow its output.
+13. r[std-serde.model.affine-writer] `Serializer` and the writer parameter of `Serialize.serialize` need no `Copy`, so a writer adapter may borrow its output.
 14. r[std-serde.model.inline-output-path] `Serializer.inline_output()` returns `(output, inherit)`, a mutable trait view and opaque-path inheritance flag; its default returns `(self, false)`.
 15. r[std-serde.model.inline-output-borrow] Inline adapters return their underlying output through this hook, so nested flattening does not build forwarding chains.
 
@@ -256,8 +256,8 @@ and an embedded `inner: Inner` with `@flatten()`.
 16. r[std-serde.inline.writer-error] `Serializer.invalid(message)` returns the writer's error; its default panics with that message and category `explicit-panic`.
 17. r[std-serde.inline.flatten-error-hook] `Serializer.invalid_flatten()` returns the format's flatten error; its default calls `invalid("can only flatten structs and maps")`.
 18. r[std-serde.inline.duplicate-key-hook] `Serializer.duplicate_key(key)` returns the format's collision error; its default calls `invalid("a unique object key")`.
-19. r[std-serde.inline.shape-hook] `Serialize.inline_shape[W < ?Copy & Serializer](variant: usize?) -> InlineShape?` defaults to `None`; a derived implementation describes its static accepted keys.
-20. r[std-serde.inline.fields-hook] `Serialize.inline_fields[W < ?Copy & Serializer](variant: usize?) -> InlineFields` supplies static names and flattened child factories; the default supplies neither.
+19. r[std-serde.inline.shape-hook] `Serialize.inline_shape[W < Serializer](variant: usize?) -> InlineShape?` defaults to `None`; a derived implementation describes its static accepted keys.
+20. r[std-serde.inline.fields-hook] `Serialize.inline_fields[W < Serializer](variant: usize?) -> InlineFields` supplies static names and flattened child factories; the default supplies neither.
 21. r[std-serde.inline.shape-identity] `InlineShape` identifies an instantiated type and optional variant, and supplies its field factory; `InlineFactory` maps an optional variant to an optional shape.
 22. r[std-serde.inline.key-hook] `Serializer.inline_keys(factory, variant)` returns optional reserved keys, caching each reached type and variant for that writer; its default returns `Ok(None)`.
 23. r[std-serde.inline.path-enter] `Serializer.enter_inline(member, inherit)` opens an opaque source-member path scope, inheriting the previous scope only when `inherit` is `true`.

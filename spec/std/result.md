@@ -161,8 +161,8 @@ fn value_or_default(value: Result[i32, string]) -> i32:
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-result.unwrap-or-else.value] `unwrap_or_else` | `fn unwrap_or_else[F < ?Copy & FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R` | The payload of `.Ok`, or `fallback(error)` for `.Err(error)` |
-| r[std-result.or-else.value] `or_else` | `fn or_else[E2 < ?Copy, F < ?Copy & FnMut(E) -> Result[T, E2] $ R, $ R](self, mut fallback: F) -> Result[T, E2] $ R` | Keeps an `.Ok` payload, or returns `fallback(error)` for `.Err(error)` |
+| r[std-result.unwrap-or-else.value] `unwrap_or_else` | `fn unwrap_or_else[F < FnMut(E) -> T $ R, $ R](self, mut fallback: F) -> T $ R` | The payload of `.Ok`, or `fallback(error)` for `.Err(error)` |
+| r[std-result.or-else.value] `or_else` | `fn or_else[E2, F < FnMut(E) -> Result[T, E2] $ R, $ R](self, mut fallback: F) -> Result[T, E2] $ R` | Keeps an `.Ok` payload, or returns `fallback(error)` for `.Err(error)` |
 
 1. r[std-result.lazy.inherent] These inherent methods need no import and accept payloads, errors, and callbacks that are not copied.
 2. r[std-result.lazy.once] Each fallback is called exactly once for `.Err`, receiving its error, and never for `.Ok`.
@@ -239,12 +239,12 @@ fn width(text: Result[string, string]) -> usize:
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-result.is-ok-and] `is_ok_and` | `fn is_ok_and[F < ?Copy & FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Ok(value)`, and `false` for `.Err(_)` |
-| r[std-result.is-err-and] `is_err_and` | `fn is_err_and[F < ?Copy & FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `false` for `.Ok(_)`, and `predicate(error)` for `.Err(error)` |
-| r[std-result.map-or] `map_or` | `fn map_or[U, F < ?Copy & FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R` | `transform(value)` for `.Ok(value)`, and `fallback` for `.Err(_)` |
-| r[std-result.map-or-else] `map_or_else` | `fn map_or_else[U, D < ?Copy & FnMut(E) -> U $ R, F < ?Copy & FnMut(T) -> U $ R, $ R](self, mut fallback: D, mut transform: F) -> U $ R` | `transform(value)` for `.Ok(value)`, and `fallback(error)` for `.Err(error)` |
-| r[std-result.inspect] `inspect` | `fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&value)` for `.Ok(value)` |
-| r[std-result.inspect-err] `inspect_err` | `fn inspect_err[F < ?Copy & FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&error)` for `.Err(error)` |
+| r[std-result.is-ok-and] `is_ok_and` | `fn is_ok_and[F < FnMut(T) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `predicate(value)` for `.Ok(value)`, and `false` for `.Err(_)` |
+| r[std-result.is-err-and] `is_err_and` | `fn is_err_and[F < FnMut(E) -> bool $ R, $ R](self, mut predicate: F) -> bool $ R` | `false` for `.Ok(_)`, and `predicate(error)` for `.Err(error)` |
+| r[std-result.map-or] `map_or` | `fn map_or[U, F < FnMut(T) -> U $ R, $ R](self, fallback: U, mut transform: F) -> U $ R` | `transform(value)` for `.Ok(value)`, and `fallback` for `.Err(_)` |
+| r[std-result.map-or-else] `map_or_else` | `fn map_or_else[U, D < FnMut(E) -> U $ R, F < FnMut(T) -> U $ R, $ R](self, mut fallback: D, mut transform: F) -> U $ R` | `transform(value)` for `.Ok(value)`, and `fallback(error)` for `.Err(error)` |
+| r[std-result.inspect] `inspect` | `fn inspect[F < FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&value)` for `.Ok(value)` |
+| r[std-result.inspect-err] `inspect_err` | `fn inspect_err[F < FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&error)` for `.Err(error)` |
 | r[std-result.unwrap-or-default] `unwrap_or_default` | `fn unwrap_or_default(self) -> T` for `T < Default` | `value` for `.Ok(value)`, and `T::default()` for `.Err(_)` |
 | r[std-result.into-iter] `into_iter` | `fn into_iter(self) -> OptionIter[T]` | an iterator that yields `value` once for `.Ok(value)`, and nothing for `.Err(_)` |
 

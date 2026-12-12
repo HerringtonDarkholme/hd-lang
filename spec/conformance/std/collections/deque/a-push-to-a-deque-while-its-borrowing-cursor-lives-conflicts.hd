@@ -1,0 +1,7 @@
+# test: a deque's borrowing cursor is a shared borrow of the deque, so a push while it lives is an error
+# Spec std/collections Deque: std-collections.deque.iter.consume.
+use std.collections.Deque
+
+fn grow(queue: &mut Deque[i32]) -> void:
+    for item in queue.iter():
+        queue.push_back(*item) # diagnostic: conflicting-access

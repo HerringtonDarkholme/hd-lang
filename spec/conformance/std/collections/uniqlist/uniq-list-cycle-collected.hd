@@ -1,6 +1,6 @@
 # test: boxed nodes linked through unique lists are collected
 # expect: test
-# Spec std/collections List: std-collections.uniq-list.type, std-collections.uniq-list.push, std-collections.uniq-list.drop.
+# Spec std/collections List: std-collections.list.type, std-collections.list.push, std-collections.list.drop.
 
 struct Node:
     name: string

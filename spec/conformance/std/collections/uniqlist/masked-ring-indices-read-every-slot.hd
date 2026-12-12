@@ -1,5 +1,5 @@
 # test: ring-buffer indices masked by the length minus one read the right slots of a List and a List after each kind of length test
-# Spec std/collections List: std-collections.uniq-list.index-places; with 05 Indexing: expr.index.list.range.
+# Spec std/collections List: std-collections.list.index-places; with 05 Indexing: expr.index.list.range.
 # expect-stdout: 49 49 0
 # expect-stdout: 49 49 0
 # expect-stdout: 180 36

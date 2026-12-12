@@ -1,7 +1,6 @@
 # test: Debug for public std types of std.meta, std.collections, std.console, std.hash, std.ops, and std.format
 # Spec std/format Debug For Standard Types: std-format.debug.std-types and std-format.debug.std-types.generic (STD-DEBUG; task #223).
 use std.meta.{Annotate, Target}
-use std.collections.ListView
 use std.console.MemoryConsole
 use std.format.{DebugList, DebugWriter}
 use std.hash.DefaultHasher
@@ -13,12 +12,8 @@ fn shown[T < Debug](value: T) -> string:
 fn annotation_texts(target: Target, marker: Annotate) -> List[string]:
     [shown(target), shown(marker)]
 
-fn collection_texts(
-    view: ListView[i32],
-    console: MemoryConsole,
-    hasher: DefaultHasher,
-) -> List[string]:
-    [shown(view), shown(console), shown(hasher)]
+fn collection_texts(console: MemoryConsole, hasher: DefaultHasher) -> List[string]:
+    [shown(console), shown(hasher)]
 
 fn ops_texts(
     range: Range[i32],

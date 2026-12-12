@@ -1,6 +1,6 @@
 # test: List.shrink_to_fit preserves values and other copies
 # Spec std/collections: std-collections.list.shrink-to-fit,
-# std-collections.list.shrink-copy, std-collections.list.shrink-empty.
+# std-collections.list.shrink-to-fit, std-collections.list.shrink-empty.
 tests:
     it("shrinks a shared counted buffer without changing its copy"):
         let mut values = List::[string].with_capacity(1000)

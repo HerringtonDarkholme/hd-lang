@@ -1,5 +1,5 @@
 # test: Header reads that a loop does not write load once before it, and a loop that writes a header reads each new value
-# Spec std/collections List: std-collections.uniq-list.index-places.
+# Spec std/collections List: std-collections.list.index-places.
 # expect-stdout: 1220.0
 # expect-stdout: 2548
 # expect-stdout: 36

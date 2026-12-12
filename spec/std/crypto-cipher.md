@@ -15,11 +15,11 @@ fn round_trip(key: Aes, nonce: List[u8], plain: List[u8]) -> Result[List[u8], Ci
 ```
 
 1. r[std-crypto-cipher.import] `std.crypto.cipher` declares `Block`, `CipherError`, `Gcm`, and `Ctr`, none a prelude name.
-2. r[std-crypto-cipher.block] `Block < ?Copy` declares `block_size(&self) -> usize` and `encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void`.
+2. r[std-crypto-cipher.block] `Block`, with no `Copy` supertrait, declares `block_size(&self) -> usize` and `encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void`.
 3. r[std-crypto-cipher.block-contract] A block implementation encrypts exactly `block_size()` bytes at `offset`, preserving its key, list length, and other bytes.
 4. r[std-crypto-cipher.aes] `Aes` implements `Block` using its 16-byte block size and `encrypt_block_into` operation.
 5. r[std-crypto-cipher.error] `CipherError` implements `Error`, `Debug`, and `Eq`, with variants `InvalidBlockSize(size: usize)`, `InvalidNonceSize(size: usize)`, `InvalidTagSize(size: usize)`, and `AuthenticationFailed`.
-6. r[std-crypto-cipher.gcm] `Gcm[B < ?Copy & Block]` owns its block cipher and implements Galois/Counter Mode from NIST SP 800-38D.
+6. r[std-crypto-cipher.gcm] `Gcm[B < Block]` owns its block cipher and implements Galois/Counter Mode from NIST SP 800-38D.
 7. r[std-crypto-cipher.gcm.new] `Gcm::[B].new(block: B) -> Result[Gcm[B], CipherError]` selects 12-byte nonces and 16-byte authentication tags.
 8. r[std-crypto-cipher.gcm.nonce] `with_nonce_size(block: B, size: usize) -> Result[Gcm[B], CipherError]` selects a positive nonce size and 16-byte tags.
 9. r[std-crypto-cipher.gcm.tag] `with_tag_size(block: B, size: usize) -> Result[Gcm[B], CipherError]` selects 12-byte nonces and tags of 12 through 16 bytes.
@@ -32,7 +32,7 @@ fn round_trip(key: Aes, nonce: List[u8], plain: List[u8]) -> Result[List[u8], Ci
 16. r[std-crypto-cipher.gcm.nonce-contract] Both message operations require the configured nonce length; a mismatch panics. Panic: `explicit-panic`.
 17. r[std-crypto-cipher.gcm.length] `seal` rejects plaintext exceeding 2^36 − 32 bytes, or an unrepresentable output length, by panicking. Panic: `explicit-panic`.
 18. r[std-crypto-cipher.gcm.tag-comparison] Authentication compares every tag byte without a byte-dependent branch or memory address before deciding success.
-19. r[std-crypto-cipher.ctr] `Ctr[B < ?Copy & Block]` owns a block cipher and retains counter position and unused keystream bytes across calls.
+19. r[std-crypto-cipher.ctr] `Ctr[B < Block]` owns a block cipher and retains counter position and unused keystream bytes across calls.
 20. r[std-crypto-cipher.ctr.new] `Ctr::[B].new(block: B, iv: List[u8]) -> *mut Ctr[B]` starts with a private copy of `iv`.
 21. r[std-crypto-cipher.ctr.iv] CTR requires a positive block size and an IV of that size; a mismatch panics. Panic: `explicit-panic`.
 22. r[std-crypto-cipher.ctr.xor] `xor_key_stream(*mut self, bytes: List[u8]) -> List[u8]` returns input XOR the next keystream bytes, advancing the stream.

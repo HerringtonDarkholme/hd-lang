@@ -422,7 +422,7 @@ fn report(names: List[string]) -> string:
 23. r[std-text.builder.len] `StringBuilder.len(&self) -> usize` returns the builder's text length in bytes, and `is_empty(&self) -> bool` returns whether that length is zero.
 24. r[std-text.builder.insert-str] `StringBuilder.insert_str(&mut self, index: usize, text: string)` inserts `text`'s bytes at the byte offset, preserving the remaining text.
 25. r[std-text.builder.remove] `StringBuilder.remove(&mut self, index: usize) -> char` removes and returns the scalar that starts at the byte offset.
-26. r[std-text.builder.retain] `StringBuilder.retain(&mut self, keep: F)`, for `F < ?Copy & FnMut(char) -> bool`, calls `keep` once on each scalar in order and removes the scalars it returns `false` for, keeping the rest in order.
+26. r[std-text.builder.retain] `StringBuilder.retain(&mut self, keep: F)`, for `F < FnMut(char) -> bool`, calls `keep` once on each scalar in order and removes the scalars it returns `false` for, keeping the rest in order.
 27. r[std-text.builder.drain] `StringBuilder.drain(&mut self, range: Range[usize]) -> Chars` removes the bytes in `range` when called and returns a cursor over the removed scalars, which later edits do not change.
 28. r[std-text.builder.replace-range] `StringBuilder.replace_range(&mut self, range: Range[usize], text: string)` replaces the bytes in `range` with `text`'s bytes.
 29. r[std-text.builder.split-off] `StringBuilder.split_off(&mut self, at: usize) -> string` removes the bytes from the byte offset to the end and returns them as a string.

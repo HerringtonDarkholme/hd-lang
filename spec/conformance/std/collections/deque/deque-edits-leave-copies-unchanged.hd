@@ -1,5 +1,5 @@
 # test: every Deque edit changes only the deque it is called on; a copy that shares its storage keeps its elements
-# Spec std/collections Deque: std-collections.deque.copy-on-write.
+# Spec std/collections Deque: std-collections.struct.value.
 use std.collections.Deque
 
 fn contents(queue: Deque[string]) -> List[string]:

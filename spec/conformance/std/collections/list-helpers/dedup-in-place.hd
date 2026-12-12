@@ -1,5 +1,5 @@
 # test: List and List each expose one in-place dedup returning void
-# Spec std/collections List Helpers: std-collections.helper.dedup-in-place; List: std-collections.uniq-list.dedup.
+# Spec std/collections List Helpers: std-collections.helper.dedup-in-place; List: std-collections.helper.dedup-in-place.
 
 struct Item:
     key: i32

@@ -689,7 +689,7 @@ the same siblings.
 
 ### Module Graph
 
-1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`. Here `N` is the module of a grouped use, the module a single use names, or the module that holds the declaration a single use names. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.UniqList` is an edge to `std.collections`.
+1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`. Here `N` is the module of a grouped use, the module a single use names, or the module that holds the declaration a single use names. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.Deque` is an edge to `std.collections`.
 2. r[module.cycle.edge.no-pub-use] A `pub use` line makes no edge.
 3. r[module.cycle.edge.namespace] A use that names a module itself, such as `use pkg.shop`, makes an edge to that module.
 4. r[module.cycle.same-package] Only uses of the package's own modules make edges. Uses of `std` and of dependencies make none.
@@ -740,18 +740,18 @@ have different parents:
 
 ```text
 # src/text.hd
-use pkg.collections.{UniqList}
+use pkg.collections.{Stack}
 
 pub struct Builder:
     pub size: i32
 
 # src/collections/mod.hd
-pub use pkg.collections.uniq_list.{UniqList}
+pub use pkg.collections.stack.{Stack}
 
-# src/collections/uniq_list.hd
+# src/collections/stack.hd
 use pkg.format.{Writer}
 
-pub struct UniqList:
+pub struct Stack:
     pub writer: Writer
 
 # src/format.hd
@@ -1184,7 +1184,7 @@ pub enum ProcessError:
     Other(message: string)
     Exited(output: ProcessOutput)
 
-pub trait Process < ?Copy:
+pub trait Process:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
 ```
@@ -1745,11 +1745,11 @@ The runtime module's drop protocol lets std release the contents of a
 uniquely owned collection before its ordinary fields:
 
 ```text
-pub trait Drop < ?Copy:
+pub trait Drop:
     fn drop(&mut self) -> void
 ```
 
-1. r[module.rt.drop.decl] `std.rt` declares the public trait `Drop < ?Copy` with the one method `fn drop(&mut self) -> void`.
+1. r[module.rt.drop.decl] `std.rt` declares the public trait `Drop`, with no `Copy` supertrait and the one method `fn drop(&mut self) -> void`.
 2. r[module.rt.drop.glue] The release glue of a type with a `Drop` implementation calls that implementation on a mutable reference to the value, then releases the value's fields through their own release glue, in field order.
 3. r[module.rt.drop.trace] When the cycle collector traces release glue, the glue calls `drop` in every pass, before tracing the fields, and the releases it makes visit their targets as every other release from the glue does. So a value's `drop` changes nothing while the collector marks or scans; `std.rt.cycle.marking()` is true exactly then.
 4. r[module.rt.drop.caller-read] A std `Drop` hook must not write a place that its caller can still read through a by-value snapshot or live ordinary reference.
@@ -1864,13 +1864,13 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 [`std.thread`](../std/thread.md) starts and waits for:
 
 ```text
-pub fn new_block[T < ?Copy]() -> usize
-pub fn run[T < ?Copy](block: usize) -> void
-pub fn run_here[T < ?Copy](block: usize) -> void
+pub fn new_block[T]() -> usize
+pub fn run[T](block: usize) -> void
+pub fn run_here[T](block: usize) -> void
 pub fn wait(thread: usize) -> bool
 pub fn running(thread: usize) -> u32
-pub fn take[T < ?Copy](thread: usize) -> T
-pub fn abandon[T < ?Copy](thread: usize) -> void
+pub fn take[T](thread: usize) -> T
+pub fn abandon[T](thread: usize) -> void
 pub fn share(thread: usize) -> void
 pub fn release(thread: usize) -> void
 pub fn held_locks_add(delta: i32) -> void
@@ -1913,57 +1913,57 @@ write and lend a value of any type `T` in the heap. It also declares a raw
 buffer with room for such values and two views of a string's bytes:
 
 ```text
-pub struct Ptr[T < ?Copy]:
+pub struct Ptr[T]:
     pub address: usize
 
-impl[T < ?Copy] Ptr[T]:
+impl[T] Ptr[T]:
     pub fn read(self) -> T
     pub fn write(self, value: T) -> void
     pub fn as_ref['a](self) -> &'a T
     pub fn as_mut['a](self) -> &'a mut T
     pub fn offset(self, count: usize) -> Ptr[T]
 
-pub fn size_of[T < ?Copy]() -> usize
-pub fn align_of[T < ?Copy]() -> usize
-pub fn needs_drop[T < ?Copy]() -> bool
+pub fn size_of[T]() -> usize
+pub fn align_of[T]() -> usize
+pub fn needs_drop[T]() -> bool
 
-pub struct Buffer[T < ?Copy]:
+pub struct Buffer[T]:
     ptr: Ptr[T]
     capacity: usize
 
-impl[T < ?Copy] !Copy for Buffer[T]
+impl[T] !Copy for Buffer[T]
 
-impl[T < ?Copy] Buffer[T]:
+impl[T] Buffer[T]:
     pub fn new(capacity: usize) -> Buffer[T]
     pub fn capacity(&self) -> usize
     pub fn at(&self, index: usize) -> Ptr[T]
     pub fn grow(&mut self, capacity: usize) -> void
 
-impl[T < ?Copy] Drop for Buffer[T]
+impl[T] Drop for Buffer[T]
 
 pub fn string_bytes(text: string) -> Ptr[u8]
 pub fn new_string(len: usize) -> string
 
-pub trait AsSpan[T < ?Copy] < ?Copy:
+pub trait AsSpan[T]:
     fn span_base(&self) -> Ptr[T]
     fn span_len(&self) -> usize
 
-pub struct Run[T < ?Copy]:
+pub struct Run[T]:
     buffer: Buffer[T]
     at: usize
     end: usize
 
-impl[T < ?Copy] !Copy for Run[T]
+impl[T] !Copy for Run[T]
 
-pub fn run_of_room[T < ?Copy](address: usize, len: usize) -> Run[T]
+pub fn run_of_room[T](address: usize, len: usize) -> Run[T]
 
-impl[T < ?Copy] Run[T]:
+impl[T] Run[T]:
     pub fn rest(&self) -> Ptr[T]
     pub fn remaining(&self) -> usize
     pub fn hand_over(&mut self) -> void
     pub fn next(&mut self) -> T?
 
-impl[T < ?Copy] Drop for Run[T]
+impl[T] Drop for Run[T]
 ```
 
 1. r[module.rt.ptr.type] `Ptr[T]` is an ordinary struct. Its `address` is the heap address of the first of `size_of[T]()` bytes that may hold a value of type `T`.
@@ -2335,7 +2335,7 @@ use dep.money.ledger.{balance}  # error: private-module
 ```
 
 > **Note.** std's root module re-exports its public modules, so
-> `use std.collections.UniqList` works from every package.
+> `use std.collections.Deque` works from every package.
 > Implementation modules stay private; [`std.rt`](#r-module.rt.std-only)
 > additionally has the std-only restriction.
 
@@ -2514,7 +2514,7 @@ See also: [Dynamic Trait Values](09-traits.md#dynamic-trait-values),
 ```text
 pub type ExitCode(u8)
 
-pub trait Termination < ?Copy:
+pub trait Termination:
     fn report(self) -> ExitCode
 ```
 
@@ -2969,7 +2969,7 @@ struct Photo:
 
 impl !Copy for Photo
 
-fn post[T < ?Copy & Wire](value: T) -> T:
+fn post[T < Wire](value: T) -> T:
     value
 
 fn demo(photo: Photo) -> u32:
@@ -3033,7 +3033,7 @@ fn demo(p: Point) -> void:
 16. r[module.marker.send] A `Send` value may be copied, moved or lent to another thread of the same memory.
 17. r[module.marker.sync] `std.meta` also declares `Sync`, which extends `Marker`. It is sealed as `Send` is: only the compiler and the standard library supply its implementations.
 18. r[module.marker.sync.meaning] A `Sync` value holds no counted buffer, so threads that read it at once change no count.
-19. r[module.marker.sync.leaf] Numbers, `bool`, `char` and `never` are `Sync`. `string`, `List`, `Map` and `Set` hold counted buffers and are not `Sync`.
+19. r[module.marker.sync.leaf] Numbers, `bool`, `char` and `never` are `Sync`. `string` holds a counted buffer and is not `Sync`. `List` and `Map` own their elements, so each is `Sync` when its elements are, by [`module.marker.sync.structural`](#r-module.marker.sync.structural).
 20. r[module.marker.sync.structural] A struct, enum, tuple, union, optional, `Result` or newtype is `Sync` when every field, payload, member and base type is.
 21. r[module.marker.sync.refs] `&T` and `&mut T` are `Sync` when `T` is. A counted reference, a trait value reference, a provider and a function value are not `Sync`.
 22. r[module.marker.send.counts] Counts are never atomic: a copy or a drop changes a buffer's count with a plain add, on every thread. A value that several threads own at once is held by a standard library type over atomic operations.

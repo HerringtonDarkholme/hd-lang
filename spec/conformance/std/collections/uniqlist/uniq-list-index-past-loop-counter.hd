@@ -1,5 +1,5 @@
 # test: a List index one past a loop counter that stays below the length still panics
-# Spec std/collections List: std-collections.uniq-list.index-places.
+# Spec std/collections List: std-collections.list.index-places.
 
 fn pairs(items: &List[i32]) -> i32:
     let sum = +0

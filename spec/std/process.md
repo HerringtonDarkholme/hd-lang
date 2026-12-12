@@ -257,7 +257,7 @@ fn first_line!(rev: string) -> Result[string?, ProcessError] $ Process:
 ```
 
 ```text
-pub trait Process < ?Copy:
+pub trait Process:
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
 
 pub struct Child

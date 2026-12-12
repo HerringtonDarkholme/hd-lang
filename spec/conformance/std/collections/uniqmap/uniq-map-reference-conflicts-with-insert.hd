@@ -1,5 +1,5 @@
 # test: a live Map value reference conflicts with a later insert
-# Spec std/collections Map: std-collections.uniq-map.get-ref.
+# Spec std/collections Map: std-collections.map.get-ref.
 
 struct Parcel:
     label: string

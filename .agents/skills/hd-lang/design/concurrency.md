@@ -279,7 +279,7 @@ pub fn main!() -> void $ Console:
 
 Pick a lock by what the holder does while it holds it. `Mutex` is for
 threads with short bodies: `lock` blocks the thread, its body cannot
-wait, and it holds plain data (a list or map as `UniqList` or `UniqMap`).
+wait, and it holds plain data (numbers, and lists and maps of them).
 `AsyncMutex` is for tasks whose body waits while it holds the lock, such
 as frames written to one connection: `lock!` suspends the task, not its
 thread, the body is a `fn!` that may call `!` functions, and waiters take

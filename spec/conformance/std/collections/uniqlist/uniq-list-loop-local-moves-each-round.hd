@@ -1,6 +1,6 @@
 # test: a unique list declared in a loop body moves at its last use in each round
 # expect: test
-# Spec std/collections List: std-collections.uniq-list.type; Spec 13 Values and References: ref.move.sites, ref.excl.declare.
+# Spec std/collections List: std-collections.list.type; Spec 13 Values and References: ref.move.sites, ref.excl.declare.
 
 struct Parcel:
     words: List[string]

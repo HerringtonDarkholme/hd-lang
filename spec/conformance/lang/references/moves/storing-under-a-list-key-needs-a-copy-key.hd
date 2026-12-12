@@ -1,0 +1,5 @@
+# test: on this release a map implements IndexSet only for a Copy key, so a store under a list key is an error
+# Spec 13 Copy: ref.copy.keys.index-set.
+fn demo() -> void:
+    let mut groups: Map[List[string], i32] = Map::new()
+    groups[["a"]] = 1 # diagnostic: invalid-assignment-target

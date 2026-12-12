@@ -68,12 +68,11 @@ pub fn main() -> void $ Console:
 
 ## Memory
 
-The memory operations read a `UniqList` or a string, and write a
-`UniqList`. No vector operation reads or writes a `List`.
+The memory operations read a `List` or a string, and write a `List`.
 
-1. r[std-simd.load] `Simd::load(items, at)` is the vector of `items[at]` to `items[at + N - 1]`, for `items: &UniqList[T]`. Unless `at <= items.len()` and `N <= items.len() - at`, it panics. Panic: `index-out-of-bounds`.
+1. r[std-simd.load] `Simd::load(items, at)` is the vector of `items[at]` to `items[at + N - 1]`, for `items: &List[T]`. Unless `at <= items.len()` and `N <= items.len() - at`, it panics. Panic: `index-out-of-bounds`.
 2. r[std-simd.load-or] `Simd::load_or(items, at, fill)` is the vector whose lane `i` is `items[at + i]` when that index is inside the list, else `fill`. It never panics, for any `at`.
-3. r[std-simd.store] `v.store(items, at)` writes lane `i` of `v` to `items[at + i]` for every lane, for `items: &mut UniqList[T]`, after the bounds check of [`std-simd.load`](#r-std-simd.load). Panic: `index-out-of-bounds`.
+3. r[std-simd.store] `v.store(items, at)` writes lane `i` of `v` to `items[at + i]` for every lane, for `items: &mut List[T]`, after the bounds check of [`std-simd.load`](#r-std-simd.load). Panic: `index-out-of-bounds`.
 4. r[std-simd.store-select] `v.store_select(items, at, enable)` writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list, and changes no other item. It never panics, for any `at`.
 5. r[std-simd.load-str] `Simd::[u8, N]::load_str(text, at)` is the vector of the bytes of `text` from byte `at`, with the bounds check of [`std-simd.load`](#r-std-simd.load) on the byte length. Panic: `index-out-of-bounds`.
 6. r[std-simd.load-str-or] `Simd::[u8, N]::load_str_or(text, at, fill)` is the bytes of `text` from byte `at`, with `fill` in each lane past the end. It never panics, for any `at`.

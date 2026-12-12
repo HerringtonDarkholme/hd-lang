@@ -1,0 +1,5 @@
+# test: on this release a map's insert still requires a Copy key, so inserting under a list key is the bound error
+# Spec 13 Copy: ref.copy.keys.
+fn demo() -> void:
+    let mut groups: Map[List[string], i32] = Map::new()
+    _ := groups.insert(["a"], 1) # diagnostic: unsatisfied-trait-bound

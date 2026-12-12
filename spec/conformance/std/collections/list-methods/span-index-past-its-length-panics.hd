@@ -1,0 +1,5 @@
+# test: a span index past the span's length panics, though the list has an element there
+# std Collections, Spans: std-collections.span.index-range.
+items := [1, 2, 3]
+part := items.span().slice(0..2)
+value := part[2] # panic: index-out-of-bounds

@@ -1,5 +1,5 @@
 # test: every collection contains borrows its needle in direct, generic and function-value calls
-# Spec std/collections List Helpers: std-collections.helper.contains-borrowed; Set: std-collections.set.contains-borrowed; List: std-collections.uniq-list.contains.
+# Spec std/collections List Helpers: std-collections.helper.contains-borrowed; Set: std-collections.set.contains-borrowed; List: std-collections.helper.contains-borrowed.
 use std.collections.Set
 
 struct Item:

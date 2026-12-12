@@ -1,0 +1,9 @@
+# test: a list of strings is not Sync, since its elements hold counted buffers
+# Spec 10 Execution Domains: module.marker.sync.leaf.
+use std.meta.Sync
+
+fn need[T < Sync]() -> usize:
+    1
+
+fn demo() -> usize:
+    need::[List[string]]() # diagnostic: unsatisfied-trait-bound

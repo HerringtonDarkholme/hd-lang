@@ -1,5 +1,5 @@
 # test: List indexing in loops whose counters stay below the length sorts in place and reads every element
-# Spec std/collections List: std-collections.uniq-list.index-places.
+# Spec std/collections List: std-collections.list.index-places.
 # expect-stdout: 1 2 3 5 8 9
 # expect-stdout: 28
 

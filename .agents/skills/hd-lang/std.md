@@ -514,9 +514,9 @@ closure and waits. A thread may borrow a `Sync` struct. A `List` is not `Sync` a
 threads change through `&`: `Atomic::[u64]::new(0)`, `a.fetch_add(1, .Relaxed)`, `a.load(.Acquire)`,
 `a.store(v, .Release)`, `a.compare_exchange(old, new, .SeqCst, .Relaxed)`; a load takes no `.Release` and a store
 no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thread may reach.
-`Mutex[T]` holds plain data, integers and structs and enums of them, with a list or map as `UniqList` or
-`UniqMap`: `m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
-`try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field. A
+`Mutex[T]` holds plain data, integers and structs and enums of them, and a `List` or `Map` of such data:
+`m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
+`try_lock` gives `.None` when another thread holds it. A `string` field is rejected, naming the field. A
 thread that panics inside a lock body stops the whole program, so no other thread waits on that lock forever.
 `AsyncMutex[T]` is the lock for tasks whose body waits: `m.lock!(fn!(v: &mut T) -> R $ Clock: ...)` suspends the
 task (not its thread) until it holds the lock, the body may call `!` functions, waiters take it in arrival order,

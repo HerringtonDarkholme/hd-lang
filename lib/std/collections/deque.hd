@@ -367,8 +367,8 @@ impl[T] DequeDrain[T]:
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 
-# Front to back, over the deque as it was when `into_iter` was called
-# (r-std-collections.deque.iter, r-std-collections.deque.snapshot).
+# Front to back; the cursor owns the deque it consumes
+# (r-std-collections.deque.iter, r-std-collections.deque.iter.consume).
 impl[T] Iterable[T] for Deque[T]:
     type IntoIter = DequeIter[T]
     fn into_iter(self) -> DequeIter[T]:

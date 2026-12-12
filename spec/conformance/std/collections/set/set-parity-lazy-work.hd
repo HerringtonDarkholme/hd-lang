@@ -1,5 +1,5 @@
 # test: lazy set differences do no eager probes and scan each candidate once at n and 10n
-# Spec: std-collections.set.difference.snapshots, std-collections.set.symmetric-difference.snapshots, std-collections.set.relation.subset, std-collections.set.relation.disjoint.
+# Spec: std-collections.set.difference.borrows, std-collections.set.symmetric-difference.borrows, std-collections.set.relation.subset, std-collections.set.relation.disjoint.
 use std.collections.Set
 use std.hash.Hasher
 use std.testing.assert_equal
