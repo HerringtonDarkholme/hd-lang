@@ -262,6 +262,8 @@ fn accesses(
         .filter(|&&i| b.tags[i] == Tag::LoanBegin && b.data[i][1] & loan_word::ACTIVATE != 0)
         .map(|&i| b.data[i][0])
         .collect();
+    // ruled out: instruction ids are u32 (`Ref`), so a body has fewer than
+    // 2^32 instructions.
     let lend = |out: &mut HashMap<u32, Acc>, v: usize, mutable: bool, target: Ty| {
         let acc = out.entry(u32::try_from(v).expect("insts")).or_default();
         let (seen, owned) = if mutable {
@@ -899,10 +901,32 @@ fn prepare(
         )
         .collect();
     (
-        std::sync::Arc::new(b.read_roots()),
+        std::sync::Arc::new(storage_roots(b)),
         std::sync::Arc::new(shared),
         std::sync::Arc::new(Owners::new(b)),
     )
+}
+
+/// Where each read's value is stored, as [`Body::read_roots`] says,
+/// except that a moved value is its own: `Read move [$c]` takes the value
+/// out of `$c`, which may then be dropped, so a place rooted at the moved
+/// value, or at a read of it, crosses none of `$c`'s objects. Cost: one
+/// pass over the body.
+fn storage_roots(b: &Body) -> Vec<Root> {
+    let mut roots = b.read_roots();
+    for i in 0..b.len() {
+        if b.tags[i] != Tag::Read {
+            continue;
+        }
+        if b.data[i][1] == crate::ir::ReadMode::Move as u32 {
+            roots[i] = Root::Other;
+        } else if let Root::Value(v) = b.view(b.data[i][0]).root
+            && (v as usize) < i
+        {
+            roots[i] = roots[v as usize];
+        }
+    }
+    roots
 }
 
 /// The local references of `b` that hold only whole `*T` values: every

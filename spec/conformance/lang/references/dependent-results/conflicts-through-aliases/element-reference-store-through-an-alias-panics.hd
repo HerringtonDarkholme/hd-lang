@@ -21,4 +21,4 @@ tests:
             330,
             reason="the store and the other reference's write are both seen",
         )
-        assert_equal(*xs, [+1, 2, 300], reason="the length never changed")
+        assert_equal(&*xs, &[+1, 2, 300], reason="the length never changed")

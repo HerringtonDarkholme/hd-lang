@@ -1,0 +1,11 @@
+# test: a function value a generic call returns from its argument passes its argument at the lifetime the argument's type writes
+# Spec 07 Function Types: fn.type.lifetime.call.written.
+struct Point:
+    x: i32
+
+fn pick[F](fs: &List[F]) -> &F:
+    &fs[0]
+
+fn through_generic['a, T](fs: &List[fn(&'a Point) -> T], p: &'a Point) -> T:
+    q := Point { x: 1 }
+    pick(fs)(&q) # diagnostic: local-reference-escapes

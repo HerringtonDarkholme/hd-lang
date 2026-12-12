@@ -10,6 +10,7 @@
 # expect-stdout: replaced 11 1 1
 # expect-stdout: two-replaced 11 12 2
 # expect-stdout: forms 1 1 1 t
+@derive(Clone)
 struct Item:
     batches: List[i64]
     depots: Map[string, i64]
@@ -32,8 +33,8 @@ fn show(label: string, it: &Item) -> void $ Console:
 
 # The old value is used after the store, so it can't be the place itself.
 fn old_value_after(items: &mut List[Item]) -> void $ Console:
-    previous := items[0]
-    items[0] = Item { ...previous, r: 1 }
+    previous := items[0].clone()
+    items[0] = Item { ...previous.clone(), r: 1 }
     show("after-store", &previous)
     show("after-store-place", &items[0])
     items[0].batches[0] = 8
@@ -41,18 +42,18 @@ fn old_value_after(items: &mut List[Item]) -> void $ Console:
     println("after-store-write ${items[0].batches[0]}")
 
 fn touch(xs: &mut List[Item]) -> void:
-    xs[0] = Item { ...xs[0], r: 5 }
+    xs[0] = Item { ...xs[0].clone(), r: 5 }
 
 fn replaced_counted(p: &mut Item) -> void:
-    *p = Item { ...*p, batches: [11] }
+    *p = Item { ...(*p).clone(), batches: [11] }
 
 fn two_replaced(p: &mut Two) -> void:
     *p = Two { ...*p, a: [11], b: [12] }
 
 fn all_forms(items: &mut List[Item], o: &mut Outer, p: &mut Item) -> void:
-    items[0] = Item { ...items[0], r: items[0].r + 1 }
-    *p = Item { ...*p, r: p.r + 1 }
-    o.item = Item { ...o.item, r: o.item.r + 1 }
+    items[0] = Item { ...items[0].clone(), r: items[0].r + 1 }
+    *p = Item { ...(*p).clone(), r: p.r + 1 }
+    o.item = Item { ...o.item.clone(), r: o.item.r + 1 }
 
 pub fn main() -> void $ Console:
     let mut first = [make(1)]
@@ -60,20 +61,20 @@ pub fn main() -> void $ Console:
 
     # A shared buffer: the check runs first, so the other list keeps its elements.
     let mut xs = [make(1)]
-    ys := xs
-    xs[0] = Item { ...xs[0], r: 5 }
+    ys := xs.clone()
+    xs[0] = Item { ...xs[0].clone(), r: 5 }
     xs[0].batches[0] = 8
     show("shared-xs", &xs[0])
     show("shared-ys", &ys[0])
 
     let mut once = [make(1)]
-    twin := once
+    twin := once.clone()
     touch(&mut once)
     println("shared-one-store ${once[0].r} ${twin[0].r}")
 
     # Replaced counted fields: each old value ends once, another holder keeps it.
     let mut one = make(1)
-    held := one.batches
+    held := one.batches.clone()
     replaced_counted(&mut one)
     println("replaced ${one.batches[0]} ${held[0]} ${one.depots.len()}")
     let mut two = Two { a: [1], b: [2], n: 2 }

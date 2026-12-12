@@ -6208,8 +6208,22 @@ impl Ck<'_, '_> {
             let z = self.zonk(t);
             self.b.body_mut().ty[i] = z;
             // §4.15: past `TYPE_DEPTH`, the type walks stop short, so the
-            // first value with such a type is an error.
-            if pool.depth(z) > hd_base::limits::TYPE_DEPTH && syn != hd_base::NodeIdx::NONE {
+            // first value with such a type is an error. The address a call
+            // takes of its receiver (`ref_word::LOCAL`) is no type the
+            // program writes or infers: it is measured at the place it
+            // addresses, whose own value was measured, as rustc's
+            // autoref adjustment adds no type to the program. A method
+            // call on a value at the limit stays at the limit.
+            let measured = match pool.get(z) {
+                TyData::Ref { inner, .. }
+                    if self.b.body().tags[i] == Tag::Ref
+                        && self.b.body().data[i][1] & hd_tir::ir::ref_word::LOCAL != 0 =>
+                {
+                    inner
+                }
+                _ => z,
+            };
+            if pool.depth(measured) > hd_base::limits::TYPE_DEPTH && syn != hd_base::NodeIdx::NONE {
                 if !self.diags.has_errors() {
                     let node = self.cx.src.parse.tree.node(syn);
                     self.err(Code::TypeTooLarge, node, TYPE_TOO_LARGE);

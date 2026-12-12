@@ -42,7 +42,7 @@ fn keep[F](f: F) -> F:
     f
 
 fn second[T](items: List[T]) -> T:
-    items[1]
+    items.into_iter().skip(1).next().expect("two elements")
 
 fn generic(admin: bool) -> string $ Db + Clock:
     chosen := keep(if admin: orders else: health)

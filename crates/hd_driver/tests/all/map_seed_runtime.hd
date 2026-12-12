@@ -40,7 +40,7 @@ fn seed_probe_map_remove(key: i32) -> void:
 
 @cold
 fn seed_probe_map_copy() -> void:
-    *seed_copy = *seed_map
+    *seed_copy = seed_map.clone()
 
 @cold
 fn seed_probe_uniq_insert(key: i32) -> void:

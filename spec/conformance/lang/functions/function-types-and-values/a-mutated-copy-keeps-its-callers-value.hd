@@ -14,7 +14,7 @@ fn copy_string(a: string, action: fn() -> void) -> usize:
 
 @inline(.Never)
 fn copy_list(a: List[usize]) -> usize:
-    let mut t = a
+    let mut t = a.clone()
     t.push(3)
     t.len() + a.len()
 
@@ -26,8 +26,8 @@ fn donate_list(a: List[usize]) -> usize:
 
 @inline(.Never)
 fn early_copy(a: List[usize]) -> usize:
-    let mut t = a
     n := a.len()
+    let mut t = a
     t.push(3)
     n + t.len()
 
@@ -50,12 +50,12 @@ pub fn main() -> void:
     assert_equal(copy_string(original, fn() -> void: ()), length * 2 + 1)
     assert_equal(original, word(7))
     values := [1usize, 2]
-    assert_equal(copy_list(values), 5)
-    assert_equal(values, [1usize, 2])
-    assert_equal(donate_list(values), 3)
-    assert_equal(values, [1usize, 2])
+    assert_equal(copy_list(values.clone()), 5)
+    assert_equal(&values, &[1usize, 2])
+    assert_equal(donate_list(values.clone()), 3)
+    assert_equal(&values, &[1usize, 2])
     assert_equal(donate_list([1usize, 2]), 3)
-    assert_equal(early_copy(values), 5)
+    assert_equal(early_copy(values.clone()), 5)
     assert_equal(early_copy([1usize, 2]), 5)
     let mut source = box(Named { name: word(8) })
     let mut alias = source

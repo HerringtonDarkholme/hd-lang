@@ -955,6 +955,13 @@ impl Counted {
         *self != Counted::None
     }
 
+    /// Whether the value holds a `Drop` value by value, so it is unique:
+    /// its release runs the hook, and no retain makes a second owner.
+    #[must_use]
+    pub fn unique(&self) -> bool {
+        matches!(self, Counted::Shims(s) if s.hooked)
+    }
+
     /// One count more (`retain`) or less on the value whose `k`th value
     /// `get` pushes: the address's count call, or a call of the shim.
     pub(crate) fn emit(
@@ -3832,6 +3839,13 @@ pub(crate) fn own_arg(
     if !counted.counts() {
         return;
     }
+    // ruled out: a unique value lent to an owning parameter moves or is
+    // cloned by its caller; a retain would leave two releases running its
+    // `Drop` (the guard on a body's retain, `Em::count_portion`).
+    assert!(
+        !counted.unique(),
+        "a lent unique value bridged to an owning parameter"
+    );
     get(f);
     let ls: Vec<u32> = vals.iter().map(|&v| f.local(v)).collect();
     for &l in ls.iter().rev() {

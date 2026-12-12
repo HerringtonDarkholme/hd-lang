@@ -9,7 +9,7 @@ use std.testing.assert_equal
 fn verify() -> void:
     codec := Base64.Standard
     for (source, expected) in [("hello", "aGVsbG8="), ("world", "d29ybGQ=")]:
-        encoded := codec.encode(source.bytes().collect())
+        encoded := codec.encode(&source.bytes().collect::[List[u8]]())
         assert_equal(encoded, expected, reason="upstream encoding fixture")
         decoded := codec.decode(expected).expect("upstream valid base64")
         assert_equal(decoded, source.bytes().collect(), reason="upstream decoding fixture")
@@ -21,12 +21,12 @@ pub fn main() -> void $ Console + Args:
     verify()
     codec := Base64.Standard
     input := [for _ in 0..size => 97u8]
-    encoded := codec.encode(input)
+    encoded := codec.encode(&input)
     _ := codec.decode(encoded).expect("upstream valid encoded data")
     let sum_encoded: u64 = 0
     # cost: upstream's two loops visit O(size*tries) bytes, O(size) live space.
     for _ in 0..tries:
-        sum_encoded += u64(codec.encode(input).len())
+        sum_encoded += u64(codec.encode(&input).len())
     let sum_decoded: u64 = 0
     for _ in 0..tries:
         sum_decoded += u64(codec.decode(encoded).expect("upstream valid encoded data").len())

@@ -625,10 +625,15 @@ impl Tables {
         } else {
             b.ty[self.vals[(bit - self.nl) as usize] as usize]
         };
+        // A local in a heap cell keeps its box when its last counted part
+        // moves out, as when all of its value does ("Boxes"): its drop
+        // still ends the box.
+        let boxed = bit < self.nl && self.boxed[self.locs[bit as usize] as usize];
         let arena = &*s;
-        if !self
-            .slots
-            .rest(b, cx, bit, base, |k, _| !arena.get(st, first + k))
+        if !boxed
+            && !self
+                .slots
+                .rest(b, cx, bit, base, |k, _| !arena.get(st, first + k))
         {
             self.clear(s, st, bit);
         }

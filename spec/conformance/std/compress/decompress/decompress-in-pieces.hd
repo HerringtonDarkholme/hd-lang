@@ -21,7 +21,8 @@ fn sample() -> List[u8]:
         block.push(u8(x >> 16))
     let mut out: List[u8] = []
     for k in 0..5:
-        out.extend(block)
+        for byte in &block:
+            out.push(*byte)
         block[k * 100] = block[k * 100] ^ 1
         for i in 0..30000 + k:
             out.push(u8(97 + i % 7))
@@ -215,8 +216,11 @@ tests:
     it("decompress gives Go's input back"):
         expected := sample()
         assert_equal(expected.len(), 160250, reason="the sample")
-        assert(decompress(level_9(), .Deflate, 1 << 20) == .Ok(expected), "level 9")
-        assert(decompress(flushed_level_6(), .Deflate, 1 << 20) == .Ok(expected), "flushed level 6")
+        assert(decompress(level_9(), .Deflate, 1 << 20) == .Ok(expected.clone()), "level 9")
+        assert(
+            decompress(flushed_level_6(), .Deflate, 1 << 20) == .Ok(expected.clone()),
+            "flushed level 6",
+        )
 
     it("a bound of exactly the output passes and one less is too large"):
         assert(decompress(level_9(), .Deflate, 160250) == .Ok(sample()), "bound equal to the size")
@@ -230,10 +234,10 @@ tests:
     it("every piece size and output bound gives the same bytes"):
         expected := sample()
         for stream in [level_9(), flushed_level_6()]:
-            assert(in_pieces(stream, 1, 65536) == expected, "one input byte at a time")
-            assert(in_pieces(stream, 13, 1000) == expected, "13-byte pieces")
-            assert(in_pieces(stream, 4096, 7) == expected, "7 output bytes at a time")
-            assert(in_pieces(stream, stream.len(), 1 << 20) == expected, "one piece")
+            assert(in_pieces(stream.clone(), 1, 65536) == expected, "one input byte at a time")
+            assert(in_pieces(stream.clone(), 13, 1000) == expected, "13-byte pieces")
+            assert(in_pieces(stream.clone(), 4096, 7) == expected, "7 output bytes at a time")
+            assert(in_pieces(stream.clone(), stream.len(), 1 << 20) == expected, "one piece")
 
     it("a stream cut before its end is an unexpected end"):
         stream := level_9()

@@ -1,0 +1,15 @@
+# test: map literal values join a value and an optional, and a spread item joins the written ones
+# Spec lang/04-type-system.md: types.lct.sites, types.lct.optional.
+# expect-stdout: 2 true true
+# expect-stdout: 3 true
+
+pub fn main() -> void $ Console:
+    let none: i32? = .None
+    x := 7
+    entries := { "a": x, "b": none }
+    let typed: Map[string, i32?] = entries
+    println("${typed.len()} ${typed["a"] == .Some(7)} ${typed["b"].is_none()}")
+    xs := [1, 2]
+    joined := [xs..., none]
+    let listed: List[i32?] = joined
+    println("${listed.len()} ${listed[2].is_none()}")

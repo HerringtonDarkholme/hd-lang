@@ -8,6 +8,7 @@ trait Supplier:
     type Item
     fn get(self) -> Self::Item
 
+@derive(Clone)
 struct Box[T]:
     v: T
 
@@ -26,14 +27,14 @@ fn pair[I < Supplier](xs: List[I]) -> (List[I::Item], usize):
     size := xs.len()
     (all(xs), size)
 
-fn later[I < Supplier & 'static](xs: List[I]) -> fn() -> List[I::Item]:
-    fn(): all(xs)
+fn later[I < Supplier & Clone & 'static](xs: List[I]) -> fn() -> List[I::Item]:
+    fn(): all(xs.clone())
 
 pub fn main() -> void $ Console:
     let mut a = []
-    let xs = all(a)
-    let p = pair(a)
-    let f = later(a)
+    let xs = all(a.clone())
+    let p = pair(a.clone())
+    let f = later(a.clone())
     a.push(Box { v: +1 })
     println(xs.len() + p._1 + f().len())
     println(all(a).len())

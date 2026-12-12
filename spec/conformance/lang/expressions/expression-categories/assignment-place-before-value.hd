@@ -44,7 +44,7 @@ tests:
         values := box::[List[i32]]([0, 0])
         list_of(&mut log, values)[slot(&mut log, "i", 1)] = note(&mut log, "v", 7)
         assert_equal(log.text, "riv", reason="receiver, then index, then value")
-        assert_equal(*values, [0, 7], reason="one store to the selected slot")
+        assert_equal(&*values, &[0, 7], reason="one store to the selected slot")
 
     it("indexed map assignment: receiver, key, value"):
         let mut log = Log { text: "" }

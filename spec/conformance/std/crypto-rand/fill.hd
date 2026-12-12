@@ -25,4 +25,4 @@ tests:
             large := fill(65537)
             assert_equal(large.len(), 65537, reason="large request")
             assert_equal(large[65536], u8(0), reason="provider data")
-        assert_equal(source.counts, [0, 12, 65537], reason="exactly once")
+        assert_equal(&source.counts, &[0, 12, 65537], reason="exactly once")

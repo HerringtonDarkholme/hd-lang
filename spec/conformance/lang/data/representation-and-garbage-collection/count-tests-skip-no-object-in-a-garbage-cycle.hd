@@ -4,7 +4,7 @@
 struct Ring:
     name: string
     tag: string
-    shared: List[string]
+    shared: *List[string]
     empty: List[string]
     step: fn(i32) -> i32
     next: *mut Ring?
@@ -12,16 +12,16 @@ struct Ring:
 fn double(n: i32) -> i32:
     n * 2
 
-fn ring(name: string, shared: List[string]) -> *mut Ring:
+fn ring(name: string, shared: *List[string]) -> *mut Ring:
     box(Ring { name: name, tag: "static", shared: shared, empty: [], step: double, next: .None })
 
-fn collected_ring(shared: List[string]) -> void:
+fn collected_ring(shared: *List[string]) -> void:
     first := ring("first", shared)
     second := ring("second", shared)
     first.next = .Some(second)
     second.next = .Some(first)
 
-fn make_cycle(n: i32, shared: List[string]) -> i32:
+fn make_cycle(n: i32, shared: *List[string]) -> i32:
     first := ring("first " + n.to_string(), shared)
     second := ring("second " + n.to_string(), shared)
     first.next = .Some(second)
@@ -30,7 +30,7 @@ fn make_cycle(n: i32, shared: List[string]) -> i32:
 
 tests:
     it("collects the rings and keeps what they shared"):
-        let mut shared: List[string] = []
+        shared := box(List::[string].new())
         shared.push("kept " + 7.to_string())
         collected_ring(shared)
         let total = +0

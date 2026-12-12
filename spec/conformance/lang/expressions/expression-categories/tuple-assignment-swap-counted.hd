@@ -2,6 +2,7 @@
 # expect: test
 # Spec 05 Tuple Assignment: expr.assign.tuple.order, expr.assign.tuple.each,
 # expr.assign.tuple.skip.
+@derive(Clone)
 struct Bag:
     items: List[string]
     label: string
@@ -10,7 +11,7 @@ fn made(tag: string) -> (List[string], (string, List[string])):
     ([tag + "0"], (tag + "1", [tag + "2"]))
 
 fn rotate(bags: &mut List[Bag]) -> void:
-    (bags[0], bags[1], bags[2]) = (bags[1], bags[2], bags[0])
+    (bags[0], bags[1], bags[2]) = (bags[1].clone(), bags[2].clone(), bags[0].clone())
 
 tests:
     use std.testing.assert_equal
@@ -38,7 +39,7 @@ tests:
             Bag { items: ["b"], label: "1" },
             Bag { items: ["c"], label: "2" },
         ]
-        let before = bags[0]
+        let before = bags[0].clone()
         rotate(&mut bags)
         assert_equal(bags[0].label + bags[1].label + bags[2].label, "120")
         assert_equal(before.items, ["a"])

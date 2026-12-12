@@ -5,6 +5,7 @@ struct Point:
     x: i32
     y: i32
 
+@derive(Clone)
 struct Bag:
     items: List[i32]
 
@@ -96,7 +97,7 @@ tests:
 
     it("a closure over a := list is unaffected by pushes to the list it was copied from"):
         let mut items: List[i32] = [1]
-        kept := items
+        kept := items.clone()
         count := fn() -> usize: kept.len()
         items.push(2)
         assert_equal(count(), 1, reason="the closure holds its own list")
@@ -104,7 +105,7 @@ tests:
 
     it("a closure over a := struct holding a list is unaffected by pushes to the original"):
         let mut bag = Bag { items: [1] }
-        kept := bag
+        kept := bag.clone()
         count := fn() -> usize: kept.items.len()
         bag.items.push(2)
         assert_equal(count(), 1, reason="the closure holds its own list")

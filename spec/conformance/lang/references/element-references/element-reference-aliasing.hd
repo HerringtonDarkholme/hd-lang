@@ -1,5 +1,6 @@
 # test: element references, copies and changes of one list never reach another list value
 # Spec 13 Element References: ref.elem.slot; Call-Scoped Access: ref.elem.access.exclusive.
+@derive(Clone)
 struct Holder:
     items: List[i32]
     at: *mut i32
@@ -16,7 +17,7 @@ tests:
 
     it("a copy taken before the reference keeps its value"):
         let mut xs = [+1, 2]
-        before := xs
+        before := xs.clone()
         set(&mut xs[0], 5)
         assert_equal(before[0], 1, reason="the copy is unchanged")
         assert_equal(xs[0], 5, reason="the write reaches the list it was taken from")
@@ -24,7 +25,7 @@ tests:
     it("a copied struct copies its list and keeps its reference's target"):
         n := box(+3)
         let mut held = Holder { items: [+1, 2], at: n }
-        copy := held
+        copy := held.clone()
         held.items.push(3)
         *held.at = 4
         assert_equal(copy.items.len(), 2, reason="the copy's list is its own")
@@ -32,7 +33,7 @@ tests:
 
     it("a list passed by value beside a reference into it keeps its value"):
         let mut xs = [+1, 2]
-        seen := write_then_read_copy(xs, &mut xs[0])
+        seen := write_then_read_copy(xs.clone(), &mut xs[0])
         assert_equal(seen, 1, reason="the parameter is the value passed")
         assert_equal(xs[0], 6, reason="the reference wrote the list it referred to")
 
@@ -40,8 +41,8 @@ tests:
         let mut xs = [0, 0, 0]
         let mut copies: List[List[usize]] = []
         for i in 0..3:
-            copies.push(xs)
+            copies.push(xs.clone())
             xs[i] = i + 1
-        assert_equal(copies[0], [0, 0, 0], reason="each copy keeps the list as it was")
-        assert_equal(copies[2], [1, 2, 0], reason="the last copy saw two writes")
+        assert_equal(&copies[0], &[0, 0, 0], reason="each copy keeps the list as it was")
+        assert_equal(&copies[2], &[1, 2, 0], reason="the last copy saw two writes")
         assert_equal(xs, [1, 2, 3], reason="the list has every write")

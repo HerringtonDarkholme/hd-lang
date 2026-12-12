@@ -588,14 +588,25 @@ sort by it.
 Polymorphic recursion (a generic call that instantiates itself at a
 growing type) has no finite instance set.
 
-- **Depth** is measured on type arguments: the nesting depth of the
-  deepest type argument of an instance. Its default limit is **32**.
-  A type nests that deep only through a recursive instantiation chain;
-  hand-written types stay far below it.
-- **Chain length** counts requests with type arguments after a root.
-  Its default limit is **256**; ordinary non-generic calls consume none.
-  Each instance caches this count, so plain request chains cost constant
-  work per instance. A complete normalized specialization key already in
+- **Depth** is measured as growth by substitution: how much deeper an
+  instance's deepest type argument nests than its chain's **base**. Its
+  default limit is **32**. A request with closed arguments (from a root,
+  or from an instance with no type arguments) starts a chain at its own
+  depth; any other inherits its parent's base, raised to the deepest type
+  the parent's source body writes closed. So a type the program writes,
+  however deep (`List[List[...]]`, bounded only by the checker's type-size
+  limit), costs no depth: its drop and method instances shrink level by
+  level. Only a chain that substitutes a type into a larger one grows, as
+  Swift's generic specializer stops a specialization whose substitutions
+  grow past its caller's.
+- **Chain length** counts consecutive generic requests. Its default
+  limit is **256**. An instance with no type arguments starts a new
+  chain, since no type passes through it. A call whose arguments nest
+  less deep than its parent's consumes none, nor does drop glue reaching
+  a part of a type no deeper than the parent's arguments: the drop and
+  method instances of a written nest shrink level by level. Each instance
+  caches its base, depth and count, so request chains cost constant work
+  per instance. A complete normalized specialization key already in
   the instance table reuses that instance, including ordinary recursion.
   A raw reference permission erased by classification does not grow the key.
 - The walk is breadth-first in content order, so the first instance over

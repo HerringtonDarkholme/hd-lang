@@ -15,7 +15,7 @@ fn build(items: List[i32]) -> Built:
 
 fn by_construction() -> void $ Console:
     let keep: List[i32] = [1]
-    let mut held = build(keep)
+    let mut held = build(keep.clone())
     held.items.push(2)
     println("${keep.len()} ${held.items.len()}")
 
@@ -29,7 +29,7 @@ fn update(base: Updated, items: List[i64]) -> Updated:
 
 fn by_update() -> void $ Console:
     let keep: List[i64] = [1]
-    let mut held = update(Updated { items: [], name: "n" }, keep)
+    let mut held = update(Updated { items: [], name: "n" }, keep.clone())
     held.items.push(2)
     println("${keep.len()} ${held.items.len()}")
 
@@ -43,7 +43,7 @@ fn assign(target: &mut Assigned, items: List[u8]) -> void:
 fn by_assignment() -> void $ Console:
     let keep: List[u8] = [1]
     let mut held = Assigned { items: [] }
-    assign(&mut held, keep)
+    assign(&mut held, keep.clone())
     held.items.push(2)
     println("${keep.len()} ${held.items.len()}")
 
@@ -57,7 +57,7 @@ fn fill(target: &mut List[string], items: List[string]) -> void:
 fn through_a_reference() -> void $ Console:
     let keep: List[string] = ["a"]
     let mut held = Reached { items: [] }
-    fill(&mut held.items, keep)
+    fill(&mut held.items, keep.clone())
     held.items.push("b")
     println("${keep.len()} ${held.items.len()}")
 

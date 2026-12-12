@@ -15,7 +15,7 @@ pub fn main() -> void $ Vault:
     let inner: (i32, List[i32]...) = (+1, +2, +3)
     let none: (i32, List[i32]...) = (+4,)
     let tail: (string, bool, List[(i32, List[i32]...)]...) = ("t", true, inner, none)
-    kept := $.use(Vault).keep(Row { head, tail })
+    kept := $.use(Vault).keep(Row { head, tail: tail.clone() })
     assert_equal(kept.head._0, +7, reason="the fixed element crosses")
     assert_equal(kept.head._1.len(), 3, reason="every rest value crosses")
     assert_equal(kept.head._1[2], "c", reason="rest values keep their order")

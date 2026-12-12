@@ -12,7 +12,7 @@ enum Wide:
 fn relay[T](value: T) -> T:
     value
 
-fn fallback[T](value: T, other: T = value) -> T:
+fn fallback[T < Clone](value: T, other: T = value.clone()) -> T:
     other
 
 pub fn main() -> void $ Console:

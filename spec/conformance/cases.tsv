@@ -120,6 +120,7 @@ lang/traits/trait-implementations/implementation-declarations/impl-trait-method-
 lang/traits/dynamic-trait-values/impl-trait-method-dyn-other.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.opaque-result.no-slot
 lang/traits/trait-implementations/implementation-declarations/impl-trait-method-nested-generics.hd	runtime	accept	lang/09-traits.md#r-trait.opaque.impl-identity
 lang/types/opaque-result-types/impl-trait-value-copy.hd	runtime	accept	lang/04-type-system.md#r-types.value.copied
+lang/types/opaque-result-types/impl-trait-value-moves.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.opaque
 lang/types/opaque-result-types/impl-trait-borrows.hd	runtime	accept	lang/04-type-system.md#r-types.opaque.borrows.source
 std/net/net-trait/net-connect-deadline.hd	runtime	accept	std/net.md#net-trait
 std/task/result-timeouts/net-connect-timeout-ready-tie.hd	runtime	accept	std/task.md#result-timeouts
@@ -2144,6 +2145,7 @@ lang/types/least-common-type/none-with-expected-list-type.hd	runtime	accept	lang
 lang/traits/any/optional-erased-to-any.hd	runtime	accept	lang/09-traits.md#any
 lang/types/least-common-type/optional-join-if-and-match-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/optional-join-list-literals-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/types/least-common-type/optional-join-map-literal-values-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.sites
 lang/types/least-common-type/optional-join-loop-values-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/optional-join-three-branches-and-nested-sites-join-to-the-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/modules/prelude/lowercase-list-type.hd	type	reject:unknown-type	lang/10-modules.md#prelude
@@ -2278,6 +2280,7 @@ lang/references/reference-types/fn-trait-dyn.hd	type	reject:invalid-dyn-type	lan
 lang/traits/sealed-traits/fn-trait-user-impl.hd	type	reject:sealed-trait-implementation	lang/09-traits.md#r-trait.sealed.user-impl
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-bounds.hd	type	accept	lang/07-functions.md#r-fn.trait.mut.sugar
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-bound-calls.hd	runtime	accept	lang/07-functions.md#r-fn.trait.mut.call
+lang/functions/function-types-and-values/a-closure-in-a-field-is-borrowed-for-its-call.hd	runtime	accept	lang/05-expressions.md#r-expr.call.callee-place
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-call-not-writable.hd	type	reject:not-writable	lang/07-functions.md#r-fn.trait.mut.call
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-bound-not-fn.hd	type	reject:unsatisfied-trait-bound	lang/07-functions.md#r-fn.trait.mut.not-fn
 lang/references/reference-types/fn-mut-dyn.hd	type	reject:invalid-dyn-type	lang/13-values-and-references.md#r-ref.type.dyn.no-fn-mut
@@ -6149,6 +6152,8 @@ lang/references/dependent-results/lifetime-stores/lifetime-store-other-lifetime.
 lang/references/dependent-results/lifetime-stores/lifetime-store-outlives-local.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.lifetime.store.call
 lang/references/dependent-results/lifetime-stores/lifetime-store-unnamed-lifetime.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store
 lang/references/dependent-results/lifetime-stores/lifetime-store-list.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.collection
+lang/references/dependent-results/lifetime-stores/a-reference-copied-out-of-a-list-leaves-the-list-free-to-move.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.element
+lang/references/dependent-results/lifetime-stores/references-a-loop-stores-keep-their-list-alive-after-the-loop.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.collection
 lang/references/dependent-results/lifetime-stores/lifetime-store-element-escapes.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store.element
 lang/references/dependent-results/lifetime-stores/a-field-store-checks-that-fields-lifetime-only.hd	type	accept	lang/13-values-and-references.md#r-ref.lifetime.store.field
 lang/references/dependent-results/lifetime-stores/lifetime-store-field-other-lifetime.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store.field
@@ -6202,6 +6207,7 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/local-refer
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-short.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-call-through-a-function-value-passes-what-outlives-the-written-lifetime.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-function-value-called-at-its-written-lifetime-runs-with-the-argument.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/a-function-value-a-generic-call-returns-runs-at-its-written-lifetime.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-copy.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-reassigned.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-field.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
@@ -6237,6 +6243,7 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/local-refer
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-function-result.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-tuple.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-list-element.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-through-a-generic-result.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-optional.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-from-every-source-pass-at-the-written-lifetime.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-value-written-lifetime-nested-type.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
@@ -7413,6 +7420,7 @@ lang/functions/parameters/a-wide-argument-moved-on-in-its-callee-is-released-onc
 lang/functions/parameters/a-wide-receiver-moved-on-in-its-method-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-argument-moved-on-in-a-generic-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
+lang/functions/parameters/a-moved-captured-list-is-the-argument-of-a-call-with-a-default.hd	runtime	accept	lang/07-functions.md#r-fn.capture.cell
 lang/functions/parameters/a-wide-argument-moved-on-through-a-dyn-call-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-argument-moved-on-in-an-inlined-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-holder-of-a-not-copy-value-moved-on-in-its-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
@@ -7451,6 +7459,8 @@ lang/types/generics/inference-through-a-projection/a-later-argument-solves-a-par
 lang/references/moves/move-field-out-of-counted-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/move-field-out-of-counted-mut-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/a-counted-reference-field-is-copied-or-borrowed-not-moved.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.out-of-place
+lang/references/moves/a-field-moved-out-of-a-local-in-a-cell-leaves-the-cell-to-its-drop.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
+lang/references/moves/a-field-of-a-local-lent-to-a-suspending-call-moves-after-it.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 lang/functions/function-types-and-values/passing-function-values/inlined-function-result-variance.hd	runtime	accept	lang/07-functions.md#r-fn.type.declared-variance
 std/task/channels/sequential-join-frames-preserve-live-results.hd	runtime	accept	std/task.md#r-std-task.channel.make
 lang/types/collection-values/readonly-reference-loop-keeps-snapshots.hd	runtime	accept	lang/04-type-system.md#r-types.coll.move
@@ -7618,6 +7628,7 @@ std/http/wire-server/wire-server-host.hd	runtime	accept	std/http.md#r-std-http.w
 std/text/string-methods/case-conversion-ascii-boundaries.hd	runtime	accept	std/text.md#r-std-text.string.lower
 std/text/string-methods/case-conversion-unicode-context.hd	runtime	accept	std/text.md#r-std-text.string.lower
 std/remote/workers/a-crossing-runs-on-a-worker-and-returns-its-result.hd	runtime	accept	std/remote.md#r-std-remote.workers.run
+std/remote/workers/a-crossing-moves-its-scalar-and-text-captures-to-the-worker.hd	runtime	accept	std/remote.md#r-std-remote.workers.run
 std/remote/workers/a-crossing-runs-in-the-hosts-worker-instance.hd	runtime	accept	std/remote.md#r-std-remote.workers.host
 std/remote/workers/two-sends-from-two-tasks-overlap.hd	runtime	accept	std/host.md#r-std-host.op.wait
 std/remote/workers/a-cancelled-send-stops-waiting.hd	runtime	accept	std/host.md#r-std-host.op.cancel

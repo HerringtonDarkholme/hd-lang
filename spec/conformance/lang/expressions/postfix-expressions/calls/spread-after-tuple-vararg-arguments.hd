@@ -17,5 +17,9 @@ tests:
 
     it("the spread list becomes the rest element"):
         xs := [+7, +8, +9]
-        assert_equal(call(joined, 1, 2, xs...), 123, reason="1 and 2 are separate, xs is the rest")
+        assert_equal(
+            call(joined, 1, 2, xs.clone()...),
+            123,
+            reason="1 and 2 are separate, xs is the rest",
+        )
         assert_equal(tail(+0, +1, xs...), 3, reason="xs fills the rest after the separate 1")

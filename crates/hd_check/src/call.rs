@@ -14,7 +14,7 @@ use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Callee, ChoiceKind, NONE, PrimOp, Providers, Ref, Tag, local_flags};
+use hd_tir::ir::{Callee, ChoiceKind, NONE, PrimOp, Providers, ReadMode, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 
@@ -4380,7 +4380,34 @@ impl Ck<'_, '_> {
             // `fn.trait.mut.function-values`; both are sealed).
             ("fn_call" | "fn_mut_call", [receiver, args @ ..]) => {
                 let receiver_ty = self.b.ty_of(*receiver);
-                let (function, _) = self.emit_deref(*receiver, receiver_ty, n.index());
+                // A receiver the call made, `&f` or `&mut f`, is the place
+                // itself: the call reads it as `f(..)` does, so the read of
+                // a value that is not copied borrows `f` for the call
+                // (`expr.call.callee-place`), with no reference to outlive.
+                let made = receiver.as_inst().map(|i| i.0 as usize).filter(|&i| {
+                    let b = self.b.body();
+                    b.tags[i] == Tag::Ref
+                        && b.decode_place(b.data[i][0]).is_some_and(|p| {
+                            matches!(
+                                p.root,
+                                hd_tir::ir::PlaceRoot::Local(..)
+                                    | hd_tir::ir::PlaceRoot::Global(..)
+                            )
+                        })
+                });
+                let (function, _) = match made {
+                    Some(i) => {
+                        let word = self.b.body().data[i][0];
+                        let t = self
+                            .ref_of(receiver_ty)
+                            .map_or(receiver_ty, |(inner, _)| self.deref_ty(inner));
+                        let read = self
+                            .b
+                            .emit(Tag::Read, word, ReadMode::Use as u32, t, n.index());
+                        (read, t)
+                    }
+                    None => self.emit_deref(*receiver, receiver_ty, n.index()),
+                };
                 let rec = self.b.call_args_record(args, Providers::None);
                 if bang {
                     self.check_bang(false, n);
