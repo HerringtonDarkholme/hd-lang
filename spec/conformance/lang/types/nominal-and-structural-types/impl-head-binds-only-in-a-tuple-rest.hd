@@ -1,7 +1,7 @@
 # test: an implementation parameter can be fixed only by a tuple rest list
 # Rules: trait.target.tuple.valid, trait.target.arguments, types.tuple.rest.same.
 # expect-stdout: 3
-trait Size:
+trait Size < ?Copy:
     fn size(&self) -> usize
 
 impl[T] Size for (i32, List[T]...):

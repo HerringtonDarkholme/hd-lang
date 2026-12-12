@@ -1,7 +1,7 @@
 # Spec 04 Type-Argument Defaults: types.generic.default.unsolved; an opaque
 # result whose bound names the unsolved parameter reports it, as any other
 # unsolved parameter does.
-trait Source[Item]:
+trait Source[Item] < ?Copy:
     fn count(self) -> i32
 
 struct Batch[Item]:

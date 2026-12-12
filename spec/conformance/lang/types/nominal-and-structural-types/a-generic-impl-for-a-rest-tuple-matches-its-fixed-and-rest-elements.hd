@@ -1,7 +1,7 @@
 # test: a generic impl for a tuple type with a rest element matches a tuple of that shape, its parameter fixed by the fixed element and the rest list
 # Spec 04 Rest Elements: types.tuple.rest.same, types.tuple.rest.value.
 # expect-stdout: 3 1
-trait Size:
+trait Size < ?Copy:
     fn size(&self) -> usize
 
 impl[T] Size for (T, List[T]...):

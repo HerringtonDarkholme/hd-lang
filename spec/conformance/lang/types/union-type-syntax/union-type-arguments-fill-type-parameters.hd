@@ -7,7 +7,7 @@
 struct Holder[X]:
     x: X
 
-struct Pair[X, Y]:
+struct Pair[X < ?Copy, Y < ?Copy]:
     x: X
     y: Y
 

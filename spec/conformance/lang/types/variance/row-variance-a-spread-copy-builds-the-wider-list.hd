@@ -32,7 +32,7 @@ fn serve_all_105(handlers: List[fn() -> void $ Db]) -> void:
     pass
 
 fn wire_105(handlers: List[fn() -> void $ Db]) -> void:
-    serve_all_105(handlers)
+    serve_all_105(handlers.clone())
     serve_all_105([narrow])
     let keep: List[fn() -> void $ Db] = handlers
     serve_all_105(keep)
