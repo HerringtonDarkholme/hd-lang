@@ -1,2 +1,2 @@
 fn run() -> void:
-    _items := Iterable::[i32]::iter([1, 2, 3]).enumerate().collect::[List[(usize, i32)]]()
+    _items := [1, 2, 3].into_iter().enumerate().collect::[List[(usize, i32)]]()

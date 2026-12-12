@@ -6,7 +6,7 @@
 # `@inline`. The chain through `Evens`, a cursor of the program's own
 # without the mark, keeps its `Evens.next` call in `fold`'s loop.
 fn kept(items: &List[i32], r: i32) -> i32:
-    items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
 
 struct Evens:
     at: i32

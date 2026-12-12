@@ -13,7 +13,7 @@ tests:
     use std.testing.assert_equal
 
     it("a loop over &mut continues the cursor"):
-        let mut cursor = [+1, 2, 3].iter()
+        let mut cursor = [+1, 2, 3].into_iter()
         assert_equal(cursor.next(), .Some(1), reason="the first item")
         let mut rest: List[i32] = []
         for item in &mut cursor:
@@ -22,7 +22,7 @@ tests:
         assert_equal(cursor.next(), .None, reason="the loop left it exhausted")
 
     it("a loop over the value walks a copy"):
-        let mut cursor = [+1, 2, 3].iter()
+        let mut cursor = [+1, 2, 3].into_iter()
         _ := cursor.next()
         let mut rest: List[i32] = []
         for item in cursor:
@@ -31,7 +31,7 @@ tests:
         assert_equal(cursor.next(), .Some(2), reason="the cursor itself did not move")
 
     it("a copy advances on its own, a reference does not"):
-        let mut first = [+1, 2, 3].iter()
+        let mut first = [+1, 2, 3].into_iter()
         let mut second = first
         _ := second.next()
         assert_equal(first.next(), .Some(1), reason="the copy advanced itself")
@@ -41,7 +41,7 @@ tests:
 
     it("a copy iterates the same snapshot"):
         let mut values: List[i32] = [+1, 2, 3]
-        let mut first = values.iter()
+        let mut first = values.into_iter()
         let mut second = first
         _ := first.next()
         values[1] = 20
@@ -50,14 +50,14 @@ tests:
         assert_equal(first.next(), .Some(2), reason="so does the original")
 
     it("a callee advances the caller's cursor through &mut"):
-        let mut cursor = [+1, 2, 3].iter()
+        let mut cursor = [+1, 2, 3].into_iter()
         assert_equal(take_two(&mut cursor), [1, 2], reason="the callee's items")
         assert_equal(cursor.next(), .Some(3), reason="the caller goes on from there")
 
     it("each iter call makes a new iterator"):
         values := [+1, 2]
-        let mut first = values.iter()
-        let mut second = values.iter()
+        let mut first = values.into_iter()
+        let mut second = values.into_iter()
         _ := first.next()
         assert_equal(second.next(), .Some(1), reason="the second starts at the front")
 

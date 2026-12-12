@@ -35,7 +35,7 @@ impl Sum[string] for Joined:
         Joined { value: value }
 
 fn totals[T < Num](items: List[T]) -> (T, T):
-    (items.clone().iter().sum(), items.iter().product())
+    (items.clone().into_iter().sum(), items.into_iter().product())
 
 tests:
     use std.testing.assert_equal
@@ -55,17 +55,21 @@ tests:
 
     it("uses neutral totals for empty cursors"):
         let empty: List[i32] = []
-        assert_equal(empty.iter().sum(), +0, reason="sum starts at zero")
-        assert_equal(empty.iter().product(), +1, reason="product starts at one")
+        assert_equal(empty.into_iter().sum(), +0, reason="sum starts at zero")
+        assert_equal(empty.into_iter().product(), +1, reason="product starts at one")
 
     it("infers or accepts an explicit custom target"):
-        let added: Total = [+2, 3, 4].iter().sum()
-        let multiplied: Total = [+2, 3, 4].iter().product()
+        let added: Total = [+2, 3, 4].into_iter().sum()
+        let multiplied: Total = [+2, 3, 4].into_iter().product()
         assert_equal(added.value, +9, reason="expected Sum target")
         assert_equal(multiplied.value, +24, reason="expected Product target")
-        assert_equal([+2, 3].iter().sum::[Total]().value, +5, reason="explicit Sum target")
-        assert_equal([+2, 3].iter().product::[Total]().value, +6, reason="explicit Product target")
+        assert_equal([+2, 3].into_iter().sum::[Total]().value, +5, reason="explicit Sum target")
+        assert_equal(
+            [+2, 3].into_iter().product::[Total]().value,
+            +6,
+            reason="explicit Product target",
+        )
 
     it("allows a custom aggregate for nonnumeric items"):
-        let combined: Joined = ["a", "b", "c"].iter().sum()
+        let combined: Joined = ["a", "b", "c"].into_iter().sum()
         assert_equal(combined.value, "abc", reason="Sum is an ordinary user-implementable trait")

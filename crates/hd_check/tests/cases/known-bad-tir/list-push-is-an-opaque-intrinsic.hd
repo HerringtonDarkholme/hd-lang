@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: Iterable::[i32]::iter(self.items)
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Call ordinary library code with visible capacity, COW and buffer operations.
 fn append(items: &mut List[i32]) -> void:
     # subject

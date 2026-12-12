@@ -36,7 +36,7 @@ impl Iterator[string] for Rows:
 impl Iterable[string] for Rows:
     type IntoIter = Rows
 
-    fn iter(self) -> Rows:
+    fn into_iter(self) -> Rows:
         self
 
 struct ReadScript:

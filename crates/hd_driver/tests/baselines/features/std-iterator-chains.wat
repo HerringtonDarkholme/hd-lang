@@ -7,7 +7,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $loud (param $xs i32) (result i32) (local $t0 i32)
-    ;; 12 |     Iterable::[string]::iter(xs)
+    ;; 12 |     xs.into_iter()
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
@@ -18,7 +18,7 @@
     i32.const 1
     ;; 14 |         .map(fn(s: string) -> string: s + "!")
     i32.const 2
-    ;; 12 |     Iterable::[string]::iter(xs)
+    ;; 12 |     xs.into_iter()
     call $"impl[T] FromIterator[T] for List[T].from_iter[string, std.iter.MapIter[std.iter.Filter[std.iter.ListIter[string], string, loud#closure1], string, string, loud#closure2]]"
     local.set $t0
     local.get $xs
@@ -35,7 +35,7 @@
     local.get $t0
   )
   (func $lens (param $xs i32) (result i32) (local $t0 i32)
-    ;; 9 |     Iterable::[string]::iter(xs).map(fn(s: string) -> usize: s.len()).collect()
+    ;; 9 |     xs.into_iter().map(fn(s: string) -> usize: s.len()).collect()
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
@@ -79,7 +79,7 @@
     local.get $env
   )
   (func $lens#1 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32)
-    ;; 9 |     Iterable::[string]::iter(xs).map(fn(s: string) -> usize: s.len()).collect()
+    ;; 9 |     xs.into_iter().map(fn(s: string) -> usize: s.len()).collect()
     local.get $s.1
   )
   (func $loud#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)

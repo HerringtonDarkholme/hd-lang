@@ -7,12 +7,12 @@
 # the heap and no closure environment; each element moves through
 # `filter` and `map` with no retain; `collect` reserves once.
 fn lens(xs: List[string]) -> List[usize]:
-    Iterable::[string]::iter(xs).map(fn(s: string) -> usize: s.len()).collect()
+    xs.into_iter().map(fn(s: string) -> usize: s.len()).collect()
 > app/main/lens
 >   release std.iter.MapIter[std.iter.ListIter[string], string, usize, app.main.lens#closure1] [source.items] (last use)
 
 fn loud(xs: List[string]) -> List[string]:
-    Iterable::[string]::iter(xs)
+    xs.into_iter()
 > app/main/loud
 >   release std.iter.MapIter[std.iter.Filter[std.iter.ListIter[string], string, app.main.loud#closure1], string, string, app.main.loud#closure2] [source.source.items] (last use)
         .filter(fn(s: &string) -> bool: s.len() > 2)

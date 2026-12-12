@@ -27,7 +27,7 @@ The language tier keeps what the compiler knows about a list
 
 | Item | Why it stays in the language tier |
 | --- | --- |
-| `items[i]` and `iter` | built-in indexing, and the cursor a `for` loop takes |
+| `items[i]` and `into_iter` | built-in indexing, and the cursor a `for` loop takes |
 
 ## UniqList
 
@@ -227,7 +227,7 @@ fn joined(first: List[i32], second: List[i32]) -> List[i32]:
 `lib/std` declares the core methods of `List[T]` and `Map[K, V]`.
 `len`, `push`, and a map's `get` and `remove` have intrinsic bodies, so
 each call is one operation on the collection's representation. A list's
-or a map's `iter` stays in the language tier
+or a map's `into_iter` stays in the language tier
 ([Built-In Methods](../lang/10-modules.md#built-in-methods)).
 
 | Receiver | Methods |
@@ -259,7 +259,7 @@ or a map's `iter` stays in the language tier
 
 > **Note.** `push`, `insert`, `remove`, `pop` and `clear` change the
 > list, not an iterator taken from it before the change, which iterates
-> the list as `iter()` found it
+> the list as `into_iter()` found it
 > ([`flow.for.cursor.snapshot`](../lang/06-control-flow.md#r-flow.for.cursor.snapshot)).
 
 ## List Methods
@@ -625,7 +625,7 @@ fn owners(tasks: List[Task]) -> List[string]:
 17. r[std-collections.helper.min-max.copy-ties] `min` returns a copy of the first smallest element and `max` one of the last largest by `Ord`, each in `.Some`, as Rust's `Iterator::min` and `Iterator::max` do. An empty list gives `.None`.
 18. r[std-collections.helper.sum] `sum` returns the total of the elements, added with `+` in list order from 0 of type `T`, so an empty list gives 0.
 19. r[std-collections.helper.sum.overflow] An integer total that leaves the range of `T` panics, as `+` does. Panic: `integer-overflow`.
-20. r[std-collections.helper.sum.iterator] `items.sum()` returns what `items.iter().sum()` returns.
+20. r[std-collections.helper.sum.iterator] `items.sum()` returns what `items.into_iter().sum()` returns.
 21. r[std-collections.helper.by-key.copy-ties] `min_by_key(key)` returns a copy of the first element whose `key` is smallest by `Ord`. `max_by_key(key)` returns a copy of the last whose `key` is largest. Each returns `.Some`, so equal keys give the earlier element for `min_by_key` and the later one for `max_by_key`, as `min` and `max` do and as Rust's `Iterator::min_by_key` and `Iterator::max_by_key` do. An empty list gives `.None`.
 22. r[std-collections.helper.dedup-in-place] `dedup(&mut self) -> void` removes consecutive equal elements in place, keeping the first in each run, as Rust's `Vec::dedup` does.
 23. r[std-collections.helper.unique] `unique` returns the list without each element that equals an earlier element, so every distinct element stays once, at its first position.
@@ -830,7 +830,7 @@ fn unique(words: List[string]) -> List[string]:
     kept  # ["b", "a"] for ["b", "a", "b"]
 
 fn distinct(words: List[string]) -> Set[string]:
-    words.iter().collect()
+    words.into_iter().collect()
 ```
 
 `Set[T < Eq & Hash]` has this surface:
@@ -860,7 +860,7 @@ fn distinct(words: List[string]) -> Set[string]:
 6. r[std-collections.set.remove] `remove(value)` removes the element equal to `value` and returns `true`. When there is none, it changes nothing and returns `false`.
 7. r[std-collections.set.iter] Iterating a set yields its elements in the order that a map's keys would have after the same inserts and removes, by [`types.map.order.deterministic`](../lang/04-type-system.md#r-types.map.order.deterministic).
 8. r[std-collections.set.cursor] A set's cursor type is `SetIter[T]`, which `std.collections` declares with private fields.
-9. r[std-collections.set.snapshot] Iterating a set walks the set as it was when `iter` was called. An `insert` or a `remove` while the loop runs changes the set but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a map.
+9. r[std-collections.set.snapshot] Iterating a set walks the set as it was when `into_iter` was called. An `insert` or a `remove` while the loop runs changes the set but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a map.
 10. r[std-collections.set.eq] Two sets are equal when each element of one equals an element of the other, in any order.
 11. r[std-collections.set.collect-distinct] A set implements `FromIterator[T]`. The collected set holds each distinct item once, and an empty iterator gives an empty set.
 12. r[std-collections.set.with-capacity] `with_capacity(capacity)` returns an empty set whose first `capacity` distinct insertions need no growth.
@@ -949,7 +949,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 10. r[std-collections.deque.iter.borrow.cost] Constructing or advancing this borrowed cursor takes constant time, without copying, retaining or releasing the deque.
 11. r[std-collections.deque.iter.borrow.iterable] A borrowed `&'a Deque[T]` implements `Iterable[&'a T]` with `DequeBorrowIter[T, 'a]` as its cursor.
 12. r[std-collections.deque.cursor] A deque's cursor type is `DequeIter[T]`, which `std.collections` declares with private fields.
-13. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a list.
+13. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `into_iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a list.
 14. r[std-collections.deque.eq] Two deques are equal when they have the same length and equal elements in the same order from the front, as two lists are.
 15. r[std-collections.deque.collect] A deque implements `FromIterator[T]`, collecting every element in source order.
 16. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.

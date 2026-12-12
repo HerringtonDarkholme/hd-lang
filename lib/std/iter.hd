@@ -65,10 +65,10 @@ pub trait Iterator[T < ?Copy] < ?Copy:
         TakeWhile { source: self, keep: keep, open: true }
 
     fn zip[U < ?Copy, J < ?Copy & Iterable[U]](self, other: J) -> Zip[Self, T, U, J]:
-        Zip { source: self, rest: other.iter() }
+        Zip { source: self, rest: other.into_iter() }
 
     fn chain[J < ?Copy & Iterable[T]](self, other: J) -> Chain[Self, T, J]:
-        Chain { source: self, rest: other.iter(), first: true, last: true }
+        Chain { source: self, rest: other.into_iter(), first: true, last: true }
 
     fn flat_map[U < ?Copy, J < ?Copy & Iterable[U], F < FnMut(T) -> J](
         self,
@@ -306,7 +306,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
                 .Some(item) =>
                     if keep(&item): kept.push(item) else: rest.push(item)
                 .None => break
-        (C::from_iter(Iterable::[T]::iter(kept)), C::from_iter(Iterable::[T]::iter(rest)))
+        (C::from_iter(Iterable::[T]::into_iter(kept)), C::from_iter(Iterable::[T]::into_iter(rest)))
 
     ## Two collections: the first and the second halves of each pair item, in order.
     ## See [std-iter.unzip](../../spec/std/iter.md#r-std-iter.unzip).
@@ -323,7 +323,10 @@ pub trait Iterator[T < ?Copy] < ?Copy:
                     firsts.push(first)
                     seconds.push(second)
                 .None => break
-        (CA::from_iter(Iterable::[A]::iter(firsts)), CB::from_iter(Iterable::[B]::iter(seconds)))
+        (
+            CA::from_iter(Iterable::[A]::into_iter(firsts)),
+            CB::from_iter(Iterable::[B]::into_iter(seconds)),
+        )
 
     ## Folds items with `step` until it returns `.Err`, which it returns at once; the rest stay unread.
     ## See [std-iter.try-fold](../../spec/std/iter.md#r-std-iter.try-fold).
@@ -371,7 +374,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     ## See [std-iter.eq](../../spec/std/iter.md#r-std-iter.eq).
     fn eq[J < ?Copy & Iterable[T]](self, other: J) -> bool where T < Eq:
         let mut left = self
-        let mut right = other.iter()
+        let mut right = other.into_iter()
         while true:
             match (left.next(), right.next()):
                 (.Some(a), .Some(b)) =>
@@ -385,7 +388,7 @@ pub trait Iterator[T < ?Copy] < ?Copy:
     ## See [std-iter.cmp](../../spec/std/iter.md#r-std-iter.cmp).
     fn cmp[J < ?Copy & Iterable[T]](self, other: J) -> Ordering where T < Ord:
         let mut left = self
-        let mut right = other.iter()
+        let mut right = other.into_iter()
         while true:
             match (left.next(), right.next()):
                 (.Some(a), .Some(b)) =>
@@ -962,7 +965,7 @@ impl[
             if !self.done:
                 match self.source.next():
                     .Some(item) =>
-                        self.part = .Some((self.transform)(item).iter())
+                        self.part = .Some((self.transform)(item).into_iter())
                         continue
                     .None => self.done = true
             back_item := match self.back.as_mut():
@@ -1134,11 +1137,11 @@ impl[T < ?Copy, C < ?Copy & FromIterator[T]] FromIterator[T?] for C?:
 # (spec/lang/06-control-flow.md#iteration-protocols). Its cursor is the
 # concrete type the implementation names, as Rust's `IntoIterator::IntoIter`,
 # so iterating it needs no trait value.
-## What `for` iterates: a type whose `iter` returns its cursor type `IntoIter`, an iterator of its items.
+## What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
 ## See [flow.for.iterable.cursor](../../spec/lang/06-control-flow.md#r-flow.for.iterable.cursor).
 pub trait Iterable[T < ?Copy] < ?Copy:
     type IntoIter < Iterator[T]
-    fn iter(self) -> Self::IntoIter
+    fn into_iter(self) -> Self::IntoIter
 
 # Iterator does not imply Iterable: a loop owns a cursor value copy
 # or advances a referenced cursor directly (spec/lang/06-control-flow.md#r-flow.for.iterator.iterable-not-implied,
@@ -1146,7 +1149,7 @@ pub trait Iterable[T < ?Copy] < ?Copy:
 
 # A list cursor holds a copy of its list; a map cursor keeps a step
 # closure over a copy of its map. Both track their own position and
-# iterate the collection as `iter` found it
+# iterate the collection as `into_iter` found it
 # (spec/lang/06-control-flow.md#r-flow.for.cursor.snapshot).
 # `map_steps(entries)(at)` is the first entry from entry number `at` on,
 # with its number, or `.None` past the last.
@@ -1154,7 +1157,7 @@ pub trait Iterable[T < ?Copy] < ?Copy:
 fn map_steps[K < Eq & Hash, V](entries: Map[K, V]) -> fn(usize) -> (usize, (K, V))?:
     panic("intrinsic")
 
-## The cursor of a list's `iter`: its elements in order.
+## The cursor of a list's `into_iter`: its elements in order.
 ## See [std-iter.cursor.list](../../spec/std/iter.md#r-std-iter.cursor.list).
 pub struct ListIter[T]:
     items: List[T]
@@ -1170,7 +1173,7 @@ impl[T] Iterator[T] for ListIter[T]:
         self.at = self.at + 1
         .Some(item)
 
-## The cursor of a map's `iter`: its `(key, value)` entries in iteration order.
+## The cursor of a map's `into_iter`: its `(key, value)` entries in iteration order.
 ## See [std-iter.cursor.map](../../spec/std/iter.md#r-std-iter.cursor.map).
 pub struct MapEntries[K < Eq & Hash, V]:
     step: fn(usize) -> (usize, (K, V))?
@@ -1187,18 +1190,18 @@ impl[K < Eq & Hash, V] Iterator[(K, V)] for MapEntries[K, V]:
 
 impl[T] Iterable[T] for List[T]:
     type IntoIter = ListIter[T]
-    fn iter(self) -> ListIter[T]:
+    fn into_iter(self) -> ListIter[T]:
         ListIter { items: self, at: 0, end: self.len() }
 
 impl[T, 'a] Iterable[&'a T] for &'a List[T]:
     type IntoIter = SpanIter[T, 'a]
     @inline
-    fn iter(self) -> SpanIter[T, 'a]:
+    fn into_iter(self) -> SpanIter[T, 'a]:
         self.span().iter()
 
 impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]:
     type IntoIter = MapEntries[K, V]
-    fn iter(self) -> MapEntries[K, V]:
+    fn into_iter(self) -> MapEntries[K, V]:
         MapEntries { step: map_steps(self), at: 0 }
 
 ## A cursor whose front and back share the same remaining sequence.
@@ -1451,7 +1454,7 @@ impl[
             if !self.done:
                 match self.source.next_back():
                     .Some(item) =>
-                        self.back = .Some((self.transform)(item).iter())
+                        self.back = .Some((self.transform)(item).into_iter())
                         continue
                     .None => self.done = true
             front_item := match self.part.as_mut():
@@ -1579,7 +1582,7 @@ impl[T < ?Copy] Iterator[T] for OptionIter[T]:
 
 impl[T < ?Copy] Iterable[T] for T?:
     type IntoIter = OptionIter[T]
-    fn iter(self) -> OptionIter[T]:
+    fn into_iter(self) -> OptionIter[T]:
         OptionIter { value: self }
 
 impl[T < ?Copy] DoubleEndedIterator[T] for OptionIter[T]:

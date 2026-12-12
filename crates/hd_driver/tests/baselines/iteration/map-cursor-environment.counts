@@ -6,6 +6,6 @@
 use std.iter.MapEntries
 
 fn cursor(values: Map[u64, (u8, u64)]) -> MapEntries[u64, (u8, u64)]:
-    values.iter()
+    values.into_iter()
 > app/main/cursor
 >   retain counted reference (stored)

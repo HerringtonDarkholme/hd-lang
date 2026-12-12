@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $text (param $values i32) (result i32 i32) (local $t0 i32)
-    ;; 6 |     values.iter().collect()
+    ;; 6 |     values.into_iter().collect()
     local.get $values
     i32.load $heap offset=4
     local.set $t0
@@ -247,7 +247,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $text (param $values i32) (result i32 i32) (local $t0 i32)
-    ;; 6 |     values.iter().collect()
+    ;; 6 |     values.into_iter().collect()
     local.get $values
     i32.load $heap offset=4
     local.set $t0

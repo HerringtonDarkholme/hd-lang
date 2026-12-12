@@ -15,7 +15,7 @@ impl Countdown:
 
 impl Iterable[i32] for Countdown:
     type IntoIter = FromFn[i32]
-    fn iter(self) -> FromFn[i32]:
+    fn into_iter(self) -> FromFn[i32]:
         let mut state = self
         from_fn(fn() -> i32?: state.next())
 
@@ -51,9 +51,9 @@ tests:
         assert_equal(start.left, 3, reason="each loop walked its own copy")
 
     it("a FromIterator struct through collect and a bound"):
-        let bag: Bag = Countdown { left: 3 }.iter().collect()
+        let bag: Bag = Countdown { left: 3 }.into_iter().collect()
         assert_equal(bag.items, [3, 2, 1], reason="collected in order")
-        cursor := box([+4, 5, 6].iter())
+        cursor := box([+4, 5, 6].into_iter())
         _ := cursor.next()
         let rest: Bag = gather(cursor)
         assert_equal(rest.pulls, 2, reason="the bound's from_iter drained the rest")

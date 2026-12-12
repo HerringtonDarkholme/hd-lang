@@ -9,10 +9,10 @@
 # expected: `next` inlined into the loop, leaving a bounds check and a load
 # per item.
 fn largest(xs: List[i64]) -> i64?:
-    Iterable::[i64]::iter(xs).max()
+    Iterable::[i64]::into_iter(xs).max()
 
 fn smallest(xs: List[i64]) -> i64?:
-    Iterable::[i64]::iter(xs).min()
+    Iterable::[i64]::into_iter(xs).min()
 
 fn largest_square(xs: List[i64]) -> i64?:
-    Iterable::[i64]::iter(xs).map(fn(x: i64) -> i64: x * x).max()
+    Iterable::[i64]::into_iter(xs).map(fn(x: i64) -> i64: x * x).max()

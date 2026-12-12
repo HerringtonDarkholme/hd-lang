@@ -14,13 +14,13 @@ pub fn main() -> void:
         value.len() != 2
     )
     assert_equal(visited, ["a", "bb", "ccc"])
-    assert_equal(values.iter().collect::[List[string]](), ["a", "ccc"])
-    assert_equal(saved.iter().collect::[List[string]](), ["a", "bb", "ccc"])
+    assert_equal(values.into_iter().collect::[List[string]](), ["a", "ccc"])
+    assert_equal(saved.into_iter().collect::[List[string]](), ["a", "bb", "ccc"])
     let mut extra: UniqList[string] = UniqList::new()
     extra.push("ccc")
     extra.push("last")
     values.extend(extra)
-    assert_equal(values.iter().collect::[List[string]](), ["a", "ccc", "last"])
+    assert_equal(values.into_iter().collect::[List[string]](), ["a", "ccc", "last"])
     values.clear()
     assert_equal(values.len(), 0)
     values.clear()
@@ -38,4 +38,4 @@ pub fn main() -> void:
         positions.push(positions.len())
         positions.len() <= 2
     values.retain(linear)
-    assert_equal(values.iter().collect::[List[string]](), ["first", "second"])
+    assert_equal(values.into_iter().collect::[List[string]](), ["first", "second"])

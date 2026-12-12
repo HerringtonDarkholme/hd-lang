@@ -33,7 +33,7 @@ impl[T] FromIterator[T] for First[T]:
         First { value: cursor.next() }
 
 fn evens(xs: List[i32]) -> *mut dyn Iterator[i32]:
-    box(Iterable::[i32]::iter(xs).filter(fn(value: &i32) -> bool: value % 2 == 0))
+    box(xs.into_iter().filter(fn(value: &i32) -> bool: value % 2 == 0))
 
 tests:
     use std.testing.assert_equal

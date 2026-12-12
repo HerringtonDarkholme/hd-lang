@@ -35,8 +35,8 @@ Operators: the operator and index traits, and the range types.
 - [`RangeFrom`](#RangeFrom): The range `a..`: a lower bound and no end.
 - [`RangeTo`](#RangeTo): The range `..b` or `..=b`: an upper bound and no start.
 - [`RangeFull`](#RangeFull): The range `..`: the whole extent.
-- [`RangeIter`](#RangeIter): The cursor of a range's `iter`: the integers from its start up to its end.
-- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `iter`: the integers from its start on, with no end.
+- [`RangeIter`](#RangeIter): The cursor of a range's `into_iter`: the integers from its start up to its end.
+- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 - [`RangeStepBy`](#RangeStepBy): The lazy cursor of `Range.step_by`: one value every `step` integers.
 - [`RangeFromStepBy`](#RangeFromStepBy): The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
 - [`Default`](#Default): A type's default value, which `T::default()` returns.
@@ -521,7 +521,7 @@ pub struct RangeIter[T]:
     # private fields omitted
 ```
 
-The cursor of a range's `iter`: the integers from its start up to its end.
+The cursor of a range's `into_iter`: the integers from its start up to its end.
 See [flow.for.range.cursor](spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 
 <a id="RangeIter.step_by"></a>
@@ -551,7 +551,7 @@ pub struct RangeFromIter[T]:
     # private fields omitted
 ```
 
-The cursor of an `a..` range's `iter`: the integers from its start on, with no end.
+The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 See [flow.for.range.cursor](spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 
 <a id="RangeFromIter.step_by"></a>

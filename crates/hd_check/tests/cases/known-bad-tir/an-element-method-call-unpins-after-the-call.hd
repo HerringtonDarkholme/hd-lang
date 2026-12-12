@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: Iterable::[i32]::iter(self.items)
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Keep the buffer alive around the ordinary call with visible count operations.
 impl Body:
     fn speed(&self) -> f64: self.vx

@@ -2,7 +2,7 @@
 use std.iter.{FilterMap, ListIter}
 
 fn named(values: List[i32]) -> FilterMap[ListIter[i32], i32, i32]:
-    values.iter().filter_map(fn(value: i32) -> i32?: .Some(value))
+    values.into_iter().filter_map(fn(value: i32) -> i32?: .Some(value))
 
 fn visit(value: i32) -> void $ Console:
     println("$value")
@@ -12,6 +12,6 @@ fn positive(value: i32) -> bool $ Console:
     value > 0
 
 fn run(values: List[i32]) -> usize? $ Console:
-    values.clone().iter().for_each(visit)
-    let mut cursor = values.iter()
+    values.clone().into_iter().for_each(visit)
+    let mut cursor = values.into_iter()
     cursor.position(positive)

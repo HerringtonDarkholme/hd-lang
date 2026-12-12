@@ -97,6 +97,7 @@ std/url/impl Url.parse#3
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.memory/room#0
+std/iter/impl[T] Iterable[T] for List[T].into_iter#0 [u8]
 std/rt.alloc/alloc#0
 std/collections.list/impl[T] List[T].is_empty#0 [(string, string)]
 std/rt.checked/notify#0

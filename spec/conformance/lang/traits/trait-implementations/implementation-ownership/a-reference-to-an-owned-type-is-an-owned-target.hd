@@ -22,7 +22,7 @@ impl['a] Iterator[i32] for BagIter['a]:
 
 impl['a] Iterable[i32] for &'a Bag:
     type IntoIter = BagIter['a]
-    fn iter(self) -> BagIter['a]:
+    fn into_iter(self) -> BagIter['a]:
         BagIter { bag: self, at: 0 }
 
 impl !Copy for Bag

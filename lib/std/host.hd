@@ -672,7 +672,7 @@ impl Iterator[Path] for SplitPaths:
 impl Iterable[Path] for SplitPaths:
     type IntoIter = SplitPaths
 
-    fn iter(self) -> SplitPaths:
+    fn into_iter(self) -> SplitPaths:
         self
 
 ## Splits PATH using the runtime platform's delimiter and quoting rules.

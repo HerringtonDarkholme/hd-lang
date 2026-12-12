@@ -171,7 +171,7 @@ impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V]:
     ## Moves each key-value pair into the map; a later equal key replaces the former value.
     ## See [std-collections.uniq-map.extend](../../../spec/std/collections.md#r-std-collections.uniq-map.extend).
     pub fn extend[I < ?Copy & Iterable[(K, V)]](&mut self, other: I) -> void:
-        let mut cursor = other.iter()
+        let mut cursor = other.into_iter()
         while true:
             match cursor.next():
                 .Some((key, value)) => _ := self.insert(key, value)
@@ -507,21 +507,21 @@ impl[K < Eq & Hash, V < ?Copy & Clone] Clone for UniqMap[K, V]:
 
 impl[K < Eq & Hash, V < ?Copy] Iterable[(K, V)] for UniqMap[K, V]:
     type IntoIter = UniqMapIntoIter[K, V]
-    fn iter(self) -> UniqMapIntoIter[K, V]:
+    fn into_iter(self) -> UniqMapIntoIter[K, V]:
         UniqMapIntoIter { items: self, at: 0 }
 
 impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V]:
     type IntoIter = UniqMapIter[K, V, 'a]
     ## `for (key, value) in &map` yields each key with a shared reference to its value.
     ## See [std-collections.uniq-map.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.iterable-ref).
-    fn iter(self) -> UniqMapIter[K, V, 'a]:
+    fn into_iter(self) -> UniqMapIter[K, V, 'a]:
         UniqMapIter { items: self, at: 0, left: self.size }
 
 impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a mut V)] for &'a mut UniqMap[K, V]:
     type IntoIter = UniqMapIterMut[K, V, 'a]
     ## `for (key, value) in &mut map` yields each key with a writable reference to its value.
     ## See [std-collections.uniq-map.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.iterable-ref).
-    fn iter(self) -> UniqMapIterMut[K, V, 'a]:
+    fn into_iter(self) -> UniqMapIterMut[K, V, 'a]:
         UniqMapIterMut { items: self, at: 0 }
 
 impl[K < Eq & Hash, V < ?Copy] FromIterator[(K, V)] for UniqMap[K, V]:

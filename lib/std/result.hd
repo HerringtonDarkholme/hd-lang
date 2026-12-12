@@ -257,9 +257,9 @@ impl[T < ?Copy & Display, E < ?Copy] Result[T, E]:
 
 impl[T < ?Copy, E < ?Copy] Result[T, E]:
     ## An iterator over the value of an `.Ok`: one item, or none for an `.Err`.
-    ## See [std-result.iter](../../spec/std/result.md#r-std-result.iter).
-    pub fn iter(self) -> OptionIter[T]:
-        self.ok().iter()
+    ## See [std-result.into-iter](../../spec/std/result.md#r-std-result.into-iter).
+    pub fn into_iter(self) -> OptionIter[T]:
+        self.ok().into_iter()
 
 impl[T < ?Copy, E < ?Copy] Result[Result[T, E], E]:
     ## The inner result of an `.Ok`, and the error unchanged for an `.Err`.

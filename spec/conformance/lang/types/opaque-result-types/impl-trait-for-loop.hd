@@ -3,7 +3,7 @@ fn nums() -> impl Iterable[i32]:
     [+1, +2, +3]
 
 fn evens() -> impl Iterator[i32]:
-    [+2, +4].iter()
+    [+2, +4].into_iter()
 
 fn words() -> impl Iterable[string]:
     ["x"]
@@ -17,7 +17,7 @@ pub fn main() -> void $ Console:
     let mut total: i32 = 0
     for n in nums():
         total += n
-    let mut it = nums().iter()
+    let mut it = nums().into_iter()
     let first = first_or_zero(it.next())
     let mut e = evens()
     let half = first_or_zero(e.next()) / 2

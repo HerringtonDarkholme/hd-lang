@@ -14,8 +14,8 @@ covers many causes, so match on the middle column.
 | "package has no executable to run" | `main` in a module other than `src/main.hd` | move `main` to `src/main.hd`, or add an `[[executable]]` table |
 | `argument-count` | `println("{}", n)` | `println("$n")` |
 | `bang-call-outside-suspension` | `read_line!()` inside `fn main()` | `fn main!()`; every caller up the chain gets the `!` too |
-| `cannot-infer-type` | `xs.iter().sum()` with no expected type | `xs.iter().sum::[i32]()` |
-| `cannot-infer-type` | `ys := xs.iter().map(f).collect()` | `let ys: List[i32] = ...collect()`, or `.collect::[List[i32]]()` |
+| `cannot-infer-type` | `xs.into_iter().sum()` with no expected type | `xs.into_iter().sum::[i32]()` |
+| `cannot-infer-type` | `ys := xs.into_iter().map(f).collect()` | `let ys: List[i32] = ...collect()`, or `.collect::[List[i32]]()` |
 | `conflicting-access` | `f(&mut value, value.len())` | copy what the second argument needs into a local first |
 | `conflicting-access` | `r := &mut xs[0]`, then `xs.push(3)`, then `*r = 5` | finish with `r` before changing the list, or keep the index and write `xs[0] = 5` |
 | `discarded-must-use-value` | `m.insert(key, value)` as a statement | `m[key] = value`; `insert` returns the old value as `V?` |

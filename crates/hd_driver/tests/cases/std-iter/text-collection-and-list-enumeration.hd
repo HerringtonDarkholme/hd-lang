@@ -3,7 +3,7 @@
 # @helper: std/iter/impl FromIterator[char] for string.from_iter
 # expected: string collection feeds one growing UTF-8 builder; List.enumerate pairs each borrowed item with its index.
 fn text(values: List[char]) -> string:
-    Iterable::[char]::iter(values).collect()
+    Iterable::[char]::into_iter(values).collect()
 
 fn indexed(values: List[i32]) -> usize?:
     let mut cursor = values.enumerate()

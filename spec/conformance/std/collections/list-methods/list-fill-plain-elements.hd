@@ -31,14 +31,14 @@ tests:
             let mut pairs = [for i in 0..count => Pair { wide: i64(i), narrow: 1 }]
             pairs.fill(Pair { wide: -9, narrow: 200 })
             assert_equal(pairs.len(), count)
-            assert(pairs.iter().all(fn(p: &Pair): p.wide == -9 && p.narrow == 200))
+            assert(pairs.into_iter().all(fn(p: &Pair): p.wide == -9 && p.narrow == 200))
             let mut tuples: List[(u32, bool)] = [for i in 0..count => (u32(i), false)]
             tuples.fill((5, true))
             assert_equal(tuples, [for _ in 0..count => (u32(5), true)])
             let mut options: List[u32?] = [for i in 0..count => .Some(u32(i))]
             options.fill(.None)
-            assert(options.iter().all(fn(o: &(u32?)): o.is_none()))
+            assert(options.into_iter().all(fn(o: &(u32?)): o.is_none()))
             let mut shades: List[Shade] = [for _ in 0..count => .Light]
             shades.fill(.Dark(4))
             assert_equal(shades.len(), count)
-            assert(shades.iter().all(is_dark_four))
+            assert(shades.into_iter().all(is_dark_four))

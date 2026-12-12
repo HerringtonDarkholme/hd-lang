@@ -4,7 +4,8 @@
 # Feature: Snapshot Iteration and Iterator Snapshots (spec/lang/06-control-flow.md, #1364).
 # expected: the loop's snapshot is one retain of the list (a second
 # owner); the first `push` copies the list once, not once per round;
-# `cursor_then_push` explicitly snapshots the list before borrowing it.
+# `cursor_then_push` retains the list once for the cursor and copies it
+# once at the push.
 fn doubled(values: List[string]) -> List[string]:
     let mut out = values
     for v in out:
@@ -19,15 +20,12 @@ fn doubled(values: List[string]) -> List[string]:
 fn cursor_then_push(values: List[string], s: string) -> usize:
     let mut items = values
 > app/main/cursor_then_push
+>   release std.iter.ListIter[string] [items] (last use)
 >   release List[string] (last use)
-    snapshot := items.clone()
-    for first in snapshot.iter():
->   release List[string] (last use)
->   release List[string] (last use)
->   release List[string] (last use)
-        items.push(s)
->   unique List[string] (may be shared)
-        return first.len() + items.len()
+    let mut cursor = items.into_iter()
+>   retain List[string] (stored)
     items.push(s)
 >   unique List[string] (may be shared)
-    items.len()
+    match cursor.next():
+        .Some(first) => first.len() + items.len()
+        .None => items.len()

@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $back (param $values i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
-    ;; 10 |     Iterable::[i32]::iter(values).rev().next()
+    ;; 10 |     values.into_iter().rev().next()
     local.get $values
     i32.load $heap offset=4
     local.set $t0
@@ -46,7 +46,7 @@
     local.get $t2
   )
   (func $reversed (param $values i32) (result i32 i32 i32) (local $t0 i32)
-    ;; 7 |     Iterable::[i32]::iter(values).rev()
+    ;; 7 |     values.into_iter().rev()
     local.get $values
     i32.load $heap offset=4
     local.set $t0

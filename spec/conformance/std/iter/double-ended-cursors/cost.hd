@@ -29,7 +29,7 @@ tests:
 
     it("construction does no callbacks and traversal does width times depth work"):
         let calls: usize = 0
-        cursor := [for index in 0..1000 => index].iter()
+        cursor := [for index in 0..1000 => index].into_iter()
             .map(fn(x: usize) -> usize:
                 calls += 1
                 x

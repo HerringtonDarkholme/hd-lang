@@ -29,6 +29,29 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `Iterable`'s consuming method is renamed from `iter(self)` to
+  `into_iter(self)`, as Rust's `IntoIterator` names it, so `iter` can mean
+  a borrowing cursor on every type. A `for` loop calls `into_iter`, so
+  loops do not change. Code that calls the consuming method by name, or
+  implements `Iterable`, renames it, and `Result.iter(self)` is now
+  `Result.into_iter(self)`:
+
+  ```hd
+  # before
+  impl Iterable[i32] for Countdown:
+      type IntoIter = CountdownIter
+      fn iter(self) -> CountdownIter: ...
+  total := values.iter().sum::[i32]()
+  # after
+  impl Iterable[i32] for Countdown:
+      type IntoIter = CountdownIter
+      fn into_iter(self) -> CountdownIter: ...
+  total := values.into_iter().sum::[i32]()
+  ```
+
+  A call left as `values.iter()` on a list, map, range, set, deque or
+  option reports `unknown-method` until the type has a borrowing `iter`.
+
 - The validation rule `one_of` requires a `'static` element type because the
   stored membership predicate retains its list of choices.
 

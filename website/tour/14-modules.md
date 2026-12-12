@@ -10,7 +10,7 @@ The program on the right totals a cart with helpers from another file.
 
 ```hd example
 pub fn total(lines: List[Line]) -> i32:
-    subtotal := lines.iter().map(fn(line: Line) -> i32: line.cents).sum()
+    subtotal := lines.into_iter().map(fn(line: Line) -> i32: line.cents).sum()
     subtotal + fee(subtotal)
 ```
 
@@ -53,7 +53,7 @@ pub struct Line:
     pub cents: i32
 
 pub fn total(lines: List[Line]) -> i32:
-    subtotal := lines.iter().map(fn(line: Line) -> i32: line.cents).sum()
+    subtotal := lines.into_iter().map(fn(line: Line) -> i32: line.cents).sum()
     subtotal + fee(subtotal)
 
 fn fee(subtotal: i32) -> i32:

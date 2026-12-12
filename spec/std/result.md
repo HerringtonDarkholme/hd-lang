@@ -246,12 +246,12 @@ fn width(text: Result[string, string]) -> usize:
 | r[std-result.inspect] `inspect` | `fn inspect[F < ?Copy & FnMut(&T) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&value)` for `.Ok(value)` |
 | r[std-result.inspect-err] `inspect_err` | `fn inspect_err[F < ?Copy & FnMut(&E) -> void $ R, $ R](self, mut observe: F) -> Result[T, E] $ R` | the result itself, after `observe(&error)` for `.Err(error)` |
 | r[std-result.unwrap-or-default] `unwrap_or_default` | `fn unwrap_or_default(self) -> T` for `T < Default` | `value` for `.Ok(value)`, and `T::default()` for `.Err(_)` |
-| r[std-result.iter] `iter` | `fn iter(self) -> OptionIter[T]` | an iterator that yields `value` once for `.Ok(value)`, and nothing for `.Err(_)` |
+| r[std-result.into-iter] `into_iter` | `fn into_iter(self) -> OptionIter[T]` | an iterator that yields `value` once for `.Ok(value)`, and nothing for `.Err(_)` |
 
-1. r[std-result.mapped.inherent] All eight are inherent methods that `std` declares on `Result[T, E]`, so they need no `use`. Each but `unwrap_or_default` and `iter` accepts payloads that are not copied.
+1. r[std-result.mapped.inherent] All eight are inherent methods that `std` declares on `Result[T, E]`, so they need no `use`. Each but `unwrap_or_default` and `into_iter` accepts payloads that are not copied.
 2. r[std-result.mapped.once] Each callback is called at most once, and only for the variant its row names.
 3. r[std-result.mapped.row] Each method propagates its callbacks' requirement row and does not suspend.
-4. r[std-result.iter.by-value] `iter` takes the result by value and yields the value itself, as [Option's iterator](iter.md#r-std-iter.option.iterable-cursor) does, where Rust's `iter` lends a reference.
+4. r[std-result.into-iter.by-value] `into_iter` takes the result by value and yields the value itself, as Rust's `into_iter` and [Option's iterator](iter.md#r-std-iter.option.iterable-cursor) do.
 
 ## Unwrapping The Error
 

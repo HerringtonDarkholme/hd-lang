@@ -28,7 +28,7 @@ struct Shown:
     item: *dyn Show
 
 fn rest[U < ?Copy & 'static, J < ?Copy & Iterable[U] & 'static](other: J) -> Rest[U]:
-    Rest { items: box(other.iter()) }
+    Rest { items: box(other.into_iter()) }
 
 pub fn main() -> void $ Console:
     let counter: *mut dyn Bump = box(Counter { n: 0 })

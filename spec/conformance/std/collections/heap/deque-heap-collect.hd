@@ -28,32 +28,32 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("a collected deque keeps order and supports wrapping and growth"):
-        let mut queue = [+1, 2, 3, 4].iter().collect::[Deque[i32]]()
-        assert_equal(queue.iter().collect(), [+1, 2, 3, 4], reason="source order")
+        let mut queue = [+1, 2, 3, 4].into_iter().collect::[Deque[i32]]()
+        assert_equal(queue.into_iter().collect(), [+1, 2, 3, 4], reason="source order")
         assert_equal(queue.pop_front(), .Some(1), reason="front")
         queue.push_back(5)
         queue.push_front(0)
-        assert_equal(queue.iter().collect(), [+0, 2, 3, 4, 5], reason="wrap then grow")
+        assert_equal(queue.into_iter().collect(), [+0, 2, 3, 4, 5], reason="wrap then grow")
         assert_equal(queue.pop_back(), .Some(5), reason="back")
         queue.push_back(6)
-        assert_equal(queue.iter().collect(), [+0, 2, 3, 4, 6], reason="write after pop")
+        assert_equal(queue.into_iter().collect(), [+0, 2, 3, 4, 6], reason="write after pop")
 
     it("empty and single-item collections work at both ends"):
         let empty: List[i32] = []
-        let mut queue = empty.iter().collect::[Deque[i32]]()
+        let mut queue = empty.into_iter().collect::[Deque[i32]]()
         assert(queue.is_empty(), reason="empty deque")
         queue.push_front(7)
         assert_equal(queue.pop_back(), .Some(7), reason="empty deque can grow")
-        let mut heap = empty.iter().collect::[Heap[i32]]()
+        let mut heap = empty.into_iter().collect::[Heap[i32]]()
         assert_equal(heap.pop(), .None, reason="empty heap")
         heap.push(8)
         assert_equal(heap.pop(), .Some(8), reason="empty heap can grow")
-        let mut single = [+9].iter().collect::[Heap[i32]]()
+        let mut single = [+9].into_iter().collect::[Heap[i32]]()
         assert_equal(single.pop(), .Some(9), reason="singleton heap")
         assert_equal(single.pop(), .None, reason="singleton exhausted")
 
     it("heap collection preserves duplicates and pops in descending order"):
-        source := box([+3, -4, 9, 3, 0, 8, 9].iter())
+        source := box([+3, -4, 9, 3, 0, 8, 9].into_iter())
         let mut heap = source.by_ref().collect::[Heap[i32]]()
         assert_equal(source.next(), .None, reason="by_ref drains the original owned cursor")
         assert_equal(heap.len(), 7, reason="every item")
@@ -72,7 +72,7 @@ tests:
         assert_equal(heap.pop(), .Some(4), reason="push after full drain")
 
     it("a Reverse heap pops smallest first"):
-        let mut heap = [+4, 1, 3, 1].iter()
+        let mut heap = [+4, 1, 3, 1].into_iter()
             .map(fn(n: i32) -> Reverse[i32]: Reverse { value: n })
             .collect::[Heap[Reverse[i32]]]()
         let mut popped: List[i32] = []
@@ -85,7 +85,7 @@ tests:
     it("heapification uses linear comparisons even for ascending inputs"):
         for size in [31, 64, 127, 1024]:
             counter := box(Counter { comparisons: 0 })
-            values := (0..size).iter()
+            values := (0..size).into_iter()
                 .map(fn(n: usize) -> Counted: Counted { value: i32(n), counter: counter })
             let mut heap = values.collect::[Heap[Counted]]()
             assert_equal(heap.len(), size, reason="all items collected")

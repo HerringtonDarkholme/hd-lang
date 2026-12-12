@@ -24,20 +24,20 @@ tests:
 
     it("extend by few and by many"):
         for (base, added) in [(100, 3), (100, 300), (5, 1), (3000, 100), (3000, 2000), (0, 9)]:
-            let mut heap: Heap[usize] = scrambled(base, 997).iter().collect()
+            let mut heap: Heap[usize] = scrambled(base, 997).into_iter().collect()
             more := scrambled(added, 991)
             heap.extend(more)
             let mut all = scrambled(base, 997)
             all.extend(more)
             assert_equal(popped(heap), descending(all), reason="extend ${base} by ${added}")
-        let mut doubled: Heap[usize] = [3, 1, 2].iter().collect()
+        let mut doubled: Heap[usize] = [3, 1, 2].into_iter().collect()
         doubled.extend(doubled.into_list())
         assert_equal(popped(doubled), [3, 3, 2, 2, 1, 1], reason="extend by its own elements")
 
     it("append moves everything and empties the source"):
         for (left, right) in [(50, 4), (4, 50), (0, 6), (6, 0)]:
-            let mut heap: Heap[usize] = scrambled(left, 89).iter().collect()
-            let mut other: Heap[usize] = scrambled(right, 83).iter().collect()
+            let mut heap: Heap[usize] = scrambled(left, 89).into_iter().collect()
+            let mut other: Heap[usize] = scrambled(right, 83).into_iter().collect()
             heap.append(&mut other)
             assert(other.is_empty(), reason="the source is empty")
             let mut all = scrambled(left, 89)
@@ -48,7 +48,7 @@ tests:
 
     it("retain keeps the accepted elements in heap order"):
         for size in [0, 1, 2, 10, 200]:
-            let mut heap: Heap[usize] = scrambled(size, 101).iter().collect()
+            let mut heap: Heap[usize] = scrambled(size, 101).into_iter().collect()
             let mut calls: usize = 0
             heap.retain(fn(item: &usize) -> bool:
                 calls += 1
@@ -57,12 +57,12 @@ tests:
             assert_equal(calls, size, reason="keep runs once per element")
             kept := scrambled(size, 101).filter(fn(item: &usize) -> bool: *item % 3 != 1)
             assert_equal(popped(heap), descending(kept), reason="retain over ${size}")
-        let mut top: Heap[usize] = [9, 8, 7, 1].iter().collect()
+        let mut top: Heap[usize] = [9, 8, 7, 1].into_iter().collect()
         top.retain(fn(item: &usize) -> bool: *item != 9)
         assert_equal(top.peek(), .Some(8), reason="removing the largest")
 
     it("drain, into_list and clear"):
-        let mut heap: Heap[usize] = scrambled(40, 37).iter().collect()
+        let mut heap: Heap[usize] = scrambled(40, 37).into_iter().collect()
         capacity := heap.capacity()
         let mut cursor: HeapDrain[usize] = heap.drain()
         assert(heap.is_empty(), reason="drain empties at the call")
@@ -77,7 +77,7 @@ tests:
         heap.push(4)
         heap.push(6)
         assert_equal(heap.into_list().sorted(), [4, 6], reason="into_list")
-        let mut cleared: Heap[usize] = [1, 2].iter().collect()
+        let mut cleared: Heap[usize] = [1, 2].into_iter().collect()
         kept := cleared.capacity()
         cleared.clear()
         assert(cleared.is_empty(), reason="clear")

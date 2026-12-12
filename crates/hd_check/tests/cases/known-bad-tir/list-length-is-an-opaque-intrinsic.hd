@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: Iterable::[i32]::iter(self.items)
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Load the length field from the list header.
 fn length(items: List[i32]) -> usize:
     # subject

@@ -3,29 +3,28 @@
 # @build: v8 release
 # Feature: Opaque Results (spec/lang/07-functions.md, #1364).
 # expected: the opaque iterator is the concrete `ListIter`, with no box.
-# It owns a List snapshot, moved once and released when iteration ends.
+# It owns a List snapshot, copied once and released when iteration ends.
 # `next` returns an owned string option: the Some result is released after
 # `x.len()`. The proven None exit takes no payload count.
-fn names(xs: List[string]) -> impl Iterator[string]:
-    Iterable::[string]::iter(xs)
+fn names(xs: &List[string]) -> impl Iterator[string]:
+    xs.into_iter()
 > app/main/names
->   local $0 xs: List[string] [param read]
->   %0 = Read [$0] : List[string]
->   %1 = Call std/iter/Iterable.iter for List[string] [string] via Impl (%0) : ListIter[string]
+>   %0 = Read [*$0] : List[string]
+>   %1 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%0) : ListIter[string]
 >   %2 = Block %1 : ListIter[string]
 
 fn count_long(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/count_long
->   local $0 xs: List[string] [param read]
+>   local $0 xs: List[string] [param read captured]
 >   local $1 n: usize [read assigned mutated]
 >   local $2 $ref: impl Iterator[string] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut impl Iterator[string] [assigned]
 >   local $4 x: string [read assigned captured]
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
-    for x in names(xs):
->   %1 = Read [$0] : List[string]
+    for x in names(&xs):
+>   %1 = Ref local [$0] : &List[string]
 >   %2 = Call app/main/names[] (%1) : impl Iterator[string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut impl Iterator[string]

@@ -12,7 +12,7 @@ pub fn main() -> void $ Console:
     println(cmp(&1, &2) == .Less)
     println(apply(i32::add, 3, 4))
     let xs: List[i32] = [3, 1, 2]
-    let negs: List[i32] = xs.iter().map(i32::neg).collect()
+    let negs: List[i32] = xs.into_iter().map(i32::neg).collect()
     println(negs[0])
     let flag: fn(&bool, &bool) -> bool = bool::eq
     println(flag(&true, &false))

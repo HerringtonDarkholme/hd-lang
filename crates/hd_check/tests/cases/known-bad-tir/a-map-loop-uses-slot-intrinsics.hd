@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: Iterable::[i32]::iter(self.items)
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Lower for through Iterable and one Loop without a separate map-slot protocol.
 fn visit(items: Map[string, i32]) -> void:
     # subject

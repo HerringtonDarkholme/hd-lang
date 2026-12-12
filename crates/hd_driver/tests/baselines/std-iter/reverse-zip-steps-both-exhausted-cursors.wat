@@ -128,6 +128,10 @@
     i32.add
     global.set $stack
   )
+  (func $"impl Iterable[usize] for Cursor.into_iter" (param $self i32) (result i32)
+    ;; 25 |         self
+    local.get $self
+  )
   (func $"impl DoubleEndedIterator[usize] for Cursor.next_back" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 15 |         *self.calls += 1
     local.get $self
@@ -142,9 +146,5 @@
     i32.store $heap
     i32.const 0
     i32.const 0
-  )
-  (func $"impl Iterable[usize] for Cursor.iter" (param $self i32) (result i32)
-    ;; 25 |         self
-    local.get $self
   )
 )

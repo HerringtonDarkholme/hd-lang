@@ -28,7 +28,7 @@ fn open_labels() -> List[string]:
     items.push(Ticket { label: "open" })
     items.push(Ticket { label: "" })
     items.push(Ticket { label: "ready" })
-    let kept: UniqList[_] = Iterable::[Ticket]::iter(items)
+    let kept: UniqList[_] = Iterable::[Ticket]::into_iter(items)
         .filter(fn(item: &Ticket) -> bool: item.label.len() > 0)
         .collect()
     let mut labels: List[string] = []

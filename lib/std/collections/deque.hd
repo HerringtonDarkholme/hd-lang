@@ -376,14 +376,14 @@ impl[T] DequeDrain[T]:
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 
-# Front to back, over the deque as it was when `iter` was called
+# Front to back, over the deque as it was when `into_iter` was called
 # (r-std-collections.deque.iter, r-std-collections.deque.snapshot).
 impl[T] Iterable[T] for Deque[T]:
     type IntoIter = DequeIter[T]
-    fn iter(self) -> DequeIter[T]:
+    fn into_iter(self) -> DequeIter[T]:
         DequeIter { deque: self, at: 0, end: self.count }
 
-## The cursor of a deque's `iter`: its elements front to back.
+## The cursor of a deque's `into_iter`: its elements front to back.
 ## See [std-collections.deque.iter](../../../spec/std/collections.md#r-std-collections.deque.iter).
 pub struct DequeIter[T]:
     deque: Deque[T]
@@ -427,7 +427,7 @@ impl[T, 'a] DequeBorrowIter[T, 'a]:
 
 impl[T, 'a] Iterable[&'a T] for &'a Deque[T]:
     type IntoIter = DequeBorrowIter[T, 'a]
-    fn iter(self) -> DequeBorrowIter[T, 'a]:
+    fn into_iter(self) -> DequeBorrowIter[T, 'a]:
         DequeBorrowIter { deque: self, at: 0, end: self.count }
 
 impl[T] Iterator[T] for DequeIter[T]:

@@ -2,12 +2,12 @@
 # @build: release | release checked
 # expected: named adapters keep concrete callback types and do not collect an intermediate list.
 fn matching(values: List[i32]) -> usize?:
-    let mut cursor = Iterable::[i32]::iter(values)
+    let mut cursor = Iterable::[i32]::into_iter(values)
     cursor.position(fn(value: i32) -> bool: value > 0)
 
 fn sum_positive(values: List[i32]) -> i32:
     let total = +0
-    Iterable::[i32]::iter(values)
+    Iterable::[i32]::into_iter(values)
         .filter_map(fn(value: i32) -> i32?:
             if value > 0: .Some(value) else: .None
         )
@@ -15,4 +15,4 @@ fn sum_positive(values: List[i32]) -> i32:
     total
 
 fn final(values: List[i32]) -> i32?:
-    Iterable::[i32]::iter(values).last()
+    Iterable::[i32]::into_iter(values).last()

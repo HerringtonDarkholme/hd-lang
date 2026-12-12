@@ -561,7 +561,7 @@ pub fn client_url_parts(url: string) -> ClientUrl:
     match rest.split_once(":"):
         .Some((name, after)) =>
             let valid = !name.is_empty()
-            for (at, byte) in name.to_utf8().iter().enumerate():
+            for (at, byte) in name.to_utf8().into_iter().enumerate():
                 letter := (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
                 if (
                     !letter

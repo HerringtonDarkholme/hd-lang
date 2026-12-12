@@ -3,7 +3,7 @@
 use std.collections.Set
 
 fn conflict() -> i32?:
-    let mut values: Set[i32] = [+1, +2].iter().collect()
+    let mut values: Set[i32] = [+1, +2].into_iter().collect()
     let mut held = values.drain()
     _ := values.insert(+3) # diagnostic: conflicting-access
     held.next()
