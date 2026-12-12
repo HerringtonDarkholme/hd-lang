@@ -8,6 +8,7 @@ use std.iter.{Iterator, DoubleEndedIterator}
 use std.rt.{bytes_at}
 use std.text.StringBuilder
 use std.error.Error
+use std.mem.replace
 
 ## One lexical path component, with UTF-8 text for prefixes and names.
 ## See [std-path.components.variants](../../spec/std/path.md#r-std-path.components.variants).
@@ -469,8 +470,12 @@ pub fn glob_matches(path: Path, pattern: string, windows: bool) -> Result[bool, 
     while true:
         let mut pieces: List[PathPiece] = []
         while in_pattern < wanted.len():
-            match wanted[in_pattern]:
-                .Piece(piece) => pieces.push(piece)
+            # `wanted` is read once, front to back: each piece moves out.
+            match &wanted[in_pattern]:
+                .Piece(_) =>
+                    match replace(&mut wanted[in_pattern], .Part(.CurDir)):
+                        .Piece(piece) => pieces.push(piece)
+                        .Part(_) => pass
                 .Part(_) => break
             in_pattern = in_pattern + 1
         let mut run: List[string] = []

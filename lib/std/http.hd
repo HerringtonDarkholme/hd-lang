@@ -3371,7 +3371,7 @@ impl HttpServer for ScriptedServer:
             match state.queued.pop_front():
                 .Some(sequence) =>
                     state.in_progress += 1
-                    let (sent, address) = state.requests[sequence]
+                    let (sent, address) = state.requests[sequence].clone()
                     request := limit_body(sent, self.limits.body)
                     return .Ok(
                         .Some(

@@ -6512,6 +6512,7 @@ lang/references/moves/mut-holder-let-pattern-moves-payload.hd	type	reject:use-of
 lang/references/moves/mut-holder-match-moves-nothing.hd	type	accept	lang/13-values-and-references.md#r-ref.move.pattern
 lang/references/moves/move-out-of-shared-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/a-top-level-list-cannot-move-out.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place.global
+lang/references/moves/a-match-on-a-list-element-cannot-move-its-payload-out.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.pattern
 lang/references/moves/move-field-out-of-mut-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/move-out-of-mut-reference-argument.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/deref-copyable-copies.hd	type	accept	lang/13-values-and-references.md#r-ref.move.out-of-place

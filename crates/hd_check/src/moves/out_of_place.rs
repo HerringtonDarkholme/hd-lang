@@ -526,15 +526,19 @@ impl Ck<'_, '_> {
             )
     }
 
-    /// Whether value `i` is a dereference written in the source, `*r`.
-    /// Matching on `r` itself reads its referent implicitly and binds
-    /// through the reference instead (`ref.match.borrow`); a read that
-    /// ends in a field, `r.field`, is a place of its own and binds out of
-    /// it.
+    /// Whether value `i` is a dereference written in the source: `*r`, or
+    /// an index `xs[i]`, which reads the place `Index` lends
+    /// (`expr.index.trait.read-copy`). Matching on `r` itself reads its
+    /// referent implicitly and binds through the reference instead
+    /// (`ref.match.borrow`); a read that ends in a field, `r.field`, is a
+    /// place of its own and binds out of it.
     fn written_deref(&self, b: &Body, i: usize) -> bool {
         let at = b.syn[i];
         at != hd_base::NodeIdx::NONE
-            && self.cx.src.parse.tree.node(at).kind() == hd_syntax::SyntaxKind::DerefExpr
+            && matches!(
+                self.cx.src.parse.tree.node(at).kind(),
+                hd_syntax::SyntaxKind::DerefExpr | hd_syntax::SyntaxKind::IndexExpr
+            )
     }
 
     /// [`Self::behind_ref`] of `p`'s own type and projections.

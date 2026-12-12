@@ -186,13 +186,13 @@ impl JsonObject:
             .None => (0, {})
 
     fn value_at(&self, at: usize) -> Json?:
-        match self.entries[at]:
-            .Member(_, value) => .Some(value)
+        match &self.entries[at]:
+            .Member(_, value) => .Some(value.clone())
             _ => .None
 
     fn entry_at(&self, at: usize) -> (string, Json)?:
-        match self.entries[at]:
-            .Member(key, value) => .Some((key, value))
+        match &self.entries[at]:
+            .Member(key, value) => .Some((key, value.clone()))
             _ => .None
 
     # An ordinary unindexed object has at most eight dense member slots.
@@ -2811,7 +2811,7 @@ impl JsonReader:
     # declaration order, which is most often the text's, so the entry after
     # the last one found is tried before a search.
     fn find_member(&mut self, last: usize, name: string) -> void:
-        match self.containers[last]:
+        match &self.containers[last]:
             .Object(fields) =>
                 let at = self.next[last]
                 let found: (string, Json)? = .None
@@ -2988,7 +2988,7 @@ impl Deserializer for JsonReader:
         index := self.next[last]
         match self.kinds[last]:
             .Items =>
-                match self.containers[last]:
+                match &self.containers[last]:
                     .Array(items) =>
                         if index < items.len():
                             # The parent frame remains available for reader rewind.
@@ -2996,7 +2996,7 @@ impl Deserializer for JsonReader:
                             return .Ok(true)
                     _ => pass
             .Entries =>
-                match self.containers[last]:
+                match &self.containers[last]:
                     .Object(fields) =>
                         let found = index
                         while found < fields.entries.len():
@@ -3079,7 +3079,7 @@ impl Deserializer for JsonReader:
         index := self.next[last]
         match self.kinds[last]:
             .Entries =>
-                match self.containers[last]:
+                match &self.containers[last]:
                     .Object(fields) =>
                         let found = index
                         while found < fields.entries.len():
@@ -3099,7 +3099,7 @@ impl Deserializer for JsonReader:
                             found += 1
                     _ => pass
             .Items =>
-                match self.containers[last]:
+                match &self.containers[last]:
                     .Array(items) =>
                         if index < items.len():
                             return .Err(self.fail("object"))
@@ -3367,7 +3367,7 @@ impl Deserializer for JsonReader:
         self.depth = base
         match self.kinds[last]:
             .Tagged =>
-                match self.containers[last]:
+                match &self.containers[last]:
                     .Array(items) =>
                         if items.len() == len:
                             if last < self.frame_limit:
@@ -3432,11 +3432,14 @@ impl Deserializer for JsonReader:
             return .Ok(())
         names := inline_names(members, facts)
         let mut buffer = InlineObject::new()
-        match self.containers[last]:
+        match &self.containers[last]:
             .Object(fields) =>
-                for (key, value) in fields:
-                    if !names.contains_key(key) && key != self.variants[last]:
-                        buffer.add(key, value)
+                for entry in &fields.entries:
+                    match entry:
+                        .Member(key, value) =>
+                            if !names.contains_key(key) && key != self.variants[last]:
+                                buffer.add(key, value.clone())
+                        _ => pass
             _ => pass
         if last < self.frame_limit:
             # The checkpoint keeps the previous slot for rewind.

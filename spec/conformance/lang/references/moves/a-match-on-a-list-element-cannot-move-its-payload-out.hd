@@ -1,0 +1,20 @@
+# test: a match on a list element that binds a payload that is not copied moves it out of the element, which `Index` lends; a match on a borrow of the element binds a reference
+# Spec 13 Moves: ref.move.out-of-place, ref.move.pattern; Spec 05 Index: expr.index.trait.read-copy.
+enum Entry:
+    Member(key: string, items: List[i32])
+    Removed
+
+fn borrowed(entries: &List[Entry]) -> usize:
+    match &entries[0]:
+        .Member(_, items) => items.len()
+        .Removed => 0
+
+fn moved(entries: &List[Entry]) -> List[i32]:
+    match entries[0]:
+        .Member(_, items) => items # diagnostic: move-out-of-place
+        .Removed => []
+
+pub fn main() -> void $ Console:
+    entries := [Entry.Member("a", [1, 2])]
+    println(borrowed(&entries))
+    println(moved(&entries).len())
