@@ -331,7 +331,6 @@ const PURE_INTRINSICS: &[&str] = &[
     "bytes_index_pair",
     "bytes_mismatch",
     "bytes_slice",
-    "string_to_bytes",
     "string_from_bytes",
     "string_lower",
     "string_upper",
@@ -342,9 +341,9 @@ const PURE_INTRINSICS: &[&str] = &[
 ];
 
 /// The intrinsics that own their value arguments, as a function's value
-/// parameters do: `string_from_bytes` takes over the list's buffer when its
-/// argument is the buffer's one holder (`crates/hd_wasm/DESIGN.md`
-/// §23.17), so the call consumes the list, moved in at its last use;
+/// parameters do: `string_from_bytes` takes over the raw buffer or string
+/// room it is given (`std.rt.bytes`), so the call consumes it, moved in at
+/// its last use;
 /// `thread_spawn` keeps its closure's environment in the thread's block,
 /// whose thread runs it (`module.rt.thread.spawn`).
 const OWNING_INTRINSICS: &[&str] = &["string_from_bytes", "thread_spawn"];

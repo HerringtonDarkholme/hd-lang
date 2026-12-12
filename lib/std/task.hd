@@ -12,7 +12,8 @@ use std.ops.{Fn, FnMut}
 use std.ops.AsyncDisposable
 use std.time.{Clock, Duration, Instant, ms, s, sleep}
 use std.collections.Deque
-use std.rt.{WaitCell, wait_cell, wait_signal}
+use std.rt.{AsSpan, Ptr, WaitCell, run_of_room, wait_cell, wait_signal}
+use std.collections.list_extend_run
 
 ## A configuration that wraps work and declares the resulting type.
 ## See [std-task.layer.decl](../../spec/std/task.md#r-std-task.layer.decl).
@@ -47,7 +48,8 @@ pub fn apply![T < ?Copy, U < ?Copy, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped 
 ## Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
 ## See [req.combinator.race-signature](../../spec/lang/11-requirements-and-suspension.md#r-req.combinator.race-signature).
 pub fn race![T < ?Copy](tasks...: List[Suspend[T]]) -> T:
-    let frame: Suspend[T] = race_frame(tasks)
+    owner := box(tasks)
+    let frame: Suspend[T] = race_frame(owner, owner.span_base(), owner.span_len())
     frame!()
 
 # How a `block_on` drive ended (spec/std/task.md#block-on).
@@ -116,22 +118,31 @@ fn abandon_task[T < ?Copy](task: Suspend[T]) -> void:
 # order. The first to complete is the result, and the frame then cancels
 # every other task, in order, before it completes. Cancelling the frame
 # cancels every task (r-req.combinator.cancel-children).
+# It reads the `len` tasks at `base`, which `owner` keeps; it holds a
+# count on `owner` until it is dropped.
 @intrinsic("task_race_frame")
-fn race_frame[T < ?Copy](tasks: List[Suspend[T]]) -> Suspend[T]:
+fn race_frame[T < ?Copy](owner: *List[Suspend[T]], base: Ptr[Suspend[T]], len: usize) -> Suspend[T]:
     panic("intrinsic")
 
 # The homogeneous list frame. It keeps each result at its child's index
 # and visits the waker tree's ready set, without a nested join! per child.
-# The fixed-arity join expression has a separate tuple lowering.
+# The fixed-arity join expression has a separate tuple lowering. It reads
+# the `len` tasks at `base` as `race_frame` does, and completes with the
+# address of a `room(len, size_of[T]())` holding their results in order.
 @intrinsic("task_all_frame")
-fn all_frame[T](tasks: List[Suspend[T]]) -> Suspend[List[T]]:
+fn all_frame[T](owner: *List[Suspend[T]], base: Ptr[Suspend[T]], len: usize) -> Suspend[usize]:
     panic("intrinsic")
 
 # The private flat engine shared by map_join! and the list form of join.
 # The child suspensions stay cold until the frame polls them, in list order.
 fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:
-    let frame: Suspend[List[T]] = all_frame(tasks)
-    frame!()
+    owner := box(tasks)
+    len := owner.span_len()
+    let frame: Suspend[usize] = all_frame(owner, owner.span_base(), len)
+    results := frame!()
+    let mut out: List[T] = []
+    list_extend_run(&mut out, run_of_room::[T](results, len))
+    out
 
 # Whether `result` is an `.Err` that `when` accepts.
 fn should_retry[T, E, F < FnMut(E) -> bool](result: Result[T, E], mut when: F) -> bool:
