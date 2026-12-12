@@ -58,10 +58,7 @@ impl[K < Eq & Hash, V < ?Copy] Map[K, V]:
                 match room.checked_mul(2):
                     .Some(next) => room = next
                     .None =>
-                        panic_with(
-                            "heap-exhausted",
-                            "map capacity does not fit the address space",
-                        )
+                        panic_with("heap-exhausted", "map capacity does not fit the address space")
         # The probe index and slots must fit one buffer, including its header.
         slot_bytes := u64(size_of::[MapSlot[K, V]]())
         index_bytes := u64(room) * 10
