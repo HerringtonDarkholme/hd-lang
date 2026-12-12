@@ -16,7 +16,7 @@ fn read_bound![T < Read[i32]](value: T) -> i32:
 trait Score:
     fn score(self) -> i32
 
-trait AsyncScore:
+trait AsyncScore < ?Copy:
     fn score!(self) -> i32
 
 struct Point:

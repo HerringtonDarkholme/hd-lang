@@ -4,7 +4,7 @@ fn set(target: &mut i32, value: i32) -> void:
     *target = value
 
 fn save_outer(a: &List[List[List[i32]]], saved: &mut List[List[List[i32]]]) -> usize:
-    *saved = *a
+    *saved = (*a).clone()
     0
 
 tests:

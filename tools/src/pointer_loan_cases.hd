@@ -730,7 +730,7 @@ pub fn main() -> void \$ Console:
 @@HELPERS@@
 fn probe(p: *mut Bag, alias: *Bag) -> string:
     r := &mut p.items[0]
-    copy := alias.items # panic: borrow-conflict
+    copy := alias.items.clone() # panic: borrow-conflict
     *r = fresh()
     copy[0]
 

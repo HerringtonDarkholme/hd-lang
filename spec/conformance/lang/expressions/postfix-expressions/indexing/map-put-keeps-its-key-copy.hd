@@ -13,7 +13,7 @@ pub fn main() -> void $ Console:
     put(&mut items, key, 10)
     key = Key { name: "key${2}" }
     put(&mut items, key, 20)
-    original := items
+    original := items.clone()
     put(&mut items, Key { name: "key${1}" }, 30)
     items[Key { name: "key${1}" }] += 1
     let mut numbers: Map[i32, i32] = {}

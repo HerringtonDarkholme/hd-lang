@@ -9,7 +9,7 @@ enum B:
     Done
     More(A)
 
-fn share[T < Send](value: T) -> void:
+fn share[T < ?Copy & Send](value: T) -> void:
     pass
 
 fn demo(a: A, b: B) -> void:

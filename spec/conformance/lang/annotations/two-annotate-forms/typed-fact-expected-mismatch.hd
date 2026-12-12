@@ -5,10 +5,10 @@ use std.meta.annotate
 use std.ops.Fn
 
 @annotate::[F](.Field)
-struct Fallback[F]:
+struct Fallback[F < ?Copy]:
     make: fn() -> F?
 
-fn fallback[F, G < Fn() -> F? & 'static](make: G) -> Fallback[F]:
+fn fallback[F < ?Copy, G < ?Copy & Fn() -> F? & 'static](make: G) -> Fallback[F]:
     Fallback::[F] { make: fn(): make() }
 
 fn missing_list[T]() -> List[T]?:

@@ -11,7 +11,7 @@ enum Status:
     Queued
     Shipped(tracking: string)
 
-fn by_value[T < AnyVal](value: T) -> T:
+fn by_value[T < ?Copy & AnyVal](value: T) -> T:
     value
 
 fn by_ref[T < AnyRef](value: T) -> T:

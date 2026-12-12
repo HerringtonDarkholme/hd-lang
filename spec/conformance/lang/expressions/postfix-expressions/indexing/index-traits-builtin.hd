@@ -5,7 +5,7 @@ use std.ops.{Index, IndexSet}
 fn first[T, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 
-fn reset[C < IndexSet[usize, i32]](items: &mut C) -> void:
+fn reset[C < ?Copy & IndexSet[usize, i32]](items: &mut C) -> void:
     items[0] = 0
 
 fn lead(counts: &mut List[i32], text: string) -> u8:

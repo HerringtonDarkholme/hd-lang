@@ -4,7 +4,7 @@
 use std.ops.Tuple
 use std.meta.{Structure, Field, Variant, Members, Key, Walker, Describer, Source}
 
-trait Sample:
+trait Sample < ?Copy:
     fn render(self) -> string
     fn seed(start: usize) -> Self
     fn layout() -> string

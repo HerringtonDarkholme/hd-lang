@@ -7,7 +7,7 @@ fn pushes() -> List[i64]:
     while n < 30:
         add(n)
         n += 1
-    seen
+    seen.clone()
 
 fn outer_push_is_seen() -> usize:
     let mut items: List[i64] = [1]

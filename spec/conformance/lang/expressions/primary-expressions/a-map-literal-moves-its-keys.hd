@@ -13,7 +13,7 @@ fn both(a: string) -> Map[(string, i64), i64]:
     { (a, 1): 5, (b, 1): 7 }
 
 fn lists(a: List[i64]) -> Map[string, List[i64]]:
-    { "x": a, "y": [a[0] + 1] }
+    { "x": a.clone(), "y": [a[0] + 1] }
 
 pub fn main() -> void $ Console:
     k := key_of("a")

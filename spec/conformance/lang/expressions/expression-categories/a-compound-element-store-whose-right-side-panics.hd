@@ -9,7 +9,7 @@ fn add(tape: &mut Tape, divisor: i32) -> void:
 
 pub fn main() -> void $ Console:
     let mut tape = Tape {}
-    shared := tape.cells
+    shared := tape.cells.clone()
     add(&mut tape, 5)
     println("${tape.cells[1]} ${shared[1]}")
     add(&mut tape, 0)

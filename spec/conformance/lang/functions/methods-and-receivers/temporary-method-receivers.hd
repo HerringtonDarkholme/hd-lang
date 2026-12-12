@@ -40,7 +40,7 @@ impl Builder:
         self
 
     fn finish(&self) -> List[string]:
-        self.args
+        self.args.clone()
 
 struct Appender:
     into: *mut List[i32]

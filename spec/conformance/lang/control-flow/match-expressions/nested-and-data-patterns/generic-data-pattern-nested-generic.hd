@@ -9,7 +9,7 @@ struct Pair[A, B]:
 struct Line[T]:
     start: Pair[T, string]
 
-struct Batch[T]:
+struct Batch[T < ?Copy]:
     items: T
     label: string
 

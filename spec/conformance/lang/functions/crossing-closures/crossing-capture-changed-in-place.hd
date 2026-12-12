@@ -5,7 +5,6 @@ use std.meta.Wire
 fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
     code()
 
-fn demo() -> usize:
+fn demo() -> void:
     let mut items: List[i32] = []
     run(fn() -> void: items.push(1)) # diagnostic: crossing-capture-written
-    items.len()

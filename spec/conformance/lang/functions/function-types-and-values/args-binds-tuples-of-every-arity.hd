@@ -7,7 +7,7 @@
 # expect-stdout: u0
 use std.ops.{Fn, SuspendFn, Tuple}
 
-fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args...: Args) -> O $ R:
+fn call[Args < ?Copy & Tuple, O < ?Copy, $ R](f: Fn[Args, O, $ R], args...: Args) -> O $ R:
     f(args...)
 
 fn through[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:

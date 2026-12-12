@@ -2,7 +2,7 @@ use std.meta.inline
 use std.testing.assert_equal
 
 @inline(.Never)
-fn same[T](value: T) -> T:
+fn same[T < ?Copy](value: T) -> T:
     value
 
 @inline(.Never)
@@ -110,7 +110,7 @@ pub fn main() -> void:
     assert_equal(saved, word(13))
     assert_equal(changed, word(14))
     values := [word(15), word(16)]
-    assert_equal(same(values)[1], word(16))
+    assert_equal(same(values.clone())[1], word(16))
     assert_equal(values[0], word(15))
     let mut point = box(Point { n: 17 })
     assert_equal(weaken(point).n, 17)
