@@ -77,7 +77,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Store [$2] %2 : ()
 >   %63 = Block %60 : usize
-    let mut cursor = items.iter()
+    let mut cursor = items.into_iter()
 >   %5 = Read copy [$2] : List[string]
 >   %6 = Retain %5 Value #0 : ()
 >   %7 = Store [$8] %5 : ()

@@ -64,9 +64,9 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %0 = Read [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
 >   %28 = Block %27 : usize
-    let mut cursor = items.iter()
+    let mut cursor = items.into_iter()
 >   %2 = Read [$2] : List[string]
->   %3 = Call std/iter/Iterable.iter for List[string] [string] via Impl (%2) : ListIter[string]
+>   %3 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%2) : ListIter[string]
 >   %4 = Store [$3] %3 : ()
     items.push(s)
 >   %5 = Read [$2] : List[string]

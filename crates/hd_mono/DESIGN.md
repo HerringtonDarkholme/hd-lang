@@ -309,7 +309,7 @@ loop holds its source value: a copy of a place's collection shares its
 initial buffer, and changes copy that buffer first (`flow.for.snapshot`);
 the ownership passes lend it when nothing in the loop changes the place.
 A fresh source is owned by the loop. Iterator-protocol loops instead
-call `iter`/`next` and match the optional item. No specialized counted-loop
+call `into_iter`/`next` and match the optional item. No specialized counted-loop
 tags remain for emission to interpret.
 
 **Checks.** TIR holds no check sequences; emission adds them by profile.

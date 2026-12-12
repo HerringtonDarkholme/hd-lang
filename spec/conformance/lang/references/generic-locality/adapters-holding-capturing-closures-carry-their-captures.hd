@@ -26,15 +26,15 @@ fn set[F < FnMut() -> void & 'a, 'a](b: &mut Button[F, 'a], f: F) -> void:
 
 impl Shift:
     fn apply(&self, xs: List[i32]) -> List[i32]:
-        xs.iter().map(fn(x: i32) -> i32: x + self.offset).collect()
+        xs.into_iter().map(fn(x: i32) -> i32: x + self.offset).collect()
 
 fn count(xs: List[i32], c: &Counter) -> i32:
     let total: i32 = xs.clone()
-        .iter()
+        .into_iter()
         .filter(fn(x: &i32) -> bool: x > c.n)
         .map(fn(x: i32) -> i32: x * c.n)
         .sum()
-    let mut it = xs.iter().map(fn(x: i32) -> i32: x + c.n)
+    let mut it = xs.into_iter().map(fn(x: i32) -> i32: x + c.n)
     total + it.next().unwrap_or(+0)
 
 fn clicks(a: &mut Counter, d: &mut Counter) -> void:

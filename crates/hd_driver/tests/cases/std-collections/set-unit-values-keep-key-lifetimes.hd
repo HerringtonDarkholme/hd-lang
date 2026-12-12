@@ -34,5 +34,5 @@ pub fn main() -> void $ Console:
     assert_equal(removed.next(), .Some("key-1"))
     assert_equal(removed.count(), 38)
     assert(copied.is_empty())
-    assert_equal(saved_words.iter().count(), 40)
+    assert_equal(saved_words.into_iter().count(), 40)
     println("set keys preserved")

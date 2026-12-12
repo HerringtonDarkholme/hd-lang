@@ -82,9 +82,9 @@ fn twice(xs: List[string]) -> usize:
 >   local $7 x: string [read assigned captured]
 >   %0 = Store [$1] 0:usize : ()
 >   %54 = Block %53 : usize
-    for x in xs.iter():
+    for x in xs.into_iter():
 >   %1 = Read [$0] : List[string]
->   %2 = Call std/iter/Iterable.iter for List[string] [string] via Impl (%1) : ListIter[string]
+>   %2 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%1) : ListIter[string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut ListIter[string]
 >   %5 = Store [$3] %4 : ()
@@ -105,9 +105,9 @@ fn twice(xs: List[string]) -> usize:
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
-    for x in xs.iter():
+    for x in xs.into_iter():
 >   %27 = Read [$0] : List[string]
->   %28 = Call std/iter/Iterable.iter for List[string] [string] via Impl (%27) : ListIter[string]
+>   %28 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%27) : ListIter[string]
 >   %29 = Store [$5] %28 : ()
 >   %30 = Ref mut local [$5] : &mut ListIter[string]
 >   %31 = Store [$6] %30 : ()

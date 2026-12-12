@@ -4421,7 +4421,7 @@ impl Ck<'_, '_> {
         })
     }
 
-    /// `for p in e: body` over the iterator protocol: `iter` (unless `e`
+    /// `for p in e: body` over the iterator protocol: `into_iter` (unless `e`
     /// is already an `Iterator`), then a loop around `next` and a match on
     /// its option (`crates/hd_tir/DESIGN.md` "What The Checker Desugars").
     fn for_expr(&mut self, e: NodeRef<'_>, want: Option<Ty>) -> StageResult<(Ref, Ty)> {
@@ -4471,7 +4471,7 @@ impl Ck<'_, '_> {
         let st_r = self.infer.resolve(pool, st);
         let st_i = st_r;
         // A source whose type a waiting call or projection fixes, such as
-        // `(1..4).iter()`'s cursor, is learned now, as a receiver's is.
+        // `(1..4).into_iter()`'s cursor, is learned now, as a receiver's is.
         let st_i = if matches!(pool.get(st_i), TyData::Infer(_))
             && self.infer.kind_of(pool, st_i) == Some(VarKind::General)
             && self.learn_waiting(st_i)?
@@ -4529,7 +4529,7 @@ impl Ck<'_, '_> {
         }
         let (referent, writable) = self.ref_of(st_i).unwrap_or((st_i, false));
         let mut direct = self.iterator_item(referent)?;
-        // A cursor over open literals, such as `(1..4).iter()`'s
+        // A cursor over open literals, such as `(1..4).into_iter()`'s
         // `RangeIter[?]`, whose `Iterator` impl waits on their type: its
         // literals take their defaults, as a literal does once a member is
         // asked of it.
@@ -4578,7 +4578,10 @@ impl Ck<'_, '_> {
                 {
                     return Ok(self.poison_value(e));
                 }
-                let method = self.cx.names.member(iterable, PathKind::Member, "iter");
+                let method = self
+                    .cx
+                    .names
+                    .member(iterable, PathKind::Member, "into_iter");
                 // The one impl over every integer type names the std
                 // cursor, so its type is known before the element type is
                 // (`flow.for.range.cursor`).
@@ -4600,12 +4603,13 @@ impl Ck<'_, '_> {
                     .call(&c, &[sr], hd_tir::ir::Providers::None, it_t, src.index());
                 (self.cursor_ref(r, it_t, src), it_t, et)
             }
-            // `flow.for.iterable.cursor`: `iter` gives the type's own
+            // `flow.for.iterable.cursor`: `into_iter` gives the type's own
             // cursor, `Self::IntoIter`, which the loop owns as a writable
             // copy and advances with no trait value.
             _ => {
                 let iterable = self.cx.names.known.iterable;
-                let (r, t, args) = self.trait_call_inferred(iterable, "iter", sr, st, &[], src)?;
+                let (r, t, args) =
+                    self.trait_call_inferred(iterable, "into_iter", sr, st, &[], src)?;
                 let t = self.normalize_deep(t)?;
                 let t = self.resolved(self.infer.resolve(pool, t));
                 // A source already reported, or one with no `Iterable`
@@ -4631,7 +4635,7 @@ impl Ck<'_, '_> {
         let cur = self.b.get(itl, it_ref, e.index());
         // The language protocol calls Iterator.next, independently of
         // lexical method imports or unrelated inherent methods with that name
-        // (flow.for.iterator.next.trait), as `iter` above calls Iterable.iter.
+        // (flow.for.iterator.next.trait), as `into_iter` above calls Iterable.into_iter.
         let (next, nt) =
             self.trait_call_args(self.cx.names.known.iterator, "next", cur, it_ty, &[], e)?;
         let _ = nt;

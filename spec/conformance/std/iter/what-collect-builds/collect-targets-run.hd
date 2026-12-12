@@ -14,28 +14,28 @@ tests:
     use std.testing.assert_equal
 
     it("the last value of an equal key wins"):
-        let entries: Map[string, i32] = [("a", +1), ("b", +2), ("a", +3)].iter().collect()
+        let entries: Map[string, i32] = [("a", +1), ("b", +2), ("a", +3)].into_iter().collect()
         assert_equal(entries.len(), 2, reason="one entry per key")
         assert_equal(entries.get("a"), .Some(3), reason="last value")
         assert_equal(entries.get("b"), .Some(2), reason="one value")
 
     it("a Result target stops at the first error"):
-        source := box(["1", "x", "22", "333"].iter())
+        source := box(["1", "x", "22", "333"].into_iter())
         let parsed: Result[List[usize], string] = source.by_ref().map(parse_digit).collect()
         assert_equal(parsed, .Err("bad"), reason="first error")
         assert_equal(source.collect::[List[_]]().len(), 2, reason="the rest is unread")
 
     it("a Result target collects every Ok payload"):
-        let parsed: Result[List[usize], string] = ["1", "22"].iter().map(parse_digit).collect()
+        let parsed: Result[List[usize], string] = ["1", "22"].into_iter().map(parse_digit).collect()
         assert_equal(parsed, .Ok([1, 2]), reason="all payloads")
 
     it("an optional target stops at the first None"):
-        let found: List[usize]? = ["a", "x", "b"].iter().map(find).collect()
+        let found: List[usize]? = ["a", "x", "b"].into_iter().map(find).collect()
         assert_equal(found, .None, reason="first None")
-        let all: List[usize]? = ["a", "bb"].iter().map(find).collect()
+        let all: List[usize]? = ["a", "bb"].into_iter().map(find).collect()
         assert_equal(all, .Some([1, 2]), reason="all values")
 
     it("a List target drains the source"):
-        let mut source = [1, 2, 3].iter()
+        let mut source = [1, 2, 3].into_iter()
         copied := source.collect::[List[_]]()
         assert_equal(copied, [1, 2, 3], reason="in order")

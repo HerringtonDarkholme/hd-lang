@@ -4,7 +4,7 @@ fn read(fallback: &i32) -> i32:
     let mut kept = fallback
     if *fallback > 0:
         value := +7
-        it := [&value].iter()
+        it := [&value].into_iter()
         for x in it:
             kept = x
     *kept # diagnostic: local-reference-outlives-local

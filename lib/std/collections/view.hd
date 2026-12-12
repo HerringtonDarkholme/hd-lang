@@ -47,10 +47,10 @@ impl[T] Index[usize] for ListView[T]:
 
 impl[T] Iterable[T] for ListView[T]:
     type IntoIter = ListViewIter[T]
-    fn iter(self) -> ListViewIter[T]:
+    fn into_iter(self) -> ListViewIter[T]:
         ListViewIter { view: self, at: self.start, end: self.end }
 
-## The cursor of a view's `iter`: the view's elements in order, each read from the snapshot.
+## The cursor of a view's `into_iter`: the view's elements in order, each read from the snapshot.
 ## See [std-collections.view.iter](../../../spec/std/collections.md#r-std-collections.view.iter).
 pub struct ListViewIter[T]:
     view: ListView[T]

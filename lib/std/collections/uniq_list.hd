@@ -170,7 +170,7 @@ impl[T < ?Copy] UniqList[T]:
     ## Moves every item from `other` onto the end, in iteration order.
     ## See [std-collections.uniq-list.extend](../../../spec/std/collections.md#r-std-collections.uniq-list.extend).
     pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
-        let mut cursor = other.iter()
+        let mut cursor = other.into_iter()
         while true:
             match cursor.next():
                 .Some(item) => self.push(item)
@@ -715,7 +715,7 @@ impl[T < ?Copy] Iterator[T] for UniqListIntoIter[T]:
 
 impl[T < ?Copy] Iterable[T] for UniqList[T]:
     type IntoIter = UniqListIntoIter[T]
-    fn iter(self) -> UniqListIntoIter[T]:
+    fn into_iter(self) -> UniqListIntoIter[T]:
         end := self.len
         UniqListIntoIter::[T] { buffer: self.buffer, at: 0, end: end }
 
@@ -723,14 +723,14 @@ impl[T < ?Copy, 'a] Iterable[&'a T] for &'a UniqList[T]:
     type IntoIter = UniqListIter[T, 'a]
     ## `for x in &list` yields a shared reference to each element in order.
     ## See [std-collections.uniq-list.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.iterable-ref).
-    fn iter(self) -> UniqListIter[T, 'a]:
+    fn into_iter(self) -> UniqListIter[T, 'a]:
         UniqListIter { items: self, at: 0, end: self.len }
 
 impl[T < ?Copy, 'a] Iterable[&'a mut T] for &'a mut UniqList[T]:
     type IntoIter = UniqListIterMut[T, 'a]
     ## `for x in &mut list` yields a writable reference to each element in order.
     ## See [std-collections.uniq-list.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.iterable-ref).
-    fn iter(self) -> UniqListIterMut[T, 'a]:
+    fn into_iter(self) -> UniqListIterMut[T, 'a]:
         end := self.len
         UniqListIterMut { items: self, at: 0, end: end }
 

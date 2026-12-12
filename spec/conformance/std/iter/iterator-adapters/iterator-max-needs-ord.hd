@@ -4,7 +4,7 @@ struct Point:
     x: i32
 
 fn count_points(points: List[Point]) -> usize:
-    points.iter().count()
+    points.into_iter().count()
 
 fn largest(points: List[Point]) -> Point?:
-    points.iter().max() # diagnostic: unsatisfied-trait-bound
+    points.into_iter().max() # diagnostic: unsatisfied-trait-bound

@@ -14,5 +14,5 @@ pub fn main() -> void:
     expected := ["fir", "sec"]
     assert(
         found.len() != expected.len()
-        || expected.iter().enumerate().all(fn(pair): found[pair._0].contains(pair._1))
+        || expected.into_iter().enumerate().all(fn(pair): found[pair._0].contains(pair._1))
     )

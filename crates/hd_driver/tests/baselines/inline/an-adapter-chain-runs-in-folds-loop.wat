@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $kept#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
-    ;; 9 |     items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
     local.get $env
     i32.load $heap offset=4
     local.set $env
@@ -99,7 +99,7 @@
     return_call $"println[i32]"
   )
   (func $kept'2 (param $items i32) (param $r i32) (result i32) (local $t0 i32)
-    ;; 9 |     items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
     local.get $items
     i32.load $heap
     local.tee $items
@@ -184,7 +184,7 @@
     i32.const 0
   )
   (func $kept#2 (param $env i32) (param $y i32) (param $ctx i32) (result i32)
-    ;; 9 |     items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
     local.get $y
     i32.load $heap
     i32.const 2
@@ -205,7 +205,7 @@
     i32.add
   )
   (func $kept#3 (param $env i32) (param $a i32) (param $y i32) (param $ctx i32) (result i32)
-    ;; 9 |     items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
     local.get $a
     local.get $y
     i32.add
@@ -314,7 +314,7 @@
     global.set $stack
   )
   (func $kept'1 (param $items i32) (param $r i32) (result i32) (local $t0 i32)
-    ;; 9 |     items.iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
+    ;; 9 |     items.into_iter().map(fn(x): x * 3 + r).filter(fn(y): y % 2 == 0).fold(+0, fn(a, y): (a + y) % 1_000_003)
     local.get $items
     i32.load $heap offset=4
     local.set $t0

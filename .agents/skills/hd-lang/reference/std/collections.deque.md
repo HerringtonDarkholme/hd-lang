@@ -4,7 +4,7 @@
 
 - [`Deque`](#Deque): A double-ended queue: pushes and pops at both ends, in amortized constant time.
 - [`DequeDrain`](#DequeDrain): The cursor `Deque.drain` returns: the removed elements, front first.
-- [`DequeIter`](#DequeIter): The cursor of a deque's `iter`: its elements front to back.
+- [`DequeIter`](#DequeIter): The cursor of a deque's `into_iter`: its elements front to back.
 
 <a id="Deque"></a>
 ## `Deque`
@@ -310,7 +310,7 @@ pub struct DequeIter[T]:
     # private fields omitted
 ```
 
-The cursor of a deque's `iter`: its elements front to back.
+The cursor of a deque's `into_iter`: its elements front to back.
 See [std-collections.deque.iter](../../../spec/std/collections.md#r-std-collections.deque.iter).
 
 <a id="DequeIter.rev"></a>

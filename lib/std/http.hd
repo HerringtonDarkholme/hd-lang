@@ -1337,7 +1337,7 @@ fn parse_response_cookie(text: &string) -> Cookie?:
         secure: false,
         http_only: false,
     }
-    for part in parts.iter().skip(1):
+    for part in parts.into_iter().skip(1):
         let (key, value) = part.trim().split_once("=").unwrap_or((part.trim(), ""))
         setting := value.trim()
         match header_ascii_lower(&key):
@@ -1784,7 +1784,7 @@ impl CookieJar:
                 .Some(age) => expires = now.unix_milliseconds().checked_add(age.as_milliseconds())
                 .None => pass
             let index = self.cookies.len()
-            for (at, old) in self.cookies.iter().enumerate():
+            for (at, old) in self.cookies.into_iter().enumerate():
                 if old.name == cookie.name && old.domain == domain && old.path == path:
                     index = at
                     break

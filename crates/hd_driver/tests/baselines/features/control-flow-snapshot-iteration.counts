@@ -22,7 +22,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 > app/main/cursor_then_push
 >   release std.iter.ListIter[string] [items] (last use)
 >   release List[string] (last use)
-    let mut cursor = items.iter()
+    let mut cursor = items.into_iter()
 >   retain List[string] (stored)
     items.push(s)
 >   unique List[string] (may be shared)

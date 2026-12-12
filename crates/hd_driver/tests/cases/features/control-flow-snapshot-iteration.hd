@@ -13,7 +13,7 @@ fn doubled(values: List[string]) -> List[string]:
 
 fn cursor_then_push(values: List[string], s: string) -> usize:
     let mut items = values
-    let mut cursor = items.iter()
+    let mut cursor = items.into_iter()
     items.push(s)
     match cursor.next():
         .Some(first) => first.len() + items.len()

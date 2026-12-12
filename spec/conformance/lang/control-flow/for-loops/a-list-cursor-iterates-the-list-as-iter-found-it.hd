@@ -1,7 +1,7 @@
-# test: a list cursor iterates the list as iter found it: a push before its first next, after it, or after it was exhausted changes the list but not the cursor, and nothing panics
+# test: a list cursor iterates the list as into_iter found it: a push before its first next, after it, or after it was exhausted changes the list but not the cursor, and nothing panics
 # Spec 06 Iterator Snapshots: flow.for.cursor.snapshot.
 fn grow(values: &mut List[i32]) -> List[i32?]:
-    let mut iterator = values.iter()
+    let mut iterator = values.into_iter()
     values.push(4)
     let mut seen: List[i32?] = []
     for _ in 0..4:
@@ -22,7 +22,7 @@ tests:
 
     it("a push after the cursor was exhausted"):
         let mut items: List[i32] = [+1]
-        let mut cursor = items.iter()
+        let mut cursor = items.into_iter()
         assert_equal(cursor.next(), .Some(+1), reason="the one element")
         assert_equal(cursor.next(), .None, reason="exhausted")
         items.push(+2)
@@ -31,7 +31,7 @@ tests:
 
     it("pushes that grow the list several times"):
         let mut items: List[i32] = [+1, 2]
-        let mut cursor = items.iter()
+        let mut cursor = items.into_iter()
         _ := cursor.next()
         for n in 0..40:
             items.push(+0)

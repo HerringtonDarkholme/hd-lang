@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $twice (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $x.1 i32)
-    ;; 27 |     for x in xs.iter():
+    ;; 27 |     for x in xs.into_iter():
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
@@ -52,7 +52,7 @@
             local.get $x.1
             i32.add
             local.set $n
-    ;; 27 |     for x in xs.iter():
+    ;; 27 |     for x in xs.into_iter():
             br 1
           end
           block
@@ -62,7 +62,7 @@
         br 0
       end
     end
-    ;; 29 |     for x in xs.iter():
+    ;; 29 |     for x in xs.into_iter():
     local.get $xs
     i32.load $heap offset=4
     local.set $t0
@@ -107,7 +107,7 @@
             local.get $t1
             i32.add
             local.set $n
-    ;; 29 |     for x in xs.iter():
+    ;; 29 |     for x in xs.into_iter():
             br 1
           end
           block

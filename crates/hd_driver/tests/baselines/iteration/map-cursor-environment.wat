@@ -4,7 +4,7 @@
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $cursor (param $values i32) (result i32 i32) (local $t0 i32)
-    ;; 8 |     values.iter()
+    ;; 8 |     values.into_iter()
     i32.const 12
     i32.const 32770
     call $rt:new/class-2

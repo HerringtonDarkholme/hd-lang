@@ -44,7 +44,7 @@ pub fn main() -> void $ Console:
         (18446744073709551610u64..).step_by(2).take(3).collect::[List[u64]](),
         [18446744073709551610u64, 18446744073709551612u64, 18446744073709551614u64],
     )
-    let mut consumed = (0u8..).iter()
+    let mut consumed = (0u8..).into_iter()
     assert_equal(consumed.next(), .Some(0u8))
     assert_equal(consumed.step_by(3).take(3).collect::[List[u8]](), [1u8, 4, 7])
     check(-2i64, 3i64, 2, [-2i64, 0, 2])

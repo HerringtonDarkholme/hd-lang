@@ -132,5 +132,5 @@ tests:
         assert_equal(contents(queue), [7, 2, 4, 5, 1], reason="swap")
         assert(queue.contains(&5), reason="contains")
         assert(!queue.contains(&3), reason="does not contain")
-        let words: Deque[string] = ["a", "b"].iter().collect()
+        let words: Deque[string] = ["a", "b"].into_iter().collect()
         assert(words.contains(&"b"), reason="contains a string")

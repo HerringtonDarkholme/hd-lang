@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $names (param $xs i32) (result i32 i32 i32) (local $t0 i32)
-    ;; 9 |     xs.iter()
+    ;; 9 |     xs.into_iter()
     local.get $xs
     i32.load $heap
     local.tee $xs

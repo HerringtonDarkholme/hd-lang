@@ -20,7 +20,7 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
         for i in 0..20 {
             let _ = write!(
                 src,
-                "fn chain{i}(xs: List[W]) -> i64:\n    xs.iter().filter(fn(w): w.weight % 3 == {}).map(fn(w): w.weight * i64(w.id + {i})).sum::[i64]()\n\n",
+                "fn chain{i}(xs: List[W]) -> i64:\n    xs.into_iter().filter(fn(w): w.weight % 3 == {}).map(fn(w): w.weight * i64(w.id + {i})).sum::[i64]()\n\n",
                 i % 3
             );
         }

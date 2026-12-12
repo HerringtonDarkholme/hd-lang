@@ -1532,7 +1532,7 @@ struct Shift:
 
 impl Shift:
     fn apply(&self, xs: List[i32]) -> List[i32]:
-        xs.iter().map(fn(x: i32) -> i32: x + self.offset).collect()  # the adapter holds self
+        xs.into_iter().map(fn(x: i32) -> i32: x + self.offset).collect()  # the adapter holds self
 ```
 
 1. r[ref.generic.outlives] A type parameter may be bounded by one lifetime that is in scope, as in `F < FnMut() -> void & 'a`. Its argument may hold local references of that lifetime.
@@ -1549,7 +1549,7 @@ impl Shift:
 12. r[ref.generic.outlives.argument-result.own] A position of the bound's result that no type parameter fills, as the suspension of `Suspend[U]`, may go anywhere the callee puts one. Each such position in the call's result, or behind a `&mut` argument, holds the captured origins.
 13. r[ref.generic.outlives.argument-result.static] A value the closure returns at a position of a type parameter bounded by `'static` must hold no local reference. Error: `local-reference-escapes`.
 14. r[ref.generic.outlives.argument-result.call] A call of a function value holds, in each result position with no source, what the value captured. With `g := same(f)`, `g()` holds what `f` captured.
-15. r[ref.generic.outlives.instance] A function type that a type argument puts inside another type, as `F` in `MapIter[I, T, U, F]` or `Plain[F]`, is a position of that type. It holds what its closure captured, so a result such as `xs.iter().map(...)` carries the captures and follows [`ref.generic.outlives.read`](#r-ref.generic.outlives.read).
+15. r[ref.generic.outlives.instance] A function type that a type argument puts inside another type, as `F` in `MapIter[I, T, U, F]` or `Plain[F]`, is a position of that type. It holds what its closure captured, so a result such as `xs.into_iter().map(...)` carries the captures and follows [`ref.generic.outlives.read`](#r-ref.generic.outlives.read).
 16. r[ref.generic.outlives.written] A function type written inside another type of a parameter, as in `Option[fn() -> void]` or `MapIter[ListIter[i32], i32, i32]`, holds no captured origins. Passing a value whose function value there captures local references is an error. Error: `local-reference-escapes`.
 
 ```text

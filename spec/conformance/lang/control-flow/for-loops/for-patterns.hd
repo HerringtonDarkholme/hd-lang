@@ -20,7 +20,7 @@ fn weights(scores: Map[string, i32]) -> i32:
 
 fn nested(pairs: List[(Point, i32)]) -> i32:
     let sum = +0
-    for (Point { x, y: _ }, weight) in pairs.iter():
+    for (Point { x, y: _ }, weight) in pairs.into_iter():
         sum = sum + x * weight
     sum
 

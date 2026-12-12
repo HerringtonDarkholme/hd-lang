@@ -65,7 +65,7 @@ tests:
             )
 
     it("copies and sorted lists stay independent during later sifts"):
-        let mut original = [+3, 9, 2, 9, -1].iter().collect::[Heap[i32]]()
+        let mut original = [+3, 9, 2, 9, -1].into_iter().collect::[Heap[i32]]()
         let mut copy = original
         let mut sorted = original.to_sorted_list()
         assert_equal(original.pop(), .Some(9), reason="remove from original")

@@ -6,9 +6,9 @@ trait Logger:
 
 fn above_level(values: List[i32]) -> List[i32] $ Logger:
     let logger: *dyn Logger = $.use(Logger)
-    values.iter().filter(fn(value): value > logger.level()).collect()
+    values.into_iter().filter(fn(value): value > logger.level()).collect()
 
 fn scoped(values: List[i32], logger: *dyn Logger) -> List[i32]:
     $.with(Logger=logger):
         let captured: *dyn Logger = $.use(Logger)
-        values.iter().filter(fn(value): value > captured.level()).collect()
+        values.into_iter().filter(fn(value): value > captured.level()).collect()

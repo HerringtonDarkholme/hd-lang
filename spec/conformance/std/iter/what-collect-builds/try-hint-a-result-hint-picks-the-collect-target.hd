@@ -7,7 +7,7 @@ fn parse(text: string) -> Result[i32, string]:
     .Ok(+7)
 
 fn all(items: List[string]) -> Result[List[i32], string]:
-    let xs: List[i32] = items.iter().map(parse).collect()?
+    let xs: List[i32] = items.into_iter().map(parse).collect()?
     .Ok(xs)
 
 pub fn main() -> void $ Console:

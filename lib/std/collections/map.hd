@@ -75,7 +75,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## Empties this map and yields its entries while borrowing it.
     ## See [std-collections.map.drain](../../../spec/std/collections.md#r-std-collections.map.drain).
     pub fn drain['a](&'a mut self) -> MapDrain[K, V, 'a]:
-        entries := self.iter()
+        entries := self.into_iter()
         for (key, _) in *self:
             _ := self.remove(*key)
         MapDrain { items: self, entries: entries }
@@ -96,12 +96,12 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## A lazy cursor over a snapshot of the map's keys, in iteration order.
     ## See [std-collections.map.keys.cursor](../../../spec/std/collections.md#r-std-collections.map.keys.cursor).
     pub fn keys(&self) -> MapKeys[K, V]:
-        MapKeys { entries: self.iter() }
+        MapKeys { entries: self.into_iter() }
 
     ## A lazy cursor over a snapshot of the map's values, in iteration order.
     ## See [std-collections.map.values.cursor](../../../spec/std/collections.md#r-std-collections.map.values.cursor).
     pub fn values(&self) -> MapValues[K, V]:
-        MapValues { entries: self.iter() }
+        MapValues { entries: self.into_iter() }
 
     ## True exactly when the map has no entries.
     ## See [std-collections.map.is-empty](../../../spec/std/collections.md#r-std-collections.map.is-empty).

@@ -17,10 +17,16 @@ tests:
         let mut taken = 0
         let mut flat = 0
         xs := [1, 2, 3, 4]
-        let doubled: List[usize] = xs.iter().map(fn(x): counted(&mut mapped, x * 2)).collect()
-        let evens: List[usize] = xs.iter().filter(fn(x): counted(&mut kept, *x) % 2 == 0).collect()
-        let small: List[usize] = xs.iter().take_while(fn(x): counted(&mut taken, *x) < 3).collect()
-        let pairs: List[usize] = xs.iter().flat_map(fn(x): [counted(&mut flat, x), x]).collect()
+        let doubled: List[usize] = xs.into_iter().map(fn(x): counted(&mut mapped, x * 2)).collect()
+        let evens: List[usize] = xs.into_iter()
+            .filter(fn(x): counted(&mut kept, *x) % 2 == 0)
+            .collect()
+        let small: List[usize] = xs.into_iter()
+            .take_while(fn(x): counted(&mut taken, *x) < 3)
+            .collect()
+        let pairs: List[usize] = xs.into_iter()
+            .flat_map(fn(x): [counted(&mut flat, x), x])
+            .collect()
         assert_equal(doubled, [2, 4, 6, 8])
         assert_equal(evens, [2, 4])
         assert_equal(small, [1, 2])

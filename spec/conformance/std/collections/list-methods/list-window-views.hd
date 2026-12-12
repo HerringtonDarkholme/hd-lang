@@ -3,7 +3,7 @@
 use std.collections.ListView
 
 fn total(window: ListView[i32]) -> i32:
-    window.iter().sum()
+    window.into_iter().sum()
 
 tests:
     use std.testing.assert_equal
@@ -68,7 +68,7 @@ tests:
     it("length changes do not reach iterators from a window"):
         let mut items = [+1, +2]
         windows := items.windows(1)
-        let mut iterator = windows[0].iter()
+        let mut iterator = windows[0].into_iter()
         items.push(+3)
         assert_equal(iterator.next(), .Some(+1), reason="the iterator keeps its snapshot")
         assert_equal(iterator.next(), .None, reason="the window has one element")

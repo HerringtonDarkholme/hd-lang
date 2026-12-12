@@ -1,7 +1,7 @@
 # @dump: stdout
 pub fn main() -> void $ Console:
     let mut v: List[i32] = [1, 2]
-    let mut it = v.iter()
+    let mut it = v.into_iter()
     _ := v.pop()
     _ := v.pop()
     println(it.next().unwrap_or(-1))

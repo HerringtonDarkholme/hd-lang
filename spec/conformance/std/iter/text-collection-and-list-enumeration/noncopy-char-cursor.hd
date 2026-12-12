@@ -11,4 +11,4 @@ tests:
         let mut items = UniqList::[char].new()
         items.push('é')
         items.push('🚀')
-        assert_equal(collected(Iterable::[char]::iter(items)), "é🚀")
+        assert_equal(collected(Iterable::[char]::into_iter(items)), "é🚀")

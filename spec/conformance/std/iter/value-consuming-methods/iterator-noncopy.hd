@@ -29,11 +29,11 @@ tests:
     use std.testing.assert_equal
 
     it("last moves the final payload"):
-        final := Iterable::[Ticket]::iter(tickets()).last().unwrap()
+        final := Iterable::[Ticket]::into_iter(tickets()).last().unwrap()
         assert_equal(final.label, "b")
 
     it("position consumes noncopy payloads and leaves the rest"):
-        let mut cursor = Iterable::[Ticket]::iter(tickets())
+        let mut cursor = Iterable::[Ticket]::into_iter(tickets())
         assert_equal(cursor.position(fn(ticket): ticket.label == "a"), .Some(0))
         assert_equal(cursor.next().unwrap().label, "b")
 
@@ -41,7 +41,7 @@ tests:
         let mut labels: List[string] = []
         each(
             mapped(
-                Iterable::[Ticket]::iter(tickets()),
+                Iterable::[Ticket]::into_iter(tickets()),
                 fn(ticket: Ticket) -> Ticket?: .Some(ticket)
             ),
             fn(ticket: Ticket) -> void: labels.push(ticket.label)

@@ -3,7 +3,7 @@
 # @helper: std/iter/impl FromIterator[char] for string.from_iter
 # expected: string collection feeds one growing UTF-8 builder; List.enumerate reuses the existing snapshot adapter.
 fn text(values: List[char]) -> string:
-    values.iter().collect()
+    values.into_iter().collect()
 
 fn indexed(values: List[i32]) -> usize?:
     let mut cursor = values.enumerate()

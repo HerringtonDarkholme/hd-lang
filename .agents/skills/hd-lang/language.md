@@ -280,7 +280,7 @@ for price in &mut prices:               # change each element in place
     *price += 1
 evens := [for i in 0..6 if i % 2 == 0 => i * 10]    # `0..6` stops before 6; `0..=6` includes it
 lengths := {for name in more => name: name.len()}
-let fees: List[i32] = prices.iter().filter(fn(p): p >= 200).map(fn(p): p / 10).collect()
+let fees: List[i32] = prices.into_iter().filter(fn(p): p >= 200).map(fn(p): p / 10).collect()
 # prints `many jam`, then: Option.None Ada 5 one 18 [101, 251] [0, 20, 40] 3 [25]
 println("${debug(maybe)} ${first[0]} ${pair._0} ${pair._1} $total ${debug(prices)} ${debug(evens)} ${lengths["Ada"]} ${debug(fees)}")
 ```
@@ -288,12 +288,12 @@ println("${debug(maybe)} ${first[0]} ${pair._0} ${pair._1} $total ${debug(prices
 - A list loop gives copies, and walks the list as it was when it began.
   Pass `*count` where a function wants a map value itself. A comprehension
   puts clauses first, then `=>` and the value; `[for a in xs for b in ys => a * b]`.
-- `iter()` starts a lazy chain: `map` and `filter` describe work, and
+- `into_iter()` starts a lazy chain: `map` and `filter` describe work, and
   `collect`, `sum`, `count` or a `for` loop runs it. A `filter` callback
   takes a reference, a `map` callback the value. Eager list helpers skip
-  `iter()`: `xs.map(f)`, `xs.filter(f)`, `xs.any(f)`, `xs.find(f)`.
+  `into_iter()`: `xs.map(f)`, `xs.filter(f)`, `xs.any(f)`, `xs.find(f)`.
 - `collect`, `sum` and `product` need a result type from a `let` annotation,
-  the return type, or `::[T]` (`xs.iter().sum::[i32]()`), else `cannot-infer-type`.
+  the return type, or `::[T]` (`xs.into_iter().sum::[i32]()`), else `cannot-infer-type`.
 
 ## Data: structs, enums, match
 

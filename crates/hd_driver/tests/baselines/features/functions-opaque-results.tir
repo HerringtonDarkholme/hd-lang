@@ -7,10 +7,10 @@
 # `next` returns an owned string option: the Some result is released after
 # `x.len()`. The proven None exit takes no payload count.
 fn names(xs: &List[string]) -> impl Iterator[string]:
-    xs.iter()
+    xs.into_iter()
 > app/main/names
 >   %0 = Read [*$0] : List[string]
->   %1 = Call std/iter/Iterable.iter for List[string] [string] via Impl (%0) : ListIter[string]
+>   %1 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%0) : ListIter[string]
 >   %2 = Block %1 : ListIter[string]
 
 fn count_long(xs: List[string]) -> usize:

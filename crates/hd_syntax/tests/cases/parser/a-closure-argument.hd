@@ -4,5 +4,5 @@ struct Body:
     x: f64
     vx: f64
 fn total(xs: List[i32]) -> i32:
-    xs.iter().fold(+0, fn(a, x): a + x)
+    xs.into_iter().fold(+0, fn(a, x): a + x)
     #                  ^^^^^^^^^^^^^^^

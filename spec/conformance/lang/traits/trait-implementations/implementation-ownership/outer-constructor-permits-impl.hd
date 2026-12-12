@@ -8,5 +8,5 @@ struct Word:
 
 impl Iterable[Word] for string:
     type IntoIter = ListIter[Word]
-    fn iter(self) -> ListIter[Word]:
+    fn into_iter(self) -> ListIter[Word]:
         panic("not evaluated")

@@ -4,10 +4,10 @@
 use std.iter.{Rev, ListIter}
 
 fn reversed(values: List[i32]) -> Rev[ListIter[i32], i32]:
-    values.iter().rev()
+    values.into_iter().rev()
 
 fn back(values: List[i32]) -> i32?:
-    values.iter().rev().next()
+    values.into_iter().rev().next()
 
 fn scalar_back(text: string) -> char?:
     text.chars().rev().next()

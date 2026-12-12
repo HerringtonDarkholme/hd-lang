@@ -4,7 +4,7 @@
   (import "fixture" "impl[T < Ord] List[T].sort[i32]" (func $"impl[T < Ord] List[T].sort[i32]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $folded#1 (param $env i32) (param $total i32) (param $value i32) (param $ctx i32) (result i32)
-    ;; 11 |     values.iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
+    ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
     local.get $env
     i32.load $heap offset=4
     local.set $env
@@ -241,7 +241,7 @@
     i32.const 0
   )
   (func $folded (param $values i32) (param $scale i32) (result i32) (local $t0 i32)
-    ;; 11 |     values.iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
+    ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
     local.get $values
     i32.load $heap offset=4
     local.set $t0

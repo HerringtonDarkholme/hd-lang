@@ -30,8 +30,8 @@ fn user_cursor(words: Words) -> usize:
 
 fn twice(xs: List[string]) -> usize:
     let n: usize = 0
-    for x in xs.iter():
+    for x in xs.into_iter():
         n += x.len()
-    for x in xs.iter():
+    for x in xs.into_iter():
         n += x.len()
     n

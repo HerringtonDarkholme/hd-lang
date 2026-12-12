@@ -101,7 +101,7 @@
   (func $cursor_then_push (param $values i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $cursor.end i32) (local $cursor.items i32) (local $cursor.at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     let mut items = values
     local.get $values
-    ;; 16 |     let mut cursor = items.iter()
+    ;; 16 |     let mut cursor = items.into_iter()
     call $retain_known
     local.get $values
     i32.load $heap offset=4

@@ -35,7 +35,6 @@ std/rt.checked/retain#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].new#0 [u8]
 std/rt.checked/allocate#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
-std/iter/impl[T] Iterable[T] for List[T].iter#0 [u8]
 std/url_internal/url_ipv6#0
 std/url_internal/url_invalid_message#0
 std/rt.alloc/block_of#0
@@ -96,6 +95,7 @@ std/url/impl Url.parse#3
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.memory/room#0
+std/iter/impl[T] Iterable[T] for List[T].into_iter#0 [u8]
 std/rt.alloc/alloc#0
 std/collections.list/impl[T] List[T].is_empty#0 [(string, string)]
 std/rt.checked/notify#0

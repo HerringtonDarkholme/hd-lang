@@ -49,7 +49,7 @@ fn evens(n: usize) -> List[usize]:
 >   %35 = Block %33 : List[usize]
 
 fn counted(n: usize) -> List[usize]:
-    [for i in (0..n).iter() => i]
+    [for i in (0..n).into_iter() => i]
 > app/main/counted
 >   local $0 n: usize [param read]
 >   local $1 $acc: List[usize] [assigned]
@@ -60,7 +60,7 @@ fn counted(n: usize) -> List[usize]:
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read copy [$0] : usize
 >   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
->   %4 = Call std/iter/Iterable.iter for Range[usize] [usize] via Impl (%3) : RangeIter[usize]
+>   %4 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%3) : RangeIter[usize]
 >   %5 = Box #2 #0 : ()
 >   %6 = Store [$2] %4 : ()
 >   %7 = Ref mut local frame [$2] : &mut RangeIter[usize]

@@ -3,7 +3,7 @@
   ;; @helper std/ops/range_step_forward: inlined or removed by this build
   (import "fixture" "impl[T < Integer] Iterator[T] for RangeIter[T].next[i64]" (func $"impl[T < Integer] Iterator[T] for RangeIter[T].next[i64]" (param i32) (result i32 i64)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Integer] Iterable[T] for Range[T].iter[i64]" (func $"impl[T < Integer] Iterable[T] for Range[T].iter[i64]" (param i64 i64 i32) (result i64 i64 i32 i32)))
+  (import "fixture" "impl[T < Integer] Iterable[T] for Range[T].into_iter[i64]" (func $"impl[T < Integer] Iterable[T] for Range[T].into_iter[i64]" (param i64 i64 i32) (result i64 i64 i32 i32)))
   (import "fixture" "impl[T < Integer] RangeIter[T].step_by[i64]" (func $"impl[T < Integer] RangeIter[T].step_by[i64]" (param i64 i64 i32 i32 i32) (result i64 i64 i32 i32 i32)))
   (import "fixture" "impl[T < Integer] Iterator[T] for RangeFromIter[T].next[u8]" (func $"impl[T < Integer] Iterator[T] for RangeFromIter[T].next[u8]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Integer] RangeFrom[T].step_by[u8]" (func $"impl[T < Integer] RangeFrom[T].step_by[u8]" (param i32 i32) (result i32 i32 i32 i32)))
@@ -86,7 +86,7 @@
     local.get $start
     local.get $end
     i32.const 0
-    call $"impl[T < Integer] Iterable[T] for Range[T].iter[i64]"
+    call $"impl[T < Integer] Iterable[T] for Range[T].into_iter[i64]"
     local.get $step
     call $"impl[T < Integer] RangeIter[T].step_by[i64]"
     local.set $step

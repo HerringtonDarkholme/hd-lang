@@ -7,8 +7,8 @@ fn collect_difference[T < Eq & Hash](left: &Set[T], right: &Set[T]) -> List[T]:
     left.difference(right).collect()
 
 pub fn main() -> void:
-    let mut left: Set[i32] = [+3, +1, +2].iter().collect()
-    let mut right: Set[i32] = [+4, +2, +5].iter().collect()
+    let mut left: Set[i32] = [+3, +1, +2].into_iter().collect()
+    let mut right: Set[i32] = [+4, +2, +5].into_iter().collect()
     let mut only_left: Difference[i32] = left.difference(&right)
     let mut exclusive: SymmetricDifference[i32] = left.symmetric_difference(&right)
     left.clear()

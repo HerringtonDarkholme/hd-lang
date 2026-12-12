@@ -2,5 +2,5 @@
 # std Iterators, What Collect Builds: std-iter.collect.no-default.
 
 fn count(words: List[string]) -> usize:
-    names := words.iter().collect() # diagnostic: cannot-infer-type
+    names := words.into_iter().collect() # diagnostic: cannot-infer-type
     0

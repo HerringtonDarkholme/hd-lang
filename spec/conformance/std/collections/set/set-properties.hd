@@ -167,7 +167,7 @@ tests:
             input.push(key)
             if !model_contains(expected, key):
                 expected.push(key)
-        found := input.iter().collect::[Set[i32]]()
+        found := input.into_iter().collect::[Set[i32]]()
         assert_equal(listed(found), expected, reason="collect's explicit first-occurrence order")
     )
 
@@ -176,7 +176,7 @@ tests:
         for value in values:
             _ := original.insert(i32(value))
         before := listed(original)
-        let mut snapshot = original.iter()
+        let mut snapshot = original.into_iter()
         let mut copy = original
         for key in before:
             _ := original.remove(key)

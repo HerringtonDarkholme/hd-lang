@@ -29,9 +29,9 @@ Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 - [`FromIterator`](#FromIterator): What `collect` builds: a target that gathers items of `T`.
 - [`FromListLiteral`](#FromListLiteral): A type a list literal builds: an empty value with room for the written items, then each item and each spread in order.
 - [`FromMapLiteral`](#FromMapLiteral): A type a map literal builds: an empty value with room for the written entries, then each entry in order.
-- [`Iterable`](#Iterable): What `for` iterates: a type whose `iter` returns its cursor type `IntoIter`, an iterator of its items.
-- [`ListIter`](#ListIter): The cursor of a list's `iter`: its elements in order.
-- [`MapEntries`](#MapEntries): The cursor of a map's `iter`: its `(key, value)` entries in iteration order.
+- [`Iterable`](#Iterable): What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
+- [`ListIter`](#ListIter): The cursor of a list's `into_iter`: its elements in order.
+- [`MapEntries`](#MapEntries): The cursor of a map's `into_iter`: its `(key, value)` entries in iteration order.
 - [`DoubleEndedIterator`](#DoubleEndedIterator): A cursor whose front and back share the same remaining sequence.
 - [`ExactSizeIterator`](#ExactSizeIterator): A cursor with a constant-time exact remaining item count.
 - [`Rev`](#Rev): A lazy reversal of a double-ended cursor.
@@ -870,10 +870,10 @@ Adds one written entry; a later entry with an equal key wins.
 ```hd
 pub trait Iterable[T < ?Copy] < ?Copy:
     type IntoIter < Iterator[T]
-    fn iter(self) -> Self::IntoIter
+    fn into_iter(self) -> Self::IntoIter
 ```
 
-What `for` iterates: a type whose `iter` returns its cursor type `IntoIter`, an iterator of its items.
+What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
 See [flow.for.iterable.cursor](spec/lang/06-control-flow.md#r-flow.for.iterable.cursor).
 
 <a id="ListIter"></a>
@@ -884,7 +884,7 @@ pub struct ListIter[T]:
     # private fields omitted
 ```
 
-The cursor of a list's `iter`: its elements in order.
+The cursor of a list's `into_iter`: its elements in order.
 See [std-iter.cursor.list](spec/std/iter.md#r-std-iter.cursor.list).
 
 <a id="ListIter.rev"></a>
@@ -905,7 +905,7 @@ pub struct MapEntries[K < Eq & Hash, V]:
     # private fields omitted
 ```
 
-The cursor of a map's `iter`: its `(key, value)` entries in iteration order.
+The cursor of a map's `into_iter`: its `(key, value)` entries in iteration order.
 See [std-iter.cursor.map](spec/std/iter.md#r-std-iter.cursor.map).
 
 <a id="DoubleEndedIterator"></a>

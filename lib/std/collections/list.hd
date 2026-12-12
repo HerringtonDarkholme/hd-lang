@@ -35,7 +35,7 @@ impl[T] List[T]:
         range: Range[usize],
         items: I,
     ) -> ListSplice[T, I, 'a]:
-        replacement := items.iter()
+        replacement := items.into_iter()
         ListSplice { drain: self.drain(range), replacement: replacement }
 
     # cost: O(removed + appended), plus O(n) on the first shared-storage write.
@@ -622,7 +622,7 @@ impl[T] List[T]:
     ## A lazy snapshot of `(index, item)` pairs, starting at zero.
     ## See [std-iter.list.enumerate.borrow](../../../spec/std/iter.md#r-std-iter.list.enumerate.borrow).
     pub fn enumerate(&self) -> Enumerate[ListIter[T], T]:
-        self.iter().enumerate()
+        self.into_iter().enumerate()
 
     # A read-only window on the elements from `start` up to `end`, with no
     # copy (spec/std/collections.md#views).

@@ -7,7 +7,7 @@
 # `next` returns an owned string option: the Some result is released after
 # `x.len()`. The proven None exit takes no payload count.
 fn names(xs: &List[string]) -> impl Iterator[string]:
-    xs.iter()
+    xs.into_iter()
 > app/main/names
 >   local $0 xs: &List[string] [param read]
 >   local $1 self: List[string] [read]

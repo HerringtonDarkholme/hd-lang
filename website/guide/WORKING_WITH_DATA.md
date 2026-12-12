@@ -815,7 +815,7 @@ tests:
         assert_equal(&kept, &["fruit", "fresh", "bakery", "dairy"], reason="first occurrences, in item order")
 ```
 
-For lazy reversal, use `items.iter().rev()`; no intermediate list is built.
+For lazy reversal, use `items.into_iter().rev()`; no intermediate list is built.
 Use `text.chars().rev().collect::[string]()` to reverse Unicode scalars.
 Front and back advancement share one remaining sequence; see
 [Double Ended Cursors](../../spec/std/iter.md#double-ended-cursors).

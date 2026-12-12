@@ -288,15 +288,15 @@ pub fn expect_err(self, message: string) -> E
 The error of an `.Err`; for an `.Ok` it panics with `message: value`.
 See [std-result.expect-err](spec/std/result.md#r-std-result.expect-err).
 
-<a id="Result.iter"></a>
-### `Result.iter`
+<a id="Result.into_iter"></a>
+### `Result.into_iter`
 
 ```hd
-pub fn iter(self) -> OptionIter[T]
+pub fn into_iter(self) -> OptionIter[T]
 ```
 
 An iterator over the value of an `.Ok`: one item, or none for an `.Err`.
-See [std-result.iter](spec/std/result.md#r-std-result.iter).
+See [std-result.into-iter](spec/std/result.md#r-std-result.into-iter).
 
 <a id="Result.flatten"></a>
 ### `Result.flatten`

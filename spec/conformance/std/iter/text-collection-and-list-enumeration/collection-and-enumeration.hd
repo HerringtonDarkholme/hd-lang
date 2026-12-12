@@ -13,10 +13,10 @@ tests:
     it("string collection preserves every UTF-8 width and embedded zero"):
         assert_equal(rebuilt(""), "")
         assert_equal(rebuilt("aéλ中🚀\0z"), "aéλ中🚀\0z")
-        let text: string = ['a', 'é', '中', '🚀'].iter().collect()
+        let text: string = ['a', 'é', '中', '🚀'].into_iter().collect()
         assert_equal(text, "aé中🚀")
         let empty: List[char] = []
-        assert_equal(empty.iter().collect::[string](), "")
+        assert_equal(empty.into_iter().collect::[string](), "")
 
     it("collect stops on the first None and retains borrowed cursor progress"):
         let calls: usize = 0
@@ -31,16 +31,16 @@ tests:
 
     it("generic Result and optional collectors build strings"):
         let good: List[Result[char, string]] = [.Ok('a'), .Ok('é')]
-        let joined: Result[string, string] = good.iter().collect()
+        let joined: Result[string, string] = good.into_iter().collect()
         assert_equal(joined, .Ok("aé"))
         let some: List[char?] = [.Some('λ'), .Some('中')]
-        let optional: string? = some.iter().collect()
+        let optional: string? = some.into_iter().collect()
         assert_equal(optional, .Some("λ中"))
         let bad: List[Result[char, string]] = [.Ok('é'), .Err("bad")]
-        let rejected: Result[string, string] = bad.iter().collect()
+        let rejected: Result[string, string] = bad.into_iter().collect()
         assert_equal(rejected, .Err("bad"))
         let absent: List[char?] = [.Some('λ'), .None]
-        let missing: string? = absent.iter().collect()
+        let missing: string? = absent.into_iter().collect()
         assert_equal(missing, .None)
 
     it("list enumeration is lazy and retains its snapshot"):

@@ -141,7 +141,7 @@ fn release_list_cursor(taken: usize) -> void:
     let mut items = UniqList::[Token].new()
     for _ in 0..3:
         items.push(Token { kind: 2 })
-    let mut cursor = Iterable::[Token]::iter(items)
+    let mut cursor = Iterable::[Token]::into_iter(items)
     for _ in 0..taken:
         _ := cursor.next()
     release_cursor(cursor)
@@ -151,7 +151,7 @@ fn release_map_cursor(taken: usize) -> void:
     for index in 0..4:
         _ := items.insert("key-$index", Token { kind: 2 })
     _ := items.remove("key-1")
-    let mut cursor = Iterable::[(string, Token)]::iter(items)
+    let mut cursor = Iterable::[(string, Token)]::into_iter(items)
     for _ in 0..taken:
         _ := cursor.next()
     release_cursor(cursor)
@@ -175,7 +175,7 @@ fn release_empty_cursor(taken: usize) -> void:
     let mut items = UniqList::[EmptyToken].with_capacity(4)
     for _ in 0..4:
         items.push(EmptyToken {})
-    let mut cursor = Iterable::[EmptyToken]::iter(items)
+    let mut cursor = Iterable::[EmptyToken]::into_iter(items)
     for _ in 0..taken:
         _ := cursor.next()
 
@@ -206,7 +206,7 @@ fn release_cursor_cycle() -> void:
     let mut items = UniqList::[*mut CursorCycle].new()
     items.push(node)
     items.push(node)
-    let mut cursor = Iterable::[*mut CursorCycle]::iter(items)
+    let mut cursor = Iterable::[*mut CursorCycle]::into_iter(items)
     _ := cursor.next()
     node.cursor = .Some(cursor)
 

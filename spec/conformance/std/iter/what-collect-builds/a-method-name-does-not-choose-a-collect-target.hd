@@ -3,5 +3,5 @@
 # language Method Resolution: trait.resolve.lookup.unknown-receiver.
 
 fn count(words: List[string]) -> usize:
-    names := words.iter().collect()
+    names := words.into_iter().collect()
     names.len() # diagnostic: cannot-infer-type
