@@ -25,14 +25,14 @@ impl Counter:
 
     fn json(&self) -> Json:
         let mut fields = JsonObject::new()
-        for key in self.order:
-            fields.set(key, to_json(self.values[key]))
+        for key in &self.order:
+            fields.set(*key, to_json(self.values[*key]).expect("counts are unsigned integers"))
         .Object(fields)
 
-fn initialized(names: List[string]) -> Counter:
+fn initialized(names: &List[string]) -> Counter:
     let mut result = Counter {}
     for name in names:
-        result.add(name, 0)
+        result.add(*name, 0)
     result
 
 struct Chapter:
@@ -52,17 +52,17 @@ pub struct Counts:
 
 impl Counts:
     pub fn new() -> Counts:
-        Counts { tiers: initialized(TIERS), kinds: initialized(KINDS) }
+        Counts { tiers: initialized(&TIERS), kinds: initialized(&KINDS) }
 
     pub fn json(&self) -> Json:
         let mut fields = JsonObject::new()
         let mut chapters: List[Json] = []
-        for chapter in self.chapters:
+        for chapter in &self.chapters:
             let mut row = JsonObject::new()
             row.set("chapter", .Text(chapter.name))
             row.set("tier", .Text(chapter.tier))
             row.set("prefix", .Text(chapter.prefix))
-            row.set("rules", to_json(chapter.rules))
+            row.set("rules", to_json(chapter.rules).expect("rule counts are unsigned integers"))
             row.set("kinds", chapter.kinds.json())
             chapters.push(.Object(row))
         fields.set("chapters", .Array(chapters))
@@ -70,7 +70,7 @@ impl Counts:
         fields.set("topics", self.topics.json())
         fields.set("tiers", self.tiers.json())
         fields.set("kinds", self.kinds.json())
-        fields.set("total", to_json(self.total))
+        fields.set("total", to_json(self.total).expect("the total is an unsigned integer"))
         .Object(fields)
 
 pub struct Patterns:
@@ -154,17 +154,17 @@ pub fn add(
     else:
         "language"
     blocks := prose_blocks(text, &patterns.prose, true)
-    markers := rule_markers(blocks, &patterns.prose).markers
+    markers := rule_markers(&blocks, &patterns.prose).markers
     lines := [for split_piece in text.split("\n") => split_piece]
     let mut stack: List[Heading] = []
     let block_at: usize = 0
     let syntax = false
     let intrinsic = false
-    let mut own = initialized(KINDS)
+    let mut own = initialized(&KINDS)
     # cost: blocks and markers are source ordered. Each heading is pushed
     # and popped once; Markdown heading depth is at most six. There is no
     # section search per rule (the old sectionAt used findLast).
-    for marker in markers:
+    for marker in &markers:
         while block_at < blocks.len() && blocks[block_at].line <= marker.line:
             block := blocks[block_at]
             if block.kind == .Heading:

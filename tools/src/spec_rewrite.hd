@@ -125,8 +125,8 @@ struct Rules:
 
 fn rules(corpus: &Corpus) -> Rules:
     let mut result = Rules {}
-    for chapter in corpus.chapters:
-        for rule in chapter.rules:
+    for chapter in &corpus.chapters:
+        for rule in &chapter.rules:
             if !result.values.contains_key(rule.id):
                 result.order.push(rule.id)
             result.values[rule.id] = Rule { chapter: chapter.name, text: rule.text }
@@ -134,17 +134,21 @@ fn rules(corpus: &Corpus) -> Rules:
 
 fn named(corpus: &Corpus) -> Map[string, bool]:
     let mut result: Map[string, bool] = {}
-    for chapter in corpus.chapters:
-        for (code, _) in chapter.codes:
-            result[*code] = true
+    for chapter in &corpus.chapters:
+        for (code, _) in &chapter.codes:
+            result[code] = true
     result
 
-fn minus(left: Map[string, bool], right: Map[string, bool]) -> List[string]:
-    left.keys().filter(fn(key): !right.contains_key(*key)).collect::[List[string]]().sorted()
+fn minus(left: &Map[string, bool], right: &Map[string, bool]) -> List[string]:
+    let mut result: List[string] = []
+    for (key, _) in left:
+        if !right.contains_key(key): result.push(key)
+    result.sort()
+    result
 
 fn totals(corpus: &Corpus) -> Map[string, usize]:
     let mut result = { "language": 0usize, "std": 0usize, "cli": 0usize }
-    for chapter in corpus.chapters:
+    for chapter in &corpus.chapters:
         result[chapter.tier] = result[chapter.tier] + chapter.rules.len()
     result
 
@@ -156,8 +160,9 @@ fn indexed(corpus: &Corpus) -> Map[string, usize]:
 
 fn all_examples(corpus: &Corpus) -> List[Example]:
     let mut result: List[Example] = []
-    for chapter in corpus.chapters:
-        for example in chapter.examples:
+    for chapter in &corpus.chapters:
+        for example_ref in &chapter.examples:
+            example := *example_ref
             result.push(
                 Example {
                     index: result.len() + 1,
@@ -182,9 +187,9 @@ pub fn compare(
     was := indexed(base)
     now := indexed(head)
     let mut names: Map[string, bool] = {}
-    for chapter in base.chapters:
+    for chapter in &base.chapters:
         names[chapter.name] = true
-    for chapter in head.chapters:
+    for chapter in &head.chapters:
         names[chapter.name] = true
     let mut chapters: List[ChapterCount] = []
     # cost: chapter and rule indexes are built once; all comparison lookups
@@ -229,10 +234,10 @@ pub fn compare(
             before["language"] + before["std"] + before["cli"],
             after["language"] + after["std"] + after["cli"],
         ),
-        lostCodes: minus(old_codes, new_codes),
-        addedCodes: minus(new_codes, old_codes),
-        lostTableCodes: minus(base.known, head.known),
-        addedTableCodes: minus(head.known, base.known),
+        lostCodes: minus(&old_codes, &new_codes),
+        addedCodes: minus(&new_codes, &old_codes),
+        lostTableCodes: minus(&base.known, &head.known),
+        addedTableCodes: minus(&head.known, &base.known),
         examples: Examples {
             before: base.chapters.map(fn(chapter): chapter.examples.len()).sum(),
             after: head.chapters.map(fn(chapter): chapter.examples.len()).sum()
@@ -273,17 +278,21 @@ pub fn compare(
         else:
             left.id.cmp(&right.id)
     )
-    let global: ExampleIndex? = .None
-    for chapter in base.chapters:
+    let global: (*ExampleIndex)? = .None
+    for chapter in &base.chapters:
         local := now.get(chapter.name)
-            .map(fn(at): ExampleIndex::new(head.chapters[at].examples, patterns))
-        for example in chapter.examples:
+            .map(fn(at): box(ExampleIndex::new(&head.chapters[at].examples, patterns)))
+        for example_ref in &chapter.examples:
+            example := *example_ref
             own := local.map(fn(index): index.matching(example, patterns))
-            if own.is_some() && own.expect("local match").status != "lost":
+            if (match &own:
+                .Some(found) => found.status != "lost"
+                .None => false
+            ):
                 result.examples.statuses.add(own.expect("local match").status)
                 continue
             if global.is_none():
-                global = .Some(ExampleIndex::new(all_examples(head), patterns))
+                global = .Some(box(ExampleIndex::new(&all_examples(head), patterns)))
             anywhere := global.expect("combined example index").matching(example, patterns)
             if anywhere.status != "lost":
                 result.examples.statuses.moved += 1
@@ -323,10 +332,10 @@ pub fn load!(
     if !result.retired.is_empty():
         let mut live: Map[string, string] = {}
         for chapter in current.chapters:
-            for rule in chapter.rules:
+            for rule in &chapter.rules:
                 live[rule.id] = "spec/${chapter.name}:${rule.line}"
         let mut retired: Map[string, bool] = {}
-        for rule in result.retired:
+        for rule in &result.retired:
             retired[rule.id] = true
         index := build_index!(root, .Some(live))?
         for found in dead_citations(&index):
@@ -380,7 +389,7 @@ fn signed(value: i64) -> string:
 fn change(value: Count) -> string:
     "${number(value.before)} -> ${number(value.after)} (${signed(value.delta)})"
 
-fn ids(values: List[string]) -> string:
+fn ids(values: &List[string]) -> string:
     if values.is_empty(): "none" else: values.map(fn(value): "`$value`").join(", ")
 
 pub fn summary(result: &Rewrite) -> string:
@@ -394,7 +403,7 @@ fn pad(text: string, size: usize, right: bool = false) -> string:
 
 pub fn report(result: &Rewrite) -> string:
     let size: usize = 7
-    for chapter in result.chapters:
+    for chapter in &result.chapters:
         if width(chapter.chapter) > size:
             size = width(chapter.chapter)
     let mut out = [
@@ -403,7 +412,7 @@ pub fn report(result: &Rewrite) -> string:
         "${pad("Chapter", size)}  Tier      Before  After  Delta",
         "${"-".repeat(size)}  --------  ------  -----  -----",
     ]
-    for chapter in result.chapters:
+    for chapter in &result.chapters:
         out.push(
             "${pad(chapter.chapter, size)}  ${pad(chapter.tier, 8)}  ${pad(number(chapter.before), 6, true)}  ${pad(number(chapter.after), 5, true)}  ${pad(signed(chapter.delta), 5, true)}",
         )
@@ -415,8 +424,8 @@ pub fn report(result: &Rewrite) -> string:
             "CLI tier: ${change(result.tiers.cli)}",
             "Total: ${change(result.total)}",
             "",
-            "Retired IDs (${result.retired.len()}): ${ids(result.retired.map(fn(item): item.id))}",
-            "Added IDs (${result.added.len()}): ${ids(result.added.map(fn(item): item.id))}"
+            "Retired IDs (${result.retired.len()}): ${ids(&[for item in &result.retired => item.id])}",
+            "Added IDs (${result.added.len()}): ${ids(&[for item in &result.added => item.id])}"
         ]
     )
     if !result.moved.is_empty():
@@ -425,11 +434,11 @@ pub fn report(result: &Rewrite) -> string:
         )
     out.extend(
         [
-            "Reused IDs, retired before the base (${result.revived.len()}): ${ids(result.revived)}",
+            "Reused IDs, retired before the base (${result.revived.len()}): ${ids(&result.revived)}",
             "IDs kept with changed text (${result.changed.len()}); STYLE.md gives a rule whose meaning changes a new ID:",
         ],
     )
-    for item in result.changed:
+    for item in &result.changed:
         out.extend(
             [
                 "  ${item.id} (${item.chapter}, similarity ${item.similarity})",
@@ -440,13 +449,13 @@ pub fn report(result: &Rewrite) -> string:
     out.extend(
         [
             "",
-            "Diagnostic codes named by rules: lost ${ids(result.lostCodes)}; added ${ids(result.addedCodes)}",
-            "Diagnostics table and panic categories: lost ${ids(result.lostTableCodes)}; added ${ids(result.addedTableCodes)}",
+            "Diagnostic codes named by rules: lost ${ids(&result.lostCodes)}; added ${ids(&result.addedCodes)}",
+            "Diagnostics table and panic categories: lost ${ids(&result.lostTableCodes)}; added ${ids(&result.addedTableCodes)}",
             "",
             "Examples: ${number(result.examples.before)} -> ${number(result.examples.after)}; unchanged ${result.examples.statuses.unchanged}, contained ${result.examples.statuses.contained}, split ${result.examples.statuses.split}, comment-edited ${result.examples.statuses.comment_edited}, moved ${result.examples.statuses.moved}, lost ${result.examples.statuses.lost}",
         ],
     )
-    for item in result.examples.lost:
+    for item in &result.examples.lost:
         out.push("  lost: ${item.chapter} example ${item.index} (line ${item.line})")
         out.extend(item.missing.map(fn(line): "    ${line.trim()}"))
     live := result.citedRetired.filter(fn(item): item.severity != "history")
@@ -492,14 +501,14 @@ tests:
             &patterns,
         )
         result := compare(&base, &head, "base", "head", { "lex.added": true }, &compare_patterns)
-        assert_equal(result.retired.map(fn(item): item.id), ["lex.retired"])
-        assert_equal(result.added.map(fn(item): item.id), ["lex.added"])
-        assert_equal(result.revived, ["lex.added"])
+        assert_equal([for item in &result.retired => item.id], ["lex.retired"])
+        assert_equal([for item in &result.added => item.id], ["lex.added"])
+        assert_equal(&result.revived, &["lex.added"])
         assert_equal(result.changed.len(), 2)
-        assert_equal(result.lostCodes, ["bad-thing"])
+        assert_equal(&result.lostCodes, &["bad-thing"])
         assert_equal(result.examples.statuses.unchanged, 1)
         assert_equal(result.examples.statuses.moved, 1)
-        assert_equal(result.examples.lost[0].missing, ["lost"])
+        assert_equal(&result.examples.lost[0].missing, &["lost"])
         assert_equal(
             failures(&result, ["lost-codes", "lost-examples", "reused-ids"]),
             ["lost-codes", "lost-examples", "reused-ids"],
@@ -522,8 +531,8 @@ tests:
         )
         head := from_texts([], "", "", &patterns)
         result := compare(&base, &head, "base", "head", {}, &compare_patterns)
-        assert_equal(result.retired.map(fn(item): item.id), ["lex.one", "lex.two"])
-        assert_equal(result.examples.lost[0].missing, ["gone"])
+        assert_equal([for item in &result.retired => item.id], ["lex.one", "lex.two"])
+        assert_equal(&result.examples.lost[0].missing, &["gone"])
         assert_equal(signed(-1234567), "-1,234,567")
         assert_equal(number(1234567), "1,234,567")
 

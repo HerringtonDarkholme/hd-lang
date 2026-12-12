@@ -125,7 +125,7 @@ pub struct ExampleIndex:
 impl ExampleIndex:
     ## CPython difflib's b2j idea: index the right side once, preserving first hits.
     ## Only membership/first-example is needed here, not a sequence diff or junk heuristic.
-    pub fn new(examples: List[Example], patterns: &Patterns) -> ExampleIndex:
+    pub fn new(examples: &List[Example], patterns: &Patterns) -> ExampleIndex:
         let mut result = ExampleIndex {}
         # cost: visit each right-side byte/line once; store the first index
         # for each key. No scan of all examples for each old source line.
@@ -188,7 +188,7 @@ tests:
     it("example matching retains first-hit, comment and split precedence"):
         patterns := Patterns::new().expect("patterns")
         index := ExampleIndex::new(
-            [example(1, "one\ntwo # new"), example(2, "one\nthree"), example(3, "four")],
+            &[example(1, "one\ntwo # new"), example(2, "one\nthree"), example(3, "four")],
             &patterns,
         )
         assert_equal(index.matching(example(7, " one\ntwo # new "), &patterns).status, "unchanged")
@@ -232,7 +232,7 @@ tests:
             let mut examples: List[Example] = []
             for at in 0..size:
                 examples.push(example(at + 1, "shared\nitem$at"))
-            index := ExampleIndex::new(examples, &patterns)
+            index := ExampleIndex::new(&examples, &patterns)
             found := index.matching(example(9, "item${size - 1}\nshared"), &patterns)
             assert_equal(found.status, "split")
             assert_equal(found.into, [1, size])

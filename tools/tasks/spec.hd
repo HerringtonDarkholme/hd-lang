@@ -115,8 +115,8 @@ fn rewrite_options(values: List[string]) -> Result[(bool, List[string], List[str
     kinds := [for split_piece in fail_on.split(",") => split_piece].filter(
         fn(kind): !kind.is_empty()
     )
-    for kind in kinds:
-        if !["lost-codes", "lost-examples", "reused-ids"].contains(&kind):
+    for kind in &kinds:
+        if !["lost-codes", "lost-examples", "reused-ids"].contains(kind):
             return .Err("unknown --fail-on kind $kind")
     .Ok((json, positional, kinds))
 
@@ -130,7 +130,8 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
                 return .Ok(ExitCode(2))
         # cost: one validation process per CLI revision (base and optional
         # head), independent of the chapter and rule counts.
-        for revision in revisions:
+        for revision_ref in &revisions:
+            revision := *revision_ref
             valid := Command::new("git")
                 .args(
                     ["-C", string(root), "rev-parse", "--verify", "--quiet", "$revision^{commit}"],
@@ -144,10 +145,10 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         failed := rewrite_failures(&result, kinds)
         if json:
             # ruled out: Rewrite derives Serialize as an object.
-            let .Object(fields) = to_json(result) else:
+            let .Object(fields) = to_json(&result).map_err(fn(error): ToolError.Host("$error"))? else:
                 return .Err(.Host("rewrite serialization is not an object"))
             let mut object = fields
-            object.set("failed", to_json(failed))
+            object.set("failed", to_json(&failed).map_err(fn(error): ToolError.Host("$error"))?)
             print(Json.Object(object).pretty() + "\n")
         else:
             print(rewrite_report(&result))
@@ -162,9 +163,9 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
                 return .Ok(ExitCode(2))
         result := load_coverage!(root, compiler)?
         if json:
-            print(encode_pretty(result) + "\n")
+            print(encode_pretty(&result).map_err(fn(error): ToolError.Host("$error"))? + "\n")
         else:
-            match coverage_report(result, uncovered):
+            match coverage_report(&result, uncovered):
                 .Ok(text) => print(text)
                 .Err(error) =>
                     eprintln("$error\n$USAGE")
@@ -197,7 +198,7 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         index := build_index!(root)?
         if dead:
             found := dead_citations(&index)
-            print(if json: dead_json(found).pretty() + "\n" else: dead_report(found, brief, all))
+            print(if json: dead_json(&found).pretty() + "\n" else: dead_report(&found, brief, all))
             return .Ok(ExitCode(if found.any(fn(item): item.failing): 1 else: 0))
         original := positional[0]
         bare := original.strip_prefix("#").unwrap_or(original)
@@ -205,10 +206,10 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         if json:
             let mut object = JsonObject::new()
             object.set("id", .Text(id))
-            object.set("defined", to_json(index.live.get(id)))
+            object.set("defined", to_json(index.live.get(id)).map_err(fn(error): ToolError.Host("$error"))?)
             object.set(
                 "citations",
-                to_json(index.citations.filter(fn(citation): citation.id == id))
+                to_json(index.citations.filter(fn(citation): citation.id == id)).map_err(fn(error): ToolError.Host("$error"))?
             )
             print(Json.Object(object).pretty() + "\n")
         else:
@@ -241,12 +242,12 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
                 print(found.join("\n") + "\n")
             return .Ok(ExitCode(if found.is_empty(): 0 else: 1))
         if json:
-            print(encode_pretty(result) + "\n")
+            print(encode_pretty(&result).map_err(fn(error): ToolError.Host("$error"))? + "\n")
         else if markdown:
             patterns := GlossaryPatterns::new()?
-            print(glossary_markdown(result, &patterns))
+            print(glossary_markdown(&result, &patterns))
         else:
-            print(glossary_report(result))
+            print(glossary_report(&result))
         return .Ok(ExitCode(0))
     if values.get(0) == .Some("audit"):
         let json = false
@@ -269,7 +270,7 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
             eprintln("audit takes no arguments\n$USAGE")
             return .Ok(ExitCode(2))
         warnings := load_audit!(root.join("spec"))?
-        print(if json: audit_json(warnings).pretty() + "\n" else: audit_report(warnings, list))
+        print(if json: audit_json(&warnings).pretty() + "\n" else: audit_report(&warnings, list))
         return .Ok(ExitCode(if strict && !warnings.is_empty(): 1 else: 0))
     if values.get(0) == .Some("counts"):
         let (json, view) = match count_options(values.slice(1, values.len())):
@@ -292,7 +293,7 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
             eprintln("$message\n$USAGE")
             return .Ok(ExitCode(2))
     result := check!(root.join("spec"))?
-    print(if json: encode_pretty(result) + "\n" else: report(result))
+    print(if json: encode_pretty(&result).map_err(fn(error): ToolError.Host("$error"))? + "\n" else: report(&result))
     .Ok(ExitCode(if result.mismatches.is_empty(): 0 else: 1))
 
 pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:

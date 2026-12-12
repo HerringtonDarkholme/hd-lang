@@ -60,7 +60,7 @@ impl Patterns:
             },
         )
 
-    pub fn named_codes(&self, text: string, known: Map[string, bool]) -> List[string]:
+    pub fn named_codes(&self, text: string, known: &Map[string, bool]) -> List[string]:
         self.code.captures_all(text)
             .map(fn(found): group(&found, 1))
             .filter(fn(code): known.contains_key(*code))
@@ -78,7 +78,7 @@ pub fn tier(name: string) -> string:
 pub fn chapter(
     name: string,
     text: string,
-    known: Map[string, bool],
+    known: &Map[string, bool],
     patterns: &Patterns,
 ) -> Chapter:
     parsed := parse(name, .None, text, &patterns.prose, &patterns.style)
@@ -109,10 +109,10 @@ pub fn from_texts(
     patterns: &Patterns,
 ) -> Corpus:
     known := diagnostic_codes(readme, flow, &patterns.diagnostics)
-    Corpus {
-        known,
-        chapters: sources.map(fn(source): chapter(source._0, source._1, known, patterns))
-    }
+    let mut chapters: List[Chapter] = []
+    for source in sources:
+        chapters.push(chapter(source._0, source._1, &known, patterns))
+    Corpus { known, chapters }
 
 pub fn load!(spec: Path, patterns: &Patterns) -> Result[Corpus, ToolError] $ FsRead:
     readme := read_text!(spec.join("README.md")).unwrap_or("")
@@ -273,7 +273,7 @@ tests:
         parsed := chapter(
             "std/test.md",
             "1. r[std-test.one] Text `known`.\n\n```text\nx # error: unknown\n```\n",
-            { "known": true },
+            &{ "known": true },
             &patterns,
         )
         assert_equal(parsed.rules.len(), 1)
@@ -310,8 +310,8 @@ tests:
             requests := process.received()
             assert_equal(requests.len(), 2)
             assert_equal(
-                requests[0].args,
-                [
+                &requests[0].args,
+                &[
                     "-C",
                     "repo",
                     "ls-tree",
@@ -325,7 +325,7 @@ tests:
                     "spec/cli/",
                 ],
             )
-            assert_equal(requests[1].args, ["-C", "repo", "cat-file", "--batch"])
+            assert_equal(&requests[1].args, &["-C", "repo", "cat-file", "--batch"])
             assert_equal(requests[1].stdin.split("\n").count(), count + 1)
 
     it("example error markers retain Unicode whitespace and JS line endings"):
@@ -333,11 +333,11 @@ tests:
         found := chapter(
             "std/test.md",
             "```text\nx #\u{a0}error:\u{feff}bad\u{2028}tail\n```\n",
-            {},
+            &{},
             &patterns,
         )
         assert(found.codes.contains_key("bad"))
         assert(found.examples[0].error)
-        ignored := chapter("std/test.md", "```text\nx #\u{85}error: bad\n```\n", {}, &patterns)
+        ignored := chapter("std/test.md", "```text\nx #\u{85}error: bad\n```\n", &{}, &patterns)
         assert(ignored.codes.is_empty())
         assert(!ignored.examples[0].error)
