@@ -194,7 +194,7 @@ See [annot.structure.reference-facts](spec/lang/14-annotations.md#r-annot.struct
 ### `Facts.find`
 
 ```hd
-pub fn find[F < Inspectable](self) -> F?
+pub fn find[F < Copy & Inspectable](self) -> F?
 ```
 
 Returns the fact whose concrete type is `F`, or `.None`.
@@ -496,7 +496,7 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 ### `FieldRecord.fact`
 
 ```hd
-pub fn fact[HdM < Inspectable](&self) -> HdM?
+pub fn fact[HdM < Copy & Inspectable](&self) -> HdM?
 ```
 
 The member's fact whose concrete type is `HdM`, or `.None`.

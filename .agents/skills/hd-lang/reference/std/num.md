@@ -24,7 +24,7 @@ Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and pa
 ## `Num`
 
 ```hd
-pub trait Num < AnyVal & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[
+pub trait Num < AnyVal & Copy & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[
     Out = Self,
 ] & Div[Out = Self] & Rem[Out = Self]:
     fn zero() -> Self

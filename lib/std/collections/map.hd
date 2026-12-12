@@ -128,7 +128,7 @@ impl[K < Eq & Hash, V] Iterator[V] for MapValues[K, V]:
 
 # The entries of a map, and the most frequent ones of a tally
 # (spec/std/collections.md#map-methods).
-impl[K < Eq & Hash, V] Map[K, V]:
+impl[K < Copy & Eq & Hash, V < Copy] Map[K, V]:
     ## A new list of the `(key, value)` pairs, in the map's iteration order.
     ## See [std-collections.map.entries](../../../spec/std/collections.md#r-std-collections.map.entries).
     pub fn entries(&self) -> List[(K, V)]:
@@ -138,7 +138,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
             found.push((*key, *value))
         found
 
-impl[K < Eq & Hash] Map[K, usize]:
+impl[K < Copy & Eq & Hash] Map[K, usize]:
     ## Returns the `n` pairs with the largest counts, largest first; equal counts keep the map's order.
     ## See [std-collections.map.most-common](../../../spec/std/collections.md#r-std-collections.map.most-common).
     pub fn most_common(&self, n: usize) -> List[(K, usize)]:
@@ -161,7 +161,7 @@ impl[K < Eq & Hash, V, 'a] Iterator[(K, V)] for MapDrain[K, V, 'a]:
         self.entries.next()
 
 # Standard insertion/clearing names over the existing map operations.
-impl[K < Eq & Hash, V] Map[K, V]:
+impl[K < Eq & Hash, V < Copy] Map[K, V]:
     ## Inserts a value and returns the previous value, if any, without replacing an equal stored key.
     ## See [std-collections.map.insert.value](../../../spec/std/collections.md#r-std-collections.map.insert.value).
     @inline(.Always)

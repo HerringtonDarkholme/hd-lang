@@ -12,7 +12,7 @@ use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 pub struct Heap[T < Ord]:
     items: List[T]
 
-impl[T < Ord] Heap[T]:
+impl[T < Copy & Ord] Heap[T]:
     ## Returns an empty heap.
     ## See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
     pub fn new() -> Heap[T]:
@@ -103,7 +103,7 @@ impl[T < Ord] Heap[T]:
 
 # Build in linear comparisons by sifting each non-leaf bottom-up.
 # See r-std-collections.heap.collect, r-std-collections.heap.collect.linear.
-impl[T < Ord] FromIterator[T] for Heap[T]:
+impl[T < Copy & Ord] FromIterator[T] for Heap[T]:
     fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Heap[T]:
         let mut cursor = items
         let mut heap: Heap[T] = Heap::new()
@@ -133,7 +133,7 @@ impl[T < Ord & Debug] Debug for Heap[T]:
 # share `sift_up` and `rebuild`.
 use std.ops.FnMut
 
-impl[T < Ord] Heap[T]:
+impl[T < Copy & Ord] Heap[T]:
     # Moves `value`, which is at `start`, up into a hole past every smaller
     # parent, and stores it once where it stops.
     fn sift_up(&mut self, start: usize, value: T) -> void:
@@ -277,7 +277,7 @@ impl[T] HeapDrain[T]:
 # existing borrowed span cursor, keeping prior impl paths and bodies unchanged.
 use std.collections.span.SpanIter
 
-impl[T < Ord] Heap[T]:
+impl[T < Copy & Ord] Heap[T]:
     # cost: O(1) cursor construction and advance; no element copies or sorting.
     ## Borrows every element in deterministic storage order, without removing it.
     ## See [std-collections.heap.iter.borrowed](../../../spec/std/collections.md#r-std-collections.heap.iter.borrowed).

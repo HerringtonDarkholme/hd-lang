@@ -111,7 +111,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `List`
 
 ```hd
-impl[T] List[T]
+impl[T < Copy] List[T]
 ```
 
 <a id="List.swap_remove"></a>
@@ -533,7 +533,7 @@ See [std-collections.helper.sort-by](../../../spec/std/collections.md#r-std-coll
 ### `List.sort_by_key`
 
 ```hd
-pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void
+pub fn sort_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void
 ```
 
 Sorts the list in ascending order of `key(element)` by `Ord`, in place, calling `key` once per element. The sort is stable.
@@ -583,7 +583,7 @@ See [std-collections.access.zip](../../../spec/std/collections.md#r-std-collecti
 ### `List.sorted_by_key`
 
 ```hd
-pub fn sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]
+pub fn sorted_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]
 ```
 
 Returns the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
@@ -849,7 +849,7 @@ See [std-collections.helper.unique](../../../spec/std/collections.md#r-std-colle
 ### `List.min_by_key`
 
 ```hd
-pub fn min_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?
+pub fn min_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?
 ```
 
 Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
@@ -859,7 +859,7 @@ See [std-collections.helper.by-key.copy-ties](../../../spec/std/collections.md#r
 ### `List.max_by_key`
 
 ```hd
-pub fn max_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?
+pub fn max_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?
 ```
 
 Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.

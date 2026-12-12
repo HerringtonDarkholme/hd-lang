@@ -202,7 +202,7 @@ See [std-remote.home.per-request](spec/std/remote.md#r-std-remote.home.per-reque
 ## `home`
 
 ```hd
-pub fn home[S < 'static, C < 'static](
+pub fn home[S < Copy & 'static, C < 'static](
     root: S,
     session: Session,
 ) -> *mut Home[S, C] $ Random + Clock

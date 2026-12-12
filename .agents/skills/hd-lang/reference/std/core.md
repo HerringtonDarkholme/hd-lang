@@ -19,7 +19,7 @@ The core declarations that the primitives, `List`, `Map`, `Option` and `Result` 
 pub trait Copy
 ```
 
-Marks a type whose values copy. The compiler answers it from the type's structure: every type is `Copy` but a `&mut T`, a type declared `impl !Copy`, a type parameter declared `?Copy`, and a type that holds one by value. A type parameter is `Copy` unless it is declared `?Copy`. No code implements it.
+Marks a type whose values copy. The compiler answers it from the type's structure: every type is `Copy` but a `&mut T`, a type declared `impl !Copy`, a type parameter without a `Copy` bound, and a type that holds one by value. A type parameter is `Copy` only when a bound says so. No code implements it.
 See [ref.copy.marker](../../../spec/lang/13-values-and-references.md#r-ref.copy.marker).
 
 <a id="Clone"></a>

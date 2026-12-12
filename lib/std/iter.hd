@@ -1043,7 +1043,7 @@ pub trait FromMapLiteral[K, V < ?Copy] < ?Copy:
 # A literal with no expected type is a `List` or a `Map`
 # (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[T] FromListLiteral[T] for List[T]:
+impl[T < Copy] FromListLiteral[T] for List[T]:
     fn literal_with_capacity(capacity: usize) -> List[T]:
         List::[T].with_capacity(capacity)
 
@@ -1094,7 +1094,7 @@ impl[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy] Iterator[T] for R
                         .None
             .None => .None
 
-impl[T < ?Copy, E < ?Copy & 'static, C < ?Copy & FromIterator[T]] FromIterator[
+impl[T < ?Copy, E < Copy & 'static, C < ?Copy & FromIterator[T]] FromIterator[
     Result[T, E],
 ] for Result[C, E]:
     fn from_iter[I < ?Copy & Iterator[Result[T, E]]](items: I) -> Result[C, E]:
@@ -1569,9 +1569,7 @@ pub struct OptionIter[T]:
 impl[T] Iterator[T] for OptionIter[T]:
     @inline
     fn next(&mut self) -> T?:
-        value := self.value
-        self.value = .None
-        value
+        self.value.take()
 
 impl[T] Iterable[T] for T?:
     type IntoIter = OptionIter[T]

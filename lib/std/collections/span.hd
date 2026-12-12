@@ -148,7 +148,7 @@ pub struct SpanMut[T, 'a]:
     start: usize
     end: usize
 
-impl[T, 'a] SpanMut[T, 'a]:
+impl[T < Copy, 'a] SpanMut[T, 'a]:
     ## Returns the number of elements in the span.
     ## See [std-collections.span-mut.len](../../../spec/std/collections.md#r-std-collections.span-mut.len).
     pub fn len(&self) -> usize:
@@ -193,20 +193,20 @@ impl[T, 'a] SpanMut[T, 'a]:
             self.items[self.start + index] = value
             index = index + 1
 
-impl[T, 'a] Index[usize] for SpanMut[T, 'a]:
+impl[T < Copy, 'a] Index[usize] for SpanMut[T, 'a]:
     type Out = T
     fn index(&self, key: usize) -> &T:
         if key >= self.len():
             panic_with("index-out-of-bounds", "mutable span index out of bounds")
         &self.items[self.start + key]
 
-impl[T, 'a] IndexMut[usize] for SpanMut[T, 'a]:
+impl[T < Copy, 'a] IndexMut[usize] for SpanMut[T, 'a]:
     fn index_mut(&mut self, key: usize) -> &mut T:
         if key >= self.len():
             panic_with("index-out-of-bounds", "mutable span index out of bounds")
         &mut self.items[self.start + key]
 
-impl[T, 'a] IndexSet[usize, T] for SpanMut[T, 'a]:
+impl[T < Copy, 'a] IndexSet[usize, T] for SpanMut[T, 'a]:
     fn index_set(&mut self, key: usize, value: T) -> void:
         if key >= self.len():
             panic_with("index-out-of-bounds", "mutable span index out of bounds")

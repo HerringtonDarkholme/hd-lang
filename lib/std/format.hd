@@ -807,7 +807,7 @@ fn dbg_column(columns: List[usize], at: usize) -> usize:
 # The text of `value`, written by `show`, after `width` columns of its line:
 # compact when the line fits in 80 columns, else pretty
 # (spec/lang/10-modules.md#r-module.dbg.layout).
-fn dbg_layout[T](width: usize, value: T, show: fn(T, *mut DebugWriter) -> void) -> string:
+fn dbg_layout[T < Copy](width: usize, value: T, show: fn(T, *mut DebugWriter) -> void) -> string:
     # Boxed because Debug builder values store each writer in pointer fields.
     compact := box(dbg_writer(false))
     show(value, compact)
@@ -821,7 +821,7 @@ fn dbg_layout[T](width: usize, value: T, show: fn(T, *mut DebugWriter) -> void) 
 
 # The texts of a runtime vararg rest, after `texts`, the elements before it:
 # one per item, each laid out at its column (`debug_texts`).
-fn dbg_rest_texts[T](
+fn dbg_rest_texts[T < Copy](
     texts: List[string],
     columns: List[usize],
     items: List[T],
@@ -872,10 +872,10 @@ fn dbg_result_printer[T, E](value: Result[T, E], out: *mut DebugWriter) -> void:
 fn dbg_list_printer[T](value: List[T], out: *mut DebugWriter) -> void:
     dbg_list(value, out, dbg_printer::[T]())
 
-fn dbg_map_printer[K < Eq & Hash, V](value: Map[K, V], out: *mut DebugWriter) -> void:
+fn dbg_map_printer[K < Copy & Eq & Hash, V < Copy](value: Map[K, V], out: *mut DebugWriter) -> void:
     dbg_map(value, out, dbg_printer::[K](), dbg_printer::[V]())
 
-fn dbg_ref_printer[T](value: *T, out: *mut DebugWriter) -> void:
+fn dbg_ref_printer[T < Copy](value: *T, out: *mut DebugWriter) -> void:
     if out.enter(value):
         dbg_printer::[T]()(*value, out)
         out.leave()
@@ -939,7 +939,7 @@ fn dbg_list[E](
             count = count + 1
         out.entry_close(count, "[", "]")
 
-fn dbg_map[K < Eq & Hash, V](
+fn dbg_map[K < Copy & Eq & Hash, V < Copy](
     value: Map[K, V],
     out: *mut DebugWriter,
     show_key: fn(K, *mut DebugWriter) -> void,

@@ -373,7 +373,7 @@ See [std-testing.skip.outcome](spec/std/testing.md#r-std-testing.skip.outcome).
 ## `commands`
 
 ```hd
-pub fn commands[M, C](
+pub fn commands[M, C < Copy](
     c: &mut Choices,
     max: usize,
     initial: M,

@@ -1152,7 +1152,7 @@ fn each_case![A, T, $ R](
 # example the case names or draws the input with `T`'s `Arbitrary` from a
 # fresh `Choices`, shows the input's `Debug` text, and runs `prop`
 # (r-std-testing.runner.show-before-body).
-fn prop_case![T < Arbitrary & Debug, R < Skipped, $ Q](
+fn prop_case![T < Copy & Arbitrary & Debug, R < Skipped, $ Q](
     _name: string,
     _ignore: string?,
     _expect_panic: string?,
@@ -1179,7 +1179,7 @@ fn prop_case![T < Arbitrary & Debug, R < Skipped, $ Q](
             prop!(value)
 
 # The same for `it_prop_with`, which draws the input with `gen`.
-fn prop_with_case![T < Debug, R < Skipped, $ Q](
+fn prop_with_case![T < Copy & Debug, R < Skipped, $ Q](
     _name: string,
     gen: fn(&mut Choices) -> T,
     _ignore: string?,
@@ -1421,7 +1421,7 @@ pub fn skip(reason: string) -> never $ TestRunner:
 ##             assert_equal(system, expected, reason="the command's expected count")
 ##     )
 ## ```
-pub fn commands[M, C](
+pub fn commands[M, C < Copy](
     c: &mut Choices,
     max: usize,
     initial: M,

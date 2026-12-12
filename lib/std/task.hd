@@ -150,7 +150,7 @@ pub struct Backoff:
 
 ## Retries with the policy's delays until success, a rejected error, or the final attempt.
 ## See [std-task.policy.retry.layer](../../spec/std/task.md#r-std-task.policy.retry.layer).
-fn retry_work![T, E, F < FnMut(E) -> bool, $ R](
+fn retry_work![T < Copy, E < Copy, F < Copy & FnMut(E) -> bool, $ R](
     policy: Backoff,
     when: F,
     attempt: fn!() -> Result[T, E] $ R,
@@ -207,7 +207,7 @@ pub struct Retry:
     backoff: Backoff
 
 ## See [std-task.policy.retry.layer](../../spec/std/task.md#r-std-task.policy.retry.layer).
-impl[T, E, $ R] Layer[fn!() -> Result[T, E] $ R] for Retry:
+impl[T < Copy, E < Copy, $ R] Layer[fn!() -> Result[T, E] $ R] for Retry:
     type Wrapped = fn!() -> Result[T, E] $ R + Clock
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R + Clock):
         fn!() -> Result[T, E] $ R + Clock:
@@ -226,7 +226,7 @@ impl Retry:
         SelectiveRetry { backoff: self.backoff, when: predicate }
 
 ## See [std-task.policy.selective-retry.layer.fn-mut](../../spec/std/task.md#r-std-task.policy.selective-retry.layer.fn-mut).
-impl[T, E < 'static, F < FnMut(E) -> bool & 'static, $ R] Layer[
+impl[T < Copy, E < Copy & 'static, F < Copy & FnMut(E) -> bool & 'static, $ R] Layer[
     fn!() -> Result[T, E] $ R,
 ] for SelectiveRetry[E, F]:
     type Wrapped = fn!() -> Result[T, E] $ R + Clock
@@ -449,7 +449,7 @@ fn pending_frame[T]() -> Suspend[T]:
 # shared counter needs no lock.
 ## Runs `work` on every item, at most `limit` at a time, and returns the values in item order.
 ## See [std-task.map-all.generic](../../spec/std/task.md#r-std-task.map-all.generic).
-pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $ R](
+pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $ R](
     items: List[T],
     limit: usize,
     work: F,
@@ -512,7 +512,7 @@ pub struct Receiver[T < 'static]:
 
 ## A new channel that holds at most `capacity` items, as its two handles.
 ## See [std-task.channel.make](../../spec/std/task.md#r-std-task.channel.make).
-pub fn channel[T < 'static](capacity: usize) -> (Sender[T], Receiver[T]):
+pub fn channel[T < Copy & 'static](capacity: usize) -> (Sender[T], Receiver[T]):
     let room = if capacity == 0: 1 else: capacity
     state := box(
         ChannelState {
@@ -525,7 +525,7 @@ pub fn channel[T < 'static](capacity: usize) -> (Sender[T], Receiver[T]):
     )
     (Sender { state: state }, Receiver { state: state })
 
-impl[T < 'static] Sender[T]:
+impl[T < Copy & 'static] Sender[T]:
     # Waits while the channel is full; a send to a closed channel panics
     # (r-std-task.channel.send-closed).
     ## Puts `value` at the back of the channel, waiting while it is full.
@@ -547,7 +547,7 @@ impl[T < 'static] Sender[T]:
             wait_signal(self.state.readers)
             wait_signal(self.state.writers)
 
-impl[T < 'static] Receiver[T]:
+impl[T < Copy & 'static] Receiver[T]:
     ## The item at the front of the channel, waiting while it is empty and open; `.None` once it is closed and drained.
     ## See [std-task.channel.recv](../../spec/std/task.md#r-std-task.channel.recv).
     pub fn recv!(&self) -> T?:

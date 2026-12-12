@@ -91,7 +91,7 @@ pub fn per_request[
 ## A home with one root and one peer, as a worker has. Each call gets a
 ## copy of `root`, so state that outlives a call sits behind a box.
 ## See [std-remote.home.fixed](../../spec/std/remote.md#r-std-remote.home.fixed).
-pub fn home[S < 'static, C < 'static](
+pub fn home[S < Copy & 'static, C < 'static](
     root: S,
     session: Session,
 ) -> *mut Home[S, C] $ Random + Clock:
@@ -855,7 +855,7 @@ fn wire_put_list[T](value: &List[T], out: &mut WireOut) -> void:
 
 # An element takes at least no bytes, so the count bounds only the
 # reservation, by the bytes left.
-fn wire_take_list[T](input: &mut WireIn) -> List[T]?:
+fn wire_take_list[T < Copy](input: &mut WireIn) -> List[T]?:
     n := input.leb()?
     left := input.bytes.len() - input.at
     let mut items: List[T] = []

@@ -389,7 +389,7 @@ impl[T < Validate] Validate for List[T]:
             left = left + 1
         .Some(true)
 
-impl[T < Validate] Validate for T?:
+impl[T < Copy & Validate] Validate for T?:
     fn collect(&self, context: &mut ValidationContext) -> void:
         match self:
             .Some(value) => visit_value(&value, context)
@@ -432,7 +432,7 @@ impl[T < Validate] Validate for T?:
             .Some(value) => apply_optional_facts(&value, field, context)
             .None => pass
 
-impl[K < Eq & Hash & Validate, V < Validate] Validate for Map[K, V]:
+impl[K < Copy & Eq & Hash & Validate, V < Copy & Validate] Validate for Map[K, V]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         for (key, value) in &self:
             context.push(.Key(key.path_name().unwrap_or("<key>")))

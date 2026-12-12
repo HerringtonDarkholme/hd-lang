@@ -292,7 +292,7 @@ See [std-task.policy.hedge.builder](spec/std/task.md#r-std-task.policy.hedge.bui
 ## `map_join`
 
 ```hd
-pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $ R](
+pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $ R](
     items: List[T],
     limit: usize,
     work: F,
@@ -358,7 +358,7 @@ See [std-task.channel.recv](spec/std/task.md#r-std-task.channel.recv).
 ## `channel`
 
 ```hd
-pub fn channel[T < 'static](capacity: usize) -> (Sender[T], Receiver[T])
+pub fn channel[T < Copy & 'static](capacity: usize) -> (Sender[T], Receiver[T])
 ```
 
 A new channel that holds at most `capacity` items, as its two handles.

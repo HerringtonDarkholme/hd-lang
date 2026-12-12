@@ -73,7 +73,7 @@ See [std-host.signals.scripted](spec/std/host.md#r-std-host.signals.scripted).
 ## `Env`
 
 ```hd
-pub trait Env:
+pub trait Env < Copy:
     fn get(self, name: string) -> string?
     fn names(self) -> List[string]
     fn vars(self) -> List[(string, string)]

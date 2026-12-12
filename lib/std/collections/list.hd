@@ -14,7 +14,7 @@ use std.rt.{Drop}
 use std.rt.{panic_with}
 use std.rt.{Ptr, address_of, copy_bytes, load_u32, needs_drop, size_of, store_u32}
 
-impl[T] List[T]:
+impl[T < Copy] List[T]:
     # cost: O(1) for unique storage, O(n) for the first copy-on-write change.
     ## Removes an element by replacing it with the last; order is not preserved.
     ## See [std-collections.list.swap-remove](../../../spec/std/collections.md#r-std-collections.list.swap-remove).
@@ -458,7 +458,7 @@ impl[T] List[T]:
     # In place, by `sorted_by_key`: `key` is called once per element.
     ## Sorts the list in ascending order of `key(element)` by `Ord`, in place, calling `key` once per element. The sort is stable.
     ## See [std-collections.helper.sort-by-key](../../../spec/std/collections.md#r-std-collections.helper.sort-by-key).
-    pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void:
+    pub fn sort_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void:
         *self = self.sorted_by_key(key)
 
     # Keeps the accepted elements in order, then drops the rest from the end.
@@ -518,7 +518,7 @@ impl[T] List[T]:
     # A stable sort by `key(item)`, which is called once per element.
     ## Returns the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
     ## See [std-collections.helper.sorted-by-key](../../../spec/std/collections.md#r-std-collections.helper.sorted-by-key).
-    pub fn sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]:
+    pub fn sorted_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]:
         let mut keyed: List[(K, usize)] = []
         list_room(&mut keyed, self.len(), ~usize(0))
         let index: usize = 0
@@ -663,7 +663,7 @@ impl[T < PartialOrd] List[T]:
             at += 1
         true
 
-impl[T < Eq] List[T]:
+impl[T < Copy & Eq] List[T]:
     # cost: O(prefix length); no allocations or copies of the list storage.
     ## Tests the prefix in list order, stopping at the first difference.
     ## See [std-collections.list.starts-with](../../../spec/std/collections.md#r-std-collections.list.starts-with).
@@ -739,7 +739,7 @@ impl[T < Num] List[T]:
             total = total + item
         total
 
-impl[T < Ord] List[T]:
+impl[T < Copy & Ord] List[T]:
     ## Returns a matching index, or the insertion position when absent.
     ## See [std-collections.list.binary-search](../../../spec/std/collections.md#r-std-collections.list.binary-search).
     pub fn binary_search(&self, value: &T) -> Result[usize, usize]:
@@ -794,7 +794,7 @@ impl[T < Ord] List[T]:
         sorted.sort()
         sorted
 
-impl[T < Eq & Hash] List[T]:
+impl[T < Copy & Eq & Hash] List[T]:
     ## Returns the list with each element after its first occurrence dropped, in list order.
     ## See [std-collections.helper.unique](../../../spec/std/collections.md#r-std-collections.helper.unique).
     pub fn unique(&self) -> List[T]:
@@ -810,7 +810,7 @@ impl[T < Eq & Hash] List[T]:
 impl[T] List[T]:
     ## Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
     ## See [std-collections.helper.by-key.copy-ties](../../../spec/std/collections.md#r-std-collections.helper.by-key.copy-ties).
-    pub fn min_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
+    pub fn min_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
         if self.len() == 0:
             return .None
         let best: usize = 0
@@ -826,7 +826,7 @@ impl[T] List[T]:
 
     ## Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.
     ## See [std-collections.helper.by-key.copy-ties](../../../spec/std/collections.md#r-std-collections.helper.by-key.copy-ties).
-    pub fn max_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
+    pub fn max_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
         if self.len() == 0:
             return .None
         let best: usize = 0
@@ -875,7 +875,7 @@ impl[T, 'a] Iterator[T] for ListDrain[T, 'a]:
         self.at += 1
         .Some(item)
 
-impl[T, 'a] Drop for ListDrain[T, 'a]:
+impl[T < Copy, 'a] Drop for ListDrain[T, 'a]:
     fn drop(&mut self) -> void:
         match self.items:
             .Some(items) =>
@@ -991,7 +991,7 @@ pub struct ChunksExact[T]:
     tail: usize
     size: usize
 
-impl[T] Iterator[ListView[T]] for ChunksExact[T]:
+impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T]:
     # cost: O(1) per view; the snapshot storage is shared, not copied.
     fn next(&mut self) -> ListView[T]?:
         if self.at >= self.end:
@@ -1000,18 +1000,18 @@ impl[T] Iterator[ListView[T]] for ChunksExact[T]:
         self.at += self.size
         .Some(self.snapshot.view(start, self.at))
 
-impl[T] DoubleEndedIterator[ListView[T]] for ChunksExact[T]:
+impl[T < Copy] DoubleEndedIterator[ListView[T]] for ChunksExact[T]:
     fn next_back(&mut self) -> ListView[T]?:
         if self.at >= self.end:
             return .None
         self.end -= self.size
         .Some(self.snapshot.view(self.end, self.end + self.size))
 
-impl[T] ExactSizeIterator[ListView[T]] for ChunksExact[T]:
+impl[T < Copy] ExactSizeIterator[ListView[T]] for ChunksExact[T]:
     fn len(&self) -> usize:
         (self.end - self.at) / self.size
 
-impl[T] ChunksExact[T]:
+impl[T < Copy] ChunksExact[T]:
     ## Returns the original incomplete tail, independently of cursor progress.
     ## See [std-collections.list.chunks-exact-remainder](../../../spec/std/collections.md#r-std-collections.list.chunks-exact-remainder).
     pub fn remainder(&self) -> ListView[T]:

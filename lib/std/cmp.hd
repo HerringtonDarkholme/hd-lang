@@ -387,7 +387,7 @@ impl DeepEq for string:
     fn deep_eq(&self, other: &string, visits: &mut DeepVisits) -> bool:
         *self == *other
 
-impl[T < DeepEq] DeepEq for T?:
+impl[T < Copy & DeepEq] DeepEq for T?:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool:
         match *self:
             .Some(left) =>
@@ -399,7 +399,7 @@ impl[T < DeepEq] DeepEq for T?:
                     .Some(_) => false
                     .None => true
 
-impl[T < DeepEq, E < DeepEq] DeepEq for Result[T, E]:
+impl[T < Copy & DeepEq, E < Copy & DeepEq] DeepEq for Result[T, E]:
     fn deep_eq(&self, other: &Result[T, E], visits: &mut DeepVisits) -> bool:
         match *self:
             .Ok(left) =>

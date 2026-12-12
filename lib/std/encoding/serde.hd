@@ -1309,7 +1309,7 @@ fn skipped[S < ?Copy, F < ?Copy & Serialize](h: Field[S, F], value: &F) -> bool:
 # `deserialize`, or given its declared default when absent, then
 # its matching end hook (r-std-serde.derive.deserialize.data-and-enum-forms.inline).
 impl[T] Deserialize for T by Structure:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[T, R::Error]:
+    fn deserialize[R < Copy & Deserializer](input: &mut R) -> Result[T, R::Error]:
         facts := T::facts()
         if !facts.items.is_empty():
             match enum_tagging(facts):
