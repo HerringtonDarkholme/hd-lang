@@ -1,0 +1,16 @@
+# test: take gives back a place's value and leaves the type's default there
+# expect-stdout: 2 0
+# expect-stdout: text []
+# expect-stdout: 7 0
+use std.mem.take
+
+pub fn main() -> void $ Console:
+    let mut items = [5, 6]
+    got := take(&mut items)
+    println("${got.len()} ${items.len()}")
+    let mut name = "text"
+    was := take(&mut name)
+    println("${was} [${name}]")
+    let mut n = +7
+    m := take(&mut n)
+    println("${m} ${n}")

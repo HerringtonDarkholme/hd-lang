@@ -1,0 +1,17 @@
+# test: swap, replace and take change a scalar local, and a later read sees the new value
+# expect-stdout: 4 3
+# expect-stdout: 1 2
+# expect-stdout: 7 0
+use std.mem.{replace, swap, take}
+
+pub fn main() -> void $ Console:
+    let mut x = +3
+    let mut y = +4
+    swap(&mut x, &mut y)
+    println("${x} ${y}")
+    let mut a = +1
+    b := replace(&mut a, +2)
+    println("${b} ${a}")
+    let mut n = +7
+    m := take(&mut n)
+    println("${m} ${n}")

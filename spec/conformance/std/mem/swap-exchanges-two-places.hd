@@ -1,0 +1,17 @@
+# test: swap exchanges the values of two places, two fields or two locals
+# expect-stdout: [3, 4] [1]
+# expect-stdout: right left
+use std.mem.swap
+
+struct Pair:
+    first: List[i32]
+    second: List[i32]
+
+pub fn main() -> void $ Console:
+    let mut pair = Pair { first: [1], second: [3, 4] }
+    swap(&mut pair.first, &mut pair.second)
+    println("${debug(pair.first)} ${debug(pair.second)}")
+    let mut left = "left"
+    let mut right = "right"
+    swap(&mut left, &mut right)
+    println("${left} ${right}")

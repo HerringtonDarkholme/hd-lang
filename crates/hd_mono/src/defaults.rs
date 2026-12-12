@@ -208,13 +208,22 @@ impl Values {
         let locals = body.local_ty.len();
         let mut writes = vec![0u32; locals];
         let mut assigned = vec![NONE; locals];
+        // The local each reference value lends, through same-value
+        // coercions, for the captures below.
+        let mut lent = vec![NONE; n];
         // A store into a field or variant payload of a local writes it
         // too, with no value of the whole local; a mutable reference to it
-        // may write it anywhere, so the local has no single value.
+        // may write it anywhere, so the local has no single value. So may
+        // a shared one that a call may capture: a call with a result may
+        // give the referent's address back (`address_of`), and a store
+        // through that address writes the local where no row names it.
+        // This is LLVM's `CaptureTracking` with `hd_opt::sroa`'s
+        // nocapture test: a `void` or `bool` result cannot be the address.
         for i in 0..n {
             let [a, b] = body.data[i];
-            let mutable = body.tags[i] == Tag::Ref && b & ref_word::MUT != 0;
-            if (body.tags[i] == Tag::Store || mutable)
+            let tag = body.tags[i];
+            let mutable = tag == Tag::Ref && b & ref_word::MUT != 0;
+            if (tag == Tag::Store || mutable)
                 && let Some(l) = body.local_in_place(a)
             {
                 writes[l.idx()] += if mutable { 2 } else { 1 };
@@ -223,6 +232,30 @@ impl Values {
                 } else {
                     NONE
                 };
+            }
+            if tag == Tag::Ref
+                && let Some(l) = body.local_in_place(a)
+            {
+                lent[i] = l.raw();
+            } else if body.same_value_coercion(i)
+                && let Some(v) = Ref(a).as_inst()
+                && (v.0 as usize) < i
+            {
+                lent[i] = lent[v.0 as usize];
+            } else if matches!(
+                tag,
+                Tag::Call | Tag::CallValue | Tag::Await | Tag::AwaitValue
+            ) && ![Ty::VOID, Ty::BOOL, Ty::NEVER].contains(&body.ty[i])
+            {
+                for &arg in body.call_args(i) {
+                    if let Some(v) = Ref(arg).as_inst()
+                        && let Some(&l) = lent.get(v.0 as usize)
+                        && l != NONE
+                    {
+                        writes[l as usize] += 2;
+                        assigned[l as usize] = NONE;
+                    }
+                }
             }
         }
         let mut seeded = vec![None; locals];
@@ -1954,6 +1987,32 @@ mod tests {
                 b.get(l, Ty::BOOL, n)
             });
             assert_eq!(specialize(&body, &[]).is_some(), !lend, "lent: {lend}");
+        }
+    }
+
+    /// A local stored once and lent shared to a call that may give its
+    /// address back (`address_of`, a result other than `void` or `bool`)
+    /// may change through that address: a read of it is no constant. A
+    /// lend to a `void` call, which cannot keep the address, leaves it one.
+    #[test]
+    fn a_shared_lend_a_call_may_capture_is_no_constant() {
+        let n = NodeIdx::NONE;
+        for (result, folds) in [(Ty::VOID, true), (Ty::BOOL, true), (Ty::I32, false)] {
+            let (body, ..) = decide(|b| {
+                let l = b.local(Ty::BOOL, Symbol::from_raw(0), 0, n);
+                let t = b.const_value(Ty::BOOL, 1);
+                b.set(l, t, n);
+                let place = b.place(&hd_tir::ir::Place::local(l));
+                let lend = b.emit(Tag::Ref, place, 0, Ty::VOID, n);
+                let weak = b.coerce(Coercion::Weaken, NONE, lend, Ty::VOID, n);
+                b.call(&item(5), &[weak], Providers::None, result, n);
+                b.get(l, Ty::BOOL, n)
+            });
+            assert_eq!(
+                specialize(&body, &[]).is_some(),
+                folds,
+                "result: {result:?}"
+            );
         }
     }
 

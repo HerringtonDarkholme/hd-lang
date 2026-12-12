@@ -71,6 +71,7 @@ For a body or an edge case, read the std source
 | [`std.http`](http.md) | HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`. |
 | [`std.io`](io.md) | Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`. |
 | [`std.iter`](iter.md) | Iterators: `Iterator`, user-defined cursors, and lazy, named adapters. |
+| [`std.mem`](mem.md) | Moving values in and out of places: `replace`, `swap` and `take`. |
 | [`std.meta`](meta.md) | What the compiler knows about code: domain markers, function facts, type identity and derivation. |
 | [`std.net`](net.md) | Networking: the host capability `Net`, socket traits, and scripted test providers. |
 | [`std.num`](num.md) | Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors. |

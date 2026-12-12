@@ -1,0 +1,23 @@
+# test: replace moves a list out of a field through `&mut self` and leaves the new one in its place
+# expect-stdout: 3 2
+# expect-stdout: 2 6
+use std.mem.replace
+
+struct Table:
+    buckets: List[string?]
+
+impl Table:
+    fn resize(&mut self) -> usize:
+        size := self.buckets.len() * 2
+        old := replace(&mut self.buckets, [for _ in 0..size => .None])
+        let mut kept = 0
+        for slot in old:
+            if slot.is_some():
+                kept += 1
+        kept
+
+pub fn main() -> void $ Console:
+    let mut table = Table { buckets: [.Some("a"), .None] }
+    old := replace(&mut table.buckets, [.Some("b"), .Some("c"), .None])
+    println("${table.buckets.len()} ${old.len()}")
+    println("${table.resize()} ${table.buckets.len()}")

@@ -6,6 +6,7 @@
 use std.cli.{Args, args}
 use std.testing.assert_equal
 use std.cmp.max
+use std.mem.replace
 
 FIND_ITERATIONS := 50
 PAR_LOOPS := 10
@@ -131,8 +132,8 @@ impl IdentityDictionary:
             self.resize()
 
     fn resize(&mut self) -> void:
-        old := self.buckets
-        self.buckets = [for _ in 0..old.len() * 2 => .None]
+        size := self.buckets.len() * 2
+        old := replace(&mut self.buckets, [for _ in 0..size => .None])
         for i in 0..old.len():
             if (old[i]).is_some():
                 head := (old[i]).expect("the branch checks this optional")
