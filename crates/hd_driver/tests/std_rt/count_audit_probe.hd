@@ -2,7 +2,7 @@
 # list out of `lists`, then pushes onto `lists` while it lives, so that
 # read is a second owner. `grow` runs twice, so its site counts 2.
 fn grow(lists: &mut List[List[i32]]) -> usize:
-    first := lists[0]
+    first := lists[0].clone()
     lists.push([1])
     first.len()
 
