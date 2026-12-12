@@ -706,7 +706,7 @@ scores := {"Ada": 10, "Grace": 12}
 #### List Literals
 
 1. r[expr.list.order] A list literal evaluates its elements left to right.
-2. r[expr.list.type] A list literal produces `List[T]`, where every element is assignable to `T`.
+2. r[expr.list.type] A list literal produces `List[T]`, where every element is assignable to `T`, unless its expected type [builds it](#r-expr.list.builder).
 3. r[expr.list.spread] A list element ending in `...` is a spread.
 4. r[expr.list.spread.once] A spread's operand is evaluated once, in element order.
 5. r[expr.list.spread.type] A spread's operand must have a list type `List[U]`. Error: `type-mismatch`.
@@ -715,6 +715,15 @@ scores := {"Ada": 10, "Grace": 12}
 8. r[expr.list.spread.expected] With an expected `List[T]`, `U` must be assignable to `T`.
 9. r[expr.list.spread.inferred] Without an expected `List[T]`, a spread contributes `U` to the least common type of the elements.
 10. r[expr.list.spread.convert] Each element a spread inserts converts to the literal's element type exactly as an element written at its position would. So `[xs...]` with `xs: List[*Sq]` and an expected `List[*dyn Shape]` converts each `*Sq` to `*dyn Shape`.
+11. r[expr.list.builder] A list literal whose expected type `C`, or `C?`, is not a `List` and implements `std.iter.FromListLiteral[T]` produces a `C`. It is `C`'s `literal_with_capacity(n)` for its `n` written elements, then in element order `literal_push` of each written element and `literal_extend` of each spread's operand, on that value. Each element is that call's argument, checked against `T`, and a spread's operand implements `Iterable[T]`.
+12. r[expr.list.builder.default] A list literal with no expected type, or with one inference has not decided, is the `FromListLiteral` implementation that [`@literal_default`](14-annotations.md#r-annot.literal-default.use) marks, std's `List[T]`.
+
+```hd
+use std.collections.UniqList
+
+fn demo(more: List[i32]) -> UniqList[i32]:
+    [1, 2, more...]
+```
 
 ```text
 fn numbers(count: i32) -> List[i32]:
@@ -728,6 +737,8 @@ fn numbers(count: i32) -> List[i32]:
 3. r[expr.map.iteration.order] Map iteration follows the map's [deterministic order](04-type-system.md#r-types.map.order.deterministic) and is not part of map equality.
 4. r[expr.map.keys] Key validity and equality/hash requirements are defined in [Type System](04-type-system.md#map-key-types).
 5. r[expr.collection.empty.map-constructor-fix] An unambiguous, empty type-qualified `Map.new()` call gets an exact `{}` fix when an expected map type determines both argument types.
+6. r[expr.map.builder] A map literal whose expected type `C`, or `C?`, is not a `Map` and implements `std.iter.FromMapLiteral[K, V]` produces a `C`. It is `C`'s `literal_with_capacity(n)` for its `n` entries, then `literal_insert(key, value)` of each entry in order, on that value. Each key and value is that call's argument, checked against `K` and `V`.
+7. r[expr.map.builder.default] A map literal with no expected type, or with one inference has not decided, is the `FromMapLiteral` implementation that [`@literal_default`](14-annotations.md#r-annot.literal-default.use) marks, std's `Map[K, V]`.
 
 ```hd
 fn demo() -> Map[string, i32]:

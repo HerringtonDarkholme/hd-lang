@@ -1,0 +1,8 @@
+# expect-stdout: 2
+# test: a list literal whose expected type inference has not decided is a List
+# Spec lang/05 expr.list.builder.default.
+fn same[T](value: T) -> T:
+    value
+
+pub fn main() -> void $ Console:
+    println("${same([1, 2]).len()}")

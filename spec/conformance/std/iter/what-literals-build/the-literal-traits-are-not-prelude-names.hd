@@ -1,0 +1,11 @@
+# test: FromListLiteral is not a prelude name
+# Spec std/iter literal.traits.
+struct Total:
+    sum: i32
+
+impl FromListLiteral[i32] for Total: # diagnostic: unknown-trait
+    fn literal_with_capacity(capacity: usize) -> Total:
+        Total { sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.sum += item

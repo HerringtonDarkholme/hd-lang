@@ -1,0 +1,19 @@
+# expect-stdout: 2 a=3 b=2
+# test: a map literal of an expected type that implements FromMapLiteral reserves its entries, then inserts each in order
+# Spec lang/05 expr.map.builder.
+use std.iter.FromMapLiteral
+
+struct Pairs:
+    room: usize
+    text: string
+
+impl FromMapLiteral[string, i32] for Pairs:
+    fn literal_with_capacity(capacity: usize) -> Pairs:
+        Pairs { room: capacity, text: "" }
+
+    fn literal_insert(&mut self, key: string, value: i32) -> void:
+        self.text = "${self.text} $key=$value"
+
+pub fn main() -> void $ Console:
+    let pairs: Pairs = { "a": 3, "b": 2 }
+    println("${pairs.room}${pairs.text}")

@@ -1,0 +1,21 @@
+# expect-stdout: 4 6
+# test: literal_extend's default body pushes each item of a spread, in order
+# Spec std/iter literal.extend-default.
+use std.iter.FromListLiteral
+
+struct Count:
+    pushes: i32
+    sum: i32
+
+impl FromListLiteral[i32] for Count:
+    fn literal_with_capacity(capacity: usize) -> Count:
+        Count { pushes: 0, sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.pushes += 1
+        self.sum += item
+
+pub fn main() -> void $ Console:
+    rest := [2, 3]
+    let count: Count = [1, rest..., 0]
+    println("${count.pushes} ${count.sum}")

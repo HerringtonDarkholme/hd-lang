@@ -295,6 +295,7 @@ fn declaration_views_report_names_blocks_and_only_derived_nominal_impls() -> Res
                 by: None,
                 kind,
                 fills_defaults: false,
+                literal_default: false,
                 skips: Vec::new(),
             },
         )

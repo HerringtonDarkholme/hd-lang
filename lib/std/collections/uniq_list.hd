@@ -8,7 +8,7 @@ use std.format.DebugWriter
 use std.ops.FnMut
 use std.hash.Hasher
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
-use std.iter.FromIterator
+use std.iter.{FromIterator, FromListLiteral}
 use std.ops.Index
 use std.ops.IndexMut
 use std.ops.IndexSet
@@ -743,6 +743,19 @@ impl[T < ?Copy] FromIterator[T] for UniqList[T]:
                 .Some(item) => out.push(item)
                 .None => break
         out
+
+impl[T < ?Copy] FromListLiteral[T] for UniqList[T]:
+    ## `let list: UniqList[T] = [a, b, xs...]` reserves room for the written
+    ## items, then pushes each item and moves in each spread's, in order.
+    ## See [std-collections.uniq-list.literal](../../../spec/std/collections.md#r-std-collections.uniq-list.literal).
+    fn literal_with_capacity(capacity: usize) -> UniqList[T]:
+        UniqList::[T].with_capacity(capacity)
+
+    fn literal_push(&mut self, item: T) -> void:
+        self.push(item)
+
+    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
+        self.extend(items)
 
 impl[T < ?Copy & Clone] Clone for UniqList[T]:
     ## Returns a list of the same length with each element cloned, in order.

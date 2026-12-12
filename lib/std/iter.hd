@@ -989,6 +989,54 @@ impl[K < Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]:
                 .None => break
         collected
 
+# What a list literal builds (spec/lang/05-expressions.md#r-expr.list.builder):
+# `[a, b, xs...]` of type `C` is `C.literal_with_capacity(2)`, then
+# `literal_push` of `a` and of `b` and `literal_extend` of `xs`, in order.
+# It is not a prelude name.
+## A type a list literal builds: an empty value with room for the written
+## items, then each item and each spread in order.
+## See [expr.list.builder](../../spec/lang/05-expressions.md#r-expr.list.builder).
+pub trait FromListLiteral[T < ?Copy] < ?Copy:
+    ## An empty value with room for `capacity` written items.
+    fn literal_with_capacity(capacity: usize) -> Self
+    ## Adds one written item at the end.
+    fn literal_push(&mut self, item: T) -> void
+    ## Adds a spread's items at the end, in order: by default, one
+    ## `literal_push` each.
+    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
+        for item in items:
+            self.literal_push(item)
+
+# What a map literal builds (spec/lang/05-expressions.md#r-expr.map.builder):
+# `{k: v, ...}` of type `C` is `C.literal_with_capacity(n)`, then one
+# `literal_insert` per entry, in order. It is not a prelude name.
+## A type a map literal builds: an empty value with room for the written
+## entries, then each entry in order.
+## See [expr.map.builder](../../spec/lang/05-expressions.md#r-expr.map.builder).
+pub trait FromMapLiteral[K, V < ?Copy] < ?Copy:
+    ## An empty value with room for `capacity` written entries.
+    fn literal_with_capacity(capacity: usize) -> Self
+    ## Adds one written entry; a later entry with an equal key wins.
+    fn literal_insert(&mut self, key: K, value: V) -> void
+
+# A literal with no expected type is a `List` or a `Map`
+# (spec/lang/14-annotations.md#r-annot.literal-default.use).
+@literal_default
+impl[T] FromListLiteral[T] for List[T]:
+    fn literal_with_capacity(capacity: usize) -> List[T]:
+        List::[T].with_capacity(capacity)
+
+    fn literal_push(&mut self, item: T) -> void:
+        self.push(item)
+
+@literal_default
+impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:
+    fn literal_with_capacity(capacity: usize) -> Map[K, V]:
+        Map::[K, V].with_capacity(capacity)
+
+    fn literal_insert(&mut self, key: K, value: V) -> void:
+        self[key] = value
+
 struct ResultItems[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy]:
     source: I
     failure: *mut Option[E]

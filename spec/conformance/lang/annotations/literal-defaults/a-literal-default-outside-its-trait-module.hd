@@ -1,0 +1,14 @@
+# test: a @literal_default implementation outside its trait's module is an error
+# Spec lang/14 annot.literal-default.module.
+use std.iter.FromListLiteral
+
+struct Total:
+    sum: i32
+
+@literal_default # diagnostic: invalid-literal-default
+impl FromListLiteral[i32] for Total:
+    fn literal_with_capacity(capacity: usize) -> Total:
+        Total { sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.sum += item

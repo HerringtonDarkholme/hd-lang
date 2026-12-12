@@ -1,0 +1,16 @@
+# test: each element of a built list literal is checked against the builder's item type
+# Spec lang/05 expr.list.builder.
+use std.iter.FromListLiteral
+
+struct Tally:
+    sum: i32
+
+impl FromListLiteral[i32] for Tally:
+    fn literal_with_capacity(capacity: usize) -> Tally:
+        Tally { sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.sum += item
+
+fn demo() -> Tally:
+    [1, "two"] # diagnostic: type-mismatch

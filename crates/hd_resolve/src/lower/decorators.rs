@@ -7,13 +7,13 @@
 
 use hd_base::HashMap;
 
-use hd_base::{DefId, Span};
+use hd_base::{DefId, PathId, Span};
 use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::{Ty, TyData};
 
 use super::Lower;
-use crate::iface::{Field, HeadKind, Item, ItemData, MustUse, TypeAttrs};
+use crate::iface::{Field, HeadKind, ImplKind, Item, ItemData, MustUse, TypeAttrs};
 use crate::view::Src;
 use crate::{Binding, BindingKind};
 
@@ -124,6 +124,53 @@ impl Lower<'_, '_, '_> {
         n.children()
             .filter(|c| c.kind() == SyntaxKind::Decorator)
             .any(|d| self.decorator_def(d) == Some(self.names.known.fills_defaults))
+    }
+
+    /// Whether the implementation `n` of `trait_` carries a valid
+    /// `@literal_default` line (`annot.literal-default`): bare, on a
+    /// written implementation in the trait's own module, and the trait's
+    /// only one. A line that breaks a rule is `invalid-literal-default`
+    /// and marks nothing.
+    pub(super) fn check_literal_default(
+        &mut self,
+        (n, def): (NodeRef<'_>, DefId),
+        trait_: DefId,
+        kind: ImplKind,
+    ) -> bool {
+        let Some((span, bare)) = n
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::Decorator)
+            .find_map(|d| {
+                let deco = self.deco(d)?;
+                (deco.name == "literal_default")
+                    .then(|| (self.src.span(d), deco.bare && !deco.typed))
+            })
+        else {
+            return false;
+        };
+        let session: Vec<PathId> = (self.r.session_modules.get(self.module))
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|m| self.names.module(m))
+            .collect();
+        let problem = if !bare {
+            Some("write bare `@literal_default`, without arguments or type arguments")
+        } else if trait_ == DefId::NONE || kind != ImplKind::Written {
+            Some("`@literal_default` marks a written trait implementation")
+        } else if !super::same_module(&self.names, &session, def, trait_) {
+            Some("a `@literal_default` implementation belongs in the module of its trait")
+        } else if !self.literal_defaults.insert(trait_) {
+            Some("this trait already has a `@literal_default` implementation")
+        } else {
+            None
+        };
+        if let Some(msg) = problem {
+            if self.r.frozen.is_none() {
+                self.diags.error(Code::InvalidLiteralDefault, span, msg);
+            }
+            return false;
+        }
+        true
     }
 
     /// The fact types that the implementation `n` names with
@@ -370,6 +417,14 @@ impl Lower<'_, '_, '_> {
                             "a host capability trait declares no type parameters",
                         );
                     }
+                }
+                // `annot.literal-default.target`: the implementation's own
+                // lowering checks the trait, the form and the package.
+                "literal_default" if k != kind::IMPL => {
+                    self.target_error(
+                        span,
+                        "`@literal_default` precedes only a trait implementation",
+                    );
                 }
                 "track_caller" => {
                     if k != kind::FN {

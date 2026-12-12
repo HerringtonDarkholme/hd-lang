@@ -27,6 +27,8 @@ Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 - [`Chain`](#Chain)
 - [`FlatMap`](#FlatMap)
 - [`FromIterator`](#FromIterator): What `collect` builds: a target that gathers items of `T`.
+- [`FromListLiteral`](#FromListLiteral): A type a list literal builds: an empty value with room for the written items, then each item and each spread in order.
+- [`FromMapLiteral`](#FromMapLiteral): A type a map literal builds: an empty value with room for the written entries, then each entry in order.
 - [`Iterable`](#Iterable): What `for` iterates: a type whose `iter` returns its cursor type `IntoIter`, an iterator of its items.
 - [`ListIter`](#ListIter): The cursor of a list's `iter`: its elements in order.
 - [`MapEntries`](#MapEntries): The cursor of a map's `iter`: its `(key, value)` entries in iteration order.
@@ -788,6 +790,79 @@ pub trait FromIterator[T < ?Copy] < ?Copy:
 
 What `collect` builds: a target that gathers items of `T`.
 See [std-iter.collect.generic-noncopy-cursor](spec/std/iter.md#r-std-iter.collect.generic-noncopy-cursor).
+
+<a id="FromListLiteral"></a>
+## `FromListLiteral`
+
+```hd
+pub trait FromListLiteral[T < ?Copy] < ?Copy:
+    fn literal_with_capacity(capacity: usize) -> Self
+    fn literal_push(&mut self, item: T) -> void
+    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
+```
+
+A type a list literal builds: an empty value with room for the written
+items, then each item and each spread in order.
+See [expr.list.builder](spec/lang/05-expressions.md#r-expr.list.builder).
+
+<a id="FromListLiteral.literal_with_capacity"></a>
+### `FromListLiteral.literal_with_capacity`
+
+```hd
+fn literal_with_capacity(capacity: usize) -> Self
+```
+
+An empty value with room for `capacity` written items.
+
+<a id="FromListLiteral.literal_push"></a>
+### `FromListLiteral.literal_push`
+
+```hd
+fn literal_push(&mut self, item: T) -> void
+```
+
+Adds one written item at the end.
+
+<a id="FromListLiteral.literal_extend"></a>
+### `FromListLiteral.literal_extend`
+
+```hd
+fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
+```
+
+Adds a spread's items at the end, in order: by default, one
+`literal_push` each.
+
+<a id="FromMapLiteral"></a>
+## `FromMapLiteral`
+
+```hd
+pub trait FromMapLiteral[K, V < ?Copy] < ?Copy:
+    fn literal_with_capacity(capacity: usize) -> Self
+    fn literal_insert(&mut self, key: K, value: V) -> void
+```
+
+A type a map literal builds: an empty value with room for the written
+entries, then each entry in order.
+See [expr.map.builder](spec/lang/05-expressions.md#r-expr.map.builder).
+
+<a id="FromMapLiteral.literal_with_capacity"></a>
+### `FromMapLiteral.literal_with_capacity`
+
+```hd
+fn literal_with_capacity(capacity: usize) -> Self
+```
+
+An empty value with room for `capacity` written entries.
+
+<a id="FromMapLiteral.literal_insert"></a>
+### `FromMapLiteral.literal_insert`
+
+```hd
+fn literal_insert(&mut self, key: K, value: V) -> void
+```
+
+Adds one written entry; a later entry with an equal key wins.
 
 <a id="Iterable"></a>
 ## `Iterable`

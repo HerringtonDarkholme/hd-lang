@@ -1,0 +1,37 @@
+# test: a type whose bounds name traits with different literal defaults takes neither
+# Spec lang/14 annot.literal-default.fallback.
+trait Make:
+    fn make() -> Self
+
+trait Size:
+    fn size(&self) -> i32
+
+struct Small:
+    value: i32
+
+struct Large:
+    value: i32
+
+@literal_default
+impl Make for Small:
+    fn make() -> Small:
+        Small { value: 1 }
+
+impl Make for Large:
+    fn make() -> Large:
+        Large { value: 9 }
+
+impl Size for Small:
+    fn size(&self) -> i32:
+        self.value
+
+@literal_default
+impl Size for Large:
+    fn size(&self) -> i32:
+        self.value
+
+fn made_size[T < Make & Size]() -> i32:
+    T.make().size()
+
+fn demo() -> i32:
+    made_size() # diagnostic: cannot-infer-type

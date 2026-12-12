@@ -11,6 +11,7 @@ ordinary hd over the language tier:
   the draining `any`, `all`, `find`, `count`, `min`, and `max`;
 - the `FromIterator` trait and the collections `collect` builds:
   `List`, `Map`, `string`, `Result`, and `T?`;
+- the literal traits `FromListLiteral` and `FromMapLiteral`;
 - `map` on `List[T]` and on `T?`.
 
 The language tier keeps what the compiler knows by name
@@ -21,6 +22,7 @@ The language tier keeps what the compiler knows by name
 | `Iterator[T < ?Copy]` | the prelude cursor trait that `for` advances through `next` |
 | `ListIter[T]` and `MapEntries[K, V]` | the cursor types of a list's and a map's `iter`, which [Built-In Methods](../lang/10-modules.md#built-in-methods) names |
 | `Iterable[T < ?Copy]` and its impls | the lang item that drives `for` and comprehensions; `List`, `Map`, and the [iterable ranges](../lang/06-control-flow.md#range-iteration) implement it, not `Iterator` |
+| `FromListLiteral[T < ?Copy]` and `FromMapLiteral[K, V < ?Copy]` | the traits a [list](../lang/05-expressions.md#r-expr.list.builder) and a [map](../lang/05-expressions.md#r-expr.map.builder) literal build through |
 
 Nothing in the language tier names an adapter, `collect`, or
 `FromIterator`. `collect` has no default target: the expected type or an
@@ -356,6 +358,50 @@ fn total(values: List[i32]) -> i32:
 > with that bound, as `impl[K < Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]`
 > and `impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]`. Neither
 > leaves the key unbounded.
+
+## What Literals Build
+
+A list or map literal builds the type its expected type names through
+one of two `std.iter` traits, as
+[`expr.list.builder`](../lang/05-expressions.md#r-expr.list.builder) and
+[`expr.map.builder`](../lang/05-expressions.md#r-expr.map.builder) specify:
+
+```text
+trait FromListLiteral[T < ?Copy] < ?Copy:
+    fn literal_with_capacity(capacity: usize) -> Self
+    fn literal_push(&mut self, item: T) -> void
+    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
+
+trait FromMapLiteral[K, V < ?Copy] < ?Copy:
+    fn literal_with_capacity(capacity: usize) -> Self
+    fn literal_insert(&mut self, key: K, value: V) -> void
+```
+
+1. r[std-iter.literal.traits] `std.iter` declares `FromListLiteral` and `FromMapLiteral`, which are not prelude names. Code imports one to implement it; a literal needs no import.
+2. r[std-iter.literal.extend-default] `literal_extend`'s default body calls `literal_push` once per item of `items`, in order. An implementation may override it, as with one reservation for the spread's length.
+3. r[std-iter.literal.defaults] `List[T]` implements `FromListLiteral[T]` and `Map[K, V]` implements `FromMapLiteral[K, V]`, each marked [`@literal_default`](../lang/14-annotations.md#literal-defaults), so a literal with no expected type is a `List` or a `Map`.
+
+```hd
+use std.iter.FromListLiteral
+
+struct Total:
+    sum: i32
+
+impl FromListLiteral[i32] for Total:
+    fn literal_with_capacity(capacity: usize) -> Total:
+        Total { sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.sum += item
+
+fn demo() -> i32:
+    let total: Total = [1, 2, 3]
+    total.sum
+```
+
+> **Why.** Swift's `ExpressibleByArrayLiteral` and Rust's `FromIterator`
+> with `Extend` let a library type take the collection syntax. A builder
+> with a capacity reserves once and needs no intermediate list.
 
 ## List And Optional Map
 
