@@ -21,7 +21,7 @@ fn program(n: usize, keep: &str, pair: &str, note: &str, bump: &str) -> Vec<(Str
     }
     let util = format!("pub fn bump(x: usize) -> usize:\n    {bump}\n");
     let generic = format!(
-        "use pkg.util.bump\n\npub fn keep[T < Copy](x: T) -> List[T]:\n    {keep}\n\npub fn pair[T < Copy](x: T, y: T) -> List[T]:\n    {pair}\n"
+        "use pkg.util.bump\n\npub fn keep[T](x: T) -> List[T]:\n    {keep}\n\npub fn pair[T](x: T, y: T) -> List[T]:\n    {pair}\n"
     );
     let mut main = String::from("use pkg.gen.keep\nuse pkg.gen.pair\n");
     for i in 0..n {
@@ -163,7 +163,7 @@ fn an_edit_to_an_opaque_result_rebuilds_the_instances_at_it() {
             ),
             (
                 "gen.hd".to_owned(),
-                format!("use pkg.util.bump\n\npub fn keep[T < Copy](x: T) -> List[T]:\n    {KEEP}\n"),
+                format!("use pkg.util.bump\n\npub fn keep[T](x: T) -> List[T]:\n    {KEEP}\n"),
             ),
             (
                 "main.hd".to_owned(),
@@ -246,9 +246,7 @@ fn an_edit_that_changes_an_inferred_result_owns_its_readers() {
         vec![
             (
                 "gen.hd".to_owned(),
-                format!(
-                    "use pkg.util.bump\n\npub fn keep[T < Copy](x: T) -> List[T]:\n    {KEEP}\n"
-                ),
+                format!("use pkg.util.bump\n\npub fn keep[T](x: T) -> List[T]:\n    {KEEP}\n"),
             ),
             (
                 "util.hd".to_owned(),
@@ -278,7 +276,7 @@ fn a_layout_edit_in_another_package_owns_its_dependents() {
     let root = vec![
         (
             "gen.hd".to_owned(),
-            "pub fn keep[T < Copy](x: T) -> List[T]:\n    [x]\n".to_owned(),
+            "pub fn keep[T](x: T) -> List[T]:\n    [x]\n".to_owned(),
         ),
         (
             "main.hd".to_owned(),
@@ -312,7 +310,7 @@ fn an_edit_to_a_local_type_in_a_private_body_owns_its_readers() {
         vec![
             (
                 "gen.hd".to_owned(),
-                "pub fn keep[T < Copy](x: T) -> List[T]:\n    [x]\n".to_owned(),
+                "pub fn keep[T](x: T) -> List[T]:\n    [x]\n".to_owned(),
             ),
             (
                 "main.hd".to_owned(),

@@ -20,7 +20,7 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
         for i in 0..20 {
             let _ = write!(
                 src,
-                "fn chain{i}(xs: List[W]) -> i64:\n    xs.into_iter().filter(fn(w): w.weight % 3 == {}).map(fn(w): w.weight * i64(w.id + {i})).sum::[i64]()\n\n",
+                "fn chain{i}(xs: &List[W]) -> i64:\n    xs.iter().filter(fn(w): w.weight % 3 == {}).map(fn(w): w.weight * i64(w.id + {i})).sum::[i64]()\n\n",
                 i % 3
             );
         }
@@ -30,7 +30,7 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
             "pub fn run(n: usize) -> i64:\n    xs := [for i in 0..n => W {{ id: i32(i), weight: i64(i) + {b} }}]\n    let s: i64 = 0\n"
         );
         for i in 0..20 {
-            let _ = writeln!(src, "    s = s + chain{i}(xs)");
+            let _ = writeln!(src, "    s = s + chain{i}(&xs)");
         }
         src += "    s\n";
         files.push((format!("m{m}.hd"), src));
