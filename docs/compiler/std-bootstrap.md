@@ -96,11 +96,6 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `int_count_ones`, `int_leading_zeros`, `int_trailing_zeros` | the methods `count_ones`, `leading_zeros`, `trailing_zeros` of `impl[N < Integer] N`, in `num.hd` | compiler |
 | `int_rotate_left`, `int_rotate_right` | the methods `rotate_left`, `rotate_right` of `impl[N < Integer] N`, in `num.hd` | compiler |
 | `format_int` | `[N < Integer](value: N) -> string`, in `format.hd`; the runtime's `FmtInt` helper | compiler |
-| `list_truncate` | `[T](items: &mut List[T], len: usize) -> void`, in `collections/list.hd` | compiler |
-| `list_extend` | `[T](items: &mut List[T], other: List[T]) -> void`, in `collections/list.hd`; `other` is lent | compiler |
-| `list_room` | `[T](items: &mut List[T], extra: usize, most: usize) -> void`, in `collections/list.hd`; the runtime's one capacity routine for a reserve and a shrink, which `list_extend` calls too | compiler |
-| `map_probe` | the body of `Map.get_or_insert`, in `collections/map.hd` | compiler |
-| `map_steps` | `[K < Eq & Hash, V](entries: Map[K, V]) -> fn(usize) -> (usize, (K, V))?`, in `iter.hd`, the step function of a map cursor | compiler |
 | `map_hash_seed` | `() -> u64`, in `rt/mod.hd`; the compiler mixes the `hd:rt` `hash_seed` import with a per-run counter | compiler |
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`, in `ops.hd` | compiler |
 | `ref_identity` | `identity_of[T](target: &T) -> RefIdentity`, in `cmp.hd` | compiler |
@@ -127,12 +122,10 @@ memory, count, crossing and remaining runtime keys are listed only in
 | --- | --- | --- |
 | `add`, `sub`, `mul`, `div`, `rem`, `neg`, `bit_and`, `bit_or`, `bit_xor`, `not`, `shl`, `shr` | `@intrinsic` methods of the numeric impls in `ops.hd`; `shl` and `shr` have one impl per unsigned count type | TIR `Prim` |
 | `eq`, `partial_cmp`, `cmp` | `@intrinsic` methods of the number, `char` and `bool` impls in `cmp.hd` | TIR `Prim` |
-| `Index.index` on `List`, `Map`, `string`; `IndexSet.index_set` on `List`, `Map` | `ops.hd`; each body is the built-in indexing (`self[key]`) | built-in indexing, with its panics |
-| `List.len`, `List.push`, `Map.len`, `Map.get`, `Map.remove` | `@intrinsic` methods in `collections/list.hd` and `collections/map.hd`; `hd_check` lowers each call and method reference (`IntrinsicOp::from_key`) | `IntrinsicOp` |
-| `List.into_iter`, `Map.into_iter` | the `Iterable` impls in `iter.hd` | hd |
+| `Index.index` on `string` | `ops.hd`; its body is the built-in indexing (`self[key]`) | built-in indexing, with its panics |
+| `List`, `Map` | std structs in `collections/list.hd` and `collections/map.hd` over `std.rt.memory`'s `Buffer` | hd |
 
-Every other `List` mutator is hd over `push`, `list_truncate` and
-`list_extend`; string
+Every `List` and `Map` method is hd over `std.rt.memory`; string
 methods and `Display.to_string` are hd over the `bytes_*` primitives and
 ordinary impls. Keeping them in hd shrinks the compiler to a few kernels
 and lets a program that never

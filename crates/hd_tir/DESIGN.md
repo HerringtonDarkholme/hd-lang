@@ -734,8 +734,6 @@ from instructions and follows those blocks; it computes liveness.
 | `CopyStruct` | a: source, b: `[(field, value)]` replacements | the source's type. Copy-update literals only: every field not replaced is read from the source ([`expr.update.copy-fields`](../../spec/lang/05-expressions.md#r-expr.update.copy-fields)); a field write is a `Store` |
 | `NewVariant` | a: variant declaration index, b: `[payload values]` | the enum type in `ty` |
 | `NewTuple` | a: rest-list operand or `NONE` (tuple spread), b: `[elements]` | the tuple type; with a rest operand, its rest element |
-| `NewList` | a: `[spread positions]` or `NONE`, b: `[elements]` | `List[T]` |
-| `NewMap` | b: `[key, value pairs]` | `Map[K, V]` |
 | `Closure` | a: sub-body, b: captures as a `CaptureId` range | the closure's function type. Each capture's mode, in the `cap_mode` column, is `Copy` (no side writes it after the capture), `Move` (only the closure uses it afterward) or `Shared` (both may) |
 
 **References**
@@ -909,16 +907,15 @@ is a run ID.
 | `Variant(pos, named=…)` mixed construction | checked by call conventions (positionals first), then `NewVariant` with payloads in order (`data.enum.construct.call`) |
 | `(1, 2, 3, 4)` against `(usize, usize, List[i32]...)` | `NewTuple` with fixed elements plus the rest list as its rest operand, checked against the rest type (`types.tuple.rest.*`) |
 | `T { ...base, f: e, ... }` | `base` evaluated first, then a read of each copied field when an explicit field expression may run code (`expr.update.copy-time`), then the explicit field expressions in source order, then `CopyStruct(base, [(f, e), ...])` with those reads among the replacements (copy-update; one spread max, first) |
-| `[a, xs..., b]` | `NewList` whose first operand records the spread positions; each element evaluated once, in order |
+| `[a, xs..., b]`, `{k: v}` | each item evaluated once, in order, then the target type's `FromListLiteral` (`FromMapLiteral`) calls on a local: `literal_with_capacity`, then `literal_push` per item, `literal_extend` per spread of the item type, or a loop of converting pushes over a spread of another (`expr.list.spread.convert`) |
 | `(a, xs...)` | `NewTuple` with fixed elements `[a]` and the `xs` operand (a `List[T]`) as rest |
 | `f(xs...)` at a vararg | the `xs` value itself as the vararg's collected value |
 | `f(a, b, xs...)` after a tuple vararg's arguments | `a`, `b` as ordinary arguments, `xs` as the rest-element list |
 | `f(xs...)` before fixed parameters | `xs` evaluated once into a temp, then ordinary arguments: element reads for the fixed inputs, the rest list for a `List[T]` vararg |
-| `[for x in xs if c => e]`, map comprehensions | a `Block`: an empty `NewList` or `NewMap`, a loop, a push `Call`; a list comprehension of one `for` and no `if` over a range or a `List` reserves the source's length once before the loop (`ListReserve`); when its element names no loop variable and its instructions only read, build values and coerce, the loop is one `ListFill` of the element computed once |
+| `[for x in xs if c => e]`, map comprehensions | a `Block`: the target's `literal_with_capacity`, a loop, a `literal_push` (`literal_insert`) `Call`; a list comprehension of one `for` and no `if` reserves the source's round count once before the loop |
 | `e?` | `SwitchTag` on the `Result` or `Option`; the failing leaf converts the error with the resolved `From` call and `Return`s |
 | `while c: body` | `Loop` whose body is `If c then body else Break` |
 | `for` over a std numeric range | a counting `Loop` with cursor/end/inclusive locals and ordinary tests and assignments; the cursor advances before the body, and the inclusive endpoint clears its flag instead of overflowing |
-| `for` over a built-in list or map | a counted `Loop` over element reads (`Read [%s [%p]]`) or the live-entry intrinsic, of the source value stored in `$coll`: a copy of a place's collection is the snapshot, which the ownership passes lend when nothing in the loop changes the place |
 | any other `for` | a `Block`: the `into_iter` `Call`, then a `Loop` around the `next` `Call` and a `Match` on its `Option` |
 | `let p = e else: ...`, `x is p` | `Match` with two arms |
 | `x := e`, `let p = e` | a new local and a `Store` of it, or a `Match` for a pattern |
@@ -926,7 +923,7 @@ is a run ID.
 | a type parameter in a type (`T?`) | nothing: the name resolves to the in-scope parameter (`names.type-param.local`) and types erase |
 | `$.with`, `$.use`, `$.context` | `With`, `ProviderGet`, `ContextNew` |
 | `join!(a(x), b(y))` | two cold `Call`s, then `AwaitAll` |
-| `race!(...)` | a bang `Call` of `std.task.race!` on a `NewList` of cold suspensions, then `Await` |
+| `race!(...)` | a bang `Call` of `std.task.race!` on a list literal of cold suspensions, then `Await` |
 | test registrations | `Call`s in a `TestCase` body |
 | `f(a): block` (trailing block call) | the ordinary arguments, then `Call` with one more final argument: a `Closure` built from the block, contextually typed by the callee's final zero-argument function parameter |
 | top-level `it("name"):` in a test module | test registration, exactly as in a `tests:` block (a `TestCase` body), not an ordinary statement |

@@ -106,8 +106,8 @@ through explicit references, captures or providers (§23.28).
 | --- | --- | --- |
 | root driver -> root frame | owned count | released when ready or cancelled |
 | frame -> active child/cleanup, saved arguments/captures/providers/context | owned counts | stable saved slots are released on exit/drop |
-| all frame -> children, results and waker node | owned counts | frame owns these until completion/cancellation |
-| race frame -> task list and kept winner | owned counts | list owns child values; result stays until cleanup settles |
+| all frame -> results and waker nodes | owned counts | frame owns these until completion/cancellation; its caller's list holds the children, lent for the frame's life |
+| race frame -> kept winner | owned count | its caller's list holds the tasks, lent for the frame's life; result stays until cleanup settles |
 | using/cancel wrapper -> cleanup child and saved values | owned counts | a shared cleanup can outlive an individual awaiter |
 | current Waker global -> active enclosing node | borrowed address | the active polling frame owns it; restored after the child poll |
 | node/host registration -> waiter edge head; edge -> next edge | owned storage | release storage on completion, abort or node drop |
@@ -214,10 +214,9 @@ what the spec names as intrinsic or what only it can build.
 | memory intrinsics: load, store, grow, copy, fill | the privileged std module `std.rt.memory`: plain hd declarations whose bodies are `@intrinsic` |
 | the allocator | hd in `std.rt.alloc`, over `std.rt.memory` |
 | counts | `retain` and `release` in `std.rt.alloc`, called by emitted code, with release glue that `rt.rs` generates per layout |
-| lists | `emit/list.rs` for the list kernels, and `rt.rs` for the buffer, its copy and release glue and the change that makes a buffer a list's own (§23.17) |
-| maps | `emit/map.rs` for the map kernels, and `map.rs` for the table: its probe, put, growth, release glue and the change that makes a table a map's own (§23.18) |
-| closures and `dyn` | `emit/closure.rs` for environments, cells and calls of function values, `emit/dyn_value.rs` for trait values and their vtables, `emit/iter.rs` for collection iterators (§23.19) |
-| references, cleanup scopes, releases at last use | `emit/refs.rs` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use, `emit/list.rs` for element references' buffer paths (§23.20) |
+| lists and maps | hd in `std.collections` over `std.rt.memory`'s `Buffer`; the emitter has no list or map code, and `rt.rs` only the per-run map seed (§23.17) |
+| closures and `dyn` | `emit/closure.rs` for environments, cells and calls of function values, `emit/dyn_value.rs` for trait values and their vtables (§23.19) |
+| references, cleanup scopes, releases at last use | `emit/refs.rs` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use (§23.20) |
 | host codecs | `boundary.rs`: each boundary type's encoder and decoder over the exchange buffer, and the host method slots that call them (§23.23) |
 | checked mode | `std.rt.checked`, the counts and the allocator with their checks, and `rt.rs`'s audit at an entry's end, with checked allocation/count auditing enabled (§23.24) |
 | iterative release | `rt.rs::release_ref`: nested releases enqueue through `ReleaseHead`; the outer release hands its block to `rt:release_drain`, which runs it and then the queue. The drain calls the glue of up to eight recursive types (those allocated with `CYCLIC`; `Module::drain_glues`) directly when a block's descriptor names it, so V8 can inline it, and any other glue through the table |
@@ -437,7 +436,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   the allocator's bindings, its init does nothing, and `hd.init` leaves
   it out (§15.4).
 
-### 23.7 Strings And Collection Buffers
+### 23.7 Strings, Lists And Maps
 
 - **Strings** are views `(address, length)` of valid UTF-8 inside a
   counted byte buffer, or inside static data for a literal. A slice is a
@@ -446,32 +445,14 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   is one static value**: its address is one fixed static location and its
   length 0, never counted, so a view one past a buffer's end can never
   reach the next object's count. Slicing to length zero yields it.
-- **A list** is the address of its buffer, a counted object holding the
-  capacity, the length, a reserved word and then the elements inline at
-  their layout's size. The buffer's count is its holder count, for
-  copy-on-write: a change first checks it is 1 and copies the buffer
-  otherwise. An element reference counts
-  nothing and sets nothing in the buffer (§23.20, "Element references").
-- **A map** is the address of its table, one counted block that holds
-  the entries in the order they were added and a probing index over them
-  (§23.18), with the reserved word at the offset a list buffer has it. A
-  copy of either is one more count of the buffer (`rt:retain_known`).
-
-| Buffer payload offset | Size | Field |
-| --- | --- | --- |
-| 0 | 4 | capacity, in elements |
-| 4 | 4 | length |
-| 8 | 4 | unused, never written: it keeps the elements 8-aligned |
-| 16 | capacity times the element size | the elements, inline |
-
-The value is the buffer's address, not a header's, because every change
-that may replace the buffer (an `IsUnique` that copies it, a `push` that
-grows it, a put that grows a table, `list_truncate`) names the place it
-changes, and the emitter stores the new address there
-(`docs/compiler/tir-v2.md`, "List and Map buffers"). The ownership
-passes keep the list's holder alive and the checker forbids changing it
-while an element reference is live (`ref.elem.access.*`), so the buffer
-cannot move under one.
+- **Lists and maps** are std structs, laid out as any struct (§23.14):
+  `List[T]` is a `Buffer[T]` and a length, `Map[K, V]` a `Buffer` of
+  slots, its counts and its seed (`lib/std/collections`). A `Buffer` is
+  a raw room: the address of one block that `std.rt.room` allocates
+  with a count of 1 and no release glue, and its capacity, which
+  `std.rt.memory` reads and writes; the collection's `Drop` drops its
+  elements and frees the block. Neither is counted or copied: binding, passing or storing one
+  moves it, and `.clone()` copies (§23.17).
 
 ### 23.8 Closures, `dyn` And Vtables
 
@@ -712,8 +693,8 @@ String operations are emitted by `emit/text.rs` and runtime helpers
 - **Three kinds of view.** A literal's bytes are static data. A built
   string's bytes are a string buffer, `rt:str`: an 8-byte header, which
   reference counting uses, then the bytes; the view's address is the
-  payload's. A string made from an unshared `List[u8]` views that list's
-  buffer from its payload offset 16 instead (§23.17). Every empty string is the one static empty value, address
+  payload's. A string made from a `List[u8]` takes over the list's room,
+  which has a string buffer's shape (§23.17). Every empty string is the one static empty value, address
   `EMPTY` (the first static address) and length 0: an interpolation or a
   concatenation with no bytes, an empty slice and an empty host result all
   give it, so no empty buffer is ever allocated.
@@ -821,42 +802,8 @@ shims of the parts that have their own. A heap object's release glue
   TIR does not have, runs its cancel block (`Body::cancel`: the
   `Release` of each value it holds, then the cleanup suites around the
   point and a cancelled `Return`) in its cancellation branch.
-- **Uniqueness checks.** `IsUnique` lowers to `rt:list_unique` or
-  `rt:map_unique` of the header at its place: a local's or a value's,
-  then struct fields, elements, bounds-checked, and dereferences
-  (`Em::place_header`, which walks the place as a rooted one, below).
-  TIR has no `Pin`: element references stopped counting (§23.20).
-  A `copy` or `borrow` read of the same place, through a step, right
-  after a plain `IsUnique` in its block, which is how a change reads its
-  operand, takes the header the check found, so the place is walked
-  once (`Em::read_walked`). Since the passes put an `IsUnique` before every change of a collection
-  place, a body's intrinsics
-  check no uniqueness themselves: an element store, `MapSet` and
-  `MapRemove` skip it, and `ListPush` only moves a full
-  buffer (`rt:list_grow`). One check stays: std's `list_truncate` (`pop`,
-  `insert`, ...) changes the list behind its reference, where no pass
-  sees the change. A hoisted `IsUnique` (docs/compiler/tir-v2.md,
-  "Hoisting") waits for the loop that follows it (`Em::hoisted`) and runs
-  once before it under the loop's entry test: the statements before the
-  test, which the pass found pure, run once more, then the test
-  (`Em::hoisted_uniques`); in a suspending body, or where a default
-  argument's specialization folded the test away, it runs unguarded,
-  which costs only a copy an empty loop did not need. One behind a
-  dereference reads the reference as its referent's address
-  (`place_header`); the `COVERED` ones in the loop run no check. A
-  hoisted `IsUnique` with a value (`hd_opt::prove`) stores the header
-  its check leaves there, for the loop's element accesses. A carried one
-  ("Carried uniqueness") runs where it stands, under `if !flag`, and
-  sets the flag; a hoisted check whose place word a carried check names
-  sets that flag to its guard's condition (`local.tee`), or to 1 with no
-  guard (`Em::carried_flag`, one `i32` local per word). A value rather
-  than a store on each arm: Cranelift then sees the flag as the guard's
-  test, keeps the guard's layout, and needs no join for it. The checker
-  writes element
-  references as plain `Ref`s, and element reads as
-  plain `Read`s (docs/compiler/tir-v2.md, "What the checker emits"); TIR has
-  no pin or element-write intrinsic, and no copy: every count of a
-  collection is a count of its buffer (§23.17).
+- **Uniqueness checks.** `IsUnique` emits nothing: no list or map is
+  shared, so no change copies one (§23.17).
 - **Moves of parts, taking references, borrows.** A `move` read of a
   part takes the part laid out in its root's locals (`Em::part_slots`:
   struct, tuple and newtype fields and enum payload fields), whose locals
@@ -932,8 +879,7 @@ shims of the parts that have their own. A heap object's release glue
   `Store` stores them, counting the new value before releasing the old;
   a `Ref` is the address of the last element's slot or the last
   dereference's referent, then the fields after it, as a `Ref` of that
-  head lowers (`Em::ref_from`); an `IsUnique` takes the
-  header the place names (`Em::place_header`). A place that ends with a
+  head lowers (`Em::ref_from`). A place that ends with a
   dereference of a reference followed by fields only reads, writes or
   addresses the referent as `[*%r .x]` does (`Em::read_part`,
   `deref_field_write_at`). So `bodies[i].x` loads one
@@ -942,229 +888,46 @@ shims of the parts that have their own. A heap object's release glue
   repeatedly builds strings, chains of nodes and enum payloads, checking
   that the heap stays bounded.
 
-### 23.17 List Operations
+### 23.17 Lists And Maps
 
-List kernels live in `emit/list.rs`, with buffer glue in `rt.rs`;
-changes preserve collection value semantics (§23.7).
+`List` and `Map` are ordinary std types (§23.7), so no emitter or
+runtime code knows them; what used to be list and map kernels is hd in
+`lib/std/collections` over `std.rt.memory`.
 
-- **Literals.** A literal sizes its buffer exactly for its items and its
-  spreads (`expr.list.spread.insert`), stores each item, copies each
-  spread's elements with one `memory.copy`. Every empty literal shares
-  one static empty
-  buffer, whose count word is 0, a static object's, so no count changes it and a change always copies it first. A
-  tuple's rest list is its last member.
-- **Copies.** Every count of a list or a map counts
-  one more holder of the same buffer (`rt:retain_known`), as any known
-  address's count. The reserved word stays 0. A count of a struct
-  counts each list among its fields at any depth, through its type's
-  count shims (`hd_layout::shims`). The count glue does it for a value in
-  locals (`Em::count_locals`, `Em::copy_locals` for a value another place
-  keeps), a new object's payload (`Em::retain_fields`), a value read
-  through a reference (`rt::ref_load`, inline) and a frame's arguments and
-  captures.
-- **Changes.** The passes' `IsUnique` before a `push` or an element
-  store makes the buffer the list's own (`rt:list_unique`). A shared
-  buffer is copied: its elements take their own counts, the lists among
-  them become copies in turn, so a nested write never reaches another
-  list, and the old buffer loses one holder. A `push` into a buffer
-  with room left stores the element and the length
-  inline; any other goes through `rt:list_grow`, which moves a full
-  buffer to one of twice the length plus 4, freeing
-  the old block without releasing its elements, which moved. Either
-  stores the new buffer into the place the change names. A store counts
-  the new element before it releases the old one.
-  In release, a `push` a proof gave room (`IntrinsicOp::ROOM`,
-  `hd_opt::prove`'s `room`) tests nothing: a counted loop's push after
-  a reservation of at least its round count, as a comprehension over a
-  range or a list, `List.map` and `with_capacity` reserve, with nothing
-  between that pushes, stores, moves, drops, shares or lends the list
-  (`tests/cases/room`).
-  A `ListFill`, a comprehension whose element is the same every round
-  and runs no code, stores its count of copies after the length with no
-  capacity test, its precondition being a reservation, and stores the
-  length once. A one-byte element, or a constant whose bytes are all
-  one byte, is one `memory.fill`; any other is a store loop over a
-  pointer stepped by the element size, the first slot taking the moved
-  value and each later one a copy with its stated `Retain`; a count of 0
-  releases the value (`tests/cases/list-fill`).
-- **Cold calls**. The copy of a shared buffer (`rt:list_copy`,
-  behind `rt:list_unique`'s check), a `push`'s `rt:list_grow`, the panics
-  that format a string (`rt:panic_str`, `rt:panic_with`) and the
-  exchange buffer's growth failure in `rt:to_buf`, and the collector's
-  `collect` before an allocation and `visit` in a release (§23.28), are
-  called through the function table (`Func::cold_helper`), not with
-  `call`. V8 inlines no
-  `call_indirect` by default, and without call feedback (`--no-liftoff`)
-  it inlines small direct callees by size. Through a `call`,
-  `rt:list_unique` brought the copy loop, the allocator and its panics
-  into each function that changes a list, and the cycle of a panic and
-  `rt:to_buf` was unrolled about 20 calls deep, so the caller's budget
-  never reached its own small callees (spectral_norm's `a`). What the
-  engine inlines is the check: a few loads and a compare. A table
-  slot costs a few bytes per call site.
-- **Bulk appends.** std's `list_extend(items: &mut List[T], other)`
-  (`List.extend`) reads the list through its reference, as
-  `list_truncate` does, and stores the buffer back. `rt:list_extend`
-  reads `other`'s length first, then makes room once
-  (`rt:list_room`, the runtime's one capacity routine, with no most): a
-  shared buffer, or one
-  without room, is replaced by one new buffer of the needed length or
-  twice the length plus 4, whichever is more (a shared one with room
-  keeps its capacity); the shared one's elements take their own counts,
-  a unique buffer's elements move without extra counts. The reserved
-  word stays 0. One `memory.copy` appends
-  `other`'s elements, which take their own counts (`rt:copy_elems`).
-  `other` is lent, so it may be the list's own buffer itself
-  (`items.extend(items)`): the copy then reads from wherever the reserve
-  put that buffer, up to the length read first.
-  std's `list_room(items: &mut List[T], extra, most)` is that routine
-  itself through the reference, for a reserve and a shrink alike. Its
-  target capacity is one formula: the buffer's own capacity, or the
-  growth above when it has no room for `len + extra`, then at most
-  `most`, then at least `len + extra`. It moves the buffer when it has
-  no room, holds more than `most`, or is shared while `extra` is more
-  than 0, so a count of 0 copies nothing. `List.reserve` passes the
-  largest `usize` as `most`, so after it the list has room for `extra`
-  more elements with no further growth and a buffer the list owns with
-  the room stays; `List.shrink_to_fit` passes 0 and the length, so the
-  buffer moves to exactly the length. The TIR's `ListReserve` (a list comprehension
-  over a range or a list, before its loop) is the same routine on a
-  list value, as `ListPush` is: its new buffer goes back into the
-  operand's place.
-- **Release.** A buffer's release glue (`rt:drop_elems`) releases each element's counted references up to the
-  length. A list of strings or of structs holding lists frees everything
-  at its last release.
-- **Loops.** A `for` loop's copy of its list is an ordinary value: its
-  drop after the loop gives the buffer back, so the list's next change
-  copies only when something else still shares the buffer.
-- **Element references.** An element reference is the element's
-  address in the buffer and counts nothing; the checker forbids changing
-  the list while one lives (§23.20).
-- **Indexing.** An index is checked against the length before it is
-  narrowed: a 64-bit index past 4 GiB is `index-out-of-bounds`, never
-  wrapped.
-- **Strings over lists.** `string_from_bytes` takes over its list: the
-  call consumes the argument, moved in at its last use (the one
-  `@intrinsic` whose value argument is owned, not lent). When that count
-  is the buffer's only one, the string is a view
-  of the buffer's bytes in place, at payload offset 16, with no copy
-  (`rt:str_from_bytes`); the capacity past the length stays unused. A
-  shared buffer is copied into a new string buffer and loses
-  the count. A view into a former list buffer is released as any
-  interior view is: the page table finds the block, and a `List[u8]`
-  buffer has no release glue, so its last release
-  frees it as it frees a `rt:str` buffer. `StringBuilder` is hd in std
-  over a `UniqList[u8]` (`lib/std/text.hd`): `push` copies a string's
-  bytes into the list's spare room (`append_text`), and `build` takes the
-  room over as the string (`take_text`). `string_to_bytes` is the
-  other way: one list buffer of exactly the string's length and one
-  `memory.copy`.
-- **Bounded memory.** `crates/hd_driver/tests/std_rt/list_tests.hd`
-  builds lists of strings and lists of structs holding lists, and copies
-  and changes a list, each in a loop, and checks that the heap does not
-  grow after a warm-up.
-
-### 23.18 Map Operations
-
-Map kernels live in `emit/map.rs`, with table glue in `map.rs` (§23.7).
-Each operation implements collection value semantics (§15.2;
-`crates/hd_mono/DESIGN.md` §13.12), using the table's count for copy-on-write.
-
-- **The table.** A map is the address of one counted block: the live and
-  written entry counts, a reserved word that stays 0 at the same offset
-  as a list buffer's, the capacity, the rebuild count, alignment padding,
-  the 64-bit seed, then the index, each entry's hash (-1 once removed),
-  and the entries in the order they were added, each a `(K, V)` record
-  laid out as a tuple. The index is Swiss groups, a quarter of
-  the capacity of them and at least one: a group is 8 control bytes,
-  `0x80` for an empty slot or else the low 7 bits of its entry's hash,
-  then the 8 slots' `u32` entry numbers, 40 bytes. The index has twice
-  the capacity in slots, so it is at most half full and a probe always
-  meets an empty slot. A probe starts at the group the hash's upper bits
-  pick and goes group by group: one `i64` load and Go's `matchH2` test
-  (`internal/runtime/maps/group.go`) find the bytes equal to the hash's
-  low 7 bits, and only those entries' hashes and keys are loaded; a
-  group with an empty slot ends a miss, and a new key takes the first
-  empty slot of that group. At the index's load, a miss reads about 1.05
-  groups. The index costs 10 bytes per unit of capacity, 2 more than
-  linear-probing slots; iteration still walks the dense
-  entries, so the order is unchanged.
-- **Keys.** A key hashes and compares through the operations collection
-  chose: an integer, `bool` or `char` through `std.rt.hash.hash_integer`
-  over its bits zero-extended and `i32.eq` or `i64.eq`, a string through
-  `hash_string` and a byte comparison, any other key through its
-  `hash_key` and `std.hash.key_equal` instances, which take the key by
-  value (`key_equal` lends both to `Eq.eq`). Foldhash 0.2 fast uses each
-  map's stored seed and returns the low 32 bits
-  (`std-hash.map.foldhash-fast`). `map_hash_seed` mixes the host's
-  recorded `hd:rt.hash_seed` with a per-run counter; construction and
-  emptying take a fresh seed, while growth and copy-on-write keep it.
-  The stored fingerprint clears bit 31 to reserve -1 for tombstones. A
-  probe takes the control byte from the hash's low 7 bits and the first
-  group from the 24 above them, so a map of more than 2^26 entries (over
-  a gigabyte) starts its probes in the first 2^24 groups only, and they
-  grow longer; a smaller map can start in every group.
-- **Lookups.** Every key and table size takes one path: the key's hash,
-  then the hash-filtered probe, fused in the one `map_lookup` helper.
-  User-defined hash/equality operations keep their call sequence and
-  ownership handling. Small tables are not scanned before hashing (as Go's
-  `runtime_fast32.go` does): on the `bench/programs` map workloads that
-  moved wasmtime's counted instructions by under 0.1 per lookup.
-- **Literals and puts.** A literal makes a table with room for its
-  entries and puts each in source order (`expr.map.order`). A put of an
-  equal key replaces the value in the entry's place
-  (`expr.map.duplicate.last`) and releases the key it was given; a new
-  key appends an entry. The table takes a count of each key and value it
-  keeps. An empty literal allocates its own zero-capacity table with a
-  32-byte payload holding its fresh seed; the allocation header adds
-  eight bytes.
-- **Growth.** A put into a full table moves the live entries in order
-  into a new table, of twice the capacity (at least 4) when at least half
-  are live and of the same capacity otherwise, rebuilds the index from
-  the kept hashes, and frees the old block without release, since its
-  entries moved.
-- **Removal.** `remove` marks the entry's hash -1 and lowers the live
-  count: probes pass it, iteration skips it, and the survivors keep
-  their order. The result takes its own count of the value before the
-  table releases the entry's key and value.
-- **Copies and changes.** Copies are the
-  list ones (§23.17), with the reserved word staying 0. `m[k] = v`,
-  `remove` and a change through a value place first make the table the
-  map's own (`rt:map_unique`): a shared table is copied whole, each live entry
-  takes its own counts, and the collections among the values become
-  copies, so a write through `m[k].push(v)` reaches only this map.
-- **Probes.** `get` is the `MapGet` built-in, which copies the value
-  out. `get_or_insert` has the `map_probe` body: one hash and one search,
-  reusing a missing search position for insertion. A mutable probe makes
-  the table the map's own and stores it back. The element reference is
-  an address with no count; its holder keeps the table live (§23.20).
-  A subsequent `MapSet` may reuse an earlier `MapGet` under the existing
-  same-block proof. A small read-only miss has no insertion position,
-  so that provider instead computes the original hashed probe when reused.
-  Emission reserves a hash-result slot beside the lookup call. The later
-  set retargets that call and slot in constant time, requesting both entry
-  and hash; unused reservations disappear from read-only code. Emission
-  remains append-only, and defining the function rebuilds its callee edges.
-  This adds no scan or retry to the existing reuse proof. A `MapEntry`
-  update already proves presence and continues to reuse its entry alone.
-- **Iteration.** A counted `for` iterates the snapshot through
-  `MapSlots`, `MapSlotNext` and `MapSlotEntry`, which read the entries
-  in place.
-- **Release.** A table's glue (`rt:drop_entries`) releases each live
-  entry's key and value.
-- **Bounded memory.** `crates/hd_driver/tests/std_rt/map_tests.hd`
-  builds maps of strings and maps of lists, removes in a loop, and
-  copies and changes a map, and checks that the heap does not grow after
-  a warm-up.
-- **Why glue, not hd.** The table's code depends on the entry's layout,
-  which only the backend knows: std has no size or layout of a type
-  parameter over `std.rt.memory`, as for list buffers.
+- **Building.** The checker writes every literal, comprehension, tuple
+  rest and variadic tail as `FromListLiteral` or `FromMapLiteral`
+  calls (`crates/hd_check/src/literal_builder.rs`), and a host decoder
+  builds a sequence through `FromListLiteral.literal_extend_run`, whose
+  `List` impl takes a whole decoded room into an empty list with no
+  copy (`std.rt.room_of_run`).
+- **Strings over lists.** `string_from_bytes` moves the list's buffer
+  into the string (`take_text`); `string_to_bytes` is one list of the
+  string's length and one copy (`append_text`). `StringBuilder` is the
+  same pair over a `List[u8]`.
+- **Task lists.** `join!` and `race!` over a list keep the list and lend
+  it to the frame with the tasks' address and count (`&mut tasks, base,
+  len`); the borrow keeps the list alive and unmoved for the frame's life
+  (`ref.dep.call`), and the frame polls the tasks in place and holds no
+  count (§23.21). An `all` frame's results are one std room that
+  `all_list!` adopts as a list.
+- **The map seed.** `map_hash_seed` is `Helper::MapSeed`: the host's
+  recorded `hd:rt.hash_seed` mixed with a per-run counter, so maps
+  iterate deterministically under `HD_DETERMINISM`
+  (`std-hash.map.foldhash-fast`).
+- **Cold calls.** The panics that format a string (`rt:panic_str`,
+  `rt:panic_with`), the exchange buffer's growth failure in `rt:to_buf`,
+  and the collector's `collect` before an allocation and `visit` in a
+  release (§23.28) are called through the function table
+  (`Func::cold_helper`), not with `call`. V8 inlines no `call_indirect`
+  by default, and without call feedback (`--no-liftoff`) it inlines
+  small direct callees by size, so a direct call of a cold path would
+  spend the caller's inlining budget. A table slot costs a few bytes
+  per call site.
 
 ### 23.19 Closure And Trait Values
 
 Closure environments and function-value calls are in `emit/closure.rs`.
-Trait values and vtables use `emit/dyn_value.rs`; map cursor closures use
-`emit/iter.rs` (§23.8).
+Trait values and vtables use `emit/dyn_value.rs` (§23.8).
 
 - **Function values.** The address of a closure object whose offset 0
   holds the code instance's function-table slot; a capture-free value is
@@ -1230,16 +993,9 @@ Trait values and vtables use `emit/dyn_value.rs`; map cursor closures use
   block (`req.with.evaluated`). The block binds that provider to `K`;
   calls receive the nearest binding (`req.with.nearest`). Leaving the
   block restores the enclosing provider binding.
-- **Iterators.** A cursor iterates a snapshot
-  (`flow.for.cursor.snapshot`): it holds a count of the collection's
-  buffer, so a later change copies the buffer first. `List.into_iter()` uses
-  std's direct cursor, the list and an independent position; neither
-  constructing nor stepping it needs a closure. `Map.into_iter()`'s
-  `MapEntries` uses `map_steps`: its step closure keeps the map's table
-  and its written entry count at creation, while the cursor keeps its own
-  position. `list_truncate`, used by `pop`, `insert`, `remove` and
-  `clear`, reads the list through its reference, truncates it, and stores
-  the buffer back.
+- **Iterators.** Collection cursors are std structs with no closure:
+  `into_iter` moves the collection into its cursor, and `iter` or `&xs`
+  borrows it (§23.17).
 - **Bounded memory.** `crates/hd_driver/tests/std_rt/closure_tests.hd`
   calls function references and closures, shares a local between a scope
   and its closures, dispatches through counted and widened trait references,
@@ -1323,8 +1079,9 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   (`Em::own_dyn_value`).
 - **Reference dependencies.** A local reference's place determines which
   backing storage must stay live, without taking a count. A list or map
-  element reference keeps its collection holder live; no buffer pin or
-  owner word participates (§23.17, §23.18).
+  element reference is the result of `Index.index` or
+  `IndexMut.index_mut`, which borrows its collection, so the borrow
+  keeps the collection live; no buffer pin or owner word participates.
   A reference into a slot needs none because a slot is static (§23.38); one
   into a cell because the passes keep a cell local alive over every use of
   what may point into it (`hd_tir/src/own/frame.rs`, the origin rule, and
@@ -1384,29 +1141,20 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   that may still hold a count, up to the innermost cleanup scope it
   crosses, whose suites may still read the scope's locals. The emitter
   lowers each `Drop` where it stands.
-- **Element references.** An element reference is the element's address
-  in its list's buffer, and counts nothing. Insertion
-  puts an `IsUnique` of each list on the reference's path before it,
-  outermost first, again after any index evaluation since the path's base
-  was read (docs/compiler/tir-v2.md, "Insertion" rule 6), so the buffer is
-  the list's own when the reference writes. The ownership passes keep the
-  list's holder alive until the reference's last use, and the checker
-  forbids changing the collection meanwhile (`ref.elem.access.*`). The
-  buffer's third word, which held the pin's owner word, is unused and
-  never written.
-- **Short loans.** A reference from a `map_probe` or `ptr_ref`
-  intrinsic or a shared element `Ref` of a local's list (or of a read of
-  all of it, as `for x in &xs` makes) whose every holder ends before
-  anything could write or drop its collection lives on the collection's
-  own count (`emit/loan.rs`): no count of the buffer, and for a shared
-  one no uniqueness check, so its preceding `IsUnique`s emit nothing.
+- **Element references.** An element reference is a reference result
+  of `Index.index` or `IndexMut.index_mut`, std code over its buffer, and
+  counts nothing; the borrow it comes from keeps its collection alive
+  and unchanged (`ref.elem.access.*`).
+- **Short loans.** A reference from a `ptr_ref` intrinsic whose every
+  holder ends before anything could write or drop what it points into
+  lives on that object's own count (`emit/loan.rs`): it takes no count.
   Its holders are the values and locals it flows into: a variant
   around it, a block tail its owner takes, a `break` value, a local
   stored once from it, a read of a part that is the reference again.
   Each use of a holder lends, and one `Drop` in the origin's loop ends
   the loan. No statement between them stores outside a local off the
-  collection's path, drops or moves that path, takes a `&mut`, checks a
-  buffer's uniqueness, calls a function that may write, or jumps out.
+  collection's path, drops or moves that path, takes a `&mut`, calls a
+  function that may write, or jumps out.
   A loan that a `match` on a holder only decides with (every other use of a holder
   is before the match or in its decision, and no binding holds a
   borrow) ends with the decision: only the statements up to the match
@@ -1422,7 +1170,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   to the objects' states (§23.4) and keeps each header address in a local,
   and the holder's release, after its last use, subtracts them. A copy of a
   holder takes its own loans on the same objects; a move passes them over.
-  Before a `Store`, an `IsUnique`, a `&mut` `Ref` or any other `Ref` or
+  Before a `Store`, a `&mut` `Ref` or any other `Ref` or
   `Read` of a place, each `*T` dereference on the place tests the state of
   the object it reaches, `load(o - 4)`: the last one with the whole state's
   mask for a write or a `&mut`, else with the exclusive bit, and every
@@ -1783,11 +1531,15 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   during an import (§17.3 forbids nested calls); it would also tie the
   host to this backend's layouts.
 - **Boundary types.** `boundary::of` describes a checked type as an
-  `LTy` from its linear layout: scalars, strings, byte lists, other lists,
-  records, enums and maps. Records cross as their fields in order; enums
+  `LTy` from its linear layout: scalars, strings, records, enums,
+  sequences and maps. Records cross as their fields in order; enums
   cross as a variant index followed by that variant's payload fields.
   The enum codec reads its tagged or niche-filled `layout::Flat`.
-  Maps cross as their live count, then keys and values in insertion order.
+  A sequence (`LTy::Seq`, `module.boundary.sequence`) is any type with
+  `AsSpan` out of hd and `FromListLiteral` into it, as `List`: its count,
+  then its elements, or its bytes for `u8`. A map (`LTy::Table`,
+  `module.boundary.map-traits`) crosses as its entry count, then each
+  entry's key and value in its cursor's order.
 
   Recursive data types name one encoder and one decoder; recursive
   occurrences call that same pair. Counted references `*T` and `*mut T`
@@ -1810,8 +1562,10 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   handle crosses only from the host, with its method vtable.
 - **Encoders** are `rt:enc` helpers, `(off, values...) -> off'`, one per
   `LTy`, each growing the buffer (`rt:fit`) before it writes. A string
-  and a byte list are one `memory.copy` from the heap to the buffer; a
-  list's elements are loaded from its buffer at their offsets. A value
+  and a `u8` sequence are one `memory.copy` from the heap to the
+  buffer; any other sequence's elements are loaded at their offsets
+  from `span_base()`, `span_len()` of them. A map's encoder walks its
+  `&C` cursor. A value
   is borrowed during ordinary encoding; a private-field codec receives
   an owned copy, retaining the value's counted references.
 - **Decoders** are `rt:dec` helpers, `(off) -> (values..., off')`. They
@@ -1819,10 +1573,11 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   variant index against the variant count, and a narrow integer against
   its range (`host-contract`). A string of bytes is a new string buffer
   filled by one `memory.copy` from the buffer, and no bytes is the one
-  static empty string (§23.7). A byte list is a new list buffer filled
-  the same way; any other list decodes each element into its slot and
-  counts it in the buffer's length once stored, so the glue never
-  releases an unwritten one. Every value a decoder returns arrives with
+  static empty string (§23.7). A sequence decodes its elements into a
+  std room (one `memory.copy` for `u8`), makes the room a run and
+  builds the collection with `literal_with_capacity` and one
+  `literal_extend_run`, which for a `List` takes the room over with no
+  copy (§23.17). A map decodes each entry into `literal_insert`. Every value a decoder returns arrives with
   its count, as a call's result does (§23.16).
 - **Host calls that never wait** (`Helper::HostCall`): the structured
   arguments are encoded one after another from offset 0, the scalars are
@@ -1830,8 +1585,7 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   import's result, a structured one is decoded from offset 0.
 - **Host leaves** (`Helper::HostCold`, `HostPoll`): the cold frame keeps
   the arguments as one record after the handle (`LEAF_ARGS`), each with a
-  count of its own, a list as its copy (`rt:copy_elems`); its glue
-  releases them. The first poll encodes them for `.start`. Any result
+  count of its own; its glue releases them. The first poll encodes them for `.start`. Any result
   but an enum of tags decodes from offset 0 after `.start` or `.finish`;
   `Result[void, E]` with a payload-free `E` keeps the two-byte read, so
   hello's code is unchanged.
@@ -2245,8 +1999,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   or moved values use the same value walk. A type with an ordinary `fn`
   field remains open and capable. A suspending body's frame, a child's or a race's frame
   with glue always takes part. A host call's leaf frame takes part as `holding` says
-  of its arguments' types. A list copy (`rt:list_copy`) takes part as its
-  original does, read from the original's descriptor at run time.
+  of its arguments' types.
 - **Coverage.** `crates/hd_driver/tests/std_rt/cycle_tests.hd` checks that
   sharing and dropping value-only lists and closures creates no cycle
   candidate, while a dropped ring of references does.
@@ -2406,9 +2159,7 @@ references, and open values.
   local proven only from itself, such as a loop counter, does not
   qualify. A string literal or a capture-free closure then takes no
   count. On json this removes 17 calls and 334 bytes, among them
-  `Record.structure handle`'s retain of its static record. A collection-copy call on
-  a proven static buffer leaves its operand on the stack as its result.
-  Its count is zero, so later writes still take the existing copy-on-write path.
+  `Record.structure handle`'s retain of its static record.
 - **A test before each count call** (`count_tests.rs`, every target and
   pipeline). A retain or release in a compiled body first tests what its
   call would answer: a known payload start, null and the header's count, and
@@ -2454,24 +2205,12 @@ references, and open values.
 The borrow pass lends a read through a `&T` or `&mut T` parameter from
 the caller's ownership: the caller keeps the referent alive for the
 call, so a read with no call that may write in its span takes no count
-(docs/compiler/tir-v2.md, "Borrow", rule 3). The hoisting pass keeps a
-changed list's uniqueness check out of its loop. What stays the
-backend's is below.
+(docs/compiler/tir-v2.md, "Borrow", rule 3). What stays the backend's
+is below.
 
 - **Read the selected field.** A place reads only its field:
   `Read [*$0 .x]` and `Read [*$0 [%i] .x]` load that field's leaves
   (`Em::read_part`).
-- **Uniqueness before a loop.** A hoisted `IsUnique` runs once before
-  its loop, under the loop's entry test, so an empty loop copies
-  nothing (`Em::hoisted_uniques`; §23.16, "Uniqueness checks").
-- **Stable lists.** The backend keeps no list in locals of its own.
-  Where the hoisting pass lists a loop's stable list
-  (`Body::stable_lists`), `hd_opt::prove` roots the loop's element
-  accesses at the header as a TIR value (the hoisted `IsUnique`'s, or
-  a `Read borrow` before the loop) and writes the length into a local
-  before it. An element step whose payload names that local
-  (`place::ELEM_LEN_BASE`) is checked against it; a `ListLen` in the
-  loop is a read of it.
 - **Exclusive copies** (stage 8). In release, a body whose read
   through a `&T` or `&mut T` parameter would borrow across a call that
   may write, were nothing else able to reach the referent for the call,
@@ -2504,9 +2243,9 @@ The backend makes `bodies[i].vx = e`, on a list of value structs, one
 store.
 
 - **One field store.** A write into a field path of a list element
-  (`xs[i].p.x = v`) is one `Store [%xs [%i] .p .x] v` . The emitter (`place_store`) checks the index, after the
-  passes' `IsUnique` made the buffer unique, and stores only the field's
-  values at their offsets. A field with counted references releases its
+  (`xs[i].p.x = v`) is one `IndexMut.index_mut` call and one
+  `Store [*%r .p .x] v` through the reference it returns, which stores
+  only the field's values at their offsets (`place_store`). A field with counted references releases its
   old value after the new one is counted. Reads already load only the
   projected field (§23.31). A field of a local, a top-level binding
   or a referenced value is stored in place the same way
@@ -2660,10 +2399,8 @@ the value alive.
      A call that receives `&mut l` therefore keeps the read's count.
   4. The span holds no suspension point.
 - **Why it is safe.** A jump out of the span leaves the read's remaining
-  uses behind. A change made in place through the value, a list push or
-  element store, keeps the list's header, which is the whole value read
-  (§23.7); copy-on-write counts the buffer, not the header, so a missing
-  header count changes no copy decision.
+  uses behind. A change of the local inside the span is a `Store` or a
+  mutable `Ref` of its place, which rule 2 excludes.
 - **Emission.** A borrowed read takes no count (`Em::loans`), and a
   local the passes store a borrow into holds none (`Em::loan_locals`):
   its stores count nothing and release nothing.
@@ -2673,7 +2410,7 @@ the value alive.
   `local-replaced-inside-the-span`, `local-moved-inside-the-span` and
   `local-lent-by-mut-reference` each keep the count, by rules 2, 2 and 3.
 
-### 23.37 Range Bounds And Exact List Indices
+### 23.37 Range Bounds
 
 The backend removes the second comparison when a range advances: the
 checker reuses the iteration's less-than result. A literal exclusive
@@ -2682,95 +2419,9 @@ iteration is strictly below the endpoint. Dynamic and inclusive ranges
 keep their endpoint handling, including the largest integer value.
 Advancing still precedes the user body, preserving `continue`.
 
-`hd_opt::prove` keeps one table of interval facts per loop
-(`hd_opt::prove::table`, after LLVM's `ConstraintElimination`),
-and the emitter writes no check for an element it cleared. A conjunct
-`i < n` of the loop test bounds `i` below an observed list length `n`
-at a read after the test that sees the tested value: every store of `i`
-in the loop is among the loop's own statements and after the read, and
-`i` lives in no cell and has no captured assignment. How the loop
-changes `i` does not matter. Scalar aliases and
-fields of fresh range values may carry the bound. The list must keep its
-length over the loop and the statements from the length observation
-through the statement that holds the loop. The hoisting pass's row for
-the list and loop (`Body::stable_lists`) answers both: its region bounds
-are the last change before the loop and the first after it. A list with
-no row keeps the normal check. Thus a pop in that prelude invalidates
-the fact too, and so do unknown calls and possibly aliased mutations of
-a list a reference reaches. The falling and masked
-rows ask the same row (`Lists::keeps_length` in `hd_opt::prove`, whose
-one table holds all three shapes before emission).
-
-For straight-line accesses, ownership and `hd_opt::prove` share
-`hd_tir::own::ElementChecks`; the pass marks each proven element step
-unchecked (`place::ELEM_UNCHECKED`) and the emitter writes no check for
-it. A direct call receiving a mutable local
-element reference proves that index for a later read or store in the same
-block when neither the list header and length nor the index can
-change. A deferred read cannot establish this fact.
-
-An element read in the body is no alias of its list, whether it reads a
-list value (`[%xs [%i]]`) or a place rooted at a local (`[*$xs [%i]]`), so
-using an element's value does not void the proof.
-
-A falling index is the other proven shape. In a loop whose test goes on
-while `v > 0` (or `v != 0`), a `usize` local `v` that the loop changes
-only by one `v = v - 1` after the test, outside any loop nested in it,
-and that is set once before the loop from a read of a local `u`, never
-exceeds that entry value. When an access of list `xs` dominating that
-read used `u` as its index, with no store to `u` between the index read
-and `v`'s, the entry value is below the length, and stays so while the
-same within-body proof shows `xs` keeps its length from that access
-through the loop. Then `xs[v]` anywhere in the loop, and `xs[v - 1]`
-with `v` read after the test and before the decrement, are within
-bounds, as reads and as element stores. `v` and `u` must be plain locals:
-no cell, captured assignment or reference to them.
-
-A proven element step carries `place::ELEM_UNCHECKED` in its place
-record; TIR tags, operands and arities do not change. Their physical reads calculate the
-element address directly. Other index expressions,
-wide indices, offset indices and unproved paths retain their checks.
-The table clears element reads and element stores alike.
-
-The focused WAT cases show the eliminated loop comparison and exact
-index check, and the retained checks for a pop in the body, a pop in the
-prelude, an aliased pop, an offset index and an element value as the
-index; for falling indices, the insertion sort's inner loop without
-checks, and the retained checks for an entry value no access checked,
-one changed after its check, a pop in the loop and an aliased pop. Checked runtime cases cover
-those panics, an addressable induction variable, empty and
-nested loops, continue and full-width inclusive endpoints.
-
-
-A masked index is the third shape, for `List`, in release builds only: `xs[y & (n - 1)]`, the `&`'s operands in
-either order and `n - 1` possibly `n.wrapping_sub(1)`, where `n` is the
-length of `xs` and the `&` runs only once a test showed a length of `xs`
-above zero. Unsigned, `y & m <= m`, and with the length above zero the
-subtraction does not wrap. A test shows it when it is a `usize`
-comparison that puts the length above a value (`a < n`, `n > a`, a
-failed `a >= n`, possibly negated) or above zero (`n != 0`, `n >= 1`),
-and the `&` is in the arm that outcome takes, or after the test where
-the other arm never falls through: a ring buffer's `if xs.len() > 0`, an
-early `if xs.len() == 0: return`, a loop's `i < xs.len()`, or an earlier
-index guard. The within-body proof shows `xs` keeps its
-length from both the mask's and the test's length reads to the access.
-With no such test a length
-of zero wraps `n - 1` to all ones and the check stays.
-
-A built length is the fourth shape, in release builds only: a loop test
-`i < n` bounds `i` below the length of a local list built with at least
-`n` elements (`hd_opt::prove`'s `lengths`). A comprehension over `0..n`
-is one, and so is `[]` or `List::with_capacity(c)` followed by a counted
-loop from 0 by 1 below `n` that pushes once a round and leaves only by
-its test; a literal counts its items. `n` is a local nothing stores (a
-parameter) or one value computed before both loops, and a constant test
-bound works against a constant count. Only a store, a move or drop, or a
-change through a reference shortens a list, so the list must have one
-store of all of it, no reference, no cell, no move or drop between its
-store and the loop, and the loop's region row. A filtered comprehension,
-a pop or truncate after the build, a loop a `break` leaves early, a
-count stepped in an inner loop or another bound keeps the check
-(`tests/cases/length-facts`).
+A list's element bounds check is std's: `Index.index` and
+`IndexMut.index_mut` compare the index with the length and panic past
+it, an ordinary branch.
 
 ### 23.38 Locals In The Frame
 
@@ -2973,16 +2624,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   its referent and emits it as a read of its place. A plain function also reads
   the value for the primitive comparisons it lowers itself (`eq`, `cmp`,
   `partial_cmp` on a promotable referent), which load the referent
-  anyway. A list change through `&mut` (`list_room`, `list_truncate`,
-  `list_extend`) promotes its first argument the same way, when it is a
-  `Ref` of a part of a local no closure captures, reached through whole
-  reads and identity coercions each used once, as an inlined `self`
-  passes it (`hd_tir::own::promote::changed_in_place`): the
-  emitter reads the place, calls the value-returning helper, and stores
-  its result back into the place (`Em::list_ref_change`). Swift does the
-  same for `reserveCapacity` on a local `Array` (swiftc 6.4 `-O
-  -emit-sil`: no `alloc_stack`, `_consumeAndCreateNew` takes and
-  returns the buffer as an `@owned` value).
+  anyway.
 - **The inliner.** Every build copies an ordinary callee that takes
   references when each referent is one a promoted copy takes
   (`lent_referent`, counted parts allowed) and the copy only reads

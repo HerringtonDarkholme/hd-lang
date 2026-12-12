@@ -972,56 +972,13 @@ a known-callee `CallValue` site. Per §13.9's table, adapters are bounded
 by reachability: only (item, type arguments) pairs actually referenced
 as values exist.
 
-### 13.12 Map Iteration And Removal
+### 13.12 Maps
 
-A map is the `$Map_K_V` layout (`live`, `used`, `grown`, `seed`, `index`,
-`hashes`, `keys`, `values`; crates/hd_wasm/DESIGN.md §15.2), with runtime helpers in
-`hd_wasm/src/map.rs`: entries in insertion order, a removed entry marked
-by hash -1, and an index of Swiss groups over them (crates/hd_wasm/DESIGN.md §23.7).
-
-**Iterator state.** `MapIter` builds a `Closure` struct `{code, map,
-pos, end, len, grown}`, mirroring `ListIter`'s `{code, list, index}`
-and the same closure ABI, with the written entry count, the live count
-and the rebuild count captured at creation. The step function
-`() -> (K, V)?` scans entries from `pos` to
-`end`, skipping tombstones, yields `(keys[i], values[i])` for the
-first live entry and advances past it, and answers `.None` when no
-live entry remains.
-
-**Order.** Iteration follows entry order: replacing a value keeps its
-entry (`types.map.replace.in-place`), removal writes a tombstone
-without moving survivors, reinsertion appends a fresh entry at the
-end, and growth compacts (drops tombstones, rehashes) preserving entry
-order. That satisfies `types.map.order.deterministic` (same operations
-→ same order every run) while staying unspecified beyond it
-(`types.map.order.unspecified`).
-
-**Removal.** `MapRemove(key)` probes `index` to the entry (past
-tombstones, stopping at empty), writes the tombstone marker,
-decrements `live`, and returns the old value as an `Option`
-(`.None` when absent). Lookup probes the same way. Growth compacts
-when the table fills and adds one to `grown`, since the entries move.
-
-**Other key types.** The key bound is already checked
-(`Map[K < Eq & Hash, V]`, `types.map-key.declared-bound`): at emission,
-`MapGet`/`MapSet`/`MapRemove` hash with a monomorphized call of
-`std.rt.hash.hash_key` at the substituted key type, which feeds the
-key type's `Hash` implementation a foldhash 0.2 fast hasher with the
-map's seed, and compare with `std.hash.key_equal`, which takes the two
-keys by value and passes them to the key type's `Eq` implementation by
-reference, on a hash match (`types.map.eq-hash`). Collection pushes
-those instances as it does `Bound` choices (§13.2 step 4), as
-`Target::MapKey`. An inline key (integer, `bool`, `char`, `string`)
-compares inline and hashes through `std.rt.hash.hash_integer` or
-`hash_string`, pushed as `Target::MapInline`. Both use the same per-map
-seed and low 32-bit bucket hash (`std-hash.map.foldhash-fast`). The
-`map_hash_seed` primitive mixes the recorded run seed with the next
-value of a per-run counter. The stored
-`hashes` array keeps stale-key behavior (`types.map.stale`): a key
-mutated after insertion keeps its entry, unreachable by a fresh
-lookup. Footprint per `(K, V)` is one step function plus the iterator
-closure, the same shape as list iterators; merging (§13.7) folds
-identical steps.
+`Map[K, V]` is a std struct (`lib/std/collections/map.hd`): its hashing,
+probing, insertion order, removal and cursors are hd, monomorphized as any
+generic code is, so collection pushes no map target of its own. The one
+primitive is `map_hash_seed`, which the emitter answers with the recorded
+run seed mixed with a per-run counter (`std-hash.map.foldhash-fast`).
 
 ### 13.13 Omitted Arguments, Default Bodies And Derived Facts
 
