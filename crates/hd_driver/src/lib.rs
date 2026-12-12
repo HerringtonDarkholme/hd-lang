@@ -2153,12 +2153,17 @@ fn c_table_of_items(
     for &(name, m) in &t.methods {
         let method = item_of(m)?;
         let sig = method.sig()?;
+        let span = |k: usize| {
+            let k = u16::try_from(k).ok()?;
+            sig.spans.iter().find(|(p, _)| *p == k).map(|&(_, e)| e)
+        };
         let params = sig
             .params
             .iter()
-            .filter(|p| names.text(p.0) != "self")
-            .map(|p| {
-                let row = hd_check::header::c_param(names, p.1, sig.suspends).ok()?;
+            .enumerate()
+            .filter(|(_, p)| names.text(p.0) != "self")
+            .map(|(k, p)| {
+                let row = hd_check::header::c_param(names, p.1, sig.suspends, span(k)).ok()?;
                 Some((names.text(p.0).to_owned(), row))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -4595,6 +4600,7 @@ impl Run<'_> {
             package_encode: known.package_encode,
             package_decode: known.package_decode,
             host_provider: known.host_provider,
+            boundary: known.boundary,
         }
     }
 
@@ -8765,7 +8771,7 @@ impl Run<'_> {
         // checked after the first sweep took the module's reports.
         diags.append(&hd_check::results::module_diags(&cx));
         self.private_headers(&cx, &heads, &mut diags);
-        self.host_boundaries(&cx, &heads, &mut diags);
+        let c_spans = self.host_boundaries(&cx, &heads, &mut diags);
         self.entry_points(m, &cx, &heads, &mut diags);
         // Each derivation opt-in checks its template's instance
         // (spec 14 `annot.template.checked`, `crates/hd_tir/DESIGN.md` §4.13.9),
@@ -8789,6 +8795,7 @@ impl Run<'_> {
         self.report_lock().ok(Stage::Body);
         let mut inferred = hd_check::results::inferred(&cx);
         inferred.extend(hd_check::remote::public_results(&cx));
+        inferred.extend(c_spans);
         let unit = module.unit;
         let same_unit = |d: DefId| self.item_unit(d) == Some(unit);
         // A REPL input's interface carries its bindings for later inputs,
@@ -8997,7 +9004,7 @@ impl Run<'_> {
         cx: &BodyCx<'_>,
         heads: &[hd_resolve::Head<'_>],
         diags: &mut DiagBuf,
-    ) {
+    ) -> Vec<hd_check::results::Inferred> {
         let traits: Vec<DefId> = self
             .profile
             .iter()
@@ -9056,7 +9063,7 @@ impl Run<'_> {
             })
             .collect();
         if roots.is_empty() {
-            return;
+            return Vec::new();
         }
         let library = |def| self.package_host_library(def);
         let root_named = |near, library: &str, name: &str| self.c_root_named(near, library, name);
@@ -9064,11 +9071,13 @@ impl Run<'_> {
             library: &library,
             root_named: &root_named,
         };
-        let Ok(findings) = hd_check::header::boundary(&hcx, &roots, &returned, &c) else {
-            return;
+        let mut lent = Vec::new();
+        let Ok(findings) = hd_check::header::boundary(&hcx, &roots, &returned, &c, &mut lent)
+        else {
+            return Vec::new();
         };
         if findings.is_empty() {
-            return;
+            return lent;
         }
         let spans = hd_resolve::anchor::ModuleSpans::new(&cx.names, &cx.src, heads, cx.lookup.own);
         for f in findings {
@@ -9077,6 +9086,7 @@ impl Run<'_> {
                 .unwrap_or_else(|| self.item_span(f.item, f.slot));
             diags.error(f.code, span, &f.message);
         }
+        lent
     }
 
     /// The entry point of module `m`, when it is an entry module with a
@@ -9922,17 +9932,24 @@ impl Run<'_> {
         // An omitted result type or row is the inferred one in the module's
         // items, which `Collect` and the program's emission read: a body's
         // code key and its callers' hold its row's keys (`crates/hd_mono/DESIGN.md` §12.4).
-        let inferred: HashMap<DefId, hd_check::results::Inferred> =
-            inferred.iter().map(|i| (i.def, *i)).collect();
+        let mut by_def: HashMap<DefId, Vec<&hd_check::results::Inferred>> = HashMap::default();
+        for i in inferred {
+            by_def.entry(i.def).or_default().push(i);
+        }
         for it in &mut all_items {
-            if let Some(inf) = inferred.get(&it.def)
+            if let Some(infs) = by_def.get(&it.def)
                 && let ItemData::Fn(sig, _) | ItemData::Method { sig, .. } = &mut it.data
             {
-                if let Some(ret) = inf.ret {
-                    sig.ret = ret;
-                }
-                if let Some(row) = inf.row {
-                    sig.row = row;
+                for inf in infs {
+                    if let Some(ret) = inf.ret {
+                        sig.ret = ret;
+                    }
+                    if let Some(row) = inf.row {
+                        sig.row = row;
+                    }
+                    if !inf.spans.is_empty() {
+                        sig.spans.clone_from(&inf.spans);
+                    }
                 }
             }
         }
@@ -12944,13 +12961,18 @@ impl Run<'_> {
             let built = env.trait_methods(d).into_iter().try_for_each(|m| {
                 let suspends = env.suspends(m);
                 let params = env.params(m)?;
+                let spans = env.c_spans(m);
                 let names_of = env.parameter_names(m).unwrap_or_default();
                 let params = params
                     .iter()
                     .enumerate()
                     .skip(1)
                     .map(|(k, t)| {
-                        let row = hd_check::header::c_param(&names, *t, suspends).ok()?;
+                        let span = spans
+                            .iter()
+                            .find(|(p, _)| usize::from(*p) == k)
+                            .map(|&(_, e)| e);
+                        let row = hd_check::header::c_param(&names, *t, suspends, span).ok()?;
                         Some((names_of.get(k).cloned().unwrap_or_else(|| "_".into()), row))
                     })
                     .collect::<Option<Vec<_>>>()?;
@@ -15885,6 +15907,14 @@ impl ProgramEnv for Env<'_> {
     }
     fn host_items(&self) -> HostItems {
         self.run.host_items()
+    }
+    fn c_spans(&self, def: DefId) -> Vec<(u16, Ty)> {
+        let Some(item) = def.get().and_then(|d| self.p.items.get(d)) else {
+            return Vec::new();
+        };
+        item.sig().map_or_else(Vec::new, |sig| {
+            sig.spans.iter().map(|&(k, e)| (k, self.low(e))).collect()
+        })
     }
     fn data_fields(&self, def: DefId) -> Option<Vec<Ty>> {
         match &self.p.items.get(def.get()?)?.data {

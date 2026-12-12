@@ -1,7 +1,18 @@
 ## Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 
 use std.collections.UniqList
-use std.rt.{ByteBuffer, Ptr, address_of, char_width, write_char_sized}
+use std.rt.{
+    ByteBuffer,
+    Ptr,
+    Run,
+    address_of,
+    char_width,
+    copy_bytes,
+    load_u32,
+    size_of,
+    store_u32,
+    write_char_sized,
+}
 
 # std.iter: user-defined cursors and lazy, named adapter values.
 use std.meta.inline
@@ -1006,6 +1017,16 @@ pub trait FromListLiteral[T < ?Copy] < ?Copy:
     fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
         for item in items:
             self.literal_push(item)
+    ## Moves a run's items in at the end, in order: by default, one
+    ## `literal_push` each. A host boundary builds a decoded sequence
+    ## through it, so a contiguous collection moves them in one copy.
+    ## See [std-iter.literal.extend-run](../../spec/std/iter.md#r-std-iter.literal.extend-run).
+    fn literal_extend_run(&mut self, run: Run[T]) -> void:
+        let mut items = run
+        while true:
+            match items.next():
+                .Some(item) => self.literal_push(item)
+                .None => break
 
 # What a map literal builds (spec/lang/05-expressions.md#r-expr.map.builder):
 # `{k: v, ...}` of type `C` is `C.literal_with_capacity(n)`, then one
@@ -1028,6 +1049,26 @@ impl[T] FromListLiteral[T] for List[T]:
 
     fn literal_push(&mut self, item: T) -> void:
         self.push(item)
+
+    # One reserve and one copy of the run's bytes, as `UniqList`'s. The
+    # elements start 16 bytes into the buffer and its length is at 4
+    # (crates/hd_wasm/DESIGN.md §23.7); `reserve` made the buffer this
+    # list's own.
+    fn literal_extend_run(&mut self, run: Run[T]) -> void:
+        let mut items = run
+        count := items.remaining()
+        if count == 0:
+            return
+        size := self.len()
+        self.reserve(count)
+        header := usize(load_u32(address_of(self)))
+        copy_bytes(
+            header + 16 + size * size_of::[T](),
+            items.rest().address,
+            count * size_of::[T](),
+        )
+        store_u32(header + 4, u32(size + count))
+        items.hand_over()
 
 @literal_default
 impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:

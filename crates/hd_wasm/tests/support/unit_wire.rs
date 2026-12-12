@@ -3,10 +3,10 @@
 use super::{
     BTreeMap, BTreeSet, BlockType, CallRes, CountAction, CountOrigin, Counted, Disc, Discr, Edit,
     Elem, Emitted, Enc, Flat, FrameSpill, Global, GlobalId, Hash128, Helper, HostArg, HostCounts,
-    HostRes, Ieee32, Ieee64, Import, In, Ins, LCodec, LEnum, LHandle, LList, LMap, LNamed, LObject,
-    LTy, LabelListId, Leaf, Mem, MemArg, Niche, Out, Part, Portion, Reader, Reason, RefLayout,
-    RefRead, Shim, ShimSyms, SigId, SlotCtx, Static, Stored, Sym, SymId, Symbols, TestGraph, Ty,
-    TypeIdParts, Unit, ValType, Wire, decode, encode,
+    HostRes, Ieee32, Ieee64, Import, In, Ins, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LList,
+    LMap, LNamed, LObject, LSeq, LTable, LTy, LWalk, LabelListId, Leaf, Mem, MemArg, Niche, Out,
+    Part, Portion, Reader, Reason, RefLayout, RefRead, Shim, ShimSyms, SigId, SlotCtx, Static,
+    Stored, Sym, SymId, Symbols, TestGraph, Ty, TypeIdParts, Unit, ValType, Wire, decode, encode,
 };
 use crate::op::Op;
 use std::fmt::Debug;
@@ -444,6 +444,69 @@ impl Sample for LMap {
             ops: s(seed + 1),
             key: s(seed + 2),
             val: s(seed + 3),
+        }
+    }
+}
+impl Sample for LHeld {
+    fn sample(seed: u32) -> Self {
+        Self {
+            vals: s(seed),
+            size: s(seed + 1),
+            leaves: s(seed + 2),
+        }
+    }
+}
+impl Sample for LSeq {
+    fn sample(seed: u32) -> Self {
+        Self {
+            held: s(seed),
+            size: s(seed + 1),
+            leaves: s(seed + 2),
+            ty: Some(LTy::Str),
+            span: s(seed + 4),
+            build: s(seed + 5),
+        }
+    }
+}
+impl Sample for LBuild {
+    fn sample(seed: u32) -> Self {
+        Self {
+            calls: s(seed),
+            run: s(seed + 1),
+            left: s(seed + 2),
+        }
+    }
+}
+impl Sample for LTable {
+    fn sample(seed: u32) -> Self {
+        Self {
+            held: s(seed),
+            key: LTy::Str,
+            val: LTy::F64,
+            walk: s(seed + 3),
+            build: s(seed + 4),
+        }
+    }
+}
+impl Sample for LWalk {
+    fn sample(seed: u32) -> Self {
+        Self {
+            cursor: s(seed),
+            calls: s(seed + 1),
+            next: s(seed + 2),
+            some: s(seed + 3),
+            key_vals: s(seed + 4),
+            val_leaves: s(seed + 5),
+            key_counted: s(seed + 6),
+            cursor_counted: s(seed + 7),
+        }
+    }
+}
+impl Sample for LFill {
+    fn sample(seed: u32) -> Self {
+        Self {
+            calls: s(seed),
+            left: s(seed + 1),
         }
     }
 }
@@ -1137,6 +1200,7 @@ pub fn round_trip_records() {
     check(&HostArg::Scalar(s(11)));
     check(&HostArg::Buf(s(11)));
     check(&HostArg::List(s(11)));
+    check(&HostArg::Span(s(11)));
     check(&HostRes::Void);
     check(&HostRes::Tags);
     check(&HostRes::Buf(s(11)));
@@ -1162,6 +1226,8 @@ pub fn round_trip_records() {
     check(&LTy::Map(s(11)));
     check(&LTy::Never(s(11)));
     check(&LTy::Object(s(11)));
+    check(&LTy::Seq(s(11)));
+    check(&LTy::Table(s(11)));
     check(&CountAction::Retain);
     check(&CountAction::Release);
     check(&CountAction::Free);

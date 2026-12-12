@@ -799,6 +799,7 @@ pub trait FromListLiteral[T < ?Copy] < ?Copy:
     fn literal_with_capacity(capacity: usize) -> Self
     fn literal_push(&mut self, item: T) -> void
     fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
+    fn literal_extend_run(&mut self, run: Run[T]) -> void
 ```
 
 A type a list literal builds: an empty value with room for the written
@@ -832,6 +833,18 @@ fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void
 
 Adds a spread's items at the end, in order: by default, one
 `literal_push` each.
+
+<a id="FromListLiteral.literal_extend_run"></a>
+### `FromListLiteral.literal_extend_run`
+
+```hd
+fn literal_extend_run(&mut self, run: Run[T]) -> void
+```
+
+Moves a run's items in at the end, in order: by default, one
+`literal_push` each. A host boundary builds a decoded sequence
+through it, so a contiguous collection moves them in one copy.
+See [std-iter.literal.extend-run](spec/std/iter.md#r-std-iter.literal.extend-run).
 
 <a id="FromMapLiteral"></a>
 ## `FromMapLiteral`

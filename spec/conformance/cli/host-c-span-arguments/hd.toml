@@ -1,0 +1,9 @@
+[package]
+name = "c_span"
+
+[host]
+"main.Both" = { c = "hd_both", js = "provider.ts" }
+
+[capabilities]
+Console = true
+"pkg.main.Both" = true

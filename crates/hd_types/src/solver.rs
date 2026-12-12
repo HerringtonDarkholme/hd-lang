@@ -788,6 +788,51 @@ pub fn impl_args(
     binds.into_iter().collect()
 }
 
+/// The trait arguments that the impls of `trait_` for `self_ty` fix from
+/// the self type alone, as a host boundary reads a collection's element
+/// type from its `AsSpan[T]` (`module.boundary.sequence`). `None` when no
+/// impl's head is `self_ty`, a parameter stays unfixed, or two impls fix
+/// different arguments. The caller then proves the bound at the arguments,
+/// which checks the impl's where-clauses. Cost: one head match per
+/// candidate row of the head index.
+#[must_use]
+pub fn self_fixed_args(
+    pool: Types<'_>,
+    impls: Impls<'_>,
+    trait_: DefId,
+    self_ty: Ty,
+) -> Option<TyList> {
+    let mut reads = UniverseReads::default();
+    let mut found = None;
+    for (r, t) in impls.candidates(pool, trait_, self_ty, &[], true, &mut reads) {
+        let row = r.row as usize;
+        let owner = t.def[row];
+        let head = pool.erase_fn_deps(t.head_self[row]);
+        let mut binds = Vec::new();
+        bind_head(pool, owner, &[head], &[self_ty], &mut binds);
+        binds.resize(usize::from(t.n_params[row]).max(binds.len()), None);
+        apply_binds(pool, impls, t, row, &mut binds);
+        let Some(args) = binds.into_iter().collect::<Option<Vec<Ty>>>() else {
+            continue;
+        };
+        if pool.subst_owner(head, owner, &args) != self_ty {
+            continue;
+        }
+        let fixed: Vec<Ty> = pool
+            .list_items(pool.erase_fn_deps_list(t.head_args[row]))
+            .iter()
+            .map(|&a| pool.subst_owner(a, owner, &args))
+            .collect();
+        let fixed = pool.list(&fixed);
+        match found {
+            None => found = Some(fixed),
+            Some(f) if f == fixed => {}
+            Some(_) => return None,
+        }
+    }
+    found
+}
+
 fn apply_binds_in(
     pool: Types<'_>,
     impls: Impls<'_>,

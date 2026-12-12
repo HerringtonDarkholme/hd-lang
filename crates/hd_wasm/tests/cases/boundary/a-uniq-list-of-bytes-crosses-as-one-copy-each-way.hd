@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: program
+# @profile: serde-vault
+# @helpers: hd:Vault/keep enc dec
+# expected: a `UniqList[u8]` crosses as its length, then its bytes
+# (module.boundary.sequence): one `memory.copy` from its span out, and
+# one into a room that `literal_extend_run` then moves in with one more.
+use std.collections.UniqList
+
+pub trait Vault:
+    fn keep(self, xs: UniqList[u8]) -> UniqList[u8]
+
+pub fn main() -> void $ Vault:
+    let xs: UniqList[u8] = [1, 2]
+    _ := $.use(Vault).keep(xs)

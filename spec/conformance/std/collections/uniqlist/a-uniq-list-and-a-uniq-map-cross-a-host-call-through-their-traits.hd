@@ -1,0 +1,45 @@
+# test: a UniqList and a UniqMap cross a host call out of hd and back in through their traits, with non-copyable elements and values
+# Spec Collections, UniqList: std-collections.uniq-list.as-span; Modules, Boundary Encoding: module.boundary.sequence, module.boundary.map-traits, module.boundary.collection-first.
+# fixture-runtime-profile: serde-vault
+use std.collections.{UniqList, UniqMap}
+use std.testing.assert_equal
+
+pub struct Shelf:
+    pub bytes: UniqList[u8]
+    pub wide: UniqList[i64]
+    pub words: UniqList[string]
+    pub rows: UniqList[UniqList[i32]]
+    pub table: UniqMap[string, UniqList[i32]]
+
+pub trait Vault:
+    fn keep(self, shelf: Shelf) -> Shelf
+
+pub fn main() -> void $ Vault:
+    let row: UniqList[i32] = [7, 8]
+    let none: UniqList[i32] = []
+    let first: UniqList[i32] = [4]
+    let shelf = Shelf {
+        bytes: [1, 2, 255],
+        wide: [-5, 7000000000],
+        words: ["a", "bé"],
+        rows: [row, none],
+        table: { "x": first },
+    }
+    kept := $.use(Vault).keep(shelf)
+    assert_equal(kept.bytes.len(), 3, reason="every byte crosses")
+    assert_equal(kept.bytes.get(2).unwrap(), 255, reason="a byte crosses unchanged")
+    assert_equal(kept.wide.get(1).unwrap(), 7000000000, reason="a 64-bit number crosses unchanged")
+    assert_equal(kept.words.get_ref(1).unwrap().len(), 3, reason="a string element crosses")
+    assert_equal(kept.rows.len(), 2, reason="each inner list crosses")
+    assert_equal(
+        kept.rows.get_ref(0).unwrap().get(1).unwrap(),
+        +8,
+        reason="an inner list keeps its order",
+    )
+    assert_equal(kept.rows.get_ref(1).unwrap().len(), 0, reason="an empty inner list crosses")
+    assert_equal(kept.table.len(), 1, reason="every entry crosses")
+    assert_equal(
+        kept.table.get_ref("x").unwrap().get(0).unwrap(),
+        +4,
+        reason="a decoded key finds its value",
+    )

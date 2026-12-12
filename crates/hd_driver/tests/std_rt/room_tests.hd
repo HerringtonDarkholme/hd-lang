@@ -1,6 +1,8 @@
 # These tests always run checked: raw room blocks share the object ledger.
 use std.rt.checked.{allocate, allocated, free, live}
-use std.rt.memory.{Buffer, Ptr, load_u8, load_u32, store_u32}
+use std.collections.UniqList
+use std.iter.FromListLiteral
+use std.rt.memory.{Buffer, Ptr, Run, load_u8, load_u32, room, run_of_room, size_of, store_u32}
 use std.rt.bytes.string_from_buffer
 use std.rt.cycle.{collect, suspect, visit}
 use std.meta.inline
@@ -53,6 +55,15 @@ fn trace_room_owner(block: usize) -> void:
 fn unexpected_release(address: usize) -> void:
     panic("this cycle has no outgoing references")
 
+# A run of `count` new strings "w0", "w1", ... in a room of its own.
+fn words(count: usize) -> Run[string]:
+    address := room(count, size_of::[string]())
+    let index: usize = 0
+    while index < count:
+        Ptr::[string] { address: address + index * size_of::[string]() }.write("w${index}")
+        index += 1
+    run_of_room::[string](address, count)
+
 tests:
     use std.testing.it
 
@@ -60,6 +71,35 @@ tests:
         before := live()
         grow_room()
         assert(live() == before, "dropping the grown room frees its block")
+
+    it("a run moves its values out and drops the rest with its room"):
+        before := live()
+        let mut run = words(3)
+        first := run.next().unwrap()
+        assert(first == "w0", "a run hands over its first value first")
+        assert(run.remaining() == 2, "a run holds the values it has not handed over")
+        assert(live() == before + 3, "the run holds its room and two values")
+        run = words(0)
+        assert(live() == before, "dropping a run drops its values and frees its room")
+
+    it("a literal extends with a run in one copy, and the run frees its room"):
+        before := live()
+        let mut list = UniqList::[string].with_capacity(1)
+        list.push("kept")
+        given := allocated()
+        list.literal_extend_run(words(2))
+        assert(allocated() == given + 4, "two strings, the run's room and one reserve")
+        assert(list.len() == 3, "the run's values follow the list's own")
+        assert(list.get_ref(2).unwrap() == "w1", "the run's values keep their order")
+        let mut numbers: List[i64] = [1]
+        address := room(2, 8)
+        Ptr::[i64] { address: address }.write(2)
+        Ptr::[i64] { address: address + 8 }.write(3)
+        numbers.literal_extend_run(run_of_room::[i64](address, 2))
+        assert(numbers == [1, 2, 3], "a List takes the run's values in order")
+        list = UniqList::[string].new()
+        numbers = []
+        assert(live() == before, "the lists own every value the runs handed over")
 
     it("transferring room to a string keeps one audited allocation"):
         before := live()

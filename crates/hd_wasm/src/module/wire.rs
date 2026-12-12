@@ -645,7 +645,10 @@ wire_enum!(Ins {
     13 => Static64(a),
 });
 
-use crate::boundary::{CallRes, LCodec, LEnum, LHandle, LList, LMap, LNamed, LObject, LTy};
+use crate::boundary::{
+    CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LList, LMap, LNamed, LObject, LSeq,
+    LTable, LTy, LWalk,
+};
 use crate::rt::{
     Counted, Elem, HostCounts, RefLayout, RefRead, ShimSyms, Skip, SlotCtx, TestGraph, TypeIdParts,
 };
@@ -780,6 +783,34 @@ wire_struct!(LMap {
     key,
     val
 });
+wire_struct!(LHeld { vals, size, leaves });
+wire_struct!(LSeq {
+    held,
+    size,
+    leaves,
+    ty,
+    span,
+    build
+});
+wire_struct!(LBuild { calls, run, left });
+wire_struct!(LTable {
+    held,
+    key,
+    val,
+    walk,
+    build
+});
+wire_struct!(LWalk {
+    cursor,
+    calls,
+    next,
+    some,
+    key_vals,
+    val_leaves,
+    key_counted,
+    cursor_counted
+});
+wire_struct!(LFill { calls, left });
 wire_struct!(LObject {
     elem,
     recursive,
@@ -824,6 +855,7 @@ wire_enum!(HostArg {
     1 => Scalar(a),
     2 => Buf(a),
     3 => List(a),
+    4 => Span(a),
 });
 wire_enum!(HostRes {
     0 => Void,
@@ -853,6 +885,8 @@ wire_enum!(LTy {
     14 => Map(a),
     15 => Never(a),
     16 => Object(a),
+    17 => Seq(a),
+    18 => Table(a),
 });
 wire_enum!(CountAction {
     0 => Retain,

@@ -26,6 +26,7 @@ use hd_types::{ParamRef, RowId, Ty, TyData, TyList, Types};
 
 use crate::body::{TOO_COMPLEX, add_bound};
 use crate::dep_results::{Written, goal_tuple, written_escapes};
+use crate::results::Inferred;
 
 /// `types.limit.type-size.error` on a written type.
 const TYPE_TOO_LARGE: &str =
@@ -2392,12 +2393,15 @@ enum Fault {
 /// A package host trait whose library `c.library` names has a C
 /// provider: its methods are held to the C value table instead
 /// ([`c_fault`], `module.host.package.c-types`), and so are the handle
-/// traits it returns, which share its library ([`CLibraries`]).
+/// traits it returns, which share its library ([`CLibraries`]). The
+/// sequences their methods' parameters lend go to `spans`
+/// (`FnSig::spans`).
 pub fn boundary(
     cx: &HeaderCx<'_>,
     roots: &[(DefId, bool)],
     returned: &dyn Fn(DefId, bool) -> Returned,
     c: &CLibraries<'_>,
+    spans: &mut Vec<Inferred>,
 ) -> StageResult<Vec<Finding>> {
     let mut out = Vec::new();
     // Each C-bound root with its library, asked once.
@@ -2529,7 +2533,7 @@ pub fn boundary(
             generic(def, what, &mut out);
         }
         shape(def, what, &mut out);
-        for (handle, method) in c_trait(cx, def, &mut out)? {
+        for (handle, method) in c_trait(cx, def, &mut out, spans)? {
             let report = |out: &mut Vec<Finding>, message: String| {
                 out.push(Finding::new(method, 0, Code::BoundaryNotSafe, message));
             };
@@ -2678,6 +2682,7 @@ fn c_trait(
     cx: &HeaderCx<'_>,
     def: DefId,
     out: &mut Vec<Finding>,
+    spans: &mut Vec<Inferred>,
 ) -> StageResult<Vec<(DefId, DefId)>> {
     let mut handles = Vec::new();
     // ruled out: a C-bound root is a package `@host` trait (the driver's
@@ -2711,13 +2716,32 @@ fn c_trait(
         } else {
             (CPlace::Param, CPlace::Result)
         };
-        let fault = sig
-            .params
-            .iter()
-            .filter(|p| cx.names.text(p.0) != "self")
-            .map(|p| (p.1, param))
-            .chain([(sig.ret, result)])
-            .find_map(|(t, place)| c_fault(cx, t, place).map(|why| (t, place, why)));
+        // The sequences the parameters lend, resolved once here and
+        // recorded in the method's signature for the C table.
+        let mut lent = Vec::new();
+        if let Some(mi) = cx.lookup.item(m) {
+            let mut hc = ItemCheck::new(cx, mi, out);
+            // Indexed by `u16`, as `Crossing::param` is.
+            for (k, p) in (0u16..).zip(&sig.params) {
+                if let Some(elem) = hc.span_elem(p.1)? {
+                    lent.push((k, elem));
+                }
+            }
+        }
+        let span = |k: usize| (lent.iter().find(|(p, _)| usize::from(*p) == k)).map(|&(_, e)| e);
+        let fault = (sig.params.iter().enumerate())
+            .filter(|(_, p)| cx.names.text(p.0) != "self")
+            .map(|(k, p)| (p.1, param, span(k)))
+            .chain([(sig.ret, result, None)])
+            .find_map(|(t, place, span)| c_fault(cx, t, place, span).map(|why| (t, place, why)));
+        if !lent.is_empty() {
+            spans.push(Inferred {
+                def: m,
+                ret: None,
+                row: None,
+                spans: lent,
+            });
+        }
         if let Some((t, place, why)) = fault {
             let way = if matches!(place, CPlace::Result | CPlace::SuspendResult) {
                 "from"
@@ -2755,10 +2779,10 @@ pub fn c_handle(names: &Names<'_>, t: Ty) -> Option<DefId> {
 
 /// Why `t` at `place` is no row of the C value table, or `None` when it
 /// is one.
-fn c_fault(cx: &HeaderCx<'_>, t: Ty, place: CPlace) -> Option<&'static str> {
+fn c_fault(cx: &HeaderCx<'_>, t: Ty, place: CPlace, span: Option<Ty>) -> Option<&'static str> {
     let suspends = matches!(place, CPlace::SuspendParam | CPlace::SuspendResult);
     match place {
-        CPlace::Param | CPlace::SuspendParam => c_param(&cx.names, t, suspends).err(),
+        CPlace::Param | CPlace::SuspendParam => c_param(&cx.names, t, suspends, span).err(),
         CPlace::Result | CPlace::SuspendResult => c_result(&cx.names, t, suspends).err(),
     }
 }
@@ -2801,13 +2825,16 @@ fn c_list_of(names: &Names<'_>, t: Ty) -> Option<Ty> {
 /// suspends when `suspends` (`module.host.package.c-types`,
 /// `c-references`, `c-suspend`), or why it has none: `bool` and the
 /// numbers; for a method that returns at once, also `string` and a local
-/// reference to a number or to a list of numbers.
+/// reference to a number or to a list of numbers. `span` is the element
+/// of the sequence a reference lends through `AsSpan` (`FnSig::spans`),
+/// which the checker resolved.
 ///
 /// Cost: a constant number of pool reads.
 pub fn c_param(
     names: &Names<'_>,
     t: Ty,
     suspends: bool,
+    span: Option<Ty>,
 ) -> Result<hd_host_abi::c::Param, &'static str> {
     use hd_host_abi::c::Param;
     let pool = names.pool.types();
@@ -2833,10 +2860,15 @@ pub fn c_param(
         } => {
             if let Some(num) = c_num(pool, inner) {
                 Ok(Param::Ref { num, mutable })
-            } else if let Some(num) = c_list_of(names, inner).and_then(|e| c_num(pool, e)) {
+            } else if let Some(num) = c_list_of(names, inner)
+                .or(span)
+                .and_then(|e| c_num(pool, e))
+            {
                 Ok(Param::List { num, mutable })
             } else {
-                Err("a local reference crosses to C only to a number or to a list of numbers")
+                Err(
+                    "a local reference crosses to C only to a number, or to a list or an `AsSpan` sequence of numbers",
+                )
             }
         }
         _ => Err(
@@ -2909,6 +2941,123 @@ pub fn c_result(
 }
 
 impl ItemCheck<'_, '_> {
+    /// The element of the sequence that a `&C` or `&mut C` parameter `t`
+    /// lends a C provider when `C` implements `std.rt.AsSpan[T]`
+    /// (`module.host.package.c-references`), else `None`.
+    fn span_elem(&mut self, t: Ty) -> StageResult<Option<Ty>> {
+        let pool = self.pool();
+        let TyData::Ref {
+            inner,
+            counted: false,
+            ..
+        } = pool.get(t)
+        else {
+            return Ok(None);
+        };
+        let as_span = self.cx.names.known.boundary.as_span;
+        let impls = Impls::Owned(self.cx.impls);
+        let Some(args) = hd_types::solver::self_fixed_args(pool, impls, as_span, inner) else {
+            return Ok(None);
+        };
+        let [elem] = *pool.list_items(args) else {
+            return Ok(None);
+        };
+        let tref = TraitRef {
+            trait_: as_span,
+            self_ty: inner,
+            args,
+        };
+        Ok((!self.fails_ref(tref, 0)?).then_some(elem))
+    }
+
+    /// The types inside `t` when it crosses as a sequence or a map, keyed
+    /// on its traits: a sequence implements `std.rt.AsSpan[T]` and, to
+    /// enter hd, `FromListLiteral[T]` (`module.boundary.sequence`); a map
+    /// implements `FromMapLiteral[K, V]` and, to leave hd, `&C` is
+    /// `Iterable[(K, &V)]` whose cursor is an `ExactSizeIterator`
+    /// (`module.boundary.map-traits`). `None` when it implements neither
+    /// `AsSpan` nor `FromMapLiteral`; `Err` when it lacks its direction's.
+    ///
+    /// Cost: one head match per candidate impl and at most three proofs.
+    fn collection_parts(
+        &mut self,
+        t: Ty,
+        out: bool,
+    ) -> StageResult<Option<Result<Vec<Ty>, &'static str>>> {
+        let pool = self.pool();
+        let b = self.cx.names.known.boundary;
+        let impls = Impls::Owned(self.cx.impls);
+        let fixed = |trait_| hd_types::solver::self_fixed_args(pool, impls, trait_, t);
+        let tref = |trait_, self_ty, args: &[Ty]| TraitRef {
+            trait_,
+            self_ty,
+            args: pool.list(args),
+        };
+        if let Some(args) = fixed(b.as_span)
+            && let [elem] = *pool.list_items(args)
+            && !self.fails_ref(tref(b.as_span, t, &[elem]), 0)?
+        {
+            if !out && self.fails_ref(tref(b.from_list, t, &[elem]), 0)? {
+                return Ok(Some(Err(
+                    "it implements `AsSpan` but not `FromListLiteral`, so hd cannot build it from the host's items",
+                )));
+            }
+            return Ok(Some(Ok(vec![elem])));
+        }
+        let Some(args) = fixed(b.from_map) else {
+            return Ok(None);
+        };
+        let [key, value] = *pool.list_items(args) else {
+            return Ok(None);
+        };
+        if self.fails_ref(tref(b.from_map, t, &[key, value]), 0)? {
+            return Ok(None);
+        }
+        if out {
+            let borrowed = |inner| {
+                pool.intern_ty(&TyData::Ref {
+                    inner,
+                    mutable: false,
+                    counted: false,
+                })
+            };
+            let item = pool.product(pool.list(&[key, borrowed(value)]), None);
+            let map = borrowed(t);
+            if self.fails_ref(tref(b.iterable, map, &[item]), 0)? {
+                return Ok(Some(Err(
+                    "it implements `FromMapLiteral[K, V]`, but a reference to it does not implement `Iterable[(K, &V)]`, so hd cannot read its entries",
+                )));
+            }
+            let cursor = match self.cx.lookup.item(b.iterable).map(|i| &i.data) {
+                Some(ItemData::Trait(tr)) => tr.assoc.first().map(|&(_, assoc)| {
+                    pool.intern_ty(&TyData::Assoc {
+                        assoc,
+                        trait_: b.iterable,
+                        self_ty: map,
+                        args: pool.list(&[item]),
+                    })
+                }),
+                _ => None,
+            };
+            let cursor = match cursor {
+                Some(c) => {
+                    self.normalize_here(c, &mut Vec::new(), &mut hd_base::HashMap::default())?
+                }
+                None => None,
+            };
+            let exact = match cursor {
+                Some(c) => !self.fails_ref(tref(b.exact, c, &[item]), 0)?,
+                None => false,
+            };
+            if !exact {
+                return Ok(Some(Err(
+                    "the cursor over a reference to it is not an `ExactSizeIterator`, so hd cannot write its entry count first",
+                )));
+            }
+        }
+        Ok(Some(Ok(vec![key, value])))
+    }
+
     /// The first type in `t`, crossing out of hd when `out`, that cannot
     /// cross: one that `module.boundary.not-safe` excludes, or one that
     /// has a field that is not `pub` and does not implement `tr`. Such a
@@ -2995,6 +3144,14 @@ impl ItemCheck<'_, '_> {
                     }
                     match self.cx.lookup.item(def).map(|i| &i.data) {
                         _ if def == known.list || def == known.map => type_items.to_vec(),
+                        Some(ItemData::Struct(..))
+                            if let Some(crossing) = self.collection_parts(t, out)? =>
+                        {
+                            match crossing {
+                                Ok(parts) => parts,
+                                Err(why) => return not_safe(why),
+                            }
+                        }
                         Some(ItemData::Struct(fields, _)) => {
                             if fields.iter().any(|f| !f.public && !f.embedded) {
                                 let bound = pool.bare_trait(tr);

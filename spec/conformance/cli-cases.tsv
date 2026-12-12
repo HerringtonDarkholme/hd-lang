@@ -347,6 +347,7 @@ host-binding-fieldless-struct	cli.host.package.value-conversion
 host-binding-self-returning-handle	cli.host.package.generated,cli.host.package.contract
 host-binding-recursive-type	cli.host.package.generated,cli.host.package.contract
 host-binding-map	cli.host.package.value-conversion,cli.host.package.generated
+host-binding-uniq-collections	cli.host.package.value-conversion,cli.host.package.generated
 host-binding-union	cli.host.package.value-conversion,cli.host.package.generated
 host-binding-counted-ref	cli.host.package.value-conversion,cli.host.package.generated
 host-binding-counted-ref-cycle	cli.host.package.value-conversion
@@ -370,6 +371,7 @@ host-c-value-table	cli.host.declaration.kinds
 host-declaration-c-kinds	cli.host.declaration.kinds,cli.host.c.name
 host-declaration-c-entry-unique	cli.host.c.entry-unique
 host-c-provider-engines	cli.host.declaration.kinds,cli.host.package.provider-hosts,cli.host.c.header
+host-c-span-arguments	cli.host.declaration.kinds,cli.host.package.provider-hosts,cli.host.c.header
 host-c-header	cli.host.c.header,cli.host.c.header-contents
 host-c-only-node-refused	cli.host.c.engine
 host-c-target-missing	cli.host.c.file,cli.host.c.library-missing,cli.host.package.native-cli-choice

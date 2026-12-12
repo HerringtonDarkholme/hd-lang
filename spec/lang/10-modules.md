@@ -1943,6 +1943,27 @@ impl[T < ?Copy] Drop for Buffer[T]
 
 pub fn string_bytes(text: string) -> Ptr[u8]
 pub fn new_string(len: usize) -> string
+
+pub trait AsSpan[T < ?Copy] < ?Copy:
+    fn span_base(&self) -> Ptr[T]
+    fn span_len(&self) -> usize
+
+pub struct Run[T < ?Copy]:
+    buffer: Buffer[T]
+    at: usize
+    end: usize
+
+impl[T < ?Copy] !Copy for Run[T]
+
+pub fn run_of_room[T < ?Copy](address: usize, len: usize) -> Run[T]
+
+impl[T < ?Copy] Run[T]:
+    pub fn rest(&self) -> Ptr[T]
+    pub fn remaining(&self) -> usize
+    pub fn hand_over(&mut self) -> void
+    pub fn next(&mut self) -> T?
+
+impl[T < ?Copy] Drop for Run[T]
 ```
 
 1. r[module.rt.ptr.type] `Ptr[T]` is an ordinary struct. Its `address` is the heap address of the first of `size_of[T]()` bytes that may hold a value of type `T`.
@@ -1971,6 +1992,13 @@ pub fn new_string(len: usize) -> string
 24. r[module.rt.string.bytes] `string_bytes(text)` returns the `Ptr[u8]` of the first of the `text.len()` bytes of `text`'s UTF-8 encoding. The bytes stay at that address while `text` or a copy of it lives.
 25. r[module.rt.string.new] `new_string(len)` returns a new string of `len` bytes, whose values are unspecified until written. `new_string(0)` returns the empty string.
 26. r[module.rt.string.write] Only the bytes of a string that `new_string` returned are written through `string_bytes`, and std writes all of them, as valid UTF-8, before the string is used in any other way.
+27. r[module.rt.as-span.decl] A type that implements `AsSpan[T]` holds its values of `T` one after another in the heap: `span_len()` values, the first at `span_base()`. A [host boundary](#r-module.boundary.sequence) reads a sequence there. Both calls borrow the value, and the values stay at that place until it is next changed or moved.
+28. r[module.rt.run.type] A `Run[T]` owns a room and the values of `T` in places `at` up to `end` of it. Its fields are private, and it is not copyable.
+29. r[module.rt.run.of-room] `run_of_room(address, len)` returns the run of the first `len` places of the room at `address`. The runtime allocated that room as it would a `Buffer[T]` of capacity `len`, and the caller filled those places with values of `T`. The run owns the room and those values.
+30. r[module.rt.run.rest] `rest()` returns the `Ptr[T]` of the first value the run still holds, and `remaining()` how many values it still holds.
+31. r[module.rt.run.hand-over] `hand_over()` gives every value the run still holds to the caller, which moved their bytes out first: the run then holds none, and drops none.
+32. r[module.rt.run.next] `next()` moves the first value the run still holds out and returns it in `.Some`, or returns `.None` when it holds none.
+33. r[module.rt.run.drop] `Run[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a run drops the values it still holds, in order, then frees its room.
 
 > **Note.** A read and a write of the same value back move it out, and a
 > read whose result is discarded drops the value in place.
@@ -2739,7 +2767,10 @@ pub trait Vault:  # a host capability of the selected runtime profile
 7. r[module.boundary.public] A struct type whose fields are all `pub` crosses in either direction without either trait. An enum's payloads have no visibility, so they need neither trait.
 8. r[module.boundary.direction] A registered function's arguments cross into hd, and its result crosses out. A host capability method's arguments cross out of hd, and its result crosses in.
 9. r[module.boundary.error] A boundary signature whose type, or a type inside it, would cross without the trait its direction needs is an error, reported at that signature. Error: `boundary-private-field`.
-10. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature.
+10. r[module.boundary.sequence] A struct type that implements [`std.rt.AsSpan[T]`](#r-module.rt.as-span.decl), with a boundary-safe `T`, crosses out of hd as a list of `T`: the `span_len()` values at `span_base()`, in order. When it also implements [`FromListLiteral[T]`](../std/iter.md#r-std-iter.literal.traits), such a list crosses into hd as `literal_with_capacity(n)` and one [`literal_extend_run`](../std/iter.md#r-std-iter.literal.extend-run) of the `n` decoded values. A `List[u8]`'s wire form is its bytes.
+11. r[module.boundary.map-traits] A struct type that implements [`FromMapLiteral[K, V]`](../std/iter.md#r-std-iter.literal.traits), with boundary-safe `K` and `V`, crosses into hd as a map: `literal_with_capacity(n)`, then one `literal_insert` per decoded entry, in order. When `&C` implements `Iterable[(K, &V)]` through a cursor that implements `ExactSizeIterator`, it crosses out of hd as a map of the `len()` entries the cursor yields, in order.
+12. r[module.boundary.collection-first] These two rules decide before [`module.boundary.out`](#r-module.boundary.out), [`module.boundary.in`](#r-module.boundary.in) and [`module.boundary.public`](#r-module.boundary.public): such a type crosses as its sequence or map, with or without private fields, and needs neither `Serialize` nor `Deserialize`.
+13. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature.
 
    Such types are a function or closure type, a suspension, and a provider context `$.Context[$ Row]` (its requirement bindings are no data, by [`module.boundary.rows`](#r-module.boundary.rows)). They also include `never` anywhere but the method's whole result, and a local reference `&T` to anything but a host handle. A union is not boundary-safe when one of its members is not. So is any trait value an argument passes to the host, and a returned trait value of a std trait that is not a host handle trait. Error: `boundary-not-safe`.
 
@@ -2816,12 +2847,13 @@ pub trait Surface:
 19. r[module.host.package.one-instance] Such a trait's supertraits reach each trait at one argument list at most, as in `Base[i32]` but not also `Base[string]`: a provider has one member per method name. The error is reported at the trait. Error: `boundary-not-safe`.
 20. r[module.host.package.contract-source-names] The package host contract records source names for structurally represented structs, enums and method parameters.
 21. r[module.host.package.c-types] A package host trait bound to a C provider declares only methods whose parameter and result types are rows of the [C value table](#c-value-table). Error: `boundary-not-safe`.
-22. r[module.host.package.c-references] In such a trait, a local reference to a number or to a list of numbers is boundary-safe. The C function may use it only until the call returns.
-23. r[module.host.package.c-aligned] The address the host passes for such a reference is a multiple of its number type's size. A reference at another address fails the call. Boundary failure: `host-contract`.
-24. r[module.host.package.c-suspend] A suspending method of such a trait takes only numbers and `bool`. Its result is a number, `List[u8]`, or a `Result` of one of them with an `i32` error. Error: `boundary-not-safe`.
-25. r[module.host.package.c-no-supertraits] Such a trait declares no supertraits: its C function table holds its own methods, in source order. Error: `boundary-not-safe`.
-26. r[module.host.package.c-handles] A method of such a trait that returns at once may return a reference to a trait value of a program trait, a returned host handle. That trait is bound to the same C provider and is held to these rules too.
-27. r[module.host.package.c-js-views] A JavaScript provider of such a trait receives a local reference to a number or to a list of numbers as a typed array over the guest's memory. It may read the array, and write it for `&mut`, only until the call returns.
+22. r[module.host.package.c-references] In such a trait, a local reference to a number, to a list of numbers, or to a type that implements [`std.rt.AsSpan[T]`](#r-module.rt.as-span.decl) with a number `T` is boundary-safe. The C function may use it only until the call returns.
+23. r[module.host.package.c-span] Such a reference to an `AsSpan[T]` passes the `span_base()` address and `span_len()`. A `&mut` one lends those values in place: C writes them with no copy made first.
+24. r[module.host.package.c-aligned] The address the host passes for such a reference is a multiple of its number type's size. A reference at another address fails the call. Boundary failure: `host-contract`.
+25. r[module.host.package.c-suspend] A suspending method of such a trait takes only numbers and `bool`. Its result is a number, `List[u8]`, or a `Result` of one of them with an `i32` error. Error: `boundary-not-safe`.
+26. r[module.host.package.c-no-supertraits] Such a trait declares no supertraits: its C function table holds its own methods, in source order. Error: `boundary-not-safe`.
+27. r[module.host.package.c-handles] A method of such a trait that returns at once may return a reference to a trait value of a program trait, a returned host handle. That trait is bound to the same C provider and is held to these rules too.
+28. r[module.host.package.c-js-views] A JavaScript provider of such a trait receives a local reference to a number, to a list of numbers, or to an `AsSpan[T]` of numbers as a typed array over the guest's memory. It may read the array, and write it for `&mut`, only until the call returns.
 
 > **Why.** The invoker binds one provider for a host trait, and one host
 > object behind a handle. No instance of a generic trait would choose it.
@@ -2860,6 +2892,7 @@ method's types then map to C types:
 | `bool`, integers, `f32`, `f64` | the C type of the same width; `usize` is `size_t` |
 | `&T`, `&mut T`, `T` a number type | `const T *`, `T *` |
 | `&List[T]`, `&mut List[T]`, `T` a number type | `const T *`, `T *`, then a `size_t` length |
+| `&C`, `&mut C`, `C` an `AsSpan[T]`, `T` a number type | `const T *`, `T *`, then a `size_t` length |
 | `string` | `const uint8_t *` to its UTF-8 bytes, then a `size_t` length, with no NUL |
 | a returned host handle | `void *`, the library's handle object |
 | a suspending method's result: a number, `List[u8]`, or `Result[` one of them `, i32]` | completed through the call's token |

@@ -105,6 +105,7 @@ pub fn public_results(cx: &BodyCx<'_>) -> Vec<crate::results::Inferred> {
                 def: it.def,
                 ret: Some(ret),
                 row: None,
+                spans: Vec::new(),
             })
         })
         .collect()

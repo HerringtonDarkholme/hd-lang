@@ -78,6 +78,97 @@ pub enum LTy {
     /// A counted reference `*T` or `*mut T` to data, the object's
     /// address: its referent's tree (`module.boundary.tree`).
     Object(Box<LObject>),
+    /// A sequence that crosses through its traits
+    /// (`module.boundary.sequence`): as `List`, its count, then its
+    /// elements, or its bytes for `u8` elements.
+    Seq(Box<LSeq>),
+    /// A map that crosses through its traits
+    /// (`module.boundary.map-traits`): as `Map`, its entry count, then each
+    /// entry's key and value in its cursor's order.
+    Table(Box<LTable>),
+}
+
+/// A collection a codec lends to std as `&C`: its Wasm values, and the
+/// layout it stores them in, in a frame on the local stack.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LHeld {
+    pub vals: Vec<Val>,
+    pub size: u32,
+    pub leaves: Vec<Leaf>,
+}
+
+/// A sequence at the boundary (`hd_mono::SeqCodec`). Its encoder reads
+/// `span_len()` elements from `span_base()`; its decoder decodes the
+/// elements into a scratch room, makes it a run, and moves the run into a
+/// new collection with one `literal_extend_run`. No element crosses
+/// through a call of its own, and a byte span crosses in one copy.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LSeq {
+    pub held: LHeld,
+    /// The element's layout in the span: `size_of[T]()` bytes each.
+    pub size: u32,
+    pub leaves: Vec<Leaf>,
+    /// The element's boundary type; `None` for `u8`, whose bytes copy at
+    /// once.
+    pub ty: Option<LTy>,
+    /// Out of hd: `span_base` and `span_len`.
+    pub span: Option<[Hash128; 2]>,
+    /// Into hd.
+    pub build: Option<Box<LBuild>>,
+}
+
+/// How a sequence's decoder builds the collection.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LBuild {
+    /// `room`, `run_of_room[T]`, `literal_with_capacity` and
+    /// `literal_extend_run`.
+    pub calls: [Hash128; 4],
+    /// The run's Wasm values.
+    pub run: Vec<Val>,
+    /// How the run counts when `literal_extend_run` only borrows it: the
+    /// decoder then drops it after the call.
+    pub left: crate::rt::Counted,
+}
+
+/// A map at the boundary (`hd_mono::TableCodec`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LTable {
+    pub held: LHeld,
+    pub key: LTy,
+    pub val: LTy,
+    /// Out of hd.
+    pub walk: Option<Box<LWalk>>,
+    /// Into hd.
+    pub build: Option<Box<LFill>>,
+}
+
+/// How a map's encoder walks the cursor of `&C` (`Iterable[(K, &V)]`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LWalk {
+    /// The cursor, which `next` takes as `&mut`.
+    pub cursor: LHeld,
+    /// `iter`, `len` and `next`.
+    pub calls: [Hash128; 3],
+    /// The layout of `next`'s result `(K, &V)?`, and the index of `.Some`.
+    pub next: Box<layout::Flat>,
+    pub some: u32,
+    /// How many Wasm values a key has.
+    pub key_vals: u32,
+    /// The value's layout behind the yielded reference.
+    pub val_leaves: Vec<Leaf>,
+    /// How a yielded key and the spent cursor count: each is released.
+    pub key_counted: crate::rt::Counted,
+    pub cursor_counted: crate::rt::Counted,
+}
+
+/// How a map's decoder builds the collection.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LFill {
+    /// `literal_with_capacity` and `literal_insert`.
+    pub calls: [Hash128; 2],
+    /// How a key and a value count when `literal_insert` only borrows
+    /// them: the decoder then releases them after the call.
+    pub left: [crate::rt::Counted; 2],
 }
 
 /// A counted reference at the boundary. It crosses as its referent, with
@@ -232,6 +323,8 @@ impl LTy {
                 | LTy::Map(_)
                 | LTy::Object(_) => 1,
                 LTy::Str | LTy::Handle(_) => 2,
+                LTy::Seq(q) => q.held.vals.len(),
+                LTy::Table(t) => t.held.vals.len(),
                 LTy::Record(fields) => {
                     work.extend(fields);
                     0
@@ -259,6 +352,8 @@ impl LTy {
             LTy::Enum(e) => e.layout.mem.vals(),
             LTy::Codec(c) => c.vals.clone(),
             LTy::Named(n) => n.vals.clone(),
+            LTy::Seq(q) => q.held.vals.clone(),
+            LTy::Table(t) => t.held.vals.clone(),
         }
     }
 
@@ -287,6 +382,8 @@ impl LTy {
                 LTy::Handle(_) => return true,
                 LTy::List(l) => work.push(&l.ty),
                 LTy::Map(mp) => work.extend([&mp.key, &mp.val]),
+                LTy::Seq(q) => work.extend(&q.ty),
+                LTy::Table(t) => work.extend([&t.key, &t.val]),
                 LTy::Object(o) => work.push(&o.ty),
                 LTy::Record(fields) => work.extend(fields),
                 LTy::Enum(e) => work.extend(e.variants.iter().flatten()),
@@ -365,6 +462,17 @@ fn of_at(
 ) -> StageResult<LTy> {
     let (pool, env) = (input.pool, input.env);
     let s = layout::strip_newtype(pool, env, t);
+    // A sequence or a map crosses through its traits, before a private
+    // field would send it through its std host codec.
+    let collected = &input.collected.boundary;
+    if let Some(c) = collected.get(&t).or_else(|| collected.get(&s)) {
+        if let Some(seq) = &c.seq {
+            return seq_of(input, m, s, seq, path, at);
+        }
+        if let Some(table) = &c.table {
+            return table_of(input, m, s, table, path, at);
+        }
+    }
     // A data type with a field that is not `pub` crosses a profile's
     // boundary as the string of its std host codec.
     if let (TyData::Adt(AdtId::Declared(def), _), Some(at)) = (pool.get(s), at)
@@ -723,6 +831,129 @@ fn enum_of(
     })))
 }
 
+/// The values and layout of collection `s`, which a codec lends as `&C`.
+fn held_of(input: &Input<'_>, s: Ty) -> StageResult<LHeld> {
+    let mem = layout::mem(input.pool, input.env, s)?;
+    Ok(LHeld {
+        vals: mem.vals(),
+        size: mem.size,
+        leaves: mem.leaves,
+    })
+}
+
+/// How value parameter `k` of the instance `t` counts when the instance
+/// only borrows it (`lends`): a codec that hands it its own value then
+/// releases that value after the call. `Counted::None` when the instance
+/// owns it (`layout::Pass`).
+fn left_after(
+    input: &Input<'_>,
+    m: &mut Module,
+    t: &hd_mono::CallTarget,
+    k: usize,
+) -> StageResult<crate::rt::Counted> {
+    let p = crate::emit::callee_params(input, m, t.key, t.item, t.args)[k];
+    let lent = k < 64 && input.env.lends(t.item, t.args) & (1 << k) != 0;
+    match layout::pass(input.pool, input.env, true, p) {
+        layout::Pass::Owned if lent => crate::rt::counted_of(input, m, p),
+        _ => Ok(crate::rt::Counted::None),
+    }
+}
+
+/// The boundary type of sequence `s` ([`LSeq`]).
+fn seq_of(
+    input: &Input<'_>,
+    m: &mut Module,
+    s: Ty,
+    seq: &hd_mono::SeqCodec,
+    path: &mut Path,
+    at: Option<AtProfile<'_>>,
+) -> StageResult<LTy> {
+    let (pool, env) = (input.pool, input.env);
+    let mem = layout::mem(pool, env, seq.elem)?;
+    let byte = matches!(
+        pool.get(layout::strip_newtype(pool, env, seq.elem)),
+        TyData::Prim(Prim::U8)
+    );
+    let ty = if byte {
+        None
+    } else {
+        Some(of_at(input, m, seq.elem, path, at)?)
+    };
+    let build = match &seq.build {
+        Some([room, run, with_capacity, extend]) => Some(Box::new(LBuild {
+            calls: [room.key, run.key, with_capacity.key, extend.key],
+            run: layout::vals(pool, env, run.ret)?,
+            left: left_after(input, m, extend, 1)?,
+        })),
+        None => None,
+    };
+    Ok(LTy::Seq(Box::new(LSeq {
+        held: held_of(input, s)?,
+        size: mem.size,
+        leaves: mem.leaves,
+        ty,
+        span: seq.span.as_ref().map(|[base, len]| [base.key, len.key]),
+        build,
+    })))
+}
+
+/// The boundary type of map `s` ([`LTable`]).
+fn table_of(
+    input: &Input<'_>,
+    m: &mut Module,
+    s: Ty,
+    table: &hd_mono::TableCodec,
+    path: &mut Path,
+    at: Option<AtProfile<'_>>,
+) -> StageResult<LTy> {
+    let (pool, env) = (input.pool, input.env);
+    let key = of_at(input, m, table.key, path, at)?;
+    let val = of_at(input, m, table.value, path, at)?;
+    let walk = match &table.walk {
+        Some((cursor, next, [iter, len, step])) => {
+            let bug = || {
+                hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "a map cursor whose `next` result is no optional, or past the codec's u32 counts",
+                )
+            };
+            let flat = layout::flat(pool, env, *next)?.ok_or_else(bug)?;
+            let some = layout::variants(pool, env, *next)
+                .and_then(|vs| vs.iter().position(|v| !v.is_empty()))
+                .ok_or_else(bug)?;
+            Some(Box::new(LWalk {
+                cursor: held_of(input, *cursor)?,
+                calls: [iter.key, len.key, step.key],
+                next: Box::new((*flat).clone()),
+                some: u32::try_from(some).map_err(|_| bug())?,
+                key_vals: u32::try_from(layout::vals(pool, env, table.key)?.len())
+                    .map_err(|_| bug())?,
+                val_leaves: layout::mem(pool, env, table.value)?.leaves,
+                key_counted: crate::rt::counted_of(input, m, table.key)?,
+                cursor_counted: crate::rt::counted_of(input, m, *cursor)?,
+            }))
+        }
+        None => None,
+    };
+    let build = match &table.build {
+        Some([with_capacity, insert]) => Some(Box::new(LFill {
+            calls: [with_capacity.key, insert.key],
+            left: [
+                left_after(input, m, insert, 1)?,
+                left_after(input, m, insert, 2)?,
+            ],
+        })),
+        None => None,
+    };
+    Ok(LTy::Table(Box::new(LTable {
+        held: held_of(input, s)?,
+        key,
+        val,
+        walk,
+        build,
+    })))
+}
+
 /// A private-field type `t` (stripped `s`) at a profile's boundary.
 fn codec(input: &Input<'_>, t: Ty, s: Ty, at: AtProfile<'_>) -> StageResult<LTy> {
     let (pool, env) = (input.pool, input.env);
@@ -1009,7 +1240,24 @@ pub fn c_slot(
             }
             Param::Str => args.extend([HostArg::Scalar(Val::I32), HostArg::Scalar(Val::I32)]),
             Param::List { num, mutable } => {
-                args.push(HostArg::List(mutable.then(|| num_elem(num))));
+                // A sequence that crosses through `AsSpan` lends its span;
+                // hd_mono's note_boundary_value recorded its instances.
+                let span = match pool.get(*pt) {
+                    TyData::Ref { inner, .. } => {
+                        let collected = &input.collected.boundary;
+                        let s = layout::strip_newtype(pool, env, inner);
+                        collected
+                            .get(&inner)
+                            .or_else(|| collected.get(&s))
+                            .and_then(|c| c.seq.as_ref()?.span.as_ref())
+                            .map(|[base, len]| [base.key, len.key])
+                    }
+                    _ => None,
+                };
+                args.push(match span {
+                    Some(span) => HostArg::Span(span),
+                    None => HostArg::List(mutable.then(|| num_elem(num))),
+                });
             }
         }
     }
@@ -1672,7 +1920,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
     let mut structured = false;
     // Each scalar argument's first value index, for the import's
     // parameters after the buffer is written.
-    let mut scalars: Vec<(u32, Result<Val, &Option<Elem>>)> = Vec::new();
+    let mut scalars: Vec<(u32, &HostArg)> = Vec::new();
     let mut k = 0;
     for a in args {
         let n = u32::try_from(a.vals().len()).expect("values");
@@ -1693,23 +1941,29 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.set(len);
                 structured = true;
             }
-            HostArg::Scalar(v) => scalars.push((k, Ok(*v))),
-            HostArg::List(unique) => scalars.push((k, Err(unique))),
+            HostArg::Scalar(_) | HostArg::List(_) | HostArg::Span(_) => scalars.push((k, a)),
         }
         k += n;
     }
     let mut params = Vec::new();
     let buffer = scalars
         .iter()
-        .any(|(_, a)| a.is_err())
+        .any(|(_, a)| matches!(a, HostArg::List(_)))
         .then(|| f.local(Val::I32));
     for (k, a) in scalars {
         match a {
-            Ok(v) => {
+            HostArg::Scalar(v) => {
                 get(f, k);
-                params.push(v);
+                params.push(*v);
             }
-            Err(unique) => {
+            HostArg::Span([base, len]) => {
+                get(f, k);
+                f.call(Sym::Inst(*base));
+                get(f, k);
+                f.call(Sym::Inst(*len));
+                params.extend([Val::I32, Val::I32]);
+            }
+            HostArg::List(unique) => {
                 // ruled out: `buffer` is made when any argument is a list.
                 let b = buffer.unwrap_or(len);
                 if let Some(elem) = unique {
@@ -1728,6 +1982,8 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
                 params.extend([Val::I32, Val::I32]);
             }
+            // ruled out: the first loop keeps only scalars, lists and spans.
+            HostArg::Str | HostArg::Buf(_) => {}
         }
     }
     if structured {
@@ -2235,8 +2491,245 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             }
         }
         LTy::Named(n) => return enc_body(f, m.named_codecs.def(n.id), m),
+        LTy::Seq(q) => enc_seq(f, q),
+        LTy::Table(t) => enc_table(f, t, m),
     }
     f.get(0);
+}
+
+/// Puts a zero header at local `base` plus `from`, as an object's that no
+/// reference counts, then the values in locals `ls` of `held` after it:
+/// the frame slot the codec lends to std as `&C`. Returns the local that
+/// holds the slot's address.
+fn hold(
+    f: &mut Func,
+    base: u32,
+    from: u32,
+    held: &LHeld,
+    ls: impl IntoIterator<Item = u32>,
+) -> u32 {
+    let at = f.local(Val::I32);
+    f.get(base);
+    f.op(I::I64Const(0));
+    f.op(I::I64Store(mem(HEAP, u64::from(from), 3)));
+    f.get(base);
+    f.u32(from + crate::module::HEADER);
+    f.op(I::I32Add);
+    f.set(at);
+    f.store_locals(at, &held.leaves, ls);
+    at
+}
+
+/// A frame slot's bytes for `held`, header included, in 8-byte steps.
+fn slot(held: &LHeld) -> u32 {
+    (crate::module::HEADER + held.size).next_multiple_of(8)
+}
+
+/// Fresh locals for `vals`, set from the values on the stack.
+fn take(f: &mut Func, vals: &[Val]) -> Vec<u32> {
+    let ls: Vec<u32> = vals.iter().map(|&v| f.local(v)).collect();
+    for l in ls.iter().rev() {
+        f.set(*l);
+    }
+    ls
+}
+
+/// [`enc_body`] of a sequence: its count, then its elements read in
+/// place from `span_base()`, or its bytes in one copy. Cost: two calls,
+/// then one encoder call per element (none for bytes).
+/// The body of a collection codec whose instances `hd_mono` did not
+/// record: it traps. ruled out: `note_collection` records a sequence's
+/// span and a map's walk for every value leaving hd, and their builders
+/// for every value entering it, so no codec reaches this.
+fn unrecorded(f: &mut Func) {
+    debug_assert!(false, "a collection codec without its instances");
+    f.op(I::Unreachable);
+}
+
+fn enc_seq(f: &mut Func, q: &LSeq) {
+    // ruled out: hd_mono's note_collection records `span_base` and
+    // `span_len` for every sequence a value leaving hd reaches.
+    let Some([base, len]) = q.span else {
+        return unrecorded(f);
+    };
+    let [frame, p, n] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let at = hold(f, frame, 0, &q.held, 1..);
+    f.get(at);
+    f.call(Sym::Inst(base));
+    f.set(p);
+    f.get(at);
+    f.call(Sym::Inst(len));
+    f.set(n);
+    put(f, 0, |f| {
+        f.get(n);
+        f.op(I::I64ExtendI32U);
+    });
+    match &q.ty {
+        None => copy(f, 0, n, true, |f| f.get(p)),
+        Some(ty) => {
+            let i = f.local(Val::I32);
+            f.while_lt(i, n, |f| {
+                enc_call(f, 0, ty, |f| f.push_leaves(p, &q.leaves));
+                f.get(p);
+                f.u32(q.size);
+                f.op(I::I32Add);
+                f.set(p);
+            });
+        }
+    }
+    crate::wide::locals_frame(f, frame, slot(&q.held));
+}
+
+/// [`enc_body`] of a map: its entry count from its cursor's `len()`, then
+/// each entry `next()` yields, its key and the value it lends. Cost: three
+/// calls, then one `next` and two encoder calls per entry.
+fn enc_table(f: &mut Func, t: &LTable, m: &Module) {
+    // ruled out: hd_mono's note_collection records the walk for every map
+    // a value leaving hd reaches.
+    let Some(w) = &t.walk else {
+        return unrecorded(f);
+    };
+    let [iter, len, next] = w.calls;
+    let [frame, n] = f.locals([Val::I32, Val::I32]);
+    let at = hold(f, frame, 0, &t.held, 1..);
+    f.get(at);
+    f.call(Sym::Inst(iter));
+    let cursor = take(f, &w.cursor.vals);
+    let cur = hold(f, frame, slot(&t.held), &w.cursor, cursor);
+    f.get(cur);
+    f.call(Sym::Inst(len));
+    f.set(n);
+    put(f, 0, |f| {
+        f.get(n);
+        f.op(I::I64ExtendI32U);
+    });
+    f.op(I::Block(BlockType::Empty));
+    f.op(I::Loop(BlockType::Empty));
+    f.get(cur);
+    f.call(Sym::Inst(next));
+    let item = take(f, &w.next.mem.vals());
+    match w.next.test(w.some) {
+        layout::Test::Read(d, is) => {
+            f.get(item[d.value as usize]);
+            for op in is.ops() {
+                f.op(op);
+            }
+            f.op(I::I32Eqz);
+            f.op(I::BrIf(1));
+        }
+        layout::Test::Const(true) => {}
+        layout::Test::Const(false) => f.op(I::Br(1)),
+    }
+    let payload: Vec<u32> = w.next.positions[w.some as usize][0]
+        .iter()
+        .map(|&k| item[k as usize])
+        .collect();
+    let (keys, value) = payload.split_at(w.key_vals as usize);
+    enc_call(f, 0, &t.key, |f| {
+        for &k in keys {
+            f.get(k);
+        }
+    });
+    enc_call(f, 0, &t.val, |f| f.push_leaves(value[0], &w.val_leaves));
+    release(f, m, keys, &w.key_counted);
+    f.op(I::Br(0));
+    f.op(I::End);
+    f.op(I::End);
+    if w.cursor_counted.counts() {
+        f.push_leaves(cur, &w.cursor.leaves);
+        let spent = take(f, &w.cursor.vals);
+        release(f, m, &spent, &w.cursor_counted);
+    }
+    crate::wide::locals_frame(f, frame, slot(&t.held) + slot(&w.cursor));
+}
+
+/// [`dec_body`] of a sequence: the elements decoded into a scratch room,
+/// which becomes a run that `literal_extend_run` moves into
+/// `literal_with_capacity(n)` (`module.boundary.sequence`). Cost: four
+/// calls, then one decoder call per element (one copy for bytes).
+fn dec_seq(f: &mut Func, q: &LSeq, m: &Module) {
+    // ruled out: hd_mono's note_collection records the build for every
+    // sequence a value entering hd reaches.
+    let Some(b) = &q.build else {
+        return unrecorded(f);
+    };
+    let [room, run_of_room, with_capacity, extend] = b.calls;
+    let [n, room_at, frame] = f.locals([Val::I32, Val::I32, Val::I32]);
+    get_len(f, 0);
+    f.set(n);
+    // Every element takes at least one byte.
+    check_room(f, 0, n);
+    f.get(n);
+    f.u32(q.size);
+    f.call(Sym::Inst(room));
+    f.set(room_at);
+    match &q.ty {
+        None => copy(f, 0, n, false, |f| f.get(room_at)),
+        Some(ty) => {
+            let [at, i] = f.locals([Val::I32, Val::I32]);
+            f.get(room_at);
+            f.set(at);
+            f.while_lt(i, n, |f| {
+                let vals = dec_into(f, 0, ty);
+                f.store_locals(at, &q.leaves, vals.iter().copied());
+                f.get(at);
+                f.u32(q.size);
+                f.op(I::I32Add);
+                f.set(at);
+            });
+        }
+    }
+    f.get(room_at);
+    f.get(n);
+    f.call(Sym::Inst(run_of_room));
+    let run = take(f, &b.run);
+    f.get(n);
+    f.call(Sym::Inst(with_capacity));
+    let made = take(f, &q.held.vals);
+    let at = hold(f, frame, 0, &q.held, made);
+    f.get(at);
+    for &l in &run {
+        f.get(l);
+    }
+    f.call(Sym::Inst(extend));
+    release(f, m, &run, &b.left);
+    f.push_leaves(at, &q.held.leaves);
+    crate::wide::locals_frame(f, frame, slot(&q.held));
+}
+
+/// [`dec_body`] of a map: `literal_with_capacity(n)`, then one
+/// `literal_insert` per decoded entry, so a repeated key's later value
+/// wins (`module.boundary.map-decode`). Cost: one call, then one decoder
+/// call per key and value and one insert per entry.
+fn dec_table(f: &mut Func, t: &LTable, m: &Module) {
+    // ruled out: hd_mono's note_collection records the build for every
+    // map a value entering hd reaches.
+    let Some(b) = &t.build else {
+        return unrecorded(f);
+    };
+    let [with_capacity, insert] = b.calls;
+    let [n, i, frame] = f.locals([Val::I32, Val::I32, Val::I32]);
+    get_len(f, 0);
+    f.set(n);
+    // Every entry takes at least one byte.
+    check_room(f, 0, n);
+    f.get(n);
+    f.call(Sym::Inst(with_capacity));
+    let made = take(f, &t.held.vals);
+    let at = hold(f, frame, 0, &t.held, made);
+    f.while_lt(i, n, |f| {
+        let key = dec_into(f, 0, &t.key);
+        let val = dec_into(f, 0, &t.val);
+        f.get(at);
+        for &l in key.iter().chain(&val) {
+            f.get(l);
+        }
+        f.call(Sym::Inst(insert));
+        release(f, m, &key, &b.left[0]);
+        release(f, m, &val, &b.left[1]);
+    });
+    f.push_leaves(at, &t.held.leaves);
+    crate::wide::locals_frame(f, frame, slot(&t.held));
 }
 
 /// Adds [`ON_PATH`] to the count word at local `count`, or takes it off,
@@ -2541,6 +3034,8 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             let def = m.named_codecs.def(n.id).clone();
             return dec_body(f, &def, m);
         }
+        LTy::Seq(q) => dec_seq(f, q, m),
+        LTy::Table(t) => dec_table(f, t, m),
     }
     f.get(0);
 }
@@ -2786,6 +3281,27 @@ fn package_value(
     use hd_host_abi::schema::Value;
     let (pool, env) = (input.pool, input.env);
     let s = layout::strip_newtype(pool, env, t);
+    // A sequence or a map crosses through its traits, as the builtin
+    // `List` and `Map` do (`module.boundary.sequence`,
+    // `module.boundary.map-traits`), before the private-field route.
+    let collected = &input.collected.boundary;
+    if let Some(c) = collected.get(&t).or_else(|| collected.get(&s)) {
+        if let Some(seq) = &c.seq {
+            let byte =
+                pool.get(layout::strip_newtype(pool, env, seq.elem)) == TyData::Prim(Prim::U8);
+            return Ok(if byte {
+                Value::Bytes
+            } else {
+                Value::List(Box::new(package_value(input, seq.elem, path)?))
+            });
+        }
+        if let Some(table) = &c.table {
+            return Ok(Value::Map(
+                Box::new(package_value(input, table.key, path)?),
+                Box::new(package_value(input, table.value, path)?),
+            ));
+        }
+    }
     if let Some((def, _)) = pool.adt(s)
         && env.has_private_field(def)
     {

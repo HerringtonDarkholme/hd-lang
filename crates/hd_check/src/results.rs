@@ -1520,12 +1520,14 @@ pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
 }
 
 /// One callable's inferred parts: what the module's items carry as its
-/// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1).
-#[derive(Clone, Copy)]
+/// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1), and for a
+/// C-bound method the sequences its parameters lend (`FnSig::spans`).
+#[derive(Clone)]
 pub struct Inferred {
     pub def: DefId,
     pub ret: Option<Ty>,
     pub row: Option<RowId>,
+    pub spans: Vec<(u16, Ty)>,
 }
 
 /// Every inferred result and row, in source order.
@@ -1546,6 +1548,7 @@ pub fn inferred(cx: &BodyCx<'_>) -> Vec<Inferred> {
                 def: *d,
                 ret: omits.ret.then_some(*ret),
                 row,
+                spans: Vec::new(),
             })
         })
         .collect()

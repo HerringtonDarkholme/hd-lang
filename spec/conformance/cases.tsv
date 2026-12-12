@@ -8329,6 +8329,7 @@ std/iter/what-literals-build/the-literal-traits-are-not-prelude-names.hd	type	re
 std/iter/what-literals-build/literal-extend-defaults-to-a-push-per-item.hd	runtime	accept	std/iter.md#r-std-iter.literal.extend-default
 std/iter/what-literals-build/a-literal-with-no-expected-type-is-a-list-or-a-map.hd	runtime	accept	std/iter.md#r-std-iter.literal.defaults
 std/collections/uniqlist/a-uniq-list-literal-pushes-and-extends.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.literal
+std/collections/uniqlist/a-uniq-list-and-a-uniq-map-cross-a-host-call-through-their-traits.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.as-span
 std/collections/uniqmap/a-uniq-map-literal-inserts-each-entry.hd	runtime	accept	std/collections.md#r-std-collections.uniq-map.literal
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
