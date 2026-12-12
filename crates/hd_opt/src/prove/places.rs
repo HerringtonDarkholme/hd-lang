@@ -164,20 +164,6 @@ impl<'a> Defs<'a> {
         out
     }
 
-    /// Whether places `a` and `b` are provably apart: through one local,
-    /// they part at two fields. A place through another local may be
-    /// reached by both, so it is not.
-    pub(super) fn apart(&self, a: Key, b: Key) -> bool {
-        if self.local(a) != self.local(b) {
-            return false;
-        }
-        let (pa, pb) = (self.proj(a), self.proj(b));
-        pa.iter()
-            .zip(&pb)
-            .find(|(x, y)| x != y)
-            .is_some_and(|steps| matches!(steps, (Proj::Field(_), Proj::Field(_))))
-    }
-
     /// The definition of place `p`, which instruction `at` names.
     pub(super) fn place(&self, p: &Place, at: u32) -> Option<Def> {
         loop {
@@ -329,7 +315,7 @@ impl<'a> Defs<'a> {
         for step in rest {
             match step {
                 Proj::Field(_) | Proj::Deref => def.key = self.child(def.key, *step),
-                Proj::Elem(_) | Proj::Variant(_) => return Ok(None),
+                Proj::Variant(_) => return Ok(None),
             }
         }
         Ok(Some(def))

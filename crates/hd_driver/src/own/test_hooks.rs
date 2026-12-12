@@ -80,8 +80,8 @@ pub mod metadata {
     use std::sync::Mutex;
 
     use hd_tir::ir::{
-        Body, Coercion, NONE, ReadMode, Root, Storage, Tag, Topology, count, local_flags, place,
-        ref_word, return_word, u32_of,
+        Body, NONE, ReadMode, Root, Storage, Tag, Topology, count, local_flags, place, ref_word,
+        return_word, u32_of,
     };
     use hd_tir::own::{BatchInsert, insert_batch};
 
@@ -91,7 +91,7 @@ pub mod metadata {
     /// its lock while it runs, so two passes never run one twice.
     #[derive(Default)]
     pub(crate) struct State {
-        corrupted: Mutex<Option<[usize; 14]>>,
+        corrupted: Mutex<Option<[usize; 11]>>,
         checked_variants: Mutex<Option<[usize; 2]>>,
     }
 
@@ -186,7 +186,7 @@ pub mod metadata {
                 assert!(errors.is_empty(), "forwarded loan end: {errors:?}");
                 let mut invalid = body.clone();
                 let unexpected = BatchInsert {
-                    tag: Tag::IsUnique,
+                    tag: Tag::Drop,
                     ..end
                 };
                 insert_batch(&mut invalid, &topo, &[unexpected])
@@ -242,8 +242,6 @@ pub mod metadata {
                             | Tag::LoanEnd
                             | Tag::Retain
                             | Tag::Release
-                            | Tag::MakeUnique
-                            | Tag::IsUnique
                             | Tag::FlagSet
                             | Tag::FlagClear
                     )
@@ -282,8 +280,8 @@ pub mod metadata {
                         let mut bad = body.clone();
                         let callee = bad.data[i][0] as usize;
                         bad.extra[callee] = 0;
-                        // An unknown callee must conservatively invalidate
-                        // element loans and retain an external write.
+                        // An unknown callee must conservatively count as
+                        // an external write.
                         assert!(hd_tir::own::WriteEffects::new(&bad).writes(env));
                         counts[3] += 1;
                     }
@@ -293,35 +291,6 @@ pub mod metadata {
                 }
             }
             if counts[4] == 0 {
-                let facts = hd_tir::own::ElementChecks::new(body);
-                for i in 0..body.len() {
-                    if !facts.repeats_bounds(i) {
-                        continue;
-                    }
-                    let index = body
-                        .view(body.data[i][0])
-                        .steps(body)
-                        .find_map(|step| {
-                            if let hd_tir::ir::Proj::Elem(index) = step {
-                                Some(index)
-                            } else {
-                                None
-                            }
-                        })
-                        .expect("repeated bound has an element index");
-                    let mut bad = body.clone();
-                    if let Some(inst) = index.as_inst() {
-                        bad.ty[inst.0 as usize] = hd_types::Ty::I32;
-                    } else {
-                        bad.consts[(index.0 & !hd_tir::ir::Ref::CONST_BIT) as usize].0 =
-                            hd_types::Ty::I32;
-                    }
-                    assert!(!hd_tir::own::ElementChecks::new(&bad).repeats_bounds(i));
-                    counts[4] += 1;
-                    break;
-                }
-            }
-            if counts[5] == 0 {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::CallValue
                         || !body.call_args(i).iter().any(|&arg| {
@@ -341,11 +310,11 @@ pub mod metadata {
                     constant.data[i][0] = hd_tir::ir::Ref::CONST_BIT | at;
                     let errors = hd_tir::ir::verify_owned(&constant, env);
                     assert!(errors.is_empty(), "constant callable: {errors:?}");
-                    counts[5] += 1;
+                    counts[4] += 1;
                     break;
                 }
             }
-            if counts[6] == 0
+            if counts[5] == 0
                 && scalar
                 && let Some(read) = body.tags.iter().position(|&tag| tag == Tag::Read)
             {
@@ -359,114 +328,9 @@ pub mod metadata {
                 cyclic.data[read] = [place, hd_tir::ir::ReadMode::Borrow as u32];
                 let errors = hd_tir::ir::verify_owned(&cyclic, env);
                 assert!(!errors.is_empty(), "a self-rooted read is not valid SSA");
-                counts[6] += 1;
+                counts[5] += 1;
             }
-            if counts[7] == 0 {
-                let mut read_only = vec![false; body.len()];
-                let mut element = false;
-                for (i, &tag) in body.tags.iter().enumerate() {
-                    if tag != Tag::Call {
-                        continue;
-                    }
-                    let Some(callee) = body.callee(i) else {
-                        continue;
-                    };
-                    if env.may_write(&callee) {
-                        continue;
-                    }
-                    read_only[i] = true;
-                    element |= body.call_args(i).iter().any(|&arg| {
-                        let Some(arg) = hd_tir::ir::Ref(arg).as_inst() else {
-                            return false;
-                        };
-                        let j = arg.0 as usize;
-                        body.tags[j] == Tag::Ref
-                            && body.data[j][1] & hd_tir::ir::ref_word::MUT == 0
-                            && body
-                                .view(body.data[j][0])
-                                .steps(body)
-                                .any(|s| matches!(s, hd_tir::ir::Proj::Elem(_)))
-                    });
-                }
-                if element {
-                    // A sparse proof of already read-only consumers must agree
-                    // with resolving the same call dependencies normally.
-                    let effects = hd_tir::own::WriteEffects::new(body);
-                    let full = effects.equation(env).evaluate(|c| env.call_writes(c));
-                    let sparse = effects
-                        .equation_in(env, &[], &read_only)
-                        .evaluate(|c| env.call_writes(c));
-                    assert_eq!(sparse, full, "read-only element consumers");
-                    counts[7] += 1;
-                }
-            }
-            if counts[8] == 0 {
-                for (i, &tag) in body.tags.iter().enumerate() {
-                    if tag != Tag::IsUnique {
-                        continue;
-                    }
-                    let Some(local) = body.view(body.data[i][0]).local() else {
-                        continue;
-                    };
-                    let mut invalid = body.clone();
-                    let topo = Topology::new(&invalid);
-                    let block = topo.blk[i];
-                    let pos = invalid
-                        .record(invalid.data[block as usize][0])
-                        .iter()
-                        .position(|&v| v == u32_of(i))
-                        .map(u32_of)
-                        .expect("uniqueness check in block");
-                    let n = u32_of(invalid.len());
-                    let coerce = u32_of(invalid.extra.len());
-                    invalid
-                        .extra
-                        .extend_from_slice(&[2, Coercion::Identity as u32, NONE]);
-                    let target = u32_of(invalid.extra.len());
-                    invalid
-                        .extra
-                        .extend_from_slice(&[2, place::ROOT_VALUE, n + 1]);
-                    let ty = invalid.local_ty[local as usize];
-                    let syn = invalid.syn[i];
-                    let edits = [
-                        BatchInsert {
-                            block,
-                            pos,
-                            tag: Tag::Read,
-                            data: [place::BARE_LOCAL | local, ReadMode::Borrow as u32],
-                            ty,
-                            syn,
-                        },
-                        BatchInsert {
-                            block,
-                            pos,
-                            tag: Tag::Coerce,
-                            data: [n, coerce],
-                            ty,
-                            syn,
-                        },
-                        BatchInsert {
-                            block,
-                            pos,
-                            tag: Tag::IsUnique,
-                            data: [target, invalid.data[i][1]],
-                            ty: hd_types::Ty::VOID,
-                            syn,
-                        },
-                    ];
-                    insert_batch(&mut invalid, &topo, &edits).expect("coerced uniqueness target");
-                    let errors = hd_tir::ir::verify_owned(&invalid, env);
-                    assert!(
-                        errors
-                            .iter()
-                            .any(|e| e.what.contains("leaves its buffer in no place")),
-                        "a coerced read cannot be the writable owner: {errors:?}"
-                    );
-                    counts[8] += 1;
-                    break;
-                }
-            }
-            if counts[9] == 0 {
+            if counts[6] == 0 {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::LoanEnd {
                         continue;
@@ -504,11 +368,11 @@ pub mod metadata {
                     insert_batch(&mut invalid, &topo, &[duplicate]).expect("duplicate loan end");
                     let errors = hd_tir::ir::verify_owned(&invalid, env);
                     assert!(!errors.is_empty(), "one borrowed result cannot end twice");
-                    counts[9] += 1;
+                    counts[6] += 1;
                     break;
                 }
             }
-            if counts[10] == 0 && hd_tir::own::writes_in(body, 0..body.len(), &|c| env.may_write(c))
+            if counts[7] == 0 && hd_tir::own::writes_in(body, 0..body.len(), &|c| env.may_write(c))
             {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::Ref
@@ -568,11 +432,11 @@ pub mod metadata {
                         !errors.iter().any(|e| e.what.contains("a reference to")),
                         "{errors:?}"
                     );
-                    counts[10] += 1;
+                    counts[7] += 1;
                     break;
                 }
             }
-            if counts[11] == 0 {
+            if counts[8] == 0 {
                 let topo = Topology::new(body);
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::Call {
@@ -664,11 +528,11 @@ pub mod metadata {
                     } else {
                         panic!("the named donor must have its initializing store");
                     }
-                    counts[11] += 1;
+                    counts[8] += 1;
                     break;
                 }
             }
-            if counts[12] == 0 {
+            if counts[9] == 0 {
                 for (i, &tag) in body.tags.iter().enumerate() {
                     if tag != Tag::Store || !body.view(body.data[i][0]).whole() {
                         continue;
@@ -729,11 +593,11 @@ pub mod metadata {
                         !errors.is_empty(),
                         "a stored alias cannot end the same borrowed result again"
                     );
-                    counts[12] += 1;
+                    counts[9] += 1;
                     break;
                 }
             }
-            if counts[13] == 0 {
+            if counts[10] == 0 {
                 for i in 0..body.len() {
                     if body.tags[i] != Tag::Read {
                         continue;
@@ -762,7 +626,7 @@ pub mod metadata {
                     for word in [global, dereference, place::BARE_LOCAL | local] {
                         assert!(!hd_tir::own::part_hook_guard(&paths, env, word));
                     }
-                    counts[13] += 1;
+                    counts[10] += 1;
                     break;
                 }
             }
@@ -773,7 +637,7 @@ pub mod metadata {
     /// thread.
     pub fn arm_metadata_checks() {
         super::ARMED.with(|a| {
-            *lock(&a.metadata.corrupted) = Some([0; 14]);
+            *lock(&a.metadata.corrupted) = Some([0; 11]);
             *lock(&a.metadata.checked_variants) = Some([0; 2]);
         });
     }
@@ -782,7 +646,7 @@ pub mod metadata {
     /// [`arm_metadata_checks`], over every thread of those builds;
     /// disarms them.
     #[must_use]
-    pub fn metadata_checks() -> (Option<[usize; 2]>, Option<[usize; 14]>) {
+    pub fn metadata_checks() -> (Option<[usize; 2]>, Option<[usize; 11]>) {
         super::ARMED.with(|a| {
             (
                 lock(&a.metadata.checked_variants).take(),

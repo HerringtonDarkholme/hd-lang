@@ -70,7 +70,7 @@ impl CaptureDrops {
         for (i, &tag) in b.tags.iter().enumerate() {
             let [a, w] = b.data[i];
             let sub = topo.sub[i];
-            if matches!(tag, Tag::Store | Tag::Ref | Tag::IsUnique) {
+            if matches!(tag, Tag::Store | Tag::Ref) {
                 let place = b.view(a);
                 if let Root::Local(local) = place.root {
                     let l = local as usize;
@@ -78,7 +78,7 @@ impl CaptureDrops {
                         self.stores[l] += 1;
                         let initial = u32::from(b.local_flags[l] & local_flags::PARAM == 0);
                         self.stable[l] &= place.whole() && self.stores[l] <= initial;
-                    } else if tag == Tag::Ref && w & ref_word::MUT != 0 || tag == Tag::IsUnique {
+                    } else if tag == Tag::Ref && w & ref_word::MUT != 0 {
                         self.stable[l] = false;
                     }
                 }
@@ -226,11 +226,7 @@ mod tests {
                 }
             }
         }
-        for (tag, word) in [
-            (Tag::Store, NONE),
-            (Tag::Ref, ref_word::MUT),
-            (Tag::IsUnique, NONE),
-        ] {
+        for (tag, word) in [(Tag::Store, NONE), (Tag::Ref, ref_word::MUT)] {
             let mut b = original.clone();
             for (i, current) in b.tags.iter_mut().enumerate() {
                 if *current == Tag::Drop {

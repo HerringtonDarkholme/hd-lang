@@ -534,7 +534,6 @@ pub struct Body {
     pub fallback: Vec<[u32; 2]>,        // overflow checks on a literal's usize default; outside the hash
     pub exit_drops: Vec<(SubId, LocalId)>, // the ownership passes' exit set; the wire's owned section
     pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block); the wire's owned section
-    pub stable_lists: Vec<(u32, u32)>,  // reserved: no pass writes a row; the wire's owned section
 }
 pub struct Inst(pub u32);
 pub struct Ref(pub u32);   // bit 31 clear: an Inst's value; set: a row in this body's consts
@@ -577,8 +576,7 @@ in `src/ir.rs`, so every encoding goes through it.
 - **Places** (`ir::place`, `Place`; [docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#places)).
   A place is a root (a local, a top-level binding and its type, a value,
   a tier-2 frame slot, or a pointer's target) and projections (dereference, field by
-  declaration index, enum variant, and a reserved element step that no
-  lowering writes). A
+  declaration index, and enum variant). A
   place word with bit 31 set is a bare local `$n` (bits 0 to 30) with no
   record. Otherwise it is the offset of a place record
   `[len, root kind, root word, (root word 2), projection word ...]`: root
@@ -586,12 +584,12 @@ in `src/ir.rs`, so every encoding goes through it.
   frame (reserved), 4 pointer (`Ref` to a `std.rt.memory.Ptr[T]`: the `T`
   at its address, written `[ptr %n]`, which the checker makes of `read`
   and `write`); a projection word's top two bits are its kind, 00
-  field (bits 0 to 29 the index), 01 dereference, 10 element (the next
-  word is the index `Ref`), 11 variant (bits 0 to 29 the index). A record
+  field (bits 0 to 29 the index), 01 dereference, 11 variant (bits 0 to
+  29 the index); 10 is unused. A record
   is immutable, so instructions may share one; the wire form remaps a
   shared record's IDs once. `TirBuilder::place` encodes a place,
   `Body::decode_place` decodes one, and its text form is
-  `[*$0 .1 [%5] as .2]`. `Read`, `Store` and `Ref` take a place
+  `[*$0 .1 as .2]`. `Read`, `Store` and `Ref` take a place
   (below).
 - **Sizes.** 17 bytes per instruction plus its `extra` records; 13 per
   local.
@@ -767,8 +765,7 @@ object, and `[%v as .V .k]` of a payload. `Body::read_step` names the
 step of such a read. A collection element is no step: `xs[i]` is a call
 of the collection's `Index`, `IndexMut` or `IndexSet` implementation,
 and a read or write of the element goes through the reference the call
-returns. The place encoding keeps an element step that no lowering
-writes. A `Store` writes a whole local (`[$l]`), a top-level binding
+returns. A `Store` writes a whole local (`[$l]`), a top-level binding
 (`[@g]`), a struct field of either, or a place through a reference
 (`[*%r .x]`).
 
@@ -807,13 +804,12 @@ value); a local or global root is no value.
 The ownership passes write these after decoding; the checker never does
 (invariant 22), and only an owned body's wire form carries them (the
 owned section, below). Each has a place in a and nothing in b, and its
-type is `void`. `IsUnique` is reserved: no collection shares a buffer,
-so no pass places one and a backend emits nothing for one.
+type is `void`. No collection shares a buffer, so no statement tests or
+makes one unique; tag codes 33 and 59 stay unused.
 
 | Tag | Meaning |
 | --- | --- |
 | `Drop` | releases the value at the place and leaves it empty; a drop of an empty place does nothing |
-| `IsUnique` | reserved; no pass places one |
 | `FlagSet`, `FlagClear` | set and clear the drop flag of a move path (`own/drop_flags.rs`): a is the path, a part of a local or a value in place, and b its `bool` flag local; the statement uses no value. A hook at node P runs when its nearest flagged path and every flagged path under P hold. On a cell or a frame slot the backend writes the flag slots of its layout instead of b, and a cell's clear for a whole move stands before the move, which may free the cell |
 
 A body's one exit per sub-body drops the locals of its exit set,
@@ -824,8 +820,7 @@ runs its cancel block, as rustc's `yield` names its `drop` target:
 point, which `own::scopes` makes (the cleanup suites around the point,
 then a cancelled `Return`) and the known-null pass starts with a
 `Release` (at `Value`, reason `cancelled`) of each value that may hold a
-count there. `stable_lists` is reserved: no pass writes a row, and no
-backend reads one.
+count there.
 
 **Providers**
 
@@ -1234,8 +1229,7 @@ Those test-only queries do not require a second checker-facing fact API.
   values may hold a count deletes the `Drop`s no path reaches with one,
   removes the exit rows of locals empty at every way out (a `Return`,
   the root's end, a suspension point; never a parameter's or a
-  capture's), and fills each suspension point's cancel block; then
-  hoisting (`own/hoist.rs`), which finds no `IsUnique` to move. Insertion
+  capture's), and fills each suspension point's cancel block. Insertion
   rebuilds the body once, and the other passes record their edits for
   one more rebuild at the end, renumbering it (`own/splice.rs`). They
   read the body and `OwnCx` (counted types, parameter modes, how a body
@@ -1281,7 +1275,7 @@ Those test-only queries do not require a second checker-facing fact API.
   every run and thread count. One enumeration (`references`) lists how
   a word reaches a record: a data word by its `Op`, the `ProviderGet`
   and `ItemRef` meta records, a closure's `sub_params` record (the
-  root's only when it has parameters) and `stable_lists`; the ID
+  root's only when it has parameters); the ID
   remapper and the compaction both read it. A debug build decodes every written body and checks that it encodes
   back to the same bytes.
 - **The TIR hash** (`tir_hash`) is the hash of the hashed prefix. Because

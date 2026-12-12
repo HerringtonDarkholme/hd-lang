@@ -503,7 +503,7 @@ mod tests {
             } else {
                 NodeIdx::from_raw(syn)
             };
-            t.insert(root, pos, Tag::IsUnique, [0, 0], Ty::VOID, syn);
+            t.insert(root, pos, Tag::FlagSet, [0, 0], Ty::VOID, syn);
         }
         let n = b.len();
         let old = b.anchors.clone();
@@ -580,7 +580,7 @@ mod tests {
         t.insert(
             block,
             2,
-            Tag::IsUnique,
+            Tag::FlagSet,
             [0, 0],
             Ty::VOID,
             NodeIdx::from_raw(20),
@@ -593,9 +593,9 @@ mod tests {
             .collect();
         assert_eq!(
             tags,
-            [Tag::Call, Tag::LoanBegin, Tag::IsUnique, Tag::LoanClose]
+            [Tag::Call, Tag::LoanBegin, Tag::FlagSet, Tag::LoanClose]
         );
-        let new = b.tags.iter().position(|&t| t == Tag::IsUnique).unwrap();
+        let new = b.tags.iter().position(|&t| t == Tag::FlagSet).unwrap();
         assert_eq!(b.anchors[new], NONE);
     }
 }

@@ -301,7 +301,7 @@ impl Gen<'_, '_> {
                     v = (v.0[1.min(v.0.len())..].to_vec(), referent(pool, v.1));
                 }
                 Proj::Deref if self.counted_holding(v.1) => v.1 = referent(pool, v.1),
-                _ => break,
+                Proj::Deref => break,
             }
         }
         v
@@ -343,14 +343,6 @@ impl Gen<'_, '_> {
         }
     }
 
-    /// Whether value `v` is a read of a whole local, with no projection.
-    fn whole_binding_read(&self, v: u32) -> bool {
-        let b = self.s.b;
-        self.read_of(v)
-            .and_then(|r| b.decode_place(b.data[r as usize][0]))
-            .is_some_and(|p| matches!(p.root, PlaceRoot::Local(_)) && p.proj.is_empty())
-    }
-
     /// What the place `word` of instruction `i` lies in: a loan, or a
     /// reference value it reborrows from (`ref.dep.origin.place`).
     fn lies(&self, i: u32, word: u32) -> Option<Result<Origin, u32>> {
@@ -359,12 +351,6 @@ impl Gen<'_, '_> {
         let (first, read) = (p.proj.first().copied(), |v: u32| b.data[v as usize][0]);
         match p.root {
             PlaceRoot::Local(l) => Some(Ok(Origin::Local(l.raw()))),
-            PlaceRoot::Value(v) if matches!(first, Some(Proj::Elem(_))) => {
-                match self.read_of(v.0) {
-                    Some(r) => self.lies(r, read(r)),
-                    None => Some(Ok(Origin::Hidden(i))),
-                }
-            }
             PlaceRoot::Value(v) if first == Some(Proj::Deref) => {
                 match self.s.ty(v.0).and_then(|t| local_ref(self.s.pool, t)) {
                     Some((false, _)) => Some(Err(v.0)),
@@ -411,12 +397,6 @@ impl Gen<'_, '_> {
         let first = p.proj.first().copied();
         let root = match p.root {
             PlaceRoot::Local(l) => Some(self.local(l.raw())),
-            PlaceRoot::Value(v) if matches!(first, Some(Proj::Elem(_))) => {
-                match self.read_of(v.0) {
-                    Some(r) => self.place(r, b.data[r as usize][0], usize::MAX, dir).1,
-                    None => self.val(v.0),
-                }
-            }
             PlaceRoot::Value(v) if first == Some(Proj::Deref) => {
                 let kind = self.s.ty(v.0).and_then(|t| local_ref(self.s.pool, t));
                 if matches!(kind, Some((false, _)))
@@ -648,17 +628,7 @@ impl Gen<'_, '_> {
                     }
                 }
                 Some((PlaceRoot::Value(x), first))
-                    if !matches!(first, Some(Proj::Deref | Proj::Elem(_)))
-                        && self.read_of(x.0).is_some() =>
-                {
-                    todo.push((x.0, r));
-                }
-                // An element of a list read whole from a binding, as a
-                // `for` loop reads its hidden collection local, is lent
-                // from what the binding is lent from
-                // (`ref.dep.origin.element`).
-                Some((PlaceRoot::Value(x), Some(Proj::Elem(_))))
-                    if self.whole_binding_read(x.0) =>
+                    if first != Some(Proj::Deref) && self.read_of(x.0).is_some() =>
                 {
                     todo.push((x.0, r));
                 }
@@ -1415,22 +1385,6 @@ impl Gen<'_, '_> {
                     variant = Some(k);
                     t
                 }
-                // A list's element or a map's value.
-                Proj::Elem(_) => match pool.get(t) {
-                    TyData::Adt(AdtId::Declared(def), args) if def == cx.names.known.list => {
-                        match pool.list_items(args).first() {
-                            Some(&e) => e,
-                            None => return false,
-                        }
-                    }
-                    TyData::Adt(AdtId::Declared(def), args) if def == cx.names.known.map => {
-                        match pool.list_items(args).get(1) {
-                            Some(&e) => e,
-                            None => return false,
-                        }
-                    }
-                    _ => return false,
-                },
             };
         }
         ls.field_static(cx, t, variant, j)

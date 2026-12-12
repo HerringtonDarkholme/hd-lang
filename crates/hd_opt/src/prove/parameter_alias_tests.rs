@@ -2,29 +2,18 @@
 use super::tests::{build, call, finish, local, test_branch};
 use super::*;
 use hd_base::{DefId, LocalId, NodeIdx, Symbol};
-use hd_tir::ir::{BodyKind, Place, TirBuilder};
+use hd_tir::ir::{BodyKind, Place, PlaceRoot, TirBuilder};
 
 const LIST: Ty = Ty(29_000);
 const SHARED: Ty = Ty(29_001);
 const MUTABLE: Ty = Ty(29_002);
 const RAW: Ty = Ty(29_003);
-const POINTERS: Ty = Ty(29_004);
-const MUTABLE_POINTERS: Ty = Ty(29_005);
 const AT: NodeIdx = NodeIdx::NONE;
 
 struct AliasCx;
 impl Cx for AliasCx {
-    fn list(&self, ty: Ty) -> bool {
-        matches!(ty, LIST | POINTERS)
-    }
     fn tracked(&self, ty: Ty) -> bool {
-        matches!(ty, LIST | POINTERS | RAW)
-    }
-    fn elems_tracked(&self, ty: Ty) -> bool {
-        ty == POINTERS
-    }
-    fn length_name(&self) -> Symbol {
-        Symbol::NONE
+        matches!(ty, LIST | RAW)
     }
     fn load_name(&self) -> Symbol {
         Symbol::NONE
@@ -36,19 +25,11 @@ impl Cx for AliasCx {
         match ty {
             SHARED | MUTABLE => Some((LIST, false)),
             RAW => Some((LIST, true)),
-            MUTABLE_POINTERS => Some((POINTERS, false)),
             _ => None,
         }
     }
     fn field(&self, ty: Ty, field: u32) -> Option<Ty> {
         (ty == LIST && field < 2).then_some(usize_ty())
-    }
-    fn elem(&self, ty: Ty) -> Option<Ty> {
-        match ty {
-            LIST => Some(usize_ty()),
-            POINTERS => Some(RAW),
-            _ => None,
-        }
     }
     fn intrinsic(&self, callee: &Callee) -> Option<String> {
         matches!(callee, Callee::Item { def, .. } if def.raw() == 2).then(|| "panic".to_owned())
@@ -57,7 +38,7 @@ impl Cx for AliasCx {
         ty == SHARED
     }
     fn mutable_ref(&self, ty: Ty) -> bool {
-        matches!(ty, MUTABLE | MUTABLE_POINTERS)
+        ty == MUTABLE
     }
     fn call_writes(&self, _: &Callee) -> bool {
         true
@@ -67,25 +48,21 @@ impl Cx for AliasCx {
 #[derive(Clone, Copy, Debug)]
 enum Writer {
     Formal,
-    Element,
-    ElementPointer,
     Raw,
     Global,
     Opaque,
     Captured,
 }
 impl Writer {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 5] = [
         Self::Formal,
-        Self::Element,
-        Self::ElementPointer,
         Self::Raw,
         Self::Global,
         Self::Opaque,
         Self::Captured,
     ];
     fn scoped(self) -> bool {
-        matches!(self, Self::Formal | Self::Element)
+        matches!(self, Self::Formal)
     }
 }
 
@@ -100,15 +77,9 @@ fn write(b: &mut TirBuilder, kind: Writer) {
             PlaceRoot::Global(DefId::from_raw(70), LIST),
             vec![Proj::Field(0)],
         ),
-        Writer::Formal
-        | Writer::Element
-        | Writer::ElementPointer
-        | Writer::Raw
-        | Writer::Captured => {
+        Writer::Formal | Writer::Raw | Writer::Captured => {
             let ty = if matches!(kind, Writer::Raw) {
                 RAW
-            } else if matches!(kind, Writer::ElementPointer) {
-                MUTABLE_POINTERS
             } else {
                 MUTABLE
             };
@@ -119,16 +90,7 @@ fn write(b: &mut TirBuilder, kind: Writer) {
                     0
                 };
             let target = b.local(ty, Symbol::NONE, flags, AT);
-            let tail = if matches!(kind, Writer::Element | Writer::ElementPointer) {
-                Proj::Elem(b.const_value(usize_ty(), 0))
-            } else {
-                Proj::Field(0)
-            };
-            let mut path = vec![Proj::Deref, tail];
-            if matches!(kind, Writer::ElementPointer) {
-                path.extend([Proj::Deref, Proj::Field(0)]);
-            }
-            (PlaceRoot::Local(target), path)
+            (PlaceRoot::Local(target), vec![Proj::Deref, Proj::Field(0)])
         }
         Writer::Opaque => unreachable!("ruled out: opaque calls return before forming a store"),
     };

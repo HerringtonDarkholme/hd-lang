@@ -1640,11 +1640,7 @@ impl Ck<'_, '_> {
             let i = i.0 as usize;
             b.tags[i] == Tag::Read
                 && b.decode_place(b.data[i][0]).is_some_and(|place| {
-                    matches!(place.root, PlaceRoot::Local(_))
-                        && !place
-                            .proj
-                            .iter()
-                            .any(|s| matches!(s, Proj::Deref | Proj::Elem(_)))
+                    matches!(place.root, PlaceRoot::Local(_)) && !place.proj.contains(&Proj::Deref)
                 })
         })
     }

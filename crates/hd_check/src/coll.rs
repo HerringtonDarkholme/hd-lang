@@ -41,8 +41,7 @@ impl Ck<'_, '_> {
     /// Whether the value `br` reads a place a change may write through
     /// (`types.coll.writable`), judged without reporting: a `let mut`
     /// local or `mut` parameter, a writable top-level binding, a value
-    /// read through `&mut`, an element of a writable list or a value of a
-    /// writable map, or a struct field of any of these.
+    /// read through `&mut`, or a struct field of any of these.
     pub(crate) fn place_writable_quiet(&mut self, br: Ref) -> bool {
         let mut cur = br;
         for _ in 0..64 {
@@ -66,10 +65,6 @@ impl Ck<'_, '_> {
                 cur = inner;
                 continue;
             }
-            if let Some((list, _)) = self.element_of(cur) {
-                cur = list;
-                continue;
-            }
             match tag {
                 Tag::Coerce if self.b.body().row_adaptation(i.0 as usize).is_none() => {
                     cur = Ref(data[0]);
@@ -89,7 +84,7 @@ impl Ck<'_, '_> {
         false
     }
 
-    /// The read a place `r` starts at, through field and element steps,
+    /// The read a place `r` starts at, through field steps,
     /// plain coercions and an intrinsic's first operand. Each step goes to
     /// an operand, which comes before its user, so the walk ends.
     fn place_root(&mut self, r: Ref) -> Option<Ref> {
@@ -102,10 +97,6 @@ impl Ck<'_, '_> {
             };
             if let Some(Projection::Field(base)) = self.projection(cur) {
                 cur = base;
-                continue;
-            }
-            if let Some((list, _)) = self.element_of(cur) {
-                cur = list;
                 continue;
             }
             match tag {

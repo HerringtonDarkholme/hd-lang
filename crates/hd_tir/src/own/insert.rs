@@ -20,45 +20,15 @@
 //! 3. **Locals.** An owned local gets a `Drop` after the statement of the
 //!    innermost block holding all its accesses that holds the last one
 //!    (the emitter's old rule, §23.20). A frame local's accesses include
-//!    every use of a value or a local that may point into it (`frame`). Parameters and captures live in their
-//!    sub-body's root block. Every owned local is in its sub-body's exit
+//!    every use of a value or a local that may point into it (`frame`),
+//!    and a local's accesses each store or reference through a read of
+//!    its place. Parameters and captures live in their sub-body's root
+//!    block. Every owned local is in its sub-body's exit
 //!    set.
 //! 4. **Jumps.** A `Break`, `Continue` or `ToArm` gets a `Drop` before it
 //!    of each value and local whose home it leaves while it may still hold
 //!    a count; a `Return` of each such value (the exit set drops the
 //!    locals).
-//!
-//! 5. **Uniqueness.** Every in-place change of a collection place gets an
-//!    `IsUnique` of that place just before it: a `Store` through an element
-//!    projection (each list on its path, outermost first), and `ListPush`,
-//!    `ListFill`, `MapSet` and `MapRemove`, of their collection operand. A change goes
-//!    through the reads its place or operand was made from (`xs[i].push(v)`
-//!    pushes to the element that `Read [$xs [%i]]` read): each list on such
-//!    a read's path gets an `IsUnique` before that read, outermost first,
-//!    so the read sees the buffer the change will reach; the walk stops at
-//!    a read through a dereference, whose change reaches the referent. A
-//!    push's list or a map store's or removal's map read from a place
-//!    rooted at a local or a top-level binding names that place instead:
-//!    the `IsUnique` is of the place, and the change reads the place right
-//!    after it, again where an argument may write, looking each map value
-//!    step's entry up again with its key, since growth renumbers entries
-//!    ([`changes`]). The backend's intrinsics then check nothing
-//!    themselves.
-//! 6. **Element references.** A `Ref` of an element place gets an
-//!    `IsUnique` of each list on its path, and of each list on the path of
-//!    a read its root was made from, outermost first; where that read ran
-//!    before the `Ref` (an index call between them may copy the
-//!    collection), the base's own lists are made unique again right before
-//!    the `Ref`, which reads the base again. The reference counts nothing
-//!    (#1336 phase 10): the list's holder lives until its last use.
-//!    A path through a shared local reference is exempt: its loan already
-//!    prevents storage changes. A local immutable address used by one read-only
-//!    direct call is exempt
-//!    when its result holds no local reference and no intervening operation
-//!    can change storage, and so is one an inline reference binding holds
-//!    (an inlined reader's parameter) when nothing in its access can
-//!    (`readonly_elements`). Pointer checks and call loans
-//!    remain: only the redundant copy-on-write split is omitted.
 //!
 //! Why it is sound: on every path an owned value is consumed by its one
 //! use or dropped once, after its last use or before a jump that leaves
@@ -74,9 +44,7 @@ use super::reason::LAST_USE;
 use super::{
     Loc, Operand, OwnCx, OwnScratch, Role, consumes_counts as consumes, fill, splice, tracked,
 };
-use crate::ir::{
-    Body, NONE, PlaceView, ReadMode, Ref, Root, Tag, Topology, local_flags, place, u32_of,
-};
+use crate::ir::{Body, NONE, ReadMode, Ref, Root, Tag, Topology, local_flags, place, u32_of};
 
 /// A place a jump may need to drop: a value or a local (bit 31 set),
 /// homed in block `blk`, live from statement `first` (a value's
@@ -96,10 +64,6 @@ const LOCAL_BIT: u32 = 1 << 31;
 #[derive(Default)]
 pub(crate) struct Tables {
     tracked: Vec<bool>,
-    /// Immutable loop elements whose existing pre-loop read pins the buffer.
-    pinned: Vec<bool>,
-    /// Immutable local addresses lent only to a read-only direct call.
-    readonly_elements: Vec<bool>,
     /// The uses of each tracked value, in compressed rows by value.
     pub(super) start: Vec<u32>,
     fill: Vec<u32>,
@@ -129,24 +93,11 @@ pub(crate) struct Tables {
     sorted: Vec<Item>,
     stack: Vec<u32>,
     exits: Vec<(SubId, LocalId)>,
-    /// Per read a change goes through (rules 5 and 6): whether the lists
-    /// on its path have their `IsUnique` before it (bit 1), and whether
-    /// a reference walk has covered it (bit 2), so checks are placed once.
-    walked: Vec<u8>,
-    /// The collection changes' operands ([`changes`]), and as (key,
-    /// change) each key a change looks a map entry up with again.
-    changes: Vec<Change>,
-    relook: Vec<(u32, u32)>,
-    /// Per read: the change that reads its place again, or `NONE`.
-    reread: Vec<u32>,
     /// Per read: the `Match` it is the scrutinee of, when its value is not
     /// copied and it reads behind a dereference, or `NONE` ([`decides`]).
     decides: Vec<u32>,
     /// Per instruction: [`read_root`]'s answer, built once ([`read_roots`]).
     roots: Vec<u32>,
-    /// The element projections of one place: the `extra` position of each
-    /// element word.
-    elems: Vec<u32>,
     /// The drops after last uses (rules 2 and 3), placed once every value
     /// and local is placed, so that the drops after one statement run
     /// youngest first ([`after_drops`]).
@@ -175,12 +126,7 @@ impl Tables {
         fill(&mut self.celled, locals, false);
         fill(&mut self.placed, locals, NONE);
         fill(&mut self.item_start, n + 1, 0);
-        fill(&mut self.walked, n, 0);
-        fill(&mut self.reread, n, NONE);
         fill(&mut self.decides, n, NONE);
-        self.elems.clear();
-        self.changes.clear();
-        self.relook.clear();
         self.after.clear();
         self.uses.clear();
         self.ops.clear();
@@ -283,7 +229,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
             Tag::Hole | Tag::Poison => {
                 return Err(format!("`{}` at %{i}", tag.name()));
             }
-            Tag::Drop | Tag::IsUnique | Tag::FlagSet | Tag::FlagClear => {
+            Tag::Drop | Tag::FlagSet | Tag::FlagClear => {
                 return Err(format!("an ownership statement `{}` at %{i}", tag.name()));
             }
             Tag::Call | Tag::Await | Tag::CallValue | Tag::AwaitValue | Tag::DefaultCall => {
@@ -316,8 +262,6 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     // Where each local lives, from the frame marks just set.
     let framed = super::frame::runs_framed(b, topo, cx);
     super::storage::run(b, topo, cx, framed);
-    pinned_elements(b, topo, &mut t.pinned);
-    t.readonly_elements = super::readonly_elements::Calls::new(b).elements(b, cx, topo);
     for i in 0..n {
         t.tracked[i] = tracked(b, cx, i);
     }
@@ -325,15 +269,13 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     decides(b, cx, &mut t.decides);
     read_roots(b, topo, &mut t.roots);
     for i in 0..n {
-        changes(b, topo, t, i);
+        rooted_access(b, topo, t, i);
     }
     values(b, topo, cx, t, edits)?;
     locals(b, topo, cx, t, edits);
     after_drops(t, edits);
     jumps(b, topo, t, edits);
-    // Known-null sees allocation; recorded before each `IsUnique`, which stays last.
     super::storage::boxes(b, topo, edits);
-    uniqueness(b, topo, cx, t, edits);
     for i in 0..n {
         if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Use as u32 {
             // A read through a pointer moves the value out
@@ -376,7 +318,7 @@ fn decides(b: &Body, cx: &dyn OwnCx, out: &mut [u32]) {
             continue;
         };
         if b.tags[r] == Tag::Read
-            && b.view(b.data[r][0]).kinds(b).0 > 0
+            && b.view(b.data[r][0]).derefs(b) > 0
             && cx.copies(b.ty[r]) != super::Tri::Yes
         {
             out[r] = u32_of(m);
@@ -432,10 +374,6 @@ fn values(
         }
         for &k in &lent {
             let (u, op) = t.uses[k];
-            // A change that reads its place again no longer uses it.
-            if u == t.reread[v] {
-                continue;
-            }
             match at(b, topo, u, &op).and_then(|(blk, pos)| t.meet(topo, blk, pos)) {
                 Some(met) => {
                     home = home.max(met.0);
@@ -457,16 +395,6 @@ fn values(
             }
         }
         t.lent = lent;
-        // A key is used again where its change looks its entry up.
-        for x in 0..t.relook.len() {
-            let u = t.relook[x].1 as usize;
-            if t.relook[x].0 == u32_of(v)
-                && let Some(met) = t.meet(topo, topo.blk[u], topo.pos[u])
-            {
-                home = home.max(met.0);
-                t.levels.push(met);
-            }
-        }
         let (h, first) = t.chain[home as usize];
         let last = t
             .levels
@@ -503,9 +431,6 @@ fn values(
         }
         for k in lo..hi {
             let (u, op) = t.uses[k];
-            if u == t.reread[v] {
-                continue;
-            }
             let consumed = consumes(b, cx, u as usize, &op, tail_owner(topo, u, &op));
             let (blk, pos) = match op.role {
                 Role::Tail => (u, block_len(b, u)),
@@ -793,319 +718,11 @@ fn jumps(b: &mut Body, topo: &Topology, t: &mut Tables, edits: &mut splice::Tabl
     }
 }
 
-/// Rules 5 and 6: an `IsUnique` before each in-place change of a list or
-/// map place and before element references not proven read-only; and
-/// the same for lists on the path of each read the change goes through,
-/// before that read.
-fn uniqueness(
-    b: &mut Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    t: &mut Tables,
-    edits: &mut splice::Tables,
-) {
-    for i in 0..b.len() {
-        if topo.blk[i] == NONE {
-            continue;
-        }
-        let a = b.data[i][0];
-        let (blk, pos, syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
-        match b.tags[i] {
-            Tag::Ref if t.pinned[i] => b.data[i][1] |= crate::ir::ref_word::PINS,
-            Tag::Store | Tag::Ref => {
-                let pin = b.tags[i] == Tag::Ref;
-                let deref = path_lists(b, t, a);
-                // A place rooted at a read of a local's or a binding's
-                // place, which folding kept (a reference of an open type):
-                // its checks name that place, and it reads the place again
-                // after them, as a change does.
-                let root = b.view(a).value();
-                let base = root.and_then(|v| read_place(b, topo, &t.roots, v));
-                let readonly = pin
-                    && (t.readonly_elements[i]
-                        || cx.shared_place(b, a)
-                        || base.is_some_and(|w| cx.shared_place(b, w)));
-                // The change reads its base's place again here, after what
-                // ran since that read (an index call may copy the
-                // collection): each list on the base's own path is made
-                // unique again first, outermost first, as a push's is.
-                if !readonly
-                    && let Some(w) = base
-                    && w & place::BARE_LOCAL == 0
-                {
-                    let lists = std::mem::take(&mut t.elems);
-                    path_lists(b, t, w);
-                    let outer = std::mem::replace(&mut t.elems, lists);
-                    for x in outer {
-                        let word = prefix(b, w, x);
-                        edits.insert(blk, pos, Tag::IsUnique, [word, 0], Ty::VOID, syn);
-                    }
-                }
-                if !readonly {
-                    // A compound assignment's check runs before its read
-                    // of the element, when nothing between can copy the
-                    // list (`compound_read`).
-                    let at = match (b.tags[i], base) {
-                        (Tag::Store, None) => compound_read(b, topo, cx, i).unwrap_or(pos),
-                        _ => pos,
-                    };
-                    for k in 0..t.elems.len() {
-                        let word = match base {
-                            Some(w) => graft(b, w, a, t.elems[k]),
-                            None => prefix(b, a, t.elems[k]),
-                        };
-                        edits.insert(blk, at, Tag::IsUnique, [word, 0], Ty::VOID, syn);
-                    }
-                }
-                // Keep the re-rooting that `changes` planned even without
-                // a buffer split: its original projected read may already
-                // have been dropped, while the temporary's local stays live.
-                if let (Some(w), Some(v), false) = (base, root, t.elems.is_empty()) {
-                    let w = match w & place::BARE_LOCAL {
-                        0 => prefix(b, w, w + 1 + b.extra[w as usize]),
-                        _ => w,
-                    };
-                    let mode = ReadMode::Borrow as u32;
-                    let e = edits.insert(blk, pos, Tag::Read, [w, mode], b.ty[v as usize], syn);
-                    edits.rewrite(u32_of(i), super::Loc::Extra(a + 2), e);
-                }
-                // A change through a dereference reaches the referent, not
-                // the reads the reference came from.
-                if !readonly
-                    && !deref
-                    && let Some(root) = root
-                {
-                    through(b, topo, t, edits, root, pin);
-                }
-            }
-            _ => {}
-        }
-    }
-    for k in 0..t.changes.len() {
-        own_place(b, topo, t, edits, t.changes[k]);
-    }
-}
-
-/// The position, in the block of the element `Store` `store`, of the
-/// statement that reads the store's own place for its value, as
-/// `place[i] op= v` lowers (`expr.assign.compound`): the read, then only
-/// reads of values that hold no count and `Prim`s, then the store. The
-/// store's `IsUnique`s may run before that read instead: nothing between
-/// copies, retains or writes a list, so the buffer each check leaves is
-/// still its place's own at the store, and making a buffer unique earlier
-/// only copies it, which changes no value the program sees. No read
-/// between may start from a value made before the read, which a check
-/// could leave reading a buffer it replaced. The read then reads the
-/// buffer the store writes, and the bounds proofs see one place read and
-/// written with no check between, as Swift hoists the
-/// `isUniquelyReferenced` check of a `modify` accessor above its read.
-/// A read through a list temporary, `[%l [%j]]` (a list in a struct in a
-/// list), is left alone: the temporary's later uses are not known here.
-/// The walk stops at any other instruction, a store among them, so the
-/// walks of a block's stores cover disjoint runs: O(n) for a body.
-fn compound_read(b: &Body, topo: &Topology, cx: &dyn OwnCx, store: usize) -> Option<u32> {
-    let blk = topo.blk[store];
-    let stmts = b.record(b.data[blk as usize][0]);
-    let end = topo.pos[store] as usize;
-    let want = b.decode_place(b.data[store][0])?;
-    let start = (0..end).rev().find_map(|k| {
-        let x = stmts[k] as usize;
-        match b.tags[x] {
-            Tag::Read if b.decode_place(b.data[x][0]).as_ref() == Some(&want) => Some(Some(k)),
-            Tag::Read if !cx.counted(b.ty[x]) => None,
-            Tag::Prim => None,
-            _ => Some(None),
-        }
-    })??;
-    // A read from a value made before `start`, in this block or another.
-    let early = stmts[start..end].iter().any(|&x| {
-        b.tags[x as usize] == Tag::Read
-            && b.decode_place(b.data[x as usize][0])
-                .is_some_and(|p| match p.root {
-                    crate::ir::PlaceRoot::Value(v) => v.as_inst().is_none_or(|r| {
-                        let r = r.0 as usize;
-                        r >= topo.blk.len() || topo.blk[r] != blk || (topo.pos[r] as usize) < start
-                    }),
-                    _ => false,
-                })
-    });
-    (!early).then(|| u32_of(start))
-}
-
-/// Marks each `for x in &xs` loop's element reference whose buffer
-/// stays live for the loop (#1399 9k): a `&` of an element of a read made
-/// before the loop, of a place rooted at a local no closure shares, where
-/// nothing in the loop stores or takes a `&mut` through that local. The
-/// read keeps the buffer live before the loop through its end. Where
-/// another alias may change it, ownership keeps a copy, so a write to the
-/// list copies the buffer rather than changing it, and the loop needs no
-/// `IsUnique` per round. A store through the loop's own place keeps the
-/// per-round check, so the loop sees what it stores.
-///
-/// Batches the stable-reference proof without scanning each loop per reference.
-/// Loop enter/exit events give exact ancestry intervals. A second event
-/// walk compares each candidate's root-write counter at entry and exit:
-/// the difference includes precisely that loop and its nested loops.
-/// Each instruction, loop edge, write and candidate is visited a constant
-/// number of times; each shared projection record is walked once. Both
-/// event walks use explicit storage, never native recursion.
-pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
-    use crate::ir::ref_word;
-    let n = b.len();
-    fill(out, n, false);
-    let mut loops = Vec::new();
-    for i in 0..n {
-        super::flow::charge(1);
-        if b.tags[i] == Tag::Loop {
-            loops.push(u32_of(i));
-        }
-    }
-    if loops.is_empty() || !b.tags.contains(&Tag::Ref) {
-        return;
-    }
-    let roots = b.read_roots();
-    let (mut child, mut next) = (vec![NONE; n], vec![NONE; n]);
-    let mut stack = Vec::new();
-    for &l in &loops {
-        super::flow::charge(1);
-        let parent = topo.loop_of[l as usize];
-        if parent == NONE {
-            stack.push((l, true));
-        } else {
-            next[l as usize] = child[parent as usize];
-            child[parent as usize] = l;
-        }
-    }
-    let (mut enter, mut exit) = (vec![0; n], vec![0; n]);
-    let (mut events, mut clock) = (Vec::new(), 0u32);
-    while let Some((l, entering)) = stack.pop() {
-        super::flow::charge(1);
-        events.push((l, entering));
-        if entering {
-            enter[l as usize] = clock;
-            clock += 1;
-            stack.push((l, false));
-            let mut c = child[l as usize];
-            while c != NONE {
-                super::flow::charge(1);
-                stack.push((c, true));
-                c = next[c as usize];
-            }
-        } else {
-            exit[l as usize] = clock;
-        }
-    }
-    let inside = |i: usize, l: u32| {
-        let inner = topo.loop_of[i];
-        inner != NONE
-            && enter[l as usize] <= enter[inner as usize]
-            && enter[inner as usize] < exit[l as usize]
-    };
-    let (mut first_query, mut first_write) = (vec![NONE; n], vec![NONE; n]);
-    // A place record can be shared by many references. Walk its projections
-    // once, so shared deep paths do not multiply work by reference count.
-    let mut paths = vec![0u8; b.extra.len()];
-    let mut queries = Vec::new();
-    let mut writes = Vec::new();
-    for i in 0..n {
-        super::flow::charge(1);
-        let l = topo.loop_of[i];
-        if l == NONE {
-            continue;
-        }
-        let [a, w] = b.data[i];
-        if (b.tags[i] == Tag::Store || b.tags[i] == Tag::Ref && w & ref_word::MUT != 0)
-            && let Some(root) = b.root_local(&roots, a)
-        {
-            writes.push((root, first_write[l as usize]));
-            first_write[l as usize] = u32_of(writes.len() - 1);
-        }
-        if b.tags[i] != Tag::Ref || w & ref_word::MUT != 0 {
-            continue;
-        }
-        let Some(v) = b.view(a).value() else {
-            continue;
-        };
-        let vi = v as usize;
-        if b.tags[vi] != Tag::Read || topo.blk[vi] == NONE || inside(vi, l) {
-            continue;
-        }
-        if paths[a as usize] == 0 {
-            super::flow::charge(1);
-            paths[a as usize] = if has_elem(b, a) && b.view(a).kinds(b).0 == 0 {
-                2
-            } else {
-                1
-            };
-        }
-        if paths[a as usize] != 2 {
-            continue;
-        }
-        let Some(root) = b.root_local(&roots, b.data[vi][0]) else {
-            continue;
-        };
-        if b.local_flags[root as usize] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED)
-            != 0
-        {
-            continue;
-        }
-        queries.push((u32_of(i), root, 0, first_query[l as usize]));
-        first_query[l as usize] = u32_of(queries.len() - 1);
-    }
-    let mut counts = vec![0u32; b.local_ty.len()];
-    for (l, entering) in events {
-        super::flow::charge(1);
-        let mut q = first_query[l as usize];
-        while q != NONE {
-            super::flow::charge(1);
-            let (i, root, before, next) = &mut queries[q as usize];
-            if entering {
-                *before = counts[*root as usize];
-            } else {
-                out[*i as usize] = *before == counts[*root as usize];
-            }
-            q = *next;
-        }
-        if entering {
-            let mut w = first_write[l as usize];
-            while w != NONE {
-                super::flow::charge(1);
-                let (root, next) = writes[w as usize];
-                counts[root as usize] += 1;
-                w = next;
-            }
-        }
-    }
-}
-
-type Change = (u32, u32, u32, Option<bool>);
-
-/// The collection changes of instruction `i` into `t.changes`, as
-/// (change, `extra` word, operand, quiet): a push's list, a map store's
-/// or removal's map. Quiet is `None` for an operand that reads no place
-/// rooted at a local or a top-level binding, directly or through the
-/// reads of values, and else whether it reads it directly, right before
-/// the change: then the read is the change's `borrow` operand, and else
-/// the change reads the place again. A change whose operand
-/// reads a place is an access of the local the place is rooted at, if
-/// any, and an operand read again at the change owns nothing; its map
-/// value steps look their entries up again there, with their keys
-/// ([`Tables::relook`]).
-fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
-    if topo.blk[i] == NONE {
-        return;
-    }
-    // The read a store's or a reference's place is rooted at, which
-    // [`uniqueness`] replaces with a new `borrow` read, no longer needs a
-    // count at the change: it's dropped after its last other use.
-    if let Some(v) = rerooted_read(b, &t.roots, &t.pinned, i)
-        && t.reread[v as usize] == NONE
-    {
-        t.reread[v as usize] = u32_of(i);
-    }
-    // A store or a reference through a read of a local's place names
-    // that place in its checks ([`uniqueness`]): an access of the local.
-    if matches!(b.tags[i], Tag::Store | Tag::Ref)
+/// A store or a reference through a read of a local's place, `i`: an
+/// access of that local.
+fn rooted_access(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
+    if topo.blk[i] != NONE
+        && matches!(b.tags[i], Tag::Store | Tag::Ref)
         && let Some(l) = b
             .view(b.data[i][0])
             .value()
@@ -1116,95 +733,9 @@ fn changes(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
     }
 }
 
-/// The read that the place of `Store` or `Ref` `i` is rooted at, when
-/// [`uniqueness`] roots the place at a new `borrow` read instead: the
-/// read's chain starts at a place ([`read_place`]), and the place has an
-/// element step, which gets an `IsUnique`.
-fn rerooted_read(b: &Body, roots: &[u32], pinned: &[bool], i: usize) -> Option<u32> {
-    if !matches!(b.tags[i], Tag::Store | Tag::Ref) || pinned[i] {
-        return None;
-    }
-    let a = b.data[i][0];
-    let v = b.view(a).value()?;
-    (b.tags[v as usize] == Tag::Read && read_root(roots, v).is_some() && has_elem(b, a))
-        .then_some(v)
-}
-
-/// Whether the place at `word` has an element projection.
-fn has_elem(b: &Body, word: u32) -> bool {
-    let PlaceView {
-        from: mut x, to, ..
-    } = b.view(word);
-    while x < to {
-        match b.extra[x as usize] & place::PROJ_KIND {
-            place::PROJ_ELEM => return true,
-            _ => x += 1,
-        }
-    }
-    false
-}
-
-/// Rule 5 for a collection change ([`changes`]). An operand read from a
-/// place is not made unique itself: the `IsUnique` names the place, and
-/// the change reads the place after it, so a buffer the check or the
-/// change replaces can be stored back there (`docs/compiler/tir-v2.md`,
-/// "Settling the biggest risk"). A quiet operand is that read, after the
-/// `IsUnique`s; any other only evaluates the receiver, first, and the
-/// change takes a new `borrow` read, after `IsUnique`s that stand right
-/// before it. Since a write between may grow a map on the path, and
-/// growth renumbers entries, that read's map value steps take new
-/// `MapEntry`s, each after its map's `IsUnique`.
-fn own_place(b: &mut Body, topo: &Topology, t: &mut Tables, edits: &mut splice::Tables, c: Change) {
-    let (i, r, quiet) = (c.0 as usize, c.2 as usize, c.3);
-    let s = if quiet == Some(true) { r } else { i };
-    let (blk, pos, syn, word) = (topo.blk[s], topo.pos[s], b.syn[s], b.data[r][0]);
-    if quiet.is_none() {
-        through(b, topo, t, edits, c.2, false);
-        let word = read_place(b, topo, &t.roots, c.2).unwrap_or_else(|| value_place(b, c.2));
-        edits.insert(blk, pos, Tag::IsUnique, [word, 0], Ty::VOID, syn);
-        return;
-    }
-    let whole = |b: &mut Body, word: u32| match word & place::BARE_LOCAL {
-        0 => prefix(b, word, word + 1 + b.extra[word as usize]),
-        _ => word,
-    };
-    let mode = ReadMode::Borrow as u32;
-    // The re-read's own place, whose entries the new lookups replace,
-    // rooted where its reads start.
-    let word = match (quiet, read_place(b, topo, &t.roots, c.2)) {
-        (Some(false), Some(w)) if b.view(word).value().is_some() => w,
-        (Some(false), _) => whole(b, word),
-        _ => word,
-    };
-    path_lists(b, t, word);
-    for k in 0..t.elems.len() {
-        let p = prefix(b, word, t.elems[k]);
-        edits.insert(blk, pos, Tag::IsUnique, [p, 0], Ty::VOID, syn);
-    }
-    let p = whole(b, word);
-    edits.insert(blk, pos, Tag::IsUnique, [p, 0], Ty::VOID, syn);
-    if quiet.is_some() {
-        b.data[r][1] = mode;
-    }
-    if quiet == Some(false) {
-        let e = edits.insert(blk, pos, Tag::Read, [word, mode], b.ty[r], syn);
-        edits.rewrite(c.0, super::Loc::Extra(c.1), e);
-        // The receiver's read, which only the change used and which checks
-        // no index, has nothing left to do.
-        let elem =
-            |p: crate::ir::Place| p.proj.iter().any(|s| matches!(s, crate::ir::Proj::Elem(_)));
-        if t.start[r + 1] - t.start[r] == 1
-            && b.decode_place(b.data[r][0]).is_some_and(|p| !elem(p))
-        {
-            edits.remove(c.2);
-        }
-    }
-}
-
-/// Whether the place at `word` goes into memory: through an element or
-/// a dereference.
+/// Whether the place at `word` goes into memory: through a dereference.
 fn in_memory(b: &Body, word: u32) -> bool {
-    b.view(word).kinds(b) != (0, false)
+    b.view(word).derefs(b) != 0
 }
 
 /// [`read_roots`]' marks for a `None` of [`read_root`]: a value's own
@@ -1214,7 +745,7 @@ const OPEN: u32 = NONE - 2;
 
 /// The local the chain of reads ending at value `v` starts at, through
 /// the reads of values; `Some(NONE)` for a top-level binding, or for a
-/// chain from another value that goes into memory on the way (a list
+/// chain from another value that goes into memory on the way (a value
 /// behind a reference a call returned). `None` for a value's own parts.
 fn read_root(roots: &[u32], v: u32) -> Option<u32> {
     let r = roots[v as usize];
@@ -1240,367 +771,40 @@ fn read_roots(b: &Body, topo: &Topology, roots: &mut Vec<u32>) {
     }
 }
 
-/// The place read `v` reads, rooted where its chain of reads starts
-/// ([`read_root`]): `[*%0]` after `%0 = Read [$0]` is `[$0 *]`. One walk
-/// down the chain, then each read's steps grafted on from the bottom up.
-fn read_place(b: &mut Body, topo: &Topology, roots: &[u32], v: u32) -> Option<u32> {
-    let (mut chain, mut next) = (Vec::new(), Some(v));
-    while let Some(u) =
-        next.filter(|&u| b.tags[u as usize] == Tag::Read && topo.blk[u as usize] != NONE)
-    {
-        let w = b.data[u as usize][0];
-        chain.push((u, w));
-        next = named_root(b, w)
-            .is_none()
-            .then(|| b.view(w).value())
-            .flatten();
-    }
-    let mut base = chain
-        .last()
-        .filter(|&&(_, w)| named_root(b, w).is_some())
-        .map(|&(_, w)| w);
-    chain.truncate(chain.len() - usize::from(base.is_some()));
-    for &(u, w) in chain.iter().rev() {
-        base = match base {
-            Some(base) => Some(graft(b, base, w, w + 1 + b.extra[w as usize])),
-            // A chain from another value names a place once it goes into
-            // memory.
-            None => read_root(roots, u).map(|_| w),
-        };
-    }
-    base
-}
-
-/// A new place record: the place at `base` followed by the steps of the
-/// place at `word`, which is rooted at a value, up to `extra` position
-/// `end`.
-fn graft(b: &mut Body, base: u32, word: u32, end: u32) -> u32 {
-    let at = u32_of(b.extra.len());
-    let from = word + 3;
-    if base & place::BARE_LOCAL != 0 {
-        b.extra
-            .extend([2 + end - from, place::ROOT_LOCAL, base & !place::BARE_LOCAL]);
-    } else {
-        let n = b.extra[base as usize];
-        b.extra.push(n + end - from);
-        b.extra
-            .extend_from_within(base as usize + 1..(base + 1 + n) as usize);
-    }
-    b.extra.extend_from_within(from as usize..end as usize);
-    at
-}
-
-/// The reads a change through value `v` goes through, from `v` back to
-/// a read of a local, a global, a dereference or no read at all: for each,
-/// an `IsUnique` of every list on its path,
-/// outermost first, before the read. A coercion passes its value on, and
-/// a read of a field of a value goes on to that value.
-fn through(
-    b: &mut Body,
-    topo: &Topology,
-    t: &mut Tables,
-    edits: &mut splice::Tables,
-    v: u32,
-    pin: bool,
-) {
-    let mut cur = v;
-    for _ in 0..64 {
-        let Some(at) = Ref(cur).as_inst() else {
-            return;
-        };
-        let i = at.0 as usize;
-        match b.tags[i] {
-            Tag::Coerce if b.row_adaptation(i).is_none() => cur = b.data[i][0],
-            Tag::Read if topo.blk[i] != NONE => {
-                let word = b.data[i][0];
-                let deref = path_lists(b, t, word);
-                let need = if pin { 3 } else { 1 };
-                let done = t.walked[i];
-                if done & need != need {
-                    let (blk, pos, syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
-                    let base = b
-                        .view(word)
-                        .value()
-                        .and_then(|u| read_place(b, topo, &t.roots, u));
-                    for k in 0..t.elems.len() {
-                        let place = match base {
-                            Some(w) => graft(b, w, word, t.elems[k]),
-                            None => prefix(b, word, t.elems[k]),
-                        };
-                        if done & 1 == 0 {
-                            edits.insert(blk, pos, Tag::IsUnique, [place, 0], Ty::VOID, syn);
-                        }
-                    }
-                    t.walked[i] = done | need;
-                }
-                match b.view(word).value() {
-                    Some(root) if !deref => cur = root,
-                    _ => return,
-                }
-            }
-            _ => return,
-        }
-    }
-}
-
-/// The `extra` positions of the element projections of the place at
-/// `word`, outermost first, into `t.elems`. Whether the place has a
-/// dereference.
-fn path_lists(b: &Body, t: &mut Tables, word: u32) -> bool {
-    t.elems.clear();
-    let PlaceView {
-        from: mut x, to, ..
-    } = b.view(word);
-    let mut deref = false;
-    while x < to {
-        match b.extra[x as usize] & place::PROJ_KIND {
-            place::PROJ_ELEM => {
-                t.elems.push(x);
-                x += 2;
-            }
-            place::PROJ_DEREF => {
-                deref = true;
-                x += 1;
-            }
-            _ => x += 1,
-        }
-    }
-    deref
-}
-
-/// A place of the root and the projections of the place at `word` before
-/// the projection word at `end`: the list an element projection indexes.
-pub(super) fn prefix(b: &mut Body, word: u32, end: u32) -> u32 {
-    let rec = word + 1;
-    let p = b.view(word);
-    if let Root::Local(l) = p.root
-        && end == p.from
-    {
-        return l | place::BARE_LOCAL;
-    }
-    let at = u32_of(b.extra.len());
-    b.extra.push(end - rec);
-    b.extra.extend_from_within(rec as usize..end as usize);
-    at
-}
-
 #[cfg(test)]
-mod pin_tests {
+mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Place, PlaceRoot, Proj, TirBuilder, ref_word};
+    use crate::ir::{BodyKind, Place, PlaceRoot, TirBuilder};
     use hd_base::{DefId, Symbol};
 
-    /// The previous insertion predicate, kept only as a differential oracle.
-    fn previous(b: &Body, topo: &Topology, i: usize) -> bool {
-        let inside = |i: usize, l: u32| {
-            let mut parent = topo.loop_of[i];
-            while parent != NONE {
-                if parent == l {
-                    return true;
-                }
-                parent = topo.loop_of[parent as usize];
-            }
-            false
-        };
-        let l = topo.loop_of[i];
-        let [a, flags] = b.data[i];
-        let Some(v) = b.view(a).value() else {
-            return false;
-        };
-        let vi = v as usize;
-        if l == NONE
-            || flags & ref_word::MUT != 0
-            || b.tags[vi] != Tag::Read
-            || topo.blk[vi] == NONE
-            || inside(vi, l)
-            || !has_elem(b, a)
-            || b.view(a).kinds(b).0 != 0
-        {
-            return false;
-        }
-        let roots = b.read_roots();
-        let Some(root) = b.root_local(&roots, b.data[vi][0]) else {
-            return false;
-        };
-        if b.local_flags[root as usize] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED)
-            != 0
-        {
-            return false;
-        }
-        !(0..b.len()).any(|j| {
-            (b.tags[j] == Tag::Store || b.tags[j] == Tag::Ref && b.data[j][1] & ref_word::MUT != 0)
-                && inside(j, l)
-                && b.root_local(&roots, b.data[j][0]) == Some(root)
-        })
-    }
-
-    #[derive(Clone, Copy, Default)]
-    struct Case {
-        captured: u16,
-        mutable: bool,
-        deref: bool,
-        inside_read: bool,
-        write_depth: Option<usize>,
-        aliases: usize,
-    }
-
-    fn fixture(width: usize, depth: usize, case: Case) -> Result<Body, String> {
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let syn = NodeIdx::NONE;
-        let root = b.open_block();
-        let local = b.local(
-            Ty::STRING,
-            Symbol::from_raw(1),
-            local_flags::PARAM | case.captured,
-            syn,
-        );
-        let mut base = b.get(local, Ty::STRING, syn);
-        for _ in 0..case.aliases {
-            let p = b.place(&Place {
-                root: PlaceRoot::Value(base),
-                proj: vec![],
-            });
-            base = b.emit(Tag::Read, p, ReadMode::Use as u32, Ty::STRING, syn);
-        }
-        let index = b.const_value(Ty::I32, 0);
-        // A writing tree followed by its clean sibling also checks that
-        // cumulative counters never attribute a sibling's writes to a loop.
-        for sibling in 0..2 {
-            let mut blocks = Vec::new();
-            for level in 0..depth {
-                let label = b.open_loop();
-                let block = b.open_block();
-                let read = if case.inside_read {
-                    b.get(local, Ty::STRING, syn)
-                } else {
-                    base
-                };
-                let mut path = Vec::new();
-                if case.deref {
-                    path.push(Proj::Deref);
-                }
-                path.push(Proj::Elem(index));
-                let p = b.place(&Place {
-                    root: PlaceRoot::Value(read),
-                    proj: path,
-                });
-                for _ in 0..width {
-                    let flags = ref_word::LOCAL | if case.mutable { ref_word::MUT } else { 0 };
-                    b.emit(Tag::Ref, p, flags, Ty::I32, syn);
-                }
-                if sibling == 0 && case.write_depth == Some(level) {
-                    b.set(local, base, syn);
-                }
-                blocks.push((label, block));
-            }
-            while let Some((label, block)) = blocks.pop() {
-                b.emit(Tag::Break, label.0.raw(), NONE, Ty::NEVER, syn);
-                let body = b.close_block(block, None, Ty::VOID, syn);
-                b.close_loop(label, body, Ty::VOID, syn);
-            }
-        }
-        let root = b.close_block(root, None, Ty::VOID, syn);
-        b.finish(root, &[]).map_err(|errors| format!("{errors:?}"))
-    }
-
     /// A chain of reads deeper than any old walker's cap (#2694): every
-    /// consumer finds the one root, and `read_place` walks it without
-    /// recursing, at a depth native recursion could not reach.
+    /// read finds the one root, in one pass at a depth native recursion
+    /// could not reach.
     #[test]
     fn read_chains_have_one_root_at_any_depth() -> Result<(), String> {
         for aliases in [100, 100_000] {
-            let mut b = fixture(
-                1,
-                1,
-                Case {
-                    aliases,
-                    ..Case::default()
-                },
-            )?;
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let syn = NodeIdx::NONE;
+            let root = b.open_block();
+            let local = b.local(Ty::STRING, Symbol::from_raw(1), local_flags::PARAM, syn);
+            let mut base = b.get(local, Ty::STRING, syn);
+            for _ in 0..aliases {
+                let p = b.place(&Place {
+                    root: PlaceRoot::Value(base),
+                    proj: vec![],
+                });
+                base = b.emit(Tag::Read, p, ReadMode::Use as u32, Ty::STRING, syn);
+            }
+            let root = b.close_block(root, None, Ty::VOID, syn);
+            let b = b
+                .finish(root, &[])
+                .map_err(|errors| format!("{errors:?}"))?;
             let (topo, shared, mut roots) = (Topology::new(&b), b.read_roots(), Vec::new());
             read_roots(&b, &topo, &mut roots);
-            for i in 0..b.len() {
-                let rooted = match b.tags[i] {
-                    Tag::Read => {
-                        shared[i] == Root::Local(0) && read_root(&roots, u32_of(i)) == Some(0)
-                    }
-                    Tag::Ref => b.root_local(&shared, b.data[i][0]) == Some(0),
-                    _ => true,
-                };
-                assert!(rooted, "%{i}");
+            for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Read) {
+                assert_eq!(shared[i], Root::Local(0), "%{i}");
+                assert_eq!(read_root(&roots, u32_of(i)), Some(0), "%{i}");
             }
-            let last = b
-                .tags
-                .iter()
-                .rposition(|&t| t == Tag::Read)
-                .expect("a read");
-            let word = read_place(&mut b, &topo, &roots, u32_of(last));
-            assert_eq!(word.map(|w| b.view(w).local()), Some(Some(0)));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn batched_pin_proof_matches_insertion_for_nested_and_sibling_loops() -> Result<(), String> {
-        for captured in [0, local_flags::CAPTURED, local_flags::CAPTURED_ASSIGNED] {
-            for mutable in [false, true] {
-                for deref in [false, true] {
-                    for inside_read in [false, true] {
-                        for write_depth in [None, Some(0), Some(2)] {
-                            for aliases in [0, 2, 64] {
-                                let b = fixture(
-                                    2,
-                                    3,
-                                    Case {
-                                        captured,
-                                        mutable,
-                                        deref,
-                                        inside_read,
-                                        write_depth,
-                                        aliases,
-                                    },
-                                )?;
-                                let topo = Topology::new(&b);
-                                let mut actual = Vec::new();
-                                pinned_elements(&b, &topo, &mut actual);
-                                for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Ref) {
-                                    assert_eq!(actual[i], previous(&b, &topo, i), "reference %{i}");
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn pin_proof_work_is_linear_in_width_and_depth() -> Result<(), String> {
-        for (width, depth) in [(1_000, 1), (1_000, 20), (20, 1_000)] {
-            let b = fixture(
-                width,
-                depth,
-                Case {
-                    write_depth: Some(depth - 1),
-                    ..Case::default()
-                },
-            )?;
-            let topo = Topology::new(&b);
-            let mut actual = Vec::new();
-            let ((), work) = super::super::flow::work::measure(|| {
-                pinned_elements(&b, &topo, &mut actual);
-            });
-            assert_eq!(actual.iter().filter(|&&x| x).count(), width * depth);
-            assert!(
-                work <= 8 * b.len(),
-                "{work} visits for {} instructions",
-                b.len()
-            );
-            println!(
-                "pin proof width={width} depth={depth}: {work} visits / {} instructions",
-                b.len()
-            );
         }
         Ok(())
     }

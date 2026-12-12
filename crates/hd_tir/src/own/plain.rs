@@ -94,18 +94,11 @@ impl Origins<'_> {
         match b.tags[k] {
             Tag::Ref => {
                 let p = b.view(a);
-                // These projections compute physical addresses, not new
-                // objects. Allocation/capture ownership is still excluded
-                // by TAKES and the root cases below. One scan of the path.
-                let elem = p.steps(b).any(|s| matches!(s, Proj::Elem(_)));
-                let root = match p.root {
-                    Root::Local(l) => Some(b.local_ty[l as usize]),
-                    Root::Value(v) if Ref(v).as_inst().is_some() => Some(b.ty[v as usize]),
-                    _ => None,
-                };
+                // A projection computes a physical address, not a new
+                // object. Allocation/capture ownership is still excluded
+                // by TAKES and the root cases below.
                 w & ref_word::TAKES == 0
                     && match p.root {
-                        _ if elem => root.is_some(),
                         Root::Local(l) => !b.cap_local.iter().any(|c| c.raw() == l),
                         r => matches!(r, Root::Global(..)),
                     }

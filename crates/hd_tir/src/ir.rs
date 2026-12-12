@@ -36,7 +36,7 @@ pub use slots::{Loc, Role, Word, slot_words, slots};
 pub use stores::LocalStores;
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
-pub use view::{DEREF, ELEM, PlaceView, Root, Steps, VARIANT};
+pub use view::{DEREF, PlaceView, Root, Steps, VARIANT};
 
 pub const NONE: u32 = u32::MAX;
 /// The bit of an anchor that names an inlined copy's instruction
@@ -210,7 +210,6 @@ tags! {
     // flag local in b of the move path in a (`own::drop_flags`). `Box`
     // makes local a's cell where its scope starts, b a [`box_word`].
     Drop = 32: Place, None, inert;
-    IsUnique = 33: Place, Meta, inert;
     FlagSet = 34: Place, Meta, inert;
     FlagClear = 35: Place, Meta, inert;
     Box = 36: Meta, Meta, inert;
@@ -241,8 +240,6 @@ tags! {
     // Counts: target instruction identity plus one shared descriptor.
     Retain = 57: Inst, Record, inert;
     Release = 58: Inst, Record, inert;
-    // A deferred operation's uniqueness action, with the same descriptor.
-    MakeUnique = 59: Inst, Record, inert;
     // Run-time pointer loans (`docs/compiler/ownership.md`, "Pointer
     // Loans"), which the checker places from its lifetime regions:
     // `LoanBegin` takes the loans of site a (a `Ref` or a lent argument),
@@ -842,20 +839,7 @@ pub mod place {
     pub const PROJ_FIELD: u32 = 0;
     /// A dereference; no payload.
     pub const PROJ_DEREF: u32 = 1 << 30;
-    /// A list element, and the next word is the index `Ref`. Its payload
-    /// is 0 (checked against the buffer's length), [`ELEM_UNCHECKED`], or
-    /// a length local's ([`ELEM_LEN_BASE`]).
-    pub const PROJ_ELEM: u32 = 2 << 30;
-    /// An element's payload: a proof removed its bounds check
-    /// (`hd_opt::prove`), so the backend writes none. Places compare
-    /// equal without any payload ([`super::Body::decode_place`] drops
-    /// it), as Go's `IsInBounds` is a value apart from the address it
-    /// guards.
-    pub const ELEM_UNCHECKED: u32 = 1;
-    /// An element's payload `k` at or above this: its bounds check reads
-    /// the list's length from local `k - ELEM_LEN_BASE`, which
-    /// `hd_opt::prove` writes before the loop the list is stable across.
-    pub const ELEM_LEN_BASE: u32 = 2;
+    // Kind `2 << 30` was the builtin list's element; it stays unused.
     /// An enum variant's payload, by variant declaration index (stage 2).
     pub const PROJ_VARIANT: u32 = 3 << 30;
 }
@@ -883,10 +867,6 @@ pub enum Proj {
     Field(u32),
     /// The place a reference value refers to: `*`.
     Deref,
-    /// A slot of a list's buffer at an index value, bounds-checked unless
-    /// a proof set its record word's [`place::ELEM_UNCHECKED`]: `[%n]`.
-    /// The projected value is the list header.
-    Elem(Ref),
     /// The payload of an enum value known to be that variant, by
     /// declaration index: `as .k`.
     Variant(u32),
@@ -916,8 +896,8 @@ impl Place {
     #[must_use]
     pub fn words(&self) -> Option<Vec<u32>> {
         use place::{
-            PROJ_DEREF, PROJ_ELEM, PROJ_FIELD, PROJ_INDEX, PROJ_VARIANT, ROOT_GLOBAL, ROOT_LOCAL,
-            ROOT_PTR, ROOT_VALUE,
+            PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_VARIANT, ROOT_GLOBAL, ROOT_LOCAL, ROOT_PTR,
+            ROOT_VALUE,
         };
         let mut w = match self.root {
             PlaceRoot::Local(_) if self.proj.is_empty() => return None,
@@ -930,47 +910,36 @@ impl Place {
             match *p {
                 Proj::Field(k) => w.push(PROJ_FIELD | (k & PROJ_INDEX)),
                 Proj::Deref => w.push(PROJ_DEREF),
-                Proj::Elem(r) => w.extend([PROJ_ELEM, r.0]),
                 Proj::Variant(k) => w.push(PROJ_VARIANT | (k & PROJ_INDEX)),
             }
         }
         Some(w)
     }
 
-    /// The values the place reads, in evaluation order: a value root, then
-    /// each element index. Constants included.
+    /// The values the place reads: its value or pointer root. Constants
+    /// included.
     #[must_use]
     pub fn values(&self) -> Vec<u32> {
-        let root = match self.root {
-            PlaceRoot::Value(r) | PlaceRoot::Ptr(r) => Some(r.0),
-            _ => None,
-        };
-        root.into_iter()
-            .chain(self.proj.iter().filter_map(|p| match p {
-                Proj::Elem(r) => Some(r.0),
-                _ => None,
-            }))
-            .collect()
+        match self.root {
+            PlaceRoot::Value(r) | PlaceRoot::Ptr(r) => vec![r.0],
+            _ => Vec::new(),
+        }
     }
 
     /// Whether a `Store` or a mutable `Ref` may reach the place: a local
-    /// or global root, or a dereference or an element among the
-    /// projections. An element is a slot of the buffer a list header
-    /// names, as a dereference is what a reference names, and a pointer's
-    /// target is in the heap. A value root is never written in place.
+    /// or global root, or a dereference among the projections. A
+    /// pointer's target is in the heap. A value root is never written in
+    /// place.
     #[must_use]
     pub fn writable(&self) -> bool {
         matches!(
             self.root,
             PlaceRoot::Local(_) | PlaceRoot::Global(..) | PlaceRoot::Ptr(_)
-        ) || self
-            .proj
-            .iter()
-            .any(|p| matches!(p, Proj::Deref | Proj::Elem(_)))
+        ) || self.proj.iter().any(|p| matches!(p, Proj::Deref))
     }
 }
 
-/// The text form: `[*$0 .1 [%5] as .2]`. Dereferences right after the root
+/// The text form: `[*$0 .1 as .2]`. Dereferences right after the root
 /// are written before it, later ones as `*` after the projection they
 /// follow; fields and variants by index; a constant value as `%cK` (row
 /// `K` of `consts`); a global root as `@def:ty`.
@@ -993,7 +962,6 @@ impl std::fmt::Display for Place {
             match *p {
                 Proj::Field(k) => write!(f, " .{k}")?,
                 Proj::Deref => f.write_str(" *")?,
-                Proj::Elem(r) => write!(f, " [{}]", value(r))?,
                 Proj::Variant(k) => write!(f, " as .{k}")?,
             }
         }
@@ -1047,8 +1015,6 @@ impl std::str::FromStr for Place {
                 Proj::Variant(num(k.ok_or_else(bad)?)?)
             } else if let Some(k) = t.strip_prefix('.') {
                 Proj::Field(num(k)?)
-            } else if let Some(v) = t.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-                Proj::Elem(value(v)?)
             } else {
                 return Err(bad());
             });
@@ -1099,13 +1065,7 @@ pub mod ref_word {
     /// (`crates/hd_wasm/DESIGN.md` §23.38). Its count is never
     /// taken (`TAKES`). The checker never sets it (invariant 22).
     pub const FRAME: u32 = 16;
-    /// Set by insertion: a `for x in &xs` loop's element reference into
-    /// the list a read made before the loop (`own::insert::pinned_elements`,
-    /// #1399 9k). The read pins the buffer over the loop, by its count or,
-    /// where it borrows, by its span, so the reference addresses no storage
-    /// of the read's own and the loop runs no `IsUnique`. The checker
-    /// never sets it (invariant 22).
-    pub const PINS: u32 = 32;
+    // Bit 32 was the builtin list's pinned element reference; unused.
     /// Set by insertion: a `LOCAL` argument of a suspending call made cold
     /// whose frame only awaits in the caller's root
     /// (`own::lent`, #1355). The passes keep its local alive over those
@@ -1116,50 +1076,6 @@ pub mod ref_word {
     /// Set by `own::storage::settle`: an argument collection passes by
     /// value (§23.40), a read of its place.
     pub const PROMOTED: u32 = 128;
-}
-
-/// An `IsUnique`'s data word b (`docs/compiler/tir-v2.md`, "Hoisting"): 0
-/// for one that stands at its change, as insertion writes it.
-pub mod unique_word {
-    /// Hoisted out of the loop that follows it in its block: it runs only
-    /// when that loop's entry test lets the loop in, once before it.
-    pub const HOISTED: u32 = 1;
-    /// Initialize a loop decision, without making its buffer unique yet.
-    pub const DEFERRED_INIT: u32 = 5;
-    /// Initialize a deferred decision whose successful buffer stays stable.
-    pub const DEFERRED_CACHE: u32 = 7;
-    /// Make unique on the first reached write, then reuse that decision.
-    pub const DEFERRED: u32 = 6;
-    /// Of all of a fresh-buffer place (`own::hoist::fresh_buffers`), whose
-    /// buffer nothing else can hold: always unique, so no check runs.
-    pub const FRESH: u32 = 3;
-    /// Of all of a local an earlier `IsUnique` of its block already made
-    /// unique, with nothing between that can share the buffer
-    /// (`own::hoist::repeats`): no check runs. This decision precedes
-    /// hoisting, which may later move its earlier check out of the loop.
-    pub const REPEAT: u32 = 4;
-    /// Hoisted out of the loop that follows it, where an earlier hoisted
-    /// (or carried) check of the same place word in its block already
-    /// made the buffer unique if its loop's entry test let it run, with
-    /// nothing between that can add an owner (`own::hoist::carries`). It
-    /// runs where it stands, and only when that earlier check did not:
-    /// the backend keeps one flag per place word, cleared before each
-    /// hoisted check's guard and set by every check that runs.
-    pub const CARRIED: u32 = 8;
-}
-
-/// A `Drop`'s data word b: its reason (`own::Reason::from_word`) and flags.
-pub mod drop_word {
-    /// Of all of a buffer this body allocated that nothing else holds
-    /// (`own::hoist::fresh_buffers`, #2201), held on every path reaching
-    /// the drop (`own::hoist::mark_fresh_drops`, #2517): it frees it with
-    /// no test, as Swift's SIL ends an unshared `alloc_ref` in `dealloc_ref`.
-    pub const FRESH: u32 = 1 << 4;
-    /// Whether word `w`, which may be `NONE`, has [`FRESH`].
-    #[must_use]
-    pub fn fresh(w: u32) -> bool {
-        w != super::NONE && w & FRESH != 0
-    }
 }
 
 /// How a `Read` reads its place (its `Meta` word b;
@@ -1435,21 +1351,6 @@ pub struct Body {
     /// one row per point. A pass output: empty in the checker's TIR
     /// (invariant 22); the wire's owned section.
     pub cancel: Vec<(u32, u32)>,
-    /// The hoisting pass's stable list places (`docs/compiler/tir-v2.md`,
-    /// "Hoisting"): per row, a `Loop` and a place word of a list whose
-    /// header and buffer nothing in the loop replaces, so `hd_opt::prove`
-    /// may root the loop's accesses at its header and keep its length in
-    /// a local. The
-    /// place is rooted at a local, with fields and dereferences only.
-    /// Then the list's region around the loop: the last instruction
-    /// before the loop and the first after it that may change the list
-    /// (`NONE`: none), so it keeps its length from any instruction past the
-    /// first through any statement holding the loop that ends before the
-    /// second. Last, 1 when the loop keeps the buffer too, 0 when it keeps
-    /// only the length (an `IsUnique` in it may copy the buffer). Sorted,
-    /// each row once. A pass output: empty in the checker's TIR
-    /// (invariant 22); the wire's owned section.
-    pub stable_lists: Vec<[u32; 5]>,
     /// Unary RC forwarding identities: (wrapper/construction, source Read).
     /// Sorted ownership-pass output. Single-hop scopes/coercions need no row;
     /// read modes remain authoritative for whether the identity is borrowed.
@@ -1764,19 +1665,6 @@ impl Body {
                 p.whole() && matches!(p.root, Root::Global(..)) && stored(s)
             }
         })
-    }
-
-    /// Whether value `v` is a `for x in &xs` loop's element reference
-    /// into the list a read pins over the loop (`ref_word::PINS`,
-    /// `Ref [%h [%i]]`).
-    #[must_use]
-    pub fn pinned_element_ref(&self, v: usize) -> bool {
-        self.tags.get(v) == Some(&Tag::Ref)
-            && self.data[v][1] & ref_word::PINS != 0
-            && self
-                .view(self.data[v][0])
-                .value()
-                .is_some_and(|h| self.tags[h as usize] == Tag::Read)
     }
 
     /// Whether `v` forwards borrowed bits through a same-value coercion,
@@ -2248,20 +2136,19 @@ impl Body {
                 | Tag::ItemRef
                 | Tag::Read
                 | Tag::Ref
-                | Tag::IsUnique
                 | Tag::Store
         );
         outlined.then(|| slot_words(self, i, |s| matches!(s, Word::Value(_))))
     }
 
     /// Decodes a place word ([`place`]); `None` when it is malformed: a
-    /// record out of range, an unknown root kind, a projection with stray
-    /// payload bits, or an element with no index word.
+    /// record out of range, an unknown root kind, or a projection with
+    /// stray payload bits or of the unused kind.
     #[must_use]
     pub fn decode_place(&self, word: u32) -> Option<Place> {
         use place::{
-            BARE_LOCAL, PROJ_DEREF, PROJ_ELEM, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT,
-            ROOT_GLOBAL, ROOT_LOCAL, ROOT_PTR, ROOT_VALUE,
+            BARE_LOCAL, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT, ROOT_GLOBAL,
+            ROOT_LOCAL, ROOT_PTR, ROOT_VALUE,
         };
         if word & BARE_LOCAL != 0 {
             return Some(Place::local(LocalId::from_raw(word & !BARE_LOCAL)));
@@ -2284,13 +2171,6 @@ impl Body {
             proj.push(match (w & PROJ_KIND, w & PROJ_INDEX) {
                 (PROJ_FIELD, k) => Proj::Field(k),
                 (PROJ_DEREF, 0) => Proj::Deref,
-                (PROJ_ELEM, _) => {
-                    let [index, more @ ..] = rest else {
-                        return None;
-                    };
-                    rest = more;
-                    Proj::Elem(Ref(*index))
-                }
                 (PROJ_VARIANT, k) => Proj::Variant(k),
                 _ => return None,
             });
@@ -2373,19 +2253,6 @@ impl Body {
         let p = (self.tags[i] == tag).then(|| self.view(self.data[i][0]))?;
         match p.root {
             Root::Value(v) | Root::Const(v) => Some((v, p.steps(self))),
-            _ => None,
-        }
-    }
-
-    /// The list value and the index value element read `i` reads: a
-    /// `Read` of a value root with one element projection, `[%l [%i]]`,
-    /// a slot of the buffer of the list header `%l`. It decodes the record
-    /// in place. `None` for any other instruction or place.
-    #[must_use]
-    pub fn element_read(&self, i: usize) -> Option<(u32, u32)> {
-        let (list, mut s) = self.value_steps(i, Tag::Read)?;
-        match (s.next()?, s.next()) {
-            (Proj::Elem(index), None) => Some((list, index.0)),
             _ => None,
         }
     }
@@ -2596,13 +2463,6 @@ impl TirBuilder {
             place::PROJ_VARIANT | variant,
             place::PROJ_FIELD | k,
         ]);
-        self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
-    }
-
-    /// `Read [%list [%index]]`: the element at `index` of the list header
-    /// `list`, bounds-checked, mode `use`.
-    pub fn element(&mut self, list: Ref, index: Ref, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.record(&[place::ROOT_VALUE, list.0, place::PROJ_ELEM, index.0]);
         self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
     }
 
@@ -3273,8 +3133,6 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
             | Tag::LoanEnd
             | Tag::Retain
             | Tag::Release
-            | Tag::MakeUnique
-            | Tag::IsUnique
             | Tag::FlagSet
             | Tag::FlagClear
             | Tag::Box => {
@@ -3284,7 +3142,6 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
                 "a `Ref` that takes its local's count before the passes".to_owned()
             }
             Tag::Ref if w & ref_word::FRAME != 0 => "a frame `Ref` before the passes".to_owned(),
-            Tag::Ref if w & ref_word::PINS != 0 => "a pinning `Ref` before the passes".to_owned(),
             Tag::Ref if w & ref_word::LENT != 0 => "a lent `Ref` before the passes".to_owned(),
             Tag::Scope if w == NONE => "a cleanup suite's copy before the passes".to_owned(),
             _ => continue,
@@ -3312,18 +3169,16 @@ fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
     if !b.exit_drops.is_empty()
         || !b.storage.is_empty()
         || !b.cancel.is_empty()
-        || !b.stable_lists.is_empty()
         || !b.anchors.is_empty()
     {
         errs.push(VerifyError {
             invariant: 22,
             inst: NONE,
             what: format!(
-                "{} exit drop, {} storage, {} cancel block, {} stable list and {} anchor rows before the ownership passes",
+                "{} exit drop, {} storage, {} cancel block and {} anchor rows before the ownership passes",
                 b.exit_drops.len(),
                 b.storage.len(),
                 b.cancel.len(),
-                b.stable_lists.len(),
                 b.anchors.len()
             ),
         });
@@ -4161,13 +4016,13 @@ mod tests {
             "[$3]",
             "[*$0 .0]",
             "[$1 .2 .0]",
-            "[*$0 [%5] .3]",
+            "[*$0 .2 .3]",
             "[*%3 .0]",
             "[*$4 .1]",
             "[$0 as .1 .0]",
             "[@7:9 .1]",
             "[%c2 * .1]",
-            "[**$2 .0 * [%c0]]",
+            "[**$2 .0 * .1]",
         ]
         .iter()
         .map(|t| t.parse().expect(t))
@@ -4192,10 +4047,10 @@ mod tests {
         assert_eq!(body.extra[word as usize..], [4, 0, 0, 1 << 30, 0]);
         assert_eq!(p.proj, [Proj::Deref, Proj::Field(0)]);
         // Leading dereferences print before the root, later ones after.
-        let p: Place = "[**$2 .0 * [%c0]]".parse().expect("place");
+        let p: Place = "[**$2 .0 * .1]".parse().expect("place");
         assert_eq!(p.proj[..3], [Proj::Deref, Proj::Deref, Proj::Field(0)]);
-        assert_eq!(p.to_string(), "[**$2 .0 * [%c0]]");
-        assert_eq!(p.values(), [super::Ref::konst(0).0]);
+        assert_eq!(p.to_string(), "[**$2 .0 * .1]");
+        assert!(p.values().is_empty());
         // A pointer's target: `[2, 4, %3]`.
         let p: Place = "[ptr %3]".parse().expect("place");
         let word = b.place(&p);
@@ -4212,75 +4067,13 @@ mod tests {
     }
 
     #[test]
-    fn an_unchecked_element_marks_one_access_and_decodes_as_its_place() {
-        use super::{Place, Tag, place};
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let p: Place = "[**$2 .0 * [%c0]]".parse().expect("place");
-        let word = b.place(&p);
-        let body = b.body_mut();
-        body.local_ty = vec![hd_types::Ty::VOID; 3];
-        // A `Read` and a `Store` share the record; a `Call` names no place.
-        for tag in [Tag::Read, Tag::Store, Tag::Call] {
-            body.tags.push(tag);
-            body.data.push([word, 0]);
-        }
-        let len = body.extra.len();
-        body.uncheck_elem(0, 3); // a dereference, not an element
-        body.uncheck_elem(2, 4); // not a place
-        assert_eq!(body.extra.len(), len);
-        body.uncheck_elem(0, 4);
-        assert!(body.elem_unchecked(0, 4));
-        assert!(!body.elem_unchecked(1, 4), "the shared record is copied");
-        assert!(!body.elem_unchecked(0, 5), "past the last step");
-        assert!(!body.elem_unchecked(2, 4));
-        assert_eq!(body.decode_place(body.data[0][0]).as_ref(), Some(&p));
-        let at = body.data[0][0] as usize;
-        assert_eq!(body.extra[at + 7], place::PROJ_ELEM | place::ELEM_UNCHECKED);
-    }
-
-    #[test]
-    fn a_rerooted_element_keeps_its_steps_and_marks_its_length() {
-        use super::{Place, Ref, Tag, place};
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let p: Place = "[*$0 [%c0] .1]".parse().expect("place");
-        let word = b.place(&p);
-        let body = b.body_mut();
-        body.local_ty = vec![hd_types::Ty::VOID];
-        for tag in [Tag::Read, Tag::Store, Tag::Read] {
-            body.tags.push(tag);
-            body.data.push([word, 0]);
-        }
-        body.data[2][0] = place::BARE_LOCAL; // `[$0]`: no element
-        body.uncheck_elem(1, 1);
-        let len = LocalId::from_raw(7);
-        let extra = body.extra.len();
-        body.reroot_elem(2, Ref(1), len);
-        assert_eq!(body.extra.len(), extra, "no element, no record");
-        body.reroot_elem(0, Ref(1), len);
-        body.reroot_elem(1, Ref(1), len);
-        let want: Place = "[%1 [%c0] .1]".parse().expect("place");
-        for i in [0, 1] {
-            assert_eq!(body.decode_place(body.data[i][0]).as_ref(), Some(&want));
-        }
-        assert_eq!(body.elem_len(0, 0), Some(len));
-        assert!(!body.elem_unchecked(0, 0));
-        assert_eq!(body.elem_len(1, 0), None, "a cleared check needs no length");
-        assert!(body.elem_unchecked(1, 0));
-        assert_eq!(
-            body.decode_place(word).as_ref(),
-            Some(&p),
-            "the shared record stays"
-        );
-    }
-
-    #[test]
     fn malformed_place_records_do_not_decode() {
-        use super::place::{PROJ_DEREF, PROJ_ELEM};
+        use super::place::PROJ_DEREF;
         let mut body = super::Body::new(DefId::from_raw(1), BodyKind::Fn);
         for (k, rec) in [
             vec![2, 5, 0],                 // root kind 5
             vec![3, 0, 0, PROJ_DEREF | 1], // a dereference with a payload
-            vec![3, 0, 0, PROJ_ELEM],      // an element with no index
+            vec![3, 0, 0, 2 << 30],        // the unused projection kind
             vec![1, 0],                    // a global root missing its type
             vec![9, 0, 0],                 // past the end of `extra`
         ]
@@ -4302,8 +4095,6 @@ mod tests {
         );
         let value: super::Place = "[%3 .0]".parse().expect("place");
         assert!(!value.writable());
-        let element: super::Place = "[%3 [%4] .0]".parse().expect("place");
-        assert!(element.writable());
     }
 
     #[test]
@@ -4332,19 +4123,14 @@ mod tests {
         };
         let b = sample();
         // The sample has one local and four instructions before its call.
-        assert!(place_errors(&b, 4, "[*$0 .1 [%2]]").is_empty());
-        assert!(place_errors(&b, 4, "[*%3 [%c0]]").is_empty());
+        assert!(place_errors(&b, 4, "[*$0 .1]").is_empty());
+        assert!(place_errors(&b, 4, "[*%3 .1]").is_empty());
         assert_eq!(place_errors(&b, 4, "[$1]"), [20], "no such local");
         assert_eq!(place_errors(&b, 4, "[*$7 .0]"), [20], "no such local");
         assert_eq!(
             place_errors(&b, 3, "[*%3 .0]"),
             [20],
             "root not yet defined"
-        );
-        assert_eq!(
-            place_errors(&b, 3, "[*$0 [%5]]"),
-            [20],
-            "index not yet defined"
         );
         assert_eq!(b.tags[0], Tag::Read);
         assert!(place_errors(&b, 0, "[ptr %c0]").is_empty());
@@ -4468,27 +4254,6 @@ mod tests {
         assert_eq!(body.value_operands(2), Some(vec![1]));
     }
 
-    /// A list element is a read of an element place rooted at the list
-    /// value, which `element_read` names; it is no projection step.
-    #[test]
-    fn element_reads_name_their_list_and_index() {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let xs = b.const_value(Ty::I32, 7);
-        let k = b.const_value(Ty::I32, 0);
-        let e = b.element(xs, k, Ty::I32, n);
-        let f = b.field(e, 0, Ty::I32, n);
-        let root = b.close_block(blk, Some(f), Ty::I32, n);
-        let body = b.finish(root, &[]).expect("verifies");
-        let place = body.decode_place(body.data[0][0]).expect("place");
-        assert_eq!(place.to_string(), "[%c0 [%c1]]");
-        assert_eq!(body.element_read(0), Some((xs.0, k.0)));
-        assert_eq!(body.read_step(0), None);
-        assert_eq!(body.element_read(1), None);
-        assert_eq!(body.value_operands(0), Some(vec![xs.0, k.0]));
-    }
-
     #[test]
     fn place_tags_verify_and_name_their_values() {
         let b = place_sample();
@@ -4592,8 +4357,7 @@ mod tests {
 
     fn statement(b: &mut TirBuilder, tag: Tag, place: &str, n: NodeIdx) {
         let word = b.place(&place.parse().expect("place"));
-        let w = if tag == Tag::IsUnique { 0 } else { NONE };
-        b.emit(tag, word, w, Ty::VOID, n);
+        b.emit(tag, word, NONE, Ty::VOID, n);
     }
 
     fn findings(errs: &[super::VerifyError]) -> Vec<(u8, u32)> {
@@ -4659,7 +4423,6 @@ mod tests {
         use super::ReadMode;
         let mut body = owned_body(|b, n| {
             read(b, "[$0]", ReadMode::Borrow, n);
-            statement(b, Tag::IsUnique, "[$1]", n);
             statement(b, Tag::Drop, "[$0]", n);
         });
         body.exit_drops
@@ -4873,18 +4636,13 @@ mod tests {
         let root = b.close_block(blk, Some(one), Ty::I32, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("ok");
         assert_eq!(body.len(), 1);
-        assert_eq!(Tag::ALL.len(), 55);
+        assert_eq!(Tag::ALL.len(), 53);
         assert!(
-            [9, 11, 24, 25, 39, 52, 53, u32::MAX]
+            [9, 11, 24, 25, 33, 39, 52, 53, 59, u32::MAX]
                 .into_iter()
                 .all(|n| Tag::from_u32(n).is_none())
         );
         assert_eq!(Tag::Release as usize, 58);
-        assert_eq!(Tag::MakeUnique as usize, 59);
-        assert_eq!(
-            Tag::MakeUnique.operands(),
-            (super::Op::Inst, super::Op::Record)
-        );
         assert!(
             Tag::ALL
                 .iter()

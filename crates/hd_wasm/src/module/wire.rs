@@ -458,7 +458,6 @@ wire_enum!(Helper {
         35 => ReleaseDrain,
         36 => RetainKnown,
         37 => ReleaseKnown,
-        38 => ReleaseFresh,
         40 => RetainFields { leaves, parts },
         41 => ReleaseSpilled { size, leaves, shim },
         42 => DropParts { leaves, parts },
@@ -852,7 +851,6 @@ wire_enum!(Reason {
     2 => LastUse,
     3 => Overwritten,
     4 => Cancelled,
-    5 => MayBeShared,
     6 => PointerLoan,
     7 => ByDesign,
     8 => Conservative(a),
@@ -1077,7 +1075,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 24;
+const VERSION: u32 = 25;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

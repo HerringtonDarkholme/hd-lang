@@ -196,8 +196,7 @@ fn target(rec: &[u32], s: Set) -> Option<u32> {
     only
 }
 
-/// One step of a key's place: an element's index is a constant, a scalar
-/// local's current value, or a value. `Len` is the length of the
+/// One step of a key's place. `Len` is the length of the
 /// collection the place holds, and `Cmp(other, signed)` the pair of the
 /// place and key `other`, ordered in the signed or unsigned domain, whose
 /// facts are [`compare`]'s.
@@ -206,16 +205,8 @@ enum Step {
     Field(u32),
     Deref,
     Variant(u32),
-    Elem(Index),
     Len,
     Cmp(u32, bool),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Index {
-    Const(u64),
-    Local(u32),
-    Value(u32),
 }
 
 /// A place a test reads, as a node of the body's place tree: a local or a
@@ -287,17 +278,11 @@ impl Keys {
                 }
                 _ => (false, false),
             };
-            let index = matches!(step, Step::Elem(Index::Local(l)) if self.moves(l));
             let node = Node {
                 mem: up.mem || mem || step == Step::Deref,
-                loc: up.loc || loc || index,
+                loc: up.loc || loc,
             };
             self.nodes.push(node);
-            if let Step::Elem(Index::Local(l)) = step
-                && let Some(w) = self.watched.get_mut(l as usize)
-            {
-                *w = true;
-            }
         }
         at
     }
@@ -1121,42 +1106,14 @@ impl<'a> Walk<'a> {
         let mut node = base;
         while let Some(p) = pending.pop() {
             charge(1);
-            let (step, read) = self.step(p, exposed)?;
-            if read != NONE {
-                since = earlier(since, read);
-            }
+            let step = match p {
+                Proj::Field(k) => Step::Field(k),
+                Proj::Deref => Step::Deref,
+                Proj::Variant(k) => Step::Variant(k),
+            };
             node = self.keys.child(node, step);
         }
         (tree.entry[since as usize] != NONE).then_some((node, since))
-    }
-
-    /// Projection `p` as a key step, and the row that reads the scalar
-    /// local an element index names (`NONE` for none).
-    fn step(&self, p: Proj, exposed: &[bool]) -> Option<(Step, u32)> {
-        let b = self.b;
-        let mut read = NONE;
-        let step = match p {
-            Proj::Field(k) => Step::Field(k),
-            Proj::Deref => Step::Deref,
-            Proj::Variant(k) => Step::Variant(k),
-            Proj::Elem(ix) => Step::Elem(match ix.as_inst() {
-                None => {
-                    let row = (ix.0 & !Ref::CONST_BIT) as usize;
-                    Index::Const(b.consts.get(row)?.1)
-                }
-                Some(j) => match b.local_read(j.0 as usize) {
-                    Some(l)
-                        if !exposed.get(l.idx()).copied().unwrap_or(true)
-                            && b.local_ty[l.idx()].0 < Ty::STRING.0 =>
-                    {
-                        read = j.0;
-                        Index::Local(l.raw())
-                    }
-                    _ => Index::Value(j.0),
-                },
-            }),
-        };
-        Some((step, read))
     }
 
     fn fresh(&mut self) -> u32 {
