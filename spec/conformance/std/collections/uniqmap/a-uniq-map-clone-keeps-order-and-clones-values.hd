@@ -2,7 +2,7 @@
 # expect-stdout: b 0 d 0
 # expect-stdout: b 1 d 0
 # expect-stdout: 2 true
-# Spec std/collections Map: std-collections.map.clone.
+# Spec std/collections Map: std-collections.map.clone-members.
 
 fn show(map: &Map[string, List[i32]]) -> string:
     let out = ""

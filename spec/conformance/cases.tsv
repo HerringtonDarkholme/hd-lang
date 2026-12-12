@@ -6202,6 +6202,7 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/local-refer
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-short.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-call-through-a-function-value-passes-what-outlives-the-written-lifetime.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/a-function-value-called-at-its-written-lifetime-runs-with-the-argument.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/a-function-value-a-generic-call-returns-runs-at-its-written-lifetime.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-copy.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-reassigned.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-field.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
@@ -6237,6 +6238,7 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/local-refer
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-function-result.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-tuple.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-list-element.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-through-a-generic-result.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-in-optional.hd	type	reject:local-reference-escapes	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-from-every-source-pass-at-the-written-lifetime.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-value-written-lifetime-nested-type.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
@@ -8370,7 +8372,7 @@ lang/references/clone/optionals-and-results-clone-their-payload.hd	runtime	accep
 lang/references/clone/a-relaxed-parameter-has-no-clone.hd	type	reject:unknown-method	lang/13-values-and-references.md#r-ref.clone.copy.parameter
 lang/references/clone/a-mut-reference-is-not-clone.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.clone.mut-reference
 std/collections/uniqlist/a-uniq-list-clones-each-element.hd	runtime	accept	std/collections.md#r-std-collections.list.clone
-std/collections/uniqmap/a-uniq-map-clone-keeps-order-and-clones-values.hd	runtime	accept	std/collections.md#r-std-collections.map.clone
+std/collections/uniqmap/a-uniq-map-clone-keeps-order-and-clones-values.hd	runtime	accept	std/collections.md#r-std-collections.map.clone-members
 lang/traits/trait-implementations/implementation-ownership/a-reference-to-an-owned-type-is-an-owned-target.hd	runtime	accept	lang/09-traits.md#r-trait.own.fundamental
 lang/traits/trait-implementations/implementation-ownership/a-reference-to-a-std-type-is-an-orphan-target.hd	type	reject:orphan-impl	lang/09-traits.md#r-trait.own.orphan
 lang/references/dependent-results/lifetime-implementation-targets/a-reference-target-gives-a-by-value-self-its-lifetime.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.impl-target
@@ -8405,11 +8407,12 @@ lang/modules/module-initialization/init-constant-binding-is-initialized-before-i
 lang/modules/module-initialization/init-constant-binding-starts-each-test-at-its-value.hd	runtime	accept	lang/10-modules.md#r-module.init.constant
 lang/modules/module-initialization/init-constant-expression-overflow-is-an-error.hd	type	reject:const-evaluation-failed	lang/10-modules.md#r-module.init.constant
 lang/functions/parameters/parameter-default-moves-an-earlier-list.hd	type	reject:move-out-of-place	lang/07-functions.md#r-fn.default.earlier-borrows
-std/collections/set-deque-and-heap-values/clones-of-unit-tuple-and-deque-collections-release-each-copy-once.hd	runtime	accept	std/collections.md#r-std-collections.map.clone
+std/collections/set-deque-and-heap-values/clones-of-unit-tuple-and-deque-collections-release-each-copy-once.hd	runtime	accept	std/collections.md#r-std-collections.map.clone-members
 lang/annotations/typed-derivation/walk-describe-and-build/every-build-borrows-one-variant-directory.hd	runtime	accept	lang/14-annotations.md#r-annot.build.variant-directory
 lang/references/conversions/a-counted-receiver-lent-to-self-is-released-once-wherever-it-is-held.hd	runtime	accept	lang/13-values-and-references.md#r-ref.convert.lend
 std/validate/coverage/set-validation-visits-invalid-elements.hd	runtime	accept	std/validate.md#r-std-validate.trait.decl
 std/validate/coverage/deque-validation-visits-invalid-elements.hd	runtime	accept	std/validate.md#r-std-validate.trait.decl
+std/collections/set-deque-and-heap-values/collection-clone-bounds.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

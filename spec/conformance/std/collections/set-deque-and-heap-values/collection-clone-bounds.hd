@@ -1,0 +1,52 @@
+# test: collection Clone bounds require Clone payloads and explicit clones own later mutations
+# Spec std/collections: std-collections.struct.value, std-collections.map.clone-members.
+use std.collections.{Deque, Heap, Set}
+use std.testing.assert_equal
+
+@derive(Clone, Eq, Hash)
+struct Key:
+    parts: List[usize]
+
+fn clone_heap[T < Clone & Ord](value: &Heap[T]) -> Heap[T]:
+    value.clone()
+
+fn clone_deque[T < Clone](value: &Deque[T]) -> Deque[T]:
+    value.clone()
+
+fn clone_set[T < Clone & Eq & Hash](value: &Set[T]) -> Set[T]:
+    value.clone()
+
+fn clone_map[K < Clone & Eq & Hash, V < Clone](value: &Map[K, V]) -> Map[K, V]:
+    value.clone()
+
+pub fn main() -> void:
+    let mut heap = Heap::[i32].new()
+    heap.push(3)
+    heap.push(1)
+    let mut heap_copy = clone_heap(&heap)
+    heap_copy.push(7)
+    assert_equal(heap.pop(), .Some(3), reason="the original heap keeps its maximum")
+    assert_equal(heap_copy.pop(), .Some(7), reason="the clone owns its mutation")
+    assert_equal(heap.len(), 1)
+    assert_equal(heap_copy.len(), 2)
+
+    let mut deque = Deque::[List[string]].new()
+    deque.push_back(["before"])
+    let mut deque_copy = clone_deque(&deque)
+    let mut copied_values = deque_copy.pop_front().expect("cloned element")
+    copied_values.push("after")
+    original_values := deque.pop_front().expect("original element")
+    assert_equal(&original_values, &["before"], reason="noncopyable deque payload is cloned")
+    assert_equal(&copied_values, &["before", "after"])
+
+    let mut set = Set::[string].new()
+    _ := set.insert("before")
+    let mut set_copy = clone_set(&set)
+    _ := set_copy.insert("after")
+    assert_equal(set.len(), 1)
+    assert_equal(set_copy.len(), 2)
+
+    empty := Map::[Key, List[string]].new()
+    empty_copy := clone_map(&empty)
+    assert_equal(empty.len(), 0)
+    assert_equal(empty_copy.len(), 0, reason="noncopyable Clone keys satisfy Map Clone")

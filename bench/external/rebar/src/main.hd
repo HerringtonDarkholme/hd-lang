@@ -181,9 +181,9 @@ fn regex_redux(config: &Config) -> (i64, string):
     let seq = compile(config, ">[^\n]*\n|\n").replace_all(config.haystack, "")
     clen := seq.len()
     let mut lines: List[string] = []
-    for variant in REDUX_VARIANTS:
-        lines.push("$variant ${count(&compile(config, variant), seq)}")
-    for (pattern, replacement) in REDUX_SUBSTITUTIONS:
+    for variant in &REDUX_VARIANTS:
+        lines.push("$variant ${count(&compile(config, *variant), seq)}")
+    for (pattern, replacement) in &REDUX_SUBSTITUTIONS:
         seq = compile(config, pattern).replace_all(seq, replacement)
     (i64(seq.len()), "${lines.join("\n")}\n\n${config.haystack.len()}\n$clen\n${seq.len()}")
 
@@ -228,7 +228,7 @@ pub fn main!() -> void $ Console + ConsoleInput + Clock:
         .Ok(text) => text
         .Err(error) => panic("cannot read the KLV input: $error")
     config := parse_config(raw)
-    let .Some(model) = MODELS.index_of(config.model) else:
+    let .Some(model) = MODELS.index_of(&config.model) else:
         panic("unrecognized benchmark model `${config.model}`")
     if config.model == "regex-redux":
         eprintln(regex_redux(&config)._1)
@@ -254,7 +254,7 @@ tests:
             max_warmup_iters: 0,
             max_warmup_time_ms: 0,
         }
-        index := MODELS.index_of(model).unwrap()
+        index := MODELS.index_of(&model).unwrap()
         Bench { regex: compile(&config, pattern), config, model: index }.verify()
 
     it("parses KLV items by byte length, a newline inside a value included"):

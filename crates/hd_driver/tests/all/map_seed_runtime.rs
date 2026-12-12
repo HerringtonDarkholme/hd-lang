@@ -186,9 +186,8 @@ function run(seed) {{
   // Keep them once; raw reads do not manufacture local-reference lifetimes.
   const slots = Object.fromEntries(['map_slot', 'peer_slot', 'copy_slot', 'uniq_slot', 'uniq_peer_slot'].map(name => [name, guest[name]()]));
   const memory = () => new DataView(guest.heap.buffer);
-  const pointer = (slot) => memory().getUint32(slots[slot], true);
-  const mapSeed = (slot) => memory().getBigUint64(pointer(slot) + 24, true);
-  const uniqSeed = (slot) => memory().getBigUint64(slots[slot] + {uniq_seed}, true);
+  const mapSeed = (slot) => memory().getBigUint64(slots[slot] + {uniq_seed}, true);
+  const uniqSeed = mapSeed;
   const a = mapSeed('map_slot'), b = mapSeed('peer_slot'), emptyCopy = mapSeed('copy_slot');
   const u = uniqSeed('uniq_slot'), v = uniqSeed('uniq_peer_slot');
   const trace = [a, b, emptyCopy, u, v];
@@ -198,17 +197,15 @@ function run(seed) {{
   guest.map_remove(77); guest.map_remove(1);
   assert.equal(mapSeed('map_slot'), a, 'missing or nonlast removal must not refresh');
   guest.map_copy();
-  const shared = pointer('copy_slot');
-  assert.equal(mapSeed('copy_slot'), a);
+  assert.equal(mapSeed('copy_slot'), a, 'a clone keeps the seed');
   guest.map_insert(3);
-  assert.notEqual(pointer('map_slot'), shared, 'insertion must make the shared table unique');
-  assert.equal(mapSeed('map_slot'), a, 'COW must preserve the seed');
+  assert.equal(mapSeed('map_slot'), a, 'insertion after a clone must preserve the seed');
   guest.map_remove(2);
   assert.equal(mapSeed('map_slot'), a);
   guest.map_remove(3);
   const fresh = mapSeed('map_slot'); trace.push(fresh);
   assert.notEqual(fresh, a, 'last removal must refresh');
-  assert.equal(mapSeed('copy_slot'), a, 'refresh must not change a COW peer');
+  assert.equal(mapSeed('copy_slot'), a, 'refresh must not change a clone');
   guest.map_insert(4); assert.equal(mapSeed('map_slot'), fresh);
   guest.map_remove(4); trace.push(mapSeed('map_slot'));
   assert.equal(mapSeed('peer_slot'), b);
