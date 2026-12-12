@@ -3,6 +3,7 @@
 # expect-stdout: before:one:copy
 # expect-stdout: after:two:9:3.5
 # expect-stdout: before:one:7:2.5
+@derive(Clone)
 struct Record:
     label: string
     tags: List[string]
@@ -17,7 +18,7 @@ impl Caption for Record:
         "${self.label}:${self.tags[0]}:${self.id}:${self.weight}"
 
 fn copy(source: &Record) -> Record:
-    *source
+    (*source).clone()
 
 fn store(target: &mut Record, replacement: Record) -> void:
     *target = replacement

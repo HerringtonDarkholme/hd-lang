@@ -7,8 +7,6 @@ lang/control-flow/for-loops/map-loop-mutable-entry-references.hd	#3076	node@dev	
 lang/control-flow/for-loops/map-loop-mutable-entry-references.hd	#3076	node@optimized	#3059 migration: non-reassignable-parameter-binding
 lang/control-flow/for-loops/map-loop-shared-entry-references.hd	#3081		#3059 migration: type-mismatch
 lang/control-flow/for-loops/readonly-loop-element-mutation.hd	#3093	wasmtime@dev	#3059 migration: no-diagnostic
-lang/control-flow/match-expressions/a-second-match-on-a-place-reads-the-variant-it-holds-then.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-lang/control-flow/match-expressions/a-second-match-on-a-place-reads-the-variant-it-holds-then.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
 lang/expressions/postfix-expressions/calls/spread-after-tuple-vararg-arguments.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076	node@dev	#3059 migration: use-of-moved-value
@@ -17,10 +15,6 @@ lang/expressions/postfix-expressions/indexing/index-traits-run.hd	#3081	node@opt
 lang/expressions/postfix-expressions/indexing/map-put-keeps-its-key-copy.hd	#3076		#3059 migration: invalid-assignment-target
 lang/expressions/primary-expressions/map-literal-and-comprehension-order.hd	#3081		#3059 migration: type-mismatch
 lang/expressions/unary-and-binary-operators/invalid-shift.hd	#3081		#3059 migration: const-evaluation-failed
-lang/expressions/unary-and-binary-operators/ordering/readonly-element-calls-preserve-cow-snapshots.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-lang/expressions/unary-and-binary-operators/ordering/readonly-element-calls-preserve-cow-snapshots.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-lang/functions/crossing-closures/crossing-send-captures-cross-unique.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-lang/functions/crossing-closures/crossing-send-captures-cross-unique.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 lang/functions/declarations/impl-trait-nested-no-lift-map.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 lang/functions/function-types-and-values/a-function-value-spread-keeps-its-arguments-and-row.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/functions/function-types-and-values/args-binds-tuples-of-every-arity.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
@@ -37,14 +31,8 @@ lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-o
 lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3076	node@optimized	#3059 migration: conflicting-access
 lang/references/dependent-results/a-pointer-loan-keeps-its-independent-owner-owned-copy.hd	#3076		#3059 migration: conflicting-access
 lang/references/element-references/element-reference-length-argument.hd	#3076	wasmtime@dev	#3059 migration: conflicting-access
-lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		#3059 migration: use-of-moved-value
 lang/references/moves/copy-list-literal-of-mut-holder.hd	#3076	wasmtime@dev	#3059 migration: move-out-of-place
-lang/references/places-and-new-objects/reference-field-stores-preserve-rhs-alias-writes.hd	#3076		#3059 migration: move-out-of-place
-lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@dev	#3059 migration: move-out-of-place
-lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3081		#3059 migration: not-writable
-lang/references/writing-through-a-reference/disjoint-parameters-keep-their-buffers-apart.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-lang/references/writing-through-a-reference/disjoint-parameters-keep-their-buffers-apart.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 lang/requirements/cancellation/nested-waker-cancellation-reuse.hd	#3076		#3059 migration: conflicting-access
 lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3081	node@dev	#3059 migration: runtime-exit
 lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
@@ -62,21 +50,10 @@ lang/traits/runtime-type-identity/typeid-qualified-trait-name.hd	#3081	node@dev	
 lang/traits/runtime-type-identity/typeid-qualified-trait-name.hd	#3081	node@optimized	#3059 migration: runtime-exit
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-rest-list-of-floats-is-no-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unbounded-generic-member-is-no-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
-lang/types/collection-values/a-list-a-callee-stores-at-top-level-is-a-copy.hd	#3076		#3059 migration: move-out-of-place
-lang/types/collection-values/a-list-literal-in-a-function-builds-a-fresh-list-each-call.hd	#3076		#3059 migration: move-out-of-place
 lang/types/collection-values/a-match-binding-of-a-map-list-keeps-its-value.hd	#3081		#3059 migration: unsatisfied-trait-bound
-lang/types/collection-values/a-push-through-a-map-value-with-a-computed-key-keeps-every-element.hd	#3076		#3059 migration: use-of-moved-value
 lang/types/collection-values/capture-loop-binding-element.hd	#3081	node@dev	#3059 migration: type-mismatch
 lang/types/collection-values/capture-loop-binding-element.hd	#3081	node@optimized	#3059 migration: type-mismatch
-lang/types/collection-values/list-copy-independent.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-lang/types/collection-values/list-copy-independent.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-lang/types/collection-values/list-element-places.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-lang/types/collection-values/list-element-places.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-lang/types/collection-values/list-push-with-room-keeps-values.hd	#3076		#3059 migration: use-of-moved-value
-lang/types/collection-values/map-value-field-write.hd	#3076		#3059 migration: use-of-moved-value
 lang/types/collection-values/readonly-reference-loop-keeps-snapshots.hd	#3081		#3059 migration: unsatisfied-trait-bound
-lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076		#3059 migration: use-of-moved-value
-lang/types/collection-values/value-argument-sibling-change.hd	#3076		#3059 migration: use-of-moved-value
 lang/types/map-key-types/float-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/generic-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/invalid-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
@@ -102,7 +79,6 @@ std/cli/typed-records/cli-derived-records.hd	#3081	node@dev	#3059 migration: run
 std/cli/typed-records/cli-derived-records.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/cli/typed-records/cli-derived-subcommands.hd	#3081		#3059 migration: runtime-exit
 std/cli/typed-records/cli-positional-fact.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
-std/cmp/derived-ordering/readonly-comparison-parameter-lifetimes.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-helpers/list-sorted-by-key.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/list-fill.hd	#3081		List.fill still requires Copy elements; nested List[string] is !Copy
 std/collections/list-methods/list-slice-mutable.hd	#3081	node@optimized	#3059 migration: internal-error
@@ -116,9 +92,6 @@ std/collections/map-methods/map-get-mut-hashes-once.hd	#3076	node@optimized	#305
 std/collections/map-methods/map-probe-hashes-once.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/set/set-parity-algebra.hd	#3081	node@dev	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
 std/collections/set/set-parity-algebra.hd	#3081	node@optimized	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
-std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/collections/uniqlist/masked-ring-indices-read-every-slot.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/uniqlist/uniq-list-basic-api.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081	node@dev	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081	node@optimized	#3059 migration: unknown-method
@@ -152,9 +125,7 @@ std/iter/collection-cursors/list-cursor-retains-source-and-counted-values.hd	#30
 std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	#3081	node@dev	#3059 migration: unknown-method
 std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/iter/iterator-adapters/iterator-flat-map-iterable.hd	#3081		#3059 migration: unknown-import
-std/iter/iterator-adapters/iterator-handle-reference.hd	#3076		#3059 migration: use-of-moved-value
 std/iter/value-consuming-methods/iterator-callback-rows.hd	#3081	wasmtime@dev	#3059 migration: unknown-import
-std/iter/value-consuming-methods/local-reference-dot-last-progress.hd	#3076		#3059 migration: use-of-moved-value
 std/json/typed-json/json-map-key-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-mismatch
 std/json/writing/json-rest-collisions.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
@@ -247,3 +218,8 @@ std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Cop
 std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 lang/references/element-references/element-reference-length-argument.hd	#3081	node	Conformance rejects the conflicting-access diagnostic set in all three Node profiles
 lang/types/transparent-aliases-and-newtypes/newtype-map-key-without-hash.hd	#3081	node	#3059 migration: unsatisfied-trait-bound diagnostic judgment fails (Tag does not implement Eq)
+lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
+lang/functions/crossing-closures/crossing-send-captures-cross-unique.hd	#3076	node@dev	explicit Send capture snapshots produce incorrect stdout in dev; optimized passes
+lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized	Collect invariant: Read copy of non-Copy Dir after explicit Clone
+lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized+checked	Collect invariant: Read copy of non-Copy Dir after explicit Clone
+lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@optimized+checked	explicit cloned reference record exits at runtime; dev and optimized pass

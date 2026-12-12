@@ -63,18 +63,18 @@ tests:
         assert_equal(value.pair.a, +42, reason="the projected field view forwards its store")
         assert_equal(value.pair.b, +9, reason="the view keeps the RHS alias write")
         assert_equal(value.text, "kept", reason="the unrelated string stays alive")
-        assert_equal(value.items, ["old"], reason="the unrelated collection is preserved")
+        assert_equal(&value.items, &["old"], reason="the unrelated collection is preserved")
 
     it("a stored collection keeps its own value copy"):
         value := &mut Nested { pair: Pair { a: +1, b: +2 }, text: "kept", items: [] }
         let mut source = ["first"]
-        assign_items(value, source)
+        assign_items(value, source.clone())
         source.push("caller")
         value.items.push("field")
         assert_equal(source, ["first", "caller"], reason="the caller owns its list header")
         assert_equal(
-            value.items,
-            ["first", "field"],
+            &value.items,
+            &["first", "field"],
             reason="the assigned field owns a separate list header",
         )
         assert_equal(value.text, "kept", reason="the neighboring string is preserved")
