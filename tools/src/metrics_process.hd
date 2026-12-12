@@ -70,15 +70,9 @@ pub fn parse_command!(text: string, base: Path) -> Result[HdCommand, ToolError] 
 @error
 pub enum InvocationError:
     @error("$error")
-    Start(
-        @from
-        error: ProcessError,
-    )
+    Start(@from error: ProcessError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 fn attempt!(
     hd: &HdCommand,

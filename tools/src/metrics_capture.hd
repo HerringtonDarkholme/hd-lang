@@ -28,10 +28,7 @@ enum CaptureError:
     @error("$error")
     Operation(error: ToolError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 fn drain!(source: &mut dyn ChildOutput, into: &mut List[u8]) -> Result[void, ToolError]:
     while true:
@@ -178,12 +175,7 @@ pub fn run!(
     variables.push(("NO_COLOR", .Some("1")))
     for edit in environment:
         variables.push(*edit)
-    command := box(Command {
-        program,
-        args: arguments,
-        current_dir: .Some(cwd),
-        env: variables,
-    })
+    command := box(Command { program, args: arguments, current_dir: .Some(cwd), env: variables })
     result := apply!(timeout(Duration::seconds(seconds), cleanup=1s), fn!() -> Result[
         ProcessOutput,
         CaptureError,
