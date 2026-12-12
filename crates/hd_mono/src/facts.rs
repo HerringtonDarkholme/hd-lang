@@ -7,7 +7,10 @@
 //! and projection words); mutable or multiply stored roots are unknown.
 
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_tir::ir::{Body, Coercion, LocalStores, NONE, PlaceRoot, Proj, Ref, Tag, ref_word};
+use hd_tir::ir::u32_of;
+use hd_tir::ir::{
+    Body, Callee, Coercion, LocalStores, NONE, PlaceRoot, Proj, Ref, Tag, Topology, ref_word,
+};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 mod collect;
@@ -21,7 +24,41 @@ pub trait SourceEnv {
     fn fact_value_type(&self) -> Option<Ty> {
         None
     }
+    /// `FromListLiteral`'s `literal_with_capacity` and `literal_push`, by
+    /// which a fact list is built ([`Builder`]).
+    fn fact_builder(&self) -> Option<Builder> {
+        None
+    }
     fn fact_type_hash(&self, ty: Ty) -> Hash128;
+    /// What a proof of a body reads besides it, `factory` for a metadata
+    /// factory's own body.
+    fn fact_shapes(&self, factory: bool) -> Shapes {
+        Shapes {
+            items: self.fact_items_type(),
+            facts: self.fact_value_type(),
+            factory,
+            builder: self.fact_builder(),
+        }
+    }
+}
+
+/// The list protocol a fact list is built by (`std-iter.literal.traits`):
+/// the trait methods that start a list and add one item to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Builder {
+    pub start: hd_base::DefId,
+    pub push: hd_base::DefId,
+}
+
+/// What [`Origins::analyze`] reads besides the body: the fact list type
+/// and the facts type, whether the body is a metadata factory's, and the
+/// protocol fact lists are built by.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Shapes {
+    pub items: Option<Ty>,
+    pub facts: Option<Ty>,
+    pub factory: bool,
+    pub builder: Option<Builder>,
 }
 
 pub struct Context<'a> {
@@ -48,7 +85,7 @@ pub fn prepare_sources(
         if let Some(source) = ready {
             let values = origins.analyze(
                 env.fact_pool(),
-                (env.fact_items_type(), env.fact_value_type(), true),
+                env.fact_shapes(true),
                 &|ty| env.fact_type_hash(ty),
                 &source,
                 &[],
@@ -245,8 +282,9 @@ impl Origins {
         id
     }
 
-    /// The slot of the fact of type identity `want` in the `Facts` that
-    /// `origin` is or, for a `find(&self)` receiver, borrows.
+    /// The slot of the fact of type number `want` among the facts at
+    /// `origin`, a `Facts` value or a reference to one: `None` when the
+    /// facts are unknown, `Some(None)` when none has that type.
     #[must_use]
     pub fn find(&self, origin: Origin, want: u32) -> Option<Option<usize>> {
         let origin = match self.nodes.get(origin as usize) {
@@ -330,18 +368,25 @@ impl Origins {
 
     /// `sources` contains only compiler-owned metadata factories, proved
     /// separately; an arbitrary user call never manufactures provenance.
+    ///
+    /// A fact list is the items its builder was given: the start call's
+    /// list at the fact list type, then the items of the pushes
+    /// [`built_lists`] finds on its local, in order.
     pub fn analyze(
         &mut self,
         pool: &InternPool,
-        types: (Option<Ty>, Option<Ty>, bool),
+        shapes: Shapes,
         type_hash: &dyn Fn(Ty) -> Hash128,
         body: &Body,
         params: &[Origin],
         sources: &HashMap<(hd_base::DefId, TyList), Origin>,
     ) -> Vec<Origin> {
         crate::work::fact_work(|work| work.proof_rows += 2 * body.len() as u64);
-        let (items_ty, facts_ty, factory) = types;
+        let (items_ty, facts_ty, factory) = (shapes.items, shapes.facts, shapes.factory);
         let stores = LocalStores::new(body);
+        let pushes = built_lists(body, &stores, &shapes);
+        let receiver = |i: usize| pushes.get(&u32_of(i)).is_some_and(|p| p.receiver);
+        let lists: hd_base::HashSet<usize> = pushes.values().map(|p| p.local).collect();
         let mut locals = vec![UNKNOWN; body.local_ty.len()];
         for (&local, &origin) in hd_tir::own::params(body).iter().zip(params) {
             locals[local as usize] = origin;
@@ -384,24 +429,8 @@ impl Origins {
                     }
                 }
             }
-            let mutates = body.tags[i] == Tag::Ref && b & ref_word::MUT != 0;
+            let mutates = body.tags[i] == Tag::Ref && b & ref_word::MUT != 0 && !receiver(i);
             if mutates && let Some(root) = roots[i] {
-                changed[root] = true;
-            }
-            if body.tags[i] == Tag::Intrinsic
-                && let Some(&receiver) = body.record(b).first()
-                && hd_tir::ir::IntrinsicOp::from_u32(a).is_some_and(|op| {
-                    matches!(
-                        op,
-                        hd_tir::ir::IntrinsicOp::ListPush
-                            | hd_tir::ir::IntrinsicOp::ListFill
-                            | hd_tir::ir::IntrinsicOp::ListReserve
-                            | hd_tir::ir::IntrinsicOp::MapSet
-                            | hd_tir::ir::IntrinsicOp::MapRemove
-                    )
-                })
-                && let Some(root) = roots.get(receiver as usize).copied().flatten()
-            {
                 changed[root] = true;
             }
         }
@@ -410,6 +439,9 @@ impl Origins {
                 *local = UNKNOWN;
             }
         }
+        // Each built list's items so far, and whether its local's origin
+        // lags them; a read brings it up to date.
+        let mut built: HashMap<usize, (Vec<Origin>, bool)> = HashMap::default();
         let mut values = vec![UNKNOWN; body.len()];
         let (from, breaks) = hd_tir::ir::buckets(body.len(), |i| {
             if body.tags[i] == Tag::Break {
@@ -427,8 +459,19 @@ impl Origins {
                 self.work += 1;
             }
             let [a, b] = body.data[i];
+            if !built.is_empty()
+                && matches!(body.tags[i], Tag::Read | Tag::Ref)
+                && let Some(PlaceRoot::Local(l)) = body.decode_place(a).map(|p| p.root)
+                && let Some((items, lags)) = built.get_mut(&l.idx())
+                && *lags
+            {
+                *lags = false;
+                locals[l.idx()] = self.items(items);
+            }
             let value = |v: u32| values.get(v as usize).copied().unwrap_or(UNKNOWN);
             let origin = match body.tags[i] {
+                // A push's receiver lends the list to the push alone.
+                Tag::Ref if receiver(i) => UNKNOWN,
                 Tag::Read | Tag::Ref => {
                     let origin = body.decode_place(a).map_or(UNKNOWN, |p| {
                         let root = match p.root {
@@ -464,9 +507,6 @@ impl Origins {
                 Tag::NewStruct | Tag::NewTuple => {
                     self.parts(body.record(b).iter().map(|&v| value(v)).collect())
                 }
-                Tag::NewList if a == NONE && items_ty == Some(body.ty[i]) => {
-                    self.items(&body.record(b).iter().map(|&v| value(v)).collect::<Vec<_>>())
-                }
                 Tag::Block => {
                     let exits = breaks[from[i] as usize..from[i + 1] as usize]
                         .iter()
@@ -497,15 +537,26 @@ impl Origins {
                 }
                 Tag::Coerce if body.same_value_coercion(i) => value(a),
                 Tag::RefDyn => value(a),
-                Tag::Call => body
-                    .callee(i)
-                    .and_then(|c| match c {
-                        hd_tir::ir::Callee::Item { def, targs } => {
-                            sources.get(&(def, targs)).copied()
-                        }
-                        hd_tir::ir::Callee::TraitMethod { .. } => None,
-                    })
-                    .unwrap_or(UNKNOWN),
+                Tag::Call if let Some(push) = pushes.get(&u32_of(i)) => {
+                    let item = value(push.item);
+                    if let Some((items, lags)) = built.get_mut(&push.local) {
+                        items.push(item);
+                        *lags = true;
+                    }
+                    UNKNOWN
+                }
+                Tag::Call => match body.callee(i) {
+                    Some(Callee::Item { def, targs }) => {
+                        sources.get(&(def, targs)).copied().unwrap_or(UNKNOWN)
+                    }
+                    Some(Callee::TraitMethod { method, .. })
+                        if shapes.builder.is_some_and(|bd| bd.start == method)
+                            && items_ty == Some(body.ty[i]) =>
+                    {
+                        self.items(&[])
+                    }
+                    _ => UNKNOWN,
+                },
                 Tag::DefaultCall => {
                     let r = body.record(a);
                     r.first()
@@ -524,11 +575,90 @@ impl Origins {
                 && stores.unique(local.idx()) == Some(b)
             {
                 locals[local.idx()] = value(b);
+                if lists.contains(&local.idx()) {
+                    built.insert(local.idx(), (Vec::new(), false));
+                }
             }
             values[i] = origin;
         }
         values
     }
+}
+
+/// One `literal_push` onto a list [`built_lists`] follows, keyed by its
+/// call and by its receiver's `&mut`.
+#[derive(Clone, Copy)]
+struct Push {
+    local: usize,
+    item: u32,
+    receiver: bool,
+}
+
+/// The pushes of the lists built in place by the list protocol: a local
+/// whose one store is the start call at the fact list type, then
+/// `literal_push` calls whose receiver is `&mut` of the whole local. Each
+/// push is in the store's own block and after it, so it runs once, in
+/// order, while the local lives. Any other `&mut` of the local makes it
+/// unknown, as for any local. Keyed by call and by receiver.
+///
+/// Cost: O(instructions) with one call record per call; the topology is
+/// built only for a body with a candidate push.
+fn built_lists(body: &Body, stores: &LocalStores, shapes: &Shapes) -> HashMap<u32, Push> {
+    let mut out = HashMap::default();
+    let (Some(builder), Some(items)) = (shapes.builder, shapes.items) else {
+        return out;
+    };
+    let method = |i: usize| match body.callee(i) {
+        Some(Callee::TraitMethod { method, .. }) => Some(method),
+        _ => None,
+    };
+    let mut topo: Option<Topology> = None;
+    for call in 0..body.len() {
+        if body.tags[call] != Tag::Call || method(call) != Some(builder.push) {
+            continue;
+        }
+        let &[receiver, item] = body.call_args(call) else {
+            continue;
+        };
+        let r = receiver as usize;
+        if body.tags.get(r) != Some(&Tag::Ref) || body.data[r][1] & ref_word::MUT == 0 {
+            continue;
+        }
+        let Some(place) = body.decode_place(body.data[r][0]) else {
+            continue;
+        };
+        let (PlaceRoot::Local(l), true) = (place.root, place.proj.is_empty()) else {
+            continue;
+        };
+        let &[(store, start)] = &stores[l.idx()] else {
+            continue;
+        };
+        let started = start != NONE
+            && body.tags[start as usize] == Tag::Call
+            && method(start as usize) == Some(builder.start)
+            && body.ty[start as usize] == items;
+        if !started || store as usize > call {
+            continue;
+        }
+        let topo = topo.get_or_insert_with(|| Topology::new(body));
+        if topo.blk[store as usize] != topo.blk[call] {
+            continue;
+        }
+        let push = Push {
+            local: l.idx(),
+            item,
+            receiver: false,
+        };
+        out.insert(u32_of(call), push);
+        out.insert(
+            receiver,
+            Push {
+                receiver: true,
+                ..push
+            },
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -575,7 +705,7 @@ mod tests {
             let body = body(width, 20, false);
             let values = origins.analyze(
                 &pool,
-                (None, None, false),
+                Shapes::default(),
                 &|t| Hash128(u128::from(t.0)),
                 &body,
                 &[fact],
@@ -605,7 +735,7 @@ mod tests {
         let body = body(1, 2, true);
         let values = origins.analyze(
             &pool,
-            (None, None, false),
+            Shapes::default(),
             &|t| Hash128(u128::from(t.0)),
             &body,
             &[fact],
@@ -629,7 +759,10 @@ mod tests {
         let empty = origins.items(&[]);
         let values = origins.analyze(
             &pool,
-            (Some(Ty::I32), None, false),
+            Shapes {
+                items: Some(Ty::I32),
+                ..Shapes::default()
+            },
             &|t| Hash128(u128::from(t.0)),
             &body,
             &[empty],
@@ -670,7 +803,10 @@ mod tests {
         let body = b.finish(root, &[]).expect("recursive carrier TIR");
         let values = origins.analyze(
             &pool,
-            (None, Some(Ty::I32), false),
+            Shapes {
+                facts: Some(Ty::I32),
+                ..Shapes::default()
+            },
             &|t| Hash128(u128::from(t.0)),
             &body,
             &[context],
@@ -811,11 +947,87 @@ mod tests {
         );
     }
 
+    /// A fact list built in place, `l := start(0)`, then `push(&mut l, a)`
+    /// and `push(&mut l, b)`, read as the body's value: the list of `a`'s
+    /// and `b`'s origins, in order. Another `&mut l` that is no push's
+    /// receiver leaves the list unknown.
+    #[test]
+    fn pushes_onto_a_started_list_build_its_items_in_order() {
+        for escapes in [false, true] {
+            let pool = InternPool::default();
+            let reference = pool.reference(Ty::I32, true, false);
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let syn = NodeIdx::NONE;
+            let params =
+                [0, 1].map(|k| b.local(Ty::I32, Symbol::from_raw(k), local_flags::PARAM, syn));
+            let list = b.local(Ty::I32, Symbol::from_raw(2), 0, syn);
+            let block = b.open_block();
+            let capacity = b.const_value(Ty::I32, 2);
+            let start = builder_call(&mut b, BUILDER.start, &[capacity], Ty::I32);
+            b.set(list, start, syn);
+            let at = b.place(&Place::local(list));
+            for p in params {
+                let receiver = b.emit(Tag::Ref, at, ref_word::MUT, reference, syn);
+                let item = b.get(p, Ty::I32, syn);
+                builder_call(&mut b, BUILDER.push, &[receiver, item], Ty::VOID);
+            }
+            if escapes {
+                let other = b.emit(Tag::Ref, at, ref_word::MUT, reference, syn);
+                builder_call(&mut b, DefId::from_raw(902), &[other], Ty::VOID);
+            }
+            let value = b.get(list, Ty::I32, syn);
+            let root = b.close_block(block, Some(value), Ty::I32, syn);
+            let body = b.finish(root, &[]).expect("built list TIR");
+            let mut origins = Origins::default();
+            let known =
+                [Ty::I32, Ty::BOOL].map(|t| origins.dynamic(&|t| Hash128(u128::from(t.0)), t));
+            assert_ne!(known[0], known[1]);
+            let values = origins.analyze(
+                &pool,
+                Shapes {
+                    items: Some(Ty::I32),
+                    builder: Some(BUILDER),
+                    ..Shapes::default()
+                },
+                &|t| Hash128(u128::from(t.0)),
+                &body,
+                &known,
+                &HashMap::default(),
+            );
+            let built = values[body.sub_root[0] as usize];
+            if escapes {
+                assert_eq!(origins.items_empty(built), None);
+            } else {
+                assert_eq!(origins.items_empty(built), Some(false));
+                assert_eq!([0, 1].map(|k| origins.field(built, k)), known);
+            }
+        }
+    }
+
     struct Graph {
         pool: InternPool,
         depth: u32,
         cyclic: bool,
         visits: std::cell::Cell<u32>,
+    }
+
+    /// The list protocol of the tests' fact lists, of type `i32`.
+    const BUILDER: Builder = Builder {
+        start: DefId::from_raw(900),
+        push: DefId::from_raw(901),
+    };
+
+    /// A call of `method`, a `BUILDER` method, of `args`.
+    fn builder_call(b: &mut TirBuilder, method: DefId, args: &[Ref], ty: Ty) -> Ref {
+        use hd_tir::ir::{Callee, ChoiceKind, Providers};
+        let callee = Callee::TraitMethod {
+            trait_: DefId::from_raw(899),
+            method,
+            self_ty: Ty::I32,
+            targs: TyList::EMPTY,
+            choice: (ChoiceKind::Bound, 0),
+        };
+        b.call(&callee, args, Providers::None, ty, NodeIdx::NONE)
     }
 
     fn factory(def: DefId, callee: Option<DefId>, width: usize) -> Body {
@@ -836,8 +1048,8 @@ mod tests {
                     NodeIdx::NONE,
                 )
             } else {
-                let fields = b.refs_record(&[]);
-                b.emit(Tag::NewList, NONE, fields, Ty::I32, NodeIdx::NONE)
+                let capacity = b.const_value(Ty::I32, 0);
+                builder_call(&mut b, BUILDER.start, &[capacity], Ty::I32)
             };
         }
         let root = b.close_block(block, Some(tail), Ty::I32, NodeIdx::NONE);
@@ -850,6 +1062,9 @@ mod tests {
         }
         fn fact_items_type(&self) -> Option<Ty> {
             Some(Ty::I32)
+        }
+        fn fact_builder(&self) -> Option<Builder> {
+            Some(BUILDER)
         }
         fn fact_type_hash(&self, ty: Ty) -> Hash128 {
             Hash128(u128::from(ty.0))

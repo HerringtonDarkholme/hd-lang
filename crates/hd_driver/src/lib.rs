@@ -15588,7 +15588,7 @@ impl ProgramEnv for Env<'_> {
         self.owned_instance(node)
     }
     fn is_fact_find(&self, def: DefId) -> bool {
-        self.run.level == hd_base::OptLevel::Optimized && def == self.run.known.fact_find
+        self.run.level == hd_base::OptLevel::Optimized && self.run.known.is_fact_lookup(def)
     }
     fn fact_proof_env(&self) -> Option<&dyn hd_mono::facts::SourceEnv> {
         (self.run.level == hd_base::OptLevel::Optimized).then_some(self)
@@ -15608,7 +15608,7 @@ impl ProgramEnv for Env<'_> {
         selected: &Body,
         context: &mut hd_mono::facts::Context<'_>,
     ) -> StageResult<Option<Arc<Body>>> {
-        if !(0..selected.len()).any(|i| matches!(hd_tir::inline::plain_call(selected, i), Some(hd_tir::ir::Callee::Item { def, .. }) if def == self.run.known.fact_find)) { return Ok(None); }
+        if !(0..selected.len()).any(|i| matches!(hd_tir::inline::plain_call(selected, i), Some(hd_tir::ir::Callee::Item { def, .. }) if self.run.known.is_fact_lookup(def))) { return Ok(None); }
         self.folded_fact_context(def, args, context)
     }
     fn opaque_result(
