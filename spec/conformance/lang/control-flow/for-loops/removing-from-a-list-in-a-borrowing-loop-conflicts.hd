@@ -1,0 +1,7 @@
+# test: removing from a list while a loop borrows it is an error, since the loop's element reference would lose its slot
+# Spec 06 Element Reference Loops: flow.for.ref.conflict.
+fn drain(v: List[i32]) -> List[i32]:
+    let mut items = v
+    for x in &items:
+        _ := items.remove(0) # diagnostic: conflicting-access
+    items

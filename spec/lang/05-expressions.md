@@ -161,7 +161,7 @@ fn record(tally: &mut Tally, hits: List[i64]) -> Meters:
 6. r[expr.assign.compound.primitive] When the place and the right operand have primitive types, `p op= e` computes `p op e` by the built-in rules and stores the result in the place. The store follows the rules of `p = p op e`, so a name must be a reassignable local.
 7. r[expr.assign.compound.operator] Otherwise the operator follows [Operator Traits](#operator-traits), so the place's type needs the operator's trait. Without a fitting implementation, the statement is an error. Error: `type-mismatch`.
 8. r[expr.assign.compound.store-rules] The store follows the rules of assignment. So the place must be a reassignable local, a field of a writable place, or an index place that accepts a store. A call place also qualifies.
-9. r[expr.assign.compound.index-place] `List` and `Map` use their built-in places for a compound indexed assignment; another type reads and writes through the reference returned by `IndexMut`, as [Index Traits](#index-traits) defines.
+9. r[expr.assign.compound.index-place] A compound indexed assignment `r[k] op= e` reads and writes through the reference that `IndexMut.index_mut` returns, as [Index Traits](#index-traits) defines, for a `List` or a `Map` as for any other type. By [`expr.assign.compound.once`](#r-expr.assign.compound.once) the receiver, the index, and then `e` are evaluated before `index_mut` is called, so `e` may read the collection: `xs[i] += xs[j]` is valid.
 10. r[expr.assign.compound.call-once] On a call place `v() op= e`, the callee `v` is evaluated once, then `e`.
 11. r[expr.assign.compound.call-read-write] On a call place, the read is `v()` and the store is `v() = x`. So the callee's type needs both `Apply` and `Update`, as [Callable Values](#callable-values) defines.
 12. r[expr.assign.compound.call-read-apply] A call place must also be readable through `Apply`. When the callee's type implements `Update` but not `Apply`, the read `v()` is an error, as in [`expr.call.apply.not-callable`](#r-expr.call.apply.not-callable). Error: `not-callable`.
@@ -1058,7 +1058,7 @@ pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
 14. r[expr.index.trait.mut-ref] Since `index_set` takes `&mut self`, the receiver must be a writable place or a `&mut` reference. A store into any other receiver, such as a `:=` binding, a value parameter, or a read-only reference, is an error. Error: `not-writable`.
 15. r[expr.index.trait.store-required] A whole-element assignment with no fitting `IndexSet` implementation is an error. Error: `invalid-assignment-target`.
 16. r[expr.index.trait.no-read] Reading `r[k]` when the receiver's type has no fitting `Index` implementation is an error. Error: `type-mismatch`.
-17. r[expr.index.trait.builtin-direct] A receiver whose type is `List`, `Map`, or `string` keeps the built-in indexing above, even though these types implement the traits, as [Built-In Implementations](#built-in-implementations) states.
+17. r[expr.index.trait.builtin-direct] A receiver whose type is `string` keeps the built-in indexing above, even though it implements `Index`. A `List` or `Map` receiver indexes through these traits like any other type, and the list and map rules above state what their implementations do ([Built-In Implementations](#built-in-implementations)).
 18. r[expr.index.trait.independent-set] `IndexSet` is independent of `Index` and `IndexMut`, so a type may implement whole-value stores alone.
 19. r[expr.index.trait.once] Each access evaluates its receiver and key once, including when it borrows or changes the element.
 20. r[expr.index.trait.nested] The receiver `r` may itself be a trait-indexed place, or a field of one, as in `grid[i][j]` and `rows[i].cells[j] = v`. The inner access lends its place through `index` for a read and through `index_mut` for a change, so no element is copied or moved, and a change needs a writable outer receiver by [`expr.index.trait.mutable-receiver`](#r-expr.index.trait.mutable-receiver).
@@ -1107,7 +1107,7 @@ fn lead(counts: &mut List[i32], text: string) -> u8:
 | r[expr.index.std.map.places] Map | `Map[K, V]` | `Index[K]` with `Out = V`, `IndexMut[K]`, and `IndexSet[K, V]` |
 | r[expr.index.std.string.usize] String | `string` | `Index[usize]` with `Out = u8`, and no `IndexSet` |
 
-1. r[expr.index.std.hd-bodies] The implementations are ordinary hd over built-in element places and typed memory, with the built-in indexing checks and panics.
+1. r[expr.index.std.hd-bodies] The implementations are ordinary hd over typed memory, with the indexing checks and panics of the list, map and string rules above.
 2. r[expr.index.std.map-store] `Map`'s `index_set` inserts or replaces the entry, as `entries[key] = value` does.
 3. r[expr.index.std.string-no-index-set] `string` implements no `IndexSet`, so a bound such as `IndexSet[usize, u8]` rejects it. Error: `unsatisfied-trait-bound`.
 

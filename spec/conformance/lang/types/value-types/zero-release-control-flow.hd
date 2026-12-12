@@ -1,5 +1,5 @@
 # test: counted values survive branch joins, loop backedges, and recursive cleanup
-# Spec 04 Value Types: types.value.copy.
+# Spec 04 Value Types: types.value.copied.
 # expect: test
 
 struct Tree:

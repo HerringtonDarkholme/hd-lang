@@ -30,20 +30,20 @@ explicit list names it, with `_` for what inference fills, as `List[_]`.
 
 ## Collection Cursors
 
-A list's `into_iter` returns a `ListIter[T]` and a map's a `MapEntries[K, V]`,
-as their `Iterable` implementations' `IntoIter`:
+A list's `into_iter` returns a `ListIntoIter[T]` and a map's a
+`MapIntoIter[K, V]`, as their `Iterable` implementations' `IntoIter`:
 
 ```text
-use std.iter.ListIter
+use std.collections.ListIntoIter
 
 fn evens(values: List[i32]) -> List[i32]:
-    let cursor: ListIter[i32] = values.into_iter()
+    let cursor: ListIntoIter[i32] = values.into_iter()
     cursor.filter(fn(value): value % 2 == 0).collect()
 ```
 
-1. r[std-iter.cursor.list] `std.iter` declares `ListIter[T]`, whose `next` yields the list's elements in order, as the list held them when `into_iter` ran.
-2. r[std-iter.cursor.map] `std.iter` declares `MapEntries[K < Eq & Hash, V]`, whose `next` yields the map's entries as `(K, V)` tuples in the map's iteration order.
-3. r[std-iter.cursor.private] Both have private fields, so only `into_iter` makes one, and both iterate a snapshot ([Iterator Snapshots](../lang/06-control-flow.md#iterator-snapshots)).
+1. r[std-iter.cursor.list] `std.collections` declares `ListIntoIter[T]`, whose `next` yields the list's elements in order and moves each out.
+2. r[std-iter.cursor.map] `std.collections` declares `MapIntoIter[K < Eq & Hash, V]`, whose `next` yields the map's entries as `(K, V)` tuples in the map's iteration order.
+3. r[std-iter.cursor.private] Both have private fields, so only `into_iter` makes one, and each owns the collection it walks ([Collection Cursors](../lang/06-control-flow.md#collection-cursors)).
 
 ## Optional Cursors
 

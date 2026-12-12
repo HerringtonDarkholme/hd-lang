@@ -1,5 +1,5 @@
-# test: an element's comparison copies the list its loop changes through a pointer, and that copy keeps its values
-# Spec 04 Collection Values: types.coll.value.
+# test: an element's comparison clones the list its loop changes through a pointer, and that clone keeps its values
+# Spec 04 Collection Values: types.coll.clone.
 # expect-stdout: saved 5 3 1; list 3 1 1
 
 struct Rows:
@@ -18,7 +18,7 @@ impl Ord for Row:
         match self.keep:
             .Some(keep) =>
                 match keep.rows:
-                    .Some(rows) => keep.saved = rows.items
+                    .Some(rows) => keep.saved = rows.items.clone()
                     .None => pass
             .None => pass
         self.value.cmp(&other.value)

@@ -1,5 +1,5 @@
 # test: a call that takes &mut of a map reached through a &mut parameter beside a reference to one of its values conflicts
-# Spec 13 Call-Scoped Access: ref.elem.conflict, ref.elem.conflict.reference.
+# Spec 13 Call-Scoped Access: ref.excl.args.
 fn change(stock: &mut Map[string, i32], apples: &mut i32) -> void:
     stock["pear"] = 1
     *apples += 1

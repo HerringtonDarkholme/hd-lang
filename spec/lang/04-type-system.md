@@ -1085,8 +1085,8 @@ See also: [Conversions](13-values-and-references.md#conversions).
 
 ## Value Types
 
-A **value type** has values without identity: binding a value copies it,
-and nothing shares it. A struct type is a value type.
+A **value type** has values without identity: binding a value copies or
+moves it, and nothing shares it. A struct type is a value type.
 
 ```hd
 struct Point:
@@ -1100,8 +1100,8 @@ fn moved(p: Point) -> Point:
 ```
 
 1. r[types.value.struct] A struct type is a value type. Each struct declaration introduces a distinct nominal type, as an enum declaration does.
-2. r[types.value.copy] Binding, assigning, passing, and returning a struct value copies it. A later change to the copy leaves the source unchanged, and the reverse.
-3. r[types.value.stored] A struct value stored in a struct field, a list element, a map value, a tuple element, or an enum payload is a copy, and reading it out yields a copy.
+2. r[types.value.copied] Binding, assigning, passing, and returning a struct value copies it when its type is `Copy`, and moves it otherwise ([`ref.copy.moves`](13-values-and-references.md#r-ref.copy.moves)). A struct that holds a list or a map is not `Copy`. A later change to a copy leaves its source unchanged, and the reverse.
+3. r[types.value.stored-in] A struct value stored in a struct field, a list element, a map value, a tuple element, or an enum payload is a copy when its type is `Copy`, and is moved in otherwise. Reading a `Copy` one out yields a copy.
 4. r[types.value.no-view] A struct type has no readonly or `mut` view, so a struct literal or copy-update has the plain struct type.
 5. r[types.value.field-type] A field read through a struct value has the field's declared type, whatever holds the struct.
 6. r[types.value.anyval] A struct type implements `AnyVal`, so `is` with a struct operand is an error. Error: `identity-requires-references`.
@@ -1183,8 +1183,8 @@ fn invalid(parent: &mut Parent, child: &Child) -> void:
     parent.child.rename("new")  # error: not-writable
 ```
 
-> **Note.** A struct's `mut self` method takes its own copy of the
-> receiver, by [`fn.method.mut-self-struct`](07-functions.md#r-fn.method.mut-self-struct),
+> **Note.** A struct's `mut self` method takes the receiver by value, a
+> copy or a move, by [`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value),
 > so a call of one needs no writable place.
 
 See also: [Struct Declarations](08-data-and-enums.md#struct-declarations),
@@ -1228,7 +1228,7 @@ fn count_up() -> void:
 ```
 
 8. r[types.bind.let-pattern-mut] A name written `mut` in a `let` pattern is a writable binding, as in a `match` arm; a name without `mut` is not. In `let (mut log, db) = pair`, `log` is writable and `db` is not.
-9. r[types.bind.let-pattern-mut.data-field] The same holds in a struct or variant pattern. In `let Profile { mut tags, name } = profile`, `tags` is a writable copy of the field.
+9. r[types.bind.let-pattern-mut.data-field] The same holds in a struct or variant pattern. In `let Profile { mut tags, name } = profile`, `tags` is a writable binding that takes the field.
 
 ```text
 struct User:
@@ -1249,7 +1249,7 @@ struct Profile:
     tags: List[string]
 
 fn tag(profile: Profile) -> string:
-    let Profile { mut tags, name } = profile  # tags is a writable copy
+    let Profile { mut tags, name } = profile  # tags takes the field, writable
     tags.push(name)
     name
 ```
@@ -1273,26 +1273,28 @@ fn first_even(values: List[i32]) -> i32:
 
 ## Collection Values
 
-`List[T]` and `Map[K, V]` are values with copy-on-write: a copy shares the
-collection's elements until one side changes.
+`List[T]` and `Map[K, V]` own their elements, and each has one owner.
+Binding, passing, or returning one moves it. `.clone()` copies it,
+`*mut List[T]` shares it, and `&List[T]` lends it.
 
 ```text
-fn tagged(names: List[string]) -> List[string]:
-    let mut copy = names  # a copy of names
-    copy.push("new")      # names is unchanged
-    copy
+fn tagged(names: List[string]) -> (List[string], List[string]):
+    let mut copy = names.clone()  # an independent copy
+    copy.push("new")              # names is unchanged
+    (names, copy)
 ```
 
-1. r[types.coll.value] `List[T]` and `Map[K, V]` are value types. Binding, assigning, passing, and returning a list or a map copies it, and so does storing one in a field, an element, or a payload. A later change to one copy leaves every other copy unchanged.
-2. r[types.coll.copy-on-write] A copy shares its source's elements until one of the two changes. That change first copies the changed side's elements, once.
-3. r[types.coll.no-identity] A list or a map has no identity. `List` and `Map` implement `AnyVal`, so `is` with one is an error. Error: `identity-requires-references`.
-4. r[types.coll.let-mut] `let mut name = value` with a list or map value is valid, with no annotation or a `List[T]` or `Map[K, V]` one, and makes `name` writable.
-5. r[types.coll.writable] Changing a list or a map needs a writable place, as a struct field write does ([`types.value.writable-places`](#r-types.value.writable-places)). A change is a call of a changing method such as `push`, or an element store.
-6. r[types.coll.writable.call] A `&mut self` method such as `push`, called on a list or a map that is no writable place, is an error. A `mut self` method needs no writable place, since it changes its own copy ([`fn.method.mut-self-struct`](07-functions.md#r-fn.method.mut-self-struct)). The fix-it makes the binding writable. Error: `not-writable`.
-7. r[types.coll.writable.store] An element store into such a list or map, or a field write through its element, is an error with the same fix-it. Error: `not-writable`.
-8. r[types.coll.element-place] An element of a list in a writable place is a writable place. So `xs[i] = v`, `xs[i].x = v`, and `xs[i].push(v)` change `xs` in place.
-9. r[types.coll.nested] A change through a path, such as `m[k].push(x)`, `team.members.push(x)`, or `xs[i].name = n`, changes the inner value where it is stored. A `mut self` method called on such a path changes only its own copy ([`fn.method.mut-self-struct`](07-functions.md#r-fn.method.mut-self-struct)), so the inner value stays as it was.
-10. r[types.coll.shared] A list or a map that two places share is written `*mut List[T]` or `*mut Map[K, V]`, or `&mut List[T]` or `&mut Map[K, V]` when lent to one call. A change through the reference changes the place it refers to.
+1. r[types.coll.move] `List[T]` and `Map[K, V]` are not `Copy` ([`ref.copy.list-map`](13-values-and-references.md#r-ref.copy.list-map)). Binding, assigning, passing, and returning a list or a map moves it, and so does storing one in a field, an element, or a payload ([`ref.move.sites`](13-values-and-references.md#r-ref.move.sites)). A later use of the source is an error. Error: `use-of-moved-value`.
+2. r[types.coll.clone] `.clone()` copies a list or a map. It returns a new collection that holds a clone of each element, or of each key and value, in the same order. A later change to either leaves the other unchanged. `List[T]` implements `Clone` when `T` does, and `Map[K, V]` when `K` and `V` do.
+3. r[types.coll.elements] A list's element type, a map's key type, and a map's value type may be any type, `Copy` or not; a key also implements `Eq` and `Hash` ([`ref.copy.keys`](13-values-and-references.md#r-ref.copy.keys)). An element, a key, or a value that is not `Copy` moves into the collection and leaves it through a method that returns it, such as `pop` or `remove`, or through a consuming loop. Otherwise it is reached through its place or a reference, and reading it out of `xs[i]` or `m[k]` by value is an error. Error: `move-out-of-place`.
+4. r[types.coll.no-identity] A list or a map has no identity. `List` and `Map` implement `AnyVal`, so `is` with one is an error. Error: `identity-requires-references`.
+5. r[types.coll.let-mut] `let mut name = value` with a list or map value is valid, with no annotation or a `List[T]` or `Map[K, V]` one, and makes `name` writable.
+6. r[types.coll.writable] Changing a list or a map needs a writable place, as a struct field write does ([`types.value.writable-places`](#r-types.value.writable-places)). A change is a call of a changing method such as `push`, or an element store.
+7. r[types.coll.writable.call] A `&mut self` method such as `push`, called on a list or a map that is no writable place, is an error. A `mut self` method needs no writable place, since it takes its receiver by value: the list or map moves into the call ([`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value)). The fix-it makes the binding writable. Error: `not-writable`.
+8. r[types.coll.writable.store] An element store into such a list or map, or a field write through its element, is an error with the same fix-it. Error: `not-writable`.
+9. r[types.coll.element-place] An element of a list in a writable place is a writable place. So `xs[i] = v`, `xs[i].x = v`, and `xs[i].push(v)` change `xs` in place.
+10. r[types.coll.nested] A change through a path, such as `m[k].push(x)`, `team.members.push(x)`, or `xs[i].name = n`, changes the inner value where it is stored. A `mut self` method called on such a path takes the inner value by value: a copy when its type is `Copy`, and otherwise a move out of the place, which is an error by [`types.coll.elements`](#r-types.coll.elements).
+11. r[types.coll.shared] A list or a map that several places share is written `*mut List[T]` or `*mut Map[K, V]`, or `*List[T]` or `*Map[K, V]` when the sharers only read it. `&mut List[T]` and `&List[T]` lend one to a call or a local without moving it. A change through a reference changes the place it refers to.
 
 ```text
 fn names() -> usize:
@@ -1307,12 +1309,21 @@ fn first() -> i32:
 
 fn same(left: List[i32], right: List[i32]) -> bool:
     left is right  # error: identity-requires-references
+
+fn kept(names: List[string]) -> usize:
+    copy := names
+    names.len()  # error: use-of-moved-value
+
+fn head(rows: List[List[i32]]) -> List[i32]:
+    rows[0]  # error: move-out-of-place
 ```
 
 > **Why.** A list that every binding shares lets a callee change its
-> caller's list with no mark at the call. A value changes only where its
-> place is written, and sharing is written `*mut` or `&mut`. Writing through the path
-> keeps building a map of lists linear: each push copies nothing.
+> caller's list with no mark at the call, and a copy made on each binding
+> costs a count on every copy and a check on every write. A list with one
+> owner needs neither: a copy is written `.clone()`, and sharing is
+> written `*mut` or `&mut`. Writing through the path keeps building a map
+> of lists linear: each push copies nothing.
 
 ### Map Values
 
@@ -1328,16 +1339,16 @@ struct Stock:
     count: i32
 
 fn restock(shelves: Map[string, Stock]) -> Map[string, Stock]:
-    let mut copy = shelves
-    copy["apple"].count = 5  # changes the value in place
-    copy
+    let mut stock = shelves
+    stock["apple"].count = 5  # changes the value in place
+    stock
 
 fn count(shelves: Map[string, Stock]) -> i32:
     found := &shelves["apple"]
     found.count
 ```
 
-See also: [Snapshot Iteration](06-control-flow.md#snapshot-iteration),
+See also: [Consuming And Borrowing Loops](06-control-flow.md#consuming-and-borrowing-loops),
 [Writable Places](#writable-places).
 
 ## Generics
@@ -2497,8 +2508,8 @@ implementers of the sealed `AnyVal` trait.
 Values without identity are immutable at their top level, or change only
 through their own place, so storing one by copy or by reference cannot be
 observed. An implementation may copy, share, or deduplicate such a value
-freely. A list or a map shares its elements with its copies and copies them
-before its first change while they are shared.
+freely. A list or a map has one owner, so no copy of it exists unless
+`.clone()` makes one.
 
 Writing `&e` for a value that is no place creates a new object with its
 own identity. Converting an existing reference to a trait value reference

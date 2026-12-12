@@ -1,5 +1,5 @@
 # test: map cursors keep the entry shape across padding, empty values, and counted enums
-# Spec std.iter: std-iter.cursor.map, std-iter.cursor.private; Control Flow: flow.for.cursor.snapshot.
+# Spec std.iter: std-iter.cursor.map, std-iter.cursor.private; Control Flow: flow.for.cursor.owns.
 enum Payload:
     Empty
     Rich(label: string, bits: (u8, u64))

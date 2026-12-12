@@ -1,5 +1,5 @@
 # Normalizing a struct's own-copy receiver must not accept a reference.
-# Spec 07: fn.method.receiver.mut-self. Spec 09: trait.impl.signature.
+# Spec 07: fn.method.receiver.mut-by-value. Spec 09: trait.impl.signature.
 trait Bump:
     fn bump(mut self) -> usize
 

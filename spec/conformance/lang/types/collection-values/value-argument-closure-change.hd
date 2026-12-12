@@ -1,6 +1,7 @@
 # test: a list, map or struct passed by value is the callee's own copy, so a closure the callee calls that changes the caller's list leaves the callee's value as passed
-# Spec 04 Collection Values: types.coll.value, types.coll.copy-on-write.
+# Spec 04 Collection Values: types.coll.move, types.coll.clone.
 # expect: test
+@derive(Clone)
 struct Bag:
     items: List[i32]
 
@@ -43,7 +44,7 @@ tests:
     it("a push by the callee's callback leaves the parameter as passed"):
         let mut items = [+1]
         assert_equal(
-            len_after(items, fn(): items.push(2)),
+            len_after(items.clone(), fn(): items.push(2)),
             1,
             reason="the parameter is the list as passed",
         )
@@ -52,7 +53,7 @@ tests:
     it("an element store by the callback leaves the parameter as passed"):
         let mut items = [+1]
         assert_equal(
-            first_after(items, fn(): items[0] = 5),
+            first_after(items.clone(), fn(): items[0] = 5),
             1,
             reason="the parameter keeps its element",
         )
@@ -60,28 +61,44 @@ tests:
 
     it("a map parameter is unaffected by the callback's insert"):
         let mut stock: Map[string, i32] = { "apple": 3 }
-        assert_equal(size_after(stock, fn(): stock["pear"] = 1), 1, reason="the map as passed")
+        assert_equal(
+            size_after(stock.clone(), fn(): stock["pear"] = 1),
+            1,
+            reason="the map as passed",
+        )
         assert_equal(stock.len(), 2, reason="the caller's map grew")
 
     it("a struct parameter holding a list is unaffected by the callback's push"):
         let mut bag = Bag { items: [+1] }
-        assert_equal(bag_after(bag, fn(): bag.items.push(2)), 1, reason="the struct as passed")
+        assert_equal(
+            bag_after(bag.clone(), fn(): bag.items.push(2)),
+            1,
+            reason="the struct as passed",
+        )
         assert_equal(bag.items.len(), 2, reason="the caller's struct changed")
 
     it("a value receiver is unaffected by the callback's push"):
         let mut bag = Bag { items: [+1] }
-        assert_equal(bag.count_after(fn(): bag.items.push(2)), 1, reason="the receiver as passed")
+        assert_equal(
+            bag.clone().count_after(fn(): bag.items.push(2)),
+            1,
+            reason="the receiver as passed",
+        )
 
     it("a generic parameter holding a list is unaffected by the callback's push"):
         let mut items = [+1]
-        assert_equal(value_after(items, fn(): items.push(2)).len(), 1, reason="the value as passed")
+        assert_equal(
+            value_after(items.clone(), fn(): items.push(2)).len(),
+            1,
+            reason="the value as passed",
+        )
 
     it("a callback made later in a loop does not reach an earlier round's parameter"):
         let mut items = [+1]
         let mut change: fn() -> void = idle
         let mut seen: List[usize] = []
         for _ in 0..3:
-            seen.push(len_after(items, change))
+            seen.push(len_after(items.clone(), change))
             change = fn(): items.push(9)
         assert_equal(seen, [1, 1, 2], reason="each call sees the list as passed in its round")
 

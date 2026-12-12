@@ -1,5 +1,5 @@
 # test: loop list projections preserve COW, aliases and empty iterations
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 # Spec 13 References: ref.place.alias.
 # expect: test
 
@@ -27,7 +27,7 @@ fn fill_local() -> List[i32]:
 fn snapshots(xs: &mut List[i32]) -> List[List[i32]]:
     let mut saved: List[List[i32]] = []
     for i in 0..3:
-        let snapshot: List[i32] = *xs
+        let snapshot: List[i32] = (*xs).clone()
         saved.push(snapshot)
         xs[i] = i32(i)
     saved
@@ -57,14 +57,14 @@ tests:
 
     it("a shared buffer separates once before repeated writes"):
         let mut xs = [+1, +2, +3]
-        copy := xs
+        copy := xs.clone()
         fill(&mut xs, 3)
         assert_equal(xs, [+10, +11, +12], reason="the loop writes its list")
         assert_equal(copy, [+1, +2, +3], reason="the earlier value copy stays unchanged")
 
     it("a zero-iteration loop keeps its list and sharing"):
         let mut xs = [+1, +2, +3]
-        copy := xs
+        copy := xs.clone()
         fill(&mut xs, 0)
         xs[0] = +7
         assert_equal(xs, [+7, +2, +3], reason="the list remains writable")
@@ -94,7 +94,7 @@ tests:
 
     it("a call with no arguments may reach a parameter through a global"):
         through_external_alias(shared)
-        let actual: List[i32] = *shared
+        let actual: List[i32] = (*shared).clone()
         assert_equal(
             actual,
             [+0, +1, +2, +9, +9, +9],

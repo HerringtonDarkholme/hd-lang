@@ -1,12 +1,12 @@
 # test: an iterator taken from a copy of a list is not invalidated by growth of the source, since the copy is a value of its own
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 
 tests:
     use std.testing.assert_equal
 
     it("growth of the source leaves the copy's iterator valid"):
         let mut values: List[i32] = [1, 2]
-        let view: List[i32] = values
+        let view: List[i32] = values.clone()
         let mut iterator = view.into_iter()
         _ := iterator.next()
         values.push(3)

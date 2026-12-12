@@ -296,7 +296,7 @@ The standard library also defines `Hash` and `Hasher` in `std.hash`:
 
 ```text
 trait Hasher < ?Copy:
-    fn write(&mut self, bytes: List[u8]) -> void
+    fn write(&mut self, bytes: &List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
     fn write_u16(&mut self, value: u16) -> void
     fn write_u32(&mut self, value: u32) -> void
@@ -317,14 +317,15 @@ trait Hash < ?Copy:
 3. r[trait.hash.not-inferred] Neither trait is inferred for user-defined structs or enums, including payload-free enums.
 4. r[trait.hash.unverified] The compiler does not verify any relationship between their implementations.
 5. r[trait.hash.write-required] `write` is the only required method of `Hasher`.
-6. r[trait.hash.typed-methods] `Hasher` supplies default methods `write_u8`, `write_u16`, `write_u32`, `write_u64`, `write_usize`, `write_i8`, `write_i16`, `write_i32`, `write_i64` and `write_str` over `write`.
-7. r[trait.hash.typed-bytes] Each integer method writes the value's bytes least significant first, using two's-complement representation for signed values. Widths are one byte for `i8` and `u8`, two for `i16` and `u16`, four for `i32`, `u32` and `usize`, and eight for `i64` and `u64`.
-8. r[trait.hash.string-bytes] `write_str(text)` writes the UTF-8 bytes of `text`, with no length.
-9. r[trait.hash.override-equivalent] An implementation may override a typed method, but it must give the same result as writing the specified bytes through `write`.
-10. r[trait.hash.mut-receiver] `Hasher` methods take `&mut self`, so they change the hasher in place and the caller observes the changed state.
-11. r[trait.hash.generic-hasher] `Hash.hash` declares `H < ?Copy & Hasher` and takes `&mut H`, so calls to `H`'s `Hasher` methods dispatch statically.
-12. r[trait.hash.self-ref] `Hash.hash` takes its value as `&self`, so `value.hash(state)` lends `value` to the call, as any `&self` receiver is lent, and copies nothing.
-13. r[trait.hash.noncopy] `Hash` is declared `< ?Copy`, so a non-copyable type may implement hashing.
+6. r[trait.hash.write-borrows] `write` takes its bytes as `&List[u8]`, so the hasher reads them and the caller keeps its list, as Rust's `Hasher::write` takes `&[u8]`. A typed method writes through `write` with a temporary list it lends.
+7. r[trait.hash.typed-methods] `Hasher` supplies default methods `write_u8`, `write_u16`, `write_u32`, `write_u64`, `write_usize`, `write_i8`, `write_i16`, `write_i32`, `write_i64` and `write_str` over `write`.
+8. r[trait.hash.typed-bytes] Each integer method writes the value's bytes least significant first, using two's-complement representation for signed values. Widths are one byte for `i8` and `u8`, two for `i16` and `u16`, four for `i32`, `u32` and `usize`, and eight for `i64` and `u64`.
+9. r[trait.hash.string-bytes] `write_str(text)` writes the UTF-8 bytes of `text`, with no length.
+10. r[trait.hash.override-equivalent] An implementation may override a typed method, but it must give the same result as writing the specified bytes through `write`.
+11. r[trait.hash.mut-receiver] `Hasher` methods take `&mut self`, so they change the hasher in place and the caller observes the changed state.
+12. r[trait.hash.generic-hasher] `Hash.hash` declares `H < ?Copy & Hasher` and takes `&mut H`, so calls to `H`'s `Hasher` methods dispatch statically.
+13. r[trait.hash.self-ref] `Hash.hash` takes its value as `&self`, so `value.hash(state)` lends `value` to the call, as any `&self` receiver is lent, and copies nothing.
+14. r[trait.hash.noncopy] `Hash` is declared `< ?Copy`, so a non-copyable type may implement hashing.
 
 > **Note.** A key that holds a reference can still change through another
 > reference to the same place, potentially leaving its map entry unreachable.
@@ -421,8 +422,8 @@ impl Eq for Session:
 4. r[trait.derive.newtype.requires.error] A base type that does not implement a derived trait is an error at the base type. The message names the trait and the base type. Error: `derive-field-missing-trait`.
 5. r[trait.derive.newtype.not-inherited] A newtype still inherits no implementation it does not derive or implement.
 6. r[trait.derive.newtype.templated] A trait with a template also derives through the base type: the newtype gets no `Structure`, and the base type's implementation is rewrapped.
-7. r[trait.derive.newtype.self-positions] Forwarding is allowed only where the trait's methods use `Self` as the receiver, as plain `Self`, as a parameter of type `&Self`, or inside `Self?`, `Result[Self, E]`, or `List[Self]`.
-8. r[trait.derive.newtype.self-error] Any other position, such as `Map[Self, V]`, `Map[string, Self]`, or a tuple holding `Self`, is an error at the `@derive` line that names the trait method. Error: `newtype-derivation-self`.
+7. r[trait.derive.newtype.self-positions] Forwarding is allowed only where the trait's methods use `Self` as the receiver, as plain `Self`, as a parameter of type `&Self`, or inside `Self?` or `Result[Self, E]`.
+8. r[trait.derive.newtype.self-error] Any other position, such as `List[Self]`, `Map[Self, V]`, `Map[string, Self]`, or a tuple holding `Self`, is an error at the `@derive` line that names the trait method. Error: `newtype-derivation-self`.
 
 ```text
 @derive(Eq, Hash)
@@ -2329,7 +2330,7 @@ fn demo() -> i32:
 10. r[trait.dyn.ref.member.mut] Calling a `mut self` or `&mut self` method through `&dyn Tr` is an error. Its fix-it writes `&mut dyn` in the declared type of the receiver binding. Error: `not-writable`.
 11. r[trait.dyn.ref.member.other.reference-values] Other members follow [Dyn Types](#dyn-types).
 12. r[trait.dyn.ref.write-ref-receiver] A method declared `&mut self` or `*mut self`, called through a trait value reference, changes the object the reference refers to. Through a reference converted from `&mut s`, that object is `s` itself.
-13. r[trait.dyn.ref.mut-self-copy] A method declared `mut self` changes its own copy of the object, as [`fn.method.mut-self-struct`](07-functions.md#r-fn.method.mut-self-struct) states, so the object the reference refers to is unchanged.
+13. r[trait.dyn.ref.mut-self-value] A method declared `mut self` takes the object by value, as [`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value) states. Through a reference it gets a copy, so the object the reference refers to is unchanged. An object whose type is not `Copy` cannot move out from behind the reference, so such a call is an error. Error: `move-out-of-place`.
 14. r[trait.dyn.ref.identity] `is` on two trait value references compares the places they refer to, by [`ref.identity.same-place`](13-values-and-references.md#r-ref.identity.same-place). Two conversions of one `&s` refer to one place, and two conversions of `&e` on a value refer to two new objects.
 15. r[trait.dyn.ref.no-store] `*r = v` and `*r op= v` with a trait value reference `r` are errors, since `r` does not know the type of what it refers to. Error: `type-mismatch`.
 16. r[trait.dyn.ref.counted] `*dyn Tr` and `*mut dyn Tr` are counted trait value references. Each rule of this section holds for them with `*` in place of `&` on both sides of a conversion, so `*mut S` converts to `*mut dyn Tr`.

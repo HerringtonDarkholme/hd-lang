@@ -1,0 +1,13 @@
+# test: xs[i] += xs[j] evaluates the receiver, the index and the right side before index_mut, so the right side may read the list, and a map value compounds the same way
+# Spec 05 Compound Assignment: expr.assign.compound.index-place, expr.assign.compound.once.
+# expect-stdout: 4 2 3
+# expect-stdout: 6
+pub fn main() -> void $ Console:
+    let mut xs: List[i32] = [1, 2, 3]
+    let i: usize = 0
+    let j: usize = 2
+    xs[i] += xs[j]
+    println("${xs[0]} ${xs[1]} ${xs[2]}")
+    let mut stock: Map[string, i32] = { "tea": 2 }
+    stock["tea"] *= stock["tea"] + 1
+    println("${stock["tea"]}")

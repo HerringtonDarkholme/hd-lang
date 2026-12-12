@@ -1,0 +1,7 @@
+# test: a for loop over a list value consumes it, so a use of the list after the loop is an error
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
+fn total(values: List[i32]) -> usize:
+    let sum = +0
+    for value in values:
+        sum = sum + value
+    values.len() # diagnostic: use-of-moved-value

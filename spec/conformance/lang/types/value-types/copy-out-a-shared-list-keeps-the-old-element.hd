@@ -1,5 +1,5 @@
 # test: a copy changed and stored back into a list whose buffer another copy shares changes only the list it is stored into
-# Spec 04 Value Types: types.value.copy.
+# Spec 04 Value Types: types.value.copied.
 # expect-stdout: new 2 2 | old 1 1
 
 struct Big:

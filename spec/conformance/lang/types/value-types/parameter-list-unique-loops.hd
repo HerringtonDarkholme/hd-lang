@@ -1,5 +1,5 @@
 # test: lazy loop uniqueness preserves zero iterations, COW snapshots and callbacks
-# Spec 04 Value Types: types.value.copy; Spec 13 Reference Lifetime: ref.box.lifetime.
+# Spec 04 Value Types: types.value.copied; Spec 13 Reference Lifetime: ref.box.lifetime.
 use std.testing.assert_equal
 
 fn add(values: &mut List[i32], rounds: usize) -> void:
@@ -8,7 +8,7 @@ fn add(values: &mut List[i32], rounds: usize) -> void:
         values[1] = values[1] + 2
 
 fn copy_into(values: &List[i32], log: &mut List[List[i32]]) -> void:
-    log.push(*values)
+    log.push((*values).clone())
 
 # A reentrant snapshot reads a counted alias, outside a whole-call exclusive loan.
 fn interleaved(values: *mut List[i32], snapshot: fn() -> void) -> void:
@@ -20,9 +20,9 @@ fn interleaved(values: *mut List[i32], snapshot: fn() -> void) -> void:
 tests:
     it("an invariant loop separates a shared buffer on its first actual write"):
         let mut values: List[i32] = [+10, +20]
-        before := values
+        before := values.clone()
         add(&mut values, 0)
-        assert_equal(values, before, reason="zero iterations perform no write")
+        assert_equal(values.clone(), before.clone(), reason="zero iterations perform no write")
         add(&mut values, 3)
         assert_equal(values, [+13, +26], reason="all entered iterations update the original header")
         assert_equal(before, [+10, +20], reason="the first actual write separates the copied value")
@@ -32,5 +32,9 @@ tests:
         log := box::[List[List[i32]]]([])
         snapshots := values
         interleaved(values, fn() -> void: copy_into(snapshots, log))
-        assert_equal(*log, [[+0], [+1], [+2]], reason="each callback snapshot keeps its own value")
-        assert_equal(*values, [+99], reason="the final write changes only the source")
+        assert_equal(
+            (*log).clone(),
+            [[+0], [+1], [+2]],
+            reason="each callback snapshot keeps its own value",
+        )
+        assert_equal((*values).clone(), [+99], reason="the final write changes only the source")

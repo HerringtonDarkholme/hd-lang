@@ -22,7 +22,7 @@ in ordinary hd over the language tier:
 The language tier keeps what the compiler knows about a list
 ([List Indexing](../lang/05-expressions.md#list-indexing),
 [Built-In Methods](../lang/10-modules.md#built-in-methods),
-[Iterator Snapshots](../lang/06-control-flow.md#iterator-snapshots)):
+[Consuming And Borrowing Loops](../lang/06-control-flow.md#consuming-and-borrowing-loops)):
 
 | Item | Why it stays in the language tier |
 | --- | --- |
@@ -260,7 +260,7 @@ of `List[T]` and `Map[K, V]`.
 > **Note.** `push`, `insert`, `remove`, `pop` and `clear` change the
 > list, not an iterator taken from it before the change, which iterates
 > the list as `into_iter()` found it
-> ([`flow.for.cursor.snapshot`](../lang/06-control-flow.md#r-flow.for.cursor.snapshot)).
+> ([`flow.for.cursor.owns`](../lang/06-control-flow.md#r-flow.for.cursor.owns)).
 
 ## List Methods
 
@@ -978,7 +978,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 10. r[std-collections.deque.iter.borrow.cost] Constructing or advancing this borrowed cursor takes constant time, without copying, retaining or releasing the deque.
 11. r[std-collections.deque.iter.borrow.iterable] A borrowed `&'a Deque[T]` implements `Iterable[&'a T]` with `DequeBorrowIter[T, 'a]` as its cursor.
 12. r[std-collections.deque.cursor] A deque's cursor type is `DequeIter[T]`, which `std.collections` declares with private fields.
-13. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `into_iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a list.
+13. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `into_iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.consume`](../lang/06-control-flow.md#r-flow.for.consume) states for a list.
 14. r[std-collections.deque.eq] Two deques are equal when they have the same length and equal elements in the same order from the front, as two lists are.
 15. r[std-collections.deque.collect] A deque implements `FromIterator[T]`, collecting every element in source order.
 16. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.

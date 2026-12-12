@@ -1,12 +1,12 @@
 # test: a list passed by value is the callee's own copy, so a change through a &mut reference sharing the caller's list is not seen by the callee
-# Spec 04 Collection Values: types.coll.value, types.coll.shared.
+# Spec 04 Collection Values: types.coll.move, types.coll.shared.
 # expect: test
 fn len_after(items: List[i32], change: fn() -> void) -> usize:
     change()
     items.len()
 
 fn view_len_after(view: &mut List[i32], change: fn() -> void) -> usize:
-    len_after(*view, change)
+    len_after((*view).clone(), change)
 
 tests:
     use std.testing.assert_equal
@@ -14,7 +14,7 @@ tests:
     it("a push through a reference to the argument's list is not seen by the callee"):
         items := box::[List[i32]]([+1])
         assert_equal(
-            len_after(*items, fn(): items.push(2)),
+            len_after((*items).clone(), fn(): items.push(2)),
             1,
             reason="the parameter is the list as passed",
         )
@@ -23,7 +23,7 @@ tests:
     it("a list read through a reference and passed by value is copied"):
         view := box::[List[i32]]([+1])
         assert_equal(
-            len_after(*view, fn(): view.push(2)),
+            len_after((*view).clone(), fn(): view.push(2)),
             1,
             reason="the parameter is the list as passed",
         )

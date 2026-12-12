@@ -204,7 +204,7 @@ trait Iterable[T < ?Copy] < ?Copy:
 11. r[flow.for.string-not-iterable] `string` does not implement `Iterable`, so a loop over a string is an error. Error: `unsatisfied-trait-bound`.
 12. r[flow.for.string-explicit] A loop over a string's contents iterates `chars()`, `char_indices()`, or `bytes()`, which [String Methods](10-modules.md#string-methods) defines.
 13. r[flow.for.accepts-owned-cursor] `for` accepts an `Iterable[T]`, a value implementing `Iterator[T]`, or a mutable reference to such a cursor.
-14. r[flow.for.iterable.cursor] When the iterable expression's type implements `Iterable[T]` and is not a `List` or a `Map`, the loop calls `into_iter` once and advances the resulting cursor. A list or a map is iterated as [Snapshot Iteration](#snapshot-iteration) states.
+14. r[flow.for.iterable.into-iter] When the iterable expression's type implements `Iterable[T]`, the loop calls `into_iter` once and advances the resulting cursor. A list or a map is no exception: the loop consumes it, as [Consuming And Borrowing Loops](#consuming-and-borrowing-loops) states.
 15. r[flow.for.iterable.noncopy-cursor] `Iterable[T < ?Copy] < ?Copy` declares the associated cursor type `IntoIter`, bounded by `Iterator[T]`, and `into_iter` returns a value of it. Each implementation names its cursor type, as in `type IntoIter = ListIter[T]`.
 16. r[flow.for.iterable.static-cursor] The loop holds the `IntoIter` value `into_iter` returned as its own writable copy, as it holds an iterator source, and calls its `next` through that type's `Iterator[T]` implementation, with no trait value.
 17. r[flow.for.iterator.owned-source] When the source is an iterator, the loop calls `next` on its owned binding without calling `into_iter`.
@@ -262,8 +262,8 @@ fn drain(source: &mut dyn Iterator[i32]) -> i32:
 
 fn twice(values: List[i32]) -> i32:
     let total = +0
-    for value in values.into_iter():
-        total = total + value
+    for value in &values:
+        total = total + *value
     for value in values.into_iter():
         total = total + value
     total
@@ -303,9 +303,9 @@ fn from_iterator(source: Countdown) -> i32:
 ```
 
 > **Note.** An iterator is single-pass, and there is no `clone` or `tee`
-> of an iterator. To traverse the items twice, call `into_iter()` on the
-> collection again, as `twice` does, or collect the iterator into a list
-> first ([What Collect Builds](../std/iter.md#what-collect-builds)).
+> of an iterator. To traverse the items twice, borrow the collection for
+> the first pass and consume it in the last, as `twice` does, or collect
+> the iterator into a list first ([What Collect Builds](../std/iter.md#what-collect-builds)).
 
 > **Why.** `next` changes its cursor through `&mut self`. A direct loop
 > therefore requires a writable cursor place or a mutable reference.
@@ -338,26 +338,33 @@ fn map_total(items: &Map[string, i32]) -> i32:
     sum
 ```
 
-### Snapshot Iteration
+### Consuming And Borrowing Loops
 
-A `for` loop over a list or a map iterates the collection as it was when
-the loop began.
+`for x in xs` over a list or a map consumes it and binds each element by
+value. `for x in &xs` borrows it and binds a reference to each element, and
+`xs` stays usable after the loop.
 
 ```text
-fn doubled(values: List[i32]) -> List[i32]:
-    let mut out = values
-    for value in out:
-        out.push(value)  # the loop still ends after the old elements
-    out
+fn total(values: List[i32]) -> i32:
+    let sum = +0
+    for value in &values:  # borrows values
+        sum = sum + *value
+    for value in values:   # consumes values
+        sum = sum + value
+    sum
 ```
 
-1. r[flow.for.snapshot] A `for` loop over a `List` or `Map` value iterates the collection as it was when the loop began.
-2. r[flow.for.snapshot.change] A change to the collection while the loop runs, in its body or through a call, changes the collection but not the loop. The loop neither visits an added element nor panics.
-3. r[flow.for.snapshot.cost] Beginning the loop copies no element. A change during the loop copies the collection's elements once, as a change to any copy does ([`types.coll.copy-on-write`](04-type-system.md#r-types.coll.copy-on-write)).
+1. r[flow.for.consume] A `for` loop over a `List` or `Map` value consumes it: the loop calls `into_iter`, which takes the value, and binds each element, or each `(key, value)` entry, by value in order. The source moves, so a later use of it is an error. Error: `use-of-moved-value`.
+2. r[flow.for.consume.in-loop] A consuming loop over a binding inside another loop moves the binding in the first round, so a later round's loop over it is an error by [`ref.move.use`](13-values-and-references.md#r-ref.move.use). Error: `use-of-moved-value`.
+3. r[flow.for.borrow] `for x in &xs` and `for x in &mut xs` borrow `xs` for the loop and bind references to its elements, as [Element Reference Loops](#element-reference-loops) states. `xs` stays usable after the loop.
 
-> **Why.** A loop over a value sees one value. A body that changes the
-> list it walks gets the result it wrote, and no rule asks the author to
-> know whether an iterator is live.
+> **Note.** To walk a list while the body changes it, loop over a clone:
+> `for value in values.clone():` visits the elements the list held when the
+> loop began, whatever the body pushes.
+
+> **Why.** A loop over a value owns what it walks, so nothing else can
+> change it under the loop, and a loop over a reference holds the borrow
+> that keeps the source unchanged. Neither needs a hidden copy of the list.
 
 ### Element Reference Loops
 
@@ -375,12 +382,12 @@ fn raised(prices: List[i32]) -> List[i32]:
 1. r[flow.for.ref] `for p in &mut xs`, where `xs` is a list, binds the pattern to a `&mut T` [element reference](13-values-and-references.md#element-references) to each slot of `xs` in order, and `for p in &xs` to a `&T` one.
 2. r[flow.for.ref.slots] `xs` is evaluated once. The loop visits the slots from 0 up to the list's length when the loop began.
 3. r[flow.for.ref.access] The loop is one access to `xs`, as an element reference holds ([`ref.elem.access.live`](13-values-and-references.md#r-ref.elem.access.live)). It begins when the loop begins and ends when the loop ends or is left.
-4. r[flow.for.ref.conflict] Here `xs` counts as unaliased when it is [unaliased](13-values-and-references.md#r-ref.elem.unaliased), and when it is what a `&mut` parameter or `:=` binding refers to, since [`ref.excl.mut`](13-values-and-references.md#r-ref.excl.mut) makes that reachable through it alone. Then the body may store to the elements of `xs`, but an expression in it that may change `xs`, as the table under [`ref.elem.conflict`](13-values-and-references.md#r-ref.elem.conflict) lists, or that replaces it, is an error. In `for p in &mut xs` so is any other use of `xs`, as [`ref.elem.access.mut`](13-values-and-references.md#r-ref.elem.access.mut) says, and any other reference into it. Error: `conflicting-access`.
+4. r[flow.for.ref.conflict] Here `xs` counts as unaliased when it is [unaliased](13-values-and-references.md#r-ref.elem.unaliased), and when it is what a `&mut` parameter or `:=` binding refers to, since [`ref.excl.mut`](13-values-and-references.md#r-ref.excl.mut) makes that reachable through it alone. Then `for p in &xs` holds a shared access to `xs` for the body, as a live `&` element reference does ([`ref.elem.access.length`](13-values-and-references.md#r-ref.elem.access.length)). A change to `xs` in the body is an error, an element store such as `xs[0] = 3` included. `for p in &mut xs` holds an exclusive access, so any other use of `xs` in the body is an error too ([`ref.elem.access.exclusive`](13-values-and-references.md#r-ref.elem.access.exclusive)). Error: `conflicting-access`.
 5. r[flow.for.ref.binding.local] The loop binding is an element reference to its slot for one step. It is a local reference value, so the body may bind, assign, read and write through it, and pass it or use it as a dependent source; every local-reference and dependent-result rule applies.
 6. r[flow.for.ref.writable] `for p in &mut xs` needs `xs` in a writable place, as `&mut xs[i]` does. Error: `not-writable`.
 7. r[flow.for.ref.map.entries] `for (k, v) in &mut m`, where `m` is a map, binds `k: &K` and `v: &mut V` to its entry slots.
-8. r[flow.for.ref.map.shared] `for (k, v) in &m` binds `k: &K` and `v: &V` to the shared map snapshot's entry slots.
-9. r[flow.for.ref.map.key] A map loop always borrows each key through a shared reference.
+8. r[flow.for.ref.map.borrowed] `for (k, v) in &m` binds `k: &K` and `v: &V` to the map's entry slots. The loop holds one shared access to `m` for its body, so a change to `m` in the body is an error. Error: `conflicting-access`.
+9. r[flow.for.ref.map.key] A map reference loop always borrows each key through a shared reference.
 10. r[flow.for.ref.map.local] Each map entry reference is local to its iteration and follows the local-reference and dependent-result rules.
 11. r[flow.for.ref.map.exclusive] A mutable map loop holds one exclusive access for its whole body, including when its bindings are unused.
 12. r[flow.for.ref.map.source] The body of a mutable map loop accesses the source map only through its loop bindings. Error: `conflicting-access`.
@@ -394,16 +401,19 @@ fn invalid(prices: Map[string, i32]) -> void:
         *x = 0
     let mut scores = [+1, 2]
     for score in &mut scores:
-        *score += scores[0]  # reads and element writes are allowed
+        *score += 1          # valid: through the loop binding
         scores.push(*score)  # error: conflicting-access
+    for score in &scores:
+        scores[0] = *score   # error: conflicting-access
     let mut kept: List[*i32] = []
     for score in &scores:
         kept.push(score)  # error: local-reference-escapes
 ```
 
 > **Why.** A loop that changes each element in place needs a place per
-> step. Keeping the length still keeps the body from growing the list
-> under the loop, so the loop never skips or repeats a slot.
+> step. Holding the list for the whole loop keeps the body from changing
+> it under the loop, as Rust's borrow of a `Vec` does, so the loop never
+> skips or repeats a slot and sees no element change but its own.
 
 ### Range Iteration
 
@@ -453,29 +463,26 @@ fn invalid(n: i32) -> void:
 > range of literals whose type is still open, as in `(1..4).into_iter()`,
 > already has its cursor type.
 
-### Iterator Snapshots
+### Collection Cursors
 
-An iterator that `into_iter()` returns over a list or a map iterates a snapshot,
-as a `for` loop over one does ([Snapshot Iteration](#snapshot-iteration)).
+`into_iter()` on a list or a map returns a cursor that owns the collection
+and yields its elements in order.
 
-1. r[flow.for.cursor.snapshot] An iterator that `into_iter()` returns over a `List` or a `Map` yields the elements or entries the collection held when `into_iter()` ran. A later push, removal, or replacement changes the collection but not the iterator, and does not make it panic.
-2. r[flow.for.user-defined] User-defined iterables must document equivalent mutation behavior in their own contract.
-3. r[flow.for.collection-cursor.copy] A copy of a list or map cursor has its own position and iterates the same snapshot.
+1. r[flow.for.cursor.owns] The cursor that `into_iter()` returns for a `List` or a `Map` takes the collection. Its `next` yields each element, or each entry, once and in order, and moves it out. Dropping the cursor before the end drops the elements it has not yielded.
+2. r[flow.for.cursor.not-copy] A list or map cursor holds its collection, so it is not `Copy`, and advancing it moves nothing but the elements it yields.
 
 ```hd
-fn demo() -> void:
-    let mut items: List[i32] = [+1, +2]
+fn demo() -> i32:
+    let items: List[i32] = [+1, +2, +3]
     let mut cursor = items.into_iter()
-    _ := cursor.next()
-    items.push(+3)
-    _ := cursor.next()   # .Some(+2): the list as into_iter() found it
-    _ := cursor.next()   # .None: the pushed element is not in the snapshot
+    first := cursor.next().unwrap_or(0)  # +1: the cursor owns the list now
+    rest := cursor.next().unwrap_or(0)   # +2
+    first + rest
 ```
 
-> **Why.** A cursor is a value made from a value. A change to the list
-> after `into_iter()` changes the list, as a change to any copy of it does
-> ([`types.coll.copy-on-write`](04-type-system.md#r-types.coll.copy-on-write)),
-> and no rule asks the author to know whether a cursor is live.
+> **Why.** A cursor made from a list owns the list, as Rust's `IntoIter`
+> owns its `Vec`. Nothing else can change the elements it has left, so it
+> needs no snapshot.
 
 ## While Loops
 

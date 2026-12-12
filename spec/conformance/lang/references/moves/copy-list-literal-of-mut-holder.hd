@@ -1,5 +1,5 @@
 # test: a list literal of values that hold a `&mut` is an error, so an element never duplicates
-# Spec 13 Copy: ref.copy.collections.
+# Spec 13 Copy: ref.copy.list-map.
 struct Holder['a]:
     target: &'a mut i32
 

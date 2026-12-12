@@ -1,0 +1,13 @@
+# test: a loop over a reference borrows its list, so a later loop may consume the same list
+# Spec 06 Consuming And Borrowing Loops: flow.for.borrow, flow.for.consume.
+# expect-stdout: 12
+fn total(values: List[i32]) -> i32:
+    let sum = +0
+    for value in &values:
+        sum = sum + *value
+    for value in values:
+        sum = sum + value
+    sum
+
+pub fn main() -> void $ Console:
+    println("${total([+1, 2, 3])}")

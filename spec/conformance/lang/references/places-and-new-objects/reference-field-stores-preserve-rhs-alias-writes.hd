@@ -1,6 +1,6 @@
 # test: field stores through references preserve RHS alias writes, source evaluation and collection copies
 # Spec 13 References: ref.place.alias, ref.write.field.
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 # Spec 05 Compound Assignment: expr.assign.compound.meaning.
 # expect: test
 

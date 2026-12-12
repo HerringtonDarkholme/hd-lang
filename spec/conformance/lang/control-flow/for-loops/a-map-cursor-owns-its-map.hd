@@ -1,0 +1,19 @@
+# test: the cursor into_iter returns for a map takes the map and yields each entry once, in the map's order, then .None
+# Spec 06 Collection Cursors: flow.for.cursor.owns.
+use std.collections.MapIntoIter
+
+fn count(cursor: &mut MapIntoIter[string, i32]) -> usize:
+    let n: usize = 0
+    while cursor.next().is_some():
+        n += 1
+    n
+
+tests:
+    use std.testing.assert_equal
+
+    it("each entry once"):
+        let values: Map[string, i32] = { "first": 1, "second": 2 }
+        let mut cursor = values.into_iter()
+        assert_equal(cursor.next(), .Some(("first", +1)), reason="the first entry")
+        assert_equal(count(&mut cursor), 1, reason="one entry left")
+        assert_equal(cursor.next(), .None, reason="still exhausted")

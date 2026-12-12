@@ -1,5 +1,5 @@
-# test: a loop through a `&mut` hands the reference to a call that copies the list, and each copy keeps its values
-# Spec 04 Collection Values: types.coll.value.
+# test: a loop through a `&mut` hands the reference to a call that clones the list, and each clone keeps its values
+# Spec 04 Collection Values: types.coll.clone.
 # expect-stdout: saved 9 9 3; items 9 9 9
 
 use std.meta.inline
@@ -10,7 +10,7 @@ struct Bag:
 
 @inline(.Never)
 fn snapshot(bag: &mut Bag) -> void:
-    bag.saved = bag.items
+    bag.saved = bag.items.clone()
 
 fn fill(bag: &mut Bag) -> void:
     let i: usize = 0

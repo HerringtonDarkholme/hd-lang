@@ -36,7 +36,7 @@ tests:
             Line { from: Point { x: +1, y: 2 }, label: "a" },
             Line { from: Point { x: 3, y: 4 }, label: "b" },
         ]
-        before := lines
+        before := lines.clone()
         lines[1].from.y = 40
         lines[1].label = "c"
         assert_equal(lines[1].from.y, 40, reason="the nested field changed")

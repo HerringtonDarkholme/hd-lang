@@ -1,0 +1,9 @@
+# test: a store to a list in the body of a for p in &xs loop is an error, since the loop holds the list
+# Spec 06 Element Reference Loops: flow.for.ref.conflict; Spec 13: ref.elem.access.length.
+fn total(values: List[i32]) -> i32:
+    let mut xs = values
+    let mut seen = +0
+    for x in &xs:
+        xs[2] = 7 # diagnostic: conflicting-access
+        seen += *x
+    seen

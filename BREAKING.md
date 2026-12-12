@@ -52,6 +52,79 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   to get by default, so their item paths read `impl[T < Copy] List[T]`
   instead of `impl[T] List[T]`.
 
+- `List[T]` and `Map[K, V]` are no longer `Copy`, and copy-on-write is
+  gone (`types.coll.move`). Binding, assigning, passing, returning or
+  storing a list or a map moves it, and a later use of the source reports
+  `use-of-moved-value`; its fix-it writes `.clone()`. A struct, tuple or
+  enum that holds a list or a map, and `Set`, `Deque` and `Heap`, move
+  too. `for x in xs` consumes `xs`, so a loop no longer walks a snapshot:
+  loop over `&xs` to keep the list, or over `xs.clone()` to change it in
+  the body. A cursor from `into_iter()` owns its list. List elements and
+  map values need not be `Copy`, and map keys and set items need only
+  `Eq` and `Hash` (`ref.copy.keys`).
+
+  ```hd
+  # before
+  copy := names
+  copy.push("new")       # names unchanged
+  for name in names:
+      names.push(name)   # walked a snapshot
+  # after
+  let mut copy = names.clone()
+  copy.push("new")
+  for name in names.clone():
+      names.push(name)
+  ```
+
+  To share one list between two holders, box it (`*mut List[T]`), and
+  lend it to a call with `&List[T]` or `&mut List[T]`.
+
+- List and map indexing goes through `Index` and `IndexMut` as for any
+  type, so an element reference borrows its whole collection
+  (`ref.elem.access.index`). While `&mut xs[i]` is live, any other use of
+  `xs` is an error; while `&xs[i]` is live, a store to any element is. A
+  change through `xs[i]` takes its `&mut` before its arguments run, and
+  `for x in &xs` holds `xs` for the body. Each reports
+  `conflicting-access`. Read first, then change:
+
+  ```hd
+  # before
+  rows[0].push(i32(rows.len()))
+  for x in &xs:
+      xs[0] = *x
+  # after
+  n := i32(rows.len())
+  rows[0].push(n)
+  for x in xs.clone():
+      xs[0] = x
+  ```
+
+  `xs[i] += xs[j]` stays valid: the right side runs before `index_mut`.
+
+- A parameter default reads an earlier parameter as a shared borrow, so a
+  default that moves a list or another non-`Copy` parameter, as
+  `copy: List[i32] = xs`, reports `move-out-of-place`
+  (`fn.default.earlier-borrows`). Write `xs.clone()`.
+
+- `Hasher.write` borrows its bytes: `fn write(&mut self, bytes:
+  &List[u8])`, as Rust's `Hasher::write` takes `&[u8]`
+  (`trait.hash.write-borrows`). A custom hasher changes its signature and
+  reads `*byte` in its loop, and a caller passes `&bytes`. The digest
+  `update` methods of `Sha256`, `Sha512`, `Sha1` and `Md5`, and
+  `Base64.encode`, borrow their input the same way, so the caller keeps
+  its list:
+
+  ```hd
+  # before
+  hasher.write(bytes)
+  digest.update(bytes)
+  text := Base64.Standard.encode(bytes)
+  # after
+  hasher.write(&bytes)
+  digest.update(&bytes)
+  text := Base64.Standard.encode(&bytes)
+  ```
+
 - `Iterable`'s consuming method is renamed from `iter(self)` to
   `into_iter(self)`, as Rust's `IntoIterator` names it, so `iter` can mean
   a borrowing cursor on every type. A `for` loop calls `into_iter`, so

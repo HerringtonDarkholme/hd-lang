@@ -849,7 +849,7 @@ pub trait Iterable[T]:
 ```
 
 What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
-See [flow.for.iterable.cursor](spec/lang/06-control-flow.md#r-flow.for.iterable.cursor).
+See [flow.for.iterable.into-iter](spec/lang/06-control-flow.md#r-flow.for.iterable.into-iter).
 
 <a id="DoubleEndedIterator"></a>
 ## `DoubleEndedIterator`

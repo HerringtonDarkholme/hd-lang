@@ -154,14 +154,13 @@ fn rename(user: &mut User, name: string) -> void:
 1. r[fn.param.init-order] Parameters are evaluated and initialized from left to right after argument mapping.
 2. r[fn.param.fixed] A parameter that is not `mut` is a non-reassignable binding: its name cannot be reassigned. Reassigning one is an error. Error: `non-reassignable-parameter-binding`.
 3. r[fn.param.primitive] Primitive parameters pass by value.
-4. r[fn.param.value-copy] Every other parameter that is not a reference passes by value too. The callee gets its own copy of a struct, tuple, enum, list, or map argument.
+4. r[fn.param.by-value] Every other parameter that is not a reference passes by value too. The callee gets its own copy of an argument whose type is `Copy`, and takes any other argument, which moves ([`ref.copy.moves`](13-values-and-references.md#r-ref.copy.moves)). A list or a map argument moves.
 5. r[fn.param.reference] A `&T` parameter passes a reference, through which the callee reads the caller's place or object. Through a `&mut T` parameter it may also write.
-6. r[fn.param.no-transfer] hd-lang does not perform ownership transfer at a call.
-7. r[fn.param.mut] `mut` before a parameter name, as in `mut a: S`, marks the callee's own copy of the argument, which may change.
-8. r[fn.param.mut.copy] The argument moves into a `mut` parameter at the caller's last use of it, and is copied otherwise. The caller's value is unchanged unless the callee returns the copy and the caller keeps it.
-9. r[fn.param.mut.reassign] A `mut` parameter may be reassigned as a whole, and a struct field of one is a [writable place](04-type-system.md#writable-places).
-10. r[fn.param.mut.binding] `mut a: T` marks the binding, not the type, so `mut a: S` with a struct `S` is valid and `a: mut S` is the syntax error of [`grammar.type.no-mut`](02-grammar.md#r-grammar.type.no-mut).
-11. r[fn.param.mut.closure] A closure parameter may be `mut` in the same way.
+6. r[fn.param.mut] `mut` before a parameter name, as in `mut a: S`, marks the callee's own value of the argument, which may change.
+7. r[fn.param.mut.by-value] A `mut` parameter takes its argument as [`fn.param.by-value`](#r-fn.param.by-value) states. A `Copy` argument moves in at the caller's last use of it and is copied otherwise, and the caller's value is then unchanged unless the callee returns the copy and the caller keeps it.
+8. r[fn.param.mut.reassign] A `mut` parameter may be reassigned as a whole, and a struct field of one is a [writable place](04-type-system.md#writable-places).
+9. r[fn.param.mut.binding] `mut a: T` marks the binding, not the type, so `mut a: S` with a struct `S` is valid and `a: mut S` is the syntax error of [`grammar.type.no-mut`](02-grammar.md#r-grammar.type.no-mut).
+10. r[fn.param.mut.closure] A closure parameter may be `mut` in the same way.
 
 ```text
 fn normalize(value: i32) -> i32:
@@ -223,8 +222,9 @@ fn connect(host: string, port: i32 = 443, tls: bool = true) -> Connection:
 4. r[fn.default.eval] Defaults are evaluated for each call, in parameter declaration order, after all explicit argument expressions have been evaluated.
 5. r[fn.default.scope] A default may refer to earlier parameters but not later parameters.
 6. r[fn.default.later-parameter] A default that names a later parameter is an error. Error: `binding-not-yet-visible`.
-7. r[fn.default.final-function] A call may supply such a final function-typed parameter by a [trailing block](#trailing-callback-blocks) or a named argument, and omit the defaulted parameters before it.
-8. r[fn.default.observable-effects] The observable effects of a default must occur on every call that omits its argument, even when its result is constant.
+7. r[fn.default.earlier-borrows] A default reads an earlier parameter as a shared borrow of that parameter's argument. A `Copy` parameter reads as its value. A use that moves a parameter that is not `Copy` out of the default is an error, and the call still consumes its arguments after its defaults run. Error: `move-out-of-place`.
+8. r[fn.default.final-function] A call may supply such a final function-typed parameter by a [trailing block](#trailing-callback-blocks) or a named argument, and omit the defaulted parameters before it.
+9. r[fn.default.observable-effects] The observable effects of a default must occur on every call that omits its argument, even when its result is constant.
 
 ```text
 fn retry(times: i32, backoff: i32 = 100, body: fn() -> void) -> void:
@@ -1449,7 +1449,7 @@ label := user.tagged::[string]("admin")
 
 1. r[fn.method.receiver-forms] A function declared in an `impl` block is a method when its first parameter is a **receiver**, in one of the forms of the table below.
 2. r[fn.method.no-long-form] A receiver has no long form, so `self: &mut Self` is an error. Error: `syntax-error`.
-3. r[fn.method.mut-self-struct] On a struct, a list or a map, `mut self` is the method's own changeable copy of the receiver, a `mut` [parameter](#parameters) named `self`. The caller's value is unchanged unless the method returns the copy and the caller keeps it.
+3. r[fn.method.mut-self-value] On a struct, a list or a map, `mut self` is a `mut` [parameter](#parameters) named `self`, which takes the receiver by value: a copy when its type is `Copy`, and the moved receiver otherwise. A copied receiver leaves the caller's value unchanged unless the method returns the copy and the caller keeps it.
 4. r[fn.method.no-ownership-receiver] There is no ownership-taking receiver form.
 5. r[fn.method.associated] Receiverless members are associated functions and are called with qualified `Type::function(...)` or `Trait::function(...)` syntax.
 6. r[fn.method.eval-order] Method-call syntax evaluates the receiver first and then ordinary arguments.
@@ -1458,8 +1458,8 @@ label := user.tagged::[string]("admin")
 
 | Receiver | Type of `self` | What the method gets |
 | --- | --- | --- |
-| r[fn.method.receiver.self] `self` | `Self` | the method's own copy of the receiver, which never changes |
-| r[fn.method.receiver.mut-self] `mut self` | `Self` | on a struct, a list or a map, the method's own changeable copy of the receiver |
+| r[fn.method.receiver.by-value] `self` | `Self` | the receiver by value, which never changes: a copy, or the moved receiver when its type is not `Copy` |
+| r[fn.method.receiver.mut-by-value] `mut self` | `Self` | on a struct, a list or a map, the receiver by value, which the method may change: a copy, or the moved receiver |
 | r[fn.method.receiver.ref-self] `&self` | `&Self` | a read of the caller's value, with no copy |
 | r[fn.method.receiver.ref-mut-self] `&mut self` | `&mut Self` | the caller's value, changed in place |
 | r[fn.method.receiver.counted-self] `*self` | `*Self` | a read of the caller's value, which the method may keep |

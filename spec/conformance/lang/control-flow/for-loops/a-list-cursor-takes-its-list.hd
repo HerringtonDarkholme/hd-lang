@@ -1,0 +1,7 @@
+# test: into_iter takes the list, so a push to the list after its cursor was made uses a moved value
+# Spec 06 Collection Cursors: flow.for.cursor.owns.
+fn grow(values: List[i32]) -> i32?:
+    let mut items = values
+    let mut cursor = items.into_iter()
+    items.push(4) # diagnostic: use-of-moved-value
+    cursor.next()

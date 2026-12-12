@@ -1,5 +1,5 @@
 # test: a collection value argument is copied before a later argument can change its source
-# Spec 04 Collection Values: types.coll.value; Expressions: expr.call.order, expr.call.source-order.
+# Spec 04 Collection Values: types.coll.move; Expressions: expr.call.order, expr.call.source-order.
 fn before(items: List[i32], removed: i32?) -> usize:
     items.len()
 
@@ -39,7 +39,7 @@ tests:
     it("named arguments keep their written evaluation order"):
         let mut xs = [+1, 2]
         assert_equal(
-            before(items=xs, removed=xs.pop()),
+            before(items=xs.clone(), removed=xs.pop()),
             2,
             reason="the copy precedes the named pop",
         )
@@ -62,17 +62,25 @@ tests:
     it("a function value copies before its next argument"):
         let f: fn(List[i32], i32?) -> usize = before
         let mut xs = [+1, 2]
-        assert_equal(f(xs, xs.pop()), 2, reason="function values use the same argument order")
+        assert_equal(
+            f(xs.clone(), xs.pop()),
+            2,
+            reason="function values use the same argument order",
+        )
 
     it("a spread after an argument cannot change that argument"):
         let f: fn(List[i32], i32?) -> usize = before
         let mut xs = [+1, 2]
-        assert_equal(f(xs, (xs.pop(),)...), 2, reason="the positional value precedes the spread")
+        assert_equal(
+            f(xs.clone(), (xs.pop(),)...),
+            2,
+            reason="the positional value precedes the spread",
+        )
 
     it("a map value argument precedes a sibling removal"):
         let mut xs: Map[string, i32] = { "a": 1, "b": 2 }
         assert_equal(
-            map_before(xs, xs.remove("a")),
+            map_before(xs.clone(), xs.remove("a")),
             2,
             reason="the first argument saw both entries",
         )
@@ -94,7 +102,7 @@ tests:
     it("a legacy field read is copied before its sibling changes it"):
         holder := box(Holder { items: box::[List[i32]]([+1, 2]) })
         assert_equal(
-            before(*holder.items, holder.items.pop()),
+            before((*holder.items).clone(), holder.items.pop()),
             2,
             reason="a shared field still needs the early copy",
         )

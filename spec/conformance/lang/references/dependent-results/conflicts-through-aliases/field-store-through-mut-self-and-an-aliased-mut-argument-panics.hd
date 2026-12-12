@@ -1,6 +1,6 @@
 # test: a `&mut self` receiver and a `&mut` argument from two aliases of one boxed object both hold loans on it for the call, so the second one panics
 # Spec 13 Conflicts Through Aliases: ref.excl.alias.call-loan, ref.excl.alias.conflict.
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 
 struct Pair:
     a: i32

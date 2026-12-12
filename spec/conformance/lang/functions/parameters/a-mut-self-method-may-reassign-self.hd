@@ -1,5 +1,5 @@
 # test: a mut self method on a list or a map may reassign self as a whole, and the caller keeps its value unless the method returns the copy
-# Spec 07 Parameters: fn.param.mut.reassign. Spec 07 Method Receivers: fn.method.mut-self-struct.
+# Spec 07 Parameters: fn.param.mut.reassign. Spec 07 Method Receivers: fn.method.mut-self-value.
 trait Restart:
     fn restarted(mut self) -> usize
     fn replaced(mut self) -> Self

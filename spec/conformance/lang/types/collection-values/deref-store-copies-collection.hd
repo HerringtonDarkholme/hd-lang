@@ -1,8 +1,9 @@
-# test: `*r = v` stores a copy, so a list, or a struct holding one, stored through a reference no longer changes with its source
-# Spec 04 Collection Values: types.coll.value. Spec 13 Writing Through A Reference: ref.deref.write.
+# test: `*r = v` stores the value it is given, so a clone of a list, or of a struct holding one, stored through a reference no longer changes with its source
+# Spec 04 Collection Values: types.coll.clone. Spec 13 Writing Through A Reference: ref.deref.write.
 # expect-stdout: 3 2
 # expect-stdout: 2 1
 # expect-stdout: 2 1
+@derive(Clone)
 struct Box:
     items: List[i32]
 
@@ -15,17 +16,17 @@ fn set_box(r: &mut Box, b: Box) -> void:
 pub fn main() -> void $ Console:
     let mut a: List[i32] = [1, 2]
     let mut b: List[i32] = [5]
-    set_list(&mut b, a)
+    set_list(&mut b, a.clone())
     a.push(3)
     println("${a.len()} ${b.len()}")
     let mut src = Box { items: [7] }
     let mut dst = Box { items: [] }
-    set_box(&mut dst, src)
+    set_box(&mut dst, src.clone())
     src.items.push(8)
     println("${src.items.len()} ${dst.items.len()}")
     let mut l2: List[i32] = [1]
     let mut l3: List[i32] = []
     let r = &mut l3
-    *r = l2
+    *r = l2.clone()
     l2.push(5)
     println("${l2.len()} ${l3.len()}")

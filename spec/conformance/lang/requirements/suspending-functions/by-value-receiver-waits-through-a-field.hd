@@ -1,5 +1,5 @@
 # test: a suspending function that takes its value by value, `self` or a parameter, calls a suspending method through a field, a field path, or a binding it changes, for a trait value field, a concrete counted reference and a struct held by value
-# Spec 11 Suspending Functions: req.suspend.bang.point. Spec 07 Method Receivers: fn.method.receiver.self. Spec 09 Trait Value References: trait.dyn.ref.counted.member.
+# Spec 11 Suspending Functions: req.suspend.bang.point. Spec 07 Method Receivers: fn.method.receiver.by-value. Spec 09 Trait Value References: trait.dyn.ref.counted.member.
 trait Control:
     fn wait!(&mut self) -> i32
     fn peek!(&self) -> i32

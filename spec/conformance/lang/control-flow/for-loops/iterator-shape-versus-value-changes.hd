@@ -1,26 +1,27 @@
-# test: a for loop does not see a value replaced during it; an iterator taken after removal and reinsertion sees the new shape
+# test: a loop over a clone does not see a value the body replaces in the source; an iterator taken after removal and reinsertion sees the new shape
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
 # expect: test
 tests:
     use std.testing.{assert, assert_equal}
 
-    it("replacing a later map value during for is not seen by the loop"):
+    it("replacing a later map value during a loop over a clone"):
         let mut values: Map[string, i32] = { "a": 1, "b": 2, "c": 3 }
         let mut seen: List[i32] = []
         let first = true
-        for (name, value) in values:
+        for (name, value) in values.clone():
             if first:
                 first = false
                 for other in ["a", "b", "c"]:
                     if other != name:
                         values[other] = 30
-            seen.push(*value)
+            seen.push(value)
         assert_equal(seen.sorted(), [1, 2, 3], reason="the loop reads the values it began with")
         assert_equal(values["c"], 30, reason="the replacement reached the map")
 
-    it("replacing a later list element during for is not seen by the loop"):
+    it("replacing a later list element during a loop over a clone"):
         let mut values: List[i32] = [1, 2, 3]
         let mut seen: List[i32] = []
-        for value in values:
+        for value in values.clone():
             if value == 1:
                 values[2] = 30
             seen.push(value)
@@ -34,7 +35,7 @@ tests:
         let mut names: List[string] = []
         let total = +0
         for (name, value) in values:
-            names.push(*name)
+            names.push(name)
             total = total + value
         assert_equal(names.sorted(), ["a", "b"], reason="each key once")
         assert_equal(total, 5, reason="the reinserted value replaced the old one")

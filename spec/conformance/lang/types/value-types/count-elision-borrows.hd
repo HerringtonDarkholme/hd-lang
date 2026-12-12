@@ -1,6 +1,6 @@
 # fixture-runtime-profile: pending-tick
 # test: count elision preserves field, loop, escape, mutation and saved-frame ownership
-# Spec 04 Value Types: types.value.copy; Spec 06 For Loops: flow.for.snapshot.
+# Spec 04 Value Types: types.value.copied; Spec 06 For Loops: flow.for.consume.
 use std.ops.defer
 use std.testing.assert_equal
 

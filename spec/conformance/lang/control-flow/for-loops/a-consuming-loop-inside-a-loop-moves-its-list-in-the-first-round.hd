@@ -1,0 +1,8 @@
+# test: a consuming loop over a binding inside another loop moves the binding in the first round, so the second round's loop uses a moved value
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.in-loop.
+fn rounds(values: List[i32]) -> i32:
+    let sum = +0
+    for _ in 0..2:
+        for value in values: # diagnostic: use-of-moved-value
+            sum = sum + value
+    sum

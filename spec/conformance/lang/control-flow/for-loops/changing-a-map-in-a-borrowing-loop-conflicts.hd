@@ -1,0 +1,7 @@
+# test: a loop over a reference to a map holds a shared access to it for its body, so inserting into the map in the body is an error
+# Spec 06 Element Reference Loops: flow.for.ref.map.borrowed.
+fn grow(prices: Map[string, i32]) -> Map[string, i32]:
+    let mut entries = prices
+    for (key, value) in &entries:
+        _ := entries.insert(key.clone(), *value) # diagnostic: conflicting-access
+    entries

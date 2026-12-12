@@ -1,5 +1,5 @@
 # test: `box(p)` copies the value of the place `p`: later writes to `p` are not seen through the box, and writes through the box leave `p` unchanged
-# Spec 13 Boxes: ref.box.copy, ref.box.new.
+# Spec 13 Boxes: ref.box.value, ref.box.new.
 # expect-stdout: 1 9
 # expect-stdout: 4 9
 struct Point:

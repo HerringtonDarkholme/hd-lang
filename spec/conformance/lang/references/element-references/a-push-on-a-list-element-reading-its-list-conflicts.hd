@@ -1,0 +1,5 @@
+# test: a push on a list element takes the element's mut reference before its argument runs, so an argument that reads the list is an error
+# Spec 13 Call-Scoped Access: ref.elem.access.temporary; Exclusive Access: ref.excl.live.
+fn demo() -> void:
+    let mut rounds: List[List[i32]] = [[+1, 2], [3]]
+    rounds[0].push(i32(rounds.len())) # diagnostic: conflicting-access

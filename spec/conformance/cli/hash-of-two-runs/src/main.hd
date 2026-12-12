@@ -12,7 +12,7 @@ struct Key:
 
 fn digests() -> string:
     let mut hasher = DefaultHasher::new()
-    hasher.write([1, 2, 3])
+    hasher.write(&[1, 2, 3])
     hasher.write_u64(258)
     key := Key { name: "hd", id: 7 }
     a := hash_of(42u32)

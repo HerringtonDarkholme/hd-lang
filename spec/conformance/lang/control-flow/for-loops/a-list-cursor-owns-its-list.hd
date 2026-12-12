@@ -1,0 +1,18 @@
+# test: the cursor into_iter returns for a list takes the list and yields each element once, in order, then .None
+# Spec 06 Collection Cursors: flow.for.cursor.owns.
+tests:
+    use std.testing.assert_equal
+
+    it("the cursor yields the list it took"):
+        let items: List[i32] = [+1, 2, 3]
+        let mut cursor = items.into_iter()
+        assert_equal(cursor.next(), .Some(+1), reason="the first element")
+        assert_equal(cursor.next(), .Some(2), reason="the second element")
+        assert_equal(cursor.next(), .Some(3), reason="the third element")
+        assert_equal(cursor.next(), .None, reason="exhausted")
+        assert_equal(cursor.next(), .None, reason="still exhausted")
+
+    it("a cursor dropped early drops what it has not yielded"):
+        let words: List[string] = ["a", "b", "c"]
+        let mut cursor = words.into_iter()
+        assert_equal(cursor.next(), .Some("a"), reason="one element taken")

@@ -1,0 +1,7 @@
+# test: a for loop over a map value consumes it, so a use of the map after the loop is an error
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
+fn total(prices: Map[string, i32]) -> usize:
+    let sum = +0
+    for (_, price) in prices:
+        sum = sum + price
+    prices.len() # diagnostic: use-of-moved-value

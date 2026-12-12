@@ -1,0 +1,25 @@
+# test: a custom hasher's write borrows the bytes, so the caller keeps its list, and the typed methods write through it
+# Spec 09 Hashing: trait.hash.write-borrows, trait.hash.typed-methods.
+# expect-stdout: 3 6
+# expect-stdout: 3 [1, 2, 3]
+# expect-stdout: 5 6
+use std.hash.Hasher
+
+struct Tally:
+    count: usize
+    sum: u64
+
+impl Hasher for Tally:
+    fn write(&mut self, bytes: &List[u8]) -> void:
+        for byte in bytes:
+            self.count = self.count + 1
+            self.sum = self.sum + u64(*byte)
+
+pub fn main() -> void $ Console:
+    let mut tally = Tally { count: 0, sum: 0 }
+    let payload: List[u8] = [1, 2, 3]
+    tally.write(&payload)
+    println("${tally.count} ${tally.sum}")
+    println("${payload.len()} ${debug(payload)}")
+    tally.write_u16(0)
+    println("${tally.count} ${tally.sum}")

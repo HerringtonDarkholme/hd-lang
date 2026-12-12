@@ -1,5 +1,5 @@
 # test: recursive values copied through lists and maps keep their old children when a copy is changed
-# Spec 04 Collections: types.coll.value, types.value.copy.
+# Spec 04 Collections: types.coll.move, types.value.copied.
 # expect: test
 
 struct Dir:

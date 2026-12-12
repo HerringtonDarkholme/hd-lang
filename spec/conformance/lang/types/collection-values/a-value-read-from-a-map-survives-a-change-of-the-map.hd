@@ -1,5 +1,5 @@
 # test: a value read out of a map keeps its text after that entry is replaced or removed, in checked builds too, where a freed block is poisoned
-# Spec lang/04-type-system.md: types.coll.value, types.coll.copy-on-write.
+# Spec lang/04-type-system.md: types.coll.move, types.coll.clone.
 # expect-stdout: first1 second2 cccccc3
 # expect-stdout: held4 dddddddd5 0
 pub fn main() -> void $ Console:

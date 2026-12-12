@@ -1,5 +1,5 @@
 # test: a list literal of constants in a function body builds a new list each time it runs, so a change through one result's field leaves the others unchanged
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 # expect-stdout: 1 2 0; 7 8
 
 struct Counter:

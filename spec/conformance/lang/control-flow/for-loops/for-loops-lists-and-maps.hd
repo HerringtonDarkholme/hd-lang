@@ -1,7 +1,7 @@
 # test: for loops iterate lists and maps with continue, destructuring, and else values
 # Spec 06 For Loops: flow.for.iterable-once, flow.for.fresh-iterator,
 # flow.for.binding, flow.for.iterator.next.trait, flow.for.iterator-exhausted,
-# flow.for.iterable.cursor, flow.for.list, flow.for.map.borrowed-entries,
+# flow.for.iterable.into-iter, flow.for.list, flow.for.map.borrowed-entries,
 # flow.for.map.borrowed-value, flow.continue, flow.break.boundary,
 # flow.loop.else.value, flow.loop.else.break-value,
 # flow.loop.else.exhaustion, flow.loop.else.plain-break,

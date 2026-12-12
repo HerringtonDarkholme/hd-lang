@@ -2,7 +2,7 @@ tests:
     use std.testing.assert
 
     it("map iterator yields each entry once"):
-        let mut values: Map[string, i32] = { "first": 1, "second": 2 }
+        let values: Map[string, i32] = { "first": 1, "second": 2 }
         let mut iterator = values.into_iter()
         let first: (string, i32)? = ("first", 1)
         let second: (string, i32)? = ("second", 2)
@@ -15,9 +15,9 @@ tests:
         )
         assert(iterator.next() == exhausted, reason="the exhausted map iterator returns .None")
 
-    it("map value replacement leaves an iterator on its snapshot"):
+    it("an iterator over a clone leaves the map usable"):
         let mut values: Map[string, i32] = { "first": 1, "second": 2 }
-        let mut iterator = values.into_iter()
+        let mut iterator = values.clone().into_iter()
         let first: (string, i32)? = ("first", 1)
         let later = "first"
         if iterator.next() == first:
@@ -25,8 +25,5 @@ tests:
         values[later] = 42
         let original: i32 = if later == "first": 1 else: 2
         let snapshot: (string, i32)? = (later, original)
-        assert(
-            iterator.next() == snapshot,
-            reason="the iterator yields the map as into_iter found it",
-        )
+        assert(iterator.next() == snapshot, reason="the iterator yields the clone's entry")
         assert(values[later] == 42, reason="the map itself has the replacement")

@@ -1,5 +1,5 @@
-# test: copyable values pass `Copy` parameters and fill collections
-# Spec 13 Copy: ref.copy.structure, ref.copy.generic.explicit, ref.copy.collections.
+# test: copyable values pass `Copy` parameters, fill collections, and implement plain traits
+# Spec 13 Copy: ref.copy.structure, ref.copy.generic.explicit, ref.copy.list-map.
 struct Point:
     x: i32
     y: i32

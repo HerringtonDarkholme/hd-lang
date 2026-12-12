@@ -1,5 +1,5 @@
 # test: a `&mut` element reference and a `&` reference into the same list in one call are a conflicting access, even at different indexes
-# Spec 13 Call-Scoped Access: ref.elem.conflict, ref.elem.access.mut.
+# Spec 13 Call-Scoped Access: ref.excl.args, ref.elem.access.exclusive.
 fn write_then_read(target: &mut i32, seen: &i32) -> i32:
     *target = 8
     *seen

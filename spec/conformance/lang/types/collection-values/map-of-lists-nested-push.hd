@@ -9,9 +9,9 @@ tests:
         groups["even"] = []
         groups["even"].push(2)
         groups["even"].push(4)
-        snapshot := groups
+        snapshot := groups.clone()
         groups["even"].push(6)
-        assert_equal(groups["even"], [+2, 4, 6], reason="each push reached the stored list")
+        assert_equal(groups["even"].clone(), [+2, 4, 6], reason="each push reached the stored list")
         assert_equal(snapshot["even"].len(), 2, reason="a copy of the map is unchanged")
 
     it("10,000 keys, three pushes each"):
@@ -24,4 +24,4 @@ tests:
             groups[key].push(i)
             i = i + 1
         assert_equal(groups.len(), 10000, reason="one list per key")
-        assert_equal(groups[7], [7, 10007, 20007], reason="three pushes in order")
+        assert_equal(groups[7].clone(), [7, 10007, 20007], reason="three pushes in order")

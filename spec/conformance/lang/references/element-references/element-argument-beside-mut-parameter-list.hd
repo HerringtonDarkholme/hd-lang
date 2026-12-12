@@ -1,5 +1,5 @@
 # test: a call that takes &mut of a list reached through a &mut parameter beside a reference to one of its elements conflicts
-# Spec 13 Call-Scoped Access: ref.elem.conflict, ref.elem.conflict.reference.
+# Spec 13 Call-Scoped Access: ref.excl.args.
 fn change(list: &mut List[i32], first: &mut i32) -> void:
     list.push(4)
     *first = 5

@@ -41,7 +41,7 @@ fn copies(n: i32) -> i32:
     let i = +0
     let seen = +0
     while i < n:
-        before := xs
+        before := xs.clone()
         xs[0] = xs[0] + 1
         seen = seen + before[0] + xs[0]
         i = i + 1
