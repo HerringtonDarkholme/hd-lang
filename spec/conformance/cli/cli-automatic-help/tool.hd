@@ -15,8 +15,8 @@ pub fn main() -> ExitCode $ Args + Console:
                 help: "Print each file as it is converted.",
             },
         )
-        .command("build", (*build).clone())
-        .command("clean", (*clean).clone())
+        .command("build", (*build))
+        .command("clean", (*clean))
     match parser.parse_args():
         .Err(error) => error.exit()
         .Ok(_) => ExitCode(0)

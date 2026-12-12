@@ -14,22 +14,22 @@ impl[S] Walker[S] for Keeper:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
-        self.variants.push(v.info.clone())
+        self.variants.push(v.info)
         .Ok(())
 
     fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
-        self.members.push(h.info.clone())
+        self.members.push(h.info)
         .Ok(())
 
 impl[S] Describer[S] for Keeper:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
-        self.variants.push(v.info.clone())
+        self.variants.push(v.info)
         .Ok(())
 
     fn member[F](&mut self, h: Field[S, F]) -> Result[void, never]:
-        self.members.push(h.info.clone())
+        self.members.push(h.info)
         .Ok(())
 
 trait Seen:

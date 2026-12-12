@@ -6,7 +6,7 @@ pub fn main() -> void:
     let total: usize = 0
     let i: usize = 0
     while i < 200000:
-        let mut xs = template.clone()
+        let mut xs = template
         # subject
         xs.sort()
         total += xs[0].len()
