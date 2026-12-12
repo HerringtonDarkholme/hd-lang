@@ -38,6 +38,14 @@ impl Feed:
 
 impl Deserializer for Feed:
     type Error = string
+    type Mark = (usize, string)
+
+    fn mark(&mut self) -> (usize, string):
+        (self.at, self.log)
+
+    fn reset(&mut self, to: (usize, string)) -> void:
+        self.at = to._0
+        self.log = to._1
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         self.add("peek")

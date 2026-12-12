@@ -40,7 +40,6 @@ std/encoding.json/enum_tagging#0
 std/float_text_internal/f64_text#0
 std/text/impl StringBuilder.push#0
 std/text/impl string.repeat#0
-std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/unlink#0
 std/encoding.json/JsonWriter.error#0
 std/rt.alloc/retain#0
@@ -71,6 +70,7 @@ std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.alloc/init.init#0
+std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/encoding.json/line_break#0
 std/format/Display.write#0 [std.encoding.json.Json]
 std/text/impl StringBuilder.build#0

@@ -172,7 +172,7 @@ It did not run.
 ## `Home`
 
 ```hd
-pub struct Home[S, C]:
+pub struct Home[S, C < ?Copy]:
     # private fields omitted
 ```
 
@@ -186,7 +186,7 @@ See [module.remote.items](spec/lang/10-modules.md#r-module.remote.items).
 ```hd
 pub fn per_request[
     S < 'static,
-    C < 'static,
+    C < ?Copy & 'static,
     F < Fn(&C) -> Suspend[Result[Rooted[S], Refused]] & 'static,
 ](make: F) -> *mut Home[S, C] $ Random + Clock
 ```
@@ -202,7 +202,7 @@ See [std-remote.home.per-request](spec/std/remote.md#r-std-remote.home.per-reque
 ## `home`
 
 ```hd
-pub fn home[S < 'static, C < 'static](
+pub fn home[S < 'static, C < ?Copy & 'static](
     root: S,
     session: Session,
 ) -> *mut Home[S, C] $ Random + Clock
@@ -266,7 +266,7 @@ See [std-remote.http.handler](spec/std/remote.md#r-std-remote.http.handler).
 ## `Workers`
 
 ```hd
-pub trait Workers:
+pub trait Workers < ?Copy:
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 ```
 
@@ -302,7 +302,7 @@ See [std-remote.workers.answer](spec/std/remote.md#r-std-remote.workers.answer).
 ## `WorkerPort`
 
 ```hd
-pub trait WorkerPort:
+pub trait WorkerPort < ?Copy:
     fn next(&mut self) -> List[u8]?
     fn reply(&mut self, frame: List[u8]) -> void
 ```
@@ -408,7 +408,7 @@ See [module.remote.builtin.remote](spec/lang/10-modules.md#r-module.remote.built
 ## `handle_call`
 
 ```hd
-pub fn handle_call![S, C](
+pub fn handle_call![S, C < ?Copy](
     home: &mut Home[S, C],
     rooted: &mut Rooted[S],
     frame: List[u8],

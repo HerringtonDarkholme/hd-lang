@@ -62,6 +62,14 @@ struct NativeReader:
 
 impl Deserializer for ListReader:
     type Error = string
+    type Mark = usize
+
+    fn mark(&mut self) -> usize:
+        self.at
+
+    fn reset(&mut self, to: usize) -> void:
+        self.at = to
+
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Ok(.List)
     fn is_null(&mut self) -> Result[bool, string]:
@@ -101,6 +109,14 @@ impl Deserializer for ListReader:
 
 impl Deserializer for NativeReader:
     type Error = string
+    type Mark = usize
+
+    fn mark(&mut self) -> usize:
+        self.calls
+
+    fn reset(&mut self, to: usize) -> void:
+        self.calls = to
+
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Ok(.Bytes)
     fn is_null(&mut self) -> Result[bool, string]:

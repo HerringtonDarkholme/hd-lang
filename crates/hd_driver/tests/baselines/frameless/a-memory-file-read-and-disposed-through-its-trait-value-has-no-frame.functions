@@ -76,7 +76,6 @@ std/rt.alloc/unlink#0
 std/fs/impl Read for MemoryFile.read#0
 std/rt.alloc/retain#0
 std/fs/impl MemoryFs.take_record#0
-std/rt.cycle/opaque#0
 std/rt.cycle/pop#0
 std/rt.hash/impl HashBytes for string.word4#0
 std/path_windows_internal/prefix#0
@@ -120,9 +119,6 @@ std/rt.memory/room#0
 std/collections.list/impl[T] List[T].pop#0 [string]
 std/fs/memory_child#0
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
-std/fs/FsRead.open#0.poll
-std/fs/FsRead.open#0.drop
-std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
@@ -207,14 +203,13 @@ std/fs/impl MemoryFs.missing_parent#0
 std/text/continuation_byte#0
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.fs.MemoryFs]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
-std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/retain_value#0 [std.fs.MemoryFs]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
@@ -231,7 +226,6 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:opaque
 rt:panic#0
 rt:panic#1
 rt:panic#2
@@ -246,8 +240,6 @@ rt:panic#10
 rt:panic#11
 rt:panic#12
 rt:panic#13
-rt:panic#14
-rt:panic#15
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -255,12 +247,10 @@ rt:new
 rt:new/class-1
 rt:new/class-3
 rt:new/class-4
-rt:new/class-5
 rt:new/class-6
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
-rt:alloc_class/5
 rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded
@@ -312,7 +302,7 @@ rt:map_unique#1
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
-rt:dyn_read
+rt:dyn_slot#3
 rt:list_truncate
 rt:list_room#0
 rt:list_room#1
@@ -334,8 +324,6 @@ rt:dec#0
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:frame
-rt:poll_check
 rt:path_is_windows
 rt:list_copy_prefix
 == @build: release
@@ -387,6 +375,7 @@ std/fs/impl FsWrite for MemoryFs.write_bytes#1
 std/text/split_searcher#0
 std/path_parts_internal/ranges#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
+std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/path_windows_internal/drive#0
 std/text/impl StringBuilder.push#0
 std/fs/impl MemoryFs.link_target#0
@@ -394,12 +383,12 @@ std/rt.alloc/unlink#0
 std/fs/impl Read for MemoryFile.read#0
 std/rt.alloc/retain#0
 std/fs/impl MemoryFs.take_record#0
-std/rt.cycle/opaque#0
 std/path_windows_internal/prefix#0
 std/rt.cycle/sweep#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/fs/impl MemoryFs.allocate_id#0
 std/fs/impl MemoryFs.file_at#0
+std/format/impl Display for string.write#0
 std/rt.hash/hash_string#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
@@ -413,11 +402,7 @@ std/rt.alloc/retain_known#0
 std/rt.memory/room#0
 std/collections.list/impl[T] List[T].pop#0 [string]
 std/fs/memory_child#0
-std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
-std/fs/FsRead.open#0.poll
-std/fs/FsRead.open#0.drop
-std/fs/FsRead.open#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
@@ -433,7 +418,6 @@ std/rt.alloc/start#0
 std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/format/impl Display for string.write#0
 std/path_posix_internal/components#0
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
@@ -474,13 +458,12 @@ std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/fs/impl MemoryFs.missing_parent#0
 std/text/plain_windows#0
+std/rt.alloc/release_value#0 [std.fs.MemoryFs]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
-std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/retain_value#0 [std.fs.MemoryFs]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
@@ -498,7 +481,6 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:opaque
 rt:panic#0
 rt:panic#1
 rt:panic#2
@@ -511,8 +493,6 @@ rt:panic#8
 rt:panic#9
 rt:panic#10
 rt:panic#11
-rt:panic#12
-rt:panic#13
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -520,12 +500,10 @@ rt:new
 rt:new/class-1
 rt:new/class-3
 rt:new/class-4
-rt:new/class-5
 rt:new/class-6
 rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/4
-rt:alloc_class/5
 rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded
@@ -575,7 +553,7 @@ rt:map_unique#1
 rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
-rt:dyn_read
+rt:dyn_slot#3
 rt:list_truncate
 rt:list_room#0
 rt:list_room#1
@@ -597,7 +575,5 @@ rt:dec#0
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:frame
-rt:poll_check
 rt:path_is_windows
 rt:list_copy_prefix

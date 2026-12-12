@@ -148,6 +148,7 @@ fn routed_source(id: u64?, kind: u32) -> Result[Stdio, IoError]:
 ## A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 @derive(Debug, Eq)
+@derive(Clone)
 pub struct Command:
     ## The program to start.
     ## See [module.process.run-command](../../spec/lang/10-modules.md#r-module.process.run-command).
@@ -182,7 +183,7 @@ pub struct Command:
 
 ## The host capability to start a program, and wait for it to exit.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
-pub trait Process:
+pub trait Process < ?Copy:
     ## The current process id, or the id supplied by a deterministic provider.
     ## See [std-process.current-id.method](../../spec/std/process.md#r-std-process.current-id.method).
     fn id(&self) -> u32
@@ -386,14 +387,14 @@ impl Command:
 
     ## Starts the program through the covering `Process` provider, waits for it to exit, and returns its output.
     ## See [std-process.command.run](../../spec/std/process.md#r-std-process.command.run).
-    pub fn run!(self) -> Result[ProcessOutput, ProcessError] $ Process:
+    pub fn run!(&mut self) -> Result[ProcessOutput, ProcessError] $ Process:
         process := $.use(Process)
-        process.run!(self)
+        process.run!(self.clone())
 
     ## Captures stdout and stderr exactly as bytes, preserving all other command behavior.
     ## See [std-process.output-bytes.command](../../spec/std/process.md#r-std-process.output-bytes.command).
-    pub fn output_bytes!(self) -> Result[ProcessOutputBytes, ProcessError] $ Process:
-        $.use(Process).output_bytes!(self)
+    pub fn output_bytes!(&mut self) -> Result[ProcessOutputBytes, ProcessError] $ Process:
+        $.use(Process).output_bytes!(self.clone())
 
     ## Sets where `spawn!` connects the child's standard input and returns this command.
     ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
@@ -403,20 +404,20 @@ impl Command:
 
     ## Starts the program through the covering provider and returns at once; unset streams are inherited.
     ## See [std-process.spawn](../../spec/std/process.md#r-std-process.spawn).
-    pub fn spawn!(self) -> Result[Child, ProcessError] $ Process:
+    pub fn spawn!(&mut self) -> Result[Child, ProcessError] $ Process:
         process := $.use(Process)
-        .Ok(Child { control: process.spawn!(self)? })
+        .Ok(Child { control: process.spawn!(self.clone())? })
 
     ## Runs with the configured standard streams and returns the exit status.
     ## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
-    pub fn status!(self) -> Result[i32, ProcessError] $ Process:
+    pub fn status!(&mut self) -> Result[i32, ProcessError] $ Process:
         process := $.use(Process)
-        process.status!(self)
+        process.status!(self.clone())
 
 ## Runs a command with its configured standard streams and returns its exit status.
 ## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
 pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
-    command.status!()
+    $.use(Process).status!(command)
 
 ## Returns the current process id through the covering Process provider.
 ## See [std-process.current-id.helper](../../spec/std/process.md#r-std-process.current-id.helper).
@@ -431,7 +432,7 @@ pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
 ## Runs a command and rejects a nonzero exit while preserving its complete output.
 ## See [std-process.helper.run-checked](../../spec/std/process.md#r-std-process.helper.run-checked).
 pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
-    output := command.run!()?
+    output := $.use(Process).run!(command)?
     output.ok()
 
 # Answers each program with the results scripted for it
@@ -711,8 +712,8 @@ impl Process for ScriptedProcess:
             .None => .Err(.NotFound(program))
 
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
-        self.status_seen.push(command)
         program := command.program
+        self.status_seen.push(command)
         match self.status_answers.get(program):
             .Some(queued) =>
                 done := self.status_served.get(program).unwrap_or(0)
@@ -722,8 +723,9 @@ impl Process for ScriptedProcess:
             .None => .Err(.NotFound(program))
 
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
-        self.seen.push(command)
         program := command.program
+        merge_stderr := command.stderr == .Some(Stdio.Stdout)
+        self.seen.push(command)
         match self.answers.get(program):
             .Some(queued) =>
                 done := self.served.get(program).unwrap_or(0)
@@ -733,7 +735,7 @@ impl Process for ScriptedProcess:
                     .Ok(output) =>
                         let mut named = output
                         named.program = program
-                        if command.stderr == .Some(Stdio.Stdout):
+                        if merge_stderr:
                             named.stdout = named.stdout + named.stderr
                             named.stderr = ""
                         .Ok(named)

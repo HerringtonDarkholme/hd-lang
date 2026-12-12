@@ -17,6 +17,6 @@ fn last_of(start: *mut ListIter[i32]) -> i32?:
     found
 
 pub fn main() -> void $ Console:
-    shared := box([+1, 2, 3].iter())
+    shared := box(Iterable::[i32]::iter([+1, 2, 3]))
     _ := shared.next()
     println("${last_of(shared).unwrap_or(0)}")

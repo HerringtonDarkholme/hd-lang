@@ -25,7 +25,7 @@ The console: `println`, `eprintln`, standard input, and a recording provider for
 ## `Console`
 
 ```hd
-pub trait Console:
+pub trait Console < ?Copy:
     fn stdout(&mut self) -> *mut dyn Write
     fn stderr(&mut self) -> *mut dyn Write
     fn is_terminal(&self, stream: ConsoleStream) -> bool
@@ -81,7 +81,7 @@ See [std-console.terminal.size](spec/std/console.md#r-std-console.terminal.size)
 ## `ConsoleInput`
 
 ```hd
-pub trait ConsoleInput:
+pub trait ConsoleInput < ?Copy:
     fn read_line!(&mut self) -> Result[string?, ConsoleError]
     fn read_all!(&mut self) -> Result[string, ConsoleError]
     fn stdin(&mut self) -> *mut dyn StdinHandle
@@ -181,7 +181,7 @@ See [std-console.buffer.byte-views](spec/std/console.md#r-std-console.buffer.byt
 ## `println`
 
 ```hd
-pub fn println[T < Display](value: T) -> void $ Console
+pub fn println[T < ?Copy & Display](value: T) -> void $ Console
 ```
 
 Writes `value`'s `Display` text and a line ending to the `Console` provider that covers the call; it panics when the write fails.
@@ -191,7 +191,7 @@ See [module.console.println-one-write-sync](spec/lang/10-modules.md#r-module.con
 ## `print`
 
 ```hd
-pub fn print[T < Display](value: T) -> void $ Console
+pub fn print[T < ?Copy & Display](value: T) -> void $ Console
 ```
 
 Writes Display text without a newline to the covering Console provider; it panics when the write fails.
@@ -201,7 +201,7 @@ See [std-console.print.decl](spec/std/console.md#r-std-console.print.decl).
 ## `eprintln`
 
 ```hd
-pub fn eprintln[T < Display](value: T) -> void $ Console
+pub fn eprintln[T < ?Copy & Display](value: T) -> void $ Console
 ```
 
 Like `println`, but it writes the line as error output.
@@ -211,7 +211,7 @@ See [std-console.eprintln.decl](spec/std/console.md#r-std-console.eprintln.decl)
 ## `eprint`
 
 ```hd
-pub fn eprint[T < Display](value: T) -> void $ Console
+pub fn eprint[T < ?Copy & Display](value: T) -> void $ Console
 ```
 
 Writes Display text to stderr without adding a newline.
@@ -280,7 +280,7 @@ See [module.console.error.coded-variants](spec/lang/10-modules.md#r-module.conso
 ## `StdinHandle`
 
 ```hd
-pub trait StdinHandle < Read
+pub trait StdinHandle < ?Copy & Read
 ```
 
 The input's byte reader, as a provider's `stdin` returns it.

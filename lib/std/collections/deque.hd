@@ -17,6 +17,7 @@ use std.rt.{panic_with}
 # list does (r-std-collections.struct.value).
 ## A double-ended queue: pushes and pops at both ends, in amortized constant time.
 ## See [std-collections.deque.collect-surface](../../../spec/std/collections.md#r-std-collections.deque.collect-surface).
+@derive(Clone)
 pub struct Deque[T]:
     slots: List[T?]
     head: usize
@@ -60,6 +61,11 @@ impl[T] Deque[T]:
     ## See [std-collections.deque.len](../../../spec/std/collections.md#r-std-collections.deque.len).
     pub fn is_empty(&self) -> bool:
         self.count == 0
+
+    ## Borrows the elements from front to back without removing them.
+    ## See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
+    pub fn iter['a](&'a self) -> DequeBorrowIter[T, 'a]:
+        DequeBorrowIter { deque: self, at: 0, end: self.count }
 
     ## Adds `value` after the back.
     ## See [std-collections.deque.push](../../../spec/std/collections.md#r-std-collections.deque.push).
@@ -384,6 +390,46 @@ pub struct DequeIter[T]:
     at: usize
     end: usize
 
+# Like Rust's VecDeque::Iter, this borrows elements and tracks both ends.
+# Reuse the existing ring index instead of exposing two storage slices.
+# cost: constant cursor state and O(1) construction and advance.
+## A cursor borrowing a deque's elements from front to back.
+## See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
+pub struct DequeBorrowIter[T, 'a]:
+    deque: &'a Deque[T]
+    at: usize
+    end: usize
+
+impl[T, 'a] Iterator[&'a T] for DequeBorrowIter[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
+        if self.at >= self.end:
+            return .None
+        at := self.at
+        self.at += 1
+        self.deque.slots[self.deque.slot(at)].as_ref()
+
+impl[T, 'a] DoubleEndedIterator[&'a T] for DequeBorrowIter[T, 'a]:
+    fn next_back(&mut self) -> (&'a T)?:
+        if self.at >= self.end:
+            return .None
+        self.end -= 1
+        self.deque.slots[self.deque.slot(self.end)].as_ref()
+
+impl[T, 'a] ExactSizeIterator[&'a T] for DequeBorrowIter[T, 'a]:
+    fn len(&self) -> usize:
+        self.end - self.at
+
+impl[T, 'a] DequeBorrowIter[T, 'a]:
+    ## Reverses the remaining borrowed elements without buffering them.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, &'a T]:
+        DoubleEndedIterator::[_]::rev(self)
+
+impl[T, 'a] Iterable[&'a T] for &'a Deque[T]:
+    type IntoIter = DequeBorrowIter[T, 'a]
+    fn iter(self) -> DequeBorrowIter[T, 'a]:
+        DequeBorrowIter { deque: self, at: 0, end: self.count }
+
 impl[T] Iterator[T] for DequeIter[T]:
     fn next(&mut self) -> T?:
         if self.at >= self.end:
@@ -424,7 +470,7 @@ impl[T < Eq] Eq for Deque[T]:
 impl[T < Debug] Debug for Deque[T]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut list = out.debug_list()
-        for item in *self:
+        for item in self.iter():
             _ := list.entry(item)
         list.finish()
 

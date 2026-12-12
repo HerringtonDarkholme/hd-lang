@@ -1,4 +1,4 @@
-# test: a list's iter takes its address, so the list stays usable and a loop over the cursor sees every item
+# test: a list iterator borrows its elements and leaves the owner usable after its last use
 # Spec std/iter: std-iter.list.iter.borrow.
 # expect-stdout: 6 3
 

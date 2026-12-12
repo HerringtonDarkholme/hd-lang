@@ -15,7 +15,7 @@ struct Point:
 
 # serde's key loop: one slot per member, and `skip` for any other key.
 impl Deserialize for Point:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Point, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Point, R::Error]:
         input.begin_map()?
         let x: i64 = 0
         let y: i64 = 0
@@ -68,6 +68,15 @@ impl Script:
 
 impl Deserializer for Script:
     type Error = string
+    type Mark = (usize, usize, usize)
+
+    fn mark(&mut self) -> (usize, usize, usize):
+        (self.at, self.calls, self.fail_at)
+
+    fn reset(&mut self, to: (usize, usize, usize)) -> void:
+        self.at = to._0
+        self.calls = to._1
+        self.fail_at = to._2
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         self.kind()

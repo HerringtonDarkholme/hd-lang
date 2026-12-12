@@ -167,7 +167,7 @@ tests:
             input.push(key)
             if !model_contains(expected, key):
                 expected.push(key)
-        found := input.iter().collect::[Set[i32]]()
+        found := input.iter().map(fn(value): *value).collect::[Set[i32]]()
         assert_equal(listed(found), expected, reason="collect's explicit first-occurrence order")
     )
 

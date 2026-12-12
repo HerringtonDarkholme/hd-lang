@@ -105,7 +105,7 @@ See [std-testing.runner.case.mode](spec/std/testing.md#r-std-testing.runner.case
 ## `TestExecution`
 
 ```hd
-pub trait TestExecution:
+pub trait TestExecution < ?Copy:
     fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
     fn buffer(&mut self, address: usize) -> void
     fn show(&mut self, text: string) -> void
@@ -230,7 +230,7 @@ See [std-testing.choices.draw](spec/std/testing.md#r-std-testing.choices.draw).
 ## `Arbitrary`
 
 ```hd
-pub trait Arbitrary:
+pub trait Arbitrary < ?Copy:
     fn arbitrary(c: &mut Choices) -> Self
 ```
 

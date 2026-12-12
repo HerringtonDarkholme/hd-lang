@@ -164,7 +164,7 @@ See [module.prelude.inspect-reference-api](spec/lang/10-modules.md#r-module.prel
 ### `TypeId.of`
 
 ```hd
-pub fn of[T < Inspectable]() -> TypeId
+pub fn of[T < ?Copy & Inspectable]() -> TypeId
 ```
 
 The `TypeId` of `T`.

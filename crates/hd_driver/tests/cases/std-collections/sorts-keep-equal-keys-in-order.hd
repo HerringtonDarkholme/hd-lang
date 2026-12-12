@@ -76,7 +76,7 @@ pub fn main() -> void $ Console:
             for distinct in [3u64, 1000u64]:
                 let mut records: List[Rec] = []
                 for (serial, key) in keys(shape, size, distinct).iter().enumerate():
-                    records.push(Rec { key: key, serial: serial })
+                    records.push(Rec { key: *key, serial: serial })
                 let mut by_ord = records
                 by_ord.sort()
                 let mut by_fn = records

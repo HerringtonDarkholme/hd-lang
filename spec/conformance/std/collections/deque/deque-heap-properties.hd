@@ -72,10 +72,14 @@ fn check_queue(queue: &Deque[i32], model: List[i32]) -> void:
         )
     assert_equal(queue.get(model.len()), .None, reason="the first out-of-range position is absent")
     assert_equal(queue.get(4294967295), .None, reason="a distant out-of-range position is absent")
-    assert_equal(queue.iter().collect::[List[i32]](), model, reason="iteration is front to back")
+    assert_equal(
+        queue.iter().map(fn(value): *value).collect::[List[i32]](),
+        model,
+        reason="iteration is front to back",
+    )
 
 fn check_queue_case(case: QueueCase) -> void:
-    let mut queue = case.initial.iter().collect::[Deque[i32]]()
+    let mut queue = case.initial.iter().map(fn(value): *value).collect::[Deque[i32]]()
     let mut model = case.initial
     check_queue(&queue, model)
     for operation in case.operations:
@@ -154,7 +158,7 @@ fn check_heap(heap: &Heap[i32], model: List[i32]) -> void:
     assert_equal(heap.len(), model.len(), reason="taking a sorted snapshot does not remove values")
 
 fn check_heap_case(case: HeapCase) -> void:
-    let mut heap = case.initial.iter().collect::[Heap[i32]]()
+    let mut heap = case.initial.iter().map(fn(value): *value).collect::[Heap[i32]]()
     let mut model = sort_model(case.initial)
     check_heap(&heap, model)
     for operation in case.operations:

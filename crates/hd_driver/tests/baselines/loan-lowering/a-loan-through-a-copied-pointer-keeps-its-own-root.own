@@ -84,7 +84,7 @@ fn last_of(start: *mut ListIter[i32]) -> i32?:
 >   summary kept [] borrows [$0] writes
 
 pub fn main() -> void $ Console:
-    shared := box([+1, 2, 3].iter())
+    shared := box(Iterable::[i32]::iter([+1, 2, 3]))
 > app/main/main
 >   local $0 $ref: ListIter[i32] [read assigned captured captured-assigned]
 >   local $1 shared: *mut ListIter[i32] [:= read assigned]

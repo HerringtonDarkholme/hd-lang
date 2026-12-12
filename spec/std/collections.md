@@ -928,6 +928,7 @@ fn rotate(items: List[i32]) -> List[i32]:
 | `drain` | `drain(&mut self, range: Range[usize]) -> DequeDrain[T]` |
 | `contains` | `contains(&self, value: &T) -> bool` when `T < Eq` |
 | iteration | `Iterable[T]` |
+| borrowed iteration | `iter['a](&'a self) -> DequeBorrowIter[T, 'a]`; `Iterable[&'a T] for &'a Deque[T]` |
 | equality | `Eq` when `T < Eq` |
 | `Debug` | when `T < Debug` |
 | `collect` | `FromIterator[T]` |
@@ -940,26 +941,29 @@ fn rotate(items: List[i32]) -> List[i32]:
 6. r[std-collections.deque.ends-copy] `front` and `back` return a copy of the front and the back element without removing it, or `.None` when the deque is empty.
 7. r[std-collections.deque.get-copy] `get(i)` returns a copy of the element `i` places from the front in `.Some`, so `get(0)` is the front. An `i` that is not less than `len` gives `.None`.
 8. r[std-collections.deque.iter] Iterating a deque yields its elements from front to back, each as `T`.
-9. r[std-collections.deque.cursor] A deque's cursor type is `DequeIter[T]`, which `std.collections` declares with private fields.
-10. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a list.
-11. r[std-collections.deque.eq] Two deques are equal when they have the same length and equal elements in the same order from the front, as two lists are.
-12. r[std-collections.deque.collect] A deque implements `FromIterator[T]`, collecting every element in source order.
-13. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.
-14. r[std-collections.deque.reserve] `reserve(additional)` preserves elements and their order, leaves other copies unchanged, and makes room for at least `additional` further pushes.
-15. r[std-collections.deque.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
-16. r[std-collections.deque.insert] `insert(index, value)` puts `value` at `index`, so `get(index)` returns it, and the elements from `index` on each move one place toward the back. `insert(len(), value)` adds it after the back. An `index` greater than `len` panics with `index-out-of-bounds`.
-17. r[std-collections.deque.remove] `remove(index)` removes the element at `index` and returns it in `.Some`; the elements after it each move one place toward the front. An `index` that is not less than `len` returns `.None` and changes nothing.
-18. r[std-collections.deque.clear] `clear()` removes every element, so `len()` is 0 after it, and keeps the capacity.
-19. r[std-collections.deque.truncate] `truncate(len)` keeps the first `len` elements and removes the rest. A `len` that is not less than the deque's length changes nothing.
-20. r[std-collections.deque.extend] `extend(other)` adds each element of `other` after the back, in `other`'s iteration order, as `push_back` does. `other` is a value, so `queue.extend(queue)` doubles the deque.
-21. r[std-collections.deque.append] `append(other)` adds every element of `other` after the back, front first, and leaves `other` empty.
-22. r[std-collections.deque.split-off] `split_off(at)` returns a new deque of the elements from `at` on, front first, and keeps the first `at`. An `at` greater than `len` panics with `index-out-of-bounds`.
-23. r[std-collections.deque.resize] `resize(len, value)` changes the length to `len`: a smaller `len` keeps the first `len` elements, and a greater one adds copies of `value` after the back.
-24. r[std-collections.deque.retain] `retain(keep)` keeps, in their order, the elements for which `keep` returns true, and removes the rest. `keep` runs once per element, from the front.
-25. r[std-collections.deque.swap] `swap(a, b)` exchanges the elements at `a` and `b`. Either index that is not less than `len` panics with `index-out-of-bounds`.
-26. r[std-collections.deque.drain] `drain(range)` removes the elements at the indices in `range`, closing the gap, and returns a `DequeDrain[T]` cursor, which `std.collections` declares with private fields, that yields them front first; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs. A range whose start is past its end, or whose end is past `len`, panics with `index-out-of-bounds`.
-27. r[std-collections.deque.contains] `contains(value)` is true exactly when an element equals `value` by `Eq`.
-28. r[std-collections.deque.copy-on-write] A method that changes a deque changes only the deque it is called on: a copy that shares the deque's storage keeps its elements, as [`std-collections.struct.value`](#r-std-collections.struct.value) states.
+9. r[std-collections.deque.iter.borrow] The inherent `iter['a](&'a self) -> DequeBorrowIter[T, 'a]` borrows elements from front to back as `&'a T`.
+10. r[std-collections.deque.iter.borrow.cost] Constructing or advancing this borrowed cursor takes constant time, without copying, retaining or releasing the deque.
+11. r[std-collections.deque.iter.borrow.iterable] A borrowed `&'a Deque[T]` implements `Iterable[&'a T]` with `DequeBorrowIter[T, 'a]` as its cursor.
+12. r[std-collections.deque.cursor] A deque's cursor type is `DequeIter[T]`, which `std.collections` declares with private fields.
+13. r[std-collections.deque.snapshot] Iterating a deque walks the deque as it was when `iter` was called. A push or a pop while the loop runs changes the deque but not the loop, and never panics, as [`flow.for.snapshot`](../lang/06-control-flow.md#r-flow.for.snapshot) states for a list.
+14. r[std-collections.deque.eq] Two deques are equal when they have the same length and equal elements in the same order from the front, as two lists are.
+15. r[std-collections.deque.collect] A deque implements `FromIterator[T]`, collecting every element in source order.
+16. r[std-collections.deque.with-capacity] `with_capacity(capacity)` returns an empty `Deque` whose first `capacity` pushes need no growth.
+17. r[std-collections.deque.reserve] `reserve(additional)` preserves elements and their order, leaves other copies unchanged, and makes room for at least `additional` further pushes.
+18. r[std-collections.deque.capacity] `capacity()` returns the number of elements the current storage can hold without growing.
+19. r[std-collections.deque.insert] `insert(index, value)` puts `value` at `index`, so `get(index)` returns it, and the elements from `index` on each move one place toward the back. `insert(len(), value)` adds it after the back. An `index` greater than `len` panics with `index-out-of-bounds`.
+20. r[std-collections.deque.remove] `remove(index)` removes the element at `index` and returns it in `.Some`; the elements after it each move one place toward the front. An `index` that is not less than `len` returns `.None` and changes nothing.
+21. r[std-collections.deque.clear] `clear()` removes every element, so `len()` is 0 after it, and keeps the capacity.
+22. r[std-collections.deque.truncate] `truncate(len)` keeps the first `len` elements and removes the rest. A `len` that is not less than the deque's length changes nothing.
+23. r[std-collections.deque.extend] `extend(other)` adds each element of `other` after the back, in `other`'s iteration order, as `push_back` does. `other` is a value, so `queue.extend(queue)` doubles the deque.
+24. r[std-collections.deque.append] `append(other)` adds every element of `other` after the back, front first, and leaves `other` empty.
+25. r[std-collections.deque.split-off] `split_off(at)` returns a new deque of the elements from `at` on, front first, and keeps the first `at`. An `at` greater than `len` panics with `index-out-of-bounds`.
+26. r[std-collections.deque.resize] `resize(len, value)` changes the length to `len`: a smaller `len` keeps the first `len` elements, and a greater one adds copies of `value` after the back.
+27. r[std-collections.deque.retain] `retain(keep)` keeps, in their order, the elements for which `keep` returns true, and removes the rest. `keep` runs once per element, from the front.
+28. r[std-collections.deque.swap] `swap(a, b)` exchanges the elements at `a` and `b`. Either index that is not less than `len` panics with `index-out-of-bounds`.
+29. r[std-collections.deque.drain] `drain(range)` removes the elements at the indices in `range`, closing the gap, and returns a `DequeDrain[T]` cursor, which `std.collections` declares with private fields, that yields them front first; it is double-ended and knows its length. They are removed at the call, whether or not the cursor runs. A range whose start is past its end, or whose end is past `len`, panics with `index-out-of-bounds`.
+30. r[std-collections.deque.contains] `contains(value)` is true exactly when an element equals `value` by `Eq`.
+31. r[std-collections.deque.copy-on-write] A method that changes a deque changes only the deque it is called on: a copy that shares the deque's storage keeps its elements, as [`std-collections.struct.value`](#r-std-collections.struct.value) states.
 
 ```text
 use std.collections.Deque

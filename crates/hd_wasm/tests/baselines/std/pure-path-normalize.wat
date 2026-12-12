@@ -30,19 +30,19 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t0 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &""
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &""
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -57,10 +57,10 @@
       local.set $t7
       local.get $t0
       i64.const 0
-      i64.store $heap
+      i64.store $heap offset=16
       local.get $t0
       i32.const 24 ;; &empty-buffer
-      i32.store $heap offset=8
+      i32.store $heap offset=24
       local.get $t1
       if
         local.get $t1
@@ -75,7 +75,7 @@
       call $parts
       local.set $t3
       local.get $t0
-      i32.const 8
+      i32.const 24 ;; &empty-buffer
       i32.add
       local.get $t3
       local.get $t5
@@ -92,27 +92,38 @@
         end
       end
       local.get $t0
-      i32.load $heap offset=8
+      i32.load $heap offset=24
       local.get $t0
       i32.const 0
+      i32.store $heap offset=24
+      local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      local.get $t3
       i32.store $heap offset=8
-      local.tee $t3
+      local.get $t0
+      i32.const 8
+      i32.add
       i32.const 142 ;; &"\\"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
-      local.get $t3
+      local.set $t3
+      local.set $t7
+      local.get $t0
+      i32.load $heap offset=8
+      local.tee $t8
       if
-        local.get $t3
+        local.get $t8
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $t3
+          local.get $t8
           call $rt:release_ref'1
         end
       end
-      local.set $t3
-      local.set $t7
       block
         i32.const 0
         local.get $t6
@@ -327,7 +338,7 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 32
     i32.add
     global.set $stack
   )
@@ -774,7 +785,8 @@
     i32.load8_u $heap offset=68
     call $"release_value[std.text.Split]"
     local.get $t0
-    i32.load $heap offset=8
+    i32.const 8
+    i32.add
     i32.const 143 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
@@ -875,19 +887,19 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t3 i32) (result i32 i32) (local $t2 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t8 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t3 i32) (result i32 i32) (local $t2 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32) (local $t10 i32) (local $t9 i32) (local $t11 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &""
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &""
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -908,10 +920,10 @@
       local.set $t7
       local.get $t0
       i64.const 0
-      i64.store $heap
+      i64.store $heap offset=16
       local.get $t0
       i32.const 24 ;; &empty-buffer
-      i32.store $heap offset=8
+      i32.store $heap offset=24
       local.get $t1
       if
         local.get $t1
@@ -926,7 +938,7 @@
       call $parts
       local.set $t2
       local.get $t0
-      i32.const 8
+      i32.const 24 ;; &empty-buffer
       i32.add
       local.get $t2
       local.get $t5
@@ -958,14 +970,28 @@
         end
       end
       local.get $t0
-      i32.load $heap offset=8
+      i32.load $heap offset=24
       local.get $t0
       i32.const 0
+      i32.store $heap offset=24
+      local.set $t2
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      local.get $t2
       i32.store $heap offset=8
-      local.tee $t2
+      local.get $t0
+      i32.const 8
+      i32.add
       i32.const 142 ;; &"\\"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
+      local.set $t9
+      local.set $t10
+      local.get $t0
+      i32.load $heap offset=8
+      local.set $t2
       block
         local.get $t2
         i32.eqz
@@ -992,8 +1018,6 @@
           end
         end
       end
-      local.set $t2
-      local.set $t7
       block
         i32.const 0
         local.get $t6
@@ -1038,9 +1062,9 @@
       i32.const 0
       i32.sub
       local.set $t3
-      local.tee $t8
+      local.tee $t2
       if
-        local.get $t8
+        local.get $t2
         call $retain
       end
       local.get $t1
@@ -1051,7 +1075,7 @@
       local.get $t4
       if
       else
-        local.get $t8
+        local.get $t2
         local.get $t3
         i32.const 143 ;; &"/"
         i32.const 1
@@ -1061,20 +1085,20 @@
         i32.const 0
         call $replace_text
         local.set $t3
-        local.set $t8
+        local.set $t2
       end
       local.get $t5
       if
         i32.const 142 ;; &"\\"
         i32.const 1
-        local.set $t9
+        local.set $t11
         local.set $t1
       else
         i32.const 16 ;; &""
         local.set $t1
       end
       local.get $t3
-      local.get $t9
+      local.get $t11
       i32.add
       local.tee $t4
       i32.eqz
@@ -1084,44 +1108,44 @@
         local.get $t4
         call $rt:str
       end
-      local.tee $t10
-      local.tee $t11
-      local.get $t8
+      local.tee $t7
+      local.tee $t8
+      local.get $t2
       local.get $t3
       call $rt:memory_copy/0/0
-      local.get $t11
+      local.get $t8
       local.get $t3
       i32.add
       local.get $t1
-      local.get $t9
+      local.get $t11
       call $rt:memory_copy/0/0
-      local.get $t8
+      local.get $t2
       if
-        local.get $t8
+        local.get $t2
         call $rt:release_ref'2
       end
       block
-        local.get $t2
+        local.get $t9
         i32.eqz
         if
           local.get $t5
           i32.eqz
           if
-            local.get $t7
+            local.get $t10
             if
-              local.get $t7
+              local.get $t10
               call $rt:release_ref'2
             end
             i32.const 144 ;; &"."
             i32.const 1
-            local.set $t2
-            local.set $t7
+            local.set $t9
+            local.set $t10
             br 2
           end
         end
       end
       local.get $t4
-      local.get $t2
+      local.get $t9
       i32.add
       local.tee $t1
       i32.eqz
@@ -1132,24 +1156,24 @@
         call $rt:str
       end
       local.tee $t3
-      local.tee $t9
-      local.get $t10
+      local.tee $t11
+      local.get $t7
       local.get $t4
       call $rt:memory_copy/0/0
-      local.get $t9
+      local.get $t11
       local.get $t4
       i32.add
-      local.get $t7
-      local.get $t2
+      local.get $t10
+      local.get $t9
       call $rt:memory_copy/0/0
-      local.get $t7
-      if
-        local.get $t7
-        call $rt:release_ref'2
-      end
       local.get $t10
       if
         local.get $t10
+        call $rt:release_ref'2
+      end
+      local.get $t7
+      if
+        local.get $t7
         call $rt:release_ref'2
       end
       local.get $t6
@@ -1172,9 +1196,9 @@
         call $"impl string.starts_with"
         if
           local.get $t1
-          local.set $t9
+          local.set $t11
           i32.const 2
-          local.get $t9
+          local.get $t11
           i32.add
           local.tee $t1
           call $rt:str
@@ -1186,7 +1210,7 @@
           i32.const 2
           i32.add
           local.get $t3
-          local.get $t9
+          local.get $t11
           call $rt:memory_copy/0/0
           local.get $t3
           if
@@ -1202,7 +1226,7 @@
     local.get $t3
     local.get $t1
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 32
     i32.add
     global.set $stack
   )
@@ -1703,7 +1727,8 @@
     i32.load8_u $heap offset=68
     call $"release_value[std.text.Split]"
     local.get $t0
-    i32.load $heap offset=8
+    i32.const 8
+    i32.add
     i32.const 143 ;; &"/"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"

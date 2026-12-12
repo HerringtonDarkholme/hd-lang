@@ -15,7 +15,7 @@ impl Serialize for NeverRead:
         panic("skipped serialize must not be called")
 
 impl Deserialize for NeverRead:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[NeverRead, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[NeverRead, R::Error]:
         panic("skipped deserialize must not be called")
 
 impl Default for NeverRead:

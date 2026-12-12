@@ -6,15 +6,15 @@ struct LegacyEnv:
     pass
 
 impl Env for LegacyEnv:
-    fn get(self, name: string) -> string?:
+    fn get(&self, name: string) -> string?:
         if name == "A": .Some("one") else if name == "B": .Some("two") else: .None
 
-    fn names(self) -> List[string]:
+    fn names(&self) -> List[string]:
         ["A", "DISAPPEARED", "B"]
 
 tests:
     it("the default keeps name order and skips disappeared values"):
-        provider := LegacyEnv {}
+        provider := box(LegacyEnv {})
         assert_equal(provider.vars(), [("A", "one"), ("B", "two")])
         $.with(Env=provider):
             assert_equal(vars(), [("A", "one"), ("B", "two")])
