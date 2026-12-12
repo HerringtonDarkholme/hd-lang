@@ -52,6 +52,30 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   to get by default, so their item paths read `impl[T < Copy] List[T]`
   instead of `impl[T] List[T]`.
 
+- `Error.source` lends its cause: it is `fn source(&self) -> (&dyn Error)?`,
+  not `(*dyn Error)?` (`trait.error.reference-source`). `chain`,
+  `root_cause` and `find` take `&self`, and `chain` returns
+  `List[&dyn Error]`, each borrowed from the error. A handwritten `source`
+  returns `.Some(&self.cause)`. An error that kept its cause behind
+  `*dyn Error` cannot lend it, since a reference through a counted
+  pointer is local (`trait.error.reference-source.counted`): store the
+  cause generically, or return `.None`.
+
+  ```hd
+  # before
+  struct Wrap:
+      inner: *dyn Error
+  impl Error for Wrap:
+      fn source(&self) -> (*dyn Error)?:
+          .Some(self.inner)
+  # after
+  struct Wrap[E]:
+      inner: E
+  impl[E < Error] Error for Wrap[E]:
+      fn source(&self) -> (&dyn Error)?:
+          .Some(&self.inner)
+  ```
+
 - `List[T]` and `Map[K, V]` are no longer `Copy`, and copy-on-write is
   gone (`types.coll.move`). Binding, assigning, passing, returning or
   storing a list or a map moves it, and a later use of the source reports

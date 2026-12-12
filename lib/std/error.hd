@@ -13,26 +13,30 @@ use std.meta.{Structure, UnionType, Walker, Variant, Field}
 ## The standard error trait: a displayable, inspectable failure that may name its source.
 ## See [trait.error.module](../../spec/lang/09-traits.md#r-trait.error.module).
 pub trait Error < Display & Inspectable:
-    fn source(&self) -> (*dyn Error)?:
+    ## The error this one wraps, borrowed from it, or `.None`.
+    ## See [trait.error.reference-source](../../spec/lang/09-traits.md#r-trait.error.reference-source).
+    fn source(&self) -> (&dyn Error)?:
         .None
 
-# A union forwards its source transparently to the active payload's source.
-struct UnionSource[S]:
-    pub source: (*dyn Error)?
+# A union forwards its source transparently to the active payload's
+# source, which the walk lends at the union's own lifetime `'s`
+# (annot.walk.lifetime), so the borrowed source outlives the walker.
+struct UnionSource[S, 's]:
+    pub source: (&'s dyn Error)?
 
-impl[S] Walker[S] for UnionSource[S]:
+impl[S, 's] Walker[S, 's] for UnionSource[S, 's]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < Error](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Error](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]:
         self.source = value.source()
         .Ok(())
 
 impl[T < UnionType & Display & Inspectable] Error for T by Structure:
-    fn source(&self) -> (*dyn Error)?:
-        let mut w = UnionSource::[T] { source: .None }
+    fn source(&self) -> (&dyn Error)?:
+        let mut w = UnionSource { source: .None }
         _ := Structure::walk(self, &mut w)
         w.source
 
@@ -52,8 +56,8 @@ impl dyn Error:
 
     ## Returns this error first, then its `source`, then that error's source, and so on.
     ## See [std-error.chain.reference-method](../../spec/std/error.md#r-std-error.chain.reference-method).
-    pub fn chain(*self) -> List[*dyn Error]:
-        let mut errors: List[*dyn Error] = [self]
+    pub fn chain(&self) -> List[&dyn Error]:
+        let mut errors: List[&dyn Error] = [self]
         let next = self.source()
         while true:
             source := match next:
@@ -65,14 +69,14 @@ impl dyn Error:
     # The last error of `self.chain()` (r-std-error.root-cause.method-chain).
     ## Returns the last error of the source chain.
     ## See [std-error.root-cause.method-chain](../../spec/std/error.md#r-std-error.root-cause.method-chain).
-    pub fn root_cause(*self) -> *dyn Error:
+    pub fn root_cause(&self) -> &dyn Error:
         errors := self.chain()
         errors[errors.len() - 1]
 
     # Recover a reference to the first matching error, then copy its value.
     ## Returns the first error of the source chain whose type is `T`.
     ## See [std-error.find.method-chain-first](../../spec/std/error.md#r-std-error.find.method-chain-first).
-    pub fn find[T < Copy & Error](*self) -> T?:
+    pub fn find[T < Copy & Error](&self) -> T?:
         for error in self.chain():
             match error.downcast_ref::[T]():
                 .Some(found) => return .Some(*found)

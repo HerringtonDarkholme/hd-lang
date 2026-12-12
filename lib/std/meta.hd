@@ -416,17 +416,20 @@ impl[HdS] MembersRecord[HdS]:
 # `walk`, `describe` and `build` take the walker, describer or source as
 # `&mut`, and each protocol method takes `&mut self`
 # (annot.structure.protocol-ref), so a struct walker changes in place.
+# `'s` is the walked value's lifetime: `walk` lends each member at it
+# (annot.walk.lifetime), so a walker may keep a member's reference for as
+# long as the value lives. A walker that keeps none leaves `'s` out.
 ## The protocol that walks a value variant and member by member.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-pub trait Walker[S]:
+pub trait Walker[S, 's]:
     type Error
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]:
         self.variant(v)
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]:
+    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]:
         self.member(h, value)
-    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
-    fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, Self::Error]:
+    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn rest[T](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, Self::Error]:
         self.member(h, items)
 
 ## The protocol that describes a type variant and member by member, without a value.

@@ -105,6 +105,23 @@ impl Cx<'_, '_> {
         data.as_slice()[0]
     }
 
+    /// A protocol's trait arguments at target `s`: `s`, then the one
+    /// lifetime argument for each lifetime the trait declares, as
+    /// `Walker[S, 's]` takes the walked value's (annot.walk.lifetime).
+    fn protocol_args(&self, def: DefId, s: Ty) -> Vec<Ty> {
+        let pool = self.names.pool.types();
+        let lifetimes = self
+            .items
+            .item(def)
+            .map_or(0, |i| i.generics.iter().filter(|g| g.lifetime).count());
+        std::iter::once(s)
+            .chain(std::iter::repeat_n(
+                hd_resolve::iface::lifetime_arg(pool),
+                lifetimes,
+            ))
+            .collect()
+    }
+
     /// A required declared method's lowered signature.
     fn method_sig(&self, def: DefId) -> &FnSig {
         let sig = self.items.item(def).and_then(Item::sig);
@@ -1551,11 +1568,12 @@ impl<'a, 'n> Gen<'a, 'n> {
                 None
             }
         });
-        let ret = hd_types::with_assoc_args(pool.types(), ret, trait_, pool.list(&[s]));
+        let protocol = self.cx.protocol_args(trait_, s);
+        let ret = hd_types::with_assoc_args(pool.types(), ret, trait_, pool.list(&protocol));
         let recv = self.b.get(w.0, w.1, SYN);
         let mut all = vec![recv];
         all.extend_from_slice(args);
-        let mut targs = vec![s];
+        let mut targs = protocol;
         targs.extend_from_slice(method_args);
         self.b.call(
             &Callee::TraitMethod {

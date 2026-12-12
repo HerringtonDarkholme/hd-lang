@@ -4586,6 +4586,9 @@ lang/traits/trait-implementations/implementation-ownership/dyn-inherent-nonlocal
 lang/modules/name-resolution-across-packages/template-names-binding.hd	type	reject:template-names-binding	lang/10-modules.md#r-module.package.template-private.no-binding
 std/error/root-cause-and-find/error-find-concrete-receiver.hd	type	reject:unknown-method	std/error.md#r-std-error.dyn-reference-receiver.reference-values
 std/error/cause-chain/error-chain-method.hd	runtime	accept	std/error.md#r-std-error.chain.reference-method
+std/error/cause-chain/a-generic-wrapper-lends-a-cause-that-holds-a-list.hd	runtime	accept	lang/09-traits.md#r-trait.error.reference-source
+std/error/cause-chain/a-source-kept-past-its-error-is-a-local-reference.hd	type	reject:local-reference-outlives-local	lang/09-traits.md#r-trait.error.reference-source
+std/error/cause-chain/a-cause-behind-a-counted-reference-is-not-lent.hd	type	reject:local-reference-escapes	lang/09-traits.md#r-trait.error.reference-source.counted
 lang/types/trait-values-and-any/parameter-bare-trait.hd	type	reject:trait-used-as-type	lang/04-type-system.md#r-types.trait.value.dyn-required.reference-values
 lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-diamond-merge.hd	type	accept	lang/09-traits.md#r-trait.binding.super.merge
 lang/traits/generic-bounds-and-static-dispatch/supertrait-binding-conflict.hd	type	reject:duplicate-associated-binding	lang/09-traits.md#r-trait.binding.super.conflict
@@ -5509,6 +5512,8 @@ lang/annotations/typed-derivation/derived-bounds/derive-keeps-declared-parameter
 lang/annotations/typed-derivation/walkers-describers-and-sources/source-fills-defaults.hd	runtime	accept	lang/14-annotations.md#r-annot.impl-fact.fills-defaults
 lang/annotations/typed-derivation/walkers-describers-and-sources/source-without-fills-defaults-bounds-defaulted-member.hd	type	reject:member-not-derivable	lang/14-annotations.md#r-annot.impl-fact.fills-defaults.exempt
 lang/annotations/typed-derivation/walkers-describers-and-sources/walker-skips-fact.hd	runtime	accept	lang/14-annotations.md#r-annot.impl-fact.skips
+lang/annotations/typed-derivation/walkers-describers-and-sources/a-walker-keeps-a-member-reference-for-the-walked-values-lifetime.hd	runtime	accept	lang/14-annotations.md#r-annot.walk.lifetime
+lang/annotations/typed-derivation/walkers-describers-and-sources/a-walker-cannot-keep-a-member-reference-past-the-walked-value.hd	type	reject:local-reference-outlives-local	lang/14-annotations.md#r-annot.walk.lifetime
 lang/annotations/typed-derivation/walkers-describers-and-sources/source-skips-member-without-default.hd	type	reject:omitted-member-without-default	lang/14-annotations.md#r-annot.impl-fact.skips.no-default
 lang/annotations/typed-derivation/build-reads-each-member-from-a-source.hd	runtime	accept	lang/14-annotations.md#typed-derivation
 lang/annotations/typed-derivation/a-method-named-like-a-source-member-releases-its-owned-string.hd	runtime	accept	lang/14-annotations.md#typed-derivation
@@ -6458,6 +6463,7 @@ lang/references/dependent-results/conflicts-through-aliases/alias-write-under-ca
 lang/references/dependent-results/conflicts-through-aliases/alias-write-beside-call-result-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/types/union-construction-and-matching/union-runtime-layout-and-ownership.hd	runtime	accept	lang/04-type-system.md#r-types.union.representation
 lang/traits/trait-implementations/implementation-targets/union-trait-forwarding.hd	runtime	accept	lang/09-traits.md#r-trait.target.union.conditional
+lang/traits/trait-implementations/implementation-targets/a-union-error-lends-its-active-payloads-source.hd	runtime	accept	lang/09-traits.md#r-trait.target.union.error-source
 lang/traits/trait-implementations/implementation-targets/union-trait-requires-every-member.hd	type	reject:type-mismatch	lang/09-traits.md#r-trait.target.union.conditional
 std/hash/default-hasher/union-hash.hd	runtime	accept	std/hash.md#r-std-hash.hash-of-local
 std/json/typed-json/union-serde.hd	runtime	accept	std/json.md#r-std-json.decode.direct.v2

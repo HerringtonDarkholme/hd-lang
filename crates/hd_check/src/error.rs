@@ -246,12 +246,18 @@ impl Target<'_, '_> {
     /// Member `j` of variant `vi` read from the value in `p`.
     /// The place of member `j` of variant `vi` in the receiver `p`, or in
     /// the value it refers to.
-    fn member_place(
+    fn member_place(&self, ck: &mut Ck<'_, '_>, p: (LocalId, Ty), vi: usize, j: usize) -> u32 {
+        self.member_place_then(ck, p, (vi, j), &[])
+    }
+
+    /// The place of member `j` of variant `vi`, then the projections
+    /// `then` inside it.
+    fn member_place_then(
         &self,
         ck: &mut Ck<'_, '_>,
         (p, pty): (LocalId, Ty),
-        vi: usize,
-        j: usize,
+        (vi, j): (usize, usize),
+        then: &[hd_tir::ir::Proj],
     ) -> u32 {
         use hd_tir::ir::{Place, PlaceRoot, Proj};
         let mut proj = Vec::new();
@@ -262,6 +268,7 @@ impl Target<'_, '_> {
             proj.push(Proj::Variant(u32::try_from(vi).unwrap_or(u32::MAX)));
         }
         proj.push(Proj::Field(u32::try_from(j).unwrap_or(u32::MAX)));
+        proj.extend_from_slice(then);
         ck.b.place(&Place {
             root: PlaceRoot::Local(p),
             proj,
@@ -423,14 +430,26 @@ impl Target<'_, '_> {
         if ck.diags.len() > before {
             return Ok(no_cause(ck, node));
         }
-        let r = self.read(ck, p, vi, c, t);
+        // `Error.source` borrows its result from `&self`
+        // (`trait.error.reference-source`): the cause is lent in place,
+        // never copied or moved out of the error.
         // An optional `@source` gives a cause only when present
-        // (`annot.error.cause.optional`).
+        // (`annot.error.cause.optional`): the tag is tested where the
+        // member lies, and the payload lent from there.
         if let Some(inner) = pool.sole_arg(t, option) {
+            use hd_tir::ir::Proj;
+            let r = self.read(ck, p, vi, c, t);
             let tb = ck.b.open_block();
-            let u = ck.b.payload(r, 1, 0, inner, node.index());
-            let (u, inner) = ck.new_object_ref(u, inner, false, node);
-            let d = ck.coerce(u, inner, erased, node, "a cause", ExpectPosition::General);
+            let word = self.member_place_then(ck, p, (vi, c), &[Proj::Variant(1), Proj::Field(0)]);
+            let rt = ck.ref_ty(inner, false, false);
+            let u = ck.b.emit(
+                Tag::Ref,
+                word,
+                hd_tir::ir::ref_word::LOCAL,
+                rt,
+                node.index(),
+            );
+            let d = ck.coerce(u, rt, erased, node, "a cause", ExpectPosition::General);
             let s = ck.coerce(d, erased, ret, node, "a cause", ExpectPosition::General);
             let then = ck.b.close_block(tb, Some(s), ret, node.index());
             let eb = ck.b.open_block();
@@ -439,8 +458,8 @@ impl Target<'_, '_> {
             let rec = ck.b.refs_record(&[Ref(1), then, other]);
             return Ok(ck.b.emit(Tag::SwitchTag, r.0, rec, ret, node.index()));
         }
-        let (r, t) = ck.new_object_ref(r, t, false, node);
-        let d = ck.coerce(r, t, erased, node, "a cause", ExpectPosition::General);
+        let (r, rt) = self.lend(ck, p, vi, c, t);
+        let d = ck.coerce(r, rt, erased, node, "a cause", ExpectPosition::General);
         Ok(ck.coerce(d, erased, ret, node, "a cause", ExpectPosition::General))
     }
 }

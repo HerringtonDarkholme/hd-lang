@@ -1,0 +1,21 @@
+# test: a source borrows its error, so keeping it past the error is an error
+# Spec 09 Error Trait: trait.error.reference-source.
+use std.error.Error
+
+@error("disk full")
+struct DiskError:
+    free: i64
+
+@error("cannot save")
+struct SaveError:
+    @source
+    cause: DiskError
+
+fn kept() -> string:
+    let mut source: (&dyn Error)? = .None
+    if true:
+        failure := SaveError { cause: DiskError { free: 0 } }
+        source = failure.source()
+    match source: # diagnostic: local-reference-outlives-local
+        .Some(cause) => cause.to_string()
+        .None => "none"

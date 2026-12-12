@@ -642,13 +642,13 @@ See [annot.structure.members.find-option](spec/lang/14-annotations.md#r-annot.st
 ## `Walker`
 
 ```hd
-pub trait Walker[S]:
+pub trait Walker[S, 's]:
     type Error
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
-    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
-    fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn rest[T](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, Self::Error]
 ```
 
 The protocol that walks a value variant and member by member.

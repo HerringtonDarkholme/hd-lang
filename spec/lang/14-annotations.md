@@ -988,7 +988,7 @@ supplies every body written `pass`:
 pub trait Structure:
     fn facts() -> Facts
     fn name() -> string
-    fn walk[W < Walker[Self]](&self, w: &mut W) -> Result[void, W::Error]
+    fn walk[W < Walker[Self, 's], 's](&'s self, w: &mut W) -> Result[void, W::Error]
     fn describe[D < Describer[Self]](d: &mut D) -> Result[void, D::Error]
     fn build[S < Source[Self]](s: &mut S) -> Result[Self, S::Error]
 
@@ -1053,15 +1053,15 @@ pub type Key[S] = *KeyRecord[S]
 pub struct KeyRecord[S]:
     pub info: Member
 
-pub trait Walker[S]:
+pub trait Walker[S, 's]:
     type Error
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]:
         self.variant(v)
     fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
-    fn data_member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]:
+    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]:
         self.member(h, value)
-    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, Self::Error]
-    fn rest[T](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, Self::Error]: pass
+    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn rest[T](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, Self::Error]: pass
 
 pub trait Describer[S]:
     type Error
@@ -1625,12 +1625,13 @@ the data hooks, while an enum and a tuple use the variant hooks.
 3. r[annot.walk.enum-members] Generated `walk` calls `w.member(h, value)` for each member of an enum or tuple variant, in declaration order.
 4. r[annot.walk.data-member-hook] For a struct, generated `walk` calls `w.data_member(h, value)` for each member in declaration order.
 5. r[annot.walk.borrowed-member] A walked member declared `F` is lent from `self` as `&F`, without copying it.
-6. r[annot.walk.error] The first `.Err` that `variant` or `member` returns ends the walk, and `walk` returns it. Otherwise `walk` returns `.Ok(())`.
-7. r[annot.walk.borrowed-nested] A member is passed as one reference; its own members are reached only through its type's implementations.
-8. r[annot.walk.rest] For a [rest member](#r-annot.tuple.rest), generated `walk` calls `w.rest(h, items)` in place of `w.member`, with the rest element's list as `items`.
-9. r[annot.walk.rest.default] `Walker`'s default `rest` calls `self.member(h, items)`. So a walker that does not implement `rest` sees the rest member as one `List[T]` member.
-10. r[annot.walk.data-hook-defaults] `Walker`'s default `data_variant` calls `self.variant(v)`, and its default `data_member` calls `self.member(h, value)`.
-11. r[annot.walk.data-hook-error] The first `.Err` that `data_variant` or `data_member` returns ends the walk, and `walk` returns it.
+6. r[annot.walk.lifetime] `walk` lends each member at the walked value's lifetime `'s`, which `Walker[S, 's]` names. So a walker that implements `Walker[S, 's]` may keep a member's reference for as long as the value lives, and one kept past it is an error. A walker that keeps no reference implements `Walker[S]`, whose `'s` takes the trait's default. Error: `local-reference-outlives-local`.
+7. r[annot.walk.error] The first `.Err` that `variant` or `member` returns ends the walk, and `walk` returns it. Otherwise `walk` returns `.Ok(())`.
+8. r[annot.walk.borrowed-nested] A member is passed as one reference; its own members are reached only through its type's implementations.
+9. r[annot.walk.rest] For a [rest member](#r-annot.tuple.rest), generated `walk` calls `w.rest(h, items)` in place of `w.member`, with the rest element's list as `items`.
+10. r[annot.walk.rest.default] `Walker`'s default `rest` calls `self.member(h, items)`. So a walker that does not implement `rest` sees the rest member as one `List[T]` member.
+11. r[annot.walk.data-hook-defaults] `Walker`'s default `data_variant` calls `self.variant(v)`, and its default `data_member` calls `self.member(h, value)`.
+12. r[annot.walk.data-hook-error] The first `.Err` that `data_variant` or `data_member` returns ends the walk, and `walk` returns it.
 
 ```hd
 @derive(Debug)
@@ -2440,6 +2441,7 @@ status code, so `Missing` has no `_0` in scope.
 5. r[annot.error.cause.one-marker] A member carries at most one of `@from` and `@source`; `@from` already marks the cause. A second cause marker on one member is an error, reported on that marker. Error: `invalid-error-marker`.
 6. r[annot.error.cause.type] A cause member's type must implement `Error`. Error: `unsatisfied-trait-bound`.
 7. r[annot.error.cause.optional] A `@source` member may instead have the type `E?`, where `E` implements `Error`. A `.None` member gives no cause.
+8. r[annot.error.cause.lent] The generated `source` lends the cause member from `self` as `&dyn Error`, by [`trait.error.reference-source`](09-traits.md#r-trait.error.reference-source). It never copies or moves the member, so a cause need not be `Copy`.
 
 ```text
 @error("disk full")

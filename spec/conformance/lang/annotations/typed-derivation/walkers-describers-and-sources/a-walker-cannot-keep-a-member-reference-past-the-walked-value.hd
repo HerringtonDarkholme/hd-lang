@@ -1,0 +1,34 @@
+# test: a member reference a walker keeps cannot outlive the walked value
+# Rules: annot.walk.lifetime.
+use std.meta.{Structure, Field, Variant, Walker}
+
+struct Keeper[S, 's]:
+    first: (&'s dyn Display)?
+
+impl[S, 's] Walker[S, 's] for Keeper[S, 's]:
+    type Error = never
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+
+    fn member[F < Display](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]:
+        if self.first.is_none():
+            self.first = .Some(value)
+        .Ok(())
+
+trait Shown:
+    fn shown(self) -> string
+
+impl[T] Shown for T by Structure:
+    fn shown(self) -> string:
+        let mut w = Keeper { first: .None }
+        if true:
+            copy := self
+            _ := Structure::walk(&copy, &mut w)
+        match w.first: # diagnostic: local-reference-outlives-local
+            .Some(t) => "$t"
+            .None => ""
+
+@derive(Shown)
+struct Label:
+    text: string

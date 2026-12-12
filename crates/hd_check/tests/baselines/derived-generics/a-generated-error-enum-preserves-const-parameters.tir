@@ -3,10 +3,7 @@
 use std.error.Error
 @error
 > app/main/error Display for Failure.to_string
->   local $1 $self: Failure[N] [assigned]
->   %0 = Read [*$0] : Failure[N]
->   %1 = Store [$1] %0 : ()
->   %2 = Block "failed" : string
+>   %0 = Block "failed" : string
 enum Failure[N < const i32]:
     @error("failed")
     Failed(value: i32)

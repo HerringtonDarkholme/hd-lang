@@ -1,0 +1,32 @@
+# test: a union error lends the source of its active payload, even a cause that holds a list
+# Spec 09 Union Trait Templates: trait.target.union.error-source, trait.error.reference-source.
+# expect-stdout: missing 2 names
+# expect-stdout: none
+use std.error.Error
+
+@error("missing $count names")
+struct MissingError:
+    count: usize
+    names: List[string]
+
+@error
+enum ReadError:
+    @error("read failed")
+    Read(@source cause: MissingError)
+
+@error("bad syntax on line $line")
+struct SyntaxError:
+    line: i64
+
+type LoadError = ReadError | SyntaxError
+
+fn source_text(error: &LoadError) -> string:
+    match error.source():
+        .Some(source) => source.to_string()
+        .None => "none"
+
+pub fn main() -> void $ Console:
+    let read: LoadError = ._0(ReadError.Read(MissingError { count: 2, names: ["a", "b"] }))
+    let syntax: LoadError = ._1(SyntaxError { line: 3 })
+    println(source_text(&read))
+    println(source_text(&syntax))

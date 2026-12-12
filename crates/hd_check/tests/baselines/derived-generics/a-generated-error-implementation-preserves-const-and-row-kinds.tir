@@ -3,10 +3,7 @@
 use std.error.Error
 @error("failed")
 > app/main/error Display for Failure.to_string
->   local $1 $self: Failure[T, N, $ R] [assigned]
->   %0 = Read [*$0] : Failure[T, N, $ R]
->   %1 = Store [$1] %0 : ()
->   %2 = Block "failed" : string
+>   %0 = Block "failed" : string
 struct Failure[T, N < const i32, $ R]:
     value: T
 fn need_error[T < Error](value: T) -> void:

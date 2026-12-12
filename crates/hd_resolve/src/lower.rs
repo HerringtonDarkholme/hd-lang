@@ -6895,7 +6895,9 @@ impl Lower<'_, '_, '_> {
             })
             .collect();
         let error_ty = pool.bare_trait(known.error);
-        let cause_ref = pool.reference(error_ty, false, true);
+        // `Error.source` lends its cause from `&self`
+        // (`trait.error.reference-source`): `(&dyn Error)?`.
+        let cause_ref = pool.reference(error_ty, false, false);
         let cause_ty = pool.applied(known.option, cause_ref);
         let mut heads = Vec::new();
         for g in shape.generated() {

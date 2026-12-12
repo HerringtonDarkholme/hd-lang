@@ -343,9 +343,16 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 let m = names.member(tr, PathKind::Member, name);
                 let p = param(names, m, 0);
                 let ptr = names.item(module, proto);
+                // `walk['s, P < Walker[Self, 's]](&'s self, p: &mut P)`: the
+                // walker sees each member at the value's lifetime
+                // (annot.walk.lifetime), the method's first lifetime.
+                let mut args = vec![self_ty];
+                if has_receiver {
+                    args.push(crate::iface::lifetime_arg(pool.types()));
+                }
                 let bound = pool.intern_ty(&TyData::TraitValue {
                     def: ptr,
-                    args: pool.list(&[self_ty]),
+                    args: pool.list(&args),
                     bindings: vec![],
                 });
                 let err = pool.intern_ty(&TyData::Assoc {
@@ -359,6 +366,7 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 g[0].bounds = vec![bound];
                 let mut params = Vec::new();
                 if has_receiver {
+                    g[0].bound_lifetimes = vec![vec![1]];
                     params.push((sym(names, "self"), pool.reference(self_ty, false, false)));
                 }
                 // The walker, describer or source sits behind `&mut`
@@ -366,7 +374,12 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 // `&mut self`.
                 params.push((sym(names, "p"), pool.reference(p, true, false)));
                 let ok = if ret_self { self_ty } else { Ty::VOID };
-                method(name, FnSig::simple(g, params, result(ok, err)));
+                let mut sig = FnSig::simple(g, params, result(ok, err));
+                if has_receiver {
+                    // `&'s self`, then the walker's own `&mut`.
+                    sig.lifetimes = vec![1, 0];
+                }
+                method(name, sig);
             }
             item(
                 "Structure",

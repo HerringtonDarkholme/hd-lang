@@ -42,13 +42,13 @@ enum SaveError:
 
 fn messages(failure: SaveError) -> List[string]:
     let error: *dyn Error = box(failure)
-    error.chain().map(fn(error: &*dyn Error) -> string: error.to_string())
+    error.chain().map(fn(error: &&dyn Error) -> string: error.to_string())
 ```
 
 For `SaveError.Write("notes.txt", DiskError { free: 0 })`, `messages`
 returns `["cannot save notes.txt", "disk full"]`.
 
-1. r[std-error.chain.reference-method] `std.error` declares `pub fn chain(*self) -> List[*dyn Error]` in its `impl dyn Error:` block, so `e.chain()` lists the causes of an `&dyn Error` reference `e`.
+1. r[std-error.chain.reference-method] `std.error` declares `pub fn chain(&self) -> List[&dyn Error]` in its `impl dyn Error:` block, so `e.chain()` lists the causes of an `&dyn Error` reference `e`, each borrowed from `e`.
 2. r[std-error.chain.method-only] `std.error` exports no free `chain` function.
 3. r[std-error.chain.source-order] `error.chain()` returns `error` first, then the error that its `source` returns, then that error's source, and so on.
 4. r[std-error.chain.source-end] The list ends with the first error whose `source` returns `.None`.
@@ -206,11 +206,11 @@ fn summary() -> string:
 2. r[std-error.context.static] That method's `E` is also bounded by `'static`, since the wrapper keeps the error in a new object ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
 3. r[std-error.context.no-use] Calling `context` needs no `use`, by [`trait.own.inherent.std.no-use`](../lang/09-traits.md#r-trait.own.inherent.std.no-use).
 4. r[std-error.context.ok] `.Ok(value).context(message)` returns `.Ok(value)`.
-5. r[std-error.context.erased-wrapper] `.Err(error).context(message)` returns `.Err` of a shared reference to a wrapper containing `&error` and that message.
+5. r[std-error.context.erased-wrapper] `.Err(error).context(message)` returns `.Err` of a shared reference to a wrapper that holds `error` itself and that message.
 6. r[std-error.context.result-private-wrapper] The wrapper is a private struct with private fields, whose type code outside `std.result` cannot name.
 7. r[std-error.context.wrapper-traits] The wrapper implements `Display` and `Error`.
 8. r[std-error.context.wrapper-display] The wrapper displays as its message.
-9. r[std-error.context.reference-source] Its `source` returns `.Some` of the shared reference to the wrapped error.
+9. r[std-error.context.reference-source] Its `source` returns `.Some` of a reference to the wrapped error, borrowed from the wrapper.
 10. r[std-error.context.method-chain] `error.chain()` lists the wrapper first, then the wrapped error and its causes.
 11. r[std-error.context.report-sources] `report_of` gives the context message, then one `source:` line per source.
 

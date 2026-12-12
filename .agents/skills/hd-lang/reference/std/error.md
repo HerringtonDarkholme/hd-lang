@@ -12,11 +12,21 @@ Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`
 
 ```hd
 pub trait Error < Display & Inspectable:
-    fn source(&self) -> (*dyn Error)?
+    fn source(&self) -> (&dyn Error)?
 ```
 
 The standard error trait: a displayable, inspectable failure that may name its source.
 See [trait.error.module](spec/lang/09-traits.md#r-trait.error.module).
+
+<a id="Error.source"></a>
+### `Error.source`
+
+```hd
+fn source(&self) -> (&dyn Error)?
+```
+
+The error this one wraps, borrowed from it, or `.None`.
+See [trait.error.reference-source](spec/lang/09-traits.md#r-trait.error.reference-source).
 
 <a id="ErrorReport"></a>
 ## `ErrorReport`

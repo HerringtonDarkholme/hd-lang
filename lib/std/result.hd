@@ -116,22 +116,23 @@ impl[T, E < Debug] Result[T, E]:
             .Err(error) => panic("called `Result::unwrap()` on an `Err` value: ${debug(&error)}")
 
 # The error that `context` wraps around an `.Err`: its text is the message,
-# and its source is the wrapped error (r-std-error.context.result-private-wrapper).
+# and its source is the wrapped error (r-std-error.context.result-private-wrapper),
+# held in place so `source` lends it (trait.error.reference-source).
 ## An error that adds a context message over its source.
 ## See [std-error.context.result-private-wrapper](../../spec/std/error.md#r-std-error.context.result-private-wrapper).
-struct ContextError:
+struct ContextError[E]:
     message: string
-    error: *dyn Error
+    error: E
 
-# Keep handwritten Display: retain the existing Error.source implementation and original reference.
-impl Display for ContextError:
+# Keep handwritten Display: the text is the context message alone.
+impl[E] Display for ContextError[E]:
     fn to_string(&self) -> string:
         self.message
 
-# Keep handwritten Error: return the original erased source reference without wrapping it.
-impl Error for ContextError:
-    fn source(&self) -> (*dyn Error)?:
-        .Some(self.error)
+# Keep handwritten Error: lend the wrapped error, unwrapped.
+impl[E < Error] Error for ContextError[E]:
+    fn source(&self) -> (&dyn Error)?:
+        .Some(&self.error)
 
 # Wraps an `.Err(e)` in a `ContextError`; `.Ok` passes through
 # (r-std-error.context.ok, r-std-error.context.erased-wrapper).
@@ -142,13 +143,13 @@ impl[T, E < Error & 'static] Result[T, E]:
         match self:
             .Ok(value) => .Ok(value)
             .Err(error) =>
-                # Both boxes escape in the returned trait value: the context and its retained source.
-                .Err(box(ContextError { message: message, error: box(error) }))
+                # One box: the returned trait value holds the context and its source.
+                .Err(box(ContextError { message: message, error: error }))
 
-# The private wrapper keeps its existing Debug implementation: the erased
-# source has no Debug, so its Display text stands in for it.
-# Keep handwritten Debug: display the erased source, which need not implement Debug.
-impl Debug for ContextError:
+# The private wrapper keeps its existing Debug implementation: the wrapped
+# error need not implement Debug, so its Display text stands in for it.
+# Keep handwritten Debug: display the wrapped error, which need not implement Debug.
+impl[E < Display] Debug for ContextError[E]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("ContextError")
             .field("message", self.message)

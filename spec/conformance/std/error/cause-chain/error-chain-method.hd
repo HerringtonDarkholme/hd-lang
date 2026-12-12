@@ -10,18 +10,20 @@ enum SaveError:
     @error("cannot save $path")
     Write(path: string, @source error: DiskError)
 
-struct ManualError:
-    inner: *dyn Error
+# A wrapper keeps its cause generically, so `source` lends it from `&self`
+# (trait.error.reference-source.counted).
+struct ManualError[E]:
+    inner: E
 
-impl Display for ManualError:
+impl[E] Display for ManualError[E]:
     fn to_string(&self) -> string:
         "manual wrapper"
 
-impl Error for ManualError:
-    fn source(&self) -> (*dyn Error)?:
-        .Some(self.inner)
+impl[E < Error] Error for ManualError[E]:
+    fn source(&self) -> (&dyn Error)?:
+        .Some(&self.inner)
 
-fn texts(errors: List[*dyn Error]) -> List[string]:
+fn texts(errors: List[&dyn Error]) -> List[string]:
     errors.map(fn(error) -> string: (*error).to_string())
 
 tests:
@@ -42,11 +44,11 @@ tests:
             ["cannot save notes.txt", "disk full"],
             reason="a concrete error converts",
         )
-        assert_equal(failure.chain()[0] is failure, true, reason="the original shared reference")
+        let erased: &dyn Error = &*failure
+        assert_equal(erased.chain()[0] is erased, true, reason="the original reference comes first")
 
     it("a handwritten Error implementation overrides source"):
-        root := box(DiskError { free: 0 })
-        let failure: *dyn Error = box(ManualError { inner: root })
+        let failure: *dyn Error = box(ManualError { inner: DiskError { free: 0 } })
         assert_equal(
             failure.source().map(fn(error): error.to_string()),
             .Some("disk full"),

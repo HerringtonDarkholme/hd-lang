@@ -1,0 +1,38 @@
+# test: a walker of Walker[S, 's] keeps a member's reference for as long as the walked value lives
+# Rules: annot.walk.lifetime, annot.walk.borrowed-member.
+# expect-stdout: kept
+use std.meta.{Structure, Field, Variant, Walker}
+
+trait FirstMember:
+    fn first_member(&self) -> (&dyn Display)?
+
+struct Keeper[S, 's]:
+    first: (&'s dyn Display)?
+
+impl[S, 's] Walker[S, 's] for Keeper[S, 's]:
+    type Error = never
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+
+    fn member[F < Display](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]:
+        if self.first.is_none():
+            self.first = .Some(value)
+        .Ok(())
+
+impl[T] FirstMember for T by Structure:
+    fn first_member(&self) -> (&dyn Display)?:
+        let mut w = Keeper { first: .None }
+        _ := Structure::walk(self, &mut w)
+        w.first
+
+@derive(FirstMember)
+struct Label:
+    text: string
+    size: i64
+
+pub fn main() -> void $ Console:
+    label := Label { text: "kept", size: 3 }
+    match label.first_member():
+        .Some(t) => println("$t")
+        .None => println("none")

@@ -1,0 +1,14 @@
+# test: a cause kept behind `*dyn Error` cannot be lent from `source`
+# Spec 09 Error Trait: trait.error.reference-source.counted.
+use std.error.Error
+
+struct Wrapper:
+    inner: *dyn Error
+
+impl Display for Wrapper:
+    fn to_string(&self) -> string:
+        "wrapper"
+
+impl Error for Wrapper:
+    fn source(&self) -> (&dyn Error)?:
+        .Some(&*self.inner) # diagnostic: local-reference-escapes

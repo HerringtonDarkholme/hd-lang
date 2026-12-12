@@ -797,10 +797,17 @@ impl<'c> Ck<'_, 'c> {
             "build" => k.source,
             _ => return Ok(None),
         };
+        // `Walker[S, 's]` takes the walked value's lifetime too
+        // (annot.walk.lifetime); any lifetime selects the same impl.
+        let args = if protocol == k.walker {
+            pool.list(&[t, hd_resolve::iface::lifetime_arg(pool)])
+        } else {
+            pool.list(&[t])
+        };
         let tref = TraitRef {
             trait_: protocol,
             self_ty: w,
-            args: pool.list(&[t]),
+            args,
         };
         let Answer::Holds {
             evidence: Evidence::Impl { row, args },

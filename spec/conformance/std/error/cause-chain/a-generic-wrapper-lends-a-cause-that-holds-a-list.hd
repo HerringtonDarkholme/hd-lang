@@ -1,0 +1,30 @@
+# test: a generic wrapper lends its cause, so a chain walks a cause that holds a list without copying it
+# Spec std/error Cause Chain: trait.error.reference-source, std-error.chain.reference-method.
+# expect-stdout: outer
+# expect-stdout: inner
+# expect-stdout: missing 2 names
+# expect-stdout: a,b
+use std.error.Error
+
+@error("missing $count names")
+struct MissingError:
+    count: usize
+    names: List[string]
+
+@error("$label")
+struct Wrap[E]:
+    label: string
+    @source
+    inner: E
+
+pub fn main() -> void $ Console:
+    error := Wrap {
+        label: "outer",
+        inner: Wrap { label: "inner", inner: MissingError { count: 2, names: ["a", "b"] } },
+    }
+    let erased: &dyn Error = &error
+    for link in erased.chain():
+        println(link.to_string())
+    match erased.root_cause().downcast_ref::[MissingError]():
+        .Some(missing) => println(missing.names.join(","))
+        .None => println("no root")

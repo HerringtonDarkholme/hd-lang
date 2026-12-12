@@ -4,25 +4,14 @@ use std.convert.From
 use std.error.Error
 @error("inner")
 > app/main/error Display for Inner.to_string
->   local $1 $self: Inner[N] [assigned]
->   %0 = Read [*$0] : Inner[N]
->   %1 = Store [$1] %0 : ()
->   %2 = Block "inner" : string
+>   %0 = Block "inner" : string
 struct Inner[N < const i32]:
     code: i32
 @error
 > app/main/error Display for Outer.to_string
->   local $1 $self: Outer[N] [assigned]
->   local $2 $ref: Inner[N] [read assigned captured captured-assigned]
->   %0 = Read [*$0] : Outer[N]
->   %1 = Store [$1] %0 : ()
->   %6 = Block %5 : string
+>   %2 = Block %1 : string
 > app/main/error Error for Outer.source
->   local $1 $self: Outer[N] [assigned]
->   local $2 $ref: Inner[N] [read assigned captured captured-assigned]
->   %0 = Read [*$0] : Outer[N]
->   %1 = Store [$1] %0 : ()
->   %6 = Block %5 : *dyn Error?
+>   %2 = Block %1 : &dyn Error?
 > app/main/error From 0.0 for Outer.from
 >   local $0 value: Inner[N] [param]
 >   %0 = Read [$0] : Inner[N]
@@ -32,14 +21,10 @@ enum Outer[N < const i32]:
     @error(transparent)
     Inner(
         @from
->   %2 = Read [$1 as #0 .0] : Inner[N]
->   %3 = Store [$2] %2 : ()
->   %4 = Ref local [$2] : &Inner[N]
->   %5 = Call std/format/Display.to_string for Inner[N] [] via Impl (%4) : string
->   %2 = Read [$1 as #0 .0] : Inner[N]
->   %3 = Store [$2] %2 : ()
->   %4 = Ref local [$2] : &Inner[N]
->   %5 = Call std/error/Error.source for Inner[N] [] via Impl (%4) : *dyn Error?
+>   %0 = Ref local [*$0 as #0 .0] : &Inner[N]
+>   %1 = Call std/format/Display.to_string for Inner[N] [] via Impl (%0) : string
+>   %0 = Ref local [*$0 as #0 .0] : &Inner[N]
+>   %1 = Call std/error/Error.source for Inner[N] [] via Impl (%0) : &dyn Error?
         value: Inner[N],
     )
 fn convert(value: Inner[2]) -> Outer[2]:
