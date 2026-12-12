@@ -688,16 +688,16 @@ impl[S] Source[S] for DefaultSource[S]:
     # A tuple or a data type offers one choice. An enum's choice is the
     # variant whose facts hold a `DefaultVariant`.
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], never]:
-        for choice in choices:
+        for choice in &choices:
             match choice.info.facts.find::[DefaultVariant]():
-                .Some(_) => return .Ok(choice)
+                .Some(_) => return .Ok(*choice)
                 .None => pass
         .Ok(choices[0])
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        info := &members.infos[self.at]
         self.at = self.at + 1
         .Ok(members.at(info.position))
 

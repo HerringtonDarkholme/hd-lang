@@ -403,7 +403,8 @@ impl[HdS < ?Copy] MembersRecord[HdS]:
     pub fn find(&self, matches: fn(Member) -> bool) -> Key[HdS]?:
         let k: usize = 0
         while k < self.infos.len():
-            if matches(self.infos[k]):
+            # The callback owns its argument and the directory retains the member.
+            if matches(self.infos[k].clone()):
                 return .Some(self.hd_keys[k])
             k += 1
         .None

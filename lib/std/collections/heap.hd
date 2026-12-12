@@ -126,8 +126,8 @@ impl[T < Ord] FromIterator[T] for Heap[T]:
 impl[T < Ord & Debug] Debug for Heap[T]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut list = out.debug_list()
-        for item in self.items:
-            _ := list.entry(item)
+        for item in &self.items:
+            _ := list.entry(*item)
         list.finish()
 
 # Rust `BinaryHeap`'s bulk edits. `push` and `collect` keep their own sift
