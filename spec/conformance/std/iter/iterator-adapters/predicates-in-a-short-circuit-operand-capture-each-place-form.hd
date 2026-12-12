@@ -4,17 +4,17 @@
 struct Bag:
     items: List[string]
 
-fn prefixes(found: List[string], skip: bool) -> bool:
+fn prefixes(found: &List[string], skip: bool) -> bool:
     expected := ["fir", "sec"]
     skip || expected.into_iter().enumerate().all(fn(pair): found[pair._0].contains(pair._1))
 
-fn both(found: List[string], go: bool) -> bool:
+fn both(found: &List[string], go: bool) -> bool:
     expected := ["first", "second"]
     (
         go
         && expected.into_iter()
             .all(fn(word):
-                found.into_iter().any(fn(item): item == word)
+                found.iter().any(fn(item): *item == word)
             )
     )
 
@@ -35,7 +35,7 @@ fn lengths(skip: bool) -> bool:
     expected := ["fir", "sec"]
     skip || expected.into_iter().map(fn(word): word.len()).all(fn(n): n == 3)
 
-fn filtered(found: List[string], go: bool) -> bool:
+fn filtered(found: &List[string], go: bool) -> bool:
     expected := ["", "first"]
     go && expected.into_iter().filter(fn(word): word.len() > 0).any(fn(word): found.contains(word))
 
@@ -51,25 +51,25 @@ fn stored(found: List[string], skip: bool) -> bool:
     )
 
 # A suspending call in the operand.
-fn all_later!(items: List[string], found: List[string]) -> bool:
+fn all_later!(items: List[string], found: &List[string]) -> bool:
     items.into_iter().all(fn(word): found.contains(word))
 
-fn later!(found: List[string], skip: bool) -> bool:
+fn later!(found: &List[string], skip: bool) -> bool:
     expected := ["first"]
     skip || all_later!(expected, found)
 
 pub fn main!() -> void $ Console:
     found := ["first", "second"]
-    a := prefixes(found, false) && prefixes(found, true)
-    b := both(found, true)
-    c := both(found, false)
-    d := field(Bag { items: found }, false)
-    e := element([found], false)
+    a := prefixes(&found, false) && prefixes(&found, true)
+    b := both(&found, true)
+    c := both(&found, false)
+    d := field(Bag { items: found.clone() }, false)
+    e := element([found.clone()], false)
     f := through(&found, false)
     g := lengths(false) && lengths(true)
-    h := filtered(found, true)
-    i := stored(found, false) && stored(found, true)
-    j := later!(found, false) && later!(found, true)
+    h := filtered(&found, true)
+    i := stored(found.clone(), false) && stored(found.clone(), true)
+    j := later!(&found, false) && later!(&found, true)
     k := found.len() == 2
-    m := both(["x"], true)
+    m := both(&["x"], true)
     println("$a $b $c $d $e $f $g $h $i $j $k $m")

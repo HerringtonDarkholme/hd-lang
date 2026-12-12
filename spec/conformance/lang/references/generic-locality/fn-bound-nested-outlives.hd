@@ -4,7 +4,7 @@ struct Counter:
     n: i32
 
 fn later(xs: List[i32]) -> i32:
-    let mut it = xs.into_iter().map::[i32, fn(i32) -> i32](fn(x: i32) -> i32: x)
+    let mut it = xs.clone().into_iter().map::[i32, fn(i32) -> i32](fn(x: i32) -> i32: x)
     if xs.len() > 0:
         inner := Counter { n: +2 }
         p := &inner

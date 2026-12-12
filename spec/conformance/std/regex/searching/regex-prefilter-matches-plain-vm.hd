@@ -8,6 +8,7 @@ use std.testing.{assert_equal, Choices, it_prop_with}
 # the pattern's tree itself and compiles it with its own compiler, so the
 # parser is not copied.
 
+@derive(Clone)
 enum Node:
     Empty
     Literal(value: char)
@@ -37,21 +38,21 @@ enum Inst:
     Save(slot: usize)
     Done
 
-fn compile(node: Node, program: &mut List[Inst]) -> void:
+fn compile(node: &Node, program: &mut List[Inst]) -> void:
     match node:
         .Empty => pass
         .Literal(value) => program.push(Inst.Char(value))
         .AnyChar => program.push(Inst.AnyChar)
-        .Class(items, negated) => program.push(Inst.Class(items, negated))
+        .Class(items, negated) => program.push(Inst.Class(items.clone(), negated))
         .Begin => program.push(Inst.Begin)
         .End => program.push(Inst.End)
         .Group(body, index) =>
             program.push(Inst.Save(2 * index))
-            compile(*body, program)
+            compile(&*body, program)
             program.push(Inst.Save(2 * index + 1))
         .Concat(items) =>
             for item in items:
-                compile(item, program)
+                compile(&item, program)
         .Alternate(branches) =>
             let mut jumps: List[usize] = []
             let index: usize = 0
@@ -59,12 +60,12 @@ fn compile(node: Node, program: &mut List[Inst]) -> void:
                 if index + 1 < branches.len():
                     split := program.len()
                     program.push(Inst.Split(split + 1, 0))
-                    compile(branches[index], program)
+                    compile(&branches[index], program)
                     jumps.push(program.len())
                     program.push(Inst.Jump(0))
                     program[split] = Inst.Split(split + 1, program.len())
                 else:
-                    compile(branches[index], program)
+                    compile(&branches[index], program)
                 index = index + 1
             for jump in jumps:
                 program[jump] = Inst.Jump(program.len())
@@ -75,25 +76,25 @@ fn compile(node: Node, program: &mut List[Inst]) -> void:
                     if min == 0:
                         loop_start := program.len()
                         program.push(Inst.Split(0, 0))
-                        compile(*body, program)
+                        compile(&*body, program)
                         program.push(Inst.Jump(loop_start))
                         program[loop_start] = choice(loop_start + 1, program.len(), greedy)
                     else:
                         while copies < min - 1:
-                            compile(*body, program)
+                            compile(&*body, program)
                             copies = copies + 1
                         last := program.len()
-                        compile(*body, program)
+                        compile(&*body, program)
                         program.push(choice(last, program.len() + 1, greedy))
                 .Some(high) =>
                     while copies < min:
-                        compile(*body, program)
+                        compile(&*body, program)
                         copies = copies + 1
                     let mut splits: List[usize] = []
                     while copies < high:
                         splits.push(program.len())
                         program.push(Inst.Split(0, 0))
-                        compile(*body, program)
+                        compile(&*body, program)
                         copies = copies + 1
                     for split in splits:
                         program[split] = choice(split + 1, program.len(), greedy)
@@ -115,12 +116,12 @@ fn haystack(text: string) -> *Haystack:
     offsets.push(text.len())
     box(Haystack { text: text, chars: chars, offsets: offsets })
 
-fn matched(slots: List[usize?], index: usize) -> usize:
+fn matched(slots: &List[usize?], index: usize) -> usize:
     match slots[index]:
         .Some(value) => value
         .None => panic("missing whole-match slot")
 
-fn all_slots(program: List[Inst], hay: &Haystack, slot_count: usize) -> List[List[usize?]]:
+fn all_slots(program: &List[Inst], hay: &Haystack, slot_count: usize) -> List[List[usize?]]:
     let mut found: List[List[usize?]] = []
     let from: usize = 0
     let last_end: usize? = .None
@@ -128,8 +129,8 @@ fn all_slots(program: List[Inst], hay: &Haystack, slot_count: usize) -> List[Lis
         match run(program, hay, from, slot_count):
             .None => break
             .Some(slots) =>
-                start := matched(slots, 0)
-                end := matched(slots, 1)
+                start := matched(&slots, 0)
+                end := matched(&slots, 1)
                 if start == end:
                     let repeated = false
                     match last_end:
@@ -151,7 +152,7 @@ struct Frame:
     slot: usize?
     value: usize?
 
-fn run(program: List[Inst], hay: &Haystack, from: usize, slot_count: usize) -> List[usize?]?:
+fn run(program: &List[Inst], hay: &Haystack, from: usize, slot_count: usize) -> List[usize?]?:
     count := hay.chars.len()
     size := program.len()
     let mut marks: List[usize?] = []
@@ -193,7 +194,7 @@ fn run(program: List[Inst], hay: &Haystack, from: usize, slot_count: usize) -> L
         there := half(next_index, size, slot_count)
         for pc in current:
             inst := program[pc]
-            if inst_done(inst):
+            if inst_done(&inst):
                 found = []
                 let slot: usize = 0
                 while slot < slot_count:
@@ -254,7 +255,7 @@ fn run(program: List[Inst], hay: &Haystack, from: usize, slot_count: usize) -> L
 fn half(index: usize, size: usize, slot_count: usize) -> usize:
     (index % 2) * size * slot_count
 
-fn inst_done(inst: Inst) -> bool:
+fn inst_done(inst: &Inst) -> bool:
     match inst:
         .Done => true
         _ => false
@@ -267,7 +268,7 @@ fn inst_accepts(inst: Inst, c: char) -> bool:
         _ => false
 
 fn add_thread(
-    program: List[Inst],
+    program: &List[Inst],
     marks: &mut List[usize?],
     stack: &mut List[*Frame],
     generation: usize,
@@ -383,7 +384,7 @@ fn gen_alternation(c: &mut Choices, depth: usize, names: &mut List[string]) -> *
     let mut texts: List[string] = []
     while branches.len() < count:
         branch := gen_concat(c, depth, names)
-        branches.push(branch.node)
+        branches.push(branch.node.clone())
         texts.push(branch.text)
     if count == 1:
         return box(Built { node: branches[0], text: texts[0] })
@@ -395,7 +396,7 @@ fn gen_concat(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built
     let text = ""
     while items.len() < count:
         item := gen_repeat(c, depth, names)
-        items.push(item.node)
+        items.push(item.node.clone())
         text = text + item.text
     if count == 0:
         return box(Built { node: Node.Empty, text: "" })
@@ -414,16 +415,22 @@ fn gen_repeat(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built
     text := "(?:" + atom.text + ")"
     if kind == 6:
         return box(
-            Built { node: Node.Repeat(box(atom.node), 0, .None, greedy), text: text + "*" + lazy },
+            Built {
+                node: Node.Repeat(box(atom.node.clone()), 0, .None, greedy),
+                text: text + "*" + lazy,
+            },
         )
     if kind == 7:
         return box(
-            Built { node: Node.Repeat(box(atom.node), 1, .None, greedy), text: text + "+" + lazy },
+            Built {
+                node: Node.Repeat(box(atom.node.clone()), 1, .None, greedy),
+                text: text + "+" + lazy,
+            },
         )
     if kind == 8:
         return box(
             Built {
-                node: Node.Repeat(box(atom.node), 0, .Some(1), greedy),
+                node: Node.Repeat(box(atom.node.clone()), 0, .Some(1), greedy),
                 text: text + "?" + lazy,
             },
         )
@@ -431,21 +438,21 @@ fn gen_repeat(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built
     if kind == 9:
         return box(
             Built {
-                node: Node.Repeat(box(atom.node), low, .Some(low), greedy),
+                node: Node.Repeat(box(atom.node.clone()), low, .Some(low), greedy),
                 text: text + "{$low}" + lazy,
             },
         )
     if kind == 10:
         return box(
             Built {
-                node: Node.Repeat(box(atom.node), low, .None, greedy),
+                node: Node.Repeat(box(atom.node.clone()), low, .None, greedy),
                 text: text + "{$low,}" + lazy,
             },
         )
     high := low + c.int(0..=2)
     box(
         Built {
-            node: Node.Repeat(box(atom.node), low, .Some(high), greedy),
+            node: Node.Repeat(box(atom.node.clone()), low, .Some(high), greedy),
             text: text + "{$low,$high}" + lazy,
         },
     )
@@ -476,7 +483,7 @@ fn gen_atom(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built:
         return box(Built { node: Node.Class([item._0], false), text: item._1 })
     if kind == 9:
         inner := gen_alternation(c, depth + 1, names)
-        return box(Built { node: inner.node, text: "(?:" + inner.text + ")" })
+        return box(Built { node: inner.node.clone(), text: "(?:" + inner.text + ")" })
     index := names.len()
     let open = "("
     if kind == 10:
@@ -486,7 +493,7 @@ fn gen_atom(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built:
         names.push(name)
         open = "(?P<$name>"
     inner := gen_alternation(c, depth + 1, names)
-    box(Built { node: Node.Group(box(inner.node), index), text: open + inner.text + ")" })
+    box(Built { node: Node.Group(box(inner.node.clone()), index), text: open + inner.text + ")" })
 
 fn gen_perl(c: &mut Choices) -> (ClassItem, string):
     match c.int(0..=3):
@@ -537,7 +544,7 @@ fn gen_piece(c: &mut Choices, groups: usize) -> Piece:
         1 => Piece.Name("g${c.int(0..=groups + 1)}")
         _ => Piece.Index(c.int(0..=groups + 1))
 
-fn template_text(pieces: List[Piece]) -> string:
+fn template_text(pieces: &List[Piece]) -> string:
     let mut parts: List[string] = []
     for piece in pieces:
         parts.push(piece_text(piece))
@@ -566,8 +573,8 @@ fn case_gen(c: &mut Choices) -> *Case:
         Case {
             pattern: built.text,
             text: text,
-            template: template_text(pieces),
-            expected: old_summary(built.node, names, text, pieces),
+            template: template_text(&pieces),
+            expected: old_summary(&built.node, &names, text, &pieces),
         },
     )
 
@@ -591,35 +598,35 @@ fn long_case_gen(c: &mut Choices) -> *Case:
         Case {
             pattern: built.text,
             text: text,
-            template: template_text(pieces),
-            expected: old_summary(built.node, names, text, pieces),
+            template: template_text(&pieces),
+            expected: old_summary(&built.node, &names, text, &pieces),
         },
     )
 
 # What the old engine reports for one pattern and text, one line for each
 # method. Each search runs with every slot; the slots do not change which
 # thread wins.
-fn old_summary(node: Node, names: List[string], text: string, pieces: List[Piece]) -> string:
+fn old_summary(node: &Node, names: &List[string], text: string, pieces: &List[Piece]) -> string:
     let mut program: List[Inst] = []
     compile(node, &mut program)
     program.push(Inst.Done)
     hay := haystack(text)
     slot_count := 2 * names.len()
-    first := run(program, hay, 0, slot_count)
-    all := all_slots(program, hay, slot_count)
+    first := run(&program, hay, 0, slot_count)
+    all := all_slots(&program, hay, slot_count)
     let mut lines: List[string] = []
     lines.push("is_match ${first.is_some()}")
     match first:
         .Some(slots) =>
-            lines.push("find " + old_span(hay, slots, 0))
-            lines.push("captures " + old_groups(hay, slots))
-            start := hay.offsets[matched(slots, 0)]
-            end := hay.offsets[matched(slots, 1)]
+            lines.push("find " + old_span(hay, &slots, 0))
+            lines.push("captures " + old_groups(hay, &slots))
+            start := hay.offsets[matched(&slots, 0)]
+            end := hay.offsets[matched(&slots, 1)]
             lines.push(
                 "replace "
                 + debug(
                     text.slice(0, start)
-                    + old_expand(hay, slots, names, pieces)
+                    + old_expand(hay, &slots, names, pieces)
                     + text.slice(end, text.len()),
                 ),
             )
@@ -633,13 +640,13 @@ fn old_summary(node: Node, names: List[string], text: string, pieces: List[Piece
     let mut split: List[string] = []
     let last: usize = 0
     for slots in all:
-        spans.push(old_span(hay, slots, 0))
-        groups.push(old_groups(hay, slots))
-        start := hay.offsets[matched(slots, 0)]
+        spans.push(old_span(hay, &slots, 0))
+        groups.push(old_groups(hay, &slots))
+        start := hay.offsets[matched(&slots, 0)]
         replaced.push(text.slice(last, start))
-        replaced.push(old_expand(hay, slots, names, pieces))
+        replaced.push(old_expand(hay, &slots, names, pieces))
         split.push(text.slice(last, start))
-        last = hay.offsets[matched(slots, 1)]
+        last = hay.offsets[matched(&slots, 1)]
     replaced.push(text.slice(last, text.len()))
     split.push(text.slice(last, text.len()))
     lines.push("find_all " + spans.join(" "))
@@ -648,7 +655,7 @@ fn old_summary(node: Node, names: List[string], text: string, pieces: List[Piece
     lines.push("split " + debug(split))
     lines.join("\n")
 
-fn old_group(hay: &Haystack, slots: List[usize?], group: usize) -> (usize, usize)?:
+fn old_group(hay: &Haystack, slots: &List[usize?], group: usize) -> (usize, usize)?:
     if 2 * group + 1 >= slots.len():
         return .None
     match slots[2 * group]:
@@ -658,12 +665,12 @@ fn old_group(hay: &Haystack, slots: List[usize?], group: usize) -> (usize, usize
                 .None => .None
                 .Some(end) => .Some((hay.offsets[start], hay.offsets[end]))
 
-fn old_span(hay: &Haystack, slots: List[usize?], group: usize) -> string:
+fn old_span(hay: &Haystack, slots: &List[usize?], group: usize) -> string:
     match old_group(hay, slots, group):
         .Some(span) => span_text(hay.text, span._0, span._1)
         .None => "_"
 
-fn old_groups(hay: &Haystack, slots: List[usize?]) -> string:
+fn old_groups(hay: &Haystack, slots: &List[usize?]) -> string:
     let mut shown: List[string] = []
     let group: usize = 0
     while 2 * group < slots.len():
@@ -671,23 +678,23 @@ fn old_groups(hay: &Haystack, slots: List[usize?]) -> string:
         group = group + 1
     shown.join(",")
 
-fn old_text(hay: &Haystack, slots: List[usize?], group: usize) -> string:
+fn old_text(hay: &Haystack, slots: &List[usize?], group: usize) -> string:
     match old_group(hay, slots, group):
         .Some(span) => hay.text.slice(span._0, span._1)
         .None => ""
 
 fn old_expand(
     hay: &Haystack,
-    slots: List[usize?],
-    names: List[string],
-    pieces: List[Piece],
+    slots: &List[usize?],
+    names: &List[string],
+    pieces: &List[Piece],
 ) -> string:
     let mut parts: List[string] = []
     for piece in pieces:
         parts.push(old_piece(hay, slots, names, piece))
     parts.join("")
 
-fn old_piece(hay: &Haystack, slots: List[usize?], names: List[string], piece: Piece) -> string:
+fn old_piece(hay: &Haystack, slots: &List[usize?], names: &List[string], piece: Piece) -> string:
     match piece:
         .Literal(literal) => literal
         .Dollar => "\$"
@@ -749,7 +756,7 @@ fn fixed(node: Node, pattern: string, names: List[string], text: string) -> *Cas
             pattern: pattern,
             text: text,
             template: "<\${1}>",
-            expected: old_summary(node, names, text, pieces),
+            expected: old_summary(&node, &names, text, &pieces),
         },
     )
 
