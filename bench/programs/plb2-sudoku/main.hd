@@ -115,7 +115,7 @@ impl SudokuSolver:
                     direction = -1
             if index < 0:
                 break
-            let mut solution = out.clone()
+            let mut solution = out
             for j in 0..usize(index):
                 row := self.rows[usize(cc[j])][usize(cr[j])]
                 solution[row / 9] = i32(row % 9) + 1

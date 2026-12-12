@@ -16,8 +16,8 @@ fn tool() -> *mut ArgParser:
                 help: "Print each file as it is converted.",
             },
         )
-        .command("build", (*build).clone())
-        .command("clean", (*clean).clone())
+        .command("build", (*build))
+        .command("clean", (*clean))
 
 tests:
     use std.testing.{assert, assert_equal}

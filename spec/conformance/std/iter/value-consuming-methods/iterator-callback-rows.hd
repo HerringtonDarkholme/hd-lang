@@ -12,6 +12,6 @@ fn positive(value: i32) -> bool $ Console:
     value > 0
 
 fn run(values: List[i32]) -> usize? $ Console:
-    values.clone().into_iter().for_each(visit)
+    values.into_iter().for_each(visit)
     let mut cursor = values.into_iter()
     cursor.position(positive)

@@ -6,7 +6,7 @@ fn exercise[K < Eq & Hash](keys: List[K], missing: K) -> bool:
     let mut values: Map[K, i32] = {}
     for i in 0..keys.len():
         values[keys[i]] = i32(i) + +1
-    saved := values.clone()
+    saved := values
     for i in 0..keys.len():
         if values.get(keys[i]).unwrap_or(-1) != i32(i) + +1:
             return false

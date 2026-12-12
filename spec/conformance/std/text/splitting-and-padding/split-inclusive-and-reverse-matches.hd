@@ -48,7 +48,7 @@ pub fn main() -> void $ Console:
 
     # Copies advance on their own, and an exhausted cursor stays exhausted.
     let mut cursor = "a.b.c".rmatch_indices(".")
-    let mut copy = cursor.clone()
+    let mut copy = cursor
     assert_equal(cursor.next(), .Some((3, ".")))
     assert_equal(cursor.next(), .Some((1, ".")))
     assert_equal(cursor.next(), .None)

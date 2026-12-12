@@ -5,6 +5,6 @@ fn right_side() -> i32:
 
 pub fn main() -> void $ Console:
     let mut cells: List[i32] = [1, 2]
-    shared := cells.clone()
+    shared := cells
     cells[2] += right_side() # panic: index-out-of-bounds
     println(shared[0])

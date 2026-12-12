@@ -34,7 +34,7 @@ struct Gateway:
 
 impl Http for Gateway:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
-        .Ok(http_handler!((*request).clone(), &mut *self.server))
+        .Ok(http_handler!((*request), &mut *self.server))
 
 pub fn main!() -> void:
     random := SeededRandom::new(7)
@@ -46,7 +46,7 @@ pub fn main!() -> void:
             .Err(Refused { reason: "no session" })
         )
     request := Request::post(Url::parse("https://home.test/rpc").expect("URL")).set_bytes([3, 2, 1])
-    response := http_handler!(request.clone(), &mut *server)
+    response := http_handler!(request, &mut *server)
     assert_equal(response.status, .Forbidden, reason="factory refusal is 403")
     assert_equal(*calls, 1, reason="factory ran before response")
     assert_equal(request.bytes(), .Ok([3u8, 2, 1]), reason="refusal does not claim the frame body")

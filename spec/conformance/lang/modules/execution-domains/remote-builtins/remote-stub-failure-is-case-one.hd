@@ -13,7 +13,7 @@ struct Canned:
 impl Transport for Canned:
     fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
         self.sent += 1
-        self.reply.clone()
+        self.reply
 
 fn outcome!(reply: Result[List[u8], CrossError]) -> string:
     users := remote::[Users](box(Canned { reply, sent: 0 }))

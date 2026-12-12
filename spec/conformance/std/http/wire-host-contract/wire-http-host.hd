@@ -13,8 +13,8 @@ impl WireHttp for Echo:
         .Ok(
             WireResponse {
                 status: 201,
-                headers: request.headers.clone(),
-                body: request.body.clone(),
+                headers: request.headers,
+                body: request.body,
                 url: request.url,
             },
         )

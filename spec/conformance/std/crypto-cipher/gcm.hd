@@ -4,7 +4,7 @@ use std.crypto.cipher.{CipherError, Gcm}
 
 fn round_trip(key: Aes, nonce: List[u8], plain: List[u8]) -> Result[List[u8], CipherError]:
     mode := Gcm::[Aes].new(key)?
-    mode.open(nonce.clone(), mode.seal(nonce, plain, []), [])
+    mode.open(nonce, mode.seal(nonce, plain, []), [])
 
 use std.encoding.hex.hex_decode
 

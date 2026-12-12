@@ -10,7 +10,7 @@ impl Http for Counting:
     fn send!(&mut self, request: &Request, _redirects: usize) -> Result[Response, HttpError]:
         _ := request.bytes()?
         self.seen += 1
-        .Ok(Response { url: .Some(request.url.clone()) }.set_text("${self.seen}"))
+        .Ok(Response { url: .Some(request.url) }.set_text("${self.seen}"))
 
 fn body!(url: string) -> string $ Http:
     match get!(url):

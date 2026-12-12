@@ -5,7 +5,7 @@ use std.testing.assert_equal
 
 fn start(s: &mut Scope, shared: &Arc[i32]) -> void:
     owned := shared.clone()
-    _ := s.spawn(fn() -> Arc[i32]: owned.clone())
+    _ := s.spawn(fn() -> Arc[i32]: owned)
 
 fn run(shared: &Arc[i32]) -> void:
     scope(fn(s: &mut Scope) -> void:

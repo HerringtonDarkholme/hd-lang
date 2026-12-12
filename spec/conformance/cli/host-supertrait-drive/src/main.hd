@@ -16,8 +16,8 @@ fn ready!() -> u32:
 fn values!() -> (u32, u32, u32) $ Child:
     let child: &dyn Child = $.use(Child)
     let mut values = ["one"]
-    inherited := child.parent!("initial", values.clone())
-    waiting := child.child("pending${inherited}", values.clone())
+    inherited := child.parent!("initial", values)
+    waiting := child.child("pending${inherited}", values)
     values.push("two")
     own := waiting!()
     assert_equal(&values, &["one", "two"])

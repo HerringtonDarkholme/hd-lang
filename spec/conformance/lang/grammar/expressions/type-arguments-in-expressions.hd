@@ -38,7 +38,7 @@ fn smaller[T < Ord](items: List[T], low: usize, high: usize) -> bool:
 
 pub fn main() -> void $ Console:
     names := ["Ada", "Grace"]
-    head := first::[string](names.clone())
+    head := first::[string](names)
     println(head)
     boxed := Box::[string] { value: head }
     println("${boxed.value} ${names.len()}")
