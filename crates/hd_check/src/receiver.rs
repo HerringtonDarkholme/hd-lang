@@ -342,12 +342,28 @@ impl Ck<'_, '_> {
         r
     }
 
-    /// [`Self::auto_address`] with the root slot free.
-    fn receiver_of(&mut self, base: NodeRef<'_>, name: &str, call: bool) -> StageResult<Receiver> {
-        let mut bt = self.peek_place_ty(base);
-        if bt.is_none() {
-            bt = self.computed_place_ty(base)?;
+    /// The type of the place-shaped receiver `base`: what its path names,
+    /// what its computed root refers to ([`Self::computed_place_ty`],
+    /// which parks that root for the receiver's check), or what an
+    /// indexed container gives ([`Self::indexed_place_ty`]).
+    fn receiver_place_ty(&mut self, base: NodeRef<'_>) -> StageResult<Option<Ty>> {
+        if let Some(t) = self.peek_place_ty(base) {
+            return Ok(Some(t));
         }
+        if let Some(t) = self.computed_place_ty(base)? {
+            return Ok(Some(t));
+        }
+        self.indexed_place_ty(base)
+    }
+
+    /// The type of the place-shaped receiver `base`, without checking it
+    /// or parking a root: what its path names, or, through a
+    /// trait-indexed container (`grid[i][j]`, `rows[i].cells[j] = v`
+    /// with `grid` and `rows` indexed by `Index`), what a rolled-back
+    /// trial of it gives (`expr.index.trait.nested`). `None` when `base`
+    /// names no place this finds.
+    pub(crate) fn indexed_place_ty(&mut self, base: NodeRef<'_>) -> StageResult<Option<Ty>> {
+        let mut bt = self.peek_place_ty(base);
         let mut indexed = base;
         let container = loop {
             match indexed.kind() {
@@ -395,7 +411,12 @@ impl Ck<'_, '_> {
                 bt = None;
             }
         }
-        let Some(bt) = bt else {
+        Ok(bt)
+    }
+
+    /// [`Self::auto_address`] with the root slot free.
+    fn receiver_of(&mut self, base: NodeRef<'_>, name: &str, call: bool) -> StageResult<Receiver> {
+        let Some(bt) = self.receiver_place_ty(base)? else {
             return self.value_receiver(base);
         };
         let via_ref = self.ref_of(bt);
@@ -526,7 +547,7 @@ impl Ck<'_, '_> {
         name: &str,
     ) -> StageResult<Option<(Ref, Ty)>> {
         if self
-            .peek_place_ty(base)
+            .indexed_place_ty(base)?
             .is_some_and(|t| self.ref_of(t).is_none())
         {
             let (r, t) = self.address_of_place(base, name, true, Vec::new())?;

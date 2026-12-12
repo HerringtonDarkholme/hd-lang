@@ -44,7 +44,7 @@ impl Ck<'_, '_> {
         mutable: bool,
     ) -> StageResult<Option<crate::refs::Operand>> {
         let [base, key] = e.parts();
-        if self.trait_index_base(base) {
+        if self.trait_index_base(base)? {
             return self.trait_index_place(base, key, e, mutable, None);
         }
         let (br, bt) = self.expr(base, None)?;

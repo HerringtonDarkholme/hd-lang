@@ -1,0 +1,52 @@
+# expect-stdout: 5 3 9 4
+# test: an index place of a trait-indexed place reads and writes in place, with no copy of the inner element
+# Spec 05 Index Traits: expr.index.trait.nested.
+use std.ops.{Index, IndexMut, IndexSet}
+
+struct Pair:
+    a: i32
+    b: i32
+
+impl !Copy for Pair
+
+impl Index[usize] for Pair:
+    type Out = i32
+    fn index(&self, key: usize) -> &i32:
+        if key == 0: &self.a else: &self.b
+
+impl IndexMut[usize] for Pair:
+    fn index_mut(&mut self, key: usize) -> &mut i32:
+        if key == 0: &mut self.a else: &mut self.b
+
+impl IndexSet[usize, i32] for Pair:
+    fn index_set(&mut self, key: usize, value: i32) -> void:
+        if key == 0:
+            self.a = value
+        else:
+            self.b = value
+
+struct Board:
+    top: Pair
+    bottom: Pair
+
+impl !Copy for Board
+
+impl Index[usize] for Board:
+    type Out = Pair
+    fn index(&self, key: usize) -> &Pair:
+        if key == 0: &self.top else: &self.bottom
+
+impl IndexMut[usize] for Board:
+    fn index_mut(&mut self, key: usize) -> &mut Pair:
+        if key == 0: &mut self.top else: &mut self.bottom
+
+fn sum_top(board: &Board) -> i32:
+    board[0][0] + board[0][1]
+
+pub fn main() -> void $ Console:
+    let mut board = Board { top: Pair { a: 1, b: 2 }, bottom: Pair { a: 3, b: 4 } }
+    board[0][1] = 5
+    board[1][0] += 6
+    board[0].a = 4
+    cell := &board[0][1]
+    println("${*cell} ${board[1][1] - 1} ${sum_top(&board)} ${board[0][0]}")

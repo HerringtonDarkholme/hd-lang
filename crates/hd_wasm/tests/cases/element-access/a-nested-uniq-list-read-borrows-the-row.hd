@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: v8 release
+# `grid[i][j]` over a `&UniqList[UniqList[i64]]` reads the row in place
+# through `Index`: the outer `index` call's reference is the inner call's
+# receiver, then one element load, with no copy of the row and no count
+# change.
+use std.collections.UniqList
+
+fn at(grid: &UniqList[UniqList[i64]], i: usize, j: usize) -> i64:
+    grid[i][j]
