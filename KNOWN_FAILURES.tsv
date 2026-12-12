@@ -224,7 +224,6 @@ std/collections/map-methods/map-capacity-and-shrink.hd	#3081		std Copy bound rej
 std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
-lang/functions/crossing-closures/crossing-send-captures-cross-unique.hd	#3076	node@dev	explicit Send capture snapshots produce incorrect stdout in dev; optimized passes
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized	Collect invariant: Read copy of non-Copy Dir after explicit Clone
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@optimized+checked	explicit cloned reference record exits at runtime; dev and optimized pass
 std/host/plain-reads/host-args-env.hd	#3081	node@dev	#3059 migration: runtime-exit
