@@ -67,7 +67,7 @@ pub fn phases(
     # cost: two table scans, one index pass, then constant-time phase lookups.
     # This retains the original TS pass structure for the matched-work comparison.
     for code in codes(readme, "", patterns).keys():
-        found[code] = if parse.contains_key(code):
+        found[*code] = if parse.contains_key(code):
             "parse"
         else if runtime.contains_key(code):
             "runtime"

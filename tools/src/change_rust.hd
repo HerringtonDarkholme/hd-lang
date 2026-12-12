@@ -79,14 +79,14 @@ impl RustRules:
                 if whole.end > literal.start:
                     break
                 name := group(header, 2)
-                if !self.names.contains_key(name):
+                if !self.names.contains_key(&name):
                     self.names[name] = self.names.len()
                 current = .Some(
                     Header {
                         start: whole.start,
                         indent: group(header, 1),
                         name,
-                        key: self.names[name],
+                        key: self.names[&name],
                     },
                 )
                 closed = false

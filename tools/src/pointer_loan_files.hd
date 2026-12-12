@@ -11,11 +11,10 @@ fn check_output!(
 ) -> Result[void, ToolError] $ FsRead:
     relative := path.strip_prefix("conformance/")
     actual := match (match relative:
-        .Some(name) => loaded.get(name)
-        .None => .None
-    ):
-        .Some(value) => value
-        .None => read_text!(spec.join(path)).ok()
+        .Some(name) => loaded.get(&name).copied()
+        .None => .None):
+            .Some(value) => value
+            .None => read_text!(spec.join(path)).ok()
     if actual != .Some(contents):
         return .Err(.Host("generated file is stale: $path"))
     .Ok(())
@@ -31,7 +30,7 @@ fn stale!(spec: Path, paths: Map[string, bool]) -> List[(string, Path)] $ FsRead
         for entry in list_dir!(spec.join(directory)).unwrap_or([]):
             name := entry.path.file_name().unwrap_or("")
             path := "$directory/$name"
-            if name.starts_with("pointer-loan-") && !paths.contains_key(path):
+            if name.starts_with("pointer-loan-") && !paths.contains_key(&path):
                 found.push((path, entry.path))
     found
 

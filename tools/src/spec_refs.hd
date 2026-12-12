@@ -172,7 +172,7 @@ pub fn citations_in(
             if cursor < spans.len() && spans[cursor]._0 <= whole.start:
                 continue
             id := whole.text
-            if anchored.contains_key(id) || !known.contains_key(id):
+            if anchored.contains_key(&id) || !known.contains_key(&id):
                 continue
             output.push(
                 Citation {
@@ -224,7 +224,7 @@ pub fn parse_history(text: string, patterns: &Patterns) -> History:
                 else:
                     added[id] = true
         for (id, _) in removed:
-            if !added.contains_key(id) && !result.removed.contains_key(id):
+            if !added.contains_key(&id) && !result.removed.contains_key(&id):
                 result.removed[id] = label
     result
 
@@ -299,7 +299,7 @@ pub fn build_index!(
 ) -> Result[Index, ToolError] $ FsRead + Process:
     patterns := Patterns::new()?
     let mut index = Index { history: rule_history!(root, &patterns) }
-    let mut known: Map[string,bool] = {for (id, _) in &index.history.ids => id: true}
+    let mut known: Map[string, bool] = {for (id, _) in &index.history.ids => *id: true}
     match live:
         .Some(values) => index.live = values
         .None =>
@@ -307,7 +307,7 @@ pub fn build_index!(
                 for rule in chapter.rules:
                     index.live[rule.id] = "spec/${chapter.name}:${rule.line}"
     for (id, _) in &index.live:
-        known[id] = true
+        known[*id] = true
     for file in scanned_files!(root)?:
         text := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
         index.citations.extend(
@@ -316,10 +316,10 @@ pub fn build_index!(
     .Ok(index)
 
 fn retired_label(index: &Index, id: string) -> string:
-    match index.history.removed.get(id):
+    match index.history.removed.get(&id):
         .Some(commit) => return "retired in commit $commit"
         .None => pass
-    if index.history.ids.contains_key(id):
+    if index.history.ids.contains_key(&id):
         return "retired (in git history)"
     "never a rule ID in the chapters' history"
 
@@ -328,11 +328,14 @@ pub struct DeadCitation:
     pub reason: string
     pub failing: bool
 
-pub fn dead_json(dead: List[DeadCitation]) -> Json:
+pub fn dead_json(dead: &List[DeadCitation]) -> Json:
     .Array(
         dead.map(fn(found):
             # ruled out: derived serialization of Citation always emits an object.
-            let .Object(fields) = to_json(found.citation).expect("citations contain only text and integer positions") else:
+            let .Object(fields) = (
+                to_json(found.citation)
+                    .expect("citations contain only text and integer positions")
+            ) else:
                 return Json.Null
             let mut object = fields
             object.set("reason", .Text(found.reason))
@@ -346,7 +349,7 @@ pub fn dead_citations(index: &Index) -> List[DeadCitation]:
     for citation_ref in &index.citations:
         citation := *citation_ref
         let reason = ""
-        match index.live.get(citation.id):
+        match index.live.get(&citation.id):
             .Some(home) =>
                 if citation.target.is_empty():
                     continue
@@ -374,7 +377,7 @@ fn excerpt(text: string) -> string:
 
 pub fn refs_report(index: &Index, id: string) -> string:
     let mut output = [
-        match index.live.get(id):
+        match index.live.get(&id):
             .Some(home) => "$id: defined at $home"
             .None => "$id: not in the current spec; ${retired_label(index, id)}"
     ]
@@ -385,7 +388,7 @@ pub fn refs_report(index: &Index, id: string) -> string:
         if citation.id != id:
             continue
         total += 1
-        areas[citation.area] = areas.get(citation.area).unwrap_or(0) + 1
+        areas[citation.area] = areas.get(&citation.area).copied().unwrap_or(0) + 1
         historical := if citation.history: ", history" else: ""
         output.push(
             "${citation.file}:${citation.line}: ${citation.area}, ${citation.form}$historical: ${excerpt(citation.text)}",
@@ -393,8 +396,8 @@ pub fn refs_report(index: &Index, id: string) -> string:
     let mut shares: List[string] = []
     for area_ref in &AREAS:
         area := *area_ref
-        if areas.contains_key(area):
-            shares.push("$area ${areas[area]}")
+        if areas.contains_key(&area):
+            shares.push("$area ${areas[&area]}")
     suffix := if shares.is_empty(): "" else: " (${shares.join(", ")})"
     output.push("$total citation${(if total == 1: "" else: "s")}$suffix")
     output.join("\n") + "\n"
@@ -407,8 +410,8 @@ pub fn dead_report(dead: &List[DeadCitation], brief: bool, all: bool) -> string:
         citation := found.citation
         kind := if found.failing: "failing" else if citation.history: "history" else: "warnings"
         key := "$kind/${citation.area}"
-        counts[key] = counts.get(key).unwrap_or(0) + 1
-        totals[kind] = totals.get(kind).unwrap_or(0) + 1
+        counts[key] = counts.get(&key).copied().unwrap_or(0) + 1
+        totals[kind] = totals.get(&kind).copied().unwrap_or(0) + 1
         if (citation.history && !all) || (brief && !found.failing):
             continue
         severity := if found.failing:
@@ -425,8 +428,10 @@ pub fn dead_report(dead: &List[DeadCitation], brief: bool, all: bool) -> string:
         ("warnings", "warnings"),
         ("history", "allowed as history"),
     ]:
-        parts := AREAS.map(fn(area): "$area ${counts.get("$kind/$area").unwrap_or(0)}")
-        output.push("dead citations: ${totals.get(kind).unwrap_or(0)} $label (${parts.join(", ")})")
+        parts := AREAS.map(fn(area): "$area ${counts.get(&"$kind/$area").copied().unwrap_or(0)}")
+        output.push(
+            "dead citations: ${totals.get(&kind).copied().unwrap_or(0)} $label (${parts.join(", ")})",
+        )
     output.join("\n") + "\n"
 
 tests:
@@ -476,11 +481,11 @@ tests:
         log := "ignored preamble\0abc1234 Retire widgets\n--- a/spec/lang/01.md\n+++ b/spec/lang/01.md\n-1. r[lex.widget.old] Old.\n-2. r[lex.widget.kept] Kept.\n+1. r[lex.widget.kept] Reworded.\n\0def5678 Earlier removal\n-r[lex.widget.old] old\n+r[lex.widget.new] new\n"
         history := parse_history(log, &patterns)
         assert_equal(
-            history.ids.keys().collect::[List[string]]().sorted(),
+            history.ids.keys().map(fn(key): *key).collect::[List[string]]().sorted(),
             ["lex.widget.kept", "lex.widget.new", "lex.widget.old"],
         )
-        assert_equal(history.removed.get("lex.widget.old"), .Some("abc1234 \"Retire widgets\""))
-        assert(!history.removed.contains_key("lex.widget.kept"))
+        assert_equal(history.removed.get(&"lex.widget.old"), .Some(&"abc1234 \"Retire widgets\""))
+        assert(!history.removed.contains_key(&"lex.widget.kept"))
         process := ScriptedProcess::new()
         process.reply("git", .Ok(ProcessOutput { stdout: log }))
         $.with(Process=process):
@@ -538,7 +543,7 @@ tests:
         assert(!brief.contains("allowed history: dead"))
         assert(dead_report(&dead, false, true).contains("allowed history: dead"))
         assert_equal(
-            dead_json(dead)
+            dead_json(&dead)
                 .at(0)
                 .expect("first dead")
                 .get("file")

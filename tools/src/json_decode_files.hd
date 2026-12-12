@@ -9,15 +9,9 @@ use std.time.{Clock, Duration, s}
 @error
 enum InvocationError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 pub struct Built:
     pub main: Path
@@ -110,7 +104,7 @@ tests:
         commands := process.received_status()
         assert_equal(commands.len(), 2)
         for (i, file) in ["main.hd", "types20.hd"].enumerate():
-            assert_equal(commands[i].args, ["build", "--release", file])
+            assert_equal(&commands[i].args, &["build", "--release", *file])
             assert_equal(commands[i].current_dir, .Some(Path("/work")))
         assert(process.received().is_empty())
 

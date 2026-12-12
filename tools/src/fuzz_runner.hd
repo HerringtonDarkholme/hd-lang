@@ -26,20 +26,11 @@ pub struct Options:
 @error
 pub enum RunError:
     @error("process: $error")
-    Start(
-        @from
-        error: ProcessError,
-    )
+    Start(@from error: ProcessError)
     @error("filesystem: $error")
-    Files(
-        @from
-        error: FsError,
-    )
+    Files(@from error: FsError)
     @error("process deadline: $error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
     @error("$message")
     Setup(message: string)
 
@@ -58,11 +49,13 @@ fn invoke!(
     args: List[string],
     cache: string,
 ) -> Result[ProcessOutput, RunError] $ Process + Clock:
-    command := Command {
-        program: hd,
-        args: args,
-        env: [("HD_CACHE", cache), ("HD_JOBS", "2"), ("NO_COLOR", "1")],
-    }
+    command := box(
+        Command {
+            program: hd,
+            args: args,
+            env: [("HD_CACHE", cache), ("HD_JOBS", "2"), ("NO_COLOR", "1")],
+        },
+    )
     apply!(timeout(30s, cleanup=1s), fn!() -> Result[ProcessOutput, RunError] $ Process:
         match command.run!():
             .Ok(output) => .Ok(output)
@@ -103,8 +96,12 @@ fn on_engines!(
     cache: string,
 ) -> List[ProcessOutput] $ Process + Clock:
     let mut out: List[ProcessOutput] = []
-    for engine in ENGINES:
-        out.push(child!(hd, [args..., ["--engine", engine, "--time-limit", "5s"]...], cache))
+    for engine in &ENGINES:
+        let mut invocation: List[string] = List::with_capacity(args.len() + 4)
+        for arg in &args:
+            invocation.push(*arg)
+        invocation.extend(["--engine", *engine, "--time-limit", "5s"])
+        out.push(child!(hd, invocation, cache))
     out
 
 # Exactly one checker, then dev, checked and release on each engine.
@@ -179,7 +176,7 @@ fn describe(profile: string, runs: &List[ProcessOutput]) -> string:
     out.build()
 
 fn kinds(runs: &List[ProcessOutput]) -> string:
-    [for run in runs => "${run.status}:${panic_kind(&run)}"].join(",")
+    [for run in runs => "${run.status}:${panic_kind(run)}"].join(",")
 
 fn classify_overflow(
     dev: &List[ProcessOutput],
@@ -253,7 +250,7 @@ fn render_lines(lines: &List[string], removed: &List[bool], lo: usize, hi: usize
     out := StringBuilder::new()
     for (index, line) in lines.enumerate():
         if !removed[index] && (index < lo || index >= hi):
-            out.push(line)
+            out.push(*line)
             out.push("\n")
     out.build()
 
@@ -269,7 +266,7 @@ fn reduce_lines!(
     stats: *mut Stats,
 ) -> Result[string, RunError] $ FsWrite + Process + Clock:
     lines := [for split_piece in source.split("\n") => split_piece]
-    let mut removed = [for _ in lines => false]
+    let mut removed = [for _ in &lines => false]
     plan := LinePlan::new(lines.len())
     let best = source
     while true:
@@ -294,7 +291,7 @@ fn reduce!(
     stats: *mut Stats,
 ) -> Result[string, RunError] $ FsWrite + Process + Clock:
     let best = reduce_lines!(options, program.source, program.overflow, signature, stats)?
-    for tree in program.trees:
+    for tree in &program.trees:
         let current = tree.text
         if !best.contains(current):
             continue
@@ -310,7 +307,7 @@ fn reduce!(
                 best = candidate
                 current = replacement
                 removed[node] = true
-    for (expression, zero) in program.expressions:
+    for (expression, zero) in &program.expressions:
         if expression == zero || !best.contains(expression):
             continue
         candidate := best.replace(expression, zero)
@@ -387,7 +384,7 @@ pub fn main() -> void \$ Console:
                 stats.findings += 1
                 save_stats!(&options, &*stats)?
                 reduced := reduce!(&options, &program, result.signature, stats)?
-                duplicate := match seen.get(reduced):
+                duplicate := match seen.get(&reduced):
                     .Some(_) => true
                     .None => false
                 if !duplicate:
@@ -556,4 +553,4 @@ pub fn main() -> void: pass
             reduced := reduce!(&options, &program, "check/-1/exit--1", stats)
                 .expect("typed reduction")
             assert(reduced.contains("i64(0u16)"))
-            assert(!reduced.contains(expr.text))
+            assert(!reduced.contains(program.trees[0].text))

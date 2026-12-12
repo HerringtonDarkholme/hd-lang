@@ -20,8 +20,8 @@ it("Rust token heuristic matches the original on structured and mixed inputs"):
     )
         .expect("JSON")
     for index in 0..cases.len():
-        row := cases[index]
-        expected := [for program in row.expected => (program.line, program.name)]
+        row := &cases[index]
+        expected := [for program in &row.expected => (program.line, program.name)]
         assert_equal(
             rules.programs(row.source).map(fn(program): (program.line, program.name)),
             expected,

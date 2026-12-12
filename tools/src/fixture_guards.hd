@@ -80,7 +80,7 @@ pub fn check(fixtures: List[Fixture]) -> Result[List[string], ToolError]:
                 directory := folder(fixture.path)
                 key := "$directory\0$named"
                 if fixture.expectation.starts_with("reject:"):
-                    if !rejects.contains_key(key):
+                    if !rejects.contains_key(&key):
                         rejects[key] = fixture.path
                 else if fixture.expectation == "accept":
                     accepts.push((fixture.path, named, key))
@@ -124,7 +124,7 @@ pub fn check(fixtures: List[Fixture]) -> Result[List[string], ToolError]:
                     "runtime fixture ${fixture.path} line ${index + 1} asserts a literal that cannot fail; check a value the rule under test computes",
                 )
     for (path, _named, key) in accepts:
-        match rejects.get(key):
+        match rejects.get(&key):
             .Some(twin) =>
                 failures.push(
                     "accept fixture $path keeps the title of reject fixture $twin; title what it accepts",

@@ -57,7 +57,7 @@ impl Context:
     fn test_start!(&mut self, file: string) -> Result[usize?, ToolError] $ Process:
         if !file.ends_with(".rs"):
             return .Ok(.None)
-        if !self.test_lines.contains_key(file):
+        if !self.test_lines.contains_key(&file):
             text := self.git!(["show", "${self.head}:$file"])?
             lines := [for split_piece in text.split("\n") => split_piece]
             let start: usize? = .None
@@ -66,7 +66,7 @@ impl Context:
                     start = .Some(index + 1)
                     break
             self.test_lines[file] = start
-        .Ok(self.test_lines[file])
+        .Ok(self.test_lines[&file])
 
     fn added!(
         &mut self,
@@ -179,9 +179,11 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
     core_lines := context.added!([for name in &CORE => "crates/$name/src/**"])?
     let mut shortcuts: List[string] = []
     for row in core_lines:
-        reasoned := row.before.any(
-            fn(line): line.contains("ruled out:") || gap.is_match(*line)
-        ) || row.body.contains("ruled out:") || gap.is_match(row.body)
+        reasoned := (
+            row.before.any(fn(line): line.contains("ruled out:") || gap.is_match(*line))
+            || row.body.contains("ruled out:")
+            || gap.is_match(row.body)
+        )
         if !row.in_test && risky.is_match(row.body) && !comment(row.body) && !reasoned:
             shortcuts.push(show(&row))
     context.report(
@@ -216,7 +218,8 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
         "PER-RUN COST UNSTATED: a walk, spawn or index rewrite needs a `cost:` comment bounding it by the change",
         [for row in cost_lines if costly.is_match(row.body)
         && !comment(row.body)
-        && !row.before.any(fn(line): line.contains("cost:")) && !row.body.contains("cost:") =>
+        && !row.before.any(fn(line): line.contains("cost:"))
+        && !row.body.contains("cost:") =>
         show(&row)],
         "Cost-OK",
     )?
@@ -352,7 +355,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
         for change in changes:
             if (
                 change.status == "A"
-                && (program.is_match(change.path) || runtime.contains_key(change.path))
+                && (program.is_match(change.path) || runtime.contains_key(&change.path))
             ):
                 programs.push(change.path)
                 if programs.len() == 5:
@@ -398,21 +401,21 @@ fn added_programs!(context: &Context) -> Result[List[string], ToolError] $ Proce
         if added.is_empty():
             continue
         now := rules.programs(context.git!(["show", "${context.head}:$file"])?)
-            .filter(fn(program): added.contains_key(program.line))
+            .filter(fn(program): added.contains_key(&program.line))
         let mut was: List[Program] = []
         match old_file.captures(section):
             .Some(found) =>
                 was = rules.programs(context.git!(["show", "$base:${group(&found, 1)}"])?)
-                    .filter(fn(program): removed.contains_key(program.line))
+                    .filter(fn(program): removed.contains_key(&program.line))
             .None => pass
         let mut current_counts: Map[usize, usize] = {}
         let mut old_counts: Map[usize, usize] = {}
         for program in &now:
-            current_counts[program.key] = current_counts.get(program.key).unwrap_or(0) + 1
+            current_counts[program.key] = current_counts.get(&program.key).copied().unwrap_or(0) + 1
         for program in was:
-            old_counts[program.key] = old_counts.get(program.key).unwrap_or(0) + 1
+            old_counts[program.key] = old_counts.get(&program.key).copied().unwrap_or(0) + 1
         for program in now:
-            if current_counts[program.key] > old_counts.get(program.key).unwrap_or(0):
+            if current_counts[&program.key] > old_counts.get(&program.key).copied().unwrap_or(0):
                 result.push("$file:${program.line}: ${program.name}")
     .Ok(result)
 

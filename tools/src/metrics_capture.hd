@@ -245,6 +245,7 @@ bad row
             assert_equal(found.status, .Some(101))
             assert(!found.timed_out)
             assert_equal(found.first_output_ms, .Some(0.0))
-        record := process.spawned()[0]
-        assert_equal(record.command.args, ["prefix", "check"])
+        records := process.spawned()
+        record := &records[0]
+        assert_equal(&record.command.args, &["prefix", "check"])
         assert_equal(record.ended, ChildEnd.Waited)

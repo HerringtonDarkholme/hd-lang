@@ -110,7 +110,7 @@ pub fn prepare_native!(
 ## Content-address the whole framed bundle and preserve it byte for byte.
 pub fn write_browser!(bundle: Path, assets: Path) -> Result[Path, ToolError] $ FsRead + FsWrite:
     bytes := read_bytes!(bundle).map_err(fn(error): ToolError.Host("$error"))?
-    hash := Sha256::new().update(bytes).finish().to_hex()
+    hash := Sha256::new().update(&bytes).finish().to_hex()
     file := "hd-std-$hash.bundle"
     target := assets.join(file)
     copy!(bundle, target).map_err(fn(error): ToolError.Host("$error"))?
@@ -124,7 +124,7 @@ tests:
     use std.encoding.json.encode
 
     fn event(output: string) -> string:
-        "{\"reason\":\"build-script-executed\",\"package_id\":\"path+file:///repo/crates/hd_driver#0.0.6\",\"out_dir\":${encode(Json.Text(output))}}"
+        "{\"reason\":\"build-script-executed\",\"package_id\":\"path+file:///repo/crates/hd_driver#0.0.6\",\"out_dir\":${encode(Json.Text(output)).expect("JSON string encodes")}}"
 
     it("selects Cargo driver records once and rejects absent or duplicate outputs"):
         for package in [

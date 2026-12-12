@@ -73,7 +73,7 @@ impl Patterns:
             },
         )
 
-fn prose_text(block: Block) -> string:
+fn prose_text(block: &Block) -> string:
     if block.kind == .Row: table_cells(block.text).join(" | ") else: block.text
 
 fn average(total: usize, count: usize) -> Decimal:
@@ -82,7 +82,7 @@ fn average(total: usize, count: usize) -> Decimal:
 pub fn inventory(
     source: string,
     markdown: string,
-    known: Map[string, bool],
+    known: &Map[string, bool],
     patterns: &Patterns,
 ) -> Inventory:
     blocks := prose_blocks(markdown, &patterns.prose, true)
@@ -100,7 +100,7 @@ pub fn inventory(
     let mut example_codes: List[string] = []
     # cost: one block walk; each text is scanned a fixed number of times by
     # the shared scanner/style/marker helpers. No scan of prior chapters.
-    for block in blocks:
+    for block in &blocks:
         if block.kind == .Code:
             for code in patterns.codes.error_codes(block.text):
                 example_codes.push(code)
@@ -117,7 +117,7 @@ pub fn inventory(
         if block.kind == .Heading:
             continue
         for code in patterns.codes.named_codes(block.text, known):
-            result.codes[code] = result.codes.get(code).unwrap_or(0) + 1
+            result.codes[code] = result.codes.get(&code).copied().unwrap_or(0) + 1
         text := prose_text(block)
         result.stats.words += words(text, &patterns.style)
         for part in sentences(text, &patterns.style):
@@ -148,10 +148,10 @@ pub fn inventory(
                 result.stats.sentencesOver35 += 1
     # Preserve the TS insertion order: prose codes precede example markers.
     for code in example_codes:
-        result.codes[code] = result.codes.get(code).unwrap_or(0) + 1
+        result.codes[code] = result.codes.get(&code).copied().unwrap_or(0) + 1
     result.stats.averageParagraphWords = average(paragraph_words, result.stats.paragraphs)
     result.stats.averageSentenceWords = average(sentence_words, result.stats.sentences)
-    for marker in rule_markers(blocks, &patterns.prose).markers:
+    for marker in rule_markers(&blocks, &patterns.prose).markers:
         result.rules.push(
             Rule {
                 id: marker.id,
@@ -187,8 +187,12 @@ pub struct Diff:
     pub allSentences: bool
     pub ok: bool
 
-fn removed(left: Map[string, usize], right: Map[string, usize]) -> List[string]:
-    left.keys().filter(fn(key): !right.contains_key(*key)).collect::[List[string]]().sorted()
+fn removed(left: &Map[string, usize], right: &Map[string, usize]) -> List[string]:
+    left.keys()
+        .filter(fn(key): !right.contains_key(*key))
+        .map(fn(key): *key)
+        .collect::[List[string]]()
+        .sorted()
 
 # Candidate postings use the same item-to-position index as CPython difflib;
 # identical query token sets are memoized. Zero-overlap pairs need no visit.
@@ -197,31 +201,32 @@ struct SentenceIndex:
     sizes: List[usize] = []
 
 impl SentenceIndex:
-    fn new(values: List[Sentence], patterns: &ComparePatterns) -> SentenceIndex:
+    fn new(values: &List[Sentence], patterns: &ComparePatterns) -> SentenceIndex:
         let mut result = SentenceIndex {}
         for at in 0..values.len():
             tokens := patterns.tokens(values[at].text)
             result.sizes.push(tokens.len())
             for (token, _) in tokens:
-                result.postings.get_or_insert(*token, []).push(at)
+                result.postings.get_or_insert(token, []).push(at)
         result
 
-    fn closest(&self, tokens: List[string]) -> (usize?, f64, usize):
+    fn closest(&self, tokens: &List[string]) -> (usize?, f64, usize):
         let mut shared: Map[usize, usize] = {}
         let visits: usize = 0
         # cost: only postings for the query's tokens, then one score per
         # overlapping candidate. No all-sentence cross product is built.
+        let empty: List[usize] = []
         for token in tokens:
-            for at in self.postings.get(token).unwrap_or([]):
+            for at in self.postings.get_ref(token).unwrap_or(&empty):
                 visits += 1
-                shared[at] = shared.get(at).unwrap_or(0) + 1
+                shared[*at] = shared.get(at).copied().unwrap_or(0) + 1
         let best: usize? = .None
         let score = 0.0
         for (at, count) in shared:
-            value := 2.0 * f64(*count) / f64(tokens.len() + self.sizes[*at])
-            if value > score || (value == score && best.map(fn(old): *at < old).unwrap_or(false)):
+            value := 2.0 * f64(count) / f64(tokens.len() + self.sizes[at])
+            if value > score || (value == score && best.map(fn(old): at < old).unwrap_or(false)):
                 score = value
-                best = .Some(*at)
+                best = .Some(at)
         (best, (score * 100.0 + 0.5).floor() / 100.0, visits)
 
 pub fn diff(
@@ -231,38 +236,44 @@ pub fn diff(
     earlier: Map[string, bool]?,
     patterns: &ComparePatterns,
 ) -> Diff:
-    examples_index := ExampleIndex::new(next.examples, patterns)
+    examples_index := ExampleIndex::new(&next.examples, patterns)
     examples := old.examples.map(fn(example): examples_index.matching(*example, patterns))
     let mut used: Map[usize, bool] = {}
-    for found in examples:
-        for at in found.into:
-            used[at] = true
-    old_ids := {for rule in old.rules => rule.id: true}
+    for found in &examples:
+        for at in &found.into:
+            used[*at] = true
+    old_ids := {for rule in &old.rules => rule.id: true}
     let mut seen: Map[string, bool] = {}
     let mut added: List[string] = []
-    for rule in next.rules:
-        if !seen.contains_key(rule.id) && !old_ids.contains_key(rule.id):
+    for rule in &next.rules:
+        if !seen.contains_key(&rule.id) && !old_ids.contains_key(&rule.id):
             added.push(rule.id)
         seen[rule.id] = true
     lost := old_ids.keys()
         .filter(fn(id): !seen.contains_key(*id))
+        .map(fn(key): *key)
         .collect::[List[string]]()
         .sorted()
-    reused := earlier.map(fn(ids):
-        added.filter(fn(id): ids.contains_key(*id)).sorted()
-    )
-    before := if all: old.sentences else: old.normative
-    after := if all: next.sentences else: next.normative
+    reused := earlier.as_ref()
+        .map(fn(ids):
+            added.filter(fn(id): ids.contains_key(id)).sorted()
+        )
+    before := if all: &old.sentences else: &old.normative
+    after := if all: &next.sentences else: &next.normative
     index := SentenceIndex::new(after, patterns)
     let mut memo: Map[List[string], (usize?, f64, usize)] = {}
     let mut chosen: Map[usize, bool] = {}
     let mut matches: List[SentenceMatch] = []
     for sentence in before:
-        tokens := patterns.tokens(sentence.text).keys().collect::[List[string]]().sorted()
-        found := match memo.get(tokens):
+        tokens := patterns.tokens(sentence.text)
+            .keys()
+            .map(fn(key): *key)
+            .collect::[List[string]]()
+            .sorted()
+        found := match memo.get(&tokens).copied():
             .Some(cached) => cached
             .None =>
-                value := index.closest(tokens)
+                value := index.closest(&tokens)
                 memo[tokens] = value
                 value
         match found._0:
@@ -270,35 +281,35 @@ pub fn diff(
             .None => pass
         matches.push(
             SentenceMatch {
-                old: sentence,
+                old: *sentence,
                 best: found._0.map(fn(at): after[at]),
                 score: Decimal(found._1),
             }
         )
-    lost_codes := removed(old.codes, next.codes)
+    lost_codes := removed(&old.codes, &next.codes)
     ok := (
         lost_codes.is_empty()
         && lost.is_empty()
-        && reused.unwrap_or([]).is_empty()
+        && reused.as_ref().map(fn(ids): ids.is_empty()).unwrap_or(true)
         && examples.all(fn(found): found.status != "lost")
     )
     Diff {
-        old,
-        next,
         lostCodes: lost_codes,
-        addedCodes: removed(next.codes, old.codes),
+        addedCodes: removed(&next.codes, &old.codes),
         examples,
-        addedExamples: next.examples.filter(fn(example): !used.contains_key(example.index)),
+        addedExamples: next.examples.filter(fn(example): !used.contains_key(&example.index)),
         lostRules: lost,
         addedRules: added,
         reusedRules: reused,
         sentences: matches,
-        unmatchedNew: (0..after.len()).iter()
-            .filter(fn(at): !chosen.contains_key(*at))
+        unmatchedNew: (0..after.len()).into_iter()
+            .filter(fn(at): !chosen.contains_key(at))
             .map(fn(at): after[at])
             .collect(),
         allSentences: all,
         ok,
+        old,
+        next,
     }
 
 tests:
@@ -308,12 +319,12 @@ tests:
         found := inventory(
             "sample",
             "1. r[test.one] A widget must use `bad` and `bad`.\n\n[^note]: This is a footnote.\n\n```text\nx # error: other\n```\n",
-            { "bad": true },
+            &{ "bad": true },
             &patterns,
         )
-        assert_equal(found.codes["bad"], 2)
-        assert_equal(found.codes["other"], 1)
-        assert_equal(found.rules[0].codes, ["bad", "bad"])
+        assert_equal(found.codes[&"bad"], 2)
+        assert_equal(found.codes[&"other"], 1)
+        assert_equal(&found.rules[0].codes, &["bad", "bad"])
         assert_equal(found.stats.paragraphs, 1)
         assert_equal(found.examples[0].index, 1)
         assert(found.examples[0].error)
@@ -321,11 +332,11 @@ tests:
     it("sentence matching retains first ties and omits zero-overlap matches"):
         patterns := ComparePatterns::new().expect("patterns")
         index := SentenceIndex::new(
-            [Sentence { line: 1, text: "red apple" }, Sentence { line: 2, text: "red berry" }],
+            &[Sentence { line: 1, text: "red apple" }, Sentence { line: 2, text: "red berry" }],
             &patterns,
         )
-        assert_equal(index.closest(["red"]), (.Some(0), 0.67, 2))
-        assert_equal(index.closest(["blue"]), (.None, 0.0, 0))
+        assert_equal(index.closest(&["red"]), (.Some(0), 0.67, 2))
+        assert_equal(index.closest(&["blue"]), (.None, 0.0, 0))
 
     it(
         "sentence lookup visits only overlapping postings at one hundred and one thousand sentences",
@@ -335,11 +346,11 @@ tests:
             let mut values: List[Sentence] = []
             for at in 0..size:
                 values.push(Sentence { line: at + 1, text: "word$at common" })
-            index := SentenceIndex::new(values, &patterns)
+            index := SentenceIndex::new(&values, &patterns)
             assert_equal(index.postings.len(), size + 1)
             for at in 0..size:
-                assert_equal(index.closest(["word$at"]), (.Some(at), 0.67, 1))
-            assert_equal(index.closest(["common"])._2, size)
+                assert_equal(index.closest(&["word$at"]), (.Some(at), 0.67, 1))
+            assert_equal(index.closest(&["common"])._2, size)
 
     it("chapter diffs retain lost IDs, codes and examples and detect changed comments"):
         patterns := Patterns::new().expect("patterns")
@@ -347,13 +358,13 @@ tests:
         old := inventory(
             "old",
             "1. r[test.kept] A red apple must be valid. Error: `syntax-error`.\n2. r[test.lost] A blue berry must be valid.\n\n```text\nfirst # old\nshared\n```\n\n```text\nmissing\n```\n",
-            { "syntax-error": true },
+            &{ "syntax-error": true },
             &patterns,
         )
         next := inventory(
             "new",
             "1. r[test.kept] A red apple must be valid.\n2. r[test.added] A red berry must be valid.\n\n```text\nfirst # new\nshared\nextra\n```\n",
-            { "syntax-error": true },
+            &{ "syntax-error": true },
             &patterns,
         )
         result := diff(old, next, false, .None, &compare)
@@ -362,11 +373,11 @@ tests:
         assert_equal(result.lostCodes, ["syntax-error"])
         assert_equal(result.examples[0].status, "comment-edited")
         assert_equal(result.examples[1].status, "lost")
-        assert_equal(result.examples[1].missing, ["missing"])
+        assert_equal(&result.examples[1].missing, &["missing"])
         assert(result.reusedRules.is_none())
         assert(!result.ok)
 
     it("report numbers serialize integral values without a fractional suffix"):
-        assert_equal(encode_pretty(Decimal(19.0)), "19")
-        assert_equal(encode_pretty(Decimal(19.5)), "19.5")
-        assert_equal(encode_pretty(Decimal(0.0)), "0")
+        assert_equal(encode_pretty(Decimal(19.0)).expect("finite JSON"), "19")
+        assert_equal(encode_pretty(Decimal(19.5)).expect("finite JSON"), "19.5")
+        assert_equal(encode_pretty(Decimal(0.0)).expect("finite JSON"), "0")

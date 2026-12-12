@@ -152,7 +152,7 @@ impl Samples:
         for line in trim(text).split("\n"):
             fields := [for field in line.split("\t") => field]
             key := [for i in 0..4 => fields.get(i).unwrap_or("")].join("\t")
-            index := match self.indices.get(key):
+            index := match self.indices.get(&key).copied():
                 .Some(index) => index
                 .None =>
                     index := self.cells.len()

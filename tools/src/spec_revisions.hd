@@ -60,10 +60,10 @@ impl Patterns:
             },
         )
 
-    pub fn named_codes(&self, text: string, known: Map[string, bool]) -> List[string]:
+    pub fn named_codes(&self, text: string, known: &Map[string, bool]) -> List[string]:
         self.code.captures_all(text)
             .map(fn(found): group(&found, 1))
-            .filter(fn(code): known.contains_key(*code))
+            .filter(fn(code): known.contains_key(code))
             .collect()
 
     pub fn error_codes(&self, text: string) -> List[string]:
@@ -78,7 +78,7 @@ pub fn tier(name: string) -> string:
 pub fn chapter(
     name: string,
     text: string,
-    known: Map[string, bool],
+    known: &Map[string, bool],
     patterns: &Patterns,
 ) -> Chapter:
     parsed := parse(name, .None, text, &patterns.prose, &patterns.style)
@@ -109,10 +109,10 @@ pub fn from_texts(
     patterns: &Patterns,
 ) -> Corpus:
     known := diagnostic_codes(readme, flow, &patterns.diagnostics)
-    Corpus {
-        known,
-        chapters: sources.map(fn(source): chapter(source._0, source._1, known, patterns))
-    }
+    let mut chapters: List[Chapter] = []
+    for source in sources:
+        chapters.push(chapter(source._0, source._1, &known, patterns))
+    Corpus { known, chapters }
 
 pub fn load!(spec: Path, patterns: &Patterns) -> Result[Corpus, ToolError] $ FsRead:
     readme := read_text!(spec.join("README.md")).unwrap_or("")
@@ -218,7 +218,7 @@ pub fn load_at!(
         match canonical(entry.path, modern, patterns):
             .Some(name) =>
                 paths[name] = entry.hash
-                if !hashes.contains_key(entry.hash):
+                if !hashes.contains_key(&entry.hash):
                     hashes[entry.hash] = true
                     requests.push(entry.hash)
             .None => pass
@@ -232,20 +232,21 @@ pub fn load_at!(
         if output.status != 0:
             return .Err(.Host("git cannot read revision $rev"))
         contents = batch(output.stdout)?
-    readme := paths.get("README.md").and_then(fn(hash): contents.get(hash)).unwrap_or("")
-    flow := paths.get("lang/06-control-flow.md")
-        .and_then(fn(hash): contents.get(hash))
+    readme := paths.get(&"README.md").and_then(fn(hash): contents.get(hash).copied()).unwrap_or("")
+    flow := paths.get(&"lang/06-control-flow.md")
+        .and_then(fn(hash): contents.get(hash).copied())
         .unwrap_or("")
     let mut sources: List[(string, string)] = []
     for name in (
         paths.keys()
+            .map(fn(key): *key)
             .collect::[List[string]]()
             .sorted_by_key(fn(name):
                 (if name.starts_with("std/"): 1 else if name.starts_with("cli/"): 2 else: 0, *name)
             )
     ):
         if name != "README.md":
-            sources.push((name, contents.get(paths[name]).unwrap_or("")))
+            sources.push((name, contents.get(&paths[&name]).copied().unwrap_or("")))
     .Ok(from_texts(sources, readme, flow, patterns))
 
 tests:
@@ -264,8 +265,8 @@ tests:
 
     it("batch parsing counts Unicode bytes and preserves empty blobs"):
         result := batch("abc blob 3\né\n\nempty blob 0\n\n").expect("batch")
-        assert_equal(result["abc"], "é\n")
-        assert_equal(result["empty"], "")
+        assert_equal(result[&"abc"], "é\n")
+        assert_equal(result[&"empty"], "")
         assert(batch("abc blob 3\né\n").is_err())
 
     it("lean chapters count error markers independently of known diagnostics"):
@@ -273,12 +274,12 @@ tests:
         parsed := chapter(
             "std/test.md",
             "1. r[std-test.one] Text `known`.\n\n```text\nx # error: unknown\n```\n",
-            { "known": true },
+            &{ "known": true },
             &patterns,
         )
         assert_equal(parsed.rules.len(), 1)
-        assert(parsed.codes.contains_key("known"))
-        assert(parsed.codes.contains_key("unknown"))
+        assert(parsed.codes.contains_key(&"known"))
+        assert(parsed.codes.contains_key(&"unknown"))
         assert_equal(parsed.examples[0].index, 1)
         assert(parsed.examples[0].error)
 
@@ -290,7 +291,7 @@ tests:
                 buffer.push("blob$at blob ${text.len()}\n$text\n")
             parsed := batch(buffer.build()).expect("valid batch")
             assert_equal(parsed.len(), count)
-            assert_equal(parsed["blob${count - 1}"], "λ${count - 1}\n")
+            assert_equal(parsed[&"blob${count - 1}"], "λ${count - 1}\n")
 
     it("historical reads use two processes and shallow paths at both corpus sizes"):
         patterns := Patterns::new().expect("patterns")
@@ -310,8 +311,8 @@ tests:
             requests := process.received()
             assert_equal(requests.len(), 2)
             assert_equal(
-                requests[0].args,
-                [
+                &requests[0].args,
+                &[
                     "-C",
                     "repo",
                     "ls-tree",
@@ -325,7 +326,7 @@ tests:
                     "spec/cli/",
                 ],
             )
-            assert_equal(requests[1].args, ["-C", "repo", "cat-file", "--batch"])
+            assert_equal(&requests[1].args, &["-C", "repo", "cat-file", "--batch"])
             assert_equal(requests[1].stdin.split("\n").count(), count + 1)
 
     it("example error markers retain Unicode whitespace and JS line endings"):
@@ -333,11 +334,11 @@ tests:
         found := chapter(
             "std/test.md",
             "```text\nx #\u{a0}error:\u{feff}bad\u{2028}tail\n```\n",
-            {},
+            &{},
             &patterns,
         )
-        assert(found.codes.contains_key("bad"))
+        assert(found.codes.contains_key(&"bad"))
         assert(found.examples[0].error)
-        ignored := chapter("std/test.md", "```text\nx #\u{85}error: bad\n```\n", {}, &patterns)
+        ignored := chapter("std/test.md", "```text\nx #\u{85}error: bad\n```\n", &{}, &patterns)
         assert(ignored.codes.is_empty())
         assert(!ignored.examples[0].error)

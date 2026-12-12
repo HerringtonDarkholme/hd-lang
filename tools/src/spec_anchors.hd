@@ -35,7 +35,7 @@ fn anchors(text: string, patterns: &Patterns, markdown: bool = true) -> Anchors:
     let mut result: Anchors = {}
     for heading in patterns.heading.captures_all(text):
         base := slug(group(&heading, 1), &patterns.slug)
-        index := counts.get(base).unwrap_or(0)
+        index := counts.get(&base).copied().unwrap_or(0)
         counts[base] = index + 1
         name := if index == 0: base else: "$base-$index"
         result[name] = true
@@ -68,7 +68,7 @@ fn known!(
     patterns: &Patterns,
 ) -> Result[*Anchors, ToolError] $ FsRead:
     key := string(path)
-    match cache.get(key):
+    match cache.get(&key).copied():
         .Some(found) => .Ok(found)
         .None =>
             found := box(anchors(load!(path)?, patterns, string(path).ends_with(".md")))
@@ -102,7 +102,7 @@ fn reference!(
     fragment := parts.get(1).unwrap_or("")
     if !fragment.is_empty():
         name := decode_component(fragment).map_err(fn(error): ToolError.Host("$error"))?
-        if !known!(target, cache, patterns)?.contains_key(name):
+        if !known!(target, cache, patterns)?.contains_key(&name):
             return .Ok(.Some("$source: missing link anchor $destination"))
     .Ok(.None)
 
@@ -132,7 +132,7 @@ pub fn check!(specification: Path, cases: Path) -> Result[List[string], ToolErro
             failures.push("$fixture: missing specification $citation")
         else if (
             !fragment.is_empty()
-            && !known!(target, &mut cache, &patterns)?.contains_key(fragment)
+            && !known!(target, &mut cache, &patterns)?.contains_key(&fragment)
         ):
             failures.push("$fixture: missing specification anchor $citation")
     repository := specification.parent().unwrap_or(Path("."))
@@ -163,11 +163,11 @@ tests:
         patterns := Patterns::new().expect("patterns")
         text := "# Héllo *World*\n# Héllo *World*\n\n1. r[flow.rule] Rule.\n\n```text\nr[flow.code]\n```\n"
         ids := anchors(text, &patterns)
-        assert(ids.contains_key("héllo-world"))
-        assert(ids.contains_key("héllo-world-1"))
-        assert(ids.contains_key("r-flow.rule"))
-        assert(!ids.contains_key("r-flow.code"))
-        assert(!anchors("r[flow.rule] Rule.", &patterns, false).contains_key("r-flow.rule"))
+        assert(ids.contains_key(&"héllo-world"))
+        assert(ids.contains_key(&"héllo-world-1"))
+        assert(ids.contains_key(&"r-flow.rule"))
+        assert(!ids.contains_key(&"r-flow.code"))
+        assert(!anchors("r[flow.rule] Rule.", &patterns, false).contains_key(&"r-flow.rule"))
 
     it("anchors parse angle targets and omit link titles"):
         assert_equal(link_target(" <chapter.md#part> title"), "chapter.md#part")

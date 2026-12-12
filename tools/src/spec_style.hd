@@ -275,7 +275,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
         scan := rule_markers(&blocks, &patterns.prose)
         for problem in scan.problems:
             failures.push("spec/$name:$problem")
-        prefix := chapters.get(name)
+        prefix := chapters.get(&name)
         for marker in &scan.markers:
             location := "spec/$name:${marker.line}"
             let .Some(required) = prefix else:
@@ -285,7 +285,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
                 failures.push(
                     "$location: rule ID ${marker.id} must start with this chapter's prefix $required.",
                 )
-            match seen.get(marker.id):
+            match seen.get(&marker.id):
                 .Some(previous) =>
                     failures.push("$location: duplicate rule ID ${marker.id}, first at $previous")
                 .None => seen[marker.id] = location
@@ -296,7 +296,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
                 continue
             for found in patterns.error.captures_all(block.text):
                 code := group(&found, 1)
-                if !codes.contains_key(code):
+                if !codes.contains_key(&code):
                     failures.push(
                         "spec/$name:${block.line}: error example names unknown code $code",
                     )
@@ -339,6 +339,6 @@ tests:
             &patterns,
         )
         assert_equal(
-            codes.keys().collect::[List[string]]().sorted(),
+            codes.keys().map(fn(key): *key).collect::[List[string]]().sorted(),
             ["private-main", "unknown-manifest-key", "unsigned-comparison-always"],
         )

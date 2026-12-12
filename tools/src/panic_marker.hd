@@ -242,7 +242,7 @@ pub fn marker_on_call(text: string, patterns: &Patterns) -> string?:
     callee := inert_callee(&items.slice(binding_length(&items), items.len()), patterns)
     match callee:
         .Some(name) =>
-            if bodied_functions(lines, patterns).contains_key(name): .Some(name) else: .None
+            if bodied_functions(lines, patterns).contains_key(&name): .Some(name) else: .None
         .None => .None
 
 tests:
