@@ -21,7 +21,7 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
@@ -37,9 +37,11 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
+      - name: Build the repository tools compiler
+        shell: bash
+        run: |
+          cargo build -j 2 --release --locked -p hd_command --features wasmtime
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
       - name: Require the matching version and a commit on main
         id: release
         env:
@@ -76,9 +78,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           key: release-${{ matrix.target }}
@@ -92,6 +91,9 @@ jobs:
         run: |
           mkdir -p target
           cargo build -j 2 --locked --profile dist -p hd_command --features dist --target "$TARGET" --message-format=json-render-diagnostics > target/hd-release-build.jsonl
+          node scripts/bootstrap-tools-std.ts target/hd-release-build.jsonl
+          echo "$PWD/target/$TARGET/dist" >> "$GITHUB_PATH"
+          echo "HD_STD=$PWD/target/tools-bootstrap/lib/std" >> "$GITHUB_ENV"
       - name: Package and smoke-test the unpacked native archive
         env:
           TARGET: ${{ matrix.target }}
@@ -110,7 +112,7 @@ jobs:
   publish:
     needs: [gate, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -121,9 +123,11 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
+      - name: Build the repository tools compiler
+        shell: bash
+        run: |
+          cargo build -j 2 --release --locked -p hd_command --features wasmtime
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -156,10 +160,11 @@ jobs:
         if: env.CARGO_REGISTRY_TOKEN == ''
         run: echo "::notice::CARGO_REGISTRY_TOKEN is absent; crates.io publishing skipped. The owner adds this repository secret."
       # --publish packages, installs and checks every crate before any upload.
-      - name: Set up hd tools for packaging
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
+      - name: Build the repository tools compiler
+        shell: bash
+        run: |
+          cargo build -j 2 --release --locked -p hd_command --features wasmtime
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
       - name: Verify and publish packages, skipping existing versions
         if: env.CARGO_REGISTRY_TOKEN != ''
         timeout-minutes: 330

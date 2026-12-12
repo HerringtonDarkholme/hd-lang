@@ -98,11 +98,6 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
-      - name: Set up stage0 hd for repository tools
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
-
       # hd_command's build script strips the Node host.
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -186,6 +181,10 @@ jobs:
           mkdir -p target/tools
           cargo test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
           cp target/release/hd target/release/examples/count_ops target/tools/
+          export PATH="$PWD/target/release:$PATH"
+          node scripts/bootstrap-tools-std.ts target/ci-build.json
+          export HD_STD="$PWD/target/tools-bootstrap/lib/std"
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
           HD=hd bash scripts/hd-tools.sh std-assets native target/ci-build.json target/release/lib/std
           HD=hd bash scripts/hd-tools.sh std-assets native target/ci-build.json target/tools/lib/std
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
@@ -196,7 +195,7 @@ jobs:
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-build.tar.zst
           echo "$(wc -l < target/ci-tests.tsv) test binaries, $(du -h target/ci-build.tar.zst | cut -f1) packed"
 
-      # Stage0 runs the generator; hd doc uses the just-built main SDK.
+      # The commit’s compiler runs both the generator and hd doc.
       # Keep this strict even when local doc-only check-spec skips for no SDK.
       - name: Check generated std API references
         env:
@@ -230,19 +229,16 @@ jobs:
       - name: Doc tests
         run: cargo test --release --all-features --workspace --doc
 
-  # Artifact-independent checks overlap Build. Keep native benchmark-package,
-  # scale and count gates in native-checks below, using Build's exact tools.
+  # Checks and native gates reuse the commit's one release build.
   checks:
     name: Checks
-    needs: dedupe
-    if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
+    needs: build
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Keep repository tools on the released compiler, independently of
-      # the main-branch compiler used by the native gates.
+      # Repository tools use the compiler and adjacent SDK from this commit.
       HD: hd
-      # Stage0 uses its adjacent released SDK.
     steps:
       # Change quality reads earlier commits.
       - name: Check out
@@ -250,10 +246,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up stage0 hd for repository tools
-        uses: HerringtonDarkholme/setup-hd@v1
+      - name: Fetch the build
+        uses: actions/download-artifact@v8
         with:
-          version: v0.0.8
+          name: release-build
+          path: target
+
+      - name: Unpack the build
+        run: |
+          zstd -dc target/ci-build.tar.zst | tar -xf -
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -465,11 +467,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up stage0 hd for repository tools
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
-
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
 
@@ -489,7 +486,9 @@ jobs:
           path: target
 
       - name: Unpack the build
-        run: zstd -dc target/ci-build.tar.zst | tar -xf -
+        run: |
+          zstd -dc target/ci-build.tar.zst | tar -xf -
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       # Each check runs under its time budget (scripts/check-budgets.tsv).
       - name: Check bench packages and expected output
@@ -656,12 +655,6 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      - name: Set up hd tools
-        if: matrix.shard != 'driver workloads'
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
-
       - name: Fetch the build
         uses: actions/download-artifact@v8
         with:
@@ -669,7 +662,9 @@ jobs:
           path: target
 
       - name: Unpack the build
-        run: zstd -dc target/ci-build.tar.zst | tar -xf -
+        run: |
+          zstd -dc target/ci-build.tar.zst | tar -xf -
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       - name: Set up CLI signal-sender tracing
         if: matrix.shard == 'cli and host'
@@ -747,10 +742,11 @@ jobs:
             echo "::warning::sccache did not start; building without it"
           fi
 
-      - name: Set up hd tools for packaging
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
+      - name: Build the repository tools compiler
+        shell: bash
+        run: |
+          cargo build -j 2 --release --locked -p hd_command --features wasmtime
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
       - name: Package and verify the crates
         run: bash scripts/hd-tools.sh publish-crates
 
@@ -849,11 +845,6 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      - name: Set up hd tools
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
-
       # The key as in Build: toolchain, profiles, third-party packages.
       - name: Name the dependency build
         id: deps
@@ -908,11 +899,16 @@ jobs:
       # the Test step must pass the same packages, features and config, or
       # cargo builds again.
       - name: Build host test binaries and the matching std manifest
+        shell: bash
         env:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
           cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_deps -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          export PATH="$PWD/target/release:$PATH"
+          node scripts/bootstrap-tools-std.ts target/ci-host-build.json
+          export HD_STD="$PWD/target/tools-bootstrap/lib/std"
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
           bash scripts/hd-tools.sh std-assets native target/ci-host-build.json target/release/lib/std
 
       # Reuse the native release producer: no extra Rust build. Unpacked smoke
@@ -950,8 +946,8 @@ jobs:
             work_report::
         run: |
           # Cargo prepends target/release to PATH for Windows DLL lookup.
-          # Resolve stage0 before Cargo starts, so its tests cannot select
-          # the compiler under test for the pinned repository tools.
+          # Resolve the commit's compiler before Cargo starts so nested
+          # tools use the same executable and matching SDK.
           # cost: one PATH lookup per host job, independent of test count.
           HD="$(command -v "$HD")"
           export HD
@@ -1051,7 +1047,9 @@ jobs:
           path: target
 
       - name: Unpack the build
-        run: zstd -dc target/ci-build.tar.zst | tar -xf -
+        run: |
+          zstd -dc target/ci-build.tar.zst | tar -xf -
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       # Only the suite that depends on the engine and the pipeline: the
       # binary's other tests (the formatter pass over every fixture, the std
