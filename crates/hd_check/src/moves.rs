@@ -118,6 +118,14 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
         | TyData::Closure { captures: args, .. } => Err(pool.list_items(args).to_vec()),
         TyData::Param(_) if uncopied.contains(&t) => Ok(Some(t)),
         TyData::Param(p) => Ok((!param_copies((pool, find, copy), p)).then_some(t)),
+        // An opaque result copies only when its written bound implies
+        // `Copy`: the hidden type's copies do not leak (`ref.copy.opaque`).
+        TyData::Opaque { bound, .. } => {
+            let copies = pool.trait_value(bound).is_some_and(|(trait_, _)| {
+                hd_resolve::iface::trait_implies_copy(pool, find, copy, trait_)
+            });
+            Ok((!copies).then_some(t))
+        }
         TyData::Assoc { assoc, .. } => {
             let copies = find(assoc).is_some_and(|item| match &item.data {
                 ItemData::AssocType { bounds, .. } => bounds.iter().any(|&bound| {
@@ -151,7 +159,6 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
         | TyData::Poison
         | TyData::Fn { .. }
         | TyData::TraitValue { .. }
-        | TyData::Opaque { .. }
         | TyData::Const(_)
         | TyData::Infer(_)
         | TyData::Canon(_)
@@ -730,6 +737,9 @@ impl Ck<'_, '_> {
             TyData::Assoc { .. } => {
                 format!("its associated type `{shown}` has no `Copy` bound, so it is not copied")
             }
+            TyData::Opaque { .. } => format!(
+                "its type holds `{shown}`, whose trait does not imply `Copy`, so it is not copied"
+            ),
             _ => "its type holds a `&mut`, so it is not copied".to_string(),
         }
     }

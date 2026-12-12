@@ -120,6 +120,7 @@ lang/traits/trait-implementations/implementation-declarations/impl-trait-method-
 lang/traits/dynamic-trait-values/impl-trait-method-dyn-other.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.opaque-result.no-slot
 lang/traits/trait-implementations/implementation-declarations/impl-trait-method-nested-generics.hd	runtime	accept	lang/09-traits.md#r-trait.opaque.impl-identity
 lang/types/opaque-result-types/impl-trait-value-copy.hd	runtime	accept	lang/04-type-system.md#r-types.value.copied
+lang/types/opaque-result-types/impl-trait-value-moves.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.opaque
 lang/types/opaque-result-types/impl-trait-borrows.hd	runtime	accept	lang/04-type-system.md#r-types.opaque.borrows.source
 std/net/net-trait/net-connect-deadline.hd	runtime	accept	std/net.md#net-trait
 std/task/result-timeouts/net-connect-timeout-ready-tie.hd	runtime	accept	std/task.md#result-timeouts

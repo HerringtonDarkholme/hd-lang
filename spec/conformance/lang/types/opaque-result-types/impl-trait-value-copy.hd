@@ -1,19 +1,19 @@
 # expect-stdout: 2 1
-trait Buffer:
+trait Buffer < Copy:
     fn push(&mut self, value: i32) -> void
     fn len(&self) -> usize
 
 struct Store:
-    values: List[i32]
+    count: usize
 
 impl Buffer for Store:
     fn push(&mut self, value: i32) -> void:
-        self.values.push(value)
+        self.count += 1
     fn len(&self) -> usize:
-        self.values.len()
+        self.count
 
 fn make() -> impl Buffer:
-    Store { values: [+1] }
+    Store { count: 1 }
 
 pub fn main() -> void $ Console:
     let mut original = make()

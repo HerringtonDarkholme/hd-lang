@@ -328,8 +328,10 @@ pub(crate) fn row(
     }
     if trait_ == s.copy {
         // An environment clause answers a parameter before this row; a
-        // parameter it does not answer was declared `?Copy`.
-        if matches!(t, TyData::Param(_)) {
+        // parameter it does not answer was declared `?Copy`. So it does
+        // an opaque result, by its written bound alone: its hidden type's
+        // copies do not leak (`ref.copy.opaque`).
+        if matches!(t, TyData::Param(_) | TyData::Opaque { .. }) {
             return Some(Row::Fails(FailReason::NoImpl));
         }
         let mut subs = Vec::new();
@@ -868,6 +870,16 @@ fn copy_parts(
         };
         match data {
             _ if answered => {
+                if !marks.contains_key(&t) {
+                    crate::work::type_node();
+                }
+                let left = leave(pool, &mut marks, subs, t);
+                take(&mut open, left);
+                continue;
+            }
+            // An opaque result copies by its bound, as a parameter does
+            // (`ref.copy.opaque`): a goal its clauses answer.
+            TyData::Opaque { .. } if walk == Walk::Copy => {
                 if !marks.contains_key(&t) {
                     crate::work::type_node();
                 }
