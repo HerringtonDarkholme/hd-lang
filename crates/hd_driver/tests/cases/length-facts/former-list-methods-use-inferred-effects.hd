@@ -1,3 +1,4 @@
+# expected: Clone-backed filled construction loses scalarized header and range facts (#3069)
 # @dump: wat stdout
 # @build: dev | checked | release
 # expected: fill keeps a caller check because of raw buffer writes;

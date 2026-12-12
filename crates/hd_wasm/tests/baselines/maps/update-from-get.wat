@@ -6,7 +6,7 @@
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]" (param i32 i32 i32) (result i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]" (param i32 i32 i32) (result i32 i64)))
   (import "fixture" "heap" (memory $heap 129))
   (func $changed_rhs (param $counts i32) (param $word.0 i32) (param $word.1 i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i64)
     ;; 29 |     counts[word] += change(counts, other)
@@ -83,7 +83,7 @@
     local.get $counts
     local.get $word.0
     local.get $word.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block
@@ -128,7 +128,7 @@
     local.get $counts
     local.get $word.0
     local.get $word.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $seen
     local.set $t0
     block
@@ -184,7 +184,7 @@
     local.get $counts
     local.get $word.0
     local.get $word.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i64]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i64]"
     local.set $t0
     local.set $t1
     block

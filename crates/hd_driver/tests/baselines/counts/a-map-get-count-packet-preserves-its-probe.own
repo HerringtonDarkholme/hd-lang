@@ -15,7 +15,7 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %3 = Coerce %2 [Weaken -] : &Map[string, string]
 >   %4 = Read copy [$1] : string
 >   %5 = Retain %4 Value #0 : ()
->   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%3, %4) : string?
+>   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%3, %4) : string?
 >   %7 = Store [$3] %6 : ()
 >   %16 = Block %14 : string?
     values[key] = value

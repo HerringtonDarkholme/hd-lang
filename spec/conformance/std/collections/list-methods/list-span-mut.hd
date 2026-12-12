@@ -1,5 +1,5 @@
 # test: a SpanMut writes through a list and a mutable slice without changing its length
-# std Collections, Spans: std-collections.span-mut.list, std-collections.span-mut.get-mut, std-collections.span-mut.index-set, std-collections.span-mut.slice, std-collections.span-mut.swap, std-collections.span-mut.fill, std-collections.span-mut.exclusive.
+# std Collections, Spans: std-collections.span-mut.list, std-collections.span-mut.get-mut, std-collections.span-mut.index-set, std-collections.span-mut.slice, std-collections.span-mut.swap, std-collections.span-mut.fill.clone-elements, std-collections.span-mut.exclusive.
 use std.collections.SpanMut
 
 fn middle['a, 'b](span: &'b mut SpanMut[i32, 'a]) -> SpanMut[i32, 'b]:

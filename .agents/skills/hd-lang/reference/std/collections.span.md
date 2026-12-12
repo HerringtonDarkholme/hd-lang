@@ -138,7 +138,7 @@ pub fn fill(&mut self, value: T) -> void
 ```
 
 Replaces every element in the span with `value`.
-See [std-collections.span-mut.fill](../../../spec/std/collections.md#r-std-collections.span-mut.fill).
+See [std-collections.span-mut.fill.clone-elements](../../../spec/std/collections.md#r-std-collections.span-mut.fill.clone-elements).
 
 <a id="SpanIter"></a>
 ## `SpanIter`

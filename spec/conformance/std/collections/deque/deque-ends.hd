@@ -1,5 +1,5 @@
 # test: a Deque pushes and pops at both ends, reads by index from the front, wraps and grows, iterates front to back, and compares like a list
-# Spec std/collections Deque: std-collections.deque.order, std-collections.deque.len, std-collections.deque.push, std-collections.deque.pop, std-collections.deque.ends-copy, std-collections.deque.get-copy, std-collections.deque.iter, std-collections.deque.eq (COLLECTIONS-DATES-SURFACE; task #225).
+# Spec std/collections Deque: std-collections.deque.order, std-collections.deque.len, std-collections.deque.push, std-collections.deque.pop, std-collections.deque.ends-copy.clone-elements, std-collections.deque.get-copy.clone-elements, std-collections.deque.iter, std-collections.deque.eq (COLLECTIONS-DATES-SURFACE; task #225).
 use std.collections.Deque
 fn contents(queue: &Deque[i32]) -> List[i32]:
     let mut seen: List[i32] = []

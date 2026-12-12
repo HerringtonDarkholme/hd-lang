@@ -185,14 +185,17 @@ impl[T, 'a] SpanMut[T, 'a]:
             panic_with("index-out-of-bounds", "mutable span swap index out of bounds")
         self.items.swap(self.start + left, self.start + right)
 
-impl[T < Copy, 'a] SpanMut[T, 'a]:
+impl[T < Clone, 'a] SpanMut[T, 'a]:
     ## Replaces every element in the span with `value`.
-    ## See [std-collections.span-mut.fill](../../../spec/std/collections.md#r-std-collections.span-mut.fill).
+    ## See [std-collections.span-mut.fill.clone-elements](../../../spec/std/collections.md#r-std-collections.span-mut.fill.clone-elements).
     pub fn fill(&mut self, value: T) -> void:
+        if self.len() == 0:
+            return
         let index: usize = 0
-        while index < self.len():
-            self.items[self.start + index] = value
-            index = index + 1
+        while index + 1 < self.len():
+            self.items[self.start + index] = value.clone()
+            index += 1
+        self.items[self.start + index] = value
 
 impl[T, 'a] Index[usize] for SpanMut[T, 'a]:
     type Out = T

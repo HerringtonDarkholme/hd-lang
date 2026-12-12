@@ -1,5 +1,5 @@
 # test: entries lists the pairs in the map's order, and most_common orders a tally by count with ties in the map's order
-# Spec std/collections Map Methods: std-collections.map.entries and std-collections.map.most-common,
+# Spec std/collections Map Methods: std-collections.map.entries.clone-elements and std-collections.map.most-common,
 # with std-collections.map.most-common.tie-order for the order of equal counts.
 use std.collections.counts
 

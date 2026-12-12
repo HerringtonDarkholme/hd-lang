@@ -1,3 +1,4 @@
+# expected: Copy-element fill wrapper is not inlined (#3069)
 # @dump: wat
 # @build: wasmtime release
 # #2863: a list lent `&mut` lives in a frame slot, and a loop that keeps

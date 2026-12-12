@@ -1,0 +1,13 @@
+# test: map-entries clones non-Copy collection elements independently
+# Spec std/collections: std-collections.map.entries.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("map-entries with non-Copy elements"):
+        let mut source: Map[string, List[i32]] = { "key": [+3] }
+        result := source.entries()
+        source["key"].push(9)
+        assert_equal(result, [("key", [+3])])
+        assert_equal(&source["key"], &[+3, 9])

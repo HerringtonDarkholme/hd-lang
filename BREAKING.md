@@ -30,6 +30,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 ## Unreleased
 
 - Map and Set operations accept non-Copy keys. Map lookups take `&K` and `get` returns a value reference; borrowed map/set iteration lends keys. Use `.copied()` for a copied lookup result and `map[&key]` for indexed reads. (#3071)
+- Collection helpers that duplicate elements now use `Clone` rather than requiring `Copy`. A `Copy` element with a written `Clone` implementation observes that implementation in these helpers. (#3083)
+
+- `TcpListener.local_address` and `UdpSocket.local_address` now borrow
+  their receiver as `&self` (#3076). Implementers change
+  `fn local_address(self)` to `fn local_address(&self)`; callers keep
+  `handle.local_address()`. Reading an address keeps the socket handle.
 
 - `Heap.peek()` now returns `(&T)?`, and Heap operations accept non-Copy
   elements with `T < Ord` (#3071). Use `.peek().copied()` to retain the

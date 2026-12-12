@@ -116,7 +116,7 @@
               local.set $t5
               local.get $t5
               local.get $t4
-              i32.const 123 ;; &"windows"
+              i32.const 98 ;; &"windows"
               i32.const 7
               drop
               local.set $provider0
@@ -145,14 +145,14 @@
               local.set $t3
               local.get $t3
               if
-                i32.const 130 ;; &"USERPROFILE"
+                i32.const 105 ;; &"USERPROFILE"
                 i32.const 11
                 local.set $t6
                 local.set $t7
                 local.get $t7
                 call $retain
               else
-                i32.const 141 ;; &"HOME"
+                i32.const 116 ;; &"HOME"
                 i32.const 4
                 local.set $t6
                 local.set $t7
@@ -188,7 +188,7 @@
                   end
                   local.get $t3
                   if
-                    i32.const 145 ;; &"APPDATA"
+                    i32.const 120 ;; &"APPDATA"
                     i32.const 7
                     i32.const 1
                     local.get $provider1
@@ -203,7 +203,7 @@
                   end
                   local.get $t5
                   local.get $t4
-                  i32.const 152 ;; &"macos"
+                  i32.const 127 ;; &"macos"
                   i32.const 5
                   drop
                   local.set $provider0
@@ -235,7 +235,7 @@
                   local.set $provider0
                   local.get $provider0
                   if
-                    i32.const 157 ;; &"XDG_CONFIG_HOME"
+                    i32.const 132 ;; &"XDG_CONFIG_HOME"
                     i32.const 15
                     i32.const 0
                     local.get $provider1
@@ -315,7 +315,7 @@
                   end
                   local.get $t5
                   local.get $t4
-                  i32.const 152 ;; &"macos"
+                  i32.const 127 ;; &"macos"
                   i32.const 5
                   drop
                   local.set $t12
@@ -344,14 +344,14 @@
                   local.set $t12
                   local.get $t12
                   if
-                    i32.const 172 ;; &"Library/Application Support"
+                    i32.const 147 ;; &"Library/Application Support"
                     i32.const 27
                     local.set $t9
                     local.set $t12
                     local.get $t12
                     call $retain
                   else
-                    i32.const 199 ;; &".config"
+                    i32.const 174 ;; &".config"
                     i32.const 7
                     local.set $t9
                     local.set $t12
@@ -382,7 +382,7 @@
                   else
                     br 4
                   end
-                  i32.const 12
+                  i32.const 11
                   local.get $t12
                   local.get $t9
                   i32.const 0
@@ -414,7 +414,7 @@
                 end
                 local.get $t3
                 if
-                  i32.const 206 ;; &"LOCALAPPDATA"
+                  i32.const 181 ;; &"LOCALAPPDATA"
                   i32.const 12
                   i32.const 1
                   local.get $provider1
@@ -429,7 +429,7 @@
                 end
                 local.get $t5
                 local.get $t4
-                i32.const 152 ;; &"macos"
+                i32.const 127 ;; &"macos"
                 i32.const 5
                 drop
                 local.set $provider0
@@ -461,7 +461,7 @@
                 local.set $provider0
                 local.get $provider0
                 if
-                  i32.const 218 ;; &"XDG_CACHE_HOME"
+                  i32.const 193 ;; &"XDG_CACHE_HOME"
                   i32.const 14
                   i32.const 0
                   local.get $provider1
@@ -541,7 +541,7 @@
                 end
                 local.get $t5
                 local.get $t4
-                i32.const 152 ;; &"macos"
+                i32.const 127 ;; &"macos"
                 i32.const 5
                 drop
                 local.set $t14
@@ -570,14 +570,14 @@
                 local.set $t14
                 local.get $t14
                 if
-                  i32.const 232 ;; &"Library/Caches"
+                  i32.const 207 ;; &"Library/Caches"
                   i32.const 14
                   local.set $t4
                   local.set $t14
                   local.get $t14
                   call $retain
                 else
-                  i32.const 246 ;; &".cache"
+                  i32.const 221 ;; &".cache"
                   i32.const 6
                   local.set $t4
                   local.set $t14
@@ -608,7 +608,7 @@
                 else
                   br 3
                 end
-                i32.const 13
+                i32.const 12
                 local.get $t14
                 local.get $t4
                 i32.const 0
@@ -751,7 +751,7 @@
       local.get $t6
       local.set $t2
       local.get $t2
-      i32.const 141 ;; &"HOME"
+      i32.const 116 ;; &"HOME"
       i32.const 4
       i32.const 1544 ;; &"/home/alice"
       i32.const 11
@@ -1195,7 +1195,7 @@
               local.get $provider0
               local.get $t8
               local.get $t7
-              i32.const 14
+              i32.const 13
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
               br 0
@@ -1370,7 +1370,7 @@
               local.get $provider0
               local.get $t8
               local.get $t7
-              i32.const 14
+              i32.const 13
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
               br 0
@@ -1545,7 +1545,7 @@
               local.get $provider0
               local.get $t9
               local.get $t8
-              i32.const 14
+              i32.const 13
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
               br 0
@@ -1892,7 +1892,7 @@
             i32.const 7
             i32.eq
             local.set $provider0
-            i32.const 122 ;; &"windows"
+            i32.const 97 ;; &"windows"
             local.get $provider0
             select
             local.set $provider0.vtable
@@ -1909,11 +1909,11 @@
             i32.and
             local.tee $provider0
             if (result i32)
-              i32.const 129 ;; &"USERPROFILE"
+              i32.const 104 ;; &"USERPROFILE"
               i32.const 11
               local.set $provider0.vtable
             else
-              i32.const 140 ;; &"HOME"
+              i32.const 115 ;; &"HOME"
               i32.const 4
               local.set $provider0.vtable
             end
@@ -1941,7 +1941,7 @@
                 end
                 local.get $provider0
                 if
-                  i32.const 144 ;; &"APPDATA"
+                  i32.const 119 ;; &"APPDATA"
                   i32.const 7
                   i32.const 1
                   local.get $provider1
@@ -1959,7 +1959,7 @@
                 i32.eq
                 local.set $t3
                 local.get $t1
-                i32.const 151 ;; &"macos"
+                i32.const 126 ;; &"macos"
                 local.get $t3
                 select
                 local.set $provider0
@@ -1976,7 +1976,7 @@
                 i32.and
                 i32.eqz
                 if
-                  i32.const 156 ;; &"XDG_CONFIG_HOME"
+                  i32.const 131 ;; &"XDG_CONFIG_HOME"
                   i32.const 15
                   i32.const 0
                   local.get $provider1
@@ -2016,7 +2016,7 @@
                 i32.eq
                 local.set $t8
                 local.get $t1
-                i32.const 151 ;; &"macos"
+                i32.const 126 ;; &"macos"
                 local.get $t8
                 select
                 local.set $t9
@@ -2032,11 +2032,11 @@
                 i32.eq
                 i32.and
                 if (result i32)
-                  i32.const 171 ;; &"Library/Application Support"
+                  i32.const 146 ;; &"Library/Application Support"
                   i32.const 27
                   local.set $t11
                 else
-                  i32.const 198 ;; &".config"
+                  i32.const 173 ;; &".config"
                   i32.const 7
                   local.set $t11
                 end
@@ -2090,7 +2090,7 @@
               end
               local.get $provider0
               if
-                i32.const 205 ;; &"LOCALAPPDATA"
+                i32.const 180 ;; &"LOCALAPPDATA"
                 i32.const 12
                 i32.const 1
                 local.get $provider1
@@ -2108,7 +2108,7 @@
               i32.eq
               local.set $t3
               local.get $t1
-              i32.const 151 ;; &"macos"
+              i32.const 126 ;; &"macos"
               local.get $t3
               select
               local.set $provider0
@@ -2125,7 +2125,7 @@
               i32.and
               i32.eqz
               if
-                i32.const 217 ;; &"XDG_CACHE_HOME"
+                i32.const 192 ;; &"XDG_CACHE_HOME"
                 i32.const 14
                 i32.const 0
                 local.get $provider1
@@ -2165,7 +2165,7 @@
               i32.eq
               local.set $t8
               local.get $t1
-              i32.const 151 ;; &"macos"
+              i32.const 126 ;; &"macos"
               local.get $t8
               select
               local.set $t9
@@ -2181,11 +2181,11 @@
               i32.eq
               i32.and
               if (result i32)
-                i32.const 231 ;; &"Library/Caches"
+                i32.const 206 ;; &"Library/Caches"
                 i32.const 14
                 local.set $t6
               else
-                i32.const 245 ;; &".cache"
+                i32.const 220 ;; &".cache"
                 i32.const 6
                 local.set $t6
               end
@@ -2345,7 +2345,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 140 ;; &"HOME"
+    i32.const 115 ;; &"HOME"
     i32.const 4
     i32.const 1504 ;; &"/home/alice"
     i32.const 11
@@ -2646,7 +2646,7 @@
       i32.const 216
       i32.add
       i32.const 1460 ;; &vtable[rt:dyn_slot]
-      i32.const 12
+      i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2674,7 +2674,7 @@
       end
       i32.const 1524 ;; &"available home"
       i32.const 14
-      i32.const 10
+      i32.const 12
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2756,7 +2756,7 @@
       i32.const 184
       i32.add
       i32.const 1460 ;; &vtable[rt:dyn_slot]
-      i32.const 12
+      i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2784,7 +2784,7 @@
       end
       i32.const 1544 ;; &"available config"
       i32.const 16
-      i32.const 10
+      i32.const 12
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2866,7 +2866,7 @@
       i32.const 152
       i32.add
       i32.const 1460 ;; &vtable[rt:dyn_slot]
-      i32.const 12
+      i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2894,7 +2894,7 @@
       end
       i32.const 1565 ;; &"available cache"
       i32.const 15
-      i32.const 10
+      i32.const 12
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2972,7 +2972,7 @@
         else
           local.get $t3
           local.get $t2
-          i32.const 251 ;; &"/"
+          i32.const 226 ;; &"/"
           i32.const 1
           call $"impl string.starts_with"
         end

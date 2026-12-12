@@ -1,5 +1,5 @@
 # test: list slices are independent values, including full selections that may share storage
-# Spec 05 Slicing: std-collections.list.slice.value, std-collections.list.slice, std-collections.list.slice (owner decision SLICE-MUT, batch 54).
+# Spec 05 Slicing: std-collections.list.slice.value, std-collections.list.slice.clone-elements, std-collections.list.slice.clone-elements (owner decision SLICE-MUT, batch 54).
 fn grow(items: &List[i32]) -> List[i32]:
     let mut part = items.slice(0, 2)
     part.push(9)

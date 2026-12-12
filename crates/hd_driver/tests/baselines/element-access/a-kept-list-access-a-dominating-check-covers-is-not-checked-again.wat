@@ -6,6 +6,7 @@
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'1" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'1" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.fill[u8]" (func $"impl[T < Clone] List[T] #2.fill[u8]" (param i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (param i32) (result i32 i32)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
@@ -15,7 +16,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $touch (param $xs i32) (local $size i32)
-    ;; 11 |     xs.push(1)
+    ;; 12 |     xs.push(1)
     local.get $xs
     i32.load $heap offset=8
     local.set $size
@@ -56,8 +57,8 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $bump_after_call (param $n i32) (param $others.buffer.ptr i32) (param $others.buffer.capacity i32) (param $others.len i32) (result i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $index i32)
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+  (func $bump_after_call (param $n i32) (param $others.buffer.ptr i32) (param $others.buffer.capacity i32) (param $others.len i32) (result i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -213,21 +214,21 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=76
-    ;; 22 |     let mut seen: List[u8] = [0]
+    ;; 23 |     let mut seen: List[u8] = [0]
     i32.const 1
     i32.const 1
     call $room
     local.set $n
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i64.const 0
     i64.store $heap offset=80
     local.get $t0
-    ;; 22 |     let mut seen: List[u8] = [0]
+    ;; 23 |     let mut seen: List[u8] = [0]
     local.get $n
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     i32.store $heap offset=88
-    ;; 22 |     let mut seen: List[u8] = [0]
+    ;; 23 |     let mut seen: List[u8] = [0]
     local.get $t0
     i32.const 1
     i32.store $heap offset=92
@@ -272,16 +273,16 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=96
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i64.const 0
     i64.store $heap offset=120
     local.get $t0
-    ;; 22 |     let mut seen: List[u8] = [0]
+    ;; 23 |     let mut seen: List[u8] = [0]
     local.get $n
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     i32.store $heap offset=128
-    ;; 22 |     let mut seen: List[u8] = [0]
+    ;; 23 |     let mut seen: List[u8] = [0]
     local.get $t0
     local.get $t2
     i32.store $heap offset=132
@@ -303,38 +304,22 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=156
-    ;; 23 |     counts.fill(0)
-    block
-      loop
-        local.get $index
-        local.get $t0
-        i32.load $heap offset=56
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.load $heap offset=48
-        local.get $index
-        i32.add
-        i32.const 0
-        i32.store8 $heap
-        local.get $index
-        i32.const 1
-        i32.add
-        local.set $index
-        br 0
-      end
-    end
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 24 |     counts.fill(0)
+    local.get $t0
+    i32.const 48
+    i32.add
+    i32.const 0
+    call $"impl[T < Clone] List[T] #2.fill[u8]"
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i64.const 0
     i64.store $heap offset=160
     local.get $t0
-    ;; 24 |     for o in others:
+    ;; 25 |     for o in others:
     local.get $others.buffer.ptr
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     i32.store $heap offset=168
-    ;; 24 |     for o in others:
+    ;; 25 |     for o in others:
     local.get $t0
     local.get $others.buffer.capacity
     i32.store $heap offset=172
@@ -379,7 +364,7 @@
               br 0
               unreachable
             end
-    ;; 25 |         c := counts[o]
+    ;; 26 |         c := counts[o]
             local.get $n
             local.get $t0
             i32.load $heap offset=56
@@ -398,12 +383,12 @@
             local.get $n
             i32.add
             i32.load8_u $heap
-    ;; 26 |         touch(&mut seen)
+    ;; 27 |         touch(&mut seen)
             local.get $t0
             i32.const 128
             i32.add
             call $touch
-    ;; 27 |         counts[o] = c.wrapping_add(1)
+    ;; 28 |         counts[o] = c.wrapping_add(1)
             i32.const 1
             i32.add
             local.set $others.buffer.ptr
@@ -426,7 +411,7 @@
             i32.add
             local.get $others.buffer.ptr
             i32.store8 $heap
-    ;; 24 |     for o in others:
+    ;; 25 |     for o in others:
             br 1
           end
           br 2
@@ -438,7 +423,7 @@
     i32.const 168
     i32.add
     call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2"
-    ;; 28 |     counts[0] + seen[0]
+    ;; 29 |     counts[0] + seen[0]
     local.get $t0
     i32.const 48
     i32.add
@@ -454,7 +439,7 @@
     i32.add
     i32.const 255
     i32.and
-    ;; 21 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 22 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i32.const 128
     i32.add
@@ -468,8 +453,8 @@
     i32.add
     global.set $stack
   )
-  (func $bump (param $n i32) (param $others.buffer.ptr i32) (param $others.buffer.capacity i32) (param $others.len i32) (result i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $index i32)
-    ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+  (func $bump (param $n i32) (param $others.buffer.ptr i32) (param $others.buffer.capacity i32) (param $others.len i32) (result i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+    ;; 15 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -625,38 +610,22 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=76
-    ;; 15 |     counts.fill(0)
-    block
-      loop
-        local.get $index
-        local.get $t0
-        i32.load $heap offset=56
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.load $heap offset=48
-        local.get $index
-        i32.add
-        i32.const 0
-        i32.store8 $heap
-        local.get $index
-        i32.const 1
-        i32.add
-        local.set $index
-        br 0
-      end
-    end
-    ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 16 |     counts.fill(0)
+    local.get $t0
+    i32.const 48
+    i32.add
+    i32.const 0
+    call $"impl[T < Clone] List[T] #2.fill[u8]"
+    ;; 15 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i64.const 0
     i64.store $heap offset=80
     local.get $t0
-    ;; 16 |     for o in others:
+    ;; 17 |     for o in others:
     local.get $others.buffer.ptr
-    ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 15 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     i32.store $heap offset=88
-    ;; 16 |     for o in others:
+    ;; 17 |     for o in others:
     local.get $t0
     local.get $others.buffer.capacity
     i32.store $heap offset=92
@@ -701,7 +670,7 @@
               br 0
               unreachable
             end
-    ;; 17 |         counts[o] = counts[o].wrapping_add(1)
+    ;; 18 |         counts[o] = counts[o].wrapping_add(1)
             local.get $n
             local.get $t0
             i32.load $heap offset=56
@@ -729,7 +698,7 @@
             i32.add
             local.get $others.buffer.ptr
             i32.store8 $heap
-    ;; 16 |     for o in others:
+    ;; 17 |     for o in others:
             br 1
           end
           br 2
@@ -741,14 +710,14 @@
     i32.const 88
     i32.add
     call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2"
-    ;; 18 |     counts[0]
+    ;; 19 |     counts[0]
     local.get $t0
     i32.const 48
     i32.add
     i32.const 0
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
     i32.load8_u $heap
-    ;; 14 |     let mut counts: List[u8] = [for _ in 0..n => 0]
+    ;; 15 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
     i32.const 48
     i32.add

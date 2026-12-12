@@ -1,6 +1,6 @@
 # test: list-resize preserves values and copy independence
 # expect: test
-# Spec std/collections: std-collections.list.resize.
+# Spec std/collections: std-collections.list.resize.clone-elements.
 
 tests:
     use std.testing.{assert, assert_equal}

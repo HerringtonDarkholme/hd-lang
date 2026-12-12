@@ -1,0 +1,17 @@
+# test: group-by clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.group-by.clone-elements.
+# expect: test
+
+fn key(item: &List[i32]) -> i32:
+    item[0]
+
+tests:
+    use std.testing.assert_equal
+
+    it("group-by with non-Copy elements"):
+        let mut source = [[+3], [1]]
+        result := source.group_by(key)
+        source[0].push(9)
+        source[1].push(9)
+        assert_equal(result, { +3: [[+3]], +1: [[+1]] })
+        assert_equal(source, [[+3, 9], [1, 9]])

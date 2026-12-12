@@ -249,7 +249,7 @@ pub fn entries(&self) -> List[(K, V)]
 ```
 
 A new list of copies of the `(key, value)` pairs, in the map's iteration order.
-See [std-collections.map.entries](../../../spec/std/collections.md#r-std-collections.map.entries).
+See [std-collections.map.entries.clone-elements](../../../spec/std/collections.md#r-std-collections.map.entries.clone-elements).
 
 <a id="Map.most_common"></a>
 ### `Map.most_common`
