@@ -16,7 +16,7 @@ fn body_context() -> void:
 
 fn later_context() -> void:
     let xs = []
-    for (a, b...) in xs:
+    for (a, b...) in &xs:
         _ := a
         _ := b
     rows(xs)

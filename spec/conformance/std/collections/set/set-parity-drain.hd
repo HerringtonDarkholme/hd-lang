@@ -13,7 +13,7 @@ fn first_removed(items: &mut Set[string]) -> string?:
 
 pub fn main() -> void:
     let mut values: Set[string] = ["first", "second", "third"].into_iter().collect()
-    saved := values
+    saved := values.clone()
     let mut removed = values.drain()
     assert_equal(remaining(&removed), 3)
     assert_equal(removed.next(), .Some("first"))

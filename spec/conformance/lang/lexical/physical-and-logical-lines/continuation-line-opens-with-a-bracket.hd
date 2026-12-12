@@ -14,10 +14,11 @@ pub fn main() -> void $ Console:
         (+3, +4),
         (+5, +6)
     ]
+    pair_count := pairs.len()
     let sum = +0
     for (a, b) in pairs:
         sum = sum + a + b
-    println("${pairs.len()} pairs, sum ${sum}")
+    println("$pair_count pairs, sum ${sum}")
     let rows: List[List[i32]] = [
         [+1, +2],
         [+3],
