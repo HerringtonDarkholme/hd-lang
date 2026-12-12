@@ -505,8 +505,8 @@ fn serve_open!(objects: *mut Objects, session: string, frame: List[u8]) -> Resul
 
 # The arguments, which must fill the rest of the frame. A frame a home
 # decodes has no transport, so it holds no remote reference.
-fn serve_args[A](served: Served) -> A?:
-    wire_read(served.input)
+fn serve_args[A](served: &mut Served) -> A?:
+    wire_read_from(&mut served.input)
 
 # A method's public result, as the reply that it ran
 # (module.remote.handle-call.run). An object it returns is served from
@@ -755,7 +755,11 @@ fn wire_decode[T](bytes: List[u8]) -> T?:
 # Decodes a `T` that the rest of `input` holds exactly, or `.None`.
 fn wire_read[T](input: WireIn) -> T?:
     let mut input = input
-    value := wire_take::[T]()(&mut input)?
+    wire_read_from(&mut input)
+
+# Decodes a `T` that the rest of `input` holds exactly, in place, or `.None`.
+fn wire_read_from[T](input: &mut WireIn) -> T?:
+    value := wire_take::[T]()(input)?
     if input.at != input.bytes.len():
         return .None
     .Some(value)
