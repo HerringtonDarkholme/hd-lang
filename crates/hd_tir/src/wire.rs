@@ -1511,6 +1511,7 @@ mod tests {
         let checked = write_body(&body, &pool, &paths, &syms).expect("wire");
         body.strings = vec!["piece".into()];
         body.label = "label".into();
+        body.const_inits = vec![(g, Ty::prim(hd_types::Prim::I64), [7, 0])];
         body.cap_local = vec![LocalId::from_raw(0)];
         body.cap_mode = vec![CaptureMode::Shared];
         body.held_args = vec![(1, 0)];
@@ -1542,10 +1543,10 @@ mod tests {
         assert_eq!(
             (checked.len(), hex(&checked), owned.len(), hex(&owned)),
             (
-                313,
-                "8c340fdc9095de6178c63f7a2b729af5".to_owned(),
-                539,
-                "31c3d9cc4fbdd4724d61f4e606a565ef".to_owned()
+                317,
+                "2d6052b8db3c44f731cd2e034aea0e05".to_owned(),
+                559,
+                "68bdb25538425c0615008bdda2df925d".to_owned()
             )
         );
     }
