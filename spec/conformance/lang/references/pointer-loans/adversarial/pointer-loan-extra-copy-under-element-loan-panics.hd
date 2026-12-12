@@ -19,7 +19,7 @@ fn churn() -> List[string]:
 
 fn probe(p: *mut Bag, alias: *Bag) -> string:
     r := &mut p.items[0]
-    copy := alias.items.clone() # panic: borrow-conflict
+    copy := alias.items # panic: borrow-conflict
     *r = fresh()
     copy[0]
 
