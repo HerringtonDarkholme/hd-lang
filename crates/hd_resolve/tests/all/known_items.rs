@@ -173,12 +173,7 @@ fn builtin_homes_are_complete_unique_and_enforced() {
     let expected = Prim::ALL
         .into_iter()
         .map(BuiltinHome::Primitive)
-        .chain([
-            BuiltinHome::List,
-            BuiltinHome::Map,
-            BuiltinHome::Option,
-            BuiltinHome::Result,
-        ])
+        .chain([BuiltinHome::Option, BuiltinHome::Result])
         .collect::<Vec<_>>();
     assert_eq!(BUILTIN_HOMES.len(), expected.len());
     for key in expected {
@@ -192,8 +187,6 @@ fn builtin_homes_are_complete_unique_and_enforced() {
             |def, args: &[Ty]| pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(args)));
         let ty = match key {
             BuiltinHome::Primitive(p) => Ty::prim(p),
-            BuiltinHome::List => adt(known.list, &[Ty::I32]),
-            BuiltinHome::Map => adt(known.map, &[Ty::I32, Ty::BOOL]),
             BuiltinHome::Option => adt(known.option, &[Ty::I32]),
             BuiltinHome::Result => adt(known.result, &[Ty::I32, Ty::BOOL]),
         };

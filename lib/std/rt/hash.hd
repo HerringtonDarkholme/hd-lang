@@ -1,5 +1,6 @@
 # Shared foldhash implementation and compiler-selected bucket entry points.
 # Only std may import this runtime module (module.rt.std-only).
+use std.collections.{List, Map}
 use std.core.{Hash, Hasher}
 use std.rt.hint.inline
 use std.rt.bytes.{bytes_len, bytes_at}

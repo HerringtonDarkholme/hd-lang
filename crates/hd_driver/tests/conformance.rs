@@ -2249,8 +2249,8 @@ fn checked_runtime() -> bool {
 /// modules, which the runtime unit does not reach.
 const STD_RT_TESTS: &[(&str, &str)] = &[
     (
-        "collections/uniq_list.hd",
-        include_str!("../../../lib/std/collections/uniq_list.hd"),
+        "collections/list.hd",
+        include_str!("../../../lib/std/collections/list.hd"),
     ),
     (
         "encoding/inline_keys.hd",

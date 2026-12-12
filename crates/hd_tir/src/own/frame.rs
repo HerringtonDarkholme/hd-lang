@@ -1462,7 +1462,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                 {
                     ops.push(w);
                 }
-                // A tracked value read whole (a `UniqList` copied around a
+                // A tracked value read whole (a `List` copied around a
                 // spill) carries its parts' origins itself (`step`), and a
                 // read through a reference (`[*$r .buffer .ptr]`) lives on
                 // what the reference points into, so only a raw address

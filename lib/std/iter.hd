@@ -1,6 +1,5 @@
 ## Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 
-use std.collections.{SpanIter, UniqList}
 use std.rt.{
     ByteBuffer,
     Ptr,
@@ -15,6 +14,7 @@ use std.rt.{
 }
 
 # std.iter: user-defined cursors and lazy, named adapter values.
+use std.collections.list_extend_run
 use std.meta.inline
 use std.ops.FnMut
 use std.num.Num
@@ -299,8 +299,8 @@ pub trait Iterator[T < ?Copy] < ?Copy:
         # Rust fills two `Default + Extend` targets; hd has no `Extend`, so
         # each side gathers in a growing buffer and moves into its target.
         let mut cursor = self
-        let mut kept = UniqList::[T].new()
-        let mut rest = UniqList::[T].new()
+        let mut kept = List::[T].new()
+        let mut rest = List::[T].new()
         while true:
             match cursor.next():
                 .Some(item) =>
@@ -314,8 +314,8 @@ pub trait Iterator[T < ?Copy] < ?Copy:
         self,
     ) -> (CA, CB) where T < PairItem[A, B]:
         let mut cursor = self
-        let mut firsts = UniqList::[A].new()
-        let mut seconds = UniqList::[B].new()
+        let mut firsts = List::[A].new()
+        let mut seconds = List::[B].new()
         while true:
             match cursor.next():
                 .Some(item) =>
@@ -981,28 +981,6 @@ impl[
 pub trait FromIterator[T < ?Copy] < ?Copy:
     fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Self
 
-impl[T] FromIterator[T] for List[T]:
-    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> List[T]:
-        let mut cursor = items
-        let mut collected: List[T] = []
-        while true:
-            match cursor.next():
-                .Some(item) => collected.push(item)
-                .None => break
-        collected
-
-# One entry per pair: for an equal key the later value wins
-# (spec/std/iter.md#r-std-iter.collect.map-last).
-impl[K < Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]:
-    fn from_iter[I < ?Copy & Iterator[(K, V)]](items: I) -> Map[K, V]:
-        let mut cursor = items
-        let mut collected: Map[K, V] = {}
-        while true:
-            match cursor.next():
-                .Some((key, value)) => collected[key] = value
-                .None => break
-        collected
-
 # What a list literal builds (spec/lang/05-expressions.md#r-expr.list.builder):
 # `[a, b, xs...]` of type `C` is `C.literal_with_capacity(2)`, then
 # `literal_push` of `a` and of `b` and `literal_extend` of `xs`, in order.
@@ -1043,43 +1021,39 @@ pub trait FromMapLiteral[K, V < ?Copy] < ?Copy:
     ## Adds one written entry; a later entry with an equal key wins.
     fn literal_insert(&mut self, key: K, value: V) -> void
 
-# A literal with no expected type is a `List` or a `Map`
+# A list literal with no expected type is a `List`
 # (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[T] FromListLiteral[T] for List[T]:
+impl[T < ?Copy] FromListLiteral[T] for List[T]:
+    ## `let list: List[T] = [a, b, xs...]` reserves room for the written
+    ## items, then pushes each item and moves in each spread's, in order.
+    ## See [std-collections.list.literal](../../spec/std/collections.md#r-std-collections.list.literal).
     fn literal_with_capacity(capacity: usize) -> List[T]:
         List::[T].with_capacity(capacity)
 
     fn literal_push(&mut self, item: T) -> void:
         self.push(item)
 
-    # One reserve and one copy of the run's bytes, as `UniqList`'s. The
-    # elements start 16 bytes into the buffer and its length is at 4
-    # (crates/hd_wasm/DESIGN.md §23.7); `reserve` made the buffer this
-    # list's own.
-    fn literal_extend_run(&mut self, run: Run[T]) -> void:
-        let mut items = run
-        count := items.remaining()
-        if count == 0:
-            return
-        size := self.len()
-        self.reserve(count)
-        header := usize(load_u32(address_of(self)))
-        copy_bytes(
-            header + 16 + size * size_of::[T](),
-            items.rest().address,
-            count * size_of::[T](),
-        )
-        store_u32(header + 4, u32(size + count))
-        items.hand_over()
+    fn literal_extend[I < ?Copy & Iterable[T]](&mut self, items: I) -> void:
+        self.extend(items)
 
+    ## Moves the run's items in at the end with one reservation and one copy.
+    ## See [std-collections.list.literal](../../spec/std/collections.md#r-std-collections.list.literal).
+    fn literal_extend_run(&mut self, run: Run[T]) -> void:
+        list_extend_run(self, run)
+
+# A map literal with no expected type is a `Map`
+# (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:
+impl[K < Eq & Hash, V < ?Copy] FromMapLiteral[K, V] for Map[K, V]:
+    ## `let map: Map[K, V] = {k: v, ...}` reserves room for the written
+    ## entries, then inserts each in order; a later equal key wins.
+    ## See [std-collections.map.literal](../../spec/std/collections.md#r-std-collections.map.literal).
     fn literal_with_capacity(capacity: usize) -> Map[K, V]:
         Map::[K, V].with_capacity(capacity)
 
     fn literal_insert(&mut self, key: K, value: V) -> void:
-        self[key] = value
+        _ := self.insert(key, value)
 
 struct ResultItems[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy]:
     source: I
@@ -1147,63 +1121,6 @@ pub trait Iterable[T < ?Copy] < ?Copy:
 # or advances a referenced cursor directly (spec/lang/06-control-flow.md#r-flow.for.iterator.iterable-not-implied,
 # spec/lang/06-control-flow.md#r-flow.for.iterator.owned-source).
 
-# A list cursor holds a copy of its list; a map cursor keeps a step
-# closure over a copy of its map. Both track their own position and
-# iterate the collection as `into_iter` found it
-# (spec/lang/06-control-flow.md#r-flow.for.cursor.snapshot).
-# `map_steps(entries)(at)` is the first entry from entry number `at` on,
-# with its number, or `.None` past the last.
-@intrinsic("map_steps")
-fn map_steps[K < Eq & Hash, V](entries: Map[K, V]) -> fn(usize) -> (usize, (K, V))?:
-    panic("intrinsic")
-
-## The cursor of a list's `into_iter`: its elements in order.
-## See [std-iter.cursor.list](../../spec/std/iter.md#r-std-iter.cursor.list).
-pub struct ListIter[T]:
-    items: List[T]
-    at: usize
-    end: usize
-
-impl[T] Iterator[T] for ListIter[T]:
-    @inline
-    fn next(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        item := self.items[self.at]
-        self.at = self.at + 1
-        .Some(item)
-
-## The cursor of a map's `into_iter`: its `(key, value)` entries in iteration order.
-## See [std-iter.cursor.map](../../spec/std/iter.md#r-std-iter.cursor.map).
-pub struct MapEntries[K < Eq & Hash, V]:
-    step: fn(usize) -> (usize, (K, V))?
-    at: usize
-
-impl[K < Eq & Hash, V] Iterator[(K, V)] for MapEntries[K, V]:
-    @inline
-    fn next(&mut self) -> (K, V)?:
-        found := (self.step)(self.at)
-        found.map(fn(item: (usize, (K, V))) -> (K, V):
-            self.at = item._0 + 1
-            item._1
-        )
-
-impl[T] Iterable[T] for List[T]:
-    type IntoIter = ListIter[T]
-    fn into_iter(self) -> ListIter[T]:
-        ListIter { items: self, at: 0, end: self.len() }
-
-impl[T, 'a] Iterable[&'a T] for &'a List[T]:
-    type IntoIter = SpanIter[T, 'a]
-    @inline
-    fn into_iter(self) -> SpanIter[T, 'a]:
-        self.span().iter()
-
-impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]:
-    type IntoIter = MapEntries[K, V]
-    fn into_iter(self) -> MapEntries[K, V]:
-        MapEntries { step: map_steps(self), at: 0 }
-
 ## A cursor whose front and back share the same remaining sequence.
 pub trait DoubleEndedIterator[T < ?Copy] < ?Copy & Iterator[T]:
     fn next_back(&mut self) -> T?
@@ -1235,18 +1152,6 @@ impl[I < ?Copy & DoubleEndedIterator[T] & ExactSizeIterator[T], T < ?Copy] Exact
 ] for Rev[I, T]:
     fn len(&self) -> usize:
         self.source.len()
-
-impl[T] DoubleEndedIterator[T] for ListIter[T]:
-    @inline
-    fn next_back(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.end -= 1
-        .Some(self.items[self.end])
-
-impl[T] ExactSizeIterator[T] for ListIter[T]:
-    fn len(&self) -> usize:
-        self.end - self.at
 
 impl[I < ?Copy & DoubleEndedIterator[T], T < ?Copy] DoubleEndedIterator[T] for ByRef[I]:
     @inline
@@ -1464,12 +1369,6 @@ impl[
                 self.part = .None
             return front_item
 
-impl[T] ListIter[T]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
-    pub fn rev(self) -> Rev[Self, T]:
-        Rev { source: self }
-
 impl[I < ?Copy] ByRef[I]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).
@@ -1604,7 +1503,7 @@ impl[T < ?Copy] OptionIter[T]:
 impl FromIterator[char] for string:
     fn from_iter[I < ?Copy & Iterator[char]](items: I) -> string:
         let mut cursor = items
-        let mut output = UniqList::[u8].new()
+        let mut output = List::[u8].new()
         while true:
             match cursor.next():
                 .Some(value) =>

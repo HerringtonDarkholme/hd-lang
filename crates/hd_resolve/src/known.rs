@@ -34,8 +34,6 @@ pub const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
 pub const CROSSING_MODULE: &str = "std.rt.crossing";
 /// The modules of the collections whose raw buffers std walks, each with
 /// its walk; `std.collections` re-exports the types.
-pub const UNIQ_LIST_MODULE: &str = "std.collections.uniq_list";
-pub const UNIQ_MAP_MODULE: &str = "std.collections.uniq_map";
 /// The module of std's inherent `List` methods.
 pub const LIST_MODULE: &str = "std.collections.list";
 pub const MAP_MODULE: &str = "std.collections.map";
@@ -58,8 +56,6 @@ pub const DURABLE_MODULE: &str = "std.durable";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuiltinHome {
     Primitive(hd_types::Prim),
-    List,
-    Map,
     Option,
     Result,
 }
@@ -82,8 +78,6 @@ pub const BUILTIN_HOMES: &[(BuiltinHome, &str)] = &[
     (BuiltinHome::Primitive(hd_types::Prim::Bool), CORE_MODULE),
     (BuiltinHome::Primitive(hd_types::Prim::Char), TEXT_MODULE),
     (BuiltinHome::Primitive(hd_types::Prim::String), TEXT_MODULE),
-    (BuiltinHome::List, LIST_MODULE),
-    (BuiltinHome::Map, MAP_MODULE),
     (BuiltinHome::Option, OPTION_MODULE),
     (BuiltinHome::Result, RESULT_MODULE),
 ];
@@ -403,12 +397,6 @@ impl KnownItems {
     ) -> Option<&'static str> {
         let target = match pool.get(ty) {
             hd_types::TyData::Prim(p) => BuiltinHome::Primitive(p),
-            hd_types::TyData::Adt(hd_types::AdtId::Declared(def), _) if def == self.list => {
-                BuiltinHome::List
-            }
-            hd_types::TyData::Adt(hd_types::AdtId::Declared(def), _) if def == self.map => {
-                BuiltinHome::Map
-            }
             hd_types::TyData::Adt(hd_types::AdtId::Declared(def), _) if def == self.option => {
                 BuiltinHome::Option
             }
@@ -536,9 +524,9 @@ impl KnownItems {
             any_ref,
             option: item(CORE_MODULE, "Option"),
             result: item(CORE_MODULE, "Result"),
-            list: item(CORE_MODULE, "List"),
-            list_is_empty: inherent_method(LIST_MODULE, "impl[T] List[T]", "is_empty"),
-            map: item(CORE_MODULE, "Map"),
+            list: item(LIST_MODULE, "List"),
+            list_is_empty: inherent_method(LIST_MODULE, "impl[T < ?Copy] List[T]", "is_empty"),
+            map: item(MAP_MODULE, "Map"),
             buffer: item("std.rt.memory", "Buffer"),
             simd: item(SIMD_MODULE, "Simd"),
             mask: item(SIMD_MODULE, "Mask"),
@@ -868,10 +856,11 @@ pub const PRELUDE: &[(&str, &[&str])] = &[
         CORE_MODULE,
         &[
             "never", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "f32",
-            "f64", "char", "string", "void", "List", "Map", "Any", "AnyVal", "AnyRef", "Option",
-            "Result", "panic", "box",
+            "f64", "char", "string", "void", "Any", "AnyVal", "AnyRef", "Option", "Result",
+            "panic", "box",
         ],
     ),
+    ("std.collections", &["List", "Map"]),
     (FORMAT_MODULE, &["Display", "Debug", "debug", "dbg"]),
     ("std.cmp", &["Eq", "PartialOrd", "Ord", "Ordering"]),
     ("std.hash", &["Hash"]),
