@@ -443,13 +443,22 @@
 (module
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
   (import "fixture" "impl Facts.find[List[i64]]" (func $"impl Facts.find[List[i64]]" (param i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
+  (import "fixture" "retain_value[Choice]" (func $"retain_value[Choice]" (param i32 i32 i64)))
   (import "fixture" "impl Facts.find[Payload]" (func $"impl Facts.find[Payload]" (param i32) (result i32 i32 i64 i32)))
   (import "fixture" "impl Facts.find[Map[string, i64]]" (func $"impl Facts.find[Map[string, i64]]" (param i32) (result i32)))
-  (func $"read[Choice]" (param $facts i32) (result i32 i32 i32 i64)
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (func $"read[Choice]'1" (param $facts i32) (result i32 i32 i32 i64)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Choice]"
@@ -459,32 +468,316 @@
     local.get $facts
     call $"impl Facts.find[List[i64]]"
   )
-  (func $"read[*std.meta.Inspectable]" (param $facts i32) (result i32 i32)
+  (func $"read[Map[string, i64]]'1" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    i32.load $heap
+    local.tee $t1
+    call $rt:retain_coll
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[*std.meta.Inspectable]'1" (param $facts i32) (result i32 i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[*std.meta.Inspectable]"
   )
-  (func $"read[Empty]" (param $facts i32) (result i32)
+  (func $"read[*mut Cell]'1" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    i32.load $heap
+    local.tee $t1
+    if
+      local.get $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $rt:retain_known
+      else
+        call $skipped_test
+      end
+    else
+      call $skipped_test
+    end
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Empty]'1" (param $facts i32) (result i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Empty]"
   )
-  (func $"read[*mut Cell]" (param $facts i32) (result i32)
+  (func $"read[i64]'1" (param $t1 i32) (result i32 i64) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    i32.const 1
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    i64.load $heap
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Payload]'1" (param $t1 i32) (result i32 i32 i64 i32) (local $t0 i32) (local $t2 i32) (local $t4 i64) (local $t3 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    local.tee $t1
+    i64.load $heap offset=8
+    local.get $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.set $t2
+    local.get $t1
+    i32.load8_u $heap offset=16
+    local.set $t1
+    local.set $t3
+    local.set $t4
+    local.get $t3
+    if
+      local.get $t3
+      call $retain
+    else
+      call $skipped_test
+    end
+    local.get $t3
+    local.get $t2
+    local.get $t4
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[*mut Cell]'2" (param $facts i32) (result i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[*mut Cell]"
   )
-  (func $"read[i64]" (param $facts i32) (result i32 i64)
+  (func $"read[i64]'2" (param $facts i32) (result i32 i64)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[i64]"
   )
-  (func $"read[Payload]" (param $facts i32) (result i32 i32 i64 i32)
+  (func $"read[Choice]'2" (param $t1 i32) (result i32 i32 i32 i64) (local $t0 i32) (local $t3 i32) (local $t2 i64)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    local.tee $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.get $t1
+    i64.load $heap offset=8
+    local.set $t2
+    local.set $t1
+    local.tee $t3
+    local.get $t1
+    local.get $t2
+    call $"retain_value[Choice]"
+    i32.const 1
+    local.get $t3
+    local.get $t1
+    local.get $t2
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Empty]'2" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    i32.const 1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Payload]'2" (param $facts i32) (result i32 i32 i64 i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Payload]"
   )
-  (func $"read[Map[string, i64]]" (param $facts i32) (result i32)
+  (func $"read[*std.meta.Inspectable]'2" (param $t1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    local.tee $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.set $t1
+    local.tee $t2
+    if
+      local.get $t2
+      call $retain
+    else
+      call $skipped_test
+    end
+    local.get $t2
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Map[string, i64]]'2" (param $facts i32) (result i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Map[string, i64]]"
@@ -494,13 +787,20 @@
 (module
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
   (import "fixture" "impl Facts.find[List[i64]]" (func $"impl Facts.find[List[i64]]" (param i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
+  (import "fixture" "retain_value[Choice]" (func $"retain_value[Choice]" (param i32 i32 i64)))
   (import "fixture" "impl Facts.find[Payload]" (func $"impl Facts.find[Payload]" (param i32) (result i32 i32 i64 i32)))
   (import "fixture" "impl Facts.find[Map[string, i64]]" (func $"impl Facts.find[Map[string, i64]]" (param i32) (result i32)))
-  (func $"read[Choice]" (param $facts i32) (result i32 i32 i32 i64)
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (func $"read[Choice]'1" (param $facts i32) (result i32 i32 i32 i64)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Choice]"
@@ -510,32 +810,308 @@
     local.get $facts
     call $"impl Facts.find[List[i64]]"
   )
-  (func $"read[*std.meta.Inspectable]" (param $facts i32) (result i32 i32)
+  (func $"read[Map[string, i64]]'1" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    i32.load $heap
+    local.tee $t1
+    call $retain_known
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[*std.meta.Inspectable]'1" (param $facts i32) (result i32 i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[*std.meta.Inspectable]"
   )
-  (func $"read[Empty]" (param $facts i32) (result i32)
+  (func $"read[*mut Cell]'1" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    i32.load $heap
+    local.tee $t1
+    if
+      local.get $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t1
+        call $retain_known
+      end
+    end
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Empty]'1" (param $facts i32) (result i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Empty]"
   )
-  (func $"read[*mut Cell]" (param $facts i32) (result i32)
+  (func $"read[i64]'1" (param $t1 i32) (result i32 i64) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    i32.const 1
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    i64.load $heap
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Payload]'1" (param $t1 i32) (result i32 i32 i64 i32) (local $t0 i32) (local $t2 i32) (local $t4 i64) (local $t3 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    local.tee $t1
+    i64.load $heap offset=8
+    local.get $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.set $t2
+    local.get $t1
+    i32.load8_u $heap offset=16
+    local.set $t1
+    local.set $t3
+    local.set $t4
+    local.get $t3
+    if
+      local.get $t3
+      call $retain
+    end
+    local.get $t3
+    local.get $t2
+    local.get $t4
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[*mut Cell]'2" (param $facts i32) (result i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[*mut Cell]"
   )
-  (func $"read[i64]" (param $facts i32) (result i32 i64)
+  (func $"read[i64]'2" (param $facts i32) (result i32 i64)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[i64]"
   )
-  (func $"read[Payload]" (param $facts i32) (result i32 i32 i64 i32)
+  (func $"read[Choice]'2" (param $t1 i32) (result i32 i32 i32 i64) (local $t0 i32) (local $t3 i32) (local $t2 i64)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    local.tee $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.get $t1
+    i64.load $heap offset=8
+    local.set $t2
+    local.set $t1
+    local.tee $t3
+    local.get $t1
+    local.get $t2
+    call $"retain_value[Choice]"
+    i32.const 1
+    local.get $t3
+    local.get $t1
+    local.get $t2
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Empty]'2" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    i32.const 1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Payload]'2" (param $facts i32) (result i32 i32 i64 i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Payload]"
   )
-  (func $"read[Map[string, i64]]" (param $facts i32) (result i32)
+  (func $"read[*std.meta.Inspectable]'2" (param $t1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32)
+    ;; 24 |     facts.find::[F]()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=16
+    local.tee $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.set $t1
+    local.tee $t2
+    if
+      local.get $t2
+      call $retain
+    end
+    local.get $t2
+    local.get $t1
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
+  (func $"read[Map[string, i64]]'2" (param $facts i32) (result i32)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Map[string, i64]]"

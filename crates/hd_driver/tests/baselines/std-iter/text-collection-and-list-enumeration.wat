@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $text (param $values i32) (result i32 i32) (local $t0 i32)
-    ;; 6 |     values.into_iter().collect()
+    ;; 6 |     Iterable::[char]::into_iter(values).collect()
     local.get $values
     i32.load $heap offset=4
     local.set $t0
@@ -179,59 +179,116 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $values i32) (result i32 i32) (local $cursor.source.end i32) (local $cursor.source.items i32) (local $t0 i32) (local $pair.0 i32)
+  (func $indexed (param $self.end i32) (result i32 i32) (local $t0 i32) (local $self.start i32) (local $cursor.source.end i32) (local $cursor.source.span.items i32) (local $cursor.source.span.start i32) (local $item i32) (local $t1 i32)
     ;; 9 |     let mut cursor = values.enumerate()
-    local.get $values
-    i32.load $heap offset=4
-    local.set $cursor.source.end
-    local.get $values
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $self.end
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
-    local.set $values
-    local.set $cursor.source.items
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=4
+    local.set $self.end
+    local.set $self.start
+    local.get $self.end
+    local.get $self.start
+    i32.sub
+    local.set $cursor.source.end
+    local.get $self.start
+    local.get $self.end
+    i32.const 0
+    local.set $self.end
+    local.set $self.start
+    local.set $cursor.source.span.start
+    local.set $cursor.source.span.items
     ;; 10 |     match cursor.next():
     block
       block
         block
+          local.get $self.end
+          local.get $cursor.source.end
+          i32.ge_u
+          br_if 1
           block
-            local.get $values
-            local.get $cursor.source.end
+            local.get $self.end
+            local.get $self.start
+            local.get $cursor.source.span.start
+            i32.sub
             i32.ge_u
             br_if 2
-            local.get $values
-            local.get $cursor.source.items
+            local.get $cursor.source.span.start
+            local.get $self.end
+            i32.add
+            local.get $cursor.source.span.items
+            i32.load $heap
+            local.set $item
+            local.tee $self.end
+            local.get $item
             i32.load $heap offset=4
             i32.ge_u
             if
               call $rt:panic'2
               unreachable
             end
+            local.get $item
+            local.get $self.end
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.const 16
+            i32.add
+            local.set $item
             br 1
           end
         end
-        i32.const 1
-        local.set $t0
         br 1
       end
     end
     block
       block
+        block
     ;; 11 |         .Some(pair) => .Some(pair._0)
-        local.get $t0
-        i32.eqz
-        br_if 1
-        br 0
+          local.get $item
+          i32.eqz
+          br_if 1
+          br 0
     ;; 10 |     match cursor.next():
-        unreachable
+          unreachable
+        end
+    ;; 11 |         .Some(pair) => .Some(pair._0)
+        i32.const 1
+    ;; 10 |     match cursor.next():
+        local.set $t1
+        br 1
       end
-    ;; 11 |         .Some(pair) => .Some(pair._0)
-      i32.const 1
-      local.get $pair.0
-    ;; 10 |     match cursor.next():
-      return
     end
     ;; 9 |     let mut cursor = values.enumerate()
+    local.get $t1
     i32.const 0
-    i32.const 0
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
 )
 == @build: release checked
@@ -247,7 +304,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $text (param $values i32) (result i32 i32) (local $t0 i32)
-    ;; 6 |     values.into_iter().collect()
+    ;; 6 |     Iterable::[char]::into_iter(values).collect()
     local.get $values
     i32.load $heap offset=4
     local.set $t0
@@ -414,58 +471,115 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $values i32) (result i32 i32) (local $cursor.source.end i32) (local $cursor.source.items i32) (local $t0 i32) (local $pair.0 i32)
+  (func $indexed (param $self.end i32) (result i32 i32) (local $t0 i32) (local $self.start i32) (local $cursor.source.end i32) (local $cursor.source.span.items i32) (local $cursor.source.span.start i32) (local $item i32) (local $t1 i32)
     ;; 9 |     let mut cursor = values.enumerate()
-    local.get $values
-    i32.load $heap offset=4
-    local.set $cursor.source.end
-    local.get $values
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $self.end
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 0
-    local.set $values
-    local.set $cursor.source.items
+    local.get $t0
+    i32.load $heap offset=8
+    i32.load $heap offset=4
+    local.set $self.end
+    local.set $self.start
+    local.get $self.end
+    local.get $self.start
+    i32.sub
+    local.set $cursor.source.end
+    local.get $self.start
+    local.get $self.end
+    i32.const 0
+    local.set $self.end
+    local.set $self.start
+    local.set $cursor.source.span.start
+    local.set $cursor.source.span.items
     ;; 10 |     match cursor.next():
     block
       block
         block
+          local.get $self.end
+          local.get $cursor.source.end
+          i32.ge_u
+          br_if 1
           block
-            local.get $values
-            local.get $cursor.source.end
+            local.get $self.end
+            local.get $self.start
+            local.get $cursor.source.span.start
+            i32.sub
             i32.ge_u
             br_if 2
-            local.get $values
-            local.get $cursor.source.items
+            local.get $cursor.source.span.start
+            local.get $self.end
+            i32.add
+            local.get $cursor.source.span.items
+            i32.load $heap
+            local.set $item
+            local.tee $self.end
+            local.get $item
             i32.load $heap offset=4
             i32.ge_u
             if
               call $rt:panic'2
               unreachable
             end
+            local.get $item
+            local.get $self.end
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.const 16
+            i32.add
+            local.set $item
             br 1
           end
         end
-        i32.const 1
-        local.set $t0
         br 1
       end
     end
     block
       block
+        block
     ;; 11 |         .Some(pair) => .Some(pair._0)
-        local.get $t0
-        i32.eqz
-        br_if 1
-        br 0
+          local.get $item
+          i32.eqz
+          br_if 1
+          br 0
     ;; 10 |     match cursor.next():
-        unreachable
+          unreachable
+        end
+    ;; 11 |         .Some(pair) => .Some(pair._0)
+        i32.const 1
+    ;; 10 |     match cursor.next():
+        local.set $t1
+        br 1
       end
-    ;; 11 |         .Some(pair) => .Some(pair._0)
-      i32.const 1
-      local.get $pair.0
-    ;; 10 |     match cursor.next():
-      return
     end
     ;; 9 |     let mut cursor = values.enumerate()
+    local.get $t1
     i32.const 0
-    i32.const 0
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
 )

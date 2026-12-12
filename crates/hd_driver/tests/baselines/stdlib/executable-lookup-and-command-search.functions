@@ -32,7 +32,6 @@ std/format/dbg_nested#0 [&std.path.Path]
 std/process/Command.structure handle 0 6#1
 std/rt.checked/free#0
 std/process/ProcessOutput.stderr#0
-std/core/copy_clone#0 [List[(string, string?)]]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, List[(string, string?)]]
 std/process/impl Command.env#0
 std/rt.cycle/scan#0
@@ -192,7 +191,6 @@ std/text/hex_text#0
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].variant#0 [std.process.ProcessOutput]
 std/core/impl Eq for string.eq#0
 std/process/ProcessError.structure handle 0#1
-std/core/copy_clone#0 [string]
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/unlink#0
 std/format/impl DebugWriter.write#0
@@ -275,7 +273,6 @@ std/rt.cycle/set_item#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessOutput, i32]
-std/core/copy_clone#0 [bool]
 std/rt.memory/room#0
 std/collections.list/impl[T] List[T].pop#0 [string]
 std/format/impl DebugStruct.field#0 [&string]
@@ -381,7 +378,6 @@ std/rt.bytes/string_from_buffer#0
 std/process/derive Clone for Command.clone#0
 std/process/ProcessError.structure handle 1 0#0
 std/process/Command.structure build#0 [std.core.CloneSource[std.process.Command, &()]]
-std/core/copy_clone#0 [std.process.Stdio]
 std/format/impl DebugWriter.named_item#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
@@ -685,7 +681,6 @@ std/process/Command.structure handle 0 5#0
 std/format/dbg_nested#0 [&std.path.Path]
 std/process/Command.structure handle 0 6#1
 std/rt.checked/free#0
-std/core/copy_clone#0 [List[(string, string?)]]
 std/process/impl Command.env#0
 std/rt.cycle/scan#0
 std/process/error Display for ProcessError.to_string#0
@@ -797,7 +792,6 @@ std/text/impl StringBuilder.push#0
 std/process/Command.stdin#0
 std/core/impl Eq for string.eq#0
 std/process/ProcessError.structure handle 0#1
-std/core/copy_clone#0 [string]
 std/rt.alloc/unlink#0
 std/format/impl DebugWriter.write#0
 std/process/impl Child.wait#0
@@ -857,7 +851,6 @@ std/core/impl['a, S < ?Copy] Source[S] for CloneSource[S, 'a].next#0 [std.proces
 std/rt.checked/released#0
 std/format/impl DebugWriter.debug_struct#0
 std/format/impl DebugStruct.part#0 [&i32]
-std/core/copy_clone#0 [bool]
 std/rt.memory/room#0
 std/format/impl DebugStruct.field#0 [&string]
 std/rt.alloc/alloc#0
@@ -931,7 +924,6 @@ std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 std/process/derive Clone for Command.clone#0
 std/process/ProcessError.structure handle 1 0#0
-std/core/copy_clone#0 [std.process.Stdio]
 std/format/impl DebugWriter.named_item#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
