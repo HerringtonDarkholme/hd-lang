@@ -593,7 +593,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 use std.collections.counts
 
 fn shelf_count(stock: &Map[string, List[string]], item: string) -> usize:
-    match stock.get(item):  # List[string]?: one count of the list buffer
+    match stock.get_ref(item):  # &List[string]?: borrows the stored list
         .Some(shelves) => shelves.len()
         .None => 0
 
