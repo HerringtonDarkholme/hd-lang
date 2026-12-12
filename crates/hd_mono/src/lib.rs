@@ -3729,11 +3729,12 @@ impl Cx<'_> {
             self.out.instance_bodies.insert(id, body);
         }
         // §13.4: the deepest type the item's source body writes closed,
-        // which a request may name without growing by substitution.
+        // which a request may name without growing by substitution. A
+        // generic item's body as checked: owning it is its instances' work.
         let closed = if let Some(&d) = self.closed_depths.get(&item) {
             d
         } else {
-            let d = env.body(item).map_or(0, |b| {
+            let d = env.shape_body(item).map_or(0, |b| {
                 let mut seen = hd_base::HashSet::default();
                 let mut deepest = 0;
                 for &t in b.ty.iter().chain(&b.local_ty) {
