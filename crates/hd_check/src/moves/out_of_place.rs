@@ -6,6 +6,8 @@
 //! site that reborrows (`ref.move.reborrow`) reads nothing out. So is a read
 //! that moves a binding or a field of one out of the closure that captures it
 //! (`ref.move.out-of-place.capture`): a closure may run any number of times.
+//! So is one out of a top-level binding (`ref.move.out-of-place.global`),
+//! which every function may read.
 
 use hd_base::{HashMap, LocalId, SliceSort as _};
 use hd_diag::Code;
@@ -16,6 +18,7 @@ use hd_types::{Ty, TyData};
 
 use super::{Uses, local_of, w};
 use crate::body::Ck;
+use hd_base::StageResult;
 
 /// Each value's users, with the role of each use.
 pub(super) fn users_of(b: &Body) -> Vec<Vec<(u32, Role)>> {
@@ -49,10 +52,11 @@ pub(super) fn hidden_reads_of(b: &Body, hidden: &[bool]) -> HashMap<LocalId, Vec
 }
 
 /// What a place reads through: a binding, read directly or through a
-/// value that reads it whole, or another value.
+/// value that reads it whole, a top-level binding, or another value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Root {
     Local(LocalId),
+    Global(hd_base::DefId),
     Value(u32),
 }
 
@@ -68,7 +72,8 @@ fn root_of(b: &Body, root: PlaceRoot) -> Root {
             Some((l, true)) => Root::Local(l),
             _ => Root::Value(r.0),
         },
-        _ => Root::Value(NONE),
+        PlaceRoot::Global(def, _) => Root::Global(def),
+        PlaceRoot::Ptr(_) => Root::Value(NONE),
     }
 }
 
@@ -86,6 +91,8 @@ enum From {
     /// An earlier parameter in a default expression, which its call lends
     /// (`fn.default.earlier-borrows`).
     Earlier,
+    /// A top-level binding, which every function may read.
+    Global(hd_base::DefId),
 }
 
 /// The reference a place is behind: `&T`, `&mut T`, or a counted `*T`
@@ -356,9 +363,10 @@ impl Ck<'_, '_> {
     }
 
     /// `ref.move.out-of-place`: each read that moves a value that is not
-    /// copied out of a place behind a reference, or out of a binding its
-    /// closure captures, is `move-out-of-place`.
-    pub(crate) fn check_moves_out_of_place(&mut self, cx: &mut Uses) {
+    /// copied out of a place behind a reference, out of a binding its
+    /// closure captures, or out of a top-level binding, is
+    /// `move-out-of-place`.
+    pub(crate) fn check_moves_out_of_place(&mut self, cx: &mut Uses) -> StageResult<()> {
         let b = self.b.body();
         let crossing: Vec<u32> = self.crossing_closures.iter().map(|c| c.0).collect();
         let crossing = &crossing;
@@ -392,13 +400,14 @@ impl Ck<'_, '_> {
                     {
                         From::Earlier
                     }
+                    None if let Root::Global(def) = root => From::Global(def),
                     None => captured(&captures, &shared, cx.topo.sub[i], root, &p)?,
                 };
                 Some((w(i), from, root))
             })
             .collect();
         if reads.is_empty() {
-            return;
+            return Ok(());
         }
         cx.follow(b, true);
         // One error per reference, as for `use-of-moved-value`.
@@ -440,11 +449,33 @@ impl Ck<'_, '_> {
                 From::Earlier => format!(
                     "cannot move an earlier argument out in a default expression, which borrows it; {why}. Borrow with `&`, or clone it"
                 ),
+                From::Global(def) => {
+                    let name = self.global_name(def);
+                    format!(
+                        "cannot move out of top-level binding `{name}`, which every function may read; {why}. Borrow with `&`, or clone it"
+                    )
+                }
             };
             let node = self.cx.src.parse.tree.node(at);
             self.err(Code::MoveOutOfPlace, node, &msg);
-            self.copy_bound_fix(self.b.body().ty[i as usize], at);
+            let ty = self.b.body().ty[i as usize];
+            if let From::Global(def) = from {
+                let name = self.global_name(def);
+                self.clone_fix(&name, ty, at)?;
+            } else {
+                self.copy_bound_fix(ty, at);
+            }
         }
+        Ok(())
+    }
+
+    /// Top-level binding `def`'s name, the last segment of its path.
+    fn global_name(&self, def: hd_base::DefId) -> String {
+        let path = self.cx.names.path(def);
+        path.rsplit(['/', '.'])
+            .next()
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// The first reference place `p` reaches its value through, if any:

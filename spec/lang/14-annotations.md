@@ -587,8 +587,8 @@ let email_metadata: List[*dyn Inspectable] = [
 ```
 
 Different concrete metadata types coexist in one `List[*dyn Inspectable]`. A member
-line may name such a list directly, as `email = email_metadata`, since its
-right side is [any list-typed expression](#r-annot.line.right-typed).
+line may name a clone of such a list, as `email = email_metadata.clone()`,
+since its right side is [any list-typed expression](#r-annot.line.right-typed).
 
 ### Target Kinds
 
@@ -1343,7 +1343,7 @@ lines to write shared metadata, as
 
 1. r[annot.line.name] The name on the left of a member line must be a direct member of the target, or `Self`. Any other name is an error. Error: `unknown-annotation-member`.
 2. r[annot.line.enum] In an enum's block, a member line names a whole variant or `Self`. A line that names a payload member is an error. Error: `unknown-annotation-member`.
-3. r[annot.line.right-typed] The right side must be an expression of a list type, or `pass` after a member name and `=`. A named list, as in `name = shared_list`, needs no spread.
+3. r[annot.line.right-typed] The right side must be an expression of a list type, or `pass` after a member name and `=`. A named list, as in `name = shared_list`, needs no spread. A top-level list that is not `Copy` is read with `.clone()`, as in `name = shared_list.clone()` ([`ref.move.out-of-place.global`](13-values-and-references.md#r-ref.move.out-of-place.global)); the line runs once.
 4. r[annot.line.right.error] Any other line is an error. That includes `f += pass`, `Self = pass`, and `pass` for a whole variant, such as `Busy = pass`. Error: `invalid-member-line`.
 5. r[annot.line.right.not-list] A right side whose type is not a list type, such as `name = 5`, is this error rather than a type mismatch. Error: `invalid-member-line`.
 6. r[annot.line.reference-elements] A member line builds `List[*dyn Inspectable]`, checking typed fact elements by [`annot.typed-fact.check`](#r-annot.typed-fact.check).

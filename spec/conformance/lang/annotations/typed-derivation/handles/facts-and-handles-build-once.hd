@@ -26,8 +26,8 @@ impl[S] Describer[S] for Reader:
         .Ok(())
 
     fn member[F](&mut self, h: Field[S, F]) -> Result[void, never]:
-        match h.info.facts.find::[Tag]():
-            .Some(tag) => self.words.extend(tag.words)
+        match h.info.facts.find_ref::[Tag]():
+            .Some(tag) => self.words.extend(tag.words.clone())
             .None => pass
         .Ok(())
 
@@ -35,8 +35,8 @@ impl[T] Labels for T by Structure:
     fn labels() -> List[string]:
         let mut reader = Reader { words: [] }
         _ := T::describe(&mut reader)
-        match T::facts().find::[Tag]():
-            .Some(tag) => reader.words.extend(tag.words)
+        match T::facts().find_ref::[Tag]():
+            .Some(tag) => reader.words.extend(tag.words.clone())
             .None => pass
         reader.words
 
@@ -47,11 +47,11 @@ struct Point:
     x: i32
 
 fn check_once() -> void:
-    assert_equal(events, [], reason="unread facts and handles stay unevaluated")
+    assert_equal(events.clone(), [], reason="unread facts and handles stay unevaluated")
     let mut first = Point::labels()
     first.push("caller copy")
     assert_equal(first, ["field", "type", "caller copy"], reason="caller owns its result")
-    assert_equal(events, ["field", "type"], reason="first reads run each body once")
+    assert_equal(events.clone(), ["field", "type"], reason="first reads run each body once")
     assert_equal(
         Point::labels(),
         ["field", "type"],
@@ -62,7 +62,11 @@ fn check_once() -> void:
         ["field", "type"],
         reason="repeated reads keep the original values",
     )
-    assert_equal(events, ["field", "type"], reason="cached reads never rebuild the handle or fact")
+    assert_equal(
+        events.clone(),
+        ["field", "type"],
+        reason="cached reads never rebuild the handle or fact",
+    )
 
 tests:
     it("builds each handle and fact only once"):

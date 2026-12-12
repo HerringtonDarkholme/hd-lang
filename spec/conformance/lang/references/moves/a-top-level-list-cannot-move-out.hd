@@ -1,0 +1,11 @@
+# test: a read that would move a top-level list is move-out-of-place; a borrow and a clone are not
+# Spec 13 Moves: ref.move.out-of-place.global.
+let names: List[string] = ["a", "b"]
+
+fn keep(values: List[string]) -> usize:
+    values.len()
+
+pub fn main() -> void $ Console:
+    println(names.len() + keep(names.clone()))
+    let mine = names # diagnostic: move-out-of-place
+    println(mine.len())

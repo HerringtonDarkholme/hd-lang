@@ -5679,6 +5679,7 @@ lang/annotations/typed-derivation/derivation-blocks/member-line-lists-extending-
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-a-list-of-another-element-type-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-a-spread-of-a-value-that-is-not-a-list-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-a-name-that-does-not-exist-is-reported-once.hd	type	reject:unknown-name	lang/03-names-and-scopes.md#r-names.module.other-module.value
+lang/annotations/typed-derivation/derivation-blocks/member-line-lists-a-named-top-level-list-is-cloned.hd	type	reject:move-out-of-place	lang/14-annotations.md#r-annot.line.right-typed
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-literal-elements-still-report-a-repeated-type.hd	type	reject:duplicate-fact	lang/14-annotations.md#member-lines
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-a-list-expression-adds-no-repeat-at-check-time.hd	type	accept	lang/14-annotations.md#member-lines
 lang/control-flow/match-expressions/payload-patterns/mixed-variant-patterns-a-match-arm-mixes-positional-and-named-sub-patterns.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.payload.order
@@ -6510,6 +6511,7 @@ lang/references/moves/mut-holder-match-moves-payload.hd	type	reject:use-of-moved
 lang/references/moves/mut-holder-let-pattern-moves-payload.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.move.pattern
 lang/references/moves/mut-holder-match-moves-nothing.hd	type	accept	lang/13-values-and-references.md#r-ref.move.pattern
 lang/references/moves/move-out-of-shared-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
+lang/references/moves/a-top-level-list-cannot-move-out.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place.global
 lang/references/moves/move-field-out-of-mut-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/move-out-of-mut-reference-argument.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/deref-copyable-copies.hd	type	accept	lang/13-values-and-references.md#r-ref.move.out-of-place

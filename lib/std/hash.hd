@@ -193,7 +193,7 @@ impl Hasher for DefaultHasher:
 ## The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(&b, crc32(&a))` equals `crc32(&(a + b))`.
 ## See [std-hash.crc32.value](../../spec/std/hash.md#r-std-hash.crc32.value).
 pub fn crc32(bytes: &List[u8], start: u32 = 0) -> u32:
-    tables := crc32_tables
+    tables := &crc32_tables
     let crc = ~start
     n := bytes.len()
     let at: usize = 0

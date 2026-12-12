@@ -54,11 +54,11 @@ struct Point:
     z: i64
 
 impl Point by Structure:
-    x += noted_n
-    z = tagged_c
+    x += noted_n.clone()
+    z = tagged_c.clone()
 
 impl Probe for Point by Structure:
-    y = noted_m
+    y = noted_m.clone()
 
 tests:
     use std.testing.assert_equal

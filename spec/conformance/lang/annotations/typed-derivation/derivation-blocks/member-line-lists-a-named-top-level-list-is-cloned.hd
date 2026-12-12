@@ -1,0 +1,20 @@
+# test: a member line that names a top-level list that is not Copy must clone it
+# Spec 14 Member Lines: annot.line.right-typed; Spec 13 Moves: ref.move.out-of-place.global.
+use std.meta.Inspectable
+use std.meta.Structure
+
+struct Note:
+    text: string
+
+let noted: List[*dyn Inspectable] = [box(Note { text: "n" })]
+
+struct Point:
+    a: i64
+    b: i64
+
+impl Point by Structure:
+    a += noted.clone()
+    b = noted # diagnostic: move-out-of-place
+
+pub fn main() -> void $ Console:
+    println(Point { a: 1, b: 2 }.a)

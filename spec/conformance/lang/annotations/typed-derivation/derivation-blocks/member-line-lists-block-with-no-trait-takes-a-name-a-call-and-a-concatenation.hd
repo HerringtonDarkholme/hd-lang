@@ -56,9 +56,9 @@ struct Point:
     d: i64
 
 impl Point by Structure:
-    a = tagged
+    a = tagged.clone()
     b = made()
-    c = [tagged..., noted...]
+    c = [tagged.clone()..., noted.clone()...]
     d += [tag("lit"), made()...]
 
 impl Probe for Point by Structure:

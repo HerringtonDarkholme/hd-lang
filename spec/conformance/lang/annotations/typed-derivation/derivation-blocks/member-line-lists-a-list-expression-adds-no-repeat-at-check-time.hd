@@ -55,5 +55,5 @@ struct Point:
     b: i64
 
 impl Point by Structure:
-    a += tagged
-    b = [tag("x"), tagged...]
+    a += tagged.clone()
+    b = [tag("x"), tagged.clone()...]

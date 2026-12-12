@@ -1,0 +1,33 @@
+# @dump: diagnostics fixed
+# expected: a move out of a top-level binding whose type implements
+# `Clone` is move-out-of-place, with an exact `.clone()` at the read
+# (ref.move.out-of-place.global): a `let`, an argument, a member line and
+# a spread; a borrow and a `Copy` binding move nothing. The fixed file
+# checks.
+use std.meta.{Inspectable, Structure}
+
+struct Note:
+    text: string
+
+let names: List[string] = ["a"]
+let count: i32 = 2
+let noted: List[*dyn Inspectable] = [box(Note { text: "n" })]
+
+fn keep(values: List[string]) -> usize:
+    values.len()
+
+fn taken() -> usize:
+    let mine = names
+    mine.len()
+
+fn passed() -> usize:
+    keep(names) + names.len() + usize(count)
+
+fn spread() -> List[string]:
+    ["b", names...]
+
+struct Point:
+    x: i32
+
+impl Point by Structure:
+    x += noted

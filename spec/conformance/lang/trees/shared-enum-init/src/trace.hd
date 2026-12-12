@@ -5,4 +5,4 @@ pub fn note(label: string, amount: i32) -> i32:
     amount
 
 pub fn recorded() -> List[string]:
-    events
+    events.clone()

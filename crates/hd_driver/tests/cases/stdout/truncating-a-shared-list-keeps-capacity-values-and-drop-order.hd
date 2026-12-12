@@ -79,7 +79,7 @@ fn unique_drop_order() -> void:
     let mut values = [for serial in 10..14 => box(Ticket { serial: usize(serial) })]
     values.reserve(30)
     values.truncate(2)
-    assert_equal(dropped, [12, 13])
+    assert_equal(dropped.clone(), [12, 13])
     assert_equal(values[0].serial, 10)
 
 fn shared_drop_order() -> void:
@@ -108,13 +108,13 @@ pub fn main() -> void $ Console:
     println("boundaries and zero-sized values")
     dropped.clear()
     unique_drop_order()
-    assert_equal(dropped, [12, 13, 11, 10])
-    println("unique: ${debug(dropped)}")
+    assert_equal(dropped.clone(), [12, 13, 11, 10])
+    println("unique: ${debug(dropped.clone())}")
     dropped.clear()
     shared_drop_order()
-    assert_equal(dropped, [3, 2, 1, 0])
-    println("shared: ${debug(dropped)}")
+    assert_equal(dropped.clone(), [3, 2, 1, 0])
+    println("shared: ${debug(dropped.clone())}")
     dropped.clear()
     large_nested_prefix()
-    assert_equal(dropped, [22, 21, 20])
-    println("large: ${debug(dropped)}")
+    assert_equal(dropped.clone(), [22, 21, 20])
+    println("large: ${debug(dropped.clone())}")

@@ -59,13 +59,13 @@ struct Point:
     d: i64
 
 impl Point by Structure:
-    a = noted
-    b += noted
+    a = noted.clone()
+    b += noted.clone()
 
 impl Probe for Point by Structure:
     c = made()
-    d += tagged
-    d += noted
+    d += tagged.clone()
+    d += noted.clone()
 
 pub fn main() -> void $ Console:
     println(Point { a: 1, b: 2, c: 3, d: 4 }.probe())

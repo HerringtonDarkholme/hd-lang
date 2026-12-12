@@ -67,7 +67,7 @@ impl Point by Structure:
     Self = made()
 
 impl Label for Point by Structure:
-    Self += tagged
+    Self += tagged.clone()
 
 pub fn main() -> void $ Console:
     println(Point { a: 1 }.label())

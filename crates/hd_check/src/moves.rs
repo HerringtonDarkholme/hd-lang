@@ -1062,7 +1062,12 @@ impl Ck<'_, '_> {
     /// `.clone()` at the move. Only a name written as an expression takes
     /// the suffix: a field shorthand would need its long form first.
     /// Returns whether the fix was offered.
-    fn clone_fix(&mut self, name: &str, ty: Ty, site: hd_base::NodeIdx) -> StageResult<bool> {
+    pub(crate) fn clone_fix(
+        &mut self,
+        name: &str,
+        ty: Ty,
+        site: hd_base::NodeIdx,
+    ) -> StageResult<bool> {
         let clone = self.cx.names.known.clone;
         if site == hd_base::NodeIdx::NONE || clone == hd_base::DefId::NONE {
             return Ok(false);

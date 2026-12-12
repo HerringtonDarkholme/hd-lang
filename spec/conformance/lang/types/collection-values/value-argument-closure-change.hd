@@ -36,7 +36,7 @@ fn idle() -> void:
 let mut LOG: List[i32] = []
 
 fn log_len_after(change: fn() -> void) -> usize:
-    len_after(LOG, change)
+    len_after(LOG.clone(), change)
 
 tests:
     use std.testing.assert_equal

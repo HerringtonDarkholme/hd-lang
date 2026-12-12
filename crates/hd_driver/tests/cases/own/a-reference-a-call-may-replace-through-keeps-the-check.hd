@@ -11,7 +11,7 @@ let shared: List[usize] = [1, 2, 3]
 
 @inline(.Never)
 fn swap_in(xs: &mut List[usize]) -> void:
-    *xs = shared
+    *xs = shared.clone()
 
 fn replaced(count: usize, transform: fn(usize) -> usize) -> List[usize]:
     let mut output: List[usize] = []

@@ -6420,7 +6420,7 @@ impl Ck<'_, '_> {
         let mut move_facts = crate::moves::MoveFacts::default();
         if let Some(mut cx) = self.move_base() {
             move_facts = self.check_moves(root, &mut cx)?;
-            self.check_moves_out_of_place(&mut cx);
+            self.check_moves_out_of_place(&mut cx)?;
             self.check_guard_views(&mut cx);
             self.settle_unbound_disposables(&mut cx);
         }

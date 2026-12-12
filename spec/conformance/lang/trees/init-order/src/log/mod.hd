@@ -4,4 +4,4 @@ pub fn record(line: string) -> void:
     lines.push(line)
 
 pub fn recorded() -> List[string]:
-    lines
+    lines.clone()
