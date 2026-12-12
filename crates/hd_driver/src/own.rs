@@ -1109,7 +1109,9 @@ impl OwnCx for Env<'_> {
         let Some((def, args)) = target else {
             return false;
         };
-        if self.intrinsic(def).is_some()
+        if self
+            .intrinsic(def)
+            .is_some_and(|key| !hd_resolve::intrinsics::supplies_body(&key))
             || ProgramEnv::suspends(self, def)
             || !ProgramEnv::has_body(self, def)
         {
@@ -1865,7 +1867,12 @@ impl Env<'_> {
         // Drop value. A call of an
         // `@intrinsic` function, which the backend lowers in place and
         // which counts whatever it keeps itself (`Em::intrinsic`), unless
-        // it takes over its argument ([`OWNING_INTRINSICS`]).
+        // it takes over its argument ([`OWNING_INTRINSICS`]). An intrinsic
+        // whose code the compiler supplies as an ordinary body
+        // (`hd_resolve::intrinsics::supplies_body`) is called as that body:
+        // by its declared parameters, so a value the body consumes moves
+        // in. Lending it instead made the backend copy the argument into
+        // the owned parameter, which a unique value cannot be.
         if self.arity(def, sig) != n {
             return Pass::Lent;
         }
@@ -1877,6 +1884,7 @@ impl Env<'_> {
         }
         if let Some(key) = self.intrinsic(def)
             && !OWNING_INTRINSICS.contains(&key.as_str())
+            && !hd_resolve::intrinsics::supplies_body(&key)
         {
             return Pass::Lent;
         }
