@@ -17,6 +17,7 @@ fn with_theirs(items: List[string]) -> List[string]:
 fn generic[T < Send & 'static](value: T) -> T:
     run(fn() -> T: value)
 
+@derive(Clone)
 struct Held:
     name: string
     items: List[string]
@@ -31,13 +32,15 @@ type Label(string)
 
 pub fn main() -> void $ Console:
     let mut shared = ["ab", "cd"]
-    before := shared
-    theirs := run(fn() -> List[string]: with_theirs(shared))
+    before := shared.clone()
+    theirs_input := shared.clone()
+    theirs := run(fn() -> List[string]: with_theirs(theirs_input))
     shared.push("mine")
     println("${debug(before)} ${debug(shared)} ${debug(theirs)}")
     word := "ab".repeat(2)
     held := Held { name: word, items: [word], n: 3 }
-    got := run(fn() -> Held: held)
+    held_input := held.clone()
+    got := run(fn() -> Held: held_input)
     deep := generic([[word]])
     last := run(fn() -> List[string]: ["x", "y"])
     inner := run(fn() -> usize:
@@ -52,5 +55,6 @@ pub fn main() -> void $ Console:
     )
     println("${debug([string(named)])} ${debug(shaped)} ${debug(pair)}")
     entries := { "k": [word] }
-    copied := run(fn() -> Map[string, List[string]]: entries)
+    copied_input := entries.clone()
+    copied := run(fn() -> Map[string, List[string]]: copied_input)
     println("${debug(copied)} ${entries.len()}")

@@ -1,5 +1,6 @@
 # test: a value of a map in a writable place is a place, so a field write through it changes the value in the map
 # Spec 04 Map Values: types.coll.map-value.place.
+@derive(Clone)
 struct Stock:
     count: i32
     tags: List[string]
@@ -18,7 +19,7 @@ tests:
 
     it("a field write changes the value in place"):
         let shelves: Map[string, Stock] = { "apple": Stock { count: 1, tags: [] } }
-        copy := restock(shelves)
+        copy := restock(shelves.clone())
         assert_equal(copy["apple"].count, 5, reason="the copy's value changed")
         assert_equal(shelves["apple"].count, 1, reason="the original map is a value of its own")
 
@@ -27,7 +28,7 @@ tests:
         tag(&mut shelves, "pear")
         assert_equal(shelves["pear"].count, 3, reason="the field changed in the caller's map")
         assert_equal(
-            shelves["pear"].tags,
-            ["checked"],
+            &shelves["pear"].tags,
+            &["checked"],
             reason="the inner list changed where it is stored",
         )

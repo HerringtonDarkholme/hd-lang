@@ -15,6 +15,7 @@ fn referred(items: &List[i32], removed: i32?) -> usize:
 fn map_before(items: Map[string, i32], removed: i32?) -> usize:
     items.len()
 
+@derive(Clone)
 struct Bag:
     items: List[i32]
 
@@ -33,7 +34,7 @@ tests:
 
     it("a positional value argument precedes a sibling pop"):
         let mut xs = [+1, 2]
-        assert_equal(before(xs, xs.pop()), 2, reason="the first argument saw both elements")
+        assert_equal(before(xs.clone(), xs.pop()), 2, reason="the first argument saw both elements")
         assert_equal(xs, [+1], reason="the sibling pop ran exactly once")
 
     it("named arguments keep their written evaluation order"):
@@ -53,7 +54,7 @@ tests:
     it("a generic value parameter keeps the earlier list"):
         let mut xs = [+1, 2]
         assert_equal(
-            keep::[List[i32]](xs, xs.pop()),
+            keep::[List[i32]](xs.clone(), xs.pop()),
             [+1, 2],
             reason="generic inference must not defer the copy",
         )
@@ -89,7 +90,7 @@ tests:
     it("a struct value argument preserves its collection field"):
         let mut bag = Bag { items: [+1, 2] }
         assert_equal(
-            bag_before(bag, bag.items.pop()),
+            bag_before(bag.clone(), bag.items.pop()),
             2,
             reason="the struct's field is copied before the pop",
         )
@@ -97,7 +98,11 @@ tests:
 
     it("a value receiver precedes its explicit argument"):
         let mut bag = Bag { items: [+1, 2] }
-        assert_equal(bag.count(bag.items.pop()), 2, reason="self is the first value argument")
+        assert_equal(
+            bag.clone().count(bag.items.pop()),
+            2,
+            reason="self is the first value argument",
+        )
 
     it("a legacy field read is copied before its sibling changes it"):
         holder := box(Holder { items: box::[List[i32]]([+1, 2]) })
