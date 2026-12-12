@@ -1,0 +1,19 @@
+# test: a function value a generic call returns from a list runs on an argument that lives as long as its written lifetime
+# Spec 07 Function Types: fn.type.lifetime.call.written.
+# expect-stdout: 42
+struct Point:
+    x: i32
+
+fn pick[F](fs: &List[F]) -> &F:
+    &fs[0]
+
+fn through_generic['a](fs: &List[fn(&'a Point) -> i32], p: &'a Point) -> i32:
+    pick(fs)(p) + fs[0](p)
+
+fn get_x(p: &Point) -> i32:
+    p.x
+
+pub fn main() -> void $ Console:
+    p := Point { x: 21 }
+    let fs: List[fn(&Point) -> i32] = [get_x]
+    println("${through_generic(&fs, &p)}")

@@ -3970,9 +3970,170 @@ impl Ck<'_, '_> {
                         push(k, Var::At(v, u32::from(l)));
                     }
                 }
-                None => {}
+                None => self.generic_result_parts(ls.pool, b, i, sig.ret, &path, stack),
             }
         }
+    }
+
+    /// The part `path` of call `i`'s result when the callee's declared
+    /// result `ret` reaches it only through one of its type parameters or
+    /// an associated type, as `fs[0]` does by `Index.index`'s
+    /// `&Self::Output` with `fs: &List[fn(&'a Point) -> T]`. The call's
+    /// instantiation gives that type one meaning, so the lifetimes a
+    /// function type in it writes are those of the arguments' parts of
+    /// the same type, and the part is traced on into each of them
+    /// (`fn.type.lifetime.call.written`). A part of an argument that has
+    /// the type by chance adds its lifetimes as well: more links, never
+    /// fewer. Cost: one walk of `path`, and of each argument type down
+    /// to its parts of that type, by [`Ck::parts_of_type`].
+    fn generic_result_parts(
+        &self,
+        pool: Types<'_>,
+        b: &Body,
+        i: usize,
+        ret: Ty,
+        path: &[Part],
+        stack: &mut Vec<Trace>,
+    ) {
+        let Some(&result) = b.ty.get(i) else { return };
+        let (mut decl, mut used, mut dv, mut uv) = (ret, result, None, None);
+        let mut split = None;
+        for j in 0..=path.len() {
+            if matches!(pool.get(decl), TyData::Param(_) | TyData::Assoc { .. }) {
+                split = Some(j);
+                break;
+            }
+            let Some(&part) = path.get(j) else { return };
+            match (
+                self.part_ty(pool, decl, part, &mut dv),
+                self.part_ty(pool, used, part, &mut uv),
+            ) {
+                (Some(d), Some(u)) => (decl, used) = (d, u),
+                _ => return,
+            }
+        }
+        let Some(split) = split else { return };
+        let tail = &path[split..];
+        let mut memo = HashMap::default();
+        for &a in b.call_args(i) {
+            let Some(t) = arg_ty(b, a) else { continue };
+            for at in self.parts_of_type(pool, t, used, &mut memo).0.iter() {
+                let full = at.iter().chain(tail).copied().collect();
+                stack.push(Trace::Value(a, full));
+            }
+        }
+    }
+
+    /// The type of part `part` of a value of type `t`, as [`fn_spot`]
+    /// steps; `variant` carries a variant step to its field step.
+    fn part_ty(&self, pool: Types<'_>, t: Ty, part: Part, variant: &mut Option<u32>) -> Option<Ty> {
+        match (part, pool.get(t)) {
+            (Part::Proj(Proj::Deref), TyData::Ref { inner, .. }) => Some(inner),
+            (Part::Proj(Proj::Variant(k)), _) => {
+                *variant = Some(k);
+                Some(t)
+            }
+            (Part::Proj(Proj::Elem(_)), TyData::Adt(AdtId::Declared(def), args))
+                if def == self.cx.names.known.list =>
+            {
+                pool.list_items(args).first().copied()
+            }
+            (Part::Result, TyData::Fn { result, .. }) => Some(result),
+            (Part::Proj(Proj::Field(j)), TyData::Adt(AdtId::Product { .. }, args)) => {
+                pool.list_items(args).get(j as usize).copied()
+            }
+            (Part::Proj(Proj::Field(j)), TyData::Adt(AdtId::Declared(def), args)) => {
+                let fields = match (&self.cx.lookup.item(def)?.data, variant.take()) {
+                    (ItemData::Struct(fs, _), None) => fs,
+                    (ItemData::Enum { variants, .. }, Some(k)) => &variants.get(k as usize)?.fields,
+                    _ => return None,
+                };
+                let f = fields.get(j as usize)?.ty;
+                Some(pool.subst_owner(f, def, pool.list_items(args)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The paths to each part of type `want` in a value of type `t`,
+    /// through references, list elements, tuple elements and struct and
+    /// variant fields; not into a part of type `want`, nor again into a
+    /// type being expanded: a type that holds itself repeats the parts
+    /// its first expansion finds. Each type's paths are memoized in
+    /// `memo`, unless a type being expanded cut them short (the second
+    /// result), so each type is expanded once outside such a cycle.
+    fn parts_of_type(
+        &self,
+        pool: Types<'_>,
+        t: Ty,
+        want: Ty,
+        memo: &mut HashMap<Ty, Option<Rc<Vec<Vec<Part>>>>>,
+    ) -> (Rc<Vec<Vec<Part>>>, bool) {
+        if t == want {
+            return (Rc::new(vec![Vec::new()]), false);
+        }
+        match memo.get(&t) {
+            Some(Some(found)) => return (found.clone(), false),
+            // A type that holds itself meets its own expansion as no
+            // part, and what is found under it then is no memo.
+            Some(None) => return (Rc::new(Vec::new()), true),
+            None => {}
+        }
+        crate::work::fn_input_trace();
+        memo.insert(t, None);
+        let mut steps: Vec<(Vec<Part>, Ty)> = Vec::new();
+        match pool.get(t) {
+            TyData::Ref { inner, .. } => steps.push((vec![Part::Proj(Proj::Deref)], inner)),
+            TyData::Adt(AdtId::Product { .. }, args) => {
+                for (j, &a) in pool.list_items(args).iter().enumerate() {
+                    steps.push((vec![Part::Proj(Proj::Field(w(j)))], a));
+                }
+            }
+            TyData::Adt(AdtId::Declared(def), args) if def == self.cx.names.known.list => {
+                if let Some(&a) = pool.list_items(args).first() {
+                    steps.push((vec![Part::Proj(Proj::Elem(hd_tir::ir::Ref(NONE)))], a));
+                }
+            }
+            TyData::Adt(AdtId::Declared(def), args) if def.get().is_some() => {
+                let args = pool.list_items(args);
+                let field = |f: &hd_resolve::Field| pool.subst_owner(f.ty, def, args);
+                match self.cx.lookup.item(def).map(|it| &it.data) {
+                    Some(ItemData::Struct(fs, _)) => {
+                        for (j, f) in fs.iter().enumerate() {
+                            steps.push((vec![Part::Proj(Proj::Field(w(j)))], field(f)));
+                        }
+                    }
+                    Some(ItemData::Enum { variants, .. }) => {
+                        for (k, v) in variants.iter().enumerate() {
+                            for (j, f) in v.fields.iter().enumerate() {
+                                let at = vec![
+                                    Part::Proj(Proj::Variant(w(k))),
+                                    Part::Proj(Proj::Field(w(j))),
+                                ];
+                                steps.push((at, field(f)));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        let (mut out, mut cut) = (Vec::new(), false);
+        for (at, inner) in steps {
+            let (found, inner_cut) = self.parts_of_type(pool, inner, want, memo);
+            cut |= inner_cut;
+            for tail in found.iter() {
+                out.push(at.iter().chain(tail).copied().collect());
+            }
+        }
+        let out = Rc::new(out);
+        if cut {
+            memo.remove(&t);
+        } else {
+            memo.insert(t, Some(out.clone()));
+        }
+        (out, cut)
     }
 
     /// The map a call of the function or method `sig` passes and returns
