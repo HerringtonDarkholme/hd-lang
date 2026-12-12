@@ -1,7 +1,7 @@
 # test: a generic instantiated at a bound trait value normalizes its projection
 # Rules: trait.dyn.member.other-with-opaque, trait.dyn.binding.signatures, trait.dyn.bound.reference-dispatch.
 # expect-stdout: 0
-trait Lookup:
+trait Lookup < ?Copy:
     type Key
     type Value
     fn find(self, key: Self::Key) -> Self::Value?

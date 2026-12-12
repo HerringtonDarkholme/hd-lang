@@ -1,10 +1,10 @@
 # test: bindings in a bound, a supertrait list, and a trait value type each fix a projection
 # Spec 09 Associated Types: trait.assoc.bound; Associated Type Bindings: trait.binding.scope; Binding Positions: trait.binding.positions-key; Supertrait Bindings: trait.binding.super.meaning.
-trait Feed:
+trait Feed < ?Copy:
     type Item
     fn next(&mut self) -> Self::Item?
 
-trait PriceFeed < Feed[Item = i32]:
+trait PriceFeed < ?Copy & Feed[Item = i32]:
     fn currency(self) -> string
 
 struct Ticker:

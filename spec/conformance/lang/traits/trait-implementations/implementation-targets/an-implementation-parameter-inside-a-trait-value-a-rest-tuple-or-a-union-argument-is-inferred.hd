@@ -5,13 +5,13 @@
 trait Bar[T]:
     fn get(&self) -> T
 
-trait Named:
+trait Named < ?Copy:
     fn name(&self) -> string
 
 struct ByTrait[X]:
     x: X
 
-struct ByRest[X]:
+struct ByRest[X < ?Copy]:
     x: X
 
 struct ByUnion[X]:
