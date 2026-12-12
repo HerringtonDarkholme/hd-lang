@@ -30,21 +30,24 @@ tests:
                 .Ok(cipher) =>
                     assert_equal(cipher.block_size(), 16, reason="block size")
                     assert_equal(
-                        cipher.encrypt_block(plain),
+                        cipher.encrypt_block(plain.clone()),
                         vector(ciphertext),
                         reason="FIPS encryption",
                     )
                     assert_equal(
-                        cipher.decrypt_block(vector(ciphertext)),
-                        plain,
+                        &cipher.decrypt_block(vector(ciphertext)),
+                        &plain,
                         reason="FIPS decryption",
                     )
                     assert_equal(
-                        cipher.encrypt_block(plain),
+                        cipher.encrypt_block(plain.clone()),
                         vector(ciphertext),
                         reason="key reused",
                     )
-            assert(round_trip(vector(key), plain) == .Ok(plain), reason="immutable block")
+            assert(
+                round_trip(vector(key), plain.clone()) == .Ok(plain.clone()),
+                reason="immutable block",
+            )
 
     it("invalid key sizes carry the rejected length"):
         for length in [0, 1, 15, 17, 23, 25, 31, 33]:

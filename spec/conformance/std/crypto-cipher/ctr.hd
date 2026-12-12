@@ -21,16 +21,16 @@ fn cipher() -> Toy:
 tests:
     it("non-Copy block, counter wrap, chunks and IV independence"):
         iv := [for _ in 0..8 => u8(255)]
-        stream := Ctr::[Toy].new(cipher(), iv)
+        stream := Ctr::[Toy].new(cipher(), iv.clone())
         plain := [for _ in 0..24 => u8(0)]
         whole := stream.xor_key_stream(plain)
-        assert_equal(iv, [for _ in 0..8 => u8(255)], reason="IV preserved")
-        split := Ctr::[Toy].new(cipher(), iv)
+        assert_equal(&iv, &[for _ in 0..8 => u8(255)], reason="IV preserved")
+        split := Ctr::[Toy].new(cipher(), iv.clone())
         let mut chunks = split.xor_key_stream([u8(0)])
         assert_equal(split.xor_key_stream([]), [], reason="empty chunk")
         for byte in split.xor_key_stream([for _ in 0..23 => u8(0)]):
             chunks.push(byte)
-        assert_equal(chunks, whole, reason="chunk boundary")
+        assert_equal(&chunks, &whole, reason="chunk boundary")
         for index in 0..8:
             assert_equal(whole[index], u8(255) ^ u8(index), reason="initial counter")
             assert_equal(whole[8 + index], u8(index), reason="wrapped counter")
