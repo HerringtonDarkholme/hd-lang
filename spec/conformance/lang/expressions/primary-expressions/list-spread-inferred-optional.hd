@@ -23,6 +23,6 @@ pub fn main() -> void $ Console:
     println(debug(after))
     let absent: string? = .None
     let mut words = ["old"]
-    snapshot := [absent, words..., replace(&mut words)]
+    snapshot := [absent, words.clone()..., replace(&mut words)]
     println(debug(snapshot))
     println(calls)

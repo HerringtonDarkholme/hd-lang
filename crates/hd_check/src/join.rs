@@ -469,6 +469,14 @@ impl Ck<'_, '_> {
         r
     }
 
+    /// A spread contributes its item type to the join; once the site
+    /// closes, the literal converts each item it yields
+    /// (`expr.list.spread.convert`).
+    /// Whether it joined: one that does not was reported.
+    pub(crate) fn join_spread(&mut self, got: Ty, var: Ty, n: NodeRef<'_>, what: &str) -> bool {
+        self.join_type(got, var, n, what)
+    }
+
     /// Joins a value's type into the site of `var`, or reports why it
     /// does not join. True when the value joined and takes a conversion
     /// when the site closes.

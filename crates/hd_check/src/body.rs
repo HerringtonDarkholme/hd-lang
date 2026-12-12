@@ -4577,7 +4577,7 @@ impl Ck<'_, '_> {
             if !matches!(pool.get(root), TyData::Infer(_)) || only.is_some_and(|o| o != root) {
                 continue;
             }
-            let Some((imp, target)) = self.literal_default(g.tref.trait_) else {
+            let Some((imp, target, _)) = self.literal_default(g.tref.trait_) else {
                 continue;
             };
             match picks.iter_mut().find(|(r, _)| *r == root) {
