@@ -6,7 +6,8 @@ pub fn map(entries: Map[string, i32]) -> string:
     "entries ${debug(entries)}"
 
 pub fn unicode(τιμές: List[i32]) -> string:
-    "${debug(τιμές)} and ${debug(τιμές)}"
+    αντίγραφο := τιμές.clone()
+    "${debug(αντίγραφο)} and ${debug(τιμές)}"
 
 pub fn bounded[T < Debug](items: List[T]) -> string:
     "${debug(items)}"

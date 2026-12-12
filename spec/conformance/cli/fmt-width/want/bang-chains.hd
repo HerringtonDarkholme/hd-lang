@@ -4,8 +4,8 @@ struct Request:
     parts: List[usize]
 
 impl Request:
-    fn with_header(self, name: string, value: string) -> Request:
-        self
+    fn with_header(&self, name: string, value: string) -> Request:
+        Request { value: self.value, parts: self.parts.clone() }
     fn send!(self) -> usize:
         self.value
     fn retry!(self, attempts: usize) -> Request:
