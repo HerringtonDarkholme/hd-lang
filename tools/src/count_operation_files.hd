@@ -263,19 +263,19 @@ tests:
         counts: *mut QueryCounts
 
     impl FsRead for TracedFs:
-        fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        fn read_text!(self, path: Path) -> Result[string, FsError]:
             self.counts.total += 1
             self.inner.read_text!(path)
-        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
             self.counts.total += 1
             self.inner.read_bytes!(path)
-        fn stat!(&self, path: Path) -> Result[FsEntry?, FsError]:
+        fn stat!(self, path: Path) -> Result[FsEntry?, FsError]:
             self.counts.total += 1
             self.inner.stat!(path)
-        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
             self.counts.total += 1
             self.inner.canonicalize!(path)
-        fn list_dir!(&self, path: Path) -> Result[List[FsEntry], FsError]:
+        fn list_dir!(self, path: Path) -> Result[List[FsEntry], FsError]:
             self.counts.total += 1
             self.counts.listings += 1
             self.inner.list_dir!(path)

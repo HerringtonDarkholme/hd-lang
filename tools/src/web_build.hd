@@ -377,19 +377,19 @@ tests:
         calls: *mut List[string]
 
     impl FsRead for TracedFs:
-        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
             self.calls.push("read_bytes")
             self.inner.read_bytes!(path)
-        fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        fn read_text!(self, path: Path) -> Result[string, FsError]:
             self.calls.push("read_text")
             self.inner.read_text!(path)
-        fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
             self.calls.push("list_dir")
             self.inner.list_dir!(path)
-        fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        fn stat!(self, path: Path) -> Result[Entry?, FsError]:
             self.calls.push("stat")
             self.inner.stat!(path)
-        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
             self.calls.push("canonicalize")
             self.inner.canonicalize!(path)
 
