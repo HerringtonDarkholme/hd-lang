@@ -204,7 +204,7 @@ See [std-cli.error.exit-help](spec/std/cli.md#r-std-cli.error.exit-help).
 ## `Cli`
 
 ```hd
-pub trait Cli:
+pub trait Cli < ?Copy:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void
     fn read(parsed: Parsed, arg: Arg) -> Result[Self, CliError]
     fn parser() -> *mut ArgParser
@@ -260,7 +260,7 @@ See [std-cli.positional.constructor](spec/std/cli.md#r-std-cli.positional.constr
 ## `Args`
 
 ```hd
-pub trait Args:
+pub trait Args < ?Copy:
     fn program(self) -> string
     fn list(self) -> List[string]
 ```

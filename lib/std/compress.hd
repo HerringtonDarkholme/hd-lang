@@ -246,7 +246,7 @@ impl Decompressor:
             .Gzip => 8usize
         if self.pending.len() < length:
             return .Ok(())
-        p := self.pending
+        p := &self.pending
         if self.format == .Zlib:
             stored := (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | u32(p[3])
             if stored != self.check:
@@ -275,7 +275,7 @@ impl Decompressor:
     ## The input bytes after the end of the stream.
     ## See [std-compress.decompressor.unused-data](../../spec/std/compress.md#r-std-compress.decompressor.unused-data).
     pub fn unused_data(&self) -> List[u8]:
-        if self.phase == DONE: self.pending else: []
+        if self.phase == DONE: self.pending.clone() else: []
 
 # The length of the zlib or gzip header at the start of `bytes`, `.None`
 # while it is incomplete, as RFC 1950 section 2.2 and RFC 1952 section

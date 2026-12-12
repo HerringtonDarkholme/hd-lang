@@ -168,7 +168,7 @@ impl ScriptedStream:
     ## Every byte written to the stream, in order.
     ## See [std-net.scripted.write](../../spec/std/net.md#r-std-net.scripted.write).
     pub fn written(&self) -> List[u8]:
-        self.bytes
+        self.bytes.clone()
 
     ## The timeout that `set_timeout` stored last, or `.None` before any call.
     ## See [std-net.scripted.timeout](../../spec/std/net.md#r-std-net.scripted.timeout).
@@ -199,7 +199,7 @@ impl TcpStream for ScriptedStream:
         if self.ended:
             return .Ok([])
         if self.next < self.reads.len():
-            chunk := self.reads[self.next]
+            chunk := &self.reads[self.next]
             if chunk.is_empty():
                 self.ended = true
                 return .Ok([])
@@ -414,7 +414,7 @@ impl ScriptedUdp:
     ## Every datagram sent, with its destination, in order.
     ## See [std-net.scripted.udp](../../spec/std/net.md#r-std-net.scripted.udp).
     pub fn sent(&self) -> List[Datagram]:
-        self.outgoing
+        self.outgoing.clone()
 
     ## Whether the socket is closed.
     ## See [std-net.scripted.closed-error](../../spec/std/net.md#r-std-net.scripted.closed-error).
@@ -435,7 +435,7 @@ impl UdpSocket for ScriptedUdp:
             return match self.error:
                 .Some(error) => .Err(error)
                 .None => .Err(.Other("ScriptedUdp has no more datagrams"))
-        datagram := self.incoming[self.next]
+        datagram := &self.incoming[self.next]
         self.next = self.next + 1
         .Ok(Datagram { bytes: datagram.bytes.take(max), host: datagram.host, port: datagram.port })
 
@@ -513,7 +513,7 @@ impl ScriptedNet:
     ## The address of every call, in order, the failed ones included; a lookup records the host alone.
     ## See [std-net.scripted.received-connect](../../spec/std/net.md#r-std-net.scripted.received-connect).
     pub fn received(&self) -> List[string]:
-        self.calls
+        self.calls.clone()
 
     # One connect of `host:port`: it records the address and takes the next
     # entry of the address's queue (r-std-net.scripted.queue).
@@ -533,8 +533,8 @@ impl ScriptedNet:
 impl Net for ScriptedNet:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]:
         self.calls.push(host)
-        match self.hosts.get(host):
-            .Some(addresses) => .Ok(addresses)
+        match self.hosts.get_ref(host):
+            .Some(addresses) => .Ok(addresses.clone())
             .None => .Err(.Dns(host))
 
     fn connect!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]:
@@ -562,8 +562,8 @@ impl Net for ScriptedNet:
 impl Debug for ScriptedStream:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("ScriptedStream")
-            .field("reads", self.reads)
-            .field("written", self.bytes)
+            .field("reads", &self.reads)
+            .field("written", &self.bytes)
             .field("closed", self.closed)
             .finish()
 
@@ -571,7 +571,7 @@ impl Debug for ScriptedStream:
 impl Debug for ScriptedListener:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("ScriptedListener")
-            .field("connections", self.connections)
+            .field("connections", &self.connections)
             .field("closed", self.closed)
             .finish()
 
@@ -579,8 +579,8 @@ impl Debug for ScriptedListener:
 impl Debug for ScriptedUdp:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("ScriptedUdp")
-            .field("incoming", self.incoming)
-            .field("sent", self.outgoing)
+            .field("incoming", &self.incoming)
+            .field("sent", &self.outgoing)
             .field("closed", self.closed)
             .finish()
 
@@ -595,9 +595,9 @@ impl Debug for ScriptedConnection:
 impl Debug for ScriptedNet:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("ScriptedNet")
-            .field("hosts", self.hosts)
-            .field("connections", self.connections)
-            .field("listeners", self.listeners)
-            .field("sockets", self.sockets)
-            .field("requested", self.calls)
+            .field("hosts", &self.hosts)
+            .field("connections", &self.connections)
+            .field("listeners", &self.listeners)
+            .field("sockets", &self.sockets)
+            .field("requested", &self.calls)
             .finish()

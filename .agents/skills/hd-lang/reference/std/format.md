@@ -121,7 +121,7 @@ See [std-format.debug.builder.types-value](spec/std/format.md#r-std-format.debug
 ### `DebugStruct.field`
 
 ```hd
-pub fn field[T < Debug](&mut self, name: string, value: T) -> &mut DebugStruct
+pub fn field[T < ?Copy & Debug](&mut self, name: string, value: T) -> &mut DebugStruct
 ```
 
 Adds one named field.
@@ -152,7 +152,7 @@ See [std-format.debug.builder.types-value](spec/std/format.md#r-std-format.debug
 ### `DebugTuple.field`
 
 ```hd
-pub fn field[T < Debug](&mut self, value: T) -> &mut DebugTuple
+pub fn field[T < ?Copy & Debug](&mut self, value: T) -> &mut DebugTuple
 ```
 
 Adds one positional field.
@@ -162,7 +162,7 @@ See [std-format.debug.builder.tuple](spec/std/format.md#r-std-format.debug.build
 ### `DebugTuple.named_field`
 
 ```hd
-pub fn named_field[T < Debug](&mut self, name: string, value: T) -> &mut DebugTuple
+pub fn named_field[T < ?Copy & Debug](&mut self, name: string, value: T) -> &mut DebugTuple
 ```
 
 Adds a named argument `name=value` after the positional fields.
@@ -193,7 +193,7 @@ See [std-format.debug.builder.types-value](spec/std/format.md#r-std-format.debug
 ### `DebugList.entry`
 
 ```hd
-pub fn entry[T < Debug](&mut self, value: T) -> &mut DebugList
+pub fn entry[T < ?Copy & Debug](&mut self, value: T) -> &mut DebugList
 ```
 
 Adds one item.
@@ -224,7 +224,11 @@ See [std-format.debug.builder.types-value](spec/std/format.md#r-std-format.debug
 ### `DebugMap.entry`
 
 ```hd
-pub fn entry[K < Debug, V < Debug](&mut self, key: K, value: V) -> &mut DebugMap
+pub fn entry[K < ?Copy & Debug, V < ?Copy & Debug](
+    &mut self,
+    key: K,
+    value: V,
+) -> &mut DebugMap
 ```
 
 Adds one key-value pair.

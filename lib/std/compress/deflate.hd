@@ -19,6 +19,7 @@
 # match reaches, then up to 64 KiB of new input. Hash heads and chains
 # hold window positions plus one, so 0 is empty; a slide moves the last
 # 32 KiB to the front and lowers every entry with it.
+use std.mem.replace
 use std.meta.inline
 use std.rt.{Buffer, copy, fill, load_u8, load_u32, load_u64, store_u8, store_u32}
 use std.compress.huffman_internal.{code_order, reverse}
@@ -161,9 +162,7 @@ impl Deflater:
 
     ## Moves the finished output bytes out.
     pub fn take(&mut self) -> List[u8]:
-        out := self.out
-        self.out = []
-        out
+        replace(&mut self.out, [])
 
     # Moves the last 32 KiB before the next byte to encode to the
     # window's front, and lowers the hash entries with them. Cost: one
@@ -604,9 +603,11 @@ impl Deflater:
             self.write_bits(if last: 3 else: 2, 3)
             if self.fixed.len() == 0:
                 self.fixed_codes()
-            lit := self.fixed
-            dist := self.fixed_dist
+            lit := replace(&mut self.fixed, [])
+            dist := replace(&mut self.fixed_dist, [])
             self.write_tokens(&lit, &dist)
+            self.fixed = lit
+            self.fixed_dist = dist
         else:
             self.write_bits(if last: 5 else: 4, 3)
             self.write_bits(u64(nlit - 257), 5)
@@ -1013,7 +1014,7 @@ fn code_lengths(freq: &List[u32], limit: u32) -> List[u8]:
 fn canonical(lengths: &List[u8]) -> List[u32]:
     let mut counts: List[u32] = zeros(16)
     for length in lengths:
-        counts[usize(length)] += 1
+        counts[usize(*length)] += 1
     counts[0] = 0
     let mut next: List[u32] = zeros(16)
     let code: u32 = 0
@@ -1022,7 +1023,7 @@ fn canonical(lengths: &List[u8]) -> List[u32]:
         next[l] = code
     let mut codes: List[u32] = []
     for length in lengths:
-        l := usize(length)
+        l := usize(*length)
         if l == 0:
             codes.push(0)
             continue

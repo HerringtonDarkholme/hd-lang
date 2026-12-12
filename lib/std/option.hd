@@ -11,7 +11,7 @@ use std.rt.{Ptr, address_of}
 impl[T < ?Copy] T?:
     ## `.Some` of `transform(value)` for a `.Some`, and `.None` for a `.None`.
     ## See [std-iter.option.map.fn-mut](../../spec/std/iter.md#r-std-iter.option.map.fn-mut).
-    pub fn map[U, F < ?Copy & FnMut(T) -> U](self, mut transform: F) -> U?:
+    pub fn map[U < ?Copy, F < ?Copy & FnMut(T) -> U](self, mut transform: F) -> U?:
         match self:
             .Some(value) => .Some(transform(value))
             .None => .None

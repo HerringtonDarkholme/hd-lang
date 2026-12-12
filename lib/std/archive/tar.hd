@@ -6,6 +6,7 @@
 # old GNU and star headers; the writer writes ustar, and a PAX record for a
 # field ustar cannot hold. Rust's `tar` names, Go's iteration: `next!`
 # returns a header, and the archive itself is the entry's `Read` source.
+use std.mem.replace
 use std.collections.Set
 use std.fs
 use std.fs.{EntryKind, FsError, FsRead, FsWrite}
@@ -236,7 +237,7 @@ impl[R < ?Copy & Read] Archive[R]:
                 continue
             if flag == 76 || flag == 75:
                 # `L` and `K`: a GNU long name or link target.
-                text := c_string(self.special!(raw.size, start)?, 0, usize(raw.size))
+                text := c_string(&self.special!(raw.size, start)?, 0, usize(raw.size))
                 if flag == 76:
                     long_name = .Some(text)
                 else:
@@ -434,7 +435,7 @@ fn parse_block(block: &List[u8], start: u64) -> Result[RawHeader, TarError]:
         high -= byte >> 7
     if stored != unsigned && i64(stored) != i64(unsigned) - i64(high * 256):
         return .Err(invalid)
-    let name = c_string(*block, 0, 100)
+    let name = c_string(block, 0, 100)
     # ustar and PAX have a 155-byte prefix; star a 131-byte one and its
     # trailer `tar\0`. GNU keeps times there, but Go 1.7 wrote a prefix
     # into a GNU header, read as one when the time field is not a number.
@@ -448,7 +449,7 @@ fn parse_block(block: &List[u8], start: u64) -> Result[RawHeader, TarError]:
     ):
         prefix_length = 155
     if prefix_length > 0:
-        prefix := c_string(*block, 345, prefix_length)
+        prefix := c_string(block, 345, prefix_length)
         if !prefix.is_empty():
             name = "$prefix/$name"
     size := numeric(block, 124, 12).ok_or(invalid)?
@@ -460,7 +461,7 @@ fn parse_block(block: &List[u8], start: u64) -> Result[RawHeader, TarError]:
         RawHeader {
             flag: block[156],
             name,
-            link: c_string(*block, 157, 100),
+            link: c_string(block, 157, 100),
             size: u64(size),
             mode: u32(mode & 0o7777),
             mtime: seconds_time(seconds, 0, start)?,
@@ -485,7 +486,7 @@ fn matches(block: &List[u8], at: usize, text: string) -> bool:
 
 # The text of a field up to its first NUL. A name that is not UTF-8 reads
 # with U+FFFD for each bad sequence.
-fn c_string(bytes: List[u8], at: usize, length: usize) -> string:
+fn c_string(bytes: &List[u8], at: usize, length: usize) -> string:
     let end = at
     while end < at + length && end < bytes.len() && bytes[end] != 0:
         end += 1
@@ -640,7 +641,7 @@ fn through_link(parts: &List[string], links: &Set[string]) -> bool:
         return false
     let prefix = ""
     for piece in parts:
-        prefix = if prefix.is_empty(): piece else: "$prefix/$piece"
+        prefix = if prefix.is_empty(): *piece else: "$prefix/$piece"
         if links.contains(&prefix):
             return true
     false
@@ -682,8 +683,7 @@ impl[W < ?Copy & Write] Builder[W]:
         header: Header,
         body: &mut B,
     ) -> Result[void, TarError]:
-        let mut out = self.pending
-        self.pending = []
+        let mut out = replace(&mut self.pending, [])
         encode_header(&mut out, &header)
         size := match header.kind:
             .File => header.size

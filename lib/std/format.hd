@@ -270,10 +270,10 @@ pub struct DebugStruct:
 impl DebugStruct:
     ## Adds one named field.
     ## See [std-format.debug.builder.struct](../../spec/std/format.md#r-std-format.debug.builder.struct).
-    pub fn field[T < Debug](&mut self, name: string, value: T) -> &mut DebugStruct:
+    pub fn field[T < ?Copy & Debug](&mut self, name: string, value: T) -> &mut DebugStruct:
         self.part(name, value, dbg_nested::[T])
 
-    fn part[T](
+    fn part[T < ?Copy](
         &mut self,
         name: string,
         value: T,
@@ -304,10 +304,14 @@ pub struct DebugTuple:
 impl DebugTuple:
     ## Adds one positional field.
     ## See [std-format.debug.builder.tuple](../../spec/std/format.md#r-std-format.debug.builder.tuple).
-    pub fn field[T < Debug](&mut self, value: T) -> &mut DebugTuple:
+    pub fn field[T < ?Copy & Debug](&mut self, value: T) -> &mut DebugTuple:
         self.part(value, dbg_nested::[T])
 
-    fn part[T](&mut self, value: T, show: fn(T, *mut DebugWriter) -> void) -> &mut DebugTuple:
+    fn part[T < ?Copy](
+        &mut self,
+        value: T,
+        show: fn(T, *mut DebugWriter) -> void,
+    ) -> &mut DebugTuple:
         if self.shown:
             self.out.tuple_item(self.count)
             show(value, self.out)
@@ -319,10 +323,10 @@ impl DebugTuple:
     # the positional fields of a call, as in `Shape.Mixed(1, label="a")`.
     ## Adds a named argument `name=value` after the positional fields.
     ## See [std-format.debug.builder.named-field](../../spec/std/format.md#r-std-format.debug.builder.named-field).
-    pub fn named_field[T < Debug](&mut self, name: string, value: T) -> &mut DebugTuple:
+    pub fn named_field[T < ?Copy & Debug](&mut self, name: string, value: T) -> &mut DebugTuple:
         self.named_part(name, value, dbg_nested::[T])
 
-    fn named_part[T](
+    fn named_part[T < ?Copy](
         &mut self,
         name: string,
         value: T,
@@ -353,7 +357,7 @@ pub struct DebugList:
 impl DebugList:
     ## Adds one item.
     ## See [std-format.debug.builder.list](../../spec/std/format.md#r-std-format.debug.builder.list).
-    pub fn entry[T < Debug](&mut self, value: T) -> &mut DebugList:
+    pub fn entry[T < ?Copy & Debug](&mut self, value: T) -> &mut DebugList:
         if self.shown && self.out.entry_item(self.count, "["):
             value.debug(self.out)
             self.out.end_item()
@@ -377,7 +381,11 @@ pub struct DebugMap:
 impl DebugMap:
     ## Adds one key-value pair.
     ## See [std-format.debug.builder.map](../../spec/std/format.md#r-std-format.debug.builder.map).
-    pub fn entry[K < Debug, V < Debug](&mut self, key: K, value: V) -> &mut DebugMap:
+    pub fn entry[K < ?Copy & Debug, V < ?Copy & Debug](
+        &mut self,
+        key: K,
+        value: V,
+    ) -> &mut DebugMap:
         if self.shown && self.out.entry_item(self.count, "{"):
             key.debug(self.out)
             self.out.write(": ")
@@ -696,7 +704,7 @@ impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E]:
             .Err(error) => out.debug_tuple("Result.Err").field(error).finish()
 
 # Keep handwritten Debug: render logical entries as collection syntax rather than storage fields.
-impl[K < Debug & Eq & Hash, V < Debug] Debug for Map[K, V]:
+impl[K < Copy & Debug & Eq & Hash, V < ?Copy & Debug] Debug for Map[K, V]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut map = out.debug_map()
         for (key, value) in self:
@@ -799,7 +807,7 @@ fn dbg_column(columns: &List[usize], at: usize) -> usize:
 # The text of `value`, written by `show`, after `width` columns of its line:
 # compact when the line fits in 80 columns, else pretty
 # (spec/lang/10-modules.md#r-module.dbg.layout).
-fn dbg_layout[T](width: usize, value: T, show: fn(T, *mut DebugWriter) -> void) -> string:
+fn dbg_layout[T < Copy](width: usize, value: T, show: fn(T, *mut DebugWriter) -> void) -> string:
     # Boxed because Debug builder values store each writer in pointer fields.
     compact := box(dbg_writer(false))
     show(value, compact)
@@ -846,13 +854,13 @@ fn repl_text[T](value: T, width: usize) -> string:
     debug_texts((value,), [width])[0]
 
 # A part whose type implements `Debug`, inside a generated printer.
-fn dbg_nested[T < Debug](value: T, out: *mut DebugWriter) -> void:
+fn dbg_nested[T < ?Copy & Debug](value: T, out: *mut DebugWriter) -> void:
     value.debug(out)
 
 # Select an ordinary hd printer. Only this private body's type-directed
 # selection is compiler supplied; it never renders or traverses a value.
 @intrinsic("dbg_printer")
-fn dbg_printer[T]() -> fn(T, *mut DebugWriter) -> void:
+fn dbg_printer[T < ?Copy]() -> fn(T, *mut DebugWriter) -> void:
     panic("intrinsic")
 
 fn dbg_option_printer[T](value: T?, out: *mut DebugWriter) -> void:
@@ -1084,7 +1092,11 @@ impl[S < ?Copy] Walker[S] for DebugNamed[S]:
 
     # A rest member is one `List[T]` member (annot.walk.rest.default),
     # which needs `T < Debug` here, as `member` needs `F < Debug`.
-    fn rest[T < Debug](&mut self, h: Field[S, List[T]], items: &List[T]) -> Result[void, never]:
+    fn rest[T < ?Copy & Debug](
+        &mut self,
+        h: Field[S, List[T]],
+        items: &List[T],
+    ) -> Result[void, never]:
         self.member(h, items)
 
     fn member[F < ?Copy & Debug](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
