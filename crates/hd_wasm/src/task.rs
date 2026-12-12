@@ -62,15 +62,9 @@ pub enum HostArg {
     /// A structured value, encoded in the exchange buffer after the ones
     /// before it (`boundary.rs`).
     Buf(LTy),
-    /// A local reference to a list of numbers, for a C provider
-    /// (`module.host.package.c-references`): its value is the list
-    /// place's address, and the import takes the elements' address and
-    /// the length. A `&mut` one first makes the buffer the place's own
-    /// with this element's `rt:list_unique`, so C writes no other holder's
-    /// elements.
-    List(Option<crate::rt::Elem>),
     /// A local reference to a sequence of numbers that crosses through
-    /// `AsSpan` (`module.boundary.sequence`), for a C provider: its value
+    /// `AsSpan` (`module.boundary.sequence`, `module.host.package.c-references`),
+    /// for a C provider: its value
     /// is the place's address, which `span_base` and `span_len` (these
     /// instances) take for the elements' address and the length. The
     /// sequence has one owner, so a `&mut` one is written in place.
@@ -84,7 +78,7 @@ impl HostArg {
             HostArg::Str => vec![Val::I32, Val::I32],
             HostArg::Scalar(v) => vec![*v],
             HostArg::Buf(b) => b.vals(),
-            HostArg::List(_) | HostArg::Span(_) => vec![Val::I32],
+            HostArg::Span(_) => vec![Val::I32],
         }
     }
 }
@@ -2180,17 +2174,20 @@ fn idle_block(m: &Module) -> Func {
     f
 }
 
-// A homogeneous all frame owns its task list, a result buffer whose
-// published length stays zero until complete, per-child initialized bits,
-// and a compact 31-way waker tree. Internal nodes summarize ready branches;
-// draining set bits visits no unwoken sibling. Wasm32 bounds depth to seven.
+// A homogeneous all frame holds a count on the object that owns its tasks
+// (std boxes the list) and reads them at their span's base; it owns a
+// result room (std's `room`: count 1, descriptor 0) that it hands over
+// once complete, per-child initialized bits, and a compact 31-way waker
+// tree. Internal nodes summarize ready branches; draining set bits visits
+// no unwoken sibling. Wasm32 bounds depth to seven.
 const ALL_TASKS: u64 = 24;
 const ALL_RESULTS: u64 = 28;
 const ALL_LEFT: u64 = 32;
 const ALL_LEN: u64 = 36;
 const ALL_COUNT: u64 = 40;
 const ALL_NODES: u64 = 44;
-const ALL_CELLS: u32 = 48;
+const ALL_OWNER: u64 = 48;
+const ALL_CELLS: u32 = 52;
 const ALL_NODE_SIZE: u32 = 16;
 const ALL_LEAF: i32 = i32::MIN;
 
@@ -2221,11 +2218,7 @@ fn all_child(f: &mut Func, frame: u32, index: u32) {
     f.get(index);
     f.mul(4);
     f.op(Instruction::I32Add);
-    f.op(Instruction::I32Load(mem(
-        HEAP,
-        u64::from(crate::rt::LIST_ELEMS),
-        2,
-    )));
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
 }
 
 pub fn all_for(f: &mut Func, end: u32, mut body: impl FnMut(&mut Func, u32)) {
@@ -2247,8 +2240,10 @@ fn all_done(f: &mut Func, index: u32, state: i32) {
     f.op(Instruction::I32Store(mem(HEAP, ALL_LEFT, 2)));
 }
 
+/// [`Helper::All`] part 0: `(owner, base, len) -> frame`, the frame over
+/// the `len` tasks at `base`, which counted object `owner` keeps alive.
 fn all_cold(m: &Module, elem: &Elem) -> Func {
-    let mut f = m.func("rt:all_cold", vec![Val::I32], vec![Val::I32]);
+    let mut f = m.func("rt:all_cold", vec![Val::I32; 3], vec![Val::I32]);
     let [n, count, width, previous, offset, row, base, children, at] = f.locals([
         Val::I32,
         Val::I32,
@@ -2260,12 +2255,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
         Val::I32,
         Val::I32,
     ]);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(
-        HEAP,
-        u64::from(crate::rt::LIST_LEN),
-        2,
-    )));
+    f.get(2);
     f.set(n);
     // No overflowing n+30: quotient plus a nonzero remainder.
     f.get(n);
@@ -2370,14 +2360,15 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Store(mem(HEAP, ALL_NODES, 2)));
-    f.get(at);
-    f.get(0);
-    f.op(Instruction::I32Store(mem(HEAP, ALL_TASKS, 2)));
+    for (k, field) in [(0, ALL_OWNER), (1, ALL_TASKS)] {
+        f.get(at);
+        f.get(k);
+        f.op(Instruction::I32Store(mem(HEAP, field, 2)));
+    }
     f.get(0);
     f.helper(Helper::RetainAny);
     f.get(at);
-    f.get(n);
-    f.helper(Helper::ListBuf { elem: elem.clone() });
+    results_room(&mut f, n, elem.size);
     f.op(Instruction::I32Store(mem(HEAP, ALL_RESULTS, 2)));
     // Build leaf metadata, then successive parent levels. Children at each
     // level are contiguous, so ctz traversal preserves input order.
@@ -2478,6 +2469,37 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::End);
     f.get(at);
     f
+}
+
+/// Pushes a new room for local `n`'s results of `size` bytes each, laid
+/// out as std's `room` makes one (a block whose header counts 1 and has
+/// descriptor 0, the values at its payload), or 0 when it holds no bytes.
+/// std takes it over as a run (`run_of_room`); a release frees it.
+fn results_room(f: &mut Func, n: u32, size: u32) {
+    let bytes = f.local(Val::I64);
+    f.get(n);
+    f.op(Instruction::I64ExtendI32U);
+    f.op(Instruction::I64Const(i64::from(size)));
+    f.op(Instruction::I64Mul);
+    f.set(bytes);
+    f.get(bytes);
+    f.op(Instruction::I64Const(0xfffe_0000));
+    f.op(Instruction::I64GtU);
+    f.op(Instruction::If(BlockType::Empty));
+    panic(f, "heap-exhausted: a buffer does not fit the heap");
+    f.op(Instruction::End);
+    f.get(bytes);
+    f.op(Instruction::I64Eqz);
+    f.op(Instruction::If(BlockType::Result(
+        wasm_encoder::ValType::I32,
+    )));
+    f.i32(0);
+    f.op(Instruction::Else);
+    f.get(bytes);
+    f.op(Instruction::I32WrapI64);
+    crate::rt::push_desc(f, None, false);
+    f.helper(Helper::New);
+    f.op(Instruction::End);
 }
 
 fn all_init(m: &Module) -> Func {
@@ -2647,8 +2669,6 @@ fn all_node_poll(m: &Module, elem: &Elem) -> Func {
         f.u32(elem.size);
         f.op(Instruction::I32Mul);
         f.op(Instruction::I32Add);
-        f.u32(crate::rt::LIST_ELEMS);
-        f.op(Instruction::I32Add);
         f.set(result);
         f.store_locals(result, &elem.leaves, tmp.iter().copied());
         all_done(f, index, 1);
@@ -2756,13 +2776,6 @@ fn all_poll(m: &Module, elem: &Elem) -> Func {
     flags_or(&mut f, 0, DONE);
     all_field(&mut f, 0, ALL_RESULTS);
     f.set(buffer);
-    f.get(buffer);
-    all_field(&mut f, 0, ALL_LEN);
-    f.op(Instruction::I32Store(mem(
-        HEAP,
-        u64::from(crate::rt::LIST_LEN),
-        2,
-    )));
     f.get(0);
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, ALL_RESULTS, 2)));
@@ -2887,8 +2900,6 @@ fn all_drop(m: &Module, elem: &Elem) -> Func {
             f.u32(elem.size);
             f.op(Instruction::I32Mul);
             f.op(Instruction::I32Add);
-            f.u32(crate::rt::LIST_ELEMS);
-            f.op(Instruction::I32Add);
             f.set(address);
             let values = f.load_locals(address, &elem.leaves);
             let off = elem.leaves.first().map_or(0, |l| l.offset) - elem.counted.first_offset();
@@ -2911,7 +2922,7 @@ fn all_drop(m: &Module, elem: &Elem) -> Func {
     }
     f.get(buffer);
     f.helper(Helper::ReleaseRef);
-    all_field(&mut f, 0, ALL_TASKS);
+    all_field(&mut f, 0, ALL_OWNER);
     f.helper(Helper::ReleaseRef);
     all_field(&mut f, 0, ALL_COUNT);
     f.set(count);
@@ -2923,10 +2934,15 @@ fn all_drop(m: &Module, elem: &Elem) -> Func {
     f
 }
 
-/// The list a race frame holds: its buffer's address at its first field.
-const RACE_LIST: u32 = F_SAVED;
+/// The counted object that owns a race frame's tasks (std boxes the
+/// list), which the frame holds with a count of its own.
+const RACE_OWNER: u32 = F_SAVED;
+/// The address of the race's first task in its owner's span.
+const RACE_BASE: u32 = F_SAVED + 4;
+/// The number of tasks.
+const RACE_LEN: u32 = F_SAVED + 8;
 /// Where a race frame keeps its winner's value while losers settle.
-const RACE_WIN: u32 = F_SAVED + 8;
+const RACE_WIN: u32 = F_SAVED + 16;
 
 /// Each value of a race's result with its offset in the frame, and the
 /// frame's payload size.
@@ -2942,11 +2958,12 @@ fn race_area(results: &[Val]) -> (Vec<(u32, Val)>, u32) {
     (out, at.div_ceil(8) * 8)
 }
 
-/// [`Helper::Race`] part 0: `(list) -> frame`, `race!`'s frame over its
-/// list of tasks, which it holds with a count of its own.
+/// [`Helper::Race`] part 0: `(owner, base, len) -> frame`, `race!`'s
+/// frame over the `len` tasks at `base`, which counted object `owner`
+/// keeps alive; the frame holds the owner with a count of its own.
 fn race_cold(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func {
     let (_, size) = race_area(results);
-    let mut f = m.func("rt:race_cold", vec![Val::I32], vec![Val::I32]);
+    let mut f = m.func("rt:race_cold", vec![Val::I32; 3], vec![Val::I32]);
     let drop = Sym::Helper(Helper::RaceDrop {
         results: results.to_vec(),
         counted: counted.clone(),
@@ -2961,9 +2978,11 @@ fn race_cold(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func 
     f.table_slot(Sym::Helper(h(1)));
     f.op(Instruction::I32Store(mem(HEAP, F_POLL, 2)));
     cancel_slot(&mut f, m, fr, Sym::Helper(h(2)));
-    f.get(fr);
-    f.get(0);
-    f.op(Instruction::I32Store(mem(HEAP, u64::from(RACE_LIST), 2)));
+    for (k, at) in [(0, RACE_OWNER), (1, RACE_BASE), (2, RACE_LEN)] {
+        f.get(fr);
+        f.get(k);
+        f.op(Instruction::I32Store(mem(HEAP, u64::from(at), 2)));
+    }
     f.get(0);
     f.helper(Helper::RetainAny);
     f.get(fr);
@@ -2974,25 +2993,16 @@ fn race_cold(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func 
 /// and leaves the list's length in local `n`.
 fn race_task(f: &mut Func, i: u32) {
     f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_LIST), 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_BASE), 2)));
     f.get(i);
     f.mul(4);
     f.op(Instruction::I32Add);
-    f.op(Instruction::I32Load(mem(
-        HEAP,
-        u64::from(crate::rt::LIST_ELEMS),
-        2,
-    )));
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
 }
 
 fn race_len(f: &mut Func) {
     f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_LIST), 2)));
-    f.op(Instruction::I32Load(mem(
-        HEAP,
-        u64::from(crate::rt::LIST_LEN),
-        2,
-    )));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_LEN), 2)));
 }
 
 /// Cancels every task of the race frame in local 0 in list order, but the
@@ -3137,13 +3147,13 @@ fn race_cancel(m: &Module) -> Func {
     f
 }
 
-/// [`Helper::RaceDrop`]: one count less on the list, and on a winner's
+/// [`Helper::RaceDrop`]: one count less on the tasks' owner, and on a winner's
 /// value that no poll handed out.
 fn race_drop(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func {
     let (area, _) = race_area(results);
     let mut f = m.func("rt:race_drop", vec![Val::I32], vec![]);
     f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_LIST), 2)));
+    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_OWNER), 2)));
     f.helper(Helper::ReleaseRef);
     if counted.counts() {
         f.get(0);

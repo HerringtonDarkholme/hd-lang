@@ -337,6 +337,14 @@ pub fn run_of_room[T < ?Copy](address: usize, len: usize) -> Run[T]:
         end: len,
     }
 
+## The room of `run` and how many values it holds, when the run still holds every value it was made with, else `.None`: the caller then owns them and the room, and the run holds none.
+pub fn room_of_run[T < ?Copy](run: &mut Run[T]) -> (Buffer[T], usize)?:
+    if run.at != 0:
+        return .None
+    len := run.end
+    run.at = len
+    .Some((run.buffer.take(), len))
+
 impl[T < ?Copy] Run[T]:
     ## The place of the first value the run still holds.
     ## See [module.rt.run.rest](../../../spec/lang/10-modules.md#r-module.rt.run.rest).

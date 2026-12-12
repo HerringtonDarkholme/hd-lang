@@ -75,6 +75,66 @@ fn storage(h: hd_base::Hash128, k: usize, v: Val) -> crate::module::Global {
 }
 
 impl Em<'_, '_, '_> {
+    /// The constant `r` stands for through identity coercions, newtype
+    /// wraps and newtype field reads ([`constant_origin`]).
+    pub(super) fn scalar_constant(&mut self, r: u32) -> Option<u32> {
+        if Ref(r).as_inst().is_none() {
+            return (r != NONE).then_some(r);
+        }
+        let mut origins = std::mem::take(&mut self.scalar_constants);
+        let constant = constant_origin(&mut origins, r, |i| {
+            let [a, record] = self.b.data[i as usize];
+            match self.b.tags[i as usize] {
+                Tag::Coerce
+                    if self.b.record(record).first() == Some(&(Coercion::Identity as u32)) =>
+                {
+                    Some(a)
+                }
+                Tag::NewStruct if self.newtype(self.ty(i)) => {
+                    let [base] = self.b.record(record) else {
+                        return None;
+                    };
+                    Some(*base)
+                }
+                Tag::Read => {
+                    let (base, step) = self.b.read_step(i as usize)?;
+                    // A newtype's value-root field is an immutable identity,
+                    // unlike a local or any dereferenced place (ir::Place::writable).
+                    (matches!(step, hd_tir::ir::Step::Field(0)) && self.newtype(self.ty_of(base)))
+                        .then_some(base)
+                }
+                _ => None,
+            }
+        });
+        self.scalar_constants = origins;
+        constant
+    }
+
+    /// Source `s` of a `t` value for the place that consumes it: an operand
+    /// at its only use moves its count there ([`Em::take`]), any other
+    /// value is a copy with counts of its own ([`Em::copy_locals`]).
+    pub(super) fn retain_src(&mut self, s: &Src, t: Ty) -> StageResult<Src> {
+        match s {
+            Src::Ref(r) => self.consumed(*r),
+            Src::Locals(ls) => Ok(Src::Locals(self.copy_locals(ls, t)?)),
+        }
+    }
+
+    /// The layout of a `t` value stored in a run of them in a room: its
+    /// size and leaves, how it counts, and whether a block holding such
+    /// values takes part in cycle collection.
+    pub(super) fn elem_of(&mut self, t: Ty) -> StageResult<Elem> {
+        let m = crate::layout::mem(self.pool(), self.env(), t)?;
+        Ok(Elem {
+            size: m.size,
+            leaves: m.leaves,
+            counted: crate::rt::counted_of(self.input, self.m, t)?,
+            parts: Vec::new(),
+            cyclic: self.cyclic_holding(&[t]),
+            leaf: crate::rt::leaf_object(self.input, t)?,
+        })
+    }
+
     pub(super) fn kind(&self, t: Ty) -> Kind {
         kind(self.pool(), self.env(), t)
     }

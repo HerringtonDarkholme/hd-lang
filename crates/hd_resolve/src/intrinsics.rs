@@ -92,6 +92,10 @@ const REF_MUT: Kind = Kind::Ref {
     mutable: true,
     counted: false,
 };
+const COUNTED: Kind = Kind::Ref {
+    mutable: false,
+    counted: true,
+};
 const COUNTED_MUT: Kind = Kind::Ref {
     mutable: true,
     counted: true,
@@ -301,21 +305,19 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     (
         "string_from_bytes",
         &[
-            s(0, &[LIST], STR),
             s(0, &[Named("Buffer"), USIZE], STR),
             s(0, &[STR, USIZE, USIZE], STR),
         ],
     ),
     ("string_lower", &[s(0, &[STR], STR)]),
-    ("string_to_bytes", &[s(0, &[STR], LIST)]),
     ("string_upper", &[s(0, &[STR], STR)]),
     ("stub_as", &[s(1, &[COUNTED_MUT], COUNTED_MUT)]),
     ("task_abandon", &[s(1, &[SUSPEND], VOID)]),
-    ("task_all_frame", &[s(1, &[LIST], SUSPEND)]),
+    ("task_all_frame", &[s(1, &[COUNTED, PTR, USIZE], SUSPEND)]),
     ("task_cleanup_frame", &[s(1, &[SUSPEND], SUSPEND)]),
     ("task_idle_hook", &[s(0, &[Fn], VOID)]),
     ("task_pending_frame", &[s(1, &[], SUSPEND)]),
-    ("task_race_frame", &[s(1, &[LIST], SUSPEND)]),
+    ("task_race_frame", &[s(1, &[COUNTED, PTR, USIZE], SUSPEND)]),
     ("task_step_frame", &[s(0, &[LIST], SUSPEND)]),
     ("task_thread_frame", &[s(0, &[USIZE, U32], SUSPEND)]),
     ("task_wait_cell", &[s(0, &[], COUNTED_MUT)]),

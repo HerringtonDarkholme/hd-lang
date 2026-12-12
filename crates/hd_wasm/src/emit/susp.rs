@@ -269,15 +269,18 @@ pub(super) struct AllPoint {
 pub const FRAME: u32 = 0;
 
 impl Em<'_, '_, '_> {
-    /// The homogeneous list frame, unlike the fixed-arity tuple point.
+    /// The homogeneous list frame, unlike the fixed-arity tuple point:
+    /// `task_all_frame[T](owner, base, len)` over the `len` tasks at
+    /// `base: Ptr[Suspend[T]]`, which counted object `owner` keeps alive.
     pub(super) fn all_frame(&mut self, i: u32, args: &[u32]) -> StageResult<()> {
-        // ruled out: no task list. Lowering checks the declaration
-        // against the intrinsic table (`hd_resolve::intrinsics`), whose
-        // `task_all_frame` takes one `List`: `[T](List[Suspend[T]])`.
-        let tasks = args[0];
-        let inner = self.susp_inner(self.ty_of(i));
-        let (_, elem) = self.elem(inner)?;
-        self.comp(tasks, 0)?;
+        // ruled out: lowering checks the declaration against the intrinsic
+        // table (`hd_resolve::intrinsics`), whose `task_all_frame` takes
+        // three arguments, the second a `Ptr`.
+        let inner = self.susp_inner(self.ptr_target(self.ty_of(args[1])));
+        let elem = self.elem_of(inner)?;
+        for &a in &args[..3] {
+            self.comp(a, 0)?;
+        }
         self.f.helper(Helper::All { part: 0, elem });
         self.store(i)
     }

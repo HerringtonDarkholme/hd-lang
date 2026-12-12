@@ -33,6 +33,7 @@ use std.rt.{
     Ptr,
     Run,
     address_of,
+    room_of_run,
     copy_bytes,
     load_u32,
     load_u8,
@@ -1299,6 +1300,14 @@ pub fn list_extend_run[T < ?Copy](items: &mut List[T], run: Run[T]) -> void:
     count := run.remaining()
     if count == 0:
         return
+    # An empty list takes a whole run's room as its own, with no copy.
+    if items.len == 0:
+        match room_of_run(&mut run):
+            .Some(whole) =>
+                items.buffer = whole._0
+                items.len = whole._1
+                return
+            .None => pass
     items.reserve(count)
     copy_bytes(items.buffer.at(items.len).address, run.rest().address, count * size_of::[T]())
     items.len += count
