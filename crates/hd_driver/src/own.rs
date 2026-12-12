@@ -3266,6 +3266,13 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
             TyList::EMPTY,
         )))
     }
+    fn fact_builder(&self) -> Option<hd_mono::facts::Builder> {
+        let b = &self.run.known.boundary;
+        Some(hd_mono::facts::Builder {
+            start: b.list_with_capacity,
+            push: b.push,
+        })
+    }
     fn fact_type_hash(&self, ty: Ty) -> Hash128 {
         let names = self.run.names();
         hd_mono::layout::canon(
@@ -3322,18 +3329,21 @@ impl Env<'_> {
         slot: Option<usize>,
     ) -> StageResult<Option<Body>> {
         use hd_tir::ir::{
-            Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, TirBuilder, local_flags,
+            ChoiceKind, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, TirBuilder,
+            local_flags, ref_word,
         };
-        if def != self.run.known.fact_find {
+        let known = &self.run.known;
+        if !known.is_fact_lookup(def) {
             return Ok(None);
         }
+        // `find` reads the fact out; `find_ref` returns the reference.
+        let reads = def == known.fact_find;
         let Some((raw, _)) = self.checked_body(def) else {
             return Ok(None);
         };
         let pool = &self.run.pool;
-        let raw = hd_mono::instantiate(pool, self, def, args, Cow::Borrowed(raw), &|t, s, a| {
-            InlineEnv::select_choice(self, t, s, a)
-        });
+        let pick = |t, s, a| InlineEnv::select_choice(self, t, s, a);
+        let raw = hd_mono::instantiate(pool, self, def, args, Cow::Borrowed(raw), &pick);
         let Some(receiver_ty) = hd_tir::own::params(&raw)
             .first()
             .and_then(|&p| raw.local_ty.get(p as usize))
@@ -3377,47 +3387,72 @@ impl Env<'_> {
                     variant: None,
                     field: Some(0),
                 })?;
-                let elem_ty = pool.sole_arg(field_ty, self.run.known.list)?;
-                let ref_ty = pool.sole_arg(downcast_ty, self.run.known.option)?;
-                let ty = pool.sole_arg(ret, self.run.known.option)?;
-                Some((callee, downcast_ty, recv_ty, field_ty, elem_ty, ref_ty, ty))
+                let elem_ty = pool.sole_arg(field_ty, known.list)?;
+                Some((callee, downcast_ty, recv_ty, field_ty, elem_ty))
             };
-            let Some((callee, downcast_ty, recv_ty, field_ty, elem_ty, ref_ty, ty)) = shape()
-            else {
+            let Some((callee, downcast_ty, recv_ty, field_ty, elem_ty)) = shape() else {
                 return Ok(None);
             };
-            let this = b.get(this, receiver_ty, syn);
-            let items = if borrowed {
-                let place = b.place(&Place {
-                    root: PlaceRoot::Value(this),
-                    proj: vec![Proj::Deref, Proj::Field(0)],
-                });
-                b.emit(Tag::Read, place, ReadMode::Use as u32, field_ty, syn)
+            // `Index::index(&self.items, slot)`: the context proves the
+            // literal list complete and the fact in this slot; the index
+            // keeps its one bounds check.
+            let mut proj = if borrowed {
+                vec![Proj::Deref]
             } else {
-                b.field(this, 0, field_ty, syn)
+                Vec::new()
             };
-            let index = b.const_value(Ty::prim(hd_types::Prim::Usize), slot as u64);
-            let item = b.element(items, index, elem_ty, syn);
-            // The context proves the complete literal list and this slot.
-            b.body_mut().uncheck_elem(item.0 as usize, 0);
-            let receiver = b.coerce(Coercion::Weaken, NONE, item, recv_ty, syn);
-            let found = b.call(&callee, &[receiver], Providers::None, downcast_ty, syn);
-            let reference = b.payload(found, 1, 0, ref_ty, syn);
+            proj.push(Proj::Field(0));
             let place = b.place(&Place {
-                root: PlaceRoot::Value(reference),
+                root: PlaceRoot::Local(this),
+                proj,
+            });
+            let items_ref = pool.reference(field_ty, false, false);
+            let items = b.emit(Tag::Ref, place, ref_word::LOCAL, items_ref, syn);
+            let usize_ty = Ty::prim(hd_types::Prim::Usize);
+            let index = b.const_value(usize_ty, slot as u64);
+            let index_call = Callee::TraitMethod {
+                trait_: known.index,
+                method: known.index_method,
+                self_ty: field_ty,
+                targs: pool.list(&[usize_ty]),
+                choice: (ChoiceKind::Bound, 0),
+            };
+            let elem_ref = pool.reference(elem_ty, false, false);
+            let at = b.call(&index_call, &[items, index], Providers::None, elem_ref, syn);
+            let place = b.place(&Place {
+                root: PlaceRoot::Value(at),
                 proj: vec![Proj::Deref],
             });
-            let value = b.emit(Tag::Read, place, ReadMode::Use as u32, ty, syn);
-            let values = b.refs_record(&[value]);
-            b.emit(Tag::NewVariant, 1, values, ret, syn)
+            let item = b.emit(Tag::Read, place, ReadMode::Use as u32, elem_ty, syn);
+            let receiver = b.coerce(Coercion::Weaken, NONE, item, recv_ty, syn);
+            let found = b.call(&callee, &[receiver], Providers::None, downcast_ty, syn);
+            if reads {
+                let (Some(ref_ty), Some(ty)) = (
+                    pool.sole_arg(downcast_ty, known.option),
+                    pool.sole_arg(ret, known.option),
+                ) else {
+                    return Ok(None);
+                };
+                let reference = b.payload(found, 1, 0, ref_ty, syn);
+                let place = b.place(&Place {
+                    root: PlaceRoot::Value(reference),
+                    proj: vec![Proj::Deref],
+                });
+                let value = b.emit(Tag::Read, place, ReadMode::Use as u32, ty, syn);
+                let values = b.refs_record(&[value]);
+                b.emit(Tag::NewVariant, 1, values, ret, syn)
+            } else {
+                found
+            }
         } else {
             let values = b.refs_record(&[]);
             b.emit(Tag::NewVariant, 0, values, ret, syn)
         };
         let root = b.close_block(block, Some(result), ret, syn);
-        let body = b
+        let mut body = b
             .finish(root, &[])
             .map_err(|e| NotImplemented::bug(Stage::Collect, format!("fact slot body: {e:?}")))?;
+        hd_tir::inline::rechoose(&mut body, &pick);
         Ok(Some(body))
     }
 
@@ -3451,7 +3486,7 @@ impl Env<'_> {
         hd_mono::facts::prepare_sources(context.origins, context.sources, self, &body);
         let values = context.origins.analyze(
             &self.run.pool,
-            (self.fact_items_type(), self.fact_value_type(), false),
+            self.fact_shapes(false),
             &|ty| self.fact_type_hash(ty),
             &body,
             &params,
@@ -3462,7 +3497,7 @@ impl Env<'_> {
             let Some(Callee::Item { def, targs }) = hd_tir::inline::plain_call(&body, call) else {
                 continue;
             };
-            if def != self.run.known.fact_find {
+            if !self.run.known.is_fact_lookup(def) {
                 continue;
             }
             let Some(&want) = self.run.pool.list_items(targs).last() else {

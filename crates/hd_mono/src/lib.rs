@@ -3573,17 +3573,10 @@ impl Cx<'_> {
                         .get(k)
                         .is_some_and(|&p| p != facts::UNKNOWN)
                 })
-                || body.tags.iter().enumerate().any(|(i, &tag)| {
-                    tag == Tag::NewList && Some(body.ty[i]) == source_env.fact_items_type()
-                })
             {
                 self.fact_origins.analyze(
                     self.pool,
-                    (
-                        source_env.fact_items_type(),
-                        source_env.fact_value_type(),
-                        false,
-                    ),
+                    source_env.fact_shapes(false),
                     &|ty| source_env.fact_type_hash(ty),
                     body,
                     &params,
