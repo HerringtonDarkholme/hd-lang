@@ -68,7 +68,7 @@ pub struct BoundaryItems {
     pub map_with_capacity: hd_base::DefId,
     pub insert: hd_base::DefId,
     pub iterable: hd_base::DefId,
-    pub iter: hd_base::DefId,
+    pub into_iter: hd_base::DefId,
     pub iterator: hd_base::DefId,
     pub next: hd_base::DefId,
     pub exact: hd_base::DefId,

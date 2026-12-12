@@ -2737,7 +2737,7 @@ impl Cx<'_> {
                 cursor,
                 next,
                 [
-                    self.method_target(b.iterable, b.iter, map, &[item], None, none)?,
+                    self.method_target(b.iterable, b.into_iter, map, &[item], None, none)?,
                     self.method_target(b.exact, b.len, cursor, &[item], None, none)?,
                     self.method_target(b.iterator, b.next, cursor, &[item], None, none)?,
                 ],
