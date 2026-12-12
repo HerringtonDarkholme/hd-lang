@@ -16,8 +16,8 @@ fn tool() -> *mut ArgParser:
                 help: "Print each file as it is converted.",
             },
         )
-        .command("build", (*build))
-        .command("clean", (*clean))
+        .command("build", (*build).clone())
+        .command("clean", (*clean).clone())
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -26,12 +26,16 @@ tests:
         parsed := tool()
             .parse(["-v", "build", "-x", "drafts", "docs/**/*.md"])
             .expect("known command")
-        assert(parsed.flag("verbose"), reason="outer flag")
-        assert_equal(parsed.positionals(), [], reason="parent has no positionals")
-        let (name, child) = parsed.command().expect("selected command")
+        assert(parsed.clone().flag("verbose"), reason="outer flag")
+        assert_equal(parsed.clone().positionals(), [], reason="parent has no positionals")
+        let (name, child) = parsed.clone().command().expect("selected command")
         assert_equal(name, "build", reason="selected name")
-        assert_equal(child.values("exclude"), ["drafts"], reason="child option")
-        assert_equal(child.value("pattern"), .Some("docs/**/*.md"), reason="child positional")
+        assert_equal(child.clone().values("exclude"), ["drafts"], reason="child option")
+        assert_equal(
+            child.clone().value("pattern"),
+            .Some("docs/**/*.md"),
+            reason="child positional",
+        )
         assert(!child.flag("verbose"), reason="global flags are not inherited")
         assert(parsed.value("exclude").is_none(), reason="child options are not promoted")
 
@@ -84,11 +88,11 @@ tests:
     it("nested commands and parsed copies keep their own scope"):
         leaf := ArgParser::new("root remote add")
             .arg(Arg { name: "target", kind: .Positional, required: true })
-        remote := ArgParser::new("root remote").command("add", *leaf)
-        root := ArgParser::new("root").command("remote", *remote)
+        remote := ArgParser::new("root remote").command("add", (*leaf).clone())
+        root := ArgParser::new("root").command("remote", (*remote).clone())
         parsed := root.parse(["remote", "add", "origin"]).expect("nested command")
-        copy := parsed
-        let (_, child) = copy.command().expect("remote")
+        copy := parsed.clone()
+        let (_, child) = copy.clone().command().expect("remote")
         let (name, leaf_result) = child.command().expect("add")
         assert_equal(name, "add", reason="nested name")
         assert_equal(leaf_result.value("target"), .Some("origin"), reason="nested positional")
@@ -100,7 +104,7 @@ tests:
 
     it("stored commands are snapshots of the supplied parser values"):
         child := ArgParser::new("root child")
-        root := ArgParser::new("root").command("child", *child)
+        root := ArgParser::new("root").command("child", (*child).clone())
         child.arg(Arg { name: "later", kind: .Flag })
         assert_equal(
             root.parse(["child", "--later"]),
@@ -114,4 +118,4 @@ tests:
 
     it("duplicate command names are rejected", expect_panic="explicit-panic"):
         parser := tool()
-        _ := parser.command("build", *ArgParser::new("another"))
+        _ := parser.command("build", (*ArgParser::new("another")).clone())
