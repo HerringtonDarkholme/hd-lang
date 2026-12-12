@@ -1,6 +1,8 @@
 ## `Heap`, a binary max-heap, as Rust's `BinaryHeap`.
 
 use std.collections.list.ListIntoIter
+use std.meta.inline
+use std.rt.AsSpan
 use std.mem.{replace, swap}
 use std.format.DebugWriter
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
@@ -10,12 +12,12 @@ use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 # as large as its children at `2 * i + 1` and `2 * i + 2`. Sifting moves
 # elements into a hole instead of swapping at every level.
 ## A max-heap: `pop` and `peek` see a largest element.
-## See [std-collections.heap.collect-surface](../../../spec/std/collections.md#r-std-collections.heap.collect-surface).
+## See [std-collections.heap.surface-borrowed](../../../spec/std/collections.md#r-std-collections.heap.surface-borrowed).
 @derive(Clone)
 pub struct Heap[T < Ord]:
     items: List[T]
 
-impl[T < Copy & Ord] Heap[T]:
+impl[T < Ord] Heap[T]:
     ## Returns an empty heap.
     ## See [std-collections.heap.len](../../../spec/std/collections.md#r-std-collections.heap.len).
     pub fn new() -> Heap[T]:
@@ -51,16 +53,7 @@ impl[T < Copy & Ord] Heap[T]:
     pub fn push(&mut self, value: T) -> void:
         self.items.push(value)
         last := self.items.len() - 1
-        let child = last
-        while child > 0:
-            parent := (child - 1) / 2
-            match self.items[parent].cmp(&value):
-                .Less => pass
-                _ => break
-            self.items[child] = self.items[parent]
-            child = parent
-        if child != last:
-            self.items[child] = value
+        self.sift_up(last)
 
     # The largest element, removed (r-std-collections.heap.pop).
     ## Removes a largest element by `Ord` and returns it in `.Some`. On an empty heap, it returns `.None`.
@@ -69,44 +62,72 @@ impl[T < Copy & Ord] Heap[T]:
         last := self.items.pop()?
         if self.items.len() == 0:
             return .Some(last)
-        top := self.items[0]
-        self.sift_down(0, last)
+        destination := self.down_destination(0, &last)
+        top := self.items.span_base().read()
+        self.fill_down(0, destination, last)
         .Some(top)
 
     # Restore heap order by moving each larger child into the hole, then
     # placing `value` once at its final position.
-    fn sift_down(&mut self, start: usize, value: T) -> void:
+    # Compare while every slot is live, then move into the hole without any
+    # user call between the first read and final write. A panicking Ord
+    # therefore cannot leave an uninitialized slot. No guard allocation.
+    fn down_destination(&self, start: usize, value: &T) -> usize:
         size := self.items.len()
+        data := self.items.span_base()
         let parent = start
         while parent < size / 2:
             left := 2 * parent + 1
             let larger = left
             if left + 1 < size:
-                match self.items[left].cmp(&self.items[left + 1]):
+                match data.offset(left).as_ref().cmp(data.offset(left + 1).as_ref()):
                     .Less => larger = left + 1
                     _ => pass
-            match value.cmp(&self.items[larger]):
-                .Less => pass
+            match value.cmp(data.offset(larger).as_ref()):
+                .Less => parent = larger
                 _ => break
-            self.items[parent] = self.items[larger]
-            parent = larger
-        self.items[parent] = value
+        parent
 
-    ## Returns a copy of a largest element without removing it, or `.None` when the heap is empty.
-    ## See [std-collections.heap.peek-copy](../../../spec/std/collections.md#r-std-collections.heap.peek-copy).
-    pub fn peek(&self) -> T?:
-        self.items.first()
+    # The bits of destination + 1 encode its root-to-leaf path. Removing
+    # start's prefix replays exactly the compared path, one move per level.
+    # ruled out: destination < len, so +1 and every child index fit usize.
+    @inline
+    fn fill_down(&mut self, start: usize, destination: usize, value: T) -> void:
+        data := self.items.span_base()
+        path := destination + 1
+        let bits = usize(path.ilog2() - (start + 1).ilog2())
+        let parent = start
+        while bits > 0:
+            bits -= 1
+            child := 2 * parent + 1 + ((path >> bits) & 1)
+            data.offset(parent).write(data.offset(child).read())
+            parent = child
+        data.offset(destination).write(value)
 
-    # A new list of the elements in ascending order; the heap is unchanged
-    # (r-std-collections.heap.sorted).
+    fn sift_down(&mut self, start: usize) -> void:
+        data := self.items.span_base()
+        destination := self.down_destination(start, data.offset(start).as_ref())
+        if destination == start:
+            return
+        value := data.offset(start).read()
+        self.fill_down(start, destination, value)
+
+    ## Returns a reference to a largest element without removing it, or `.None` when the heap is empty.
+    ## See [std-collections.heap.peek-ref](../../../spec/std/collections.md#r-std-collections.heap.peek-ref).
+    pub fn peek(&self) -> (&T)?:
+        self.items.first_ref()
+
+impl[T < Clone & Ord] Heap[T]:
     ## Returns a new list of every element in ascending order by `Ord`, and leaves the heap unchanged.
-    ## See [std-collections.heap.sorted](../../../spec/std/collections.md#r-std-collections.heap.sorted).
+    ## See [std-collections.heap.sorted-clone](../../../spec/std/collections.md#r-std-collections.heap.sorted-clone).
     pub fn to_sorted_list(&self) -> List[T]:
-        self.items.sorted_by(fn(left: &T, right: &T) -> Ordering: left.cmp(right))
+        let mut items = self.items.clone()
+        items.sort_by(fn(left: &T, right: &T) -> Ordering: left.cmp(right))
+        items
 
 # Build in linear comparisons by sifting each non-leaf bottom-up.
 # See r-std-collections.heap.collect, r-std-collections.heap.collect.linear.
-impl[T < Copy & Ord] FromIterator[T] for Heap[T]:
+impl[T < Ord] FromIterator[T] for Heap[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Heap[T]:
         let mut cursor = items
         let mut heap: Heap[T] = Heap::new()
@@ -117,8 +138,7 @@ impl[T < Copy & Ord] FromIterator[T] for Heap[T]:
         let parent = heap.items.len() / 2
         while parent > 0:
             parent = parent - 1
-            value := heap.items[parent]
-            heap.sift_down(parent, value)
+            heap.sift_down(parent)
         heap
 
 # The elements in heap order, which the spec leaves unspecified
@@ -131,25 +151,31 @@ impl[T < Ord & Debug] Debug for Heap[T]:
             _ := list.entry(item)
         list.finish()
 
-# Rust `BinaryHeap`'s bulk edits. `push` and `collect` keep their own sift
-# loops, so a program that calls none of these compiles as it did; these
-# share `sift_up` and `rebuild`.
+# Rust BinaryHeap's bulk edits reuse the same hole-based sifts.
 use std.ops.FnMut
 
-impl[T < Copy & Ord] Heap[T]:
+impl[T < Ord] Heap[T]:
     # Moves `value`, which is at `start`, up into a hole past every smaller
     # parent, and stores it once where it stops.
-    fn sift_up(&mut self, start: usize, value: T) -> void:
-        let child = start
-        while child > 0:
-            parent := (child - 1) / 2
-            match self.items[parent].cmp(&value):
-                .Less => pass
+    @inline
+    fn sift_up(&mut self, start: usize) -> void:
+        data := self.items.span_base()
+        value := data.offset(start).as_ref()
+        let destination = start
+        while destination > 0:
+            parent := (destination - 1) / 2
+            match data.offset(parent).as_ref().cmp(value):
+                .Less => destination = parent
                 _ => break
-            self.items[child] = self.items[parent]
+        if destination == start:
+            return
+        held := data.offset(start).read()
+        let child = start
+        while child != destination:
+            parent := (child - 1) / 2
+            data.offset(child).write(data.offset(parent).read())
             child = parent
-        if child != start:
-            self.items[child] = value
+        data.offset(destination).write(held)
 
     # Restores heap order over the whole list by sifting each parent down,
     # from the last: O(n) comparisons (r-std-collections.heap.collect.linear).
@@ -157,8 +183,7 @@ impl[T < Copy & Ord] Heap[T]:
         let parent = self.items.len() / 2
         while parent > 0:
             parent -= 1
-            value := self.items[parent]
-            self.sift_down(parent, value)
+            self.sift_down(parent)
 
     # Restores heap order when the elements before `start` are in it and
     # those from `start` on were added, by Rust's `rebuild_tail`: sifting
@@ -181,7 +206,7 @@ impl[T < Copy & Ord] Heap[T]:
             self.rebuild()
             return
         for index in start..size:
-            self.sift_up(index, self.items[index])
+            self.sift_up(index)
 
     ## Removes every element, keeping the storage.
     ## See [std-collections.heap.clear](../../../spec/std/collections.md#r-std-collections.heap.clear).
@@ -266,7 +291,7 @@ impl[T] HeapDrain[T]:
 # existing borrowed span cursor, keeping prior impl paths and bodies unchanged.
 use std.collections.span.SpanIter
 
-impl[T < Copy & Ord] Heap[T]:
+impl[T < Ord] Heap[T]:
     # cost: O(1) cursor construction and advance; no element copies or sorting.
     ## Borrows every element in deterministic storage order, without removing it.
     ## See [std-collections.heap.iter.borrowed](../../../spec/std/collections.md#r-std-collections.heap.iter.borrowed).

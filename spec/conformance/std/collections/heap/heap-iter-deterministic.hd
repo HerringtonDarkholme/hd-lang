@@ -23,7 +23,7 @@ tests:
         heap.reserve(100)
         assert_equal(storage(&heap), [8, 4, 5, 1, 1, 2, 3])
         assert_equal(heap.len(), 7)
-        assert_equal(heap.peek(), .Some(8))
+        assert_equal(heap.peek().copied(), .Some(8))
 
     it("different histories may have different orders for equal contents"):
         let mut left: Heap[i32] = Heap::new()

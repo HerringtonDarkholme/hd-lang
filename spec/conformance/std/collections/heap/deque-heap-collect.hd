@@ -1,5 +1,5 @@
 # test: collect builds a front-to-back deque or a bottom-up max-heap
-# Spec std/collections Deque and Heap: std-collections.deque.collect-surface, std-collections.deque.collect, std-collections.heap.collect-surface, std-collections.heap.collect, std-collections.heap.collect.linear.
+# Spec std/collections Deque and Heap: std-collections.deque.collect-surface, std-collections.deque.collect, std-collections.heap.surface-borrowed, std-collections.heap.collect, std-collections.heap.collect.linear.
 # expect: test
 use std.collections.{Deque, Heap}
 use std.cmp.Reverse
@@ -69,7 +69,7 @@ tests:
         let mut heap = source.by_ref().collect::[Heap[i32]]()
         assert_equal(source.next(), .None, reason="by_ref drains the original owned cursor")
         assert_equal(heap.len(), 7, reason="every item")
-        assert_equal(heap.peek(), .Some(9), reason="largest first")
+        assert_equal(heap.peek().copied(), .Some(9), reason="largest first")
         copy := heap.clone()
         let mut popped: List[i32] = []
         while true:

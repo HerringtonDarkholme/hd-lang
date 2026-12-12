@@ -44,7 +44,7 @@ tests:
             all.extend(scrambled(right, 83))
             assert_equal(popped(heap), descending(all), reason="append ${left} and ${right}")
             other.push(5)
-            assert_equal(other.peek(), .Some(5), reason="the source is usable")
+            assert_equal(other.peek().copied(), .Some(5), reason="the source is usable")
 
     it("retain keeps the accepted elements in heap order"):
         for size in [0, 1, 2, 10, 200]:
@@ -59,7 +59,7 @@ tests:
             assert_equal(popped(heap), descending(kept), reason="retain over ${size}")
         let mut top: Heap[usize] = [9, 8, 7, 1].into_iter().collect()
         top.retain(fn(item: &usize) -> bool: *item != 9)
-        assert_equal(top.peek(), .Some(8), reason="removing the largest")
+        assert_equal(top.peek().copied(), .Some(8), reason="removing the largest")
 
     it("drain, into_list and clear"):
         let mut heap: Heap[usize] = scrambled(40, 37).into_iter().collect()
