@@ -1304,12 +1304,15 @@ fn args_area(
 
 /// `std.remote.step_send(frame)`'s cold frame (`std-remote.steps.run.named`): a
 /// host leaf of `hd:rt` `step`, whose host runs `frame`, the `List[u8]`
-/// `bytes`, in a new step instance and completes with its answer's bytes.
-/// An intrinsic's argument is lent, so the leaf keeps a count of its own
-/// until it ends. Cost: one frame and one host operation.
-pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty) -> StageResult<Helper> {
+/// `bytes`, in a new step instance and completes with its answer, the
+/// `answer` bytes. Each crosses through the codec `hd_mono` recorded for
+/// the intrinsic (`Cx::note_host_intrinsic`). An intrinsic's argument is
+/// lent, so the leaf keeps a count of its own until it ends. Cost: one
+/// frame and one host operation.
+pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty, answer: Ty) -> StageResult<Helper> {
     let (pool, env) = (input.pool, input.env);
     let codec = of(input, mm, bytes, None)?;
+    let res = of(input, mm, answer, None)?;
     let (mem, at) = layout::payload_mem(pool, env, &[bytes])?;
     let counted = crate::rt::counted_of(input, mm, bytes)?;
     let parts: Vec<_> = at
@@ -1327,13 +1330,13 @@ pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty) -> StageResult<H
     Ok(Helper::HostCold {
         module: "hd:rt".to_owned(),
         method: "step".to_owned(),
-        args: vec![HostArg::Buf(codec.clone())],
+        args: vec![HostArg::Buf(codec)],
         area,
         counts: Box::new(crate::rt::HostCounts {
             borrowed: parts,
             owned: Vec::new(),
         }),
-        res: HostRes::Buf(codec),
+        res: HostRes::Buf(res),
     })
 }
 
@@ -2337,7 +2340,8 @@ fn take(f: &mut Func, vals: &[Val]) -> Vec<u32> {
 /// place from `span_base()`, or its bytes in one copy. Cost: two calls,
 /// then one encoder call per element (none for bytes).
 /// The body of a collection codec whose instances `hd_mono` did not
-/// record: it traps. ruled out: `note_collection` records a sequence's
+/// record: it traps. ruled out: `note_collection`, called for every host
+/// row and every host-operation intrinsic, records a sequence's
 /// span and a map's walk for every value leaving hd, and their builders
 /// for every value entering it, so no codec reaches this.
 fn unrecorded(f: &mut Func) {
