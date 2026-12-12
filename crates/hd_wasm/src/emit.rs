@@ -4642,17 +4642,22 @@ impl Em<'_, '_, '_> {
         self.write_new(value::Dst::Mem(at, 0, &m.leaves), &s)
     }
 
+    /// `T` of a task intrinsic's `Ptr[T]` argument.
+    pub(super) fn ptr_target(&self, t: Ty) -> StageResult<Ty> {
+        match self.pool().get(t) {
+            TyData::Adt(_, args) if !self.pool().list_items(args).is_empty() => {
+                Ok(self.pool().list_items(args)[0])
+            }
+            _ => Err(hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                "a task intrinsic's pointer argument is no `Ptr[T]`",
+            )),
+        }
+    }
+
     /// The result type `T` of a `Suspend[T]`: each caller's type is the
     /// cold call's, `block_on`'s operand's, or a task intrinsic's, which
     /// checking types `Suspend[T]`.
-    /// `T` of a `Ptr[T]`.
-    pub(super) fn ptr_target(&self, t: Ty) -> Ty {
-        let TyData::Adt(_, args) = self.pool().get(t) else {
-            unreachable!("a pointer is a `Ptr[T]`");
-        };
-        self.pool().list_items(args)[0]
-    }
-
     pub(super) fn susp_inner(&self, t: Ty) -> Ty {
         let TyData::Adt(_, args) = self.pool().get(t) else {
             unreachable!("a suspension is a `Suspend[T]`");

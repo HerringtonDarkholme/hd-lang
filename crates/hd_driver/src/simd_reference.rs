@@ -141,22 +141,19 @@ impl ListIndex {
                     uses[v as usize] += 1;
                 }
             });
-            match body.tags[x] {
-                Tag::Ref | Tag::Read | Tag::Store => {
-                    if let Some(Place {
-                        root: PlaceRoot::Local(l),
-                        ..
-                    }) = body.decode_place(body.data[x][0])
-                    {
-                        places[l.idx()].push(crate::u32_of(x));
-                    }
-                }
-                Tag::Call if is_method(body, x, push) => {
-                    if let Some(&receiver) = body.call_args(x).first() {
-                        pushes.insert(receiver, crate::u32_of(x));
-                    }
-                }
-                _ => {}
+            let tag = body.tags[x];
+            if matches!(tag, Tag::Ref | Tag::Read | Tag::Store)
+                && let Some(Place {
+                    root: PlaceRoot::Local(l),
+                    ..
+                }) = body.decode_place(body.data[x][0])
+            {
+                places[l.idx()].push(crate::u32_of(x));
+            } else if tag == Tag::Call
+                && is_method(body, x, push)
+                && let Some(&receiver) = body.call_args(x).first()
+            {
+                pushes.insert(receiver, crate::u32_of(x));
             }
         }
         Self {

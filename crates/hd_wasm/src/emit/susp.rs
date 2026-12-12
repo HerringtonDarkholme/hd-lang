@@ -276,7 +276,7 @@ impl Em<'_, '_, '_> {
         // ruled out: lowering checks the declaration against the intrinsic
         // table (`hd_resolve::intrinsics`), whose `task_all_frame` takes
         // three arguments, the second a `Ptr`.
-        let inner = self.susp_inner(self.ptr_target(self.ty_of(args[1])));
+        let inner = self.susp_inner(self.ptr_target(self.ty_of(args[1]))?);
         let elem = self.elem_of(inner)?;
         self.frame_tasks(args)?;
         self.f.helper(Helper::All { part: 0, elem });
