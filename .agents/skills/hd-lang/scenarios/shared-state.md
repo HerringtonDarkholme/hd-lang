@@ -17,11 +17,11 @@ see the change**.
 ## Return a new value
 
 ```hd
-fn with_tax(prices: List[i32], percent: i32) -> List[i32]:
+fn with_tax(prices: &List[i32], percent: i32) -> List[i32]:
     prices.map(fn(price): price + price * percent / 100)
 
 prices := [+100, 250]
-taxed := with_tax(prices, 10)
+taxed := with_tax(&prices, 10)
 println("${debug(prices)} ${debug(taxed)}")
 ```
 
@@ -125,7 +125,7 @@ When a counter or a registry would have to be passed through every
 function, make it a requirement instead.
 
 ```hd
-pub trait Metrics:
+pub trait Metrics < ?Copy:
     fn count(&mut self, name: string) -> void
 
 struct Counters:
