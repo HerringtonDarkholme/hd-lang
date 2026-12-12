@@ -1,0 +1,22 @@
+# test: every unsigned width indexes a list, and a u64 past usize saturates
+# Spec std/num Unsigned Integers: std-num.unsigned.to-index, std-num.unsigned.exact, std-num.unsigned.index.
+use std.num.{Integer, Unsigned}
+
+fn at[T, I < Unsigned](items: &List[T], i: I) -> &T:
+    &items[i]
+
+tests:
+    use std.testing.assert_equal
+
+    it("each width reads the same element"):
+        items := [10, 20, 30]
+        assert_equal(*at(&items, u8(1)), 20)
+        assert_equal(*at(&items, u16(1)), 20)
+        assert_equal(*at(&items, u32(2)), 30)
+        assert_equal(*at(&items, u64(0)), 10)
+        assert_equal(*at(&items, usize(2)), 30)
+
+    it("to_index widens, and saturates a u64 past usize"):
+        assert_equal(u8(7).to_index(), usize(7))
+        assert_equal(usize(9).to_index(), usize(9))
+        assert_equal(u64::max_value().to_index(), usize::max_value())

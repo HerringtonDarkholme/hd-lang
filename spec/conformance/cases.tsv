@@ -3523,6 +3523,7 @@ std/num/absolute-difference/num-abs-diff.hd	runtime	accept	std/num.md#r-std-num.
 std/num/absolute-difference/num-abs-diff-unsigned.hd	type	reject:mixed-signedness	std/num.md#r-std-num.abs-diff.unsigned
 std/num/conversion-to-and-from-u64/num-integer-u64.hd	runtime	accept	std/num.md#r-std-num.u64.exact
 std/num/conversion-to-and-from-u64/num-u64-from-overflow.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.u64.checked
+std/num/unsigned-integers/num-unsigned-index.hd	runtime	accept	std/num.md#r-std-num.unsigned.index
 std/num/conversion-to-and-from-u64/num-u64-from-overflow-i64.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.u64.checked
 std/num/conversion-to-and-from-u64/num-u64-to-negative.hd	runtime	panic:integer-overflow	std/num.md#r-std-num.u64.checked
 std/num/floating-point-classification/num-is-nan.hd	runtime	accept	std/num.md#r-std-num.is-nan
