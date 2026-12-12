@@ -82,6 +82,7 @@ pub use std.rt.memory.{
     needs_drop,
     new_string,
     room,
+    room_of_run,
     run_of_room,
     size_of,
     store_u32,

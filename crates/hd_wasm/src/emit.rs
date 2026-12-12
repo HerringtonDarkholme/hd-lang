@@ -4275,7 +4275,10 @@ impl Em<'_, '_, '_> {
                 let inner = self.susp_inner(self.ty_of(i));
                 let results = self.vals(inner)?;
                 let counted = crate::rt::counted_of(self.input, self.m, inner)?;
-                self.comp(args[0], 0)?;
+                // `(owner, base, len)`, as `task_all_frame`'s.
+                for &a in &args[..3] {
+                    self.comp(a, 0)?;
+                }
                 self.f.helper(Helper::Race {
                     part: 0,
                     results,
@@ -4430,30 +4433,12 @@ impl Em<'_, '_, '_> {
                 self.push(args[2])?;
                 self.store(i)
             }
-            "string_from_bytes" if args.len() == 2 => {
+            "string_from_bytes" => {
                 // Rooms already belong to the allocation ledger in checked
                 // builds too. Move that same allocation into the string.
                 self.take(args[0]);
                 self.comp(args[0], 0)?;
                 self.push(args[1])?;
-                self.store(i)
-            }
-            "string_from_bytes" => {
-                let moved = self.take(args[0]);
-                self.comp(args[0], 0)?;
-                if !moved {
-                    self.comp(args[0], 0)?;
-                    self.f.helper(Helper::RetainKnown);
-                }
-                self.f.helper(Helper::StrFromBytes);
-                self.store(i)
-            }
-            // The bytes of a string as a new list: one sized buffer, one copy.
-            "string_to_bytes" => {
-                let (_, elem) = self.elem(self.ty(i))?;
-                self.comp(args[0], 0)?;
-                self.comp(args[0], 1)?;
-                self.f.helper(Helper::StrToBytes { elem });
                 self.store(i)
             }
             // The bit casts keep every bit, a NaN's sign and payload too.
@@ -4662,6 +4647,14 @@ impl Em<'_, '_, '_> {
     /// The result type `T` of a `Suspend[T]`: each caller's type is the
     /// cold call's, `block_on`'s operand's, or a task intrinsic's, which
     /// checking types `Suspend[T]`.
+    /// `T` of a `Ptr[T]`.
+    pub(super) fn ptr_target(&self, t: Ty) -> Ty {
+        let TyData::Adt(_, args) = self.pool().get(t) else {
+            unreachable!("a pointer is a `Ptr[T]`");
+        };
+        self.pool().list_items(args)[0]
+    }
+
     pub(super) fn susp_inner(&self, t: Ty) -> Ty {
         let TyData::Adt(_, args) = self.pool().get(t) else {
             unreachable!("a suspension is a `Suspend[T]`");
