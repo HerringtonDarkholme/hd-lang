@@ -1,0 +1,23 @@
+# @dump: stdout
+# A copy-update reads its copied fields out of the spread's place when the
+# spread is evaluated (`expr.update.copy-time`): a field that is not
+# copied moves out, and a replaced field still reads the source after.
+struct Body:
+    bytes: List[u8]
+
+struct Request:
+    meta: List[u8]
+    path: string
+    body: Body
+
+fn size(b: &Body) -> usize:
+    b.bytes.len()
+
+fn grow(request: Request) -> Request:
+    Request { ...request, body: Body { bytes: [u8(size(&request.body))] } }
+
+pub fn main() -> void $ Console:
+    r := grow(Request { meta: [9, 8], path: "/a", body: Body { bytes: [1, 2, 3] } })
+    println(r.body.bytes[0])
+    println(r.meta[1])
+    println(r.path)

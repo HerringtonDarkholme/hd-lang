@@ -1,0 +1,61 @@
+# @dump: stdout
+# A match decides through a value that is not copied, read behind a
+# reference, by lending it: `*r` of a parameter, of a local and of a
+# call's result, an indexed element, and a field of a `&mut`. Its arms
+# bind only copied parts, and an arm may then write the matched place.
+struct Tag:
+    n: usize
+
+impl !Copy for Tag
+
+enum Entry:
+    Meta(usize, Tag)
+    Plain(Tag)
+
+struct Holder:
+    entries: List[Entry]
+    saved: List[i64]?
+
+fn view(e: &Entry) -> &Entry:
+    e
+
+fn by_param(e: &Entry) -> usize:
+    match *e:
+        .Meta(n, _) => n
+        _ => 0
+
+fn by_local(e: &mut Entry) -> usize:
+    r := view(e)
+    match *r:
+        .Meta(n, _) =>
+            *e = Entry.Plain(Tag { n: 7 })
+            n
+        _ => 0
+
+fn by_call(e: &Entry) -> usize:
+    match *view(e):
+        .Meta(n, _) => n + 10
+        _ => 0
+
+fn by_index(h: &Holder) -> usize:
+    match h.entries[h.entries.len() - 1]:
+        .Meta(n, _) => n
+        _ => h.entries.len()
+
+fn by_field(h: &mut Holder) -> bool:
+    let had = match h.saved:
+        .Some(_) => true
+        .None => false
+    h.saved = .None
+    had
+
+pub fn main() -> void $ Console:
+    let mut e = Entry.Meta(3, Tag { n: 1 })
+    println(by_param(&e))
+    println(by_call(&e))
+    println(by_local(&mut e))
+    println(by_local(&mut e))
+    let mut h = Holder { entries: [Entry.Plain(Tag { n: 2 }), Entry.Meta(5, Tag { n: 4 })], saved: .Some([1]) }
+    println(by_index(&h))
+    println(by_field(&mut h))
+    println(by_field(&mut h))

@@ -139,6 +139,9 @@ pub(crate) struct Tables {
     relook: Vec<(u32, u32)>,
     /// Per read: the change that reads its place again, or `NONE`.
     reread: Vec<u32>,
+    /// Per read: the `Match` it is the scrutinee of, when its value is not
+    /// copied and it reads behind a dereference, or `NONE` ([`decides`]).
+    decides: Vec<u32>,
     /// Per instruction: [`read_root`]'s answer, built once ([`read_roots`]).
     roots: Vec<u32>,
     /// The element projections of one place: the `extra` position of each
@@ -174,6 +177,7 @@ impl Tables {
         fill(&mut self.item_start, n + 1, 0);
         fill(&mut self.walked, n, 0);
         fill(&mut self.reread, n, NONE);
+        fill(&mut self.decides, n, NONE);
         self.elems.clear();
         self.changes.clear();
         self.relook.clear();
@@ -318,6 +322,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
         t.tracked[i] = tracked(b, cx, i);
     }
     collect_uses(b, t);
+    decides(b, cx, &mut t.decides);
     read_roots(b, topo, &mut t.roots);
     for i in 0..n {
         changes(b, topo, t, i);
@@ -356,6 +361,27 @@ fn collect_uses(b: &Body, t: &mut Tables) {
     let keep =
         |_, op: &Operand| (op.role != Role::Dropped && tracked[op.value as usize]).then_some(*op);
     super::use_rows(b, &mut t.ops, keep, blank, (&mut t.start, &mut t.uses));
+}
+
+/// Per read: the `Match` whose scrutinee it is, when no instance copies its
+/// value and its place goes behind a dereference: `derive` borrows such a
+/// read when only the decision uses it, so what its place is rooted at
+/// must live through the match. Cost: O(instructions).
+fn decides(b: &Body, cx: &dyn OwnCx, out: &mut [u32]) {
+    for m in 0..b.len() {
+        if b.tags[m] != Tag::Match {
+            continue;
+        }
+        let Some(r) = Ref(b.data[m][0]).as_inst().map(|r| r.0 as usize) else {
+            continue;
+        };
+        if b.tags[r] == Tag::Read
+            && b.view(b.data[r][0]).kinds(b).0 > 0
+            && cx.copies(b.ty[r]) != super::Tri::Yes
+        {
+            out[r] = u32_of(m);
+        }
+    }
 }
 
 /// Rule 2: each tracked value is consumed by its one use, or each consumer
@@ -416,6 +442,18 @@ fn values(
                     t.levels.push(met);
                 }
                 None => stray = Some(u),
+            }
+        }
+        // A match that decides through a value read behind this one's
+        // reference borrows that read (`derive`): the reference lives
+        // through the match.
+        for &k in &lent {
+            let m = t.decides[t.uses[k].0 as usize];
+            if m != NONE
+                && let Some(met) = t.meet(topo, topo.blk[m as usize], topo.pos[m as usize])
+            {
+                home = home.max(met.0);
+                t.levels.push(met);
             }
         }
         t.lent = lent;

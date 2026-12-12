@@ -5,7 +5,7 @@
 
 use super::{OwnCx, splice};
 use crate::ir::{
-    Body, NONE, ReadMode, Ref, Tag, Topology,
+    Body, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, Topology,
     count::{At, Info, Part},
     place, u32_of,
 };
@@ -51,8 +51,29 @@ pub(super) fn expand(
         // Project a read's place at the spread evaluation, rather than
         // copying its whole aggregate just to move one field out again.
         // This also preserves the snapshot before replacement expressions.
+        // The checker's reads of the copied fields at the spread
+        // (`expr.update.copy-time`), `[%spread .f]`, read the spread's
+        // place the same way, so the spread itself is used by nothing and
+        // a field that is not copied moves out of that place.
         let source = Ref(b.data[i][0]).as_inst().map(|v| v.0 as usize);
         let source = source.filter(|&v| b.tags[v] == Tag::Read && topo.blk[v] == topo.blk[i]);
+        let early: Vec<(usize, u32)> = source.map_or_else(Vec::new, |v| {
+            values
+                .iter()
+                .filter_map(|&r| {
+                    let r = Ref(r).as_inst()?.0 as usize;
+                    let p = b
+                        .decode_place(b.data[r][0])
+                        .filter(|_| b.tags[r] == Tag::Read)?;
+                    match (p.root, p.proj.as_slice()) {
+                        (PlaceRoot::Value(root), [Proj::Field(f)]) if root.0 as usize == v => {
+                            Some((r, *f))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        });
         let source = source.filter(|&v| {
             let word = b.data[v][0];
             let prefix = if word & place::BARE_LOCAL != 0 {
@@ -60,7 +81,7 @@ pub(super) fn expand(
             } else {
                 b.record(word).len()
             };
-            let kept = values.iter().filter(|&&v| v == NONE).count();
+            let kept = values.iter().filter(|&&v| v == NONE).count() + early.len();
             let cost = prefix.saturating_sub(2).saturating_mul(kept);
             if cost > projection_budget {
                 return false;
@@ -68,6 +89,11 @@ pub(super) fn expand(
             projection_budget -= cost;
             true
         });
+        if let Some(source) = source {
+            for &(r, f) in &early {
+                b.data[r][0] = super::self_store::field_place(b, b.data[source][0], f);
+            }
+        }
         let position = source.map_or(topo.pos[i], |v| topo.pos[v] + 1);
         for (f, &ty) in fields.iter().enumerate() {
             if values[f] != NONE {

@@ -1704,22 +1704,28 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
     // A value no instance copies is never copied: a match decides through
     // its scrutinee by borrowing it, and a match column that only names
     // its bindings' place, which they read again, has no use at all.
-    // There is no count to end or drop.
+    // There is no count to end or drop. A scrutinee read behind a
+    // dereference, `*r`, `r.field` or `*xs.index(i)`, that only the
+    // match's decision uses borrows too: nothing can move out of it (the
+    // checker's `ref.move.out-of-place`), and nothing writes its place
+    // while the decision runs (`flow.match.guard.borrow`).
     let mut reads: Option<MatchReads> = None;
+    let mut decided: Option<Vec<bool>> = None;
     for r in 0..b.len() {
         if b.tags[r] == Tag::Read
             && b.data[r][1] == ReadMode::Copy as u32
             && !t.v[r].keeps
             && cx.copies(b.ty[r]) != Tri::Yes
-            && (t.v[r].uses == 0
-                || !cx.counted(b.ty[r])
-                    && reads
-                        .get_or_insert_with(|| {
-                            let v = &t.v;
-                            let work = || crate::work::match_read_work(1);
-                            MatchReads::new(b, topo, |value| v[value].borrows, work)
-                        })
-                        .get(r))
+            && (t.v[r].uses == 0 || {
+                let reads = reads.get_or_insert_with(|| {
+                    let v = &t.v;
+                    let work = || crate::work::match_read_work(1);
+                    MatchReads::new(b, topo, |value| v[value].borrows, work)
+                });
+                !cx.counted(b.ty[r]) && reads.get(r)
+                    || b.view(b.data[r][0]).kinds(b).0 > 0
+                        && decided.get_or_insert_with(|| decision_only(b, reads))[r]
+            })
         {
             if !t.v[r].borrows
                 && let Some(reads) = &mut reads
@@ -1729,6 +1735,37 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
             t.v[r].borrows = true;
         }
     }
+}
+
+/// Per value: whether it is a match's scrutinee and every use of it but
+/// its `Drop`s is in that match's decision block ([`MatchReads`]).
+/// Cost: O(instructions and operands).
+fn decision_only(b: &Body, reads: &MatchReads) -> Vec<bool> {
+    let n = b.len();
+    let mut only = vec![false; n];
+    for i in 0..n {
+        if b.tags[i] == Tag::Match
+            && let Some(c) = Ref(b.data[i][0]).as_inst()
+        {
+            only[c.0 as usize] = true;
+        }
+    }
+    let mut ops = Vec::new();
+    for i in 0..n {
+        operands(b, i, &mut ops);
+        for op in &ops {
+            let v = op.value as usize;
+            if v < n
+                && only[v]
+                && op.role != Role::Dropped
+                && !(b.tags[i] == Tag::Match && b.data[i][0] == op.value)
+                && reads.subject[i] != op.value
+            {
+                only[v] = false;
+            }
+        }
+    }
+    only
 }
 
 struct ParameterJoin {
