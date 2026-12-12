@@ -283,7 +283,7 @@ pub fn plan(
                 let ty = b.local_ty[l];
                 // A framed body's lent parameter ends with its frame, whose
                 // glue only releases counts (`hd_wasm` `susp`): a `Drop`
-                // value's hook and the storage it alone frees (a `UniqList`'s
+                // value's hook and the storage it alone frees (a `List`'s
                 // buffer and elements) would leak, so the body owns it.
                 if framed
                     && (cx.cold_parameter_transfers(b.item, ty)

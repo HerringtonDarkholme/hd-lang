@@ -755,14 +755,14 @@ tests:
                 actual.extend(stream.xor_key_stream([byte]))
             assert_equal(actual, expected, reason="single-byte stream")
 
-    use std.collections.UniqList
+    use std.collections.List
 
     struct ToyBlock:
         width: usize
-        key: UniqList[u8]
+        key: List[u8]
 
     fn toy(width: usize) -> ToyBlock:
-        let mut key = UniqList::[u8].new()
+        let mut key = List::[u8].new()
         key.push(0x5a)
         ToyBlock { width: width, key: key }
 

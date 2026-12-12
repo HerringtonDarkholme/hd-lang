@@ -202,7 +202,7 @@ pub fn lent_referent(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<T
 }
 
 /// The small referent of `t`, as [`lent_referent`] gives it, that holds
-/// a value with a `std.rt.Drop` (a `Buffer`, a `UniqList`): a value no
+/// a value with a `std.rt.Drop` (a `Buffer`, a `List`): a value no
 /// copy may take but where nothing can drop it while the copy reads it,
 /// through its caller's reference parameter (`hd_opt::inline`).
 #[must_use]

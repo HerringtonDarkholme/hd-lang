@@ -281,11 +281,11 @@ pub enum VecOp {
     Lane,
     /// `(Simd, usize, T) -> Simd`.
     WithLane,
-    /// `(&UniqList[T], usize) -> Simd`: one bounds check, one load.
+    /// `(&List[T], usize) -> Simd`: one bounds check, one load.
     Load,
     /// `(string, usize) -> Simd[u8, N]`.
     LoadStr,
-    /// `(Simd, &mut UniqList[T], usize)`: one bounds check, one store.
+    /// `(Simd, &mut List[T], usize)`: one bounds check, one store.
     Store,
     /// `(T, ...) -> Simd`: a vector of `N` constant lanes.
     Const,

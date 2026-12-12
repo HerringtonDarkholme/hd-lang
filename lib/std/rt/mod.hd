@@ -115,7 +115,7 @@ pub use std.rt.{checked, checked_report} # not in the browser build
 ## The standard library's final-release hook. Release glue calls `drop` before releasing the value's fields.
 ## A hook must not write a place its caller may read later through a by-value snapshot.
 ## The same restriction covers places protected by a live ordinary reference.
-## It may release its own storage. ListDrain, UniqListDrain and UniqMapDrain
+## It may release its own storage. ListDrain, ListDrain and MapDrain
 ## write only the collection they borrow exclusively, apart from their own
 ## storage; that borrow excludes a live snapshot read of the collection.
 ## Test hooks may update globals when no caller holds snapshots or live references to those globals.
@@ -126,7 +126,7 @@ pub use std.rt.{checked, checked_report} # not in the browser build
 pub trait Drop < ?Copy:
     fn drop(&mut self) -> void
 
-# The private seed bridge shared by Map and UniqMap. The bucket algorithms
+# The private seed bridge shared by Map and Map. The bucket algorithms
 # live in std.rt.hash; this runtime leaf exposes no seed sequence to user code.
 # See std-hash.map.seed-new and std-hash.map.seed-replay.
 @intrinsic("map_hash_seed")

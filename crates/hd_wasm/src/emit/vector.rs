@@ -608,7 +608,7 @@ impl Em<'_, '_, '_> {
         if store { Ok(()) } else { self.store(i) }
     }
 
-    /// The offsets of a `UniqList`'s element address and length, from the
+    /// The offsets of a `List`'s element address and length, from the
     /// reference type `t` to it: its `buffer.ptr` and its `len`.
     fn uniq_offsets(&self, t: Ty) -> StageResult<(u32, u32)> {
         let TyData::Ref { inner, .. } = self.pool().get(t) else {
@@ -617,18 +617,18 @@ impl Em<'_, '_, '_> {
         let record = |t: Ty| -> StageResult<(Box<[u32]>, Ty)> {
             let l = hd_layout::layout(self.pool(), self.env(), t)?;
             let hd_layout::layouts::Fields::Record { offsets, .. } = &l.fields else {
-                return Err(bug("a `UniqList` of no fields"));
+                return Err(bug("a `List` of no fields"));
             };
             Ok((offsets.clone(), t))
         };
         let (list, _) = record(inner)?;
         let TyData::Adt(id, targs) = self.pool().get(inner) else {
-            return Err(bug("a `UniqList` of no fields"));
+            return Err(bug("a `List` of no fields"));
         };
         let buffer = hd_mono::layout::product_fields(self.pool(), self.env(), id, targs)
             .first()
             .copied()
-            .ok_or_else(|| bug("a `UniqList` of no buffer"))?;
+            .ok_or_else(|| bug("a `List` of no buffer"))?;
         let (buf, _) = record(buffer)?;
         Ok((list[0] + buf[0], list[1]))
     }

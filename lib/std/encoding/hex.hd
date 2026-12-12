@@ -9,11 +9,8 @@
 # give each its value, and a shift and two swizzles pack the pairs. The
 # last step reads the final vector again, overlapping the step before, so
 # no tail is left; a step with a bad character leaves the error to the
-# byte loop. Shorter inputs run the byte loop: the `List` to `UniqList`
-# copy that SIMD memory needs would cost more than it saves. cost: one
-# copy of the input to encode, one of the output to decode (`into_list`),
-# plus O(n / 16) vector steps.
-use std.collections.UniqList
+# byte loop. Shorter inputs run the byte loop: the vector setup would
+# cost more than it saves. cost: O(n / 16) vector steps and no copy.
 use std.meta.inline
 use std.encoding.codec.{DecodeError, zeroes}
 use std.rt.{ByteBuffer, bytes_len, bytes_at}
@@ -28,7 +25,7 @@ pub fn hex_encode(bytes: List[u8]) -> string:
     # stage 5), not a limit.
     if size >= 16:
         return encode_vectors(bytes)
-    let mut codes = UniqList::[u8]::filled(size * 2, 0)
+    let mut codes = List::[u8]::filled(size * 2, 0)
     let index: usize = 0
     while index < size:
         byte := bytes[index]
@@ -44,8 +41,8 @@ pub fn hex_encode(bytes: List[u8]) -> string:
 @inline(.Never)
 fn encode_vectors(bytes: List[u8]) -> string:
     size := bytes.len()
-    let mut codes = UniqList::[u8]::filled(size * 2, 0)
-    input := UniqList::from_list(bytes)
+    let mut codes = List::[u8]::filled(size * 2, 0)
+    input := bytes
     digits := Simd::[u8, 16]::from_fn(fn(i):
         u8(if i < 10: 48 + i else: 87 + i)
     )
@@ -93,7 +90,7 @@ pub fn hex_decode(text: string) -> Result[List[u8], DecodeError]:
 @inline(.Never)
 fn decode_vectors(text: string) -> Result[List[u8], DecodeError]:
     size := bytes_len(text)
-    let mut bytes = UniqList::[u8]::filled(size / 2, 0)
+    let mut bytes = List::[u8]::filled(size / 2, 0)
     # Lane `i` of the low half picks byte `2i` of a pair vector; of the
     # high half, byte `2i` of the second one, shifted up eight lanes.
     first_half := Simd::[u8, 16]::from_fn(fn(i):
@@ -117,7 +114,7 @@ fn decode_vectors(text: string) -> Result[List[u8], DecodeError]:
         index += 32
         if index >= size:
             break
-    .Ok(bytes.into_list())
+    .Ok(bytes)
 
 # The first bad character at or after `from`, which has one.
 fn first_error(text: string, from: usize) -> DecodeError:
@@ -188,14 +185,14 @@ tests:
 
     # `count` bytes of xorshift64 from `seed`.
     fn random_bytes(count: usize, seed: u64) -> List[u8]:
-        let mut out = UniqList::[u8]::filled(count, 0)
+        let mut out = List::[u8]::filled(count, 0)
         let state = seed * 2 + 1
         for index in 0..count:
             state = state ^ (state << 13)
             state = state ^ (state >> 7)
             state = state ^ (state << 17)
             out[index] = u8(state >> 32)
-        out.into_list()
+        out
 
     fn check_both(bytes: List[u8]) -> void:
         text := hex_encode(bytes)

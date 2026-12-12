@@ -1666,7 +1666,7 @@ impl<'a> AllocationOrigins<'a> {
     /// The storage a raw address writes into when it derives from a
     /// `Buffer`'s room pointer (#2530): the storage holding that buffer,
     /// its one owner ([`OwnCx::room_pointer`]). A write into a local's own
-    /// `UniqList` is private, into a parameter's that parameter's. The
+    /// `List` is private, into a parameter's that parameter's. The
     /// derivations are [`Self::value`]'s, a local through its one whole
     /// store ([`effect_places::Places::single_store`]); anything else, a
     /// cycle included, is external. Memoized per value: O(N + P) a body.

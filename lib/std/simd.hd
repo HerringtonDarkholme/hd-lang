@@ -12,7 +12,6 @@
 # a block holding the vector; every lane type lowers to SIMD128 instead
 # (`hd_layout::simd_legalize`). A method with no `@intrinsic` is hd over
 # the intrinsics, as shipped.
-use std.collections.UniqList
 use std.format.{Debug, DebugWriter}
 use std.iter.Iterator
 use std.num.{Integer, Num}
@@ -152,7 +151,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
 
     ## The `N` items of `items` from `at`. Checks `at <= len && N <= len - at` once, else panics `index-out-of-bounds`.
     @intrinsic("simd_load")
-    pub fn load(items: &UniqList[T], at: usize) -> Simd[T, N]:
+    pub fn load(items: &List[T], at: usize) -> Simd[T, N]:
         size := items.len()
         if at > size || Simd::[T, N]::lanes() > size - at:
             panic_with("index-out-of-bounds", "vector load out of bounds")
@@ -162,7 +161,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## The items of `items` from `at`; a lane past the end is `fill`. Never panics, `at = usize::MAX` included. One full load when `N` items remain.
-    pub fn load_or(items: &UniqList[T], at: usize, fill: T) -> Simd[T, N]:
+    pub fn load_or(items: &List[T], at: usize, fill: T) -> Simd[T, N]:
         size := items.len()
         if at <= size && Simd::[T, N]::lanes() <= size - at:
             return Simd::[T, N]::load(items, at)
@@ -174,7 +173,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
 
     ## Writes the lanes over the `N` items of `items` from `at`: the bounds check of `load`, then one vector store.
     @intrinsic("simd_store")
-    pub fn store(self, items: &mut UniqList[T], at: usize) -> void:
+    pub fn store(self, items: &mut List[T], at: usize) -> void:
         size := items.len()
         if at > size || Simd::[T, N]::lanes() > size - at:
             panic_with("index-out-of-bounds", "vector store out of bounds")
@@ -182,7 +181,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             items[at + i] = self.lane(i)
 
     ## Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list; skips the rest. Never panics, `at = usize::MAX` included.
-    pub fn store_select(self, items: &mut UniqList[T], at: usize, enable: Mask[T, N]) -> void:
+    pub fn store_select(self, items: &mut List[T], at: usize, enable: Mask[T, N]) -> void:
         size := items.len()
         if enable.all() && at <= size && Simd::[T, N]::lanes() <= size - at:
             return self.store(items, at)

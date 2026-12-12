@@ -18,7 +18,7 @@ use hd_types::{AdtId, Prim, Ty, TyData};
 use super::{Cx, Gen, Handles, SYN, Shape, Var};
 
 use hd_resolve::known::{
-    CROSSING_MODULE as CROSSING, RUNTIME_MODULE as RUNTIME, UNIQ_LIST_MODULE, UNIQ_MAP_MODULE,
+    CROSSING_MODULE as CROSSING, LIST_MODULE, MAP_MODULE, RUNTIME_MODULE as RUNTIME,
 };
 
 /// Whether a `ty` may hold a counted buffer (`module.marker.sync.leaf`):
@@ -30,10 +30,8 @@ fn holds(cx: &Cx<'_, '_>, ty: Ty, memo: &mut HashMap<Ty, bool>) -> bool {
         return h;
     }
     memo.insert(ty, false);
-    let known = &cx.names.known;
     let held = match cx.names.pool.get(ty) {
         TyData::Prim(Prim::String) => true,
-        TyData::Adt(AdtId::Declared(d), _) if d == known.list || d == known.map => true,
         TyData::Adt(AdtId::Declared(d), args) if uniq(cx, d).is_some() => {
             (cx.names.pool.list_items(args).iter()).any(|&t| holds(cx, t, memo))
         }
@@ -49,8 +47,8 @@ fn holds(cx: &Cx<'_, '_>, ty: Ty, memo: &mut HashMap<Ty, bool>) -> bool {
 /// members do not show: the module declaring both, and the walk.
 fn uniq(cx: &Cx<'_, '_>, d: DefId) -> Option<(&'static str, &'static str)> {
     [
-        (UNIQ_LIST_MODULE, "UniqList", "unique_uniq_list"),
-        (UNIQ_MAP_MODULE, "UniqMap", "unique_uniq_map"),
+        (LIST_MODULE, "List", "unique_list"),
+        (MAP_MODULE, "Map", "unique_map"),
     ]
     .into_iter()
     .find(|(m, n, _)| cx.names.item(m, n) == d)
@@ -70,24 +68,8 @@ pub fn unique_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty) -> StageResult<Body> {
     let s = g.b.get(value, value_ty, SYN);
     let mut memo = HashMap::default();
     let mut holds = |t: Ty| holds(cx, t, &mut memo);
-    let (list, map) = (names.known.list, names.known.map);
-    // ruled out: a `List` has one type argument and a `Map` two.
     match pool.get(ty) {
         TyData::Prim(Prim::String) => call(&mut g, (CROSSING, "unique_string"), &[], s),
-        TyData::Adt(AdtId::Declared(d), args) if d == list || d == map => {
-            let parts = pool.list_items(args);
-            let deep = parts.iter().any(|&t| holds(t));
-            let name = match (d == list, deep) {
-                (true, true) => "unique_list",
-                (true, false) => "own_list",
-                (false, true) => "unique_map",
-                (false, false) => "own_map",
-            };
-            call(&mut g, (CROSSING, name), parts, s);
-            // The leaf's temporary releases have completed before the
-            // sender relinquishes this resulting buffer's candidate.
-            call(&mut g, (CROSSING, "unbuffer"), &[ty], s);
-        }
         TyData::Adt(AdtId::Declared(d), args) if let Some(walk) = uniq(cx, d) => {
             if holds(ty) {
                 call(&mut g, walk, pool.list_items(args), s);

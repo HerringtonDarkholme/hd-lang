@@ -31,8 +31,6 @@ pub use std.core.{
     char,
     string,
     void,
-    List,
-    Map,
     Any,
     AnyVal,
     AnyRef,
@@ -41,6 +39,7 @@ pub use std.core.{
     panic,
     box,
 }
+pub use std.collections.{List, Map}
 pub use std.format.{Display, Debug, debug, dbg}
 pub use std.cmp.{Eq, PartialOrd, Ord, Ordering}
 pub use std.hash.{Hash}

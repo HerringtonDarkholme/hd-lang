@@ -3,6 +3,7 @@
 # the rest of std names its scans through `std.rt`. It reads `std.simd`,
 # which std.rt.bytes does not, so the runtime's own modules keep no edge
 # into std's language layer.
+use std.collections.{List, Map}
 use std.rt.hint.inline
 use std.rt.memory.{Ptr, address_of, load_u8}
 use std.simd.{Simd, lookup16}

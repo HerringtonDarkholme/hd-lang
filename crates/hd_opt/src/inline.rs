@@ -932,7 +932,7 @@ impl dyn InlineEnv + '_ {
                 // writes or moves around it; elsewhere they copy it, a
                 // second owner, which they drop at the copy's end even
                 // where a value read from it still lives
-                // (`UniqList.swap`'s `self.buffer.at(left)` at `string`).
+                // (`List.swap`'s `self.buffer.at(left)` at `string`).
                 let kept = mask & rooted;
                 let mask = mask & !kept;
                 let writes = hd_tir::own::writes_in(&copy, 0..copy.len(), &may_write);
