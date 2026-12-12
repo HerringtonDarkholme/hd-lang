@@ -13,7 +13,7 @@ fn shuffled_keys_of_a_wide_record_cost_linear_key_work() -> Result<(), String> {
     let hooks = [
         "    fn key_at(&mut self, quote: usize) -> Result[string, JsonError]:\n",
         "    fn key_is(&mut self, quote: usize, name: string) -> Result[bool, JsonError]:\n",
-        "            if named(&members[k]):\n                index[member_name(&members[k], facts)] = k\n",
+        "            if named(&members[k]):\n                index[json_member_name(&members[k], facts)] = k\n",
     ];
     let mut instrumented = "let key_steps: usize = 0\n\n".to_owned() + json;
     for hook in hooks {
