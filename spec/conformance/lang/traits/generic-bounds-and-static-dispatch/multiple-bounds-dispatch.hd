@@ -22,7 +22,7 @@ impl Named for Number:
 fn describe_one[T < Describe](value: T) -> i32:
     value.describe()
 
-fn inspect[T < Describe & Named](value: T) -> i32:
+fn inspect[T < Describe & Named & Copy](value: T) -> i32:
     describe_one(value) + value.name()
 
 fn inspect_first[T < Describe](values: List[T]) -> i32:

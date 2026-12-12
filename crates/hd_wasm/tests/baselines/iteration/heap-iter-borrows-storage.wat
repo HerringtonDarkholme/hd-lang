@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[&'a T] for SpanIter[T, 'a].next[i32]" (func $"impl[T, 'a] Iterator[&'a T] for SpanIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -25,7 +25,7 @@
     global.set $stack
     block
       local.get $heap
-      call $"impl[T < Ord] Heap[T] #3.iter[i32]"
+      call $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]"
       local.set $heap
       local.set $value
       local.set $t1
@@ -126,7 +126,7 @@
 == @build: checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[&'a T] for SpanIter[T, 'a].next[i32]" (func $"impl[T, 'a] Iterator[&'a T] for SpanIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -149,7 +149,7 @@
     global.set $stack
     block
       local.get $heap
-      call $"impl[T < Ord] Heap[T] #3.iter[i32]"
+      call $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]"
       local.set $heap
       local.set $value
       local.set $t1
@@ -249,14 +249,14 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T] List[T].span[i32]" (func $"impl[T] List[T].span[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].span[i32]" (func $"impl[T < Copy] List[T].span[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Span[T, 'a].iter[i32]" (func $"impl[T, 'a] Span[T, 'a].iter[i32]" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Span[T, 'a].get[i32]" (func $"impl[T, 'a] Span[T, 'a].get[i32]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $first (param $heap i32) (result i32 i32) (local $cursor.span.items i32) (local $cursor.span.start i32) (local $cursor.span.end i32) (local $cursor.at i32) (local $value i32)
     ;; 7 |     let mut cursor = heap.iter()
     local.get $heap
-    call $"impl[T] List[T].span[i32]"
+    call $"impl[T < Copy] List[T].span[i32]"
     call $"impl[T, 'a] Span[T, 'a].iter[i32]"
     local.set $heap
     local.set $cursor.at

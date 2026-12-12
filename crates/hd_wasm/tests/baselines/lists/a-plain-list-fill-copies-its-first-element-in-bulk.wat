@@ -5,7 +5,14 @@
   (import "fixture" "rt:list_unique'2" (func $rt:list_unique'2 (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl[T] List[T].fill[u8]" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
+  (func $rename (param $names i32)
+    ;; 8 |     names.fill("x")
+    local.get $names
+    i32.const 326 ;; &"x"
+    i32.const 1
+    return_call $"impl[T < Copy] List[T].fill[string]"
+  )
+  (func $"impl[T < Copy] List[T].fill[u8]" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -78,20 +85,7 @@
       end
     end
   )
-  (func $rename (param $names i32)
-    ;; 8 |     names.fill("x")
-    local.get $names
-    i32.const 326 ;; &"x"
-    i32.const 1
-    return_call $"impl[T] List[T].fill[string]"
-  )
-  (func $clear (param $counts i32)
-    ;; 5 |     counts.fill(0)
-    local.get $counts
-    i32.const 0
-    return_call $"impl[T] List[T].fill[u8]"
-  )
-  (func $"impl[T] List[T].fill[string]" (param $t1 i32) (param $t4 i32) (param $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl[T < Copy] List[T].fill[string]" (param $t1 i32) (param $t4 i32) (param $t5 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     block
       loop
     ;; (no span)
@@ -145,5 +139,11 @@
         br 0
       end
     end
+  )
+  (func $clear (param $counts i32)
+    ;; 5 |     counts.fill(0)
+    local.get $counts
+    i32.const 0
+    return_call $"impl[T < Copy] List[T].fill[u8]"
   )
 )

@@ -7,7 +7,7 @@ fn make(value: string) -> fn!(usize) -> string:
         if n == 0: value else: read!(n - 1)
     read
 
-fn generic[T < 'static](value: T) -> fn!() -> T:
+fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
     fn!() -> T: value
 
 pub fn main!() -> void $ Console:

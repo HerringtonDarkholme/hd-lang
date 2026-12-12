@@ -8,7 +8,7 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::{BoundaryItems, Ty, Types};
+use hd_types::BoundaryItems;
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -118,8 +118,6 @@ pub struct KnownItems {
     pub option: DefId,
     pub result: DefId,
     pub list: DefId,
-    /// `List.is_empty`, whose result is known for a generated empty facts list.
-    pub list_is_empty: DefId,
     pub map: DefId,
     // std.ops
     pub ops_module: PathId,
@@ -537,7 +535,6 @@ impl KnownItems {
             option: item(CORE_MODULE, "Option"),
             result: item(CORE_MODULE, "Result"),
             list: item(CORE_MODULE, "List"),
-            list_is_empty: inherent_method(LIST_MODULE, "impl[T] List[T]", "is_empty"),
             map: item(CORE_MODULE, "Map"),
             buffer: item("std.rt.memory", "Buffer"),
             simd: item(SIMD_MODULE, "Simd"),
@@ -734,17 +731,6 @@ impl KnownItems {
             stub: item(REMOTE_MODULE, "Stub"),
             handle_call: item(REMOTE_MODULE, "handle_call"),
         }
-    }
-
-    /// Whether `bounds` name `Fn` or `FnMut`: such a parameter has no
-    /// default `Copy` bound, since a closure's own type copies only when
-    /// its captures do (`ref.copy.generic.fn`).
-    #[must_use]
-    pub fn fn_bounded(&self, pool: Types<'_>, bounds: &[Ty]) -> bool {
-        bounds.iter().any(|&b| {
-            pool.trait_value(b)
-                .is_some_and(|(d, _)| self.fn_trait_name(d).is_some())
-        })
     }
 
     /// `Fn` or `FnMut` when `d` is that function trait.

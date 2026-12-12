@@ -1,19 +1,19 @@
-# test: a trait declared `< ?Copy` is implemented by a type declared `impl !Copy`, and a `?Copy` parameter takes it
-# Spec 13 Copy: ref.copy.trait.relaxed, ref.copy.generic.relaxed, ref.copy.opt-out.
+# test: a trait without a `Copy` supertrait is implemented by a type declared `impl !Copy`, and a parameter bounded by it takes that type
+# Spec 13 Copy: ref.copy.trait.explicit, ref.copy.generic.explicit, ref.copy.opt-out.
 struct Photo:
     width: u32
     pixels: List[u8]
 
 impl !Copy for Photo
 
-trait Stored < ?Copy:
+trait Stored:
     fn size(&self) -> u32
 
 impl Stored for Photo:
     fn size(&self) -> u32:
         self.width
 
-fn handed[T < ?Copy & Stored](item: T) -> (T, u32):
+fn handed[T < Stored](item: T) -> (T, u32):
     size := item.size()
     (item, size)
 

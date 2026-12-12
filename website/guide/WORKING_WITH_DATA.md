@@ -504,7 +504,7 @@ tests:
 ```
 
 The callable blanket infers the callback parameter. Generic helpers can accept
-`R < ?Copy & Replacer` after importing `std.regex.Replacer`; [Replacers](../../spec/std/regex.md#replacers)
+`R < Replacer` after importing `std.regex.Replacer`; [Replacers](../../spec/std/regex.md#replacers)
 describes custom appenders and the literal replacement fast path.
 
 ## Wiring A Program

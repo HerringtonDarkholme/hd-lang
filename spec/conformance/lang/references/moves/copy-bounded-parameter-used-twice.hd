@@ -1,0 +1,9 @@
+# test: a type parameter bounded by `Copy` is copied, so a body may use it twice
+# Spec 13 Copy: ref.copy.generic.explicit.
+# expect-stdout: 3 3
+fn twice[T < Copy](x: T) -> (T, T):
+    (x, x)
+
+pub fn main() -> void $ Console:
+    pair := twice(+3)
+    println("${pair._0} ${pair._1}")

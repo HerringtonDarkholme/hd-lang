@@ -63,6 +63,6 @@ impl C:
 >   %22 = Ref mut local [*$0 .codes] : &mut List[Code]
 >   %23 = Read copy [$2] : usize
 >   %24 = Prim Add [%23 2:usize] : usize
->   %25 = Call std/collections.list/impl[T] List[T].truncate[Code] (%22, %24) : ()
+>   %25 = Call std/collections.list/impl[T < Copy] List[T].truncate[Code] (%22, %24) : ()
 >   %26 = LoanEnd [%22] : ()
 >   exit sub 0 drops [$1]

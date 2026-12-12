@@ -11,7 +11,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].truncate[usize]" (func $"impl[T] List[T].truncate[usize]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].truncate[usize]" (func $"impl[T < Copy] List[T].truncate[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -324,7 +324,7 @@
     ;; 19 |     buffers.items.truncate(2)
     local.get $buffers
     i32.const 2
-    call $"impl[T] List[T].truncate[usize]"
+    call $"impl[T < Copy] List[T].truncate[usize]"
     ;; 20 |     buffers.count += 1
     local.get $buffers
     local.get $buffers

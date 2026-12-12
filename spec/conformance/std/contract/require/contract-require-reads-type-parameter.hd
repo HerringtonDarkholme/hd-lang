@@ -7,7 +7,7 @@ use std.contract.require
 struct Sorted[T]:
     items: List[T]
 
-impl[T < Ord] Sorted[T]:
+impl[T < Ord & Copy] Sorted[T]:
     fn insert(&mut self, value: T) -> void:
         require("insert keeps the order"):
             self.items.is_empty() || self.items[self.items.len() - 1] <= value

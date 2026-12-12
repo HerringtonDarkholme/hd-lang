@@ -29,10 +29,10 @@ impl Labeler for Tagger:
     fn label[T < AnyRef & Display](self, value: T) -> string:
         self.tag + value.to_string()
 
-fn through_visitor[V < Visitor](visitor: &V, user: &User) -> string:
+fn through_visitor[V < Visitor & Copy](visitor: &V, user: &User) -> string:
     visitor.visit(user)
 
-fn through_labeler[L < Labeler](labeler: &L, user: &User) -> string:
+fn through_labeler[L < Labeler & Copy](labeler: &L, user: &User) -> string:
     labeler.label(user)
 
 tests:

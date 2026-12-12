@@ -15,7 +15,7 @@ impl Clone for Parts:
 struct Draft:
     parts: Parts
 
-fn keep[T < ?Copy](value: T) -> T:
+fn keep[T](value: T) -> T:
     value
 
 fn twice(parts: Parts) -> i32:
@@ -26,7 +26,7 @@ fn derived(draft: Draft) -> i32:
     other := draft
     other.parts.count + draft.parts.count
 
-fn generic[T < ?Copy & Clone](value: T) -> (T, T):
+fn generic[T < Clone](value: T) -> (T, T):
     other := keep(value)
     (other, value)
 

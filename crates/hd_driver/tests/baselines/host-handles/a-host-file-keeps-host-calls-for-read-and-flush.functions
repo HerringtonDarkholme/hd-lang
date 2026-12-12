@@ -6,11 +6,11 @@ std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
 std/rt.cycle/push#0
 std/encoding.json/impl Serializer for JsonWriter.bool#0
+std/collections.list/impl[T < Copy] List[T].pop#0 [usize]
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].spaced_key#0 [std.encoding.json.ObservedText]
 std/rt.cycle/drain#0
-std/collections.list/impl[T] List[T].is_empty#0 [std.encoding.json.OpenFrame]
 std/rt.alloc/metadata#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.cycle/suspect#0
@@ -38,6 +38,7 @@ std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
 std/encoding.json/impl JsonWriter.check_error#0
 std/rt.alloc/block_of#0
+std/collections.list/impl[T < Copy] List[T].pop#0 [string]
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
@@ -57,6 +58,7 @@ std/text/impl StringBuilder.room#0
 std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].text#0 [std.encoding.json.ObservedText]
+std/collections.list/impl[T < Copy] List[T].is_empty#0 [std.encoding.json.OpenFrame]
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
 std/fs/impl OpenOptions.read#0
 std/encoding.json/enum_tagging#0
@@ -97,7 +99,6 @@ std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
-std/collections.list/impl[T] List[T].pop#0 [string]
 std/rt.alloc/alloc#0
 std/format/impl Display for usize.to_string#0
 std/rt.bytes/impl TextRoom.grow#0
@@ -119,7 +120,6 @@ std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.e
 std/rt.cycle/hold_room#0
 std/rt.alloc/lower_hint#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
-std/collections.list/impl[T] List[T].pop#0 [usize]
 std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].scalar#0 [std.encoding.json.ObservedText]
 std/rt.alloc/init.init#0

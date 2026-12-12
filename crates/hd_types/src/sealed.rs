@@ -208,8 +208,8 @@ pub trait Declarations {
     /// members may grow without end (#2013), and the declaration is
     /// reported. Codegen never meets one.
     fn copy_decl(&self, def: DefId) -> CopyDecl;
-    /// Whether trait `trait_`'s `Self` is `Copy`: it is not declared
-    /// `< ?Copy` (`ref.copy.trait.default`).
+    /// Whether trait `trait_`'s `Self` is `Copy`: the trait is `Copy` or
+    /// has it among its supertraits (`ref.copy.trait.explicit`).
     fn trait_requires_copy(&self, trait_: DefId) -> bool;
 }
 

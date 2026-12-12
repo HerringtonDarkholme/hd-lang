@@ -129,7 +129,7 @@ Its surface is:
 > Note: hd's `Range[usize]` also represents inclusive bounds, as in `drain(1..=3)`.
 > As with [`Span.slice`](#r-std-collections.span.slice), open bounds are written explicitly: `drain(0..items.len())` drains the whole list.
 > Unlike Rust's zero-sized `Vec` capacity sentinel, capacity reports the existing `Buffer`'s reserved slot count.
-> `Ord` keeps its existing copyable bound ([`ref.copy.trait.default`](../lang/13-values-and-references.md#r-ref.copy.trait.default)); equality queries and deduplication also accept non-copyable elements.
+> `Ord` does not imply `Copy` ([`ref.copy.trait.explicit`](../lang/13-values-and-references.md#r-ref.copy.trait.explicit)), so sorting, equality queries and deduplication also accept non-copyable elements.
 
 This surface has no literal construction.
 

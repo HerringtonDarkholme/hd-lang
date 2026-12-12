@@ -20,6 +20,6 @@ impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
     fn iter(self) -> ListIter[i32]: self.items.iter()
 # expected: Load the declared value from a pointer without a getter closure.
-fn read[T](value: &mut T) -> T:
+fn read[T < Copy](value: &mut T) -> T:
     # subject
     *value

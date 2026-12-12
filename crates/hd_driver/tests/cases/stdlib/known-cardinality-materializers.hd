@@ -1,14 +1,14 @@
 # @dump: stdout wat
 # @build: release | release checked
 # @helper: std/collections.uniq_list/impl[T < Copy] UniqList[T].to_list
-# @helper: std/collections.list/impl[T] List[T].map
-# @helper: std/collections.list/impl[T] List[T].take
-# @helper: std/collections.list/impl[T] List[T].reversed
-# @helper: std/collections.list/impl[T] List[T].chunks
-# @helper: std/collections.list/impl[T] List[T].zip
-# @helper: std/collections.list/impl[T] List[T].sorted_by_key
-# @helper: std/collections.list/impl[T] List[T].windows
-# @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.entries
+# @helper: std/collections.list/impl[T < Copy] List[T].map
+# @helper: std/collections.list/impl[T < Copy] List[T].take
+# @helper: std/collections.list/impl[T < Copy] List[T].reversed
+# @helper: std/collections.list/impl[T < Copy] List[T].chunks
+# @helper: std/collections.list/impl[T < Copy] List[T].zip
+# @helper: std/collections.list/impl[T < Copy] List[T].sorted_by_key
+# @helper: std/collections.list/impl[T < Copy] List[T].windows
+# @helper: std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].entries
 # @helper: std/collections.view/impl[T] ListView[T].to_list
 # Exact reservations preserve values, aliases, view snapshots and callback order.
 use std.collections.UniqList

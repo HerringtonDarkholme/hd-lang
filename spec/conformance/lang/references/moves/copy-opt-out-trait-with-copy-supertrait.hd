@@ -1,11 +1,11 @@
-# test: a type declared `impl !Copy` cannot implement a trait whose `Self` is `Copy`
-# Spec 13 Copy: ref.copy.trait.default.
+# test: a type declared `impl !Copy` cannot implement a trait that names `Copy` as a supertrait
+# Spec 13 Copy: ref.copy.trait.explicit.
 struct Photo:
     width: u32
 
 impl !Copy for Photo
 
-trait Sized2D:
+trait Sized2D < Copy:
     fn area(&self) -> u32
 
 impl Sized2D for Photo: # diagnostic: missing-supertrait-implementation

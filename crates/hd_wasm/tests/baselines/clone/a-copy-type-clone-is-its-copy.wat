@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Ord] List[T].sort[string]" (func $"impl[T < Ord] List[T].sort[string]" (param i32)))
+  (import "fixture" "impl[T < Copy & Ord] List[T].sort[string]" (func $"impl[T < Copy & Ord] List[T].sort[string]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -51,7 +51,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Ord] List[T].sort[string]"
+    call $"impl[T < Copy & Ord] List[T].sort[string]"
     ;; 12 |     xs.len() + template.len()
     local.get $t0
     i32.load $heap offset=8
@@ -108,7 +108,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Ord] List[T].sort[string]"
+    call $"impl[T < Copy & Ord] List[T].sort[string]"
     ;; 18 |     xs.len() + template.len()
     local.get $t0
     i32.load $heap offset=8

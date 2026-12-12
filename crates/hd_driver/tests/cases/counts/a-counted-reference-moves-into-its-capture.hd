@@ -24,7 +24,7 @@ fn handle(value: Handle) -> fn() -> Handle:
     fn() -> Handle: value
 
 @cold
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 
 @cold

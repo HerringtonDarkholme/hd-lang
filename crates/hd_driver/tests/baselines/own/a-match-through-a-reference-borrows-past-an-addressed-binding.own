@@ -2,30 +2,32 @@
 app/main/holds
   local $0 table: &Table[K, V] [param read]
   local $1 key: K [param read captured]
-  local $2 found: K [read assigned captured]
+  local $2 found: &K [read assigned]
+  local $3 $temporary_owner: &Slot[K, V] [read assigned]
   %1 = Box #1 #0 : ()
   %2 = Read borrow [$0] : &Table[K, V]
   %3 = Coerce %2 [Weaken -] : &Table[K, V]
   %4 = Call app/main/slot_of[K, V] (%3) : &Slot[K, V]
-  %5 = Box #2 #256 : ()
-  %6 = Block 0:bool : bool
-  %7 = Ref local frame [$2] : &K
-  %8 = Ref local frame [$1] : &K
-  %9 = Call std/core/Eq.eq for K [] via Bound (%7, %8) : bool
-  %10 = Drop [%8] : ()
-  %11 = Drop [%7] : ()
-  %12 = Block %9 : bool
-  %13 = Read borrow [*%4] : Slot[K, V]
-  %15 = Block - : never
-  %16 = Read copy [*%4 as #1 .0] : K
-  %17 = Retain %16 Value #0 : ()
-  %18 = Store [$2] %16 : ()
-  %21 = SwitchTag %13 [#0 %15 %20] : never
-  %22 = Block - : never
-  %23 = Match %4 [%22 %6 %12] : bool
-  %24 = Drop [$2] : ()
-  %25 = Drop [%4] : ()
-  %26 = Drop [$1] : ()
-  %27 = Block %23 : bool
+  %5 = Read borrow [%4] : &Slot[K, V]
+  %6 = Store [$3] %5 : ()
+  %7 = Block 0:bool : bool
+  %8 = Read borrow [$2] : &K
+  %9 = Ref local frame [$1] : &K
+  %10 = Call std/core/Eq.eq for K [] via Bound (%8, %9) : bool
+  %11 = LoanClose %19 : ()
+  %12 = Drop [%9] : ()
+  %13 = Drop [$2] : ()
+  %14 = Block %10 : bool
+  %15 = Read borrow [*%4] : Slot[K, V]
+  %17 = Block - : never
+  %18 = Ref local [*$3 as #1 .0] : &K
+  %19 = LoanBegin %18 #0 : ()
+  %20 = Store [$2] %18 : ()
+  %23 = SwitchTag %15 [#0 %17 %22] : never
+  %24 = Block - : never
+  %25 = Match %4 [%24 %7 %14] : bool
+  %26 = Drop [%4] : ()
+  %27 = Drop [$1] : ()
+  %28 = Block %25 : bool
   exit sub 0 drops [$1]
-  storage sub 0: $1 slot, $2 slot
+  storage sub 0: $1 slot

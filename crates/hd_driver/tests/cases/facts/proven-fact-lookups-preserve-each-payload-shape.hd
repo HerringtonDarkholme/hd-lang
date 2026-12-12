@@ -19,7 +19,7 @@ enum Choice:
     Value(number: i64, label: string)
 
 @inline(.Never)
-fn read[F < Inspectable](facts: Facts) -> F?:
+fn read[F < Copy & Inspectable](facts: Facts) -> F?:
     # subject
     facts.find::[F]()
 

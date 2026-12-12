@@ -4590,12 +4590,6 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    /// The `Copy` bound a type parameter has by default
-    /// (`ref.copy.generic.default`).
-    fn copy_bound(&self) -> Ty {
-        self.names.pool.bare_trait(self.names.known.copy)
-    }
-
     /// The first token of each bound in `bl` written after a `?`.
     fn relaxed_tokens(&self, bl: NodeRef<'_>) -> Vec<u32> {
         let toks = &self.src.parse.tokens;
@@ -4605,19 +4599,19 @@ impl Lower<'_, '_, '_> {
             .collect()
     }
 
-    /// `T < ?B` and `trait T < ?B`: only `?Copy`
-    /// (`ref.copy.generic.relaxed`).
+    /// `T < ?B` and `trait T < ?B`: only the deprecated `?Copy`, which
+    /// adds no bound (`ref.copy.relaxed.deprecated`, `ref.copy.generic.relaxed.only`).
     fn relaxed_bound(&mut self, b: NodeRef<'_>, bound: Ty) {
         if self.r.frozen.is_none() && self.trait_of(bound) != Some(self.names.known.copy) {
-            let msg = "only `Copy` is a default bound, so `?` lifts only `?Copy`";
+            let msg = "no bound is implied, so `?` is written only in the deprecated `?Copy`";
             self.diags
                 .error(Code::InvalidRelaxedBound, self.src.span(b), msg);
         }
     }
 
     /// A generic parameter list: names first, so bounds may name later
-    /// parameters, then bounds and defaults. Each type parameter is `Copy`
-    /// unless written `?Copy` (`ref.copy.generic.default`).
+    /// parameters, then bounds and defaults. A type parameter is `Copy`
+    /// only when a bound implies it (`ref.copy.generic.explicit`).
     /// `def` is the declaration, under which the parameters' names are
     /// recorded for messages; `owner` owns their types (`TyData::Param`),
     /// `def` itself except for an alias.
@@ -4753,7 +4747,6 @@ impl Lower<'_, '_, '_> {
             }
             let mut bounds = Vec::new();
             let mut bound_lifetimes = Vec::new();
-            let mut lifted = false;
             if let Some(bl) = Src::child(node, SyntaxKind::BoundList) {
                 let me = slot.map(|i| gn.tys[i].ty);
                 let relaxed = self.relaxed_tokens(bl);
@@ -4763,13 +4756,11 @@ impl Lower<'_, '_, '_> {
                     // every trait and adds no second error.
                     let (bound, written) = self.with_slots(|low| low.trait_value(b, gn, me));
                     let bound = bound.unwrap_or(Ty::POISON);
-                    // `?Copy` lifts the default bound and adds none
-                    // (`ref.copy.generic.relaxed`).
+                    // `?Copy` adds no bound (`ref.copy.relaxed.deprecated`).
                     if relaxed.contains(&b.first_token().raw()) {
                         if bound != Ty::POISON {
                             self.relaxed_bound(b, bound);
                         }
-                        lifted = true;
                         continue;
                     }
                     // `Structure` is named only inside a template, never as
@@ -4831,15 +4822,6 @@ impl Lower<'_, '_, '_> {
                     .collect();
                 p.poisoned = bounds.contains(&Ty::POISON);
                 p.pending = false;
-            }
-            if !row
-                && !lifted
-                && !self
-                    .names
-                    .known
-                    .fn_bounded(self.names.pool.types(), &bounds)
-            {
-                bounds.push(self.copy_bound());
             }
             g.bound_lifetimes = self.slot_lists(&bounds, bound_lifetimes);
             g.bounds = bounds;
@@ -5150,15 +5132,6 @@ impl Lower<'_, '_, '_> {
                 .filter_map(|bound| self.names.pool.trait_value(*bound))
                 .collect();
             entry.poisoned = bounds.contains(&Ty::POISON);
-        }
-        // A function's parameter, so `Copy` by default
-        // (`ref.copy.generic.default`).
-        if !self
-            .names
-            .known
-            .fn_bounded(self.names.pool.types(), &bounds)
-        {
-            bounds.push(self.copy_bound());
         }
         generic.bound_lifetimes = self.slot_lists(&bounds, written);
         generic.bounds = bounds;
@@ -5941,21 +5914,15 @@ impl Lower<'_, '_, '_> {
 
     /// A trait or trait implementation declares each member once
     /// (trait.member.unique). Error: `duplicate-trait-member`.
-    /// A marker declares no member (`module.marker.members`), and its
-    /// `Self` is not bound by `Copy` (`module.marker.not-copy`).
-    fn marker_members(&mut self, self_ty: Ty, supers: &[Ty], block: Option<NodeRef<'_>>) {
+    /// A marker declares no member (`module.marker.members`); its `Self`,
+    /// like any trait's, is not bound by `Copy` (`module.marker.not-copy`).
+    fn marker_members(&mut self, supers: &[Ty], block: Option<NodeRef<'_>>) {
         let marker = self.names.known.marker;
         let is_marker = marker != DefId::NONE
             && supers.iter().any(
                 |&t| matches!(self.names.pool.get(t), TyData::TraitValue { def, .. } if def == marker),
             );
-        if !is_marker {
-            return;
-        }
-        if let TyData::Param(p) = self.names.pool.get(self_ty) {
-            self.r.not_copy.borrow_mut().insert(p.owner);
-        }
-        if self.r.frozen.is_some() {
+        if !is_marker || self.r.frozen.is_some() {
             return;
         }
         for f in block.iter().flat_map(|b| b.children()).filter(|f| {
@@ -6972,8 +6939,8 @@ impl Lower<'_, '_, '_> {
                         })
                         .collect();
                     // `Copy` as on the type's own parameter
-                    // (`ref.copy.generic.default`).
-                    let copy = self.copy_bound();
+                    // (`ref.copy.generic.explicit`).
+                    let copy = pool.bare_trait(self.names.known.copy);
                     if decl.bounds.contains(&copy) {
                         g2.bounds.push(copy);
                     }
@@ -7059,8 +7026,7 @@ impl Lower<'_, '_, '_> {
 
     /// A trait declaration's supertrait list, as trait-value types over
     /// its `Self`.
-    /// `?Copy` adds none, and marks the trait as one a non-copyable type
-    /// may implement (`ref.copy.trait.relaxed`).
+    /// `?Copy` adds none (`ref.copy.relaxed.deprecated`).
     fn supers(&mut self, n: NodeRef<'_>, gn: &Gen, self_ty: Ty) -> (Vec<Ty>, Vec<Vec<u16>>) {
         let mut supers = Vec::new();
         let mut written_lifetimes = Vec::new();
@@ -7070,9 +7036,6 @@ impl Lower<'_, '_, '_> {
                 if relaxed.contains(&b.first_token().raw()) {
                     if let Some(t) = self.trait_value(b, gn, Some(self_ty)) {
                         self.relaxed_bound(b, t);
-                    }
-                    if let TyData::Param(p) = self.names.pool.get(self_ty) {
-                        self.r.not_copy.borrow_mut().insert(p.owner);
                     }
                     continue;
                 }
@@ -7429,7 +7392,7 @@ impl Lower<'_, '_, '_> {
                     }
                 }
                 let (supers, super_lifetimes) = self.supers(n, &gn, self_ty);
-                self.marker_members(self_ty, &supers, block);
+                self.marker_members(&supers, block);
                 self.duplicate_members(block);
                 let (methods, assoc_decls) =
                     self.members(block, h.def, h.public, true, &mut gn, out);
@@ -7460,7 +7423,6 @@ impl Lower<'_, '_, '_> {
                         assoc,
                         supers,
                         super_lifetimes,
-                        relaxed_copy: false,
                     }),
                 );
                 it.generics = generics;
@@ -9446,16 +9408,15 @@ pub fn build_unit(
             let not_copy = r.not_copy.borrow();
             for it in items.iter_mut().filter(|i| not_copy.contains(&i.def)) {
                 // `impl !Copy` marks a struct, an enum or a newtype
-                // (`ref.copy.opt-out`), `< ?Copy` a trait
-                // (`ref.copy.trait.relaxed`).
+                // (`ref.copy.opt-out`).
                 match &mut it.data {
                     ItemData::Struct(_, a)
                     | ItemData::Enum { attrs: a, .. }
                     | ItemData::Newtype(_, a) => a.not_copy = true,
-                    ItemData::Trait(t) => t.relaxed_copy = true,
                     // ruled out: `ref.copy.opt-out.invalid` rejects `impl !Copy`
                     // of any other kind before this point.
-                    ItemData::Fn(..)
+                    ItemData::Trait(_)
+                    | ItemData::Fn(..)
                     | ItemData::Impl { .. }
                     | ItemData::Method { .. }
                     | ItemData::AssocType { .. }

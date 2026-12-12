@@ -22,7 +22,7 @@ impl[S] Walker[S] for Encoder:
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < Encode](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Encode & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.out = self.out + value.encode() + ";"
         .Ok(())
 

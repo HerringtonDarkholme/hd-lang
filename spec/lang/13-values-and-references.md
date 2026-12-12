@@ -1389,7 +1389,7 @@ struct User:
 fn keep[T < 'static](value: T) -> *mut T:
     box(value)         # valid: T holds no local reference
 
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < Copy & 'static](value: T) -> fn() -> T:
     fn() -> T: value   # valid: the capture holds no local reference
 
 fn demo(u: User) -> string:
@@ -1743,7 +1743,7 @@ struct Team:
 fn copy(t: &Team) -> Team:
     *t
 
-fn dup[T](t: &T) -> T:
+fn dup[T < Copy](t: &T) -> T:
     *t
 
 fn edit(t: &Team) -> void:
@@ -2059,7 +2059,7 @@ struct Counter:
 fn bump(c: &mut Counter) -> void:
     c.count += 1
 
-fn keep[T < ?Copy](x: T) -> void: pass
+fn keep[T](x: T) -> void: pass
 
 fn demo(c: &mut Counter) -> void:
     bump(c)        # a reborrow: c stays usable
@@ -2091,7 +2091,7 @@ fn demo(c: &mut Counter) -> void:
 | Site | Example |
 | --- | --- |
 | A `:=` binding, or a `let` without a written type | `d := c`, `let d = c` |
-| An argument for a parameter not declared `&mut`, such as a `T < ?Copy` | `keep(c)` |
+| An argument for a parameter not declared `&mut`, such as a `T` without a `Copy` bound | `keep(c)` |
 | A tuple element, a list element, or an optional's payload | `(c, 1)`, `.Some(c)` |
 | A struct field or variant payload whose declared type is a type parameter | `Wrap { value: c }` |
 | A returned value, or the value of a `break` | `return c` |
@@ -2103,7 +2103,7 @@ struct Counter:
 fn bump(c: &mut Counter) -> void:
     c.count += 1
 
-fn keep[T < ?Copy](x: T) -> void: pass
+fn keep[T](x: T) -> void: pass
 
 fn after_let(c: &mut Counter) -> void:
     d := c
@@ -2186,7 +2186,7 @@ struct Holder['a]:
 fn peek(h: &Holder) -> i32:
     h.count
 
-fn keep[T < ?Copy](x: T) -> void: pass
+fn keep[T](x: T) -> void: pass
 
 fn twice['a, 'b](r: &'b Holder['a]) -> (Holder['a], Holder['a]):
     (*r, *r)  # error: move-out-of-place
@@ -2256,7 +2256,7 @@ See also: [Writes While Borrowed](#writes-while-borrowed).
 
 `Copy` is the prelude's marker for a type whose values are copied. Every
 type is `Copy` unless it holds a `&mut`, is declared `impl !Copy`, or is a
-type parameter declared `?Copy`. A value of any other type moves.
+type parameter without a `Copy` bound. A value of any other type moves.
 
 ```hd
 struct Photo:
@@ -2265,9 +2265,9 @@ struct Photo:
 
 impl !Copy for Photo
 
-fn keep[T](x: T) -> void: pass
+fn keep[T < Copy](x: T) -> void: pass
 
-fn hold[T < ?Copy](x: T) -> T: x
+fn hold[T](x: T) -> T: x
 
 fn export(photo: Photo) -> Photo:
     keep(photo.width)  # a `u32` is copied
@@ -2280,14 +2280,13 @@ fn export(photo: Photo) -> Photo:
 4. r[ref.copy.opt-out] `impl !Copy for T` declares that the struct, enum, or newtype `T` is not `Copy`. It has no body and belongs in the module that declares `T`. A type with a `Drop` implementation must not be `Copy` in any instance ([`module.rt.drop.not-copy`](10-modules.md#r-module.rt.drop.not-copy)).
 5. r[ref.copy.opt-out.invalid] A negative implementation of a trait other than `Copy`, of a type that is not a struct, an enum, or a newtype, outside its target's module, or with a body is an error. Error: `invalid-negative-impl`.
 6. r[ref.copy.no-impl] `impl Copy for T` is an error, as for every sealed trait. Error: `sealed-trait-implementation`.
-7. r[ref.copy.generic.default] Every type parameter is `Copy` unless it is declared `?Copy` or [`ref.copy.generic.fn`](#r-ref.copy.generic.fn) lifts it: a function's, a method's, a struct's, an enum's, an alias's, an implementation's, and a trait's.
+7. r[ref.copy.generic.explicit] A type parameter is `Copy` only when a bound says so: `T < Copy`, or a bound on a trait that implies `Copy` ([`ref.copy.trait.explicit`](#r-ref.copy.trait.explicit)). This holds for every type parameter: a function's, a method's, a struct's, an enum's, an alias's, an implementation's, a trait's, and the one an `impl Trait` parameter type declares. A body moves a value of any other type parameter.
 8. r[ref.copy.generic.argument] A type argument for a `Copy` parameter must be `Copy`. This holds for the inferred arguments of a call, a struct literal, and a variant construction. Error: `unsatisfied-trait-bound`.
-9. r[ref.copy.generic.relaxed] `T < ?Copy` lifts the default bound. `T` then accepts every type, and the body moves a `T` value as one that is not `Copy`.
-10. r[ref.copy.generic.relaxed.only] A `?` before a trait other than `Copy` is an error. Error: `invalid-relaxed-bound`.
-11. r[ref.copy.generic.fn] A type parameter bounded by `Fn` or `FnMut` has no default `Copy` bound, as if declared `?Copy`, since a closure's own type is `Copy` only when its captures are ([`fn.closure.copy`](07-functions.md#r-fn.closure.copy)). An `impl Fn(...)` parameter is one.
-12. r[ref.copy.trait.default] A trait's `Self` is `Copy`, so a bound on the trait implies `Copy`. An implementation for a type that is not `Copy` is an error. Error: `missing-supertrait-implementation`.
-13. r[ref.copy.trait.reference] A `&mut dyn` value meets no bound on a trait whose `Self` is `Copy`. Error: `unsatisfied-trait-bound`.
-13. r[ref.copy.trait.relaxed] `trait Name < ?Copy` lifts the `Copy` bound on `Self`. A type that is not `Copy` may implement the trait, and its default bodies move `Self`. `Index`, `IndexSet`, and `Inspectable` are declared so.
+9. r[ref.copy.generic.fix] A `use-of-moved-value` or `move-out-of-place` error on a value whose type is a type parameter offers an exact fix that adds `Copy` to that parameter's bounds, unless it offers the `.clone()` of [`ref.move.use.clone-fix`](#r-ref.move.use.clone-fix). For a trait's `Self`, the fix adds `Copy` to the trait's supertraits.
+10. r[ref.copy.relaxed.deprecated] `T < ?Copy` and `trait Name < ?Copy` mean the same as leaving `?Copy` out. Warning: `deprecated-relaxed-copy`, with an exact fix that removes it.
+11. r[ref.copy.generic.relaxed.only] A `?` before a trait other than `Copy` is an error. Error: `invalid-relaxed-bound`.
+12. r[ref.copy.trait.explicit] A trait's `Self` is `Copy` only when the trait names `Copy` among its supertraits, directly or through another supertrait. A bound on such a trait implies `Copy`, and an implementation of it for a type that is not `Copy` is an error. Error: `missing-supertrait-implementation`.
+13. r[ref.copy.trait.reference] A `&mut dyn` value meets no bound on a trait that implies `Copy`. Error: `unsatisfied-trait-bound`.
 14. r[ref.copy.collections] `List`, `Map`, `Set`, `Deque`, and `Heap` hold `Copy` items. A list or map literal whose items are not `Copy` is an error. Error: `unsatisfied-trait-bound`.
 
 ```text
@@ -2304,22 +2303,22 @@ impl !Copy for Photo
 
 impl !Eq for Photo  # error: invalid-negative-impl
 
-trait Sized2D:
+trait Sized2D < Copy:
     fn area(&self) -> u32
 
 impl Sized2D for Photo:  # error: missing-supertrait-implementation
     fn area(&self) -> u32: self.width
 
-fn keep[T < ?Copy](photo: T) -> void:
+fn keep[T](photo: T) -> void:
     pass
 
-fn twice[T < ?Copy](x: T) -> (T, T):
+fn twice[T](x: T) -> (T, T):
     (x, x)  # error: use-of-moved-value
 
 fn show[T < ?Eq](x: T) -> void:  # error: invalid-relaxed-bound
     pass
 
-fn dup[T](x: T) -> (T, T): (x, x)
+fn dup[T < Copy](x: T) -> (T, T): (x, x)
 
 fn demo(items: &mut List[i32], x: &mut i32) -> void:
     writer := Writer { target: items }
@@ -2342,22 +2341,23 @@ struct Photo:
 
 impl !Copy for Photo
 
-trait Stored < ?Copy:
+trait Stored:
     fn size(&self) -> u32
 
 impl Stored for Photo:
     fn size(&self) -> u32: self.width
 
-fn handed[T < ?Copy & Stored](item: T) -> (T, u32):
+fn handed[T < Stored](item: T) -> (T, u32):
     size := item.size()
     (item, size)
 ```
 
-> **Why.** Copy is the default, as in Swift, because most generic code
-> copies its values and a `Copy` bound on every declaration would be noise.
-> `?Copy` is Rust's spelling for lifting a default bound, as `?Sized` is.
-> A trait's `Self` is `Copy` for the same reason: only then may a default
-> body copy `self`.
+> **Why.** A type parameter is `Copy` only when its bounds say so, as in
+> Rust. A generic body that copies a value then states it in its
+> signature, so a caller sees from the signature alone whether it may pass
+> a value that moves, and a type that is not `Copy` meets every bound that
+> does not name `Copy`. `?Copy` lifted the earlier default and now relaxes
+> nothing.
 
 See also: [Sealed Traits](09-traits.md#sealed-traits),
 [Generic Bounds And Static Dispatch](09-traits.md#generic-bounds-and-static-dispatch).
@@ -2409,10 +2409,10 @@ impl !Copy for Parts
 struct Draft:
     parts: Parts
 
-fn duplicate[T < ?Copy](value: &T) -> T:
+fn duplicate[T](value: &T) -> T:
     value.clone()  # error: unknown-method
 
-fn keep[T < ?Copy & Clone](value: &T) -> T:
+fn keep[T < Clone](value: &T) -> T:
     value.clone()
 
 fn edit(target: &mut i32) -> void:

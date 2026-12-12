@@ -149,7 +149,7 @@ A trait may declare a type its implementations choose. Refer to it as
 ```hd
 use std.convert.From
 
-trait Container < ?Copy:
+trait Container:
     type Item
     fn first(&self) -> Self::Item?
 

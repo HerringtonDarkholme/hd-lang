@@ -487,8 +487,8 @@ impl Ck<'_, '_> {
     /// The type arguments of a struct literal or variant construction of
     /// `def` meet its parameters' declared bounds and their bindings, as a
     /// written `def[..]` does (`trait.bound.unsatisfied`,
-    /// `trait.bound.no-implied.positions`), the default `Copy` bound among
-    /// them (`ref.copy.generic.default`): one error per argument, at the
+    /// `trait.bound.no-implied.positions`), a `Copy` bound among them
+    /// (`ref.copy.generic.explicit`): one error per argument, at the
     /// construction. An argument still open waits for inference.
     pub(crate) fn check_construct_bounds(
         &mut self,

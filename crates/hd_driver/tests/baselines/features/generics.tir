@@ -12,7 +12,7 @@ fn ident[T](x: T) -> T:
 >   %0 = Read [$0] : T
 >   %1 = Block %0 : T
 
-fn first[T](xs: List[T]) -> T?:
+fn first[T < Copy](xs: List[T]) -> T?:
     if xs.len() > 0: .Some(xs[0]) else: .None
 > app/main/first
 >   local $0 xs: List[T] [param read]

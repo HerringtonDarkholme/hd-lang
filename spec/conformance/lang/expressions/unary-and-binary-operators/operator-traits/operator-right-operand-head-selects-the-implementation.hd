@@ -10,7 +10,7 @@ struct Pair[T]:
     a: T
     b: T
 
-impl[T] Pair[T]:
+impl[T < Copy] Pair[T]:
     fn splat(value: T) -> Pair[T]:
         Pair { a: value, b: value }
 
@@ -19,7 +19,7 @@ impl[T < Mul[Out = T]] Mul for Pair[T]:
     fn mul(self, rhs: Pair[T]) -> Pair[T]:
         Pair { a: self.a * rhs.a, b: self.b * rhs.b }
 
-impl[T < Mul[Out = T]] Mul[T] for Pair[T]:
+impl[T < Copy & Mul[Out = T]] Mul[T] for Pair[T]:
     type Out = Pair[T]
     fn mul(self, rhs: T) -> Pair[T]:
         self * Pair::[T]::splat(rhs)

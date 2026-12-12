@@ -6,7 +6,7 @@
 trait Named:
     fn name(&self) -> string
 
-fn copy_out[T](r: *T) -> T:
+fn copy_out[T < Copy](r: *T) -> T:
     *r
 
 fn read(named: *dyn Named) -> void:

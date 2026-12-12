@@ -6,7 +6,6 @@ std/text/slice_out_of_bounds#0
 std/rt.alloc/class_of#0
 std/fs/impl MemoryFs.path#0
 std/rt.cycle/push#0
-std/collections.list/impl[T] List[T].take#0 [string]
 std/path_posix_internal/parent#0
 std/path/Dialect.structure handle 0#1
 std/fs/memory_key#0
@@ -45,10 +44,10 @@ std/fs/impl FsWrite for MemoryFs.write_text#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/text/replace_text#0
 std/fs/memory_link_target#0
-std/collections.list/impl[T] List[T].slice#0 [string]
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 std/path_windows_internal/normalize#0
+std/collections.list/impl[T < Copy] List[T].pop#0 [string]
 std/path_windows_internal/parent#0
 app/main/main#0
 std/rt.cycle/item#0
@@ -66,9 +65,10 @@ std/path_parts_internal/ranges#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/option/impl[T < ?Copy] T?.map#0 [usize, usize, std.text.replace_text#closure1]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
-std/collections.list/impl[T] List[T].is_empty#0 [string]
 std/path_windows_internal/drive#0
 std/text/impl string.split#0
+std/collections.list/impl[T < Copy] List[T].take#0 [string]
+std/collections.list/impl[T < Copy] List[T].last#0 [string]
 std/text/impl StringBuilder.push#0
 std/text/replace_text#1
 std/fs/impl MemoryFs.link_target#0
@@ -117,7 +117,6 @@ std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
-std/collections.list/impl[T] List[T].pop#0 [string]
 std/fs/memory_child#0
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
 std/fs/FsRead.open#0.poll
@@ -132,11 +131,12 @@ std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/path/impl Path.file_name#0
 std/rt.alloc/span_pages#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
+std/collections.list/impl[T < Copy] List[T].slice#0 [string]
 std/path/Dialect.structure handle 0#0
+std/collections.list/impl[T < Copy] List[T].is_empty#0 [string]
 std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
-std/collections.list/impl[T] List[T].slice#0 [u8]
 std/rt.alloc/start#0
 std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
@@ -151,6 +151,7 @@ std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/path_windows_internal/separator#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
+std/collections.list/impl[T < Copy] List[T].slice#0 [u8]
 std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.path.Dialect]
 std/rt.cycle/trace_resolved#0
 std/rt.bytes/concat_all#0
@@ -183,7 +184,6 @@ std/text/impl string.replace#0
 std/rt.hash/hash_bytes#0
 std/rt.alloc/allocation_pages#0
 std/fs/impl MemoryFs.file_above#0
-std/collections.list/impl[T] List[T].last#0 [string]
 std/path_windows_internal/component_end#0
 std/format/Display.write#0 [std.path.Path]
 std/path_windows_internal/file_name#0
@@ -345,7 +345,6 @@ std/text/slice_out_of_bounds#0
 std/rt.alloc/class_of#0
 std/fs/impl MemoryFs.path#0
 std/rt.cycle/push#0
-std/collections.list/impl[T] List[T].take#0 [string]
 std/path_posix_internal/parent#0
 std/fs/memory_key#0
 std/rt.cycle/scan#0
@@ -373,10 +372,10 @@ std/fs/impl FsWrite for MemoryFs.write_text#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/text/replace_text#0
 std/fs/memory_link_target#0
-std/collections.list/impl[T] List[T].slice#0 [string]
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 std/path_windows_internal/normalize#0
+std/collections.list/impl[T < Copy] List[T].pop#0 [string]
 std/path_windows_internal/parent#0
 app/main/main#0
 std/path_windows_internal/relative_text#0
@@ -388,6 +387,8 @@ std/text/split_searcher#0
 std/path_parts_internal/ranges#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/path_windows_internal/drive#0
+std/collections.list/impl[T < Copy] List[T].take#0 [string]
+std/collections.list/impl[T < Copy] List[T].last#0 [string]
 std/text/impl StringBuilder.push#0
 std/fs/impl MemoryFs.link_target#0
 std/rt.alloc/unlink#0
@@ -411,7 +412,6 @@ std/fs/impl MemoryFs.write_error#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
-std/collections.list/impl[T] List[T].pop#0 [string]
 std/fs/memory_child#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
@@ -424,11 +424,11 @@ std/rt.cycle/release#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/path/impl Path.file_name#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
+std/collections.list/impl[T < Copy] List[T].slice#0 [string]
 std/fs/impl MemoryFs.edit_record#0
 std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
-std/collections.list/impl[T] List[T].slice#0 [u8]
 std/rt.alloc/start#0
 std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
@@ -439,6 +439,7 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
+std/collections.list/impl[T < Copy] List[T].slice#0 [u8]
 std/rt.cycle/trace_resolved#0
 std/format/Display.write#0 [std.path.Path]
 std/rt.bytes/concat_all#0
@@ -461,7 +462,6 @@ std/path_parts_internal/impl Cursor.separator#0
 std/text/impl string.replace#0
 std/rt.hash/hash_bytes#0
 std/fs/impl MemoryFs.file_above#0
-std/collections.list/impl[T] List[T].last#0 [string]
 std/path_windows_internal/component_end#0
 std/path_windows_internal/file_name#0
 std/rt.cycle/visit#0

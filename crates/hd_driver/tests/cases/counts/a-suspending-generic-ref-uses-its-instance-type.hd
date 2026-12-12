@@ -4,11 +4,11 @@
 struct Tally:
     n: i64
 
-fn copy![T](value: &T) -> T:
+fn copy![T < Copy](value: &T) -> T:
     pause!()
     *value
 
-fn generic![T](value: T) -> T:
+fn generic![T < Copy](value: T) -> T:
     # subject
     copy!(&value)
 

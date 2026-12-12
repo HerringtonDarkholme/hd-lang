@@ -2,11 +2,11 @@
 (module
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[string]" (func $"impl[T < Eq & Hash] Set[T].insert[string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] Deque[T].push_back[string]" (func $"impl[T] Deque[T].push_back[string]" (param i32 i32 i32)))
-  (import "fixture" "impl[T] Deque[T].pop_front[string]" (func $"impl[T] Deque[T].pop_front[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] Deque[T].push_back[string]" (func $"impl[T < Copy] Deque[T].push_back[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] Deque[T].pop_front[string]" (func $"impl[T < Copy] Deque[T].pop_front[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T < Ord] Heap[T].push[string]" (func $"impl[T < Ord] Heap[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "impl[T < Ord] Heap[T].pop[string]" (func $"impl[T < Ord] Heap[T].pop[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy & Ord] Heap[T].push[string]" (func $"impl[T < Copy & Ord] Heap[T].push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T < Copy & Ord] Heap[T].pop[string]" (func $"impl[T < Copy & Ord] Heap[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $seen (param $s i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 11 |     _ := s.insert(a)
@@ -30,10 +30,10 @@
     local.get $q
     local.get $a.0
     local.get $a.1
-    call $"impl[T] Deque[T].push_back[string]"
+    call $"impl[T < Copy] Deque[T].push_back[string]"
     ;; 16 |     match q.pop_front():
     local.get $q
-    call $"impl[T] Deque[T].pop_front[string]"
+    call $"impl[T < Copy] Deque[T].pop_front[string]"
     local.set $q
     local.set $a.0
     block
@@ -65,10 +65,10 @@
     local.get $h
     local.get $a.0
     local.get $a.1
-    call $"impl[T < Ord] Heap[T].push[string]"
+    call $"impl[T < Copy & Ord] Heap[T].push[string]"
     ;; 22 |     match h.pop():
     local.get $h
-    call $"impl[T < Ord] Heap[T].pop[string]"
+    call $"impl[T < Copy & Ord] Heap[T].pop[string]"
     local.set $h
     local.set $a.0
     block

@@ -23,7 +23,7 @@ struct Outer[T]:
     @rest()
     extra: Map[string, Json]
 
-fn round_trip[T < Serialize & Deserialize & Eq & Debug](inner: T) -> void:
+fn round_trip[T < Copy & Serialize & Deserialize & Eq & Debug](inner: T) -> void:
     value := Outer { inner, extra: {} }
     assert_equal(
         decode::[Outer[T]](encode(&value).expect("JSON value is writable")),

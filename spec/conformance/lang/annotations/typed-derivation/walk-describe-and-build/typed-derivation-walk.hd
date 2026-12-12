@@ -50,7 +50,7 @@ impl[S] Walker[S] for Encoder:
             self.out = self.out + self.style.tag + "=" + v.info.name + ";"
         .Ok(())
 
-    fn member[F < Encode](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Encode & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.out = self.out + key_for(self.style, h.info) + "=" + value.encode() + ";"
         .Ok(())
 

@@ -995,7 +995,7 @@ fn check_annotate(
             // over the fact type's parameters, not a runtime instantiation
             // of annotate's T. Check its argument kinds and count normally,
             // then check the value arguments at annotate's default T. In
-            // particular, a pattern may mention a `?Copy` parameter.
+            // particular, a pattern may mention a parameter without `Copy`.
             let explicit = ck.callee_targs(path, list)?;
             if let Some(sig) = item.sig() {
                 ck.fresh_generics(sig, &explicit, e)?;

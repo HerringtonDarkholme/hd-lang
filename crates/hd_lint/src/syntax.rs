@@ -2,11 +2,83 @@
 
 use crate::{Cx, Event};
 #[cfg(test)]
-use hd_base::{FileId, Span};
-use hd_diag::{Code, DiagBuf};
-use hd_syntax::SyntaxKind;
+use hd_base::FileId;
+use hd_base::{SliceSort as _, Span};
+use hd_diag::{Code, DiagBuf, FixSafety};
 #[cfg(test)]
-use hd_syntax::{TokenKind, lex};
+use hd_syntax::lex;
+use hd_syntax::{SyntaxKind, TokenKind};
+
+/// `ref.copy.relaxed.deprecated`: a `?Copy` bound, which relaxes nothing
+/// now that no bound is implied. The exact fix deletes it with its `&`,
+/// or the whole `< ?Copy` when it is the list's only bound.
+pub(crate) fn deprecated_relaxed_copy(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
+    if !matches!(event, Event::Module) {
+        return;
+    }
+    let toks = &cx.src.parse.tokens;
+    for list in cx.src.root().descendants() {
+        if list.kind() != SyntaxKind::BoundList {
+            continue;
+        }
+        // Each bound's span, and whether it is `?Copy`: a `?` token opens
+        // the bound after it; a lifetime is a bound of one token.
+        let mut items: Vec<(Span, bool)> = list
+            .direct_tokens()
+            .filter(|&t| toks.kind(t) == TokenKind::Lifetime)
+            .map(|t| (cx.src.token_span(t), false))
+            .collect();
+        for n in list.children() {
+            let span = cx.src.span(n);
+            let before = n
+                .first_token()
+                .raw()
+                .checked_sub(1)
+                .map(hd_base::TokenIdx::from_raw);
+            let relaxed = before.filter(|&t| toks.kind(t) == TokenKind::Question);
+            let copy = relaxed.is_some() && cx.text_at(span) == Some("Copy");
+            let lo = relaxed.map_or(span.lo, |q| cx.src.token_span(q).lo);
+            items.push((Span { lo, ..span }, copy));
+        }
+        items.sort_stable_by_key(|(span, _)| span.lo);
+        let list_span = cx.src.span(list);
+        for (k, &(span, copy)) in items.iter().enumerate() {
+            if !copy {
+                continue;
+            }
+            out.push(
+                Code::DeprecatedRelaxedCopy,
+                hd_diag::Severity::Warning,
+                span,
+                "`?Copy` is deprecated: no bound implies `Copy`, so there is nothing to relax",
+                None,
+            );
+            let cut = if items.iter().all(|&(_, c)| c) {
+                // Every bound goes: so does `<`, from the end of what it bounds.
+                (k == 0).then(|| {
+                    let before = list.first_token().raw().checked_sub(1);
+                    let lo = before.map_or(list_span.lo, |t| {
+                        cx.src.token_span(hd_base::TokenIdx::from_raw(t)).hi
+                    });
+                    Span { lo, ..list_span }
+                })
+            } else if let Some(&(next, _)) = items.get(k + 1) {
+                Some(Span {
+                    hi: next.lo,
+                    ..span
+                })
+            } else {
+                items.get(k.wrapping_sub(1)).map(|&(prev, _)| Span {
+                    lo: prev.hi,
+                    ..span
+                })
+            };
+            if let Some(cut) = cut {
+                out.add_fix("remove `?Copy`", FixSafety::Exact, &[(cut, "")]);
+            }
+        }
+    }
+}
 
 /// `types.lifetime.convention`: a lifetime parameter written before a type
 /// parameter of the same generic list.

@@ -1,5 +1,5 @@
-# test: a parameter bounded by Fn or FnMut, an impl one included, has no default Copy bound, so it takes a closure that captures a &mut
-# Spec 13 Copy: ref.copy.generic.fn.
+# test: a parameter bounded by Fn or FnMut, an impl one included, has no Copy bound, so it takes a closure that captures a &mut
+# Spec 13 Copy: ref.copy.generic.explicit.
 # expect-stdout: 3
 use std.ops.{Fn, FnMut}
 

@@ -34,7 +34,7 @@ fn projected[T, I < Supplier[Item = T]](source: I, fallback: T) -> I::Item:
 struct Feed[I]:
     source: I
 
-impl[T < Display, I < Supplier[Item = T]] Display for Feed[I]:
+impl[T < Display, I < Supplier[Item = T] & Copy] Display for Feed[I]:
     fn to_string(&self) -> string:
         "feed of " + describe(self.source)
 

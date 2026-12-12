@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: wasmtime release
-# @helper: std/collections.list/impl[T < Eq] List[T].index_of
+# @helper: std/collections.list/impl[T < Copy & Eq] List[T].index_of
 # Each loop only steps an index over bytes until one matches (#2921). After
 # its first round, before the backedge, it tests 16 bytes at a time in place
 # while 16 remain below its limits: one i8x16.eq for one byte, constant or

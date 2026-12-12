@@ -1,5 +1,5 @@
-# test: `Inspectable` is declared `< ?Copy`, so `runtime_type` works on a type declared `impl !Copy`
-# Spec 09 Traits: trait.inspect.relaxed, ref.copy.trait.relaxed.
+# test: `Inspectable` does not imply `Copy`, so `runtime_type` works on a type declared `impl !Copy`
+# Spec 09 Traits: trait.inspect.relaxed. Spec 13 Copy: ref.copy.trait.explicit.
 use std.meta.Inspectable
 
 struct Photo:
@@ -11,7 +11,7 @@ impl !Copy for Photo
 fn identity(photo: &Photo) -> string:
     "${photo.runtime_type()}"
 
-fn generic_identity[T < ?Copy & Inspectable](value: &T) -> string:
+fn generic_identity[T < Inspectable](value: &T) -> string:
     "${value.runtime_type()}"
 
 pub fn main() -> void $ Console:

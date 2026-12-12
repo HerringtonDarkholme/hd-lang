@@ -63,11 +63,11 @@ fn queue(q: &mut Deque[string], a: string) -> usize:
 >   %1 = Read borrow [$0] : &mut Deque[string]
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
->   %4 = Call std/collections.deque/impl[T] Deque[T].push_back[string] (%1, %2) : ()
+>   %4 = Call std/collections.deque/impl[T < Copy] Deque[T].push_back[string] (%1, %2) : ()
 >   %24 = Block %22 : usize
     match q.pop_front():
 >   %5 = Read borrow [$0] : &mut Deque[string]
->   %6 = Call std/collections.deque/impl[T] Deque[T].pop_front[string] (%5) : string?
+>   %6 = Call std/collections.deque/impl[T < Copy] Deque[T].pop_front[string] (%5) : string?
 >   %21 = Block - : never
 >   %22 = Match %6 [%21 %12 %13] : usize
 >   %23 = Drop [%6] : ()
@@ -97,11 +97,11 @@ fn top(h: &mut Heap[string], a: string) -> usize:
 >   %1 = Read borrow [$0] : &mut Heap[string]
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
->   %4 = Call std/collections.heap/impl[T < Ord] Heap[T].push[string] (%1, %2) : ()
+>   %4 = Call std/collections.heap/impl[T < Copy & Ord] Heap[T].push[string] (%1, %2) : ()
 >   %24 = Block %22 : usize
     match h.pop():
 >   %5 = Read borrow [$0] : &mut Heap[string]
->   %6 = Call std/collections.heap/impl[T < Ord] Heap[T].pop[string] (%5) : string?
+>   %6 = Call std/collections.heap/impl[T < Copy & Ord] Heap[T].pop[string] (%5) : string?
 >   %21 = Block - : never
 >   %22 = Match %6 [%21 %12 %13] : usize
 >   %23 = Drop [%6] : ()

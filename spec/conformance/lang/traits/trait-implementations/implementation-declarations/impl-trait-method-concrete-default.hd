@@ -19,7 +19,7 @@ impl DefaultValue for Defaulted
 
 struct Generic[T < Display]:
     item: T
-impl[T < Display] Named for Generic[T]:
+impl[T < Display & Copy] Named for Generic[T]:
     fn value(&self) -> T:
         self.item
 

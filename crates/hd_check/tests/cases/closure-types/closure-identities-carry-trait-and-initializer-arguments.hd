@@ -5,7 +5,7 @@ use std.ops.Fn
 fn invoke[T < 'static, F < Fn() -> T](f: F) -> T:
     f()
 
-trait Source[T < 'static]:
+trait Source[T < 'static & Copy]:
     fn choose(self, value: T) -> T:
         invoke(fn(): value)
 
@@ -17,6 +17,6 @@ pub fn answer() -> i32:
 struct Cell[T < 'static]:
     value: T
 
-impl[T < 'static] Cell[T]:
+impl[T < 'static & Copy] Cell[T]:
     fn choose(self) -> T:
         invoke(fn(): self.value)

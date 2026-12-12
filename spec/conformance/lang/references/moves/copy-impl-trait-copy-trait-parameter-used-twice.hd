@@ -1,0 +1,17 @@
+# test: an `impl Trait` parameter whose trait names `Copy` as a supertrait is copied, so a body may use it twice
+# Spec 13 Copy: ref.copy.trait.explicit, ref.copy.generic.explicit.
+# expect-stdout: 5 5
+trait Shown < Copy:
+    fn shown(&self) -> string
+
+impl Shown for i32:
+    fn shown(&self) -> string:
+        "$self"
+
+fn both(x: impl Shown) -> string:
+    first := x
+    second := x
+    "${first.shown()} ${second.shown()}"
+
+pub fn main() -> void $ Console:
+    println(both(+5))

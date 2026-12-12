@@ -133,11 +133,11 @@
 (module
   ;; no code from the subject
   ;; skipped app/main/adapt: no concrete instantiation named by the case
-  ;; skipped app/main/impl[T] NamedStore[T] for Source[T].name: no concrete instantiation named by the case
+  ;; skipped app/main/impl[T < Copy] NamedStore[T] for Source[T].name: no concrete instantiation named by the case
 )
 == @build: release checked
 (module
   ;; no code from the subject
   ;; skipped app/main/adapt: no concrete instantiation named by the case
-  ;; skipped app/main/impl[T] NamedStore[T] for Source[T].name: no concrete instantiation named by the case
+  ;; skipped app/main/impl[T < Copy] NamedStore[T] for Source[T].name: no concrete instantiation named by the case
 )

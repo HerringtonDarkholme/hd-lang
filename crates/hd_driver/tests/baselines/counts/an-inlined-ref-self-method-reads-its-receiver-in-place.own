@@ -3,12 +3,12 @@ app/main/sizes
   local $1 parcels: UniqMap[string, i32] [read assigned captured captured-assigned]
   local $2 total: usize [:= read assigned]
   %9 = Ref local frame [$1] : &UniqMap[string, i32]
-  %10 = Call std/collections.uniq_map/impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].is_empty[string, i32] (%9) : bool
+  %10 = Call std/collections.uniq_map/impl[K < Copy & Eq & Hash, V < ?Copy] UniqMap[K, V].is_empty[string, i32] (%9) : bool
   %11 = LoanEnd [%9] : ()
   %12 = Coerce 0:usize [Identity -] : usize
   %13 = Block %12 : usize
   %14 = Ref local frame [$1] : &UniqMap[string, i32]
-  %15 = Call std/collections.uniq_map/impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V].len[string, i32] (%14) : usize
+  %15 = Call std/collections.uniq_map/impl[K < Copy & Eq & Hash, V < ?Copy] UniqMap[K, V].len[string, i32] (%14) : usize
   %16 = LoanEnd [%14] : ()
   %17 = Coerce %15 [Identity -] : usize
   %18 = Block %17 : usize

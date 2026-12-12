@@ -3,7 +3,7 @@
 # expect-stdout: to ops@example.com: disk full
 # expect-stdout: page 7: disk full
 # expect-stdout: page 7: DOWN
-trait Channel < Display:
+trait Channel < Copy & Display:
     fn send(self, message: string) -> string
     fn urgent(self, message: string) -> string:
         self.send(message.upper())

@@ -15,7 +15,7 @@ impl[T < Named & Tagged] Named for Box[T]:
     fn name(self) -> string:
         self.value.name()
 
-fn label[T < Named & Tagged](value: T) -> string:
+fn label[T < Named & Tagged & Copy](value: T) -> string:
     value.name() + value.tag()
 
 fn twice[T < Named & Tagged, U < Tagged](value: T, other: U) -> string:

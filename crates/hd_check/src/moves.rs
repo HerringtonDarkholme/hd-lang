@@ -17,7 +17,7 @@ use hd_base::StageResult;
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
 use hd_resolve::{Item, ItemData};
-use hd_syntax::SyntaxKind;
+use hd_syntax::{SyntaxKind, TokenKind};
 use hd_tir::Callee;
 use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology};
 use hd_tir::own::flow::{BitArena, Flow, Forward, Suites, forward};
@@ -69,6 +69,7 @@ pub struct CopyAnswer {
 type CopyContext<'w, 'p> = (
     Types<'p>,
     &'w dyn Fn(hd_base::DefId) -> Option<&'p Item>,
+    hd_base::DefId, // the `Copy` trait
     &'w [Ty],
     bool, // compiler ownership queries reborrow local-reference bits
 );
@@ -82,12 +83,13 @@ type CopyContext<'w, 'p> = (
 pub fn copy_answer<'p>(
     pool: Types<'p>,
     item: &dyn Fn(hd_base::DefId) -> Option<&'p Item>,
+    copy: hd_base::DefId,
     t: Ty,
     normalize: &mut dyn FnMut(Ty) -> Ty,
     known: &mut dyn FnMut(Ty) -> Option<CopyAnswer>,
     done: &mut dyn FnMut(Ty, CopyAnswer),
 ) -> CopyAnswer {
-    known(t).unwrap_or_else(|| blocker((pool, item, &[], true), t, normalize, known, done))
+    known(t).unwrap_or_else(|| blocker((pool, item, copy, &[], true), t, normalize, known, done))
 }
 
 /// One type the walk of [`blocker`] has entered and not finished: its
@@ -104,7 +106,7 @@ struct CopyFrame {
 /// What `t` holds by itself, before its member types: a blocker, or the
 /// member types to ask in field order. A `*mut T` and a `&T` copy.
 fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
-    let (pool, find, relaxed, reborrow) = cx;
+    let (pool, find, copy, uncopied, reborrow) = cx;
     match pool.get(t) {
         TyData::Ref {
             mutable, counted, ..
@@ -113,13 +115,13 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
         // A closure copies when its captures do (`fn.closure.copy`).
         TyData::Adt(ANON_SUM | AdtId::Product { .. }, args)
         | TyData::Closure { captures: args, .. } => Err(pool.list_items(args).to_vec()),
-        TyData::Param(_) if relaxed.contains(&t) => Ok(Some(t)),
-        TyData::Param(p) => Ok((!param_copies((pool, find), p)).then_some(t)),
+        TyData::Param(_) if uncopied.contains(&t) => Ok(Some(t)),
+        TyData::Param(p) => Ok((!param_copies((pool, find, copy), p)).then_some(t)),
         TyData::Assoc { assoc, .. } => {
             let copies = find(assoc).is_some_and(|item| match &item.data {
                 ItemData::AssocType { bounds, .. } => bounds.iter().any(|&bound| {
                     pool.trait_value(bound).is_some_and(|(trait_, _)| {
-                        find(trait_).is_some_and(hd_resolve::Item::requires_copy)
+                        hd_resolve::iface::trait_implies_copy(pool, find, copy, trait_)
                     })
                 }),
                 _ => false,
@@ -161,7 +163,8 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
 /// (`ref.move.holds`, `ref.copy.structure`): a `&mut`, a type declared
 /// `!Copy`, or a type parameter that is not `Copy`, held by value in a
 /// struct, enum, tuple, optional or union: the first one in field order.
-/// `relaxed` lists the body's local functions' `?Copy` parameters.
+/// `uncopied` lists the body's local functions' parameters that are not
+/// `Copy`.
 ///
 /// An iterative post-order over the member types, as rustc's
 /// `is_copy_raw` query answers each type once and caches it: each type
@@ -295,9 +298,9 @@ impl CopyWalk<'_, '_> {
                 top.low = top.low.min(low);
                 if a.blocker.is_some() {
                     top.answer.blocker = a.blocker;
-                    // An ownership query keeps looking past a ?Copy blocker:
+                    // An ownership query keeps looking past a parameter blocker:
                     // a concrete !Copy part makes every instance noncopyable.
-                    if !self.cx.3
+                    if !self.cx.4
                         || a.blocker.is_some_and(|t| {
                             !matches!(self.cx.0.get(t), TyData::Param(_) | TyData::Assoc { .. })
                         })
@@ -331,27 +334,28 @@ impl CopyWalk<'_, '_> {
 }
 
 /// Whether type parameter `p` is `Copy`: it has a bound on a trait that
-/// implies it, as every parameter has unless declared `?Copy`
-/// (`ref.copy.generic.default`, `ref.copy.trait.default`). A trait's
-/// `Self` is `Copy` unless the trait is declared `< ?Copy`.
+/// implies it (`ref.copy.generic.explicit`). A trait's `Self` is `Copy`
+/// only when the trait implies it (`ref.copy.trait.explicit`).
 fn param_copies<'p>(
-    (pool, find): (Types<'p>, &dyn Fn(hd_base::DefId) -> Option<&'p Item>),
+    (pool, find, copy): (
+        Types<'p>,
+        &dyn Fn(hd_base::DefId) -> Option<&'p Item>,
+        hd_base::DefId,
+    ),
     p: ParamRef,
 ) -> bool {
     let Some(item) = find(p.owner) else {
         return true;
     };
-    if let ItemData::Trait(t) = &item.data
-        && p.index == 0
-    {
-        return !t.relaxed_copy;
+    if matches!(item.data, ItemData::Trait(_)) && p.index == 0 {
+        return hd_resolve::iface::trait_implies_copy(pool, find, copy, p.owner);
     }
     let generics = item.sig().map_or(&item.generics[..], |s| &s.generics[..]);
     let at = usize::from(p.index) - usize::from(matches!(item.data, ItemData::Trait(_)));
     generics.get(at).is_none_or(|g| {
         g.bounds.iter().any(|&b| {
             pool.trait_value(b)
-                .is_some_and(|(d, _)| find(d).is_some_and(hd_resolve::Item::requires_copy))
+                .is_some_and(|(d, _)| hd_resolve::iface::trait_implies_copy(pool, find, copy, d))
         })
     })
 }
@@ -533,12 +537,12 @@ fn field_prefix(proj: &[Proj]) -> (Vec<u32>, bool) {
     (path, true)
 }
 
-/// One pass's copy questions ([`Ck::copy_query`]): the body's `?Copy`
-/// local parameters, gathered once, and each type's answer, so a pass
+/// One pass's copy questions ([`Ck::copy_query`]): the body's local
+/// parameters without a `Copy` bound, gathered once, and each type's answer, so a pass
 /// that asks about every value walks each distinct type once. Valid while
 /// the body's local functions and inference stay as they are.
 pub(crate) struct CopyQuery {
-    relaxed: Vec<Ty>,
+    uncopied: Vec<Ty>,
     /// Each type's answer in this body, and whether it depends on the
     /// body ([`CopyAnswer`]).
     memo: HashMap<Ty, CopyAnswer>,
@@ -567,7 +571,7 @@ impl Ck<'_, '_> {
     /// A query for one pass over the body's values ([`CopyQuery`]).
     pub(crate) fn copy_query(&self) -> CopyQuery {
         CopyQuery {
-            relaxed: self.relaxed_local_params(),
+            uncopied: self.uncopied_local_params(),
             memo: HashMap::default(),
             inline: crate::value::InlineDecls::default(),
         }
@@ -616,14 +620,15 @@ impl Ck<'_, '_> {
         }
         let global = self.cx.global;
         let CopyQuery {
-            relaxed,
+            uncopied,
             memo,
             inline,
         } = q;
         let lookup = self.cx.lookup;
+        let copy = self.cx.names.known.copy;
         let mut answered: Vec<(Ty, CopyAnswer)> = Vec::new();
         let a = blocker(
-            (pool, &|d| lookup.item(d), relaxed, false),
+            (pool, &|d| lookup.item(d), copy, uncopied, false),
             t,
             &mut |ty| self.norm_ty(ty),
             &mut |u| {
@@ -664,15 +669,17 @@ impl Ck<'_, '_> {
         a.blocker
     }
 
-    /// The type parameters of the body's generic local functions declared
-    /// `?Copy`: their bounds hold no trait that implies `Copy`
-    /// (`ref.copy.generic.relaxed`).
-    fn relaxed_local_params(&self) -> Vec<Ty> {
+    /// The type parameters of the body's generic local functions that are
+    /// not `Copy`: their bounds hold no trait that implies it
+    /// (`ref.copy.generic.explicit`).
+    fn uncopied_local_params(&self) -> Vec<Ty> {
         let pool = self.pool();
         let lookup = self.cx.lookup;
+        let copy = self.cx.names.known.copy;
         let copies = |b: &Ty| {
-            pool.trait_value(*b)
-                .is_some_and(|(d, _)| lookup.item(d).is_some_and(hd_resolve::Item::requires_copy))
+            pool.trait_value(*b).is_some_and(|(d, _)| {
+                hd_resolve::iface::trait_implies_copy(pool, &|x| lookup.item(x), copy, d)
+            })
         };
         (self.local_generics.values())
             .flat_map(|g| g.params.iter().zip(&g.generics))
@@ -682,7 +689,7 @@ impl Ck<'_, '_> {
     }
 
     /// Why a value of `t` is not copied, for a message: the `&mut`, the
-    /// `!Copy` type or the `?Copy` parameter it holds.
+    /// `!Copy` type or the parameter without `Copy` it holds.
     pub(crate) fn why_not_copied(&mut self, t: Ty) -> String {
         let pool = self.pool();
         let Some(part) = self.not_copied_by(t) else {
@@ -704,11 +711,11 @@ impl Ck<'_, '_> {
                         .item(p.owner)
                         .is_some_and(|i| matches!(i.data, ItemData::Trait(_))) =>
             {
-                "its type holds the `Self` of a trait declared `< ?Copy`, so it is not copied"
+                "its type holds the `Self` of a trait that does not imply `Copy`, so it is not copied"
                     .to_string()
             }
             TyData::Param(_) => {
-                format!("its type holds `{shown}`, declared `?Copy`, so it is not copied")
+                format!("its type holds `{shown}`, which has no `Copy` bound, so it is not copied")
             }
             TyData::Assoc { .. } => {
                 format!("its associated type `{shown}` has no `Copy` bound, so it is not copied")
@@ -914,6 +921,9 @@ impl Ck<'_, '_> {
             self.err(Code::UseOfMovedValue, node, &msg);
             let whole = path.is_empty() && !crossing.iter().any(|c| c.idx() == l);
             let captured = closure_moves.values().any(|ks| ks.contains(&k));
+            // A `.clone()` at the one move is local; a `Copy` bound changes
+            // every caller, so it is offered only when no clone is.
+            let mut cloned = false;
             if whole && !captured {
                 let b = self.b.body();
                 // The moves that reach this use: every site but the use
@@ -927,11 +937,93 @@ impl Ck<'_, '_> {
                     sites.retain(|&s| s != at);
                 }
                 if let [site] = sites[..] {
-                    self.clone_fix(&name, b.local_ty[l], site)?;
+                    cloned = self.clone_fix(&name, b.local_ty[l], site)?;
                 }
+            }
+            if path.is_empty() && !cloned {
+                self.copy_bound_fix(self.b.body().local_ty[l], at);
             }
         }
         Ok(facts)
+    }
+
+    /// `ref.copy.generic.fix`: a value whose type is a type parameter, or
+    /// a trait's `Self`, copies once that declaration implies `Copy`: `T`
+    /// becomes `T < Copy`, `T < Ord` becomes `T < Ord & Copy`, a deprecated
+    /// `?Copy` loses its `?`, and `trait Shape` becomes `trait Shape <
+    /// Copy`. The innermost declaration of that name around the use `at`
+    /// is the one in scope, as names resolve. Cost: one walk up the use's
+    /// ancestors, on an error only.
+    pub(crate) fn copy_bound_fix(&mut self, ty: Ty, at: hd_base::NodeIdx) {
+        let pool = self.pool();
+        let ty = self.resolved(ty);
+        let TyData::Param(p) = pool.get(ty) else {
+            return;
+        };
+        let of_trait = p.index == 0
+            && (self.cx.lookup.item(p.owner)).is_some_and(|i| matches!(i.data, ItemData::Trait(_)));
+        let name = hd_resolve::show_ty(&self.cx.names, ty);
+        let (src, file) = (self.cx.src, self.cx.src.file);
+        let (tree, toks) = (&src.parse.tree, &src.parse.tokens);
+        // The edit on a bound list: drop the `?` of `?Copy`, else add `& Copy`.
+        let in_list = |bl: hd_syntax::NodeRef<'_>| {
+            let relaxed = bl.direct_tokens().find(|&t| {
+                toks.kind(t) == TokenKind::Question
+                    && bl.children().any(|b| {
+                        b.first_token().raw() == t.raw() + 1
+                            && b.last_token() == b.first_token()
+                            && src.text(b.first_token()) == "Copy"
+                    })
+            });
+            relaxed.map_or_else(
+                || {
+                    let hi = src.span(bl).hi;
+                    (hd_base::Span { file, lo: hi, hi }, " & Copy")
+                },
+                |q| (src.token_span(q), ""),
+            )
+        };
+        let after = |hi: u32| (hd_base::Span { file, lo: hi, hi }, " < Copy");
+        let mut cur = (at != hd_base::NodeIdx::NONE).then_some(at);
+        let mut edit = None;
+        while let Some(i) = cur {
+            let n = tree.node(i);
+            if of_trait && n.kind() == SyntaxKind::TraitDecl {
+                edit = Some(match n.child(SyntaxKind::BoundList) {
+                    Some(bl) => in_list(bl),
+                    None => match n.child(SyntaxKind::GenericParameterList) {
+                        Some(gl) => after(src.span(gl).hi),
+                        None => match n.name(toks) {
+                            Some(t) => after(src.token_span(t).hi),
+                            None => return,
+                        },
+                    },
+                });
+                break;
+            }
+            if !of_trait && let Some(gl) = n.child(SyntaxKind::GenericParameterList) {
+                let found = gl.children().find(|g| {
+                    g.kind() == SyntaxKind::GenericParameter
+                        && g.name(toks).is_some_and(|t| src.text(t) == name)
+                });
+                if let Some(g) = found {
+                    edit = match (g.child(SyntaxKind::BoundList), g.name(toks)) {
+                        (Some(bl), _) => Some(in_list(bl)),
+                        (None, Some(t)) => Some(after(src.token_span(t).hi)),
+                        (None, None) => None,
+                    };
+                    break;
+                }
+            }
+            cur = tree.parent(i);
+        }
+        if let Some((span, text)) = edit {
+            self.diags.add_fix(
+                &format!("make `{name}` Copy"),
+                hd_diag::FixSafety::Exact,
+                &[(span, text)],
+            );
+        }
     }
 
     /// `ref.move.use.clone-fix`: the one site that moves a binding whose
@@ -939,15 +1031,16 @@ impl Ck<'_, '_> {
     /// reads the binding itself. Rust's borrow checker suggests the same
     /// `.clone()` at the move. Only a name written as an expression takes
     /// the suffix: a field shorthand would need its long form first.
-    fn clone_fix(&mut self, name: &str, ty: Ty, site: hd_base::NodeIdx) -> StageResult<()> {
+    /// Returns whether the fix was offered.
+    fn clone_fix(&mut self, name: &str, ty: Ty, site: hd_base::NodeIdx) -> StageResult<bool> {
         let clone = self.cx.names.known.clone;
         if site == hd_base::NodeIdx::NONE || clone == hd_base::DefId::NONE {
-            return Ok(());
+            return Ok(false);
         }
         let tree = &self.cx.src.parse.tree;
         let node = tree.node(site);
         if node.kind() != SyntaxKind::NameExpr {
-            return Ok(());
+            return Ok(false);
         }
         let span = self.cx.src.span(node);
         let shorthand = tree.parent(site).is_some_and(|p| {
@@ -955,7 +1048,7 @@ impl Ck<'_, '_> {
             parent.kind() == SyntaxKind::DataFieldInit && self.cx.src.span(parent).lo == span.lo
         });
         if shorthand {
-            return Ok(());
+            return Ok(false);
         }
         let pool = self.pool();
         let goal = hd_types::solver::TraitRef {
@@ -963,14 +1056,15 @@ impl Ck<'_, '_> {
             self_ty: self.resolved(ty),
             args: pool.list(&[]),
         };
-        if matches!(self.solve(goal)?, hd_types::solver::Answer::Holds { .. }) {
+        let holds = matches!(self.solve(goal)?, hd_types::solver::Answer::Holds { .. });
+        if holds {
             self.insert_fix(
                 &format!("clone `{name}` where it moves"),
                 span.hi,
                 ".clone()",
             );
         }
-        Ok(())
+        Ok(holds)
     }
 
     /// Whether `&mut` value `v` reaches a site that reborrows it as

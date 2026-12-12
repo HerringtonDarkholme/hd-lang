@@ -107,7 +107,7 @@ impl Slots:
 >   local $1 index: usize [param read]
 >   %0 = Ref mut local [*$0 .items] : &mut List[string]
 >   %1 = Read copy [$1] : usize
->   %2 = Call std/collections.list/impl[T] List[T].remove[string] (%0, %1) : string
+>   %2 = Call std/collections.list/impl[T < Copy] List[T].remove[string] (%0, %1) : string
 >   %3 = LoanEnd [%0] : ()
 >   %4 = Block %2 : string
 
@@ -120,7 +120,7 @@ impl Slots:
 >   %0 = Ref mut local [*$0 .items] : &mut List[string]
 >   %1 = Read copy [$1] : usize
 >   %2 = Read copy [$2] : usize
->   %3 = Call std/collections.list/impl[T] List[T].swap[string] (%0, %1, %2) : ()
+>   %3 = Call std/collections.list/impl[T < Copy] List[T].swap[string] (%0, %1, %2) : ()
 >   %4 = LoanEnd [%0] : ()
 >   %5 = Block - : ()
 

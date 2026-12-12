@@ -23,20 +23,11 @@ app/main/await_job#0.cancel
 app/main/await_job#0.drop
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
-std/task/impl[T < 'static] Sender[T].send#0 [i32]
-std/task/impl[T < 'static] Sender[T].send#0.poll
-std/task/impl[T < 'static] Sender[T].send#0.cancel
-std/task/impl[T < 'static] Sender[T].send#0.drop
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
-std/task/impl[T < 'static] Receiver[T].recv#0 [i32]
-std/task/impl[T < 'static] Receiver[T].recv#0.poll
-std/task/impl[T < 'static] Receiver[T].recv#0.cancel
-std/task/impl[T < 'static] Receiver[T].recv#0.drop
-std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
@@ -46,20 +37,26 @@ app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
 app/main/producer#0
+std/collections.deque/impl[T < Copy] Deque[T].slot#0 [i32]
 std/rt.bytes/signed_width#0
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0 [i32]
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.poll
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.cancel
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.drop
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
 app/main/consumer#0.poll
 app/main/consumer#0.cancel
 app/main/consumer#0.drop
 app/main/consumer#0
+std/collections.deque/impl[T < Copy] Deque[T].new#0 [i32]
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/num/Integer.min_value#0 [usize]
-std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
@@ -71,6 +68,7 @@ std/rt.cycle/length#0
 std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
 std/text/impl StringBuilder.value_new#0
+std/collections.deque/impl[T < Copy] Deque[T].reserve_one#0 [i32]
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll
@@ -87,7 +85,6 @@ std/rt.cycle/release#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
-std/task/race#0.drop
 std/rt.alloc/span_pages#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -95,16 +92,15 @@ std/rt.bytes/unsigned_width#0
 std/format/impl Display for string.to_string#0
 std/text/impl StringBuilder.room_signed#0
 std/rt.alloc/lower_hint#0
-std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.alloc/init.init#0
 std/rt.cycle/trace_resolved#0
 std/format/format_int#0 [i32]
 std/rt.cycle/clear#0
-std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
 std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
+std/collections.deque/impl[T < Copy] Deque[T].len#0 [i32]
 std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
@@ -113,19 +109,22 @@ app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
 std/num/impl Num for usize.zero#0
-std/collections.deque/impl[T] Deque[T].pop_front#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].push_back#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].pop_front#0 [i32]
 app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
 app/main/combine#0.drop
 std/rt.alloc/allocation_pages#0
-std/collections.deque/impl[T] Deque[T].slot#0 [i32]
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
-std/collections.deque/impl[T] Deque[T].new#0 [i32]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
+std/task/impl[T < Copy & 'static] Sender[T].send#0 [i32]
+std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
+std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
+std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
@@ -264,20 +263,11 @@ app/main/await_job#0.poll
 app/main/await_job#0.cancel
 app/main/await_job#0.drop
 std/rt.alloc/block_of#0
-std/task/impl[T < 'static] Sender[T].send#0 [i32]
-std/task/impl[T < 'static] Sender[T].send#0.poll
-std/task/impl[T < 'static] Sender[T].send#0.cancel
-std/task/impl[T < 'static] Sender[T].send#0.drop
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
-std/task/impl[T < 'static] Receiver[T].recv#0 [i32]
-std/task/impl[T < 'static] Receiver[T].recv#0.poll
-std/task/impl[T < 'static] Receiver[T].recv#0.cancel
-std/task/impl[T < 'static] Receiver[T].recv#0.drop
-std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
@@ -290,22 +280,28 @@ app/main/producer#0.poll
 app/main/producer#0.cancel
 app/main/producer#0
 std/rt.checked/audit#0
+std/collections.deque/impl[T < Copy] Deque[T].slot#0 [i32]
 std/rt.bytes/signed_width#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0 [i32]
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.poll
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.cancel
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.drop
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
 app/main/consumer#0.poll
 app/main/consumer#0.cancel
 app/main/consumer#0.drop
 app/main/consumer#0
+std/collections.deque/impl[T < Copy] Deque[T].new#0 [i32]
 std/rt.cycle/opaque#0
 std/rt.cycle/pop#0
 std/rt.alloc/head#0
 std/rt.cycle/sweep#0
 std/text/impl StringBuilder.unsigned_width#0
 std/num/Integer.min_value#0 [usize]
-std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/option/impl[T < ?Copy] T?.unwrap_or#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
@@ -317,6 +313,7 @@ std/rt.cycle/length#0
 std/text/impl StringBuilder.text_width#0
 std/format/impl Display for i32.to_string#0
 std/text/impl StringBuilder.value_new#0
+std/collections.deque/impl[T < Copy] Deque[T].reserve_one#0 [i32]
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll
@@ -334,7 +331,6 @@ std/rt.alloc/extend#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
-std/task/race#0.drop
 std/rt.alloc/span_pages#0
 std/rt.checked/fail#0
 std/rt.alloc/start#0
@@ -346,12 +342,10 @@ std/rt.checked/retain_known#0
 std/rt.checked/poison#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
-std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
 std/format/format_int#0 [i32]
 std/rt.cycle/clear#0
-std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/rt.checked/skipped_tests#0
@@ -359,6 +353,7 @@ std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
+std/collections.deque/impl[T < Copy] Deque[T].len#0 [i32]
 std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
@@ -368,19 +363,22 @@ app/main/first#0.cancel
 app/main/first#0.drop
 std/rt.checked/init.init#0
 std/num/impl Num for usize.zero#0
-std/collections.deque/impl[T] Deque[T].pop_front#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].push_back#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].pop_front#0 [i32]
 app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
 app/main/combine#0.drop
 std/rt.alloc/allocation_pages#0
-std/collections.deque/impl[T] Deque[T].slot#0 [i32]
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
-std/collections.deque/impl[T] Deque[T].new#0 [i32]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
+std/task/impl[T < Copy & 'static] Sender[T].send#0 [i32]
+std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
+std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
+std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
@@ -504,20 +502,11 @@ app/main/await_job#0.cancel
 app/main/await_job#0.drop
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
-std/task/impl[T < 'static] Sender[T].send#0 [i32]
-std/task/impl[T < 'static] Sender[T].send#0.poll
-std/task/impl[T < 'static] Sender[T].send#0.cancel
-std/task/impl[T < 'static] Sender[T].send#0.drop
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
-std/task/impl[T < 'static] Receiver[T].recv#0 [i32]
-std/task/impl[T < 'static] Receiver[T].recv#0.poll
-std/task/impl[T < 'static] Receiver[T].recv#0.cancel
-std/task/impl[T < 'static] Receiver[T].recv#0.drop
-std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
@@ -525,6 +514,11 @@ app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
 app/main/producer#0
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0 [i32]
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.poll
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.cancel
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.drop
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
 app/main/consumer#0.poll
@@ -534,10 +528,10 @@ app/main/consumer#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
-std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/collections.deque/impl[T < Copy] Deque[T].reserve_one#0 [i32]
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll
@@ -551,24 +545,23 @@ std/rt.cycle/release#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
-std/task/race#0.drop
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.alloc/init.init#0
 std/rt.cycle/trace_resolved#0
 std/format/format_int#0 [i32]
-std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
 std/console/println#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].len#0 [i32]
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
-std/collections.deque/impl[T] Deque[T].pop_front#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].push_back#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].pop_front#0 [i32]
 app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
@@ -577,6 +570,10 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
+std/task/impl[T < Copy & 'static] Sender[T].send#0 [i32]
+std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
+std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
+std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 rt:memory_copy/0/0
@@ -709,20 +706,11 @@ app/main/await_job#0.poll
 app/main/await_job#0.cancel
 app/main/await_job#0.drop
 std/rt.alloc/block_of#0
-std/task/impl[T < 'static] Sender[T].send#0 [i32]
-std/task/impl[T < 'static] Sender[T].send#0.poll
-std/task/impl[T < 'static] Sender[T].send#0.cancel
-std/task/impl[T < 'static] Sender[T].send#0.drop
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
-std/task/impl[T < 'static] Receiver[T].recv#0 [i32]
-std/task/impl[T < 'static] Receiver[T].recv#0.poll
-std/task/impl[T < 'static] Receiver[T].recv#0.cancel
-std/task/impl[T < 'static] Receiver[T].recv#0.drop
-std/task/impl[T < 'static] Receiver[T].recv#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
@@ -734,6 +722,11 @@ app/main/producer#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0 [i32]
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.poll
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.cancel
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0.drop
+std/task/impl[T < Copy & 'static] Receiver[T].recv#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
 app/main/consumer#0.poll
@@ -742,10 +735,10 @@ app/main/consumer#0.drop
 app/main/consumer#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
-std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/collections.deque/impl[T < Copy] Deque[T].reserve_one#0 [i32]
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll
@@ -759,22 +752,20 @@ std/rt.alloc/extend#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
-std/task/race#0.drop
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.checked/retain_known#0
 std/rt.checked/counted#0
-std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
 std/format/format_int#0 [i32]
-std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
+std/collections.deque/impl[T < Copy] Deque[T].len#0 [i32]
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 app/main/first#0
@@ -782,7 +773,8 @@ app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
 std/rt.checked/init.init#0
-std/collections.deque/impl[T] Deque[T].pop_front#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].push_back#0 [i32]
+std/collections.deque/impl[T < Copy] Deque[T].pop_front#0 [i32]
 app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
@@ -791,6 +783,10 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
+std/task/impl[T < Copy & 'static] Sender[T].send#0 [i32]
+std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
+std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
+std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 rt:memory_copy/0/0

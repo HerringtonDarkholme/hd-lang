@@ -9,10 +9,10 @@ fn identity[F < Fn() -> string](value: F) -> F:
 fn apply[F < Fn() -> string](value: F) -> string:
     value()
 
-trait Named:
+trait Named < Copy:
     fn name(self) -> string
 
-    fn shout[U < Display & 'static](self, u: U) -> string:
+    fn shout[U < Display & 'static & Copy](self, u: U) -> string:
         fn wrap[V < Display & 'static](v: V, x: impl Display & 'static, n: string) -> string:
             c := identity(fn(): "{$v $x $n}")
             apply(c)

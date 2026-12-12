@@ -1534,6 +1534,7 @@ impl Env<'_> {
         let answer = hd_check::copy_answer(
             self.run.pool.types(),
             &|d| self.p.items.get(d),
+            self.run.known.copy,
             ty,
             &mut |t| {
                 normal
@@ -3283,8 +3284,34 @@ impl StructureEnv for Env<'_> {
 }
 
 impl FactEnv for Env<'_> {
+    /// `List.is_empty`, by what it is rather than by its impl's header
+    /// text, which a bound edit changes: the method `is_empty` of an
+    /// inherent implementation for `List`. Cost: two item lookups and a
+    /// scan of that implementation's method rows.
     fn list_is_empty(&self, def: DefId) -> bool {
-        def == self.run.known.list_is_empty
+        let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
+        let Some(hd_resolve::ItemData::Method { owner, .. }) = item(def) else {
+            return false;
+        };
+        let Some(hd_resolve::ItemData::Impl {
+            trait_,
+            self_ty,
+            methods,
+            ..
+        }) = item(*owner)
+        else {
+            return false;
+        };
+        let names = self.run.names();
+        *trait_ == DefId::NONE
+            && self
+                .run
+                .pool
+                .sole_arg(*self_ty, self.run.known.list)
+                .is_some()
+            && methods
+                .iter()
+                .any(|&(name, m)| m == def && names.text(name) == "is_empty")
     }
 }
 
@@ -3973,6 +4000,11 @@ impl Env<'_> {
         } else {
             hash
         };
+        // The instance's own capture modes, before the inliner records
+        // the shared ones (`hd_tir::own::copy_captures`).
+        if args != TyList::EMPTY {
+            hd_tir::own::copy_captures(&mut body, self);
+        }
         let hash = self.fold_and_inline(&mut body, args, hash)?;
         Ok(Some((body, hash)))
     }

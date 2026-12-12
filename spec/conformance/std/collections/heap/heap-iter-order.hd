@@ -3,7 +3,7 @@
 use std.collections.Heap
 use std.testing.assert_equal
 
-fn storage[T < Ord](heap: &Heap[T]) -> List[T]:
+fn storage[T < Copy & Ord](heap: &Heap[T]) -> List[T]:
     [for value in heap.iter() => *value]
 
 tests:

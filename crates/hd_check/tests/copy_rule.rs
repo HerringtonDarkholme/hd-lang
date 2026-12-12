@@ -44,6 +44,7 @@ fn an_ownership_reborrow_does_not_hide_a_later_resource_after_an_open_parameter(
                 None
             }
         },
+        DefId::NONE,
         tuple,
         &mut |t| t,
         &mut |_| None,
@@ -66,6 +67,7 @@ fn repeated_reborrow_members_cache_each_type_at_width_thousand_depth_twenty() {
         let answer = copy_answer(
             pool.types(),
             &|_| None,
+            DefId::NONE,
             ty,
             &mut |t| t,
             &mut |t| memo.get(&t).copied(),
@@ -77,6 +79,7 @@ fn repeated_reborrow_members_cache_each_type_at_width_thousand_depth_twenty() {
         let answer = copy_answer(
             pool.types(),
             &|_| None,
+            DefId::NONE,
             ty,
             &mut |t| t,
             &mut |t| memo.get(&t).copied(),
@@ -100,6 +103,7 @@ fn an_associated_member_uses_the_instances_normal_form() {
     let answer = copy_answer(
         pool.types(),
         &|_| None,
+        DefId::NONE,
         tuple,
         &mut |ty| {
             normalized.push(ty);

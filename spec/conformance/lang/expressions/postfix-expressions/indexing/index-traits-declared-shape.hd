@@ -14,7 +14,7 @@ impl IndexSet[usize, string] for Names:
     fn index_set(&mut self, key: usize, value: string) -> void:
         self.items[key] = value
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     *items.index(0)
 
 fn reset[C < IndexSet[usize, string]](items: &mut C) -> void:

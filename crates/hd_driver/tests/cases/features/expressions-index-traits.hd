@@ -23,7 +23,7 @@ fn read_len(n: Names, i: usize) -> usize:
 fn write(n: &mut Names, i: usize, s: string) -> void:
     n[i] = s
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 
 fn generic_first(xs: List[string]) -> usize:

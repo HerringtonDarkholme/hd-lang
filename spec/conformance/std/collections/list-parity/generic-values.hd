@@ -13,7 +13,7 @@ enum Value:
     Text(text: string)
     Items(items: List[string])
 
-fn exercise[T < Eq & Debug](first: T, second: T, replacement: T) -> void:
+fn exercise[T < Eq & Debug & Copy](first: T, second: T, replacement: T) -> void:
     let mut values = [first, second]
     snapshot := values
     assert_equal(values.swap_remove(0), first)

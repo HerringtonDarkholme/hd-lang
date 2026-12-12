@@ -21,7 +21,7 @@ fn measure[N < const i32](v: i32) -> Fixed[N]:
     held := Held { x: Fixed { v: v } }
     held.get()
 
-fn pair[T, N < const i32](value: T, f: Fixed[N]) -> T:
+fn pair[T < Copy, N < const i32](value: T, f: Fixed[N]) -> T:
     enum Slot:
         Full(T, Fixed[N])
         Empty

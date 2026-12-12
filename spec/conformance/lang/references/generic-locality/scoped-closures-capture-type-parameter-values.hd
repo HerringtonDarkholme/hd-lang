@@ -6,7 +6,7 @@
 # expect-stdout: 2
 use std.ops.{Fn, FnMut}
 
-trait Before:
+trait Before < Copy:
     fn before(&self, other: &Self) -> bool
 
 struct Key[T]:

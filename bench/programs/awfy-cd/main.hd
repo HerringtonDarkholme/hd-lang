@@ -35,7 +35,7 @@ struct Vector[T]:
     first_index: usize = 0
     last_index: usize = 0
 
-impl[T] Vector[T]:
+impl[T < Copy] Vector[T]:
     fn at(&self, index: usize) -> T?:
         if index >= self.storage.len(): .None else: self.storage[index]
 
@@ -126,7 +126,7 @@ struct RedBlackTree[K, V]:
     nodes: List[(*mut Node[K, V])?] = [.None]
     free: List[usize] = []
 
-impl[K < Compare, V] RedBlackTree[K, V]:
+impl[K < Compare & Copy, V < Copy] RedBlackTree[K, V]:
     fn node(&self, index: usize) -> *mut Node[K, V]:
         self.nodes[index].expect("live red-black node")
 

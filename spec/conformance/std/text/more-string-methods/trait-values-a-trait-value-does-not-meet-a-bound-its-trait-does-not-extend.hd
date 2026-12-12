@@ -1,6 +1,6 @@
 # test: trait values a trait value does not meet a bound its trait does not extend
 # Rules: std-text.more.upper; Spec 09 Trait Values As Bounds: trait.dyn.bound.reference, trait.dyn.bound.reference-dispatch.
-trait Channel < Display:
+trait Channel < Copy & Display:
     fn send(self, message: string) -> string
     fn urgent(self, message: string) -> string:
         self.send(message.upper())

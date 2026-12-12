@@ -113,7 +113,7 @@ fn same[T](value: T) -> T:
 > app/main/keep
 >   local $0 value: T [param read captured]
 >   %1 = Retain %8 Entry local $0 #0 : ()
-fn keep[T < 'static](value: T) -> fn() -> T:
+fn keep[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 >   %0 = Retain %4 Entry captures #0 : ()
 >   %2 = Read move [$0] : T

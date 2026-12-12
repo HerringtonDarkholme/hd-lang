@@ -14,10 +14,10 @@ fn copy(source: &Team) -> Team:
 fn element(source: &List[*mut User]) -> *mut User:
     source[0]
 
-fn generic[T](source: &T) -> T:
+fn generic[T < Copy](source: &T) -> T:
     *source
 
-fn anyval[T < AnyVal](source: &T) -> T:
+fn anyval[T < AnyVal & Copy](source: &T) -> T:
     *source
 
 fn mutable_argument(source: &Team) -> void:

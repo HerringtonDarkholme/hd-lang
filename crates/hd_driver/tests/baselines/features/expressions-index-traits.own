@@ -102,7 +102,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   exit sub 0 drops [$2]
 >   summary kept [$2] writes
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
 > app/main/first
 >   local $0 items: C [param read captured]
 >   %0 = Retain %11 Entry local $0 #0 : ()

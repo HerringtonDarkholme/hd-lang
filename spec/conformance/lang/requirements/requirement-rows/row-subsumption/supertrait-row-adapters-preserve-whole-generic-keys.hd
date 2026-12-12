@@ -17,11 +17,11 @@ trait NamedStore[T] < Store[T]:
 struct Source[T]:
     value: T
 
-impl[T] Store[T] for Source[T]:
+impl[T < Copy] Store[T] for Source[T]:
     fn get(&self) -> T:
         self.value
 
-impl[T] NamedStore[T] for Source[T]:
+impl[T < Copy] NamedStore[T] for Source[T]:
     fn name(&self) -> string:
         "source"
 

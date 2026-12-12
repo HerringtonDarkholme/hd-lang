@@ -419,6 +419,7 @@ impl Ck<'_, '_> {
             };
             let node = self.cx.src.parse.tree.node(at);
             self.err(Code::MoveOutOfPlace, node, &msg);
+            self.copy_bound_fix(self.b.body().ty[i as usize], at);
         }
     }
 

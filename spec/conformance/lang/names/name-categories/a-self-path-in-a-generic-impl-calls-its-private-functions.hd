@@ -5,7 +5,7 @@ struct Pair[T]:
     a: T
     b: T
 
-impl[T] Pair[T]:
+impl[T < Copy] Pair[T]:
     fn make(x: T) -> Pair[T]:
         Pair { a: x, b: x }
 

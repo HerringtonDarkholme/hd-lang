@@ -50,7 +50,7 @@ fn listed[K < Eq & Hash](set: Set[K]) -> List[K]:
         result.push(key)
     result
 
-fn verify[K < Eq & Hash & Debug](set: Set[K], replay: Set[K], model: List[K]) -> void:
+fn verify[K < Eq & Hash & Debug & Copy](set: Set[K], replay: Set[K], model: List[K]) -> void:
     assert_equal(set.len(), model.len(), reason="length agrees with linear distinct elements")
     assert_equal(set.is_empty(), model.len() == 0, reason="empty agrees with the model")
     actual := listed(set)
@@ -79,7 +79,10 @@ fn verify[K < Eq & Hash & Debug](set: Set[K], replay: Set[K], model: List[K]) ->
 
 # Five operation forms: insert, duplicate insert, remove, contains, and
 # remove/reinsert. Equal collision keys deliberately carry different payloads.
-fn run_sequence[K < Eq & Hash & Debug](operations: List[u8], make: fn(i32, usize) -> K) -> void:
+fn run_sequence[K < Eq & Hash & Debug & Copy](
+    operations: List[u8],
+    make: fn(i32, usize) -> K,
+) -> void:
     let mut set: Set[K] = Set::new()
     let mut replay: Set[K] = Set::new()
     let mut model: List[K] = []

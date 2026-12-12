@@ -6,7 +6,7 @@ use std.meta.Inspectable
 struct User:
     count: i32
 
-fn recover[T < Inspectable](value: &dyn Inspectable) -> T?:
+fn recover[T < Inspectable & Copy](value: &dyn Inspectable) -> T?:
     match value.downcast_ref::[T]():
         .Some(found) => .Some(*found)
         .None => .None

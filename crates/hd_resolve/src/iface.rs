@@ -641,9 +641,6 @@ pub struct TraitData {
     /// slot writes, as [`Generic::bound_lifetimes`]. Empty when none
     /// writes one.
     pub super_lifetimes: Vec<Vec<u16>>,
-    /// `trait T < ?Copy` (`ref.copy.trait.relaxed`): its `Self` may be
-    /// non-copyable.
-    pub relaxed_copy: bool,
 }
 
 pub use hd_base::BuiltinOp;
@@ -1041,13 +1038,6 @@ impl Item {
             }
             _ => None,
         }
-    }
-    /// Whether this is a trait whose `Self` is `Copy`, so that a bound
-    /// on it implies `Copy` (`ref.copy.trait.default`): every trait but
-    /// one declared `< ?Copy`.
-    #[must_use]
-    pub fn requires_copy(&self) -> bool {
-        matches!(&self.data, ItemData::Trait(t) if !t.relaxed_copy)
     }
     /// What the `Copy` row reads of a type declaration
     /// (`ref.copy.structure`): its fields, payloads or base, marked when
@@ -1752,7 +1742,12 @@ impl Declarations for LookupDecls<'_> {
             .map_or(CopyDecl::Copies, Item::copy_decl)
     }
     fn trait_requires_copy(&self, trait_: DefId) -> bool {
-        self.lookup.item(trait_).is_some_and(Item::requires_copy)
+        trait_implies_copy(
+            self.pool.types(),
+            &|d| self.lookup.item(d),
+            self.sealed.copy,
+            trait_,
+        )
     }
 }
 
@@ -2290,7 +2285,6 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             put_pairs(w, t, &td.assoc);
             put_tys(w, t, &td.supers)?;
             put_lifetime_lists(w, &td.super_lifetimes);
-            w.u8(u8::from(td.relaxed_copy));
         }
         ItemData::Impl {
             trait_,
@@ -2445,7 +2439,6 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
             assoc: get_pairs(r, t)?,
             supers: get_tys(r, t)?,
             super_lifetimes: get_lifetime_lists(r)?,
-            relaxed_copy: r.u8() != 0,
         }),
         3 => {
             let tr = r.u32();
@@ -4119,6 +4112,38 @@ impl<'s, 'n> Shower<'s, 'n> {
             self.put_rendered(part);
         }
     }
+}
+
+/// Whether a bound on trait `def` implies `Copy` (`ref.copy.trait.explicit`):
+/// it is `copy`, or one of its supertraits, transitively, is. A type
+/// parameter or a trait's `Self` is `Copy` only through such a bound, as
+/// Rust's `T: Copy` holds only when written or implied by a supertrait.
+/// Cost: one visit per trait the supertrait graph reaches from `def`.
+pub fn trait_implies_copy<'a>(
+    pool: hd_types::Types<'_>,
+    find: &dyn Fn(DefId) -> Option<&'a Item>,
+    copy: DefId,
+    def: DefId,
+) -> bool {
+    let mut seen = hd_base::HashSet::default();
+    seen.insert(def);
+    let mut work = vec![def];
+    while let Some(d) = work.pop() {
+        if d == copy {
+            return true;
+        }
+        let Some(ItemData::Trait(t)) = find(d).map(|item| &item.data) else {
+            continue;
+        };
+        for &s in &t.supers {
+            if let Some((sd, _)) = pool.trait_value(s)
+                && seen.insert(sd)
+            {
+                work.push(sd);
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]

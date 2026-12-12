@@ -6,7 +6,7 @@ struct User:
 fn id[T](value: T) -> T:
     value
 
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 
 fn name_len(u: &User) -> usize:

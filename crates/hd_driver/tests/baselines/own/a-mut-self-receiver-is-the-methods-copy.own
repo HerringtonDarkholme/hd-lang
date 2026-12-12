@@ -5,7 +5,7 @@
 # `IsUnique` before the call, and the method copies its receiver on entry
 # before its push changes it. A default method's `mut Self` passes its
 # receiver on the same way: a copy, then a move at its last use.
-trait Bump:
+trait Bump < Copy:
     fn bump(mut self) -> usize
 
     fn bump_twice(mut self) -> usize:

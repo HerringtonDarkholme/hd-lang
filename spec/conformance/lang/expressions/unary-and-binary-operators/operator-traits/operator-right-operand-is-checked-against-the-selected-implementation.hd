@@ -31,7 +31,7 @@ impl Mul[Lanes[i64, 4]] for Gain:
 fn scale(samples: Lanes[i16, 8], gain: i16) -> Lanes[i16, 8]:
     samples * Lanes::splat(gain)
 
-fn bump[T < Add[Out = T]](value: Lanes[T, 2]) -> Lanes[T, 2]:
+fn bump[T < Copy & Add[Out = T]](value: Lanes[T, 2]) -> Lanes[T, 2]:
     value + Lanes::splat(value.first)
 
 fn shift[T < Add[Lanes[i64, 4], Out = T]](value: T) -> T:

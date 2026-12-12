@@ -72,6 +72,12 @@ pub const RULES: &[Rule] = &[
         dbg_in_dependency,
     ),
     Rule::new(
+        Code::DeprecatedRelaxedCopy,
+        Level::Warn,
+        Events::MODULE,
+        syntax::deprecated_relaxed_copy,
+    ),
+    Rule::new(
         Code::DerivationLineDrift,
         Level::Warn,
         Events::DERIVATIONS,

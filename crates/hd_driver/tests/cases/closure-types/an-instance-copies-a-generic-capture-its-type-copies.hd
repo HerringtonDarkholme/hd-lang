@@ -1,0 +1,35 @@
+# @dump: wat stdout
+# @build: release
+# A closure in generic code that captures a value of a parameter with no
+# `Copy` bound shares it through a cell in the generic body, since an
+# instance may not copy it (`ref.copy.generic.explicit`). An instance whose
+# type copies captures it by copy instead: in `both[i32]`, `last` sits in
+# `copied`'s environment, with no cell. A capture assigned after the
+# closure is made stays shared in every instance: `held` keeps its cell,
+# and `shared` reads the new value. stdout "9" (7 + 2).
+use std.console.println
+use std.meta.inline
+use std.ops.Fn
+
+@inline(.Never)
+fn invoke[F < Fn() -> i32](f: F) -> i32:
+    f()
+
+trait Number:
+    fn number(&self) -> i32
+
+impl Number for i32:
+    fn number(&self) -> i32:
+        *self
+
+@inline(.Never)
+# subject
+fn both[T < Number & 'static](seed: T, other: T, last: T) -> i32:
+    let mut held = seed
+    shared := fn() -> i32: held.number()
+    held = other
+    copied := fn() -> i32: last.number()
+    invoke(copied) + invoke(shared)
+
+pub fn main() -> void $ Console:
+    println("${both(+1, +2, +7)}")

@@ -22,7 +22,7 @@ impl Eq for Probe:
         self.counter.calls += 1
         self.key == other.key
 
-fn compact[T < Eq](items: &mut List[T]) -> void:
+fn compact[T < Copy & Eq](items: &mut List[T]) -> void:
     items.dedup()
 
 tests:

@@ -97,7 +97,6 @@ std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
-std/collections.list/impl[T] List[T].is_empty#0 [(string, string)]
 std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
 std/rt.alloc/extend#0
@@ -164,6 +163,7 @@ std/text/parse_unsigned#0
 std/rt.scan/utf8_vector_start#3
 std/url_internal/url_hex_digit#0
 std/text/impl string.is_empty#0
+std/collections.list/impl[T < Copy] List[T].is_empty#0 [(string, string)]
 std/result/expect_failed#0
 std/rt.alloc/set#0
 std/rt.scan/utf8_vector_start#1

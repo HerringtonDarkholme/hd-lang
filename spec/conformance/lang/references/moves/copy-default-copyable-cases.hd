@@ -1,5 +1,5 @@
-# test: copyable values pass `Copy` parameters, fill collections, and implement plain traits
-# Spec 13 Copy: ref.copy.structure, ref.copy.generic.default, ref.copy.trait.default, ref.copy.collections.
+# test: copyable values pass `Copy` parameters and fill collections
+# Spec 13 Copy: ref.copy.structure, ref.copy.generic.explicit, ref.copy.collections.
 struct Point:
     x: i32
     y: i32
@@ -15,10 +15,10 @@ impl Shown for Point:
     fn shown(&self) -> string:
         "${self.x},${self.y}"
 
-fn dup[T](x: T) -> (T, T):
+fn dup[T < Copy](x: T) -> (T, T):
     (x, x)
 
-fn show_all[T < Shown](items: List[T]) -> string:
+fn show_all[T < Copy & Shown](items: List[T]) -> string:
     let out = ""
     for item in items:
         out = out + item.shown()

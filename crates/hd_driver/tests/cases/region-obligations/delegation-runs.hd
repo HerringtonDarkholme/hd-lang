@@ -8,7 +8,7 @@ struct Wrapped[T]:
     value: T
     number: i32
 
-impl[T < 'static] Read[T] for Wrapped[T]:
+impl[T < 'static & Copy] Read[T] for Wrapped[T]:
     fn get(&self) -> T:
         self.value
     fn borrowed(&self) -> &i32:

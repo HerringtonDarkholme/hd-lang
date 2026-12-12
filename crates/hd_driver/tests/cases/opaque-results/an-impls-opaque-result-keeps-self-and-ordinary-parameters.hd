@@ -9,7 +9,7 @@ trait Hidden:
 struct Container[T < Display]:
     value: T
 
-impl[T < Display] Hidden for Container[T]:
+impl[T < Display & Copy] Hidden for Container[T]:
     @inline(.Never)
     fn hidden(&self) -> impl Display:
         self.value

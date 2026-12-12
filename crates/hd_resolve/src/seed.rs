@@ -104,19 +104,15 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 },
             );
             let bound = |def| pool.bare_trait(def);
-            // A collection's items copy (`ref.copy.collections`).
-            let copy = bound(names.known.copy);
-            let mut list_gens = gens(names, &["T"]);
-            list_gens[0].bounds = vec![copy];
+            let list_gens = gens(names, &["T"]);
             item("List", list_gens, ItemData::Builtin(TypeAttrs::default()));
             // `Map[K < Eq & Hash, V]` (types.map-key.declared-bound).
             let mut map_gens = gens(names, &["K", "V"]);
             map_gens[0].bound = Some(names.known.eq);
-            map_gens[0].bounds = [names.known.eq, names.known.hash, names.known.copy]
+            map_gens[0].bounds = [names.known.eq, names.known.hash]
                 .into_iter()
                 .map(bound)
                 .collect();
-            map_gens[1].bounds = vec![copy];
             item("Map", map_gens, ItemData::Builtin(TypeAttrs::default()));
             // `enum Option[T] { None, Some(T) }` (`types.option.decl`).
             let opt = names.known.option;
@@ -388,18 +384,10 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 vec![],
                 ItemData::Trait(TraitData {
                     methods,
-                    relaxed_copy: true,
                     ..TraitData::default()
                 }),
             );
-            item(
-                "UnionType",
-                vec![],
-                ItemData::Trait(TraitData {
-                    relaxed_copy: true,
-                    ..TraitData::default()
-                }),
-            );
+            item("UnionType", vec![], ItemData::Trait(TraitData::default()));
             out.extend(members);
         }
         known::TESTING_MODULE => {

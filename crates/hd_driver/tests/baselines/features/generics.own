@@ -16,7 +16,7 @@ fn ident[T](x: T) -> T:
 >   exit sub 0 drops [$0]
 >   summary kept [$0] returns $0
 
-fn first[T](xs: List[T]) -> T?:
+fn first[T < Copy](xs: List[T]) -> T?:
 > app/main/first
 >   local $0 xs: List[T] [param read]
 >   %0 = Retain %12 Entry local $0 #0 : ()

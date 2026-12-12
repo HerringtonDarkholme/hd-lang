@@ -1090,7 +1090,7 @@ The standard library implements the index traits for `List`, `Map`, and
 ```text
 use std.ops.{Index, IndexSet}
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 
 fn reset[C < IndexSet[usize, i32]](items: &mut C) -> void:

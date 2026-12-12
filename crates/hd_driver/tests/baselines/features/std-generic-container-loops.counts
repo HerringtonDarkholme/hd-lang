@@ -9,18 +9,18 @@
 pub struct Queue[T < Ord]:
     items: List[T]
 
-impl[T < Ord] Queue[T]:
+impl[T < Copy & Ord] Queue[T]:
     pub fn new() -> Queue[T]:
         Queue::[T] { items: [] }
 
     pub fn add(&mut self, value: T) -> void:
         self.items.push(value)
-> app/main/impl[T < Ord] Queue[T].add
->   unique List[string] (may be shared)
-> app/main/impl[T < Ord] Queue[T].add
->   unique List[i64] (may be shared)
-> app/main/impl[T < Ord] Queue[T].add
+> app/main/impl[T < Copy & Ord] Queue[T].add
 >   unique List[(i64, usize)] (may be shared)
+> app/main/impl[T < Copy & Ord] Queue[T].add
+>   unique List[string] (may be shared)
+> app/main/impl[T < Copy & Ord] Queue[T].add
+>   unique List[i64] (may be shared)
 
     pub fn settle(&mut self, start: usize, value: T) -> void:
         size := self.items.len()
@@ -36,18 +36,18 @@ impl[T < Ord] Queue[T]:
                 .Less => pass
                 _ => break
             self.items[parent] = self.items[larger]
-> app/main/impl[T < Ord] Queue[T].settle
->   unique List[i64] (may be shared)
-> app/main/impl[T < Ord] Queue[T].settle
+> app/main/impl[T < Copy & Ord] Queue[T].settle
 >   unique List[(i64, usize)] (may be shared)
-> app/main/impl[T < Ord] Queue[T].settle
+> app/main/impl[T < Copy & Ord] Queue[T].settle
+>   unique List[i64] (may be shared)
+> app/main/impl[T < Copy & Ord] Queue[T].settle
 >   retain string (stored)
 >   unique List[string] (may be shared)
 >   release string (overwritten)
             parent = larger
         self.items[parent] = value
->   unique List[i64] (may be shared)
 >   unique List[(i64, usize)] (may be shared)
+>   unique List[i64] (may be shared)
 >   unique List[string] (may be shared)
 >   release string (overwritten)
 

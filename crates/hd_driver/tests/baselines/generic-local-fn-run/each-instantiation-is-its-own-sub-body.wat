@@ -951,7 +951,7 @@
     local.get $t1
   )
   (func $"Named.shout#1[Sq, string]" (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
-    ;; 54 |         fn twice[S](s: S) -> (S, S):
+    ;; 54 |         fn twice[S < Copy](s: S) -> (S, S):
     local.get $s.0
     call $retain
     block
@@ -970,7 +970,7 @@
       local.set $s.0
       i32.const 0
       local.set $s.1
-    ;; 54 |         fn twice[S](s: S) -> (S, S):
+    ;; 54 |         fn twice[S < Copy](s: S) -> (S, S):
     end
     local.get $t1
     local.get $t0
@@ -1273,7 +1273,7 @@
     local.get $s
   )
   (func $"Named.shout[Sq]" (param $self i32) (result i32 i32) (local $a.0 i32) (local $b.1 i32) (local $t2 i32) (local $b.0 i32) (local $t1 i32) (local $t0 i32)
-    ;; 54 |         fn twice[S](s: S) -> (S, S):
+    ;; 54 |         fn twice[S < Copy](s: S) -> (S, S):
     block
     ;; 56 |         let (a, b) = twice(self.name())
       i32.const 516 ;; &vtable[Named.shout#1]
@@ -1376,7 +1376,7 @@
       local.get $self
       i32.add
       local.set $t2
-    ;; 54 |         fn twice[S](s: S) -> (S, S):
+    ;; 54 |         fn twice[S < Copy](s: S) -> (S, S):
       local.get $a.0
       call $rt:release_ref'2
       i32.const 0

@@ -52,7 +52,7 @@ struct Pair[T]:
     first: T
     second: T
 
-impl[T] Pair[T]:
+impl[T < Copy] Pair[T]:
     fn swap(&mut self) -> void:
         t := self.first
         self.first = self.second

@@ -56,7 +56,7 @@ fn filled(p: Filled[i32]) -> Pair[i32, List[i32]]:
 fn job(j: Job[$()]) -> void:
     let k: fn() -> void $ Log = j
 
-fn local[T](x: T) -> T:
+fn local[T < Copy](x: T) -> T:
     type Mine = (T, T)
     let p: Mine = (x, x)
     p._0

@@ -10,7 +10,7 @@ fn g[T](x: T) -> T:
         Both { u: u }.u
     inner(x)
 
-fn mixed[T](t: T) -> string:
+fn mixed[T < Copy](t: T) -> string:
     fn label[U < Display](u: U, n: i32) -> string:
         enum Tagged:
             One(U)

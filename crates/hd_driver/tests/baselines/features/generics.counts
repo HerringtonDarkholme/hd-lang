@@ -8,7 +8,7 @@
 fn ident[T](x: T) -> T:
     x
 
-fn first[T](xs: List[T]) -> T?:
+fn first[T < Copy](xs: List[T]) -> T?:
     if xs.len() > 0: .Some(xs[0]) else: .None
 
 fn size[T](xs: &List[T]) -> usize:

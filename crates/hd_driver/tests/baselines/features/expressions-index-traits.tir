@@ -56,7 +56,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   %3 = Call std/ops/IndexSet.index_set for Names [usize, string] via Impl (%0, %1, %2) : ()
 >   %4 = Block - : ()
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 > app/main/first
 >   local $0 items: C [param read captured]

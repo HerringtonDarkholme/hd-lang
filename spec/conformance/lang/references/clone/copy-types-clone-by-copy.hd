@@ -8,7 +8,7 @@ struct Point:
 fn twice[T < ?Copy & Clone](value: &T) -> (T, T):
     (value.clone(), value.clone())
 
-fn pair[T](value: T) -> (T, T):
+fn pair[T < Copy](value: T) -> (T, T):
     twice(&value)
 
 pub fn main() -> void $ Console:
