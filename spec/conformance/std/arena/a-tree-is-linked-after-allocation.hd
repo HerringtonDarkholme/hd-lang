@@ -16,8 +16,8 @@ pub fn list['a](arena: &'a Arena, items: &List[string]) -> &'a Element['a]:
 
 pub fn count(e: &Element) -> usize:
     let mut n: usize = 1
-    for c in e.children:
-        n += count(c)
+    for c in &e.children:
+        n += count(*c)
     n
 
 pub fn main() -> void $ Console:
