@@ -3883,9 +3883,20 @@ impl Ck<'_, '_> {
         }
         match ProofAnswer::try_from(answer)? {
             ProofAnswer::Holds { evidence, learned } => {
+                // The solver matches a bare variable to the head's argument
+                // without its class, so a literal the impl would make a
+                // `string` (`scores[+1]` on `Map[string, i32]`) fails here,
+                // as the head's own match would (`expr.index.map.type`).
+                let mut misfit = false;
                 for (v, t) in learned {
                     let var = pool.intern_ty(&TyData::Infer(v));
-                    let _ = self.infer.unify(pool, var, t);
+                    misfit |= self.infer.unify(pool, var, t).is_err();
+                }
+                if misfit {
+                    let msg = self.bound_message(tref, origin, at);
+                    let code = self.bound_code(tref.trait_, code);
+                    self.err(code, at, &msg);
+                    return Ok(None);
                 }
                 Ok(Some(evidence))
             }

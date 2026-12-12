@@ -1,0 +1,7 @@
+# test: a map index literal takes the map's key type, and a string-keyed map takes no number
+# Spec 05 Map Indexing: expr.index.map.type.
+fn by_rank(ranks: Map[u8, string]) -> string:
+    ranks[1].clone()
+
+fn lookup(scores: Map[string, i32]) -> i32:
+    scores[1] # diagnostic: type-mismatch

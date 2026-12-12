@@ -4727,6 +4727,7 @@ lang/expressions/postfix-expressions/indexing/index-receiver-then-index.hd	runti
 lang/names/member-resolution/map-get-or-removed.hd	type	reject:unknown-method	lang/03-names-and-scopes.md#r-names.method-lookup.unknown
 lang/references/element-references/map-element-reference-conflicts-with-a-change.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.elem.map
 lang/expressions/postfix-expressions/indexing/map-index-wrong-key-type.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.map.type
+lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.map.type
 lang/expressions/postfix-expressions/indexing/map-index-assign-inserts-or-replaces.hd	runtime	accept	lang/05-expressions.md#r-expr.index.map.assign
 lang/expressions/postfix-expressions/indexing/map-remove-is-a-method.hd	runtime	accept	lang/05-expressions.md#r-expr.index.map.library
 lang/expressions/postfix-expressions/indexing/string-index-reads-byte.hd	runtime	accept	lang/05-expressions.md#r-expr.index.string.byte
