@@ -150,6 +150,15 @@ pub(crate) struct Tables {
     /// records of a length and that many step codes
     /// ([`PlaceView::push_steps`]).
     laddr: Vec<Vec<u32>>,
+    /// Per value: the local whose own storage the address it holds was
+    /// read out of (`[$xs .buffer .ptr]`, then `Ptr.offset` of it);
+    /// `NONE` for none and [`MANY_OWNERS`] for more than one ([`owners`]).
+    owner: Vec<u32>,
+    /// [`addresses`]' derivation edges, (value, the value it is made
+    /// from), and its adjacency scratch.
+    edges: Vec<(u32, u32)>,
+    edge_start: Vec<u32>,
+    edge_to: Vec<u32>,
     /// The candidates a use lets escape.
     out: Origins,
     /// The candidates the last run found frame locals.
@@ -239,6 +248,22 @@ impl Tables {
         self.fact(Column::Value, v as usize)
     }
 
+    /// The one local whose own storage pointer `v` addresses ([`owners`]).
+    fn owner_of(&self, v: u32) -> Option<u32> {
+        let l = *self.owner.get(v as usize)?;
+        (l != NONE && l != MANY_OWNERS).then_some(l)
+    }
+
+    /// The candidates whose memory pointer `v` addresses: where it points
+    /// as a value, and the storage an address read lives on, as
+    /// `[$xs .buffer .ptr]` lives on `$xs` ([`step`]'s `through`).
+    fn addressed(&self, v: u32) -> Origins {
+        if v == NONE || Ref(v).as_inst().is_none() {
+            return Origins::default();
+        }
+        self.of(v) | self.fact(Column::Dependency, v as usize)
+    }
+
     /// The candidates the place at `word` lies in and those the value there
     /// may point into; `None` for a place no local of the body holds (a
     /// parameter's referent, a top-level binding).
@@ -266,6 +291,17 @@ impl Tables {
                 ),
                 None => (Origins::default(), self.of(v)),
             },
+            // The memory a pointer addresses, a list's buffer slot that std
+            // code reads through `Buffer.at`: as an element, it lies in no
+            // local's storage, and holds what the locals the pointer points
+            // into hold (`ref.dep.scope`).
+            Root::Ptr(v) => (
+                Origins::default(),
+                self.holdings(&self.addressed(v))
+                    | self
+                        .owner_of(v)
+                        .map_or_else(Origins::default, |l| self.fact(Column::Held, l as usize)),
+            ),
             _ => return None,
         };
         if let Root::Local(l) = p.root
@@ -330,6 +366,14 @@ impl Tables {
                     .and_then(|w| self.place(b, w))
                     .map_or_else(Origins::default, |(lies, _)| lies),
                 self.of(v),
+            ),
+            // A store through a pointer, into a list's buffer slot as std's
+            // `IndexSet` makes one, reaches the locals it points into: the
+            // list's own local, which now holds what is stored.
+            Root::Ptr(v) => (
+                self.owner_of(v),
+                self.addressed(v),
+                self.holdings(&self.addressed(v)),
             ),
             _ => return (None, Origins::default()),
         };
@@ -1427,11 +1471,15 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         ops.extend(found.iter().map(|o| o.value));
     };
     let mut again = true;
+    let mut edges = std::mem::take(&mut t.edges);
     while std::mem::take(&mut again) {
+        edges.clear();
         for i in (0..b.len()).rev() {
             let ([a, w], tag) = (b.data[i], b.tags[i]);
             ops.clear();
             raw_access(b, cx, i, &mut ops);
+            // The values `i`'s address is made from, past its accesses.
+            let made_from = ops.len();
             match tag {
                 Tag::Break
                     if b.label_inst
@@ -1501,17 +1549,89 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                     }
                 }),
             }
-            for &v in &ops {
+            // A break's value is its label's.
+            let to = match tag {
+                Tag::Break => b.label_inst.get(a as usize).copied().unwrap_or(NONE),
+                _ => u32_of(i),
+            };
+            for (k, &v) in ops.iter().enumerate() {
                 if Ref(v).as_inst().is_some()
                     && (v as usize) < b.len()
                     && !numeric(b.ty[v as usize])
                 {
                     t.addr[v as usize] = true;
+                    if k >= made_from && to != NONE {
+                        edges.push((to, v));
+                    }
                 }
             }
         }
     }
     t.ops = found;
+    t.edges = edges;
+    owners(b, cx, t);
+}
+
+/// [`Tables::owner`] of a value made from the addresses of more than one
+/// local, `if c: xs.buffer.ptr else: ys.buffer.ptr`: no one local owns
+/// what it addresses.
+const MANY_OWNERS: u32 = NONE - 1;
+
+/// [`Tables::owner`]: each raw address read out of a local's own storage
+/// names that local, and each value made from such an address names it
+/// too, along [`addresses`]' edges; one made from two locals' names
+/// [`MANY_OWNERS`]. A store through the address writes memory that local
+/// owns, which then holds what is stored (`ref.dep.scope`).
+/// Cost: O(instructions + edges): the edges are bucketed by source once,
+/// and each value's owner changes at most twice (`NONE`, a local,
+/// `MANY_OWNERS`), each change following its edges once.
+fn owners(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
+    let n = b.len();
+    fill(&mut t.owner, n, NONE);
+    // Counting sort of the edges by source: `edge_start[k]` ends as the
+    // first of `k`'s targets in `edge_to`, and `edge_start[k + 1]` as one
+    // past its last.
+    fill(&mut t.edge_start, n + 1, 0);
+    for &(_, from) in &t.edges {
+        t.edge_start[from as usize] += 1;
+    }
+    for k in 1..=n {
+        t.edge_start[k] += t.edge_start[k - 1];
+    }
+    fill(&mut t.edge_to, t.edges.len(), NONE);
+    for &(to, from) in &t.edges {
+        t.edge_start[from as usize] -= 1;
+        t.edge_to[t.edge_start[from as usize] as usize] = to;
+    }
+    let mut queue = Vec::new();
+    for i in 0..n {
+        let a = b.data[i][0];
+        if b.tags[i] == Tag::Read
+            && t.addr[i]
+            && raw_address(cx, b.ty[i])
+            && b.view(a).in_place(b)
+            && let Some(l) = b.view(a).local()
+        {
+            t.owner[i] = l;
+            queue.push(u32_of(i));
+        }
+    }
+    while let Some(v) = queue.pop() {
+        let (lo, hi) = (t.edge_start[v as usize], t.edge_start[v as usize + 1]);
+        let from = t.owner[v as usize];
+        for k in lo..hi {
+            let to = t.edge_to[k as usize] as usize;
+            let joined = match t.owner[to] {
+                NONE => from,
+                l if l == from => continue,
+                _ => MANY_OWNERS,
+            };
+            if t.owner[to] != joined {
+                t.owner[to] = joined;
+                queue.push(u32_of(to));
+            }
+        }
+    }
 }
 
 /// Whether `ty` is a scalar other than `usize`, which holds no address:
