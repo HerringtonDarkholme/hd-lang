@@ -158,7 +158,7 @@ tests:
 
     it("greets from fixed input"):
         given := ScriptedArgs::new("tool", ["a", "b"])
-        vars := ScriptedEnv::new({"GREETING": "hi", "HOME": "/home/me"})
+        vars := box(ScriptedEnv::new({"GREETING": "hi", "HOME": "/home/me"}))
         $.with(Args=given, Env=vars):
             assert_equal(greeting(), "hi, 2", reason="one variable, two arguments")
         assert_equal(vars.names().sorted(), ["GREETING", "HOME"], reason="both keys")
