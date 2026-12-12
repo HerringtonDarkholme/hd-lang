@@ -15,10 +15,8 @@
 # `maddubs` and `madd`). The URL alphabet gets its own tables. A block
 # with a bad byte, the tail and the padding run the byte loop, so errors
 # and padding are the byte loop's. Inputs under one vector run the byte
-# loop alone: the `List` to `UniqList` copy that SIMD memory needs would
-# cost more than it saves. cost: one copy of the input to encode, one of
-# the output to decode, plus O(n / 12) vector steps.
-use std.collections.UniqList
+# loop alone: the vector setup would cost more than it saves. cost:
+# O(n / 12) vector steps and no copy.
 use std.meta.inline
 use std.encoding.codec.{DecodeError, zeroes}
 use std.rt.{ByteBuffer, bytes_len, bytes_at}
@@ -50,7 +48,7 @@ impl Base64:
         let length: usize = whole * 4
         if rest != 0:
             length = length + (if self.padded(): 4 else: rest + 1)
-        let mut codes = UniqList::[u8]::filled(length, 0)
+        let mut codes = List::[u8]::filled(length, 0)
         let steps: usize = 0
         # 16 bytes, one vector, is the cutoff: a tuning constant (bench,
         # SIMD stage 5), not a limit.
@@ -90,9 +88,9 @@ impl Base64:
     # Whole steps of 12 bytes to 16 symbols from the start, each reading 16
     # bytes; the count of steps taken.
     @inline(.Never)
-    fn encode_vectors(self, bytes: List[u8], codes: &mut UniqList[u8]) -> usize:
+    fn encode_vectors(self, bytes: List[u8], codes: &mut List[u8]) -> usize:
         size := bytes.len()
-        input := UniqList::from_list(bytes)
+        input := bytes
         # Bytes 1, 0, 2, 1 of each 3-byte group, in a 32-bit lane each.
         spread := Simd::[u64, 2]::from_fn(fn(i):
             (if i == 0: 0x0405030401020001 else: 0x0a0b090a07080607)
@@ -161,7 +159,7 @@ impl Base64:
     @inline(.Never)
     fn decode_vectors(self, text: string, end: usize) -> Result[List[u8], DecodeError]:
         out_size := end * 6 / 8
-        let mut room = UniqList::[u8]::filled(out_size, 0)
+        let mut room = List::[u8]::filled(out_size, 0)
         low_bad := self.low_nibble_classes()
         # Per high nibble, its class bit: 0x01 for 0x2_, 0x02 for 0x3_, 0x04
         # for 0x4_ and 0x6_, 0x08 for 0x5_, 0x20 for 0x7_, else 0x10.
@@ -198,7 +196,7 @@ impl Base64:
             group.bitcast::[u8, 16]().swizzle_dyn(order).store(&mut room, to)
             from = from + 16
             to = to + 12
-        let mut bytes = room.into_list()
+        let mut bytes = room
         match self.decode_bytes(text, end, from, to, &mut bytes):
             .Some(error) => .Err(error)
             .None => .Ok(bytes)
@@ -449,14 +447,14 @@ tests:
 
     # `count` bytes of xorshift64 from `seed`.
     fn random_bytes(count: usize, seed: u64) -> List[u8]:
-        let mut out = UniqList::[u8]::filled(count, 0)
+        let mut out = List::[u8]::filled(count, 0)
         let state = seed * 2 + 1
         for index in 0..count:
             state = state ^ (state << 13)
             state = state ^ (state >> 7)
             state = state ^ (state << 17)
             out[index] = u8(state >> 32)
-        out.into_list()
+        out
 
     fn encodings() -> List[Base64]:
         [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]

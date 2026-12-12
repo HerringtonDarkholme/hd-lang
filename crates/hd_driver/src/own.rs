@@ -3387,6 +3387,11 @@ impl Env<'_> {
         else {
             return Ok(None);
         };
+        // `find(&self)` borrows its `Facts`; the slot is read through it.
+        let (facts_ty, borrowed) = match pool.get(receiver_ty) {
+            TyData::Ref { inner, .. } => (inner, true),
+            _ => (receiver_ty, false),
+        };
         let syn = hd_base::NodeIdx::NONE;
         let mut b = TirBuilder::new(def, raw.kind);
         let this = b.local(
@@ -3405,7 +3410,7 @@ impl Env<'_> {
                 let downcast_ty = raw.ty[site];
                 let recv_ty = raw.value_ty(*raw.call_args(site).first()?)?;
                 let field_ty = self.own_place_part(PlacePart {
-                    ty: receiver_ty,
+                    ty: facts_ty,
                     variant: None,
                     field: Some(0),
                 })?;
@@ -3419,7 +3424,15 @@ impl Env<'_> {
                 return Ok(None);
             };
             let this = b.get(this, receiver_ty, syn);
-            let items = b.field(this, 0, field_ty, syn);
+            let items = if borrowed {
+                let place = b.place(&Place {
+                    root: PlaceRoot::Value(this),
+                    proj: vec![Proj::Deref, Proj::Field(0)],
+                });
+                b.emit(Tag::Read, place, ReadMode::Use as u32, field_ty, syn)
+            } else {
+                b.field(this, 0, field_ty, syn)
+            };
             let index = b.const_value(Ty::prim(hd_types::Prim::Usize), slot as u64);
             let item = b.element(items, index, elem_ty, syn);
             // The context proves the complete literal list and this slot.

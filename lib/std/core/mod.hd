@@ -1,5 +1,6 @@
 ## The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name.
 
+use std.collections.{List, Map}
 use std.num.Num
 use std.ops.Tuple
 use std.meta.inline
@@ -166,19 +167,6 @@ impl Eq for string:
 # `PartialOrd.partial_cmp`. Tuples compare through the tuple templates
 # at the end of this module.
 
-# Lists are equal when they have the same length and equal elements in order.
-# Keep handwritten Eq: compare logical entries rather than backing storage.
-impl[T < Eq] Eq for List[T]:
-    fn eq(&self, other: &List[T]) -> bool:
-        if self.len() != other.len():
-            return false
-        let index: usize = 0
-        while index < self.len():
-            if self[index] != other[index]:
-                return false
-            index = index + 1
-        true
-
 # Keep handwritten Eq: compare the builtin variants, which have no derivable declaration.
 impl[T < ?Copy & Eq] Eq for T?:
     fn eq(&self, other: &Self) -> bool:
@@ -233,16 +221,16 @@ impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E]:
 # Maps are equal when they have the same keys, each with an equal value, in
 # any order (spec/lang/05-expressions.md#r-expr.eq.map-order).
 # Keep handwritten Eq: compare logical entries rather than backing storage.
-impl[K < Eq & Hash, V < Eq] Eq for Map[K, V]:
+impl[K < Eq & Hash, V < ?Copy & Eq] Eq for Map[K, V]:
     fn eq(&self, other: &Map[K, V]) -> bool:
         if self.len() != other.len():
             return false
         for (key, value) in self:
-            found := match other.get(*key):
-                .Some(hit) => hit
+            match other.get_ref(key):
+                .Some(found) =>
+                    if !found.eq(value):
+                        return false
                 .None => return false
-            if found != value:
-                return false
         true
 
 # Derived `Eq` (spec/std/cmp.md#derived-equality): `self` and `other` are
@@ -419,15 +407,6 @@ impl Hash for u64:
     @inline(.Always)
     fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u64(*self)
-
-# A list hashes its length as a `u64`, then each item in order
-# (spec/std/hash.md#list-hashing), so equal lists hash the same.
-# Keep handwritten Hash: hash the logical length and entries, not backing storage.
-impl[T < Hash] Hash for List[T]:
-    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
-        state.write_u64(u64(self.len()))
-        for item in self:
-            item.hash(state)
 
 # Derived `Hash` (spec/std/hash.md#derived-hashing): an enum's variant index
 # as a `u32`, then each member in declaration order.

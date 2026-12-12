@@ -207,7 +207,7 @@ pub static DEV_WASMTIME: Pipeline = Pipeline {
 /// loop carries is live across a call and needs one of the callee-saved
 /// registers (ten on aarch64, five on x86-64). A spill keeps the struct's
 /// fields in the loop as well as the frame of its copy: lane 274's
-/// `UniqList.push` loop then carries 14 values, and Cranelift keeps
+/// `List.push` loop then carries 14 values, and Cranelift keeps
 /// `len`, `buffer.ptr` and `buffer.capacity` on its stack with a load
 /// and a store each per element (200 to 319 ms), where the struct in its
 /// slot costs three loads and one store. On V8 the same spill takes the

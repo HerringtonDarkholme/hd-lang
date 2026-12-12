@@ -8,7 +8,6 @@
 # backtracking (r-std-regex.time.linear). A prefilter taken from the tree
 # lets a search start threads only where a match could start and jump over
 # the text between.
-use std.collections.UniqList
 use std.format.DebugWriter
 use std.encoding.{Deserialize, Deserializer, ValueKind, member_name}
 use std.meta.{Facts, Member, VariantInfo}
@@ -1446,20 +1445,20 @@ fn compile(node: Node, program: &mut List[Inst]) -> void:
 # The lists are uniquely owned, so a search reads them with no reference
 # count or copy-on-write check.
 struct Program:
-    ops: UniqList[i32]
-    left: UniqList[usize]
-    right: UniqList[usize]
-    points: UniqList[i32]
-    ranges: UniqList[i32]
+    ops: List[i32]
+    left: List[usize]
+    right: List[usize]
+    points: List[i32]
+    ranges: List[i32]
     # Two words per instruction: bit c of word 2 * pc + c / 64 is set when
     # instruction pc, one of ops 0 to 3, steps on the ASCII scalar c, so a
     # search tests an ASCII byte with one bit read whatever the op is.
-    ascii: UniqList[u64]
+    ascii: List[u64]
     # Two words per instruction, as `ascii`: the ASCII bytes a thread at
     # the instruction can step on next, through the jumps, splits and
     # saves it reaches; every bit when it may reach `Done` or an
     # assertion first (`lookahead`).
-    look: UniqList[u64]
+    look: List[u64]
     contextual: bool
     # Whether every match starts at byte 0: the pattern passes a `^` before
     # it reads, ends or waits for the end (RE2's anchor_start,
@@ -1477,12 +1476,12 @@ struct Program:
     # The search visits the same pairs in the same order with the bits of
     # every instruction, still at most once each, and a span takes fewer
     # bits: 4 a byte for the diagnostic-table pattern, not 70.
-    marks: UniqList[i64]
+    marks: List[i64]
     marked: usize
     # Where a step from each instruction goes: the next one, past the
     # jumps with no visited bit, so a loop costs no dispatch for its jump.
     # The skipped jumps have one way in, so no search loses a bit by it.
-    steps: UniqList[usize]
+    steps: List[usize]
     # The offsets of the prefilter literal's packed pair (`rare_pair`),
     # kept in the box every copy of the regex shares: a `Regex` is copied
     # whole into each closure and iterator that captures it, so it stays
@@ -1491,11 +1490,11 @@ struct Program:
     rare2: usize
 
 fn lower(program: List[Inst]) -> Program:
-    let mut ops = UniqList::[i32].new()
-    let mut left = UniqList::[usize].new()
-    let mut right = UniqList::[usize].new()
-    let mut points = UniqList::[i32].new()
-    let mut ranges = UniqList::[i32].new()
+    let mut ops = List::[i32].new()
+    let mut left = List::[usize].new()
+    let mut right = List::[usize].new()
+    let mut points = List::[i32].new()
+    let mut ranges = List::[i32].new()
     let contextual = false
     for inst in program:
         let op = +0
@@ -1532,7 +1531,7 @@ fn lower(program: List[Inst]) -> Program:
         left.push(first)
         right.push(second)
         points.push(point)
-    let mut ascii = UniqList::[u64].new()
+    let mut ascii = List::[u64].new()
     for pc in 0..ops.len():
         op := ops[pc]
         for word in 0..2:
@@ -1557,12 +1556,12 @@ fn lower(program: List[Inst]) -> Program:
         points: points,
         ranges: ranges,
         ascii: ascii,
-        look: UniqList::[u64].new(),
+        look: List::[u64].new(),
         contextual: contextual,
         anchored: false,
-        marks: UniqList::[i64].new(),
+        marks: List::[i64].new(),
         marked: 0,
-        steps: UniqList::[usize].new(),
+        steps: List::[usize].new(),
         rare1: 0,
         rare2: 0,
     }
@@ -1601,16 +1600,16 @@ fn lower(program: List[Inst]) -> Program:
 # skipped thread could have stepped, and none could reach `Done` without
 # a step, since a set that may is full. PCRE's auto-possessification and
 # start-byte checks rest on the same first-byte sets.
-fn lookahead(program: &Program) -> UniqList[u64]:
+fn lookahead(program: &Program) -> List[u64]:
     ops := &program.ops
     width := ops.len()
-    let mut look = UniqList::[u64].with_capacity(2 * width)
-    let mut state = UniqList::[i32].with_capacity(width)
+    let mut look = List::[u64].with_capacity(2 * width)
+    let mut state = List::[i32].with_capacity(width)
     for pc in 0..width:
         look.push(0)
         look.push(0)
         state.push(0)
-    let mut stack = UniqList::[usize].new()
+    let mut stack = List::[usize].new()
     for root in 0..width:
         if state[root] != 0:
             continue
@@ -2404,14 +2403,14 @@ fn filled(count: usize) -> List[i64]:
         values.push(-1)
     values
 
-fn uniq_filled(count: usize) -> UniqList[i64]:
-    let mut values = UniqList::[i64].with_capacity(count)
+fn uniq_filled(count: usize) -> List[i64]:
+    let mut values = List::[i64].with_capacity(count)
     while values.len() < count:
         values.push(-1)
     values
 
-fn uniq_zeros(count: usize) -> UniqList[usize]:
-    let mut values = UniqList::[usize].with_capacity(count)
+fn uniq_zeros(count: usize) -> List[usize]:
+    let mut values = List::[usize].with_capacity(count)
     while values.len() < count:
         values.push(0)
     values
@@ -2444,8 +2443,8 @@ struct Vm:
     # nothing and a member test is one read (RE2 and regex-automata keep
     # every instruction reached in a sparse set; this list holds only the
     # threads a step reads).
-    dense: UniqList[usize]
-    seen: UniqList[i64]
+    dense: List[usize]
+    seen: List[i64]
     stamp: i64
     # The slot table: row r is `slots` from r * slot_count, a thread's
     # groups as byte offsets with -1 for unset. `rows[side + pc]` is the row
@@ -2454,15 +2453,15 @@ struct Vm:
     # and copies it only for the others, when the walk splits (RE2's
     # nfa.cc shares a thread's capture array the same way and copies it
     # at a split's save). `kept` is whether the last walk took its row.
-    slots: UniqList[i64]
-    rows: UniqList[usize]
-    free: UniqList[usize]
+    slots: List[i64]
+    rows: List[usize]
+    free: List[usize]
     spare: usize
     kept: bool
     # Whether each instruction, as the place a one-pass search waits at, is
     # unchecked (0), one-pass (1) or not (2), and whether no place has been
     # found not one-pass (see `single`).
-    single: UniqList[i32]
+    single: List[i32]
     one_pass: bool
     # The work of the last call: Pike VM searches the backtracker sent on
     # for want of visited bits, threads the Pike VM added, and rows it copied.
@@ -2471,19 +2470,19 @@ struct Vm:
     copies: usize
     # The epsilon walk's stack: an entry of at least 0 is an instruction to
     # visit; an entry -1 - s puts `values` at the same place back into slot s.
-    stack: UniqList[i64]
-    values: UniqList[i64]
-    scratch: UniqList[i64]
+    stack: List[i64]
+    values: List[i64]
+    scratch: List[i64]
     # The backtracker's visited set, one bit per marked instruction and
     # byte of the span it searches, byte-major, and its trail: pairs of an
     # instruction and the byte to try it at, or of -1 - s and the value to
     # put back into slot s. A search zeroes the words of a byte before it
     # first reaches it, and `clean` counts the words the last search zeroed.
-    visited: UniqList[u64]
+    visited: List[u64]
     clean: usize
-    trail: UniqList[i64]
+    trail: List[i64]
     # The slots of the match the last search found.
-    found: UniqList[i64]
+    found: List[i64]
     group_slots: *mut List[i64]
     # Where the next search of `advance` starts, where the last match
     # ended (-1 before the first), and whether the series is over.
@@ -2516,7 +2515,7 @@ fn new_vm(regex: &Regex, text: string, slot_count: usize) -> Vm:
 # A VM with the thread lists and stack `program` needs and no slots yet.
 fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *mut Dfa) -> Vm:
     width := program.ops.len()
-    let mut single = UniqList::[i32].with_capacity(width)
+    let mut single = List::[i32].with_capacity(width)
     while single.len() < width:
         single.push(0)
     Vm {
@@ -2528,7 +2527,7 @@ fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *m
         dense: uniq_zeros(2 * width),
         seen: uniq_filled(width),
         stamp: 0,
-        slots: UniqList::[i64].new(),
+        slots: List::[i64].new(),
         rows: uniq_zeros(2 * width),
         free: uniq_zeros(2 * width + 1),
         spare: 0,
@@ -2540,11 +2539,11 @@ fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *m
         copies: 0,
         stack: uniq_filled(width + 1),
         values: uniq_filled(width + 1),
-        scratch: UniqList::[i64].new(),
-        visited: UniqList::[u64].new(),
+        scratch: List::[i64].new(),
+        visited: List::[u64].new(),
         clean: 0,
-        trail: UniqList::[i64].new(),
-        found: UniqList::[i64].new(),
+        trail: List::[i64].new(),
+        found: List::[i64].new(),
         from: 0,
         last_end: -1,
         finished: false,
@@ -3117,7 +3116,7 @@ fn zero_visited(vm: &mut Vm, at: usize, base: usize, end: usize, width: usize) -
 
 # Makes room for one more pair on a full trail: the trail grows to the
 # deepest search the VM has made and then holds every later one.
-fn grow(trail: &mut UniqList[i64]) -> void:
+fn grow(trail: &mut List[i64]) -> void:
     trail.push(0)
     trail.push(0)
 
@@ -3532,7 +3531,7 @@ fn reads(program: &Program, pc: usize, point: i32) -> bool:
     op == 3
 
 # Sets the scratch slots for a thread that starts at byte `at`.
-fn restart(scratch: &mut UniqList[i64], slot_count: usize, at: usize) -> void:
+fn restart(scratch: &mut List[i64], slot_count: usize, at: usize) -> void:
     if slot_count == 0:
         return
     scratch[0] = i64(at)
@@ -3750,7 +3749,7 @@ fn word_byte(byte: u8) -> bool:
 struct Dfa:
     graph: Graph
     nodes: usize
-    classes: UniqList[usize]
+    classes: List[usize]
     reps: List[i32]
     stride: usize
     accept: usize
@@ -3763,21 +3762,21 @@ struct Dfa:
     limit: usize
     cleared: bool
     gave_up: usize
-    trans: UniqList[usize]
-    flags: UniqList[usize]
+    trans: List[usize]
+    flags: List[usize]
     # Each state's end-of-input transition, 4 a state by whether the
     # begin and end guards hold: 0 not computed, 1 no match, 2 a match.
-    ends: UniqList[u8]
-    hashes: UniqList[u32]
-    sets: UniqList[usize]
-    set_at: UniqList[usize]
-    table: UniqList[usize]
-    start_codes: UniqList[usize]
+    ends: List[u8]
+    hashes: List[u32]
+    sets: List[usize]
+    set_at: List[usize]
+    table: List[usize]
+    start_codes: List[usize]
     # The closure's scratch: a sparse set of the nodes it has visited, and
     # its stack, which never holds more than the graph's edges plus one.
-    dense: UniqList[usize]
-    sparse: UniqList[usize]
-    stack: UniqList[usize]
+    dense: List[usize]
+    sparse: List[usize]
+    stack: List[usize]
 
 # A transition not computed yet, and the mark of a state that stops the
 # scan loop.
@@ -3802,7 +3801,7 @@ fn new_dfa(
 ) -> *mut Dfa:
     count := graph.at.len() - 1
     edges := graph.to.len()
-    let mut classes = UniqList::[usize].with_capacity(256)
+    let mut classes = List::[usize].with_capacity(256)
     for class in built.classes:
         classes.push(class)
     # Boxed because each regex shares its cache across its searches.
@@ -3821,14 +3820,14 @@ fn new_dfa(
             limit: cache_limit(),
             cleared: false,
             gave_up: 0,
-            trans: UniqList::[usize].new(),
-            flags: UniqList::[usize].new(),
-            ends: UniqList::[u8].new(),
-            hashes: UniqList::[u32].new(),
-            sets: UniqList::[usize].new(),
-            set_at: UniqList::[usize].new(),
+            trans: List::[usize].new(),
+            flags: List::[usize].new(),
+            ends: List::[u8].new(),
+            hashes: List::[u32].new(),
+            sets: List::[usize].new(),
+            set_at: List::[usize].new(),
             table: uniq_zeros(64),
-            start_codes: UniqList::[usize].new(),
+            start_codes: List::[usize].new(),
             dense: uniq_zeros(count),
             sparse: uniq_zeros(count),
             stack: uniq_zeros(edges + 1),
@@ -3966,7 +3965,7 @@ fn code_of(dfa: *mut Dfa, id: usize) -> usize:
     if dfa.flags[id] != 0: row + special() else: row
 
 # Whether `list` from `start` up to `end` holds the nodes of `set`.
-fn same(list: &UniqList[usize], start: usize, end: usize, set: &List[usize]) -> bool:
+fn same(list: &List[usize], start: usize, end: usize, set: &List[usize]) -> bool:
     if end - start != set.len():
         return false
     let index: usize = 0

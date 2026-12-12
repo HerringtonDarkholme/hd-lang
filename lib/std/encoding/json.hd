@@ -7,7 +7,7 @@ use std.encoding.inline_keys.InlineCache
 use std.format.DebugWriter
 use std.encoding.base64.Base64
 use std.encoding.serde.{inline_kind, has_inline}
-use std.iter.ListIter
+use std.collections.ListIntoIter
 use std.text.StringBuilder
 use std.error.Error
 use std.meta.cold
@@ -261,7 +261,7 @@ impl JsonObject:
 
 ## A cursor over the members of a JSON object, in insertion order.
 pub struct JsonObjectIter:
-    source: ListIter[ObjectEntry]
+    source: ListIntoIter[ObjectEntry]
 
 impl Iterator[(string, Json)] for JsonObjectIter:
     fn next(&mut self) -> (string, Json)?:

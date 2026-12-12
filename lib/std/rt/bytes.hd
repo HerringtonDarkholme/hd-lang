@@ -5,6 +5,7 @@
 # The compiler supplies each body: the byte primitives come from the Wasm
 # runtime and the case mappings from the host. Where a body below is hd, it
 # defines the result, and the compiler supplies a SIMD128 one (#428).
+use std.collections.{List, Map}
 use std.core.{Copy}
 pub use std.core.{bytes_len, bytes_mismatch, char_scalar}
 use std.rt.hint.inline

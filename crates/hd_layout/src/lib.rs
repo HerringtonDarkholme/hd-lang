@@ -1919,7 +1919,7 @@ fn assemble(
 
 /// Whether a value of `t` holds, by value, a value whose type implements
 /// `std.rt.Drop`: releasing it runs that implementation, so the value is
-/// never bound twice (a `UniqList`). A newtype layer counts as well as its
+/// never bound twice (a `List`). A newtype layer counts as well as its
 /// base: `type Flag(usize)` with a `Drop` of its own holds one.
 pub fn holds_drop(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
     with_map(|s| &mut s.drops, |done| drops_by_parts(pool, env, t, done))

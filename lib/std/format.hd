@@ -658,14 +658,6 @@ impl Debug for string:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.write("\"" + out.cut(*self).escape_debug() + "\"")
 
-# Keep handwritten Debug: render logical entries as collection syntax rather than storage fields.
-impl[T < Debug] Debug for List[T]:
-    fn debug(&self, out: *mut DebugWriter) -> void:
-        let mut list = out.debug_list()
-        for item in self:
-            _ := list.entry(item)
-        list.finish()
-
 # A reference writes the value it refers to, with no trace of the
 # reference (r-std-format.debug.reference-noncopy), so a derived `Debug` prints a
 # tree through its `&` links. A cycle runs until the stack is exhausted.

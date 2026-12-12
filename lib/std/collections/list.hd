@@ -1,31 +1,593 @@
-## The `List` methods written in hd: sums, sorting, searching, grouping and `counts`.
+## `List`, a uniquely owned growable list that may hold non-copyable elements.
 
-use std.rt.{inline, TextBuilderValue}
-use std.text.StringBuilder
-use std.collections.sort.{sort_storage, sort_storage_by}
-use std.collections.span.{Span, SpanMut, SpanIter, list_span, list_span_mut}
-use std.collections.set.Set
-use std.collections.view.{ListView, list_view}
+use std.meta.inline
+pub use std.rt.{collection_capacity_sum}
+use std.collections.sort.{DriftOrder, drift_sort, sort_storage, sort_storage_by}
+use std.format.DebugWriter
 use std.ops.FnMut
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev, Enumerate, Iterable}
+use std.hash.Hasher
+use std.iter.{DoubleEndedIterator, Enumerate, ExactSizeIterator, Rev}
+use std.collections.set.Set
+use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
 use std.num.Num
+use std.text.StringBuilder
+use std.iter.FromIterator
+use std.ops.Index
+use std.ops.IndexMut
+use std.ops.IndexSet
 use std.ops.Range
-use std.rt.{Drop}
-use std.rt.{panic_with}
-use std.rt.{Ptr, address_of, copy_bytes, load_u32, needs_drop, size_of, store_u32}
+use std.rt.{Drop, unique}
+use std.rt.{
+    ByteBuffer,
+    TextSink,
+    bytes_len,
+    format_signed,
+    format_unsigned,
+    panic_with,
+    string_from_buffer,
+}
+use std.rt.{
+    AsSpan,
+    Buffer,
+    Ptr,
+    Run,
+    address_of,
+    copy_bytes,
+    load_u32,
+    load_u8,
+    needs_drop,
+    new_string,
+    size_of,
+    store_u32,
+    string_bytes,
+}
 
-impl[T] List[T]:
-    # cost: O(1) for unique storage, O(n) for the first copy-on-write change.
-    ## Removes an element by replacing it with the last; order is not preserved.
-    ## See [std-collections.list.swap-remove](../../../spec/std/collections.md#r-std-collections.list.swap-remove).
-    pub fn swap_remove(&mut self, index: usize) -> T:
+## A uniquely owned growable list that may hold non-copyable elements.
+## See [std-collections.uniq-list.type](../../../spec/std/collections.md#r-std-collections.uniq-list.type).
+pub struct List[T < ?Copy]:
+    buffer: Buffer[T]
+    len: usize
+
+impl[T < ?Copy] !Copy for List[T]
+
+# Orders `(key, value)` pairs by key alone, for `sort_by_key`.
+struct DriftByKey:
+    unused: bool
+
+impl[K < Ord, T < ?Copy] DriftOrder[(K, T)] for DriftByKey:
+    @inline
+    fn less(&mut self, left: &(K, T), right: &(K, T)) -> bool:
+        left._0 < right._0
+
+# The list drops the values it holds; its buffer then frees the room.
+impl[T < ?Copy] Drop for List[T]:
+    fn drop(&mut self) -> void:
+        let index: usize = 0
+        while index < self.len:
+            _ := self.buffer.at(index).read()
+            index += 1
+
+# String builders and JSON writers keep these bytes private: no element
+# reference can pin their room. This internal trait needs no count check.
+impl TextSink for List[u8]:
+    @inline(.Always)
+    fn append_text(&mut self, text: string) -> void:
+        size := bytes_len(text)
+        if size == 0:
+            return
+        destination := self.spare(size)
+        copy_bytes(destination.address, string_bytes(text).address, size)
+        self.advance(size)
+
+    @inline(.Never)
+    fn append_signed(&mut self, value: i64) -> void:
+        destination := self.spare(20)
+        digits := format_signed(value, destination)
+        copy_bytes(destination.address, destination.address + digits._0, digits._1)
+        self.advance(digits._1)
+
+    @inline(.Never)
+    fn append_unsigned(&mut self, value: u64) -> void:
+        destination := self.spare(20)
+        digits := format_unsigned(value, destination)
+        copy_bytes(destination.address, destination.address + digits._0, digits._1)
+        self.advance(digits._1)
+
+impl ByteBuffer for List[u8]:
+    @inline(.Never)
+    fn push_byte(&mut self, byte: u8) -> void:
+        self.spare(1).write(byte)
+        self.advance(1)
+
+    @inline(.Always)
+    fn spare(&mut self, additional: usize) -> Ptr[u8]:
+        if additional > self.buffer.capacity() - self.len:
+            self.grow_bytes(additional)
+        self.buffer.at(self.len)
+
+    @inline(.Always)
+    fn advance(&mut self, count: usize) -> void:
+        self.len += count
+
+    fn take_text(&mut self) -> string:
+        size := self.len
+        self.len = 0
+        string_from_buffer(self.buffer.take(), size)
+
+    fn copy_text(&self) -> string:
+        out := new_string(self.len)
+        copy_bytes(string_bytes(out).address, self.buffer.at(0).address, self.len)
+        out
+
+impl List[u8]:
+    @inline(.Never)
+    fn grow_bytes(&mut self, additional: usize) -> void:
+        minimum := collection_capacity_sum(self.len, additional)
+        let capacity = self.buffer.capacity()
+        if capacity == 0:
+            capacity = 4
+        while capacity < minimum:
+            if capacity > 0x7fff0000:
+                capacity = minimum
+                break
+            capacity *= 2
+        self.buffer.grow(capacity)
+
+# Rust RawVec uses max(geometric, required), without intermediate allocations.
+# cost: O(1); the checked multiply cannot wrap in any profile.
+fn growth_capacity(current: usize, minimum: usize) -> usize:
+    capacity := if current == 0: 4 else: current.checked_mul(2).unwrap_or(minimum)
+    if capacity < minimum: minimum else: capacity
+
+impl[T < ?Copy] List[T]:
+    ## Returns an empty list with no reserved element capacity.
+    ## See [std-collections.uniq-list.new](../../../spec/std/collections.md#r-std-collections.uniq-list.new).
+    pub fn new() -> List[T]:
+        List::[T].with_capacity(0)
+
+    ## Returns an empty list with room for at least `capacity` elements before it grows.
+    ## See [std-collections.uniq-list.new](../../../spec/std/collections.md#r-std-collections.uniq-list.new).
+    pub fn with_capacity(capacity: usize) -> List[T]:
+        List::[T] { buffer: Buffer::[T].new(capacity), len: 0 }
+
+    ## Returns the number of elements in the list.
+    ## See [std-collections.uniq-list.len](../../../spec/std/collections.md#r-std-collections.uniq-list.len).
+    pub fn len(&self) -> usize:
+        self.len
+
+    ## True exactly when the list has no elements.
+    ## See [std-collections.uniq-list.len](../../../spec/std/collections.md#r-std-collections.uniq-list.len).
+    pub fn is_empty(&self) -> bool:
+        self.len() == 0
+
+    ## Returns the number of elements the current buffer can hold without growing.
+    ## See [std-collections.uniq-list.capacity](../../../spec/std/collections.md#r-std-collections.uniq-list.capacity).
+    pub fn capacity(&self) -> usize:
+        self.buffer.capacity()
+
+    ## Reserves room for at least `additional` more elements without changing the length.
+    ## See [std-collections.uniq-list.reserve](../../../spec/std/collections.md#r-std-collections.uniq-list.reserve).
+    pub fn reserve(&mut self, additional: usize) -> void:
+        minimum := collection_capacity_sum(self.len, additional)
+        if minimum > self.capacity():
+            self.buffer.grow(minimum)
+
+    ## Moves every item from `other` onto the end, in iteration order.
+    ## See [std-collections.uniq-list.extend](../../../spec/std/collections.md#r-std-collections.uniq-list.extend).
+    pub fn extend[I < ?Copy & Iterable[T]](&mut self, other: I) -> void:
+        let mut cursor = other.into_iter()
+        while true:
+            match cursor.next():
+                .Some(item) => self.push(item)
+                .None => break
+
+    ## Reverses the order of the elements in place.
+    ## See [std-collections.uniq-list.reverse](../../../spec/std/collections.md#r-std-collections.uniq-list.reverse).
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn reverse(&mut self) -> void:
+        let left: usize = 0
+        let right = self.len
+        while left < right:
+            right -= 1
+            self.swap(left, right)
+            left += 1
+
+    ## Moves the suffix starting at `at` into a new list, preserving this list's capacity.
+    ## See [std-collections.uniq-list.split-off](../../../spec/std/collections.md#r-std-collections.uniq-list.split-off).
+    pub fn split_off(&mut self, at: usize) -> List[T]:
+        if at > self.len:
+            panic_with("index-out-of-bounds", "list split_off index out of bounds")
+        count := self.len - at
+        let mut out = List::[T].with_capacity(count)
+        if count > 0:
+            copy_bytes(out.buffer.at(0).address, self.buffer.at(at).address, count * size_of::[T]())
+            self.len = at
+            out.len = count
+        out
+
+    ## Moves all of `other` after this list's elements, leaving `other` empty with its capacity.
+    ## See [std-collections.uniq-list.append](../../../spec/std/collections.md#r-std-collections.uniq-list.append).
+    pub fn append(&mut self, other: &mut List[T]) -> void:
+        if other.len == 0:
+            return
+        self.reserve(other.len)
+        copy_bytes(
+            self.buffer.at(self.len).address,
+            other.buffer.at(0).address,
+            other.len * size_of::[T](),
+        )
+        self.len += other.len
+        other.len = 0
+
+    ## Borrows the list and moves the selected elements out through a cursor.
+    ## See [std-collections.uniq-list.drain](../../../spec/std/collections.md#r-std-collections.uniq-list.drain).
+    pub fn drain['a](&'a mut self, range: Range[usize]) -> ListDrain[T, 'a]:
+        let end = range.end
+        if range.inclusive:
+            if end >= self.len:
+                panic_with("index-out-of-bounds", "list drain range out of bounds")
+            end += 1
+        if range.start > end || end > self.len:
+            panic_with("index-out-of-bounds", "list drain range out of bounds")
+        tail := self.len - end
+        self.len = range.start
+        ListDrain { items: .Some(self), at: range.start, end: end, tail: tail, tail_start: end }
+
+    ## Returns a shared reference to the element at `index`, or `.None` outside the list.
+    ## See [std-collections.uniq-list.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.get-ref).
+    @inline
+    pub fn get_ref['a](&'a self, index: usize) -> (&'a T)?:
+        if index >= self.len: .None else: .Some(self.buffer.at(index).as_ref())
+
+    ## Returns a mutable reference to the element at `index`, or `.None` outside the list.
+    ## See [std-collections.uniq-list.get-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.get-mut).
+    @inline
+    pub fn get_mut['a](&'a mut self, index: usize) -> (&'a mut T)?:
+        if index >= self.len: .None else: .Some(self.buffer.at(index).as_mut())
+
+    ## Returns a shared reference to the first element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.get-ref).
+    pub fn first_ref['a](&'a self) -> (&'a T)?:
+        self.get_ref(0)
+
+    ## Returns a mutable reference to the first element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.get-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.get-mut).
+    pub fn first_mut['a](&'a mut self) -> (&'a mut T)?:
+        self.get_mut(0)
+
+    ## Returns a shared reference to the last element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.get-ref).
+    pub fn last_ref['a](&'a self) -> (&'a T)?:
+        size := self.len()
+        if size == 0: .None else: self.get_ref(size - 1)
+
+    ## Returns a mutable reference to the last element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.get-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.get-mut).
+    pub fn last_mut['a](&'a mut self) -> (&'a mut T)?:
+        size := self.len()
+        if size == 0: .None else: self.get_mut(size - 1)
+
+    ## Returns a cursor that borrows and yields the list's elements in order.
+    ## See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
+    pub fn iter['a](&'a self) -> ListIter[T, 'a]:
+        ListIter { items: self, at: 0, end: self.len }
+
+    ## Returns a cursor that borrows the list mutably and yields a writable reference to each element in order.
+    ## See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.iter-mut).
+    pub fn iter_mut['a](&'a mut self) -> ListIterMut[T, 'a]:
+        end := self.len
+        ListIterMut { items: self, at: 0, end: end }
+
+    ## Returns a reference to the first element for which `test` is true, or `.None`.
+    ## See [std-collections.uniq-list.find-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.find-ref).
+    pub fn find_ref[F < ?Copy & FnMut(&T) -> bool, 'a](&'a self, mut test: F) -> (&'a T)?:
+        let index: usize = 0
+        while index < self.len():
+            item := self.buffer.at(index).as_ref()
+            if test(item):
+                return .Some(item)
+            index += 1
+        .None
+
+    ## True when `test` is true for at least one element, stopping at the first.
+    ## See [std-collections.uniq-list.any-all.fn-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.any-all.fn-mut).
+    pub fn any[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool:
+        let index: usize = 0
+        while index < self.len():
+            if test(self.buffer.at(index).as_ref()):
+                return true
+            index += 1
+        false
+
+    ## True when `test` is true for every element, stopping at the first false.
+    ## See [std-collections.uniq-list.any-all.fn-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.any-all.fn-mut).
+    pub fn all[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool:
+        let index: usize = 0
+        while index < self.len():
+            if !test(self.buffer.at(index).as_ref()):
+                return false
+            index += 1
+        true
+
+    # Moves every element into a larger room.
+    fn reserve_for(&mut self, minimum: usize) -> void:
+        current := self.buffer.capacity()
+        if current >= minimum:
+            return
+        capacity := growth_capacity(current, minimum)
+        self.buffer.grow(capacity)
+
+    ## Moves `value` onto the end of the list.
+    ## See [std-collections.uniq-list.push](../../../spec/std/collections.md#r-std-collections.uniq-list.push).
+    @inline
+    pub fn push(&mut self, value: T) -> void:
+        size := self.len()
+        if self.buffer.capacity() <= size:
+            self.reserve_for(collection_capacity_sum(size, 1))
+        self.buffer.at(size).write(value)
+        self.len = size + 1
+
+    ## Moves and returns the last element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.push](../../../spec/std/collections.md#r-std-collections.uniq-list.push).
+    pub fn pop(&mut self) -> T?:
+        size := self.len()
+        if size == 0:
+            return .None
+        value := self.buffer.at(size - 1).read()
+        self.len = size - 1
+        .Some(value)
+
+    ## Moves `value` to `index` and shifts the later elements one place toward the end.
+    ## See [std-collections.uniq-list.insert](../../../spec/std/collections.md#r-std-collections.uniq-list.insert).
+    pub fn insert(&mut self, index: usize, value: T) -> void:
+        size := self.len()
+        if index > size:
+            panic_with(
+                "index-out-of-bounds",
+                "list insert index ${index} out of bounds for length ${size}",
+            )
+        if self.buffer.capacity() <= size:
+            self.reserve_for(collection_capacity_sum(size, 1))
+        if index < size:
+            copy_bytes(
+                self.buffer.at(index + 1).address,
+                self.buffer.at(index).address,
+                (size - index) * size_of::[T](),
+            )
+        self.buffer.at(index).write(value)
+        self.len = size + 1
+
+    ## Moves and returns the element at `index`, shifting later elements one place toward the start.
+    ## See [std-collections.uniq-list.remove-indexed](../../../spec/std/collections.md#r-std-collections.uniq-list.remove-indexed).
+    pub fn remove(&mut self, index: usize) -> T:
         size := self.len()
         if index >= size:
-            panic_with("index-out-of-bounds", "list swap_remove index out of bounds")
-        removed := self[index]
+            panic_with(
+                "index-out-of-bounds",
+                "list remove index ${index} out of bounds for length ${size}",
+            )
+        removed := self.buffer.at(index).read()
         if index + 1 < size:
-            self[index] = self[size - 1]
-        self.truncate(size - 1)
+            copy_bytes(
+                self.buffer.at(index).address,
+                self.buffer.at(index + 1).address,
+                (size - index - 1) * size_of::[T](),
+            )
+        self.len = size - 1
+        removed
+
+    ## Exchanges the elements at `left` and `right` without copying either one.
+    ## See [std-collections.uniq-list.swap](../../../spec/std/collections.md#r-std-collections.uniq-list.swap).
+    pub fn swap(&mut self, left: usize, right: usize) -> void:
+        size := self.len()
+        if left >= size || right >= size:
+            panic_with(
+                "index-out-of-bounds",
+                "list swap indices ${left} and ${right} out of bounds for length ${size}",
+            )
+        if left == right:
+            return
+        left_value := self.buffer.at(left).read()
+        right_value := self.buffer.at(right).read()
+        self.buffer.at(left).write(right_value)
+        self.buffer.at(right).write(left_value)
+
+    ## Drops every element at `len` and after; a larger `len` has no effect.
+    ## See [std-collections.uniq-list.truncate](../../../spec/std/collections.md#r-std-collections.uniq-list.truncate).
+    pub fn truncate(&mut self, len: usize) -> void:
+        while self.len() > len:
+            index := self.len() - 1
+            _ := self.buffer.at(index).read()
+            self.len = index
+
+    ## Drops every element, leaving the list empty.
+    ## See [std-collections.uniq-list.truncate](../../../spec/std/collections.md#r-std-collections.uniq-list.truncate).
+    pub fn clear(&mut self) -> void:
+        self.truncate(0)
+
+    ## Keeps the elements for which `keep` is true, in order, and drops the rest.
+    ## See [std-collections.uniq-list.retain](../../../spec/std/collections.md#r-std-collections.uniq-list.retain).
+    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
+        size := self.len()
+        let kept: usize = 0
+        let index: usize = 0
+        while index < size:
+            if keep(self.buffer.at(index).as_ref()):
+                if kept != index:
+                    value := self.buffer.at(index).read()
+                    self.buffer.at(kept).write(value)
+                kept += 1
+            else:
+                _ := self.buffer.at(index).read()
+            index += 1
+        self.len = kept
+
+    ## Stably sorts the elements in ascending order by `compare`, in place.
+    ## See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
+    pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void:
+        size := self.len
+        # A boxed holder can be traced from a comparator's allocation.
+        # Its raw moving range owns the elements until sorting finishes.
+        self.len = 0
+        sort_storage_by(self.buffer.at(0), size, compare)
+        self.len = size
+
+    ## Stably sorts the elements by `key(element)`, calling `key` once per element.
+    ## See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
+    pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, mut key: F) -> void:
+        size := self.len()
+        if size == 0:
+            return
+        keys := Buffer::[K].new(size)
+        let index: usize = 0
+        while index < size:
+            keys.at(index).write(key(self.buffer.at(index).as_ref()))
+            index += 1
+        let mut keyed = List::[(K, T)].with_capacity(size)
+        index = 0
+        while index < size:
+            keyed.push((keys.at(index).read(), self.buffer.at(index).read()))
+            index += 1
+        self.len = 0
+        let mut compare_key = DriftByKey { unused: false }
+        drift_sort(keyed.buffer.at(0), keyed.len, &mut compare_key)
+        # Drain by index so each element moves once, with no tail shifts.
+        keyed.len = 0
+        index = 0
+        while index < size:
+            let (_, item) = keyed.buffer.at(index).read()
+            self.buffer.at(index).write(item)
+            index += 1
+        self.len = size
+
+impl[T < ?Copy & Eq] List[T]:
+    ## True exactly when an element equals `value`.
+    ## See [std-collections.uniq-list.contains](../../../spec/std/collections.md#r-std-collections.uniq-list.contains).
+    pub fn contains(&self, value: &T) -> bool:
+        self.index_of(value).is_some()
+
+    ## Returns the index of the first equal element, or `.None`.
+    ## See [std-collections.uniq-list.index-of](../../../spec/std/collections.md#r-std-collections.uniq-list.index-of).
+    pub fn index_of(&self, value: &T) -> usize?:
+        let index: usize = 0
+        while index < self.len:
+            if self.buffer.at(index).as_ref().eq(value):
+                return .Some(index)
+            index += 1
+        .None
+
+    ## Removes consecutive equal elements, keeping the first in each run.
+    ## See [std-collections.uniq-list.dedup](../../../spec/std/collections.md#r-std-collections.uniq-list.dedup).
+    pub fn dedup(&mut self) -> void:
+        if self.len < 2:
+            return
+        let kept: usize = 1
+        let index: usize = 1
+        while index < self.len:
+            if self.buffer.at(kept - 1).as_ref().eq(self.buffer.at(index).as_ref()):
+                _ := self.buffer.at(index).read()
+            else:
+                if kept != index:
+                    self.buffer.at(kept).write(self.buffer.at(index).read())
+                kept += 1
+            index += 1
+        self.len = kept
+
+impl[T < Copy] List[T]:
+    ## A new list of `count` copies of `value`: one allocation.
+    ## See [std-collections.uniq-list.filled](../../../spec/std/collections.md#r-std-collections.uniq-list.filled).
+    pub fn filled(count: usize, value: T) -> List[T]:
+        let mut out = List::[T].with_capacity(count)
+        if !needs_drop::[T]() && count > 0:
+            size := size_of::[T]()
+            first := out.buffer.at(0).address
+            out.buffer.at(0).write(value)
+            let done: usize = 1
+            while done < count:
+                step := if count - done < done: count - done else: done
+                copy_bytes(first + done * size, first, step * size)
+                done += step
+            out.len = count
+            return out
+        while out.len < count:
+            out.push(value)
+        out
+
+    ## Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
+    ## See [std-collections.uniq-list.get](../../../spec/std/collections.md#r-std-collections.uniq-list.get).
+    @inline
+    pub fn get(&self, index: usize) -> T?:
+        if index >= self.len: .None else: .Some(*self.buffer.at(index).as_ref())
+
+    ## Returns a copy of the first element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.first-last](../../../spec/std/collections.md#r-std-collections.uniq-list.first-last).
+    pub fn first(&self) -> T?:
+        self.get(0)
+
+    ## Returns a copy of the last element, or `.None` for an empty list.
+    ## See [std-collections.uniq-list.first-last](../../../spec/std/collections.md#r-std-collections.uniq-list.first-last).
+    pub fn last(&self) -> T?:
+        if self.is_empty(): .None else: self.get(self.len() - 1)
+
+impl[T < ?Copy] Index[usize] for List[T]:
+    type Out = T
+    fn index(&self, key: usize) -> &T:
+        if key >= self.len():
+            panic_with("index-out-of-bounds", "list index out of bounds")
+        self.buffer.at(key).as_ref()
+
+impl[T < ?Copy] IndexMut[usize] for List[T]:
+    fn index_mut(&mut self, key: usize) -> &mut T:
+        if key >= self.len():
+            panic_with("index-out-of-bounds", "list index out of bounds")
+        self.buffer.at(key).as_mut()
+
+impl[T < ?Copy] IndexSet[usize, T] for List[T]:
+    @inline
+    fn index_set(&mut self, key: usize, value: T) -> void:
+        if key >= self.len():
+            panic_with("index-out-of-bounds", "list index out of bounds")
+        previous := self.buffer.at(key).read()
+        self.buffer.at(key).write(value)
+        _ := previous
+
+impl[T < ?Copy & Ord] List[T]:
+    ## Searches a sorted list, returning a matching index or the insertion index.
+    ## See [std-collections.uniq-list.binary-search](../../../spec/std/collections.md#r-std-collections.uniq-list.binary-search).
+    pub fn binary_search(&self, value: &T) -> Result[usize, usize]:
+        let left: usize = 0
+        let right = self.len
+        while left < right:
+            middle := left + (right - left) / 2
+            match self.buffer.at(middle).as_ref().cmp(value):
+                .Less => left = middle + 1
+                .Greater => right = middle
+                .Equal => return .Ok(middle)
+        .Err(left)
+
+    ## Stably sorts the elements in ascending order by `Ord`, in place.
+    ## See [std-collections.uniq-list.sort](../../../spec/std/collections.md#r-std-collections.uniq-list.sort).
+    pub fn sort(&mut self) -> void:
+        size := self.len
+        self.len = 0
+        sort_storage(self.buffer.at(0), size)
+        self.len = size
+
+impl[T < ?Copy] List[T]:
+    ## Removes an element by moving the last one into its place; order is not preserved.
+    ## See [std-collections.list.swap-remove](../../../spec/std/collections.md#r-std-collections.list.swap-remove).
+    pub fn swap_remove(&mut self, index: usize) -> T:
+        size := self.len
+        if index >= size:
+            panic_with(
+                "index-out-of-bounds",
+                "list swap_remove index ${index} out of bounds for length ${size}",
+            )
+        removed := self.buffer.at(index).read()
+        if index + 1 < size:
+            self.buffer.at(index).write(self.buffer.at(size - 1).read())
+        self.len = size - 1
         removed
 
     ## Replaces a range on drop and yields the removed elements in either direction.
@@ -38,15 +600,15 @@ impl[T] List[T]:
         replacement := items.into_iter()
         ListSplice { drain: self.drain(range), replacement: replacement }
 
-    # cost: O(removed + appended), plus O(n) on the first shared-storage write.
+    # cost: O(removed + appended).
     ## Grows by calling make for each appended element, or truncates to len.
     ## See [std-collections.list.resize-with](../../../spec/std/collections.md#r-std-collections.list.resize-with).
     pub fn resize_with[F < ?Copy & FnMut() -> T](&mut self, len: usize, mut make: F) -> void:
-        if len <= self.len():
+        if len <= self.len:
             self.truncate(len)
             return
-        self.reserve(len - self.len())
-        while self.len() < len:
+        self.reserve(len - self.len)
+        while self.len < len:
             self.push(make())
 
     # cost: each probe removes at least half the remaining interval, O(log n).
@@ -57,7 +619,7 @@ impl[T] List[T]:
         mut compare: F,
     ) -> Result[usize, usize]:
         let left: usize = 0
-        let right = self.len()
+        let right = self.len
         while left < right:
             middle := left + (right - left) / 2
             match compare(&self[middle]):
@@ -80,7 +642,7 @@ impl[T] List[T]:
     ## See [std-collections.list.partition-point](../../../spec/std/collections.md#r-std-collections.list.partition-point).
     pub fn partition_point[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> usize:
         let left: usize = 0
-        let right = self.len()
+        let right = self.len
         while left < right:
             middle := left + (right - left) / 2
             if test(&self[middle]):
@@ -94,49 +656,17 @@ impl[T] List[T]:
     ## See [std-collections.list.position](../../../spec/std/collections.md#r-std-collections.list.position).
     pub fn position[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> usize?:
         let at: usize = 0
-        while at < self.len():
+        while at < self.len:
             if test(&self[at]):
                 return .Some(at)
             at += 1
         .None
 
-    # cost: O(n), one comparator call per element after the first.
-    ## Returns the first minimum under compare, or None for an empty list.
-    ## See [std-collections.list.min-by](../../../spec/std/collections.md#r-std-collections.list.min-by).
-    pub fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?:
-        if self.is_empty():
-            return .None
-        let best: usize = 0
-        let at: usize = 1
-        while at < self.len():
-            match compare(&self[best], &self[at]):
-                .Less => pass
-                .Equal => pass
-                .Greater => best = at
-            at += 1
-        .Some(self[best])
-
-    # cost: O(n), one comparator call per element after the first.
-    ## Returns the last maximum under compare, or None for an empty list.
-    ## See [std-collections.list.max-by](../../../spec/std/collections.md#r-std-collections.list.max-by).
-    pub fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?:
-        if self.is_empty():
-            return .None
-        let best: usize = 0
-        let at: usize = 1
-        while at < self.len():
-            match compare(&self[best], &self[at]):
-                .Less => best = at
-                .Equal => best = at
-                .Greater => pass
-            at += 1
-        .Some(self[best])
-
-    # cost: O(n), one key call per original element; O(n) first COW write.
+    # cost: O(n), one key call per original element.
     ## Keeps the first of each consecutive equal-key run, caching the last kept key.
     ## See [std-collections.list.dedup-by-key](../../../spec/std/collections.md#r-std-collections.list.dedup-by-key).
     pub fn dedup_by_key[K < Eq, F < ?Copy & FnMut(&T) -> K](&mut self, mut key: F) -> void:
-        size := self.len()
+        size := self.len
         if size == 0:
             return
         let last_key = key(&self[0])
@@ -146,11 +676,13 @@ impl[T] List[T]:
             next_key := key(&self[at])
             if next_key != last_key:
                 if kept != at:
-                    self[kept] = self[at]
+                    self.buffer.at(kept).write(self.buffer.at(at).read())
                 last_key = next_key
                 kept += 1
+            else:
+                _ := self.buffer.at(at).read()
             at += 1
-        self.truncate(kept)
+        self.len = kept
 
     # cost: O(n), one key call per visited element, retaining only the last key.
     ## True when successive keys are nondecreasing; unordered pairs are false.
@@ -160,7 +692,7 @@ impl[T] List[T]:
             return true
         let previous = key(&self[0])
         let at: usize = 1
-        while at < self.len():
+        while at < self.len:
             current := key(&self[at])
             if !(previous <= current):
                 return false
@@ -168,512 +700,276 @@ impl[T] List[T]:
             at += 1
         true
 
-    ## Lazily yields full-sized snapshot views; remainder returns the short tail.
-    ## See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
-    pub fn chunks_exact(&self, size: usize) -> ChunksExact[T]:
-        if size == 0:
-            panic("chunks_exact: size must be positive")
-        end := self.len() - self.len() % size
-        ChunksExact { snapshot: *self, at: 0, end: end, tail: end, size: size }
-
-    ## Returns the number of items.
-    ## See [std-collections.core.methods](../../../spec/std/collections.md#r-std-collections.core.methods).
-    @intrinsic("list_len")
-    pub fn len(self) -> usize:
-        panic("intrinsic")
-
-    ## Appends `value` after the last item.
-    ## See [std-collections.core.changing-ref](../../../spec/std/collections.md#r-std-collections.core.changing-ref).
-    @intrinsic("list_push")
-    pub fn push(&mut self, value: T) -> void:
-        panic("intrinsic")
-
-    ## Returns an empty list with room for at least `capacity` elements.
-    ## See [std-collections.list.with-capacity](../../../spec/std/collections.md#r-std-collections.list.with-capacity).
-    pub fn with_capacity(capacity: usize) -> List[T]:
-        let mut items: List[T] = []
-        items.reserve(capacity)
-        items
-
-    ## Reserves room for `additional` elements without changing the length.
-    ## See [std-collections.list.reserve](../../../spec/std/collections.md#r-std-collections.list.reserve).
-    pub fn reserve(&mut self, additional: usize) -> void:
-        list_room(self, additional, ~usize(0))
-
-    ## Returns the number of elements this buffer can hold before growing.
-    ## See [std-collections.list.capacity](../../../spec/std/collections.md#r-std-collections.list.capacity).
-    pub fn capacity(&self) -> usize:
-        list_capacity(self)
-
     ## Tries to release excess storage while preserving every element.
     ## See [std-collections.list.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.list.shrink-to-fit).
     pub fn shrink_to_fit(&mut self) -> void:
-        if self.len() == 0:
-            *self = []
-        else:
-            list_room(self, 0, self.len())
+        if self.len < self.capacity():
+            self.buffer.resize(self.len)
 
-    ## Removes elements after `len`; a greater length has no effect.
-    ## See [std-collections.list.truncate](../../../spec/std/collections.md#r-std-collections.list.truncate).
-    pub fn truncate(&mut self, len: usize) -> void:
-        if len < self.len():
-            list_truncate(self, len)
+    ## Returns a new list with `transform` applied to each element, in order.
+    ## See [std-collections.list.map](../../../spec/std/collections.md#r-std-collections.list.map).
+    pub fn map[U < ?Copy, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]:
+        let mut mapped = List::[U].with_capacity(self.len)
+        for item in self:
+            mapped.push(transform(item))
+        mapped
 
-    ## Splits off the suffix starting at `at` into a new list.
-    ## See [std-collections.list.split-off](../../../spec/std/collections.md#r-std-collections.list.split-off).
-    pub fn split_off(&mut self, at: usize) -> List[T]:
-        if at > self.len():
-            panic_with("index-out-of-bounds", "list split_off index out of bounds")
-        tail := self.view(at, self.len()).to_list()
-        self.truncate(at)
-        tail
+    ## Applies `transform` to each element and concatenates the results, in order.
+    ## See [std-collections.list.flat-map](../../../spec/std/collections.md#r-std-collections.list.flat-map).
+    pub fn flat_map[U < ?Copy, I < ?Copy & Iterable[U], F < ?Copy & FnMut(&T) -> I](
+        &self,
+        mut transform: F,
+    ) -> List[U]:
+        let mut flat: List[U] = []
+        for item in self:
+            for part in transform(item):
+                flat.push(part)
+        flat
 
-    ## Appends every element of `other`, leaving `other` empty.
-    ## See [std-collections.list.append](../../../spec/std/collections.md#r-std-collections.list.append).
-    pub fn append(&mut self, other: &mut List[T]) -> void:
-        self.extend(*other)
-        other.clear()
+    ## Returns read-only spans of consecutive pieces of `size` elements; only the last may be shorter.
+    ## See [std-collections.list.chunks](../../../spec/std/collections.md#r-std-collections.list.chunks).
+    pub fn chunks['a](&'a self, size: usize) -> List[Span[T, 'a]]:
+        if size == 0:
+            panic("chunks: size must be positive")
+        let mut pieces = List::[Span[T, 'a]].with_capacity(
+            if self.len == 0: 0 else: (self.len - 1) / size + 1,
+        )
+        let start: usize = 0
+        while start < self.len:
+            remaining := self.len - start
+            width := if size < remaining: size else: remaining
+            pieces.push(self.span().slice(start..start + width))
+            start = start + width
+        pieces
 
-    ## Borrows this list and yields the selected range, restoring the tail on drop.
-    ## See [std-collections.list.drain](../../../spec/std/collections.md#r-std-collections.list.drain).
-    pub fn drain['a](&'a mut self, range: Range[usize]) -> ListDrain[T, 'a]:
-        let end = range.end
-        if range.inclusive:
-            if end >= self.len():
-                panic_with("index-out-of-bounds", "list drain range out of bounds")
-            end += 1
-        if range.start > end || end > self.len():
-            panic_with("index-out-of-bounds", "list drain range out of bounds")
-        snapshot := *self
-        self.truncate(range.start)
-        ListDrain {
-            items: .Some(self),
-            snapshot: snapshot,
-            at: range.start,
-            end: end,
-            tail_start: end,
-        }
+    ## Returns read-only spans of every run of `size` consecutive elements, each starting one index later.
+    ## See [std-collections.list.windows](../../../spec/std/collections.md#r-std-collections.list.windows).
+    pub fn windows['a](&'a self, size: usize) -> List[Span[T, 'a]]:
+        if size == 0:
+            panic("windows: size must be positive")
+        if size > self.len:
+            return []
+        last := self.len - size
+        let mut runs = List::[Span[T, 'a]].with_capacity(last + 1)
+        let start: usize = 0
+        while start <= last:
+            runs.push(self.span().slice(start..start + size))
+            start = start + 1
+        runs
 
+    ## Lazily yields full-sized spans; `remainder` returns the short tail.
+    ## See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
+    pub fn chunks_exact['a](&'a self, size: usize) -> ChunksExact[T, 'a]:
+        if size == 0:
+            panic("chunks_exact: size must be positive")
+        end := self.len - self.len % size
+        ChunksExact { items: self.span(), at: 0, end: end, tail: end, size: size }
+
+    ## `(index, &item)` pairs, starting at zero.
+    ## See [std-collections.list.enumerate](../../../spec/std/collections.md#r-std-collections.list.enumerate).
+    pub fn enumerate['a](&'a self) -> Enumerate[ListIter[T, 'a], &'a T]:
+        self.iter().enumerate()
+
+    ## Returns a read-only live view of this list. The span cannot outlive the list.
+    ## See [std-collections.list.span](../../../spec/std/collections.md#r-std-collections.list.span).
+    @inline(.Always)
+    pub fn span['a](&'a self) -> Span[T, 'a]:
+        list_span(self)
+
+    ## Returns a mutable live view of this list. The span cannot outlive the list.
+    ## See [std-collections.list.span-mut](../../../spec/std/collections.md#r-std-collections.list.span-mut).
+    @inline(.Always)
+    pub fn span_mut['a](&'a mut self) -> SpanMut[T, 'a]:
+        list_span_mut(self)
+
+impl[T < Copy] List[T]:
     ## Changes the length to `len`, copying `value` into new elements.
     ## See [std-collections.list.resize](../../../spec/std/collections.md#r-std-collections.list.resize).
     pub fn resize(&mut self, len: usize, value: T) -> void:
-        if len <= self.len():
+        if len <= self.len:
             self.truncate(len)
             return
-        self.reserve(len - self.len())
-        while self.len() < len:
+        self.reserve(len - self.len)
+        while self.len < len:
             self.push(value)
 
     ## Replaces every element with a copy of `value`.
     ## See [std-collections.list.fill](../../../spec/std/collections.md#r-std-collections.list.fill).
     pub fn fill(&mut self, value: T) -> void:
-        if needs_drop::[T]():
-            let index: usize = 0
-            while index < self.len():
-                self[index] = value
-                index += 1
-        else if self.len() > 0:
-            # An element that needs no drop is plain bytes. The first
-            # write takes the buffer as its own; the rest copy the filled
-            # prefix onto the next stretch, doubling it: log2(len) bulk
-            # copies, as `UniqList::filled` does. The elements start 16
-            # bytes into the buffer (crates/hd_wasm/DESIGN.md §23.7).
-            count := self.len()
-            self[0] = value
-            size := size_of::[T]()
-            first := usize(load_u32(address_of(self))) + 16
-            let done: usize = 1
-            while done < count:
-                step := if count - done < done: count - done else: done
-                copy_bytes(first + done * size, first, step * size)
-                done += step
+        let index: usize = 0
+        while index < self.len:
+            self.buffer.at(index).write(value)
+            index += 1
 
-    ## Reverses the elements in place.
-    ## See [std-collections.list.reverse](../../../spec/std/collections.md#r-std-collections.list.reverse).
-    ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
-    pub fn reverse(&mut self) -> void:
-        let left: usize = 0
-        let right = self.len()
-        while left < right:
-            right -= 1
-            self.swap(left, right)
-            left += 1
-
-    ## Returns a new list containing elements from `start` up to `end`.
+    ## Returns a new list of copies of the elements from `start` up to `end`.
     ## See [std-collections.list.slice](../../../spec/std/collections.md#r-std-collections.list.slice).
     pub fn slice(&self, start: usize, end: usize) -> List[T]:
-        size := self.len()
-        if start > end || end > size:
+        if start > end || end > self.len:
             panic_with("index-out-of-bounds", "list slice out of bounds")
-        if start == 0 && end == size:
-            return *self
-        [for index in start..end => self[index]]
+        let mut out = List::[T].with_capacity(end - start)
+        let index = start
+        while index < end:
+            out.push(self[index])
+            index += 1
+        out
 
-    # The other mutators are plain hd over `push`, `list_truncate`, the
-    # one shrinking primitive, and `list_extend`, the one bulk append.
-    # Removes the last item, or gives `.None` for an empty list
-    # (std-collections.list.pop).
-    ## Removes and returns the last item, or `.None` for an empty list.
-    ## See [std-collections.list.pop](../../../spec/std/collections.md#r-std-collections.list.pop).
-    pub fn pop(&mut self) -> T?:
-        size := self.len()
-        if size == 0:
-            return .None
-        last := self[size - 1]
-        list_truncate(self, size - 1)
-        .Some(last)
-
-    # Puts `value` at `index` and moves the later items up one place;
-    # `index == len()` appends (std-collections.list.insert).
-    ## Puts `value` at `index` and moves the later items up one place; `index == len()` appends.
-    ## See [std-collections.list.insert](../../../spec/std/collections.md#r-std-collections.list.insert).
-    pub fn insert(&mut self, index: usize, value: T) -> void:
-        size := self.len()
-        if index > size:
-            panic_with(
-                "index-out-of-bounds",
-                "list insert index ${index} out of bounds for length ${size}",
-            )
-        self.push(value)
-        let at: usize = size
-        while at > index:
-            self[at] = self[at - 1]
-            at = at - 1
-        self[index] = value
-
-    # Removes and returns the item at `index`, moving the later items down
-    # one place (std-collections.list.remove-indexed).
-    ## Removes and returns the item at `index`, moving the later items down one place.
-    ## See [std-collections.list.remove-indexed](../../../spec/std/collections.md#r-std-collections.list.remove-indexed).
-    pub fn remove(&mut self, index: usize) -> T:
-        size := self.len()
-        if index >= size:
-            panic_with(
-                "index-out-of-bounds",
-                "list remove index ${index} out of bounds for length ${size}",
-            )
-        removed := self[index]
-        let at: usize = index
-        while at + 1 < size:
-            self[at] = self[at + 1]
-            at = at + 1
-        list_truncate(self, size - 1)
-        removed
-
-    # Removes every item (std-collections.list.clear).
-    ## Removes every item, so `len()` is 0 after it.
-    ## See [std-collections.list.clear](../../../spec/std/collections.md#r-std-collections.list.clear).
-    pub fn clear(&mut self) -> void:
-        list_truncate(self, 0)
-
-    ## Returns a new list with `transform` applied to each element, in order.
-    ## See [std-iter.method.map](../../../spec/std/iter.md#r-std-iter.method.map).
-    pub fn map[U, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]:
-        let mut mapped: List[U] = []
-        list_room(&mut mapped, self.len(), ~usize(0))
-        for index in 0..self.len():
-            mapped.push(transform(&self[index]))
-        mapped
-
-    ## Returns a new list of the elements for which `keep` is true, in list order.
-    ## See [std-collections.access.filter](../../../spec/std/collections.md#r-std-collections.access.filter).
+    ## Returns a new list of copies of the elements for which `keep` is true, in list order.
+    ## See [std-collections.list.filter](../../../spec/std/collections.md#r-std-collections.list.filter).
     pub fn filter[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> List[T]:
         let mut kept: List[T] = []
-        for item in self.iter():
+        for item in self:
             if keep(item):
                 kept.push(*item)
         kept
 
-    # The checked read beside `items[i]` (r-std-collections.access.get-copy).
-    ## Returns `.Some` of a copy of the element at `index`, or `.None` when `index` is not less than `len()`. It never panics.
-    ## See [std-collections.access.get-copy](../../../spec/std/collections.md#r-std-collections.access.get-copy).
-    pub fn get(&self, index: usize) -> T?:
-        if index >= self.len(): .None else: .Some(self[index])
-
-    ## True exactly when the list has no elements.
-    ## See [std-collections.access.is-empty](../../../spec/std/collections.md#r-std-collections.access.is-empty).
-    pub fn is_empty(&self) -> bool:
-        self.len() == 0
-
-    # The first `count` items, or all of them (r-std-collections.access.take).
-    ## Returns a new list of the first `count` elements, or of every element when `count` is at least `len()`.
+    ## Returns a new list of copies of the first `count` elements, or of every element when `count` is at least `len()`.
     ## See [std-collections.access.take](../../../spec/std/collections.md#r-std-collections.access.take).
     pub fn take(&self, count: usize) -> List[T]:
-        let mut kept: List[T] = []
-        list_room(&mut kept, if count < self.len(): count else: self.len(), ~usize(0))
-        let index: usize = 0
-        while index < count && index < self.len():
-            kept.push(self[index])
-            index = index + 1
-        kept
+        self.slice(0, if count < self.len: count else: self.len)
 
-    # Appends `other`'s items as they were at the call, so
-    # `items.extend(items)` doubles the list (r-std-collections.access.extend.self).
-    ## Appends each element of `other` to the list, in order, as `push` does.
-    ## See [std-collections.access.extend](../../../spec/std/collections.md#r-std-collections.access.extend).
-    pub fn extend(&mut self, other: List[T]) -> void:
-        list_extend(self, other)
-
-    ## Returns a copy of the first element in `.Some`, or `.None` for an empty list.
-    ## See [std-collections.access.first-last-copy](../../../spec/std/collections.md#r-std-collections.access.first-last-copy).
-    pub fn first(&self) -> T?:
-        if self.len() == 0: .None else: .Some(self[0])
-
-    ## Returns a copy of the last element in `.Some`, or `.None` for an empty list.
-    ## See [std-collections.access.first-last-copy](../../../spec/std/collections.md#r-std-collections.access.first-last-copy).
-    pub fn last(&self) -> T?:
-        if self.len() == 0: .None else: .Some(self[self.len() - 1])
-
-    ## Returns a new list of the elements in reverse order.
-    ## See [std-collections.access.reversed](../../../spec/std/collections.md#r-std-collections.access.reversed).
-    ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    ## Returns a new list of copies of the elements in reverse order.
+    ## See [std-collections.list.reversed](../../../spec/std/collections.md#r-std-collections.list.reversed).
     pub fn reversed(&self) -> List[T]:
-        let mut backwards: List[T] = []
-        list_room(&mut backwards, self.len(), ~usize(0))
-        let index = self.len()
+        let mut backwards = List::[T].with_capacity(self.len)
+        let index = self.len
         while index > 0:
             index = index - 1
             backwards.push(self[index])
         backwards
 
-    # cost: O(n log n) comparisons; only a shared List copies its elements.
-    # The mutable element loan runs the existing COW path once. Its raw
-    # address stays valid while this exclusive receiver loan is live.
-    ## Sorts the list in ascending order by `compare`, in place. The sort is stable.
-    ## See [std-collections.helper.sort-by](../../../spec/std/collections.md#r-std-collections.helper.sort-by).
-    pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void:
-        size := self.len()
-        if size <= 1:
-            return
-        items := Ptr::[T] { address: address_of(&mut self[0]) }
-        # Raw sorting temporarily duplicates slots. Hide those edges from
-        # comparator-triggered collection, as UniqList.sort_by_key does.
-        header := usize(load_u32(address_of(self)))
-        store_u32(header + 4, 0)
-        sort_storage_by(items, size, compare)
-        store_u32(header + 4, u32(size))
-
-    # In place, by `sorted_by_key`: `key` is called once per element.
-    ## Sorts the list in ascending order of `key(element)` by `Ord`, in place, calling `key` once per element. The sort is stable.
-    ## See [std-collections.helper.sort-by-key](../../../spec/std/collections.md#r-std-collections.helper.sort-by-key).
-    pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void:
-        *self = self.sorted_by_key(key)
-
-    # Keeps the accepted elements in order, then drops the rest from the end.
-    ## Keeps the elements for which `keep` is true, in list order, in place; `keep` runs once per element, in order.
-    ## See [std-collections.helper.retain](../../../spec/std/collections.md#r-std-collections.helper.retain).
-    pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
-        size := self.len()
-        let kept: usize = 0
+    ## Returns a new list of pairs `(self[i], other[i])` for each index `i` of both lists, stopping at the shorter one.
+    ## See [std-collections.list.zip](../../../spec/std/collections.md#r-std-collections.list.zip).
+    pub fn zip[U < Copy](&self, other: &List[U]) -> List[(T, U)]:
+        size := if self.len < other.len(): self.len else: other.len()
+        let mut pairs = List::[(T, U)].with_capacity(size)
         let index: usize = 0
         while index < size:
-            item := self[index]
-            if keep(&item):
-                self[kept] = item
-                kept += 1
-            index += 1
-        while self.len() > kept:
-            _ := self.pop()
-
-    ## Exchanges the elements at `a` and `b`; either index out of range panics with `index-out-of-bounds`.
-    ## See [std-collections.helper.swap](../../../spec/std/collections.md#r-std-collections.helper.swap).
-    pub fn swap(&mut self, a: usize, b: usize) -> void:
-        held := self[a]
-        self[a] = self[b]
-        self[b] = held
-
-    # Consecutive pieces of `size` items; the last may be shorter.
-    ## Returns read-only views in consecutive pieces of `size` elements; only the last may be shorter.
-    ## See [std-collections.list.chunks.views](../../../spec/std/collections.md#r-std-collections.list.chunks.views).
-    pub fn chunks(&self, size: usize) -> List[ListView[T]]:
-        if size == 0:
-            panic("chunks: size must be positive")
-        let mut pieces: List[ListView[T]] = []
-        list_room(&mut pieces, if self.len() == 0: 0 else: (self.len() - 1) / size + 1, ~usize(0))
-        let start: usize = 0
-        while start < self.len():
-            remaining := self.len() - start
-            width := if size < remaining: size else: remaining
-            pieces.push(self.view(start, start + width))
-            start = start + width
-        pieces
-
-    # Pairs items by position, stopping at the shorter list.
-    ## Returns a new list of pairs `(self[i], other[i])` for each index `i` of both lists, stopping at the shorter one.
-    ## See [std-collections.access.zip](../../../spec/std/collections.md#r-std-collections.access.zip).
-    pub fn zip[U](&self, other: List[U]) -> List[(T, U)]:
-        let mut pairs: List[(T, U)] = []
-        list_room(&mut pairs, if self.len() < other.len(): self.len() else: other.len(), ~usize(0))
-        let index: usize = 0
-        while index < self.len() && index < other.len():
             pairs.push((self[index], other[index]))
             index = index + 1
         pairs
 
-    # Sequential helpers call each visited element in list order.
-    # Comparators and binary searches have their own probe contracts.
-
-    # A stable sort by `key(item)`, which is called once per element.
-    ## Returns the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
-    ## See [std-collections.helper.sorted-by-key](../../../spec/std/collections.md#r-std-collections.helper.sorted-by-key).
+    ## Returns copies of the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
+    ## See [std-collections.list.sorted-by-key](../../../spec/std/collections.md#r-std-collections.list.sorted-by-key).
     pub fn sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]:
-        let mut keyed: List[(K, usize)] = []
-        list_room(&mut keyed, self.len(), ~usize(0))
-        for index in 0..self.len():
-            keyed.push((key(&self[index]), index))
-        order := keyed.sorted_by(
-            fn(left: &(K, usize), right: &(K, usize)) -> Ordering: left._0.cmp(&right._0)
-        )
-        let mut sorted: List[T] = []
-        list_room(&mut sorted, self.len(), ~usize(0))
-        for (_, at) in order:
-            sorted.push(self[at])
+        let mut sorted = self.clone()
+        sorted.sort_by_key(key)
         sorted
 
-    # The elements under each key.
-    ## Groups the elements by `key(element)`, each group in list order.
-    ## See [std-collections.helper.group-by](../../../spec/std/collections.md#r-std-collections.helper.group-by).
+    ## Groups copies of the elements by `key(element)`, each group in list order.
+    ## See [std-collections.list.group-by](../../../spec/std/collections.md#r-std-collections.list.group-by).
     pub fn group_by[K < Eq & Hash, F < ?Copy & FnMut(&T) -> K](
         &self,
         mut key: F,
     ) -> Map[K, List[T]]:
         let mut groups: Map[K, List[T]] = {}
-        for item in self.iter():
-            group := key(item)
-            match groups.get(group):
-                .Some(_) => groups[group].push(*item)
-                .None => groups[group] = [*item]
+        for item in self:
+            groups.get_or_insert(key(item), fn() -> List[T]: []).push(*item)
         groups
 
-    # The elements `keep` accepts, then the rest, each in order.
-    ## Splits the list into the elements for which `keep` is true and the rest, each in list order.
-    ## See [std-collections.helper.partition](../../../spec/std/collections.md#r-std-collections.helper.partition).
+    ## Splits copies of the elements into those for which `keep` is true and the rest, each in list order.
+    ## See [std-collections.list.partition](../../../spec/std/collections.md#r-std-collections.list.partition).
     pub fn partition[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T]):
         let mut kept: List[T] = []
         let mut rest: List[T] = []
-        for item in self.iter():
+        for item in self:
             if keep(item):
                 kept.push(*item)
             else:
                 rest.push(*item)
         (kept, rest)
 
-    # Stops at the first element that passes.
-    ## True when `test` is true for at least one element, stopping at the first.
-    ## See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
-    pub fn any[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool:
-        for index in 0..self.len():
-            if test(&self[index]):
-                return true
-        false
-
-    # Stops at the first element that fails.
-    ## True when `test` is true for every element, stopping at the first false.
-    ## See [std-collections.helper.any-all](../../../spec/std/collections.md#r-std-collections.helper.any-all).
-    pub fn all[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> bool:
-        for index in 0..self.len():
-            if !test(&self[index]):
-                return false
-        true
-
     ## Returns a copy of the first element for which `test` is true, in `.Some`, or `.None`.
-    ## See [std-collections.helper.find-copy](../../../spec/std/collections.md#r-std-collections.helper.find-copy).
+    ## See [std-collections.list.find](../../../spec/std/collections.md#r-std-collections.list.find).
     pub fn find[F < ?Copy & FnMut(&T) -> bool](&self, mut test: F) -> T?:
-        let index: usize = 0
-        while index < self.len():
-            if test(&self[index]):
-                return .Some(self[index])
-            index = index + 1
-        .None
-
-    ## Applies `transform` to each element and concatenates the results, in order.
-    ## See [std-collections.helper.flat-map.iterable-borrow](../../../spec/std/collections.md#r-std-collections.helper.flat-map.iterable-borrow).
-    pub fn flat_map[U, I < ?Copy & Iterable[U], F < ?Copy & FnMut(&T) -> I](
-        &self,
-        mut transform: F,
-    ) -> List[U]:
-        let mut flat: List[U] = []
-        for item in self.iter():
-            for part in transform(item):
-                flat.push(part)
-        flat
-
-    # Every run of `size` consecutive elements, overlapping, in order.
-    ## Returns read-only views of every run of `size` consecutive elements, each starting one index later.
-    ## See [std-collections.helper.windows.views](../../../spec/std/collections.md#r-std-collections.helper.windows.views).
-    pub fn windows(&self, size: usize) -> List[ListView[T]]:
-        if size == 0:
-            panic("windows: size must be positive")
-        let mut runs: List[ListView[T]] = []
-        if size > self.len():
-            return runs
-        last := self.len() - size
-        runs.reserve(last + 1)
-        let start: usize = 0
-        while start <= last:
-            runs.push(self.view(start, start + size))
-            start = start + 1
-        runs
-
-    ## Borrows the items in order, leaving the list usable after the cursor's last use.
-    ## See [std-iter.list.iter.borrow](../../../spec/std/iter.md#r-std-iter.list.iter.borrow).
-    @inline(.Always)
-    pub fn iter['a](&'a self) -> SpanIter[T, 'a]:
-        self.span().iter()
-
-    ## Borrows `(index, item)` pairs, starting at zero.
-    ## See [std-iter.list.enumerate.references](../../../spec/std/iter.md#r-std-iter.list.enumerate.references).
-    @inline(.Always)
-    pub fn enumerate['a](&'a self) -> Enumerate[SpanIter[T, 'a], &'a T]:
-        self.iter().enumerate()
-
-    # A read-only window on the elements from `start` up to `end`, with no
-    # copy (spec/std/collections.md#views).
-    ## A read-only window on the elements from `start` up to `end`, with no copy.
-    ## See [std-collections.view](../../../spec/std/collections.md#r-std-collections.view).
-    @inline(.Always)
-    pub fn view(&self, start: usize, end: usize) -> ListView[T]:
-        list_view(self, start, end)
-
-    ## Returns a read-only live view of this list. The span cannot outlive the list.
-    ## See [std-collections.span.list](../../../spec/std/collections.md#r-std-collections.span.list).
-    @inline(.Always)
-    pub fn span['a](&'a self) -> Span[T, 'a]:
-        list_span(self)
-
-    ## Returns a mutable live view of this list. The span cannot outlive the list.
-    ## See [std-collections.span-mut.list](../../../spec/std/collections.md#r-std-collections.span-mut.list).
-    @inline(.Always)
-    pub fn span_mut['a](&'a mut self) -> SpanMut[T, 'a]:
-        list_span_mut(self)
+        match self.position(test):
+            .Some(at) => .Some(self[at])
+            .None => .None
 
     ## Returns a new list in ascending order by `compare`. The sort is stable.
-    ## See [std-collections.access.sorted-by](../../../spec/std/collections.md#r-std-collections.access.sorted-by).
+    ## See [std-collections.list.sorted-by](../../../spec/std/collections.md#r-std-collections.list.sorted-by).
     pub fn sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]:
-        let mut sorted = *self
+        let mut sorted = self.clone()
         sorted.sort_by(compare)
         sorted
 
-impl[T < PartialOrd] List[T]:
-    # cost: O(n), at most n-1 adjacent comparisons with early termination.
+    # cost: O(n), one comparator call per element after the first.
+    ## Returns a copy of the first minimum under compare, or None for an empty list.
+    ## See [std-collections.list.min-by](../../../spec/std/collections.md#r-std-collections.list.min-by).
+    pub fn min_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?:
+        if self.is_empty():
+            return .None
+        let best: usize = 0
+        let at: usize = 1
+        while at < self.len:
+            match compare(&self[best], &self[at]):
+                .Greater => best = at
+                _ => pass
+            at += 1
+        .Some(self[best])
+
+    # cost: O(n), one comparator call per element after the first.
+    ## Returns a copy of the last maximum under compare, or None for an empty list.
+    ## See [std-collections.list.max-by](../../../spec/std/collections.md#r-std-collections.list.max-by).
+    pub fn max_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?:
+        if self.is_empty():
+            return .None
+        let best: usize = 0
+        let at: usize = 1
+        while at < self.len:
+            match compare(&self[best], &self[at]):
+                .Greater => pass
+                _ => best = at
+            at += 1
+        .Some(self[best])
+
+    ## Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
+    ## See [std-collections.list.min-by-key](../../../spec/std/collections.md#r-std-collections.list.min-by-key).
+    pub fn min_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
+        if self.is_empty():
+            return .None
+        let best: usize = 0
+        let best_key = key(&self[0])
+        let index: usize = 1
+        while index < self.len:
+            item_key := key(&self[index])
+            if item_key < best_key:
+                best = index
+                best_key = item_key
+            index = index + 1
+        .Some(self[best])
+
+    ## Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.
+    ## See [std-collections.list.max-by-key](../../../spec/std/collections.md#r-std-collections.list.max-by-key).
+    pub fn max_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
+        if self.is_empty():
+            return .None
+        let best: usize = 0
+        let best_key = key(&self[0])
+        let index: usize = 1
+        while index < self.len:
+            item_key := key(&self[index])
+            if !(item_key < best_key):
+                best = index
+                best_key = item_key
+            index = index + 1
+        .Some(self[best])
+
+impl[T < ?Copy & PartialOrd] List[T]:
     ## True when adjacent elements are nondecreasing, including empty lists.
     ## See [std-collections.list.is-sorted](../../../spec/std/collections.md#r-std-collections.list.is-sorted).
     pub fn is_sorted(&self) -> bool:
         let at: usize = 1
-        while at < self.len():
+        while at < self.len:
             if !(self[at - 1] <= self[at]):
                 return false
             at += 1
         true
 
-impl[T < Eq] List[T]:
-    # cost: O(prefix length); no allocations or copies of the list storage.
+impl[T < ?Copy & Eq] List[T]:
     ## Tests the prefix in list order, stopping at the first difference.
     ## See [std-collections.list.starts-with](../../../spec/std/collections.md#r-std-collections.list.starts-with).
     pub fn starts_with(&self, prefix: &List[T]) -> bool:
-        if prefix.len() > self.len():
+        if prefix.len() > self.len:
             return false
         let at: usize = 0
         while at < prefix.len():
@@ -682,13 +978,12 @@ impl[T < Eq] List[T]:
             at += 1
         true
 
-    # cost: O(suffix length); no allocations or copies of the list storage.
     ## Tests the suffix in list order, stopping at the first difference.
     ## See [std-collections.list.ends-with](../../../spec/std/collections.md#r-std-collections.list.ends-with).
     pub fn ends_with(&self, suffix: &List[T]) -> bool:
-        if suffix.len() > self.len():
+        if suffix.len() > self.len:
             return false
-        start := self.len() - suffix.len()
+        start := self.len - suffix.len()
         let at: usize = 0
         while at < suffix.len():
             if self[start + at] != suffix[at]:
@@ -696,331 +991,437 @@ impl[T < Eq] List[T]:
             at += 1
         true
 
-    ## True exactly when the list has an element equal to `value`.
-    ## See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
-    pub fn contains(&self, value: &T) -> bool:
-        for index in 0..self.len():
-            if self[index].eq(value):
-                return true
-        false
-
-    # The index of the first element equal to `value`.
-    ## Returns the index of the first element equal to `value` by `Eq`, in `.Some`, or `.None`.
-    ## See [std-collections.helper.contains-borrowed](../../../spec/std/collections.md#r-std-collections.helper.contains-borrowed).
-    pub fn index_of(&self, value: T) -> usize?:
-        for index in 0..self.len():
-            if self[index] == value:
-                return .Some(index)
-        .None
-
-    # Compact forward as Rust's Vec::dedup does, keeping the first of each run.
-    # No write precedes the first gap; ordinary list stores preserve snapshots.
-    ## Removes consecutive equal elements in place, keeping the first in each run.
-    ## See [std-collections.helper.dedup-in-place](../../../spec/std/collections.md#r-std-collections.helper.dedup-in-place).
-    pub fn dedup(&mut self) -> void:
-        size := self.len()
-        if size < 2:
-            return
-        let kept: usize = 1
-        let index: usize = 1
-        while index < size:
-            if self[kept - 1] != self[index]:
-                if kept != index:
-                    self[kept] = self[index]
-                kept += 1
-            index += 1
-        if kept < size:
-            self.truncate(kept)
-
-# The total of the elements, in order (r-std-collections.helper.sum).
 impl[T < Num] List[T]:
     ## Returns the sum of the elements, left to right.
-    ## See [std-collections.helper.sum](../../../spec/std/collections.md#r-std-collections.helper.sum).
+    ## See [std-collections.list.sum](../../../spec/std/collections.md#r-std-collections.list.sum).
     pub fn sum(&self) -> T:
         let total = T::zero()
-        for item in self.iter():
+        for item in self:
             total = total + *item
         total
 
-impl[T < Ord] List[T]:
-    ## Returns a matching index, or the insertion position when absent.
-    ## See [std-collections.list.binary-search](../../../spec/std/collections.md#r-std-collections.list.binary-search).
-    pub fn binary_search(&self, value: &T) -> Result[usize, usize]:
-        self.binary_search_by(fn(item: &T) -> Ordering: item.cmp(value))
-
-    # A stable sort in ascending order, in place.
-    ## Sorts the list in ascending order by `Ord`, in place. The sort is stable.
-    ## See [std-collections.helper.sort](../../../spec/std/collections.md#r-std-collections.helper.sort).
-    pub fn sort(&mut self) -> void:
-        size := self.len()
-        if size <= 1:
-            return
-        items := Ptr::[T] { address: address_of(&mut self[0]) }
-        header := usize(load_u32(address_of(self)))
-        store_u32(header + 4, 0)
-        sort_storage(items, size)
-        store_u32(header + 4, u32(size))
-
-    # The first of the smallest elements.
+impl[T < Copy & Ord] List[T]:
     ## Returns a copy of the first smallest element by `Ord` in `.Some`, or `.None` for an empty list.
-    ## See [std-collections.helper.min-max.copy-ties](../../../spec/std/collections.md#r-std-collections.helper.min-max.copy-ties).
+    ## See [std-collections.list.min](../../../spec/std/collections.md#r-std-collections.list.min).
     pub fn min(&self) -> T?:
-        if self.len() == 0:
-            return .None
-        let best: usize = 0
-        let index: usize = 1
-        while index < self.len():
-            if before(self[index], self[best]):
-                best = index
-            index = index + 1
-        .Some(self[best])
+        self.min_by(fn(left: &T, right: &T) -> Ordering: left.cmp(right))
 
-    # The last of the largest elements, as Rust's `Iterator::max` gives.
     ## Returns a copy of the last largest element by `Ord` in `.Some`, or `.None` for an empty list.
-    ## See [std-collections.helper.min-max.copy-ties](../../../spec/std/collections.md#r-std-collections.helper.min-max.copy-ties).
+    ## See [std-collections.list.max](../../../spec/std/collections.md#r-std-collections.list.max).
     pub fn max(&self) -> T?:
-        if self.len() == 0:
-            return .None
-        let best: usize = 0
-        let index: usize = 1
-        while index < self.len():
-            if !before(self[index], self[best]):
-                best = index
-            index = index + 1
-        .Some(self[best])
+        self.max_by(fn(left: &T, right: &T) -> Ordering: left.cmp(right))
 
-    # A stable sort in ascending order.
-    ## Returns the elements in ascending order by `Ord`.
-    ## See [std-collections.helper.sorted](../../../spec/std/collections.md#r-std-collections.helper.sorted).
+    ## Returns copies of the elements in ascending order by `Ord`.
+    ## See [std-collections.list.sorted](../../../spec/std/collections.md#r-std-collections.list.sorted).
     pub fn sorted(&self) -> List[T]:
-        let mut sorted = *self
+        let mut sorted = self.clone()
         sorted.sort()
         sorted
 
-impl[T < Eq & Hash] List[T]:
-    ## Returns the list with each element after its first occurrence dropped, in list order.
-    ## See [std-collections.helper.unique](../../../spec/std/collections.md#r-std-collections.helper.unique).
+impl[T < Copy & Eq & Hash] List[T]:
+    ## Returns copies of the elements with each one after its first occurrence dropped, in list order.
+    ## See [std-collections.list.unique](../../../spec/std/collections.md#r-std-collections.list.unique).
     pub fn unique(&self) -> List[T]:
         let mut seen: Set[T] = Set::new()
         let mut kept: List[T] = []
-        for item in self.iter():
+        for item in self:
             if seen.insert(*item):
                 kept.push(*item)
         kept
 
-# Of equal keys, `min_by_key` keeps the first and `max_by_key` the last,
-# as `min` and `max` do (r-std-collections.helper.by-key.copy-ties).
-impl[T] List[T]:
-    ## Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
-    ## See [std-collections.helper.by-key.copy-ties](../../../spec/std/collections.md#r-std-collections.helper.by-key.copy-ties).
-    pub fn min_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
-        if self.len() == 0:
-            return .None
-        let best: usize = 0
-        let best_key = key(&self[0])
-        let index: usize = 1
-        while index < self.len():
-            item_key := key(&self[index])
-            if before(item_key, best_key):
-                best = index
-                best_key = item_key
-            index = index + 1
-        .Some(self[best])
-
-    ## Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.
-    ## See [std-collections.helper.by-key.copy-ties](../../../spec/std/collections.md#r-std-collections.helper.by-key.copy-ties).
-    pub fn max_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> T?:
-        if self.len() == 0:
-            return .None
-        let best: usize = 0
-        let best_key = key(&self[0])
-        let index: usize = 1
-        while index < self.len():
-            item_key := key(&self[index])
-            if !before(item_key, best_key):
-                best = index
-                best_key = item_key
-            index = index + 1
-        .Some(self[best])
-
-# Whether `left` orders before `right`.
-pub fn before[T < Ord](left: T, right: T) -> bool:
-    match left.cmp(&right):
-        .Less => true
-        _ => false
-
-# How many times each element occurs
-# (spec/std/collections.md#counts).
-## How many times each element occurs.
-## See [std-collections.counts.decl](../../../spec/std/collections.md#r-std-collections.counts.decl).
-pub fn counts[T < Eq & Hash](items: List[T]) -> Map[T, usize]:
-    let mut tally: Map[T, usize] = {}
-    for item in items:
-        *tally.get_or_insert(item, 0) += 1
-    tally
-
-## A borrowed range drain that restores the unselected tail on drop.
-## See [std-collections.list.drain](../../../spec/std/collections.md#r-std-collections.list.drain).
-pub struct ListDrain[T, 'a]:
-    items: (&'a mut List[T])?
-    snapshot: List[T]
-    at: usize
-    end: usize
-    tail_start: usize
-
-impl[T, 'a] !Copy for ListDrain[T, 'a]
-
-impl[T, 'a] Iterator[T] for ListDrain[T, 'a]:
-    fn next(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        item := self.snapshot[self.at]
-        self.at += 1
-        .Some(item)
-
-impl[T, 'a] Drop for ListDrain[T, 'a]:
-    fn drop(&mut self) -> void:
-        match self.items:
-            .Some(items) =>
-                let index = self.tail_start
-                items.reserve(self.snapshot.len() - index)
-                while index < self.snapshot.len():
-                    items.push(self.snapshot[index])
-                    index += 1
-                self.items = .None
-            .None => pass
-
-# Primitives. The compiler supplies each body (src/README.md,
-# Compiler/library boundary).
-# Shrinks `items` to its first `len` elements; `len` is at most the current length, which
-# every caller in this file checks.
-@intrinsic("list_truncate")
-fn list_truncate[T](items: &mut List[T], len: usize) -> void:
-    panic("intrinsic")
-
-# Appends `other`'s elements to `items` in one copy, each taking its own
-# counts; `other` may be the list `items` refers to.
-@intrinsic("list_extend")
-fn list_extend[T](items: &mut List[T], other: List[T]) -> void:
-    panic("intrinsic")
-
-# Moves `items`' buffer, when it must, to one with room for `extra` more
-# elements and a capacity of at most `most` unless its elements need
-# more: a reserve passes the largest `usize` and grows amortized, a shrink
-# passes the length and fits it exactly. Room asked of a shared buffer
-# copies it, so the room is the list's own.
-@intrinsic("list_room")
-pub fn list_room[T](items: &mut List[T], extra: usize, most: usize) -> void:
-    panic("intrinsic")
-
-impl[T, 'a] DoubleEndedIterator[T] for ListDrain[T, 'a]:
-    fn next_back(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.end -= 1
-        .Some(self.snapshot[self.end])
-
-impl[T, 'a] ExactSizeIterator[T] for ListDrain[T, 'a]:
-    fn len(&self) -> usize:
-        self.end - self.at
-
-impl[T, 'a] ListDrain[T, 'a]:
-    ## Reverses the remaining sequence without advancing or buffering it.
-    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
-    pub fn rev(self) -> Rev[Self, T]:
-        DoubleEndedIterator::[T]::rev(self)
-
-impl[T < Display] List[T]:
+impl[T < ?Copy & Display] List[T]:
     ## Joins each element's Display text with `separator` between elements.
-    ## See [std-text.join.list-home](../../../spec/std/text.md#r-std-text.join.list-home).
+    ## See [std-collections.list.join](../../../spec/std/collections.md#r-std-collections.list.join).
     pub fn join(&self, separator: string) -> string:
         let mut output = StringBuilder::new_value()
         let first = true
-        for index in 0..self.len():
+        for part in self:
             if !first:
                 output.push(separator)
             first = false
-            self[index].write(&mut output)
+            part.write(&mut output)
         output.build()
 
-@intrinsic("list_capacity")
-fn list_capacity[T](items: &List[T]) -> usize:
-    0
+## The elements that occur in `items`, each with how many times it occurs.
+## See [std-collections.list.counts](../../../spec/std/collections.md#r-std-collections.list.counts).
+pub fn counts[T < Copy & Eq & Hash](items: &List[T]) -> Map[T, usize]:
+    let mut tally: Map[T, usize] = {}
+    for item in items:
+        *tally.get_or_insert(*item, fn() -> usize: 0) += 1
+    tally
 
-## A borrowing splice cursor; replacement is consumed when it is dropped.
+## A cursor that drains a list range and, when dropped, puts the replacement items in its place.
 ## See [std-collections.list.splice](../../../spec/std/collections.md#r-std-collections.list.splice).
-pub struct ListSplice[T, I < ?Copy & Iterable[T], 'a]:
+pub struct ListSplice[T < ?Copy, I < ?Copy & Iterable[T], 'a]:
     drain: ListDrain[T, 'a]
     replacement: I::IntoIter
 
-impl[T, I < ?Copy & Iterable[T], 'a] !Copy for ListSplice[T, I, 'a]
+impl[T < ?Copy, I < ?Copy & Iterable[T], 'a] !Copy for ListSplice[T, I, 'a]
 
-impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a]:
+impl[T < ?Copy, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a]:
     fn next(&mut self) -> T?:
         self.drain.next()
 
-impl[T, I < ?Copy & Iterable[T], 'a] DoubleEndedIterator[T] for ListSplice[T, I, 'a]:
+impl[T < ?Copy, I < ?Copy & Iterable[T], 'a] DoubleEndedIterator[T] for ListSplice[T, I, 'a]:
     fn next_back(&mut self) -> T?:
         self.drain.next_back()
 
-impl[T, I < ?Copy & Iterable[T], 'a] ExactSizeIterator[T] for ListSplice[T, I, 'a]:
+impl[T < ?Copy, I < ?Copy & Iterable[T], 'a] ExactSizeIterator[T] for ListSplice[T, I, 'a]:
     fn len(&self) -> usize:
         self.drain.len()
 
-impl[T, I < ?Copy & Iterable[T], 'a] ListSplice[T, I, 'a]:
+impl[T < ?Copy, I < ?Copy & Iterable[T], 'a] ListSplice[T, I, 'a]:
     ## Reverses the removed sequence without changing the replacement order.
     ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 
-impl[T, I < ?Copy & Iterable[T], 'a] Drop for ListSplice[T, I, 'a]:
-    # cost: O(replacement length), then ListDrain restores the tail once.
-    # Prefix COW and amortized push growth keep total splice work O(n+m).
+# The drain's unread range is dropped first. The replacement fills the
+# removed range's room; what is left is gathered, and the tail moves once to
+# make room for it. The drain's own drop then closes the gap. Cost:
+# O(removed + replacement + tail).
+impl[T < ?Copy, I < ?Copy & Iterable[T], 'a] Drop for ListSplice[T, I, 'a]:
     fn drop(&mut self) -> void:
         match self.drain.items:
             .Some(items) =>
+                while self.drain.at < self.drain.end:
+                    _ := items.buffer.at(self.drain.at).read()
+                    self.drain.at += 1
+                start := self.drain.tail_start
+                while items.len < start:
+                    match self.replacement.next():
+                        .Some(item) =>
+                            items.buffer.at(items.len).write(item)
+                            items.len += 1
+                        .None => return
+                let mut more: List[T] = []
                 while true:
                     match self.replacement.next():
-                        .Some(item) => items.push(item)
+                        .Some(item) => more.push(item)
                         .None => break
+                count := more.len
+                if count == 0:
+                    return
+                size := size_of::[T]()
+                minimum := start + count + self.drain.tail
+                if items.capacity() < minimum:
+                    items.buffer.grow(growth_capacity(items.capacity(), minimum))
+                copy_bytes(
+                    items.buffer.at(start + count).address,
+                    items.buffer.at(start).address,
+                    self.drain.tail * size,
+                )
+                copy_bytes(items.buffer.at(start).address, more.buffer.at(0).address, count * size)
+                more.len = 0
+                items.len = start + count
+                self.drain.tail_start = start + count
             .None => pass
 
-## A lazy cursor over full-sized snapshot views, with a separate short tail.
+## A cursor over full-sized spans of a list, with a separate short tail.
 ## See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
-pub struct ChunksExact[T]:
-    snapshot: List[T]
+pub struct ChunksExact[T < ?Copy, 'a]:
+    items: Span[T, 'a]
     at: usize
     end: usize
     tail: usize
     size: usize
 
-impl[T] Iterator[ListView[T]] for ChunksExact[T]:
-    # cost: O(1) per view; the snapshot storage is shared, not copied.
-    fn next(&mut self) -> ListView[T]?:
+impl[T < ?Copy, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a]:
+    fn next(&mut self) -> Span[T, 'a]?:
         if self.at >= self.end:
             return .None
         start := self.at
         self.at += self.size
-        .Some(self.snapshot.view(start, self.at))
+        .Some(self.items.slice(start..self.at))
 
-impl[T] DoubleEndedIterator[ListView[T]] for ChunksExact[T]:
-    fn next_back(&mut self) -> ListView[T]?:
+impl[T < ?Copy, 'a] DoubleEndedIterator[Span[T, 'a]] for ChunksExact[T, 'a]:
+    fn next_back(&mut self) -> Span[T, 'a]?:
         if self.at >= self.end:
             return .None
         self.end -= self.size
-        .Some(self.snapshot.view(self.end, self.end + self.size))
+        .Some(self.items.slice(self.end..self.end + self.size))
 
-impl[T] ExactSizeIterator[ListView[T]] for ChunksExact[T]:
+impl[T < ?Copy, 'a] ExactSizeIterator[Span[T, 'a]] for ChunksExact[T, 'a]:
     fn len(&self) -> usize:
         (self.end - self.at) / self.size
 
-impl[T] ChunksExact[T]:
-    ## Returns the original incomplete tail, independently of cursor progress.
-    ## See [std-collections.list.chunks-exact-remainder](../../../spec/std/collections.md#r-std-collections.list.chunks-exact-remainder).
-    pub fn remainder(&self) -> ListView[T]:
-        self.snapshot.view(self.tail, self.snapshot.len())
+impl[T < ?Copy, 'a] ChunksExact[T, 'a]:
+    ## Returns the incomplete tail, independently of cursor progress.
+    ## See [std-collections.list.chunks-exact](../../../spec/std/collections.md#r-std-collections.list.chunks-exact).
+    pub fn remainder(&self) -> Span[T, 'a]:
+        self.items.slice(self.tail..self.items.len())
 
     ## Reverses only the full chunks, preserving their internal element order.
     ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
-    pub fn rev(self) -> Rev[Self, ListView[T]]:
-        DoubleEndedIterator::[ListView[T]]::rev(self)
+    pub fn rev(self) -> Rev[Self, Span[T, 'a]]:
+        DoubleEndedIterator::[Span[T, 'a]]::rev(self)
+
+## A cursor that borrows a `List` and yields its elements by reference.
+## See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
+pub struct ListIter[T < ?Copy, 'a]:
+    items: &'a List[T]
+    at: usize
+    end: usize
+
+impl[T < ?Copy, 'a] Iterator[&'a T] for ListIter[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
+        at := self.at
+        if at >= self.end:
+            return .None
+        # `end` is the length when the cursor was made, and the shared
+        # borrow keeps the list as it was, so `at` is in the list.
+        self.at = at + 1
+        .Some(self.items.buffer.at(at).as_ref())
+
+## A cursor that borrows a `List` mutably and yields a writable reference to each element.
+## See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.iter-mut).
+pub struct ListIterMut[T < ?Copy, 'a]:
+    items: &'a mut List[T]
+    at: usize
+    end: usize
+
+impl[T < ?Copy, 'a] Iterator[&'a mut T] for ListIterMut[T, 'a]:
+    fn next(&mut self) -> (&'a mut T)?:
+        at := self.at
+        if at >= self.end:
+            return .None
+        # The exclusive borrow keeps the length as it was, and each index
+        # is yielded once, so no two yielded references overlap.
+        self.at = at + 1
+        .Some(self.items.buffer.at(at).as_mut())
+
+## A borrowing cursor that moves a list range out and restores the remaining tail on drop.
+## See [std-collections.uniq-list.drain](../../../spec/std/collections.md#r-std-collections.uniq-list.drain).
+pub struct ListDrain[T < ?Copy, 'a]:
+    items: (&'a mut List[T])?
+    at: usize
+    end: usize
+    tail: usize
+    tail_start: usize
+
+impl[T < ?Copy, 'a] !Copy for ListDrain[T, 'a]
+
+impl[T < ?Copy, 'a] Iterator[T] for ListDrain[T, 'a]:
+    fn next(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        match self.items:
+            .Some(items) =>
+                index := self.at
+                self.at += 1
+                .Some(items.buffer.at(index).read())
+            .None => .None
+
+impl[T < ?Copy, 'a] Drop for ListDrain[T, 'a]:
+    fn drop(&mut self) -> void:
+        match self.items:
+            .Some(items) =>
+                while self.at < self.end:
+                    _ := items.buffer.at(self.at).read()
+                    self.at += 1
+                if self.tail > 0:
+                    copy_bytes(
+                        items.buffer.at(items.len).address,
+                        items.buffer.at(self.tail_start).address,
+                        self.tail * size_of::[T](),
+                    )
+                items.len += self.tail
+                self.items = .None
+            .None => pass
+
+## The consuming cursor of a `List`; it moves the elements out in order.
+## See [std-collections.uniq-list.into-iter](../../../spec/std/collections.md#r-std-collections.uniq-list.into-iter).
+pub struct ListIntoIter[T < ?Copy]:
+    buffer: Buffer[T]
+    at: usize
+    end: usize
+
+impl[T < ?Copy] !Copy for ListIntoIter[T]
+
+# Only the unread range still owns values; Buffer frees the room afterward.
+# Use a local index so collector trace passes leave the cursor unchanged.
+impl[T < ?Copy] Drop for ListIntoIter[T]:
+    fn drop(&mut self) -> void:
+        let index = self.at
+        while index < self.end:
+            _ := self.buffer.at(index).read()
+            index += 1
+
+impl[T < ?Copy] Iterator[T] for ListIntoIter[T]:
+    fn next(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        index := self.at
+        self.at += 1
+        .Some(self.buffer.at(index).read())
+
+impl[T < ?Copy] Iterable[T] for List[T]:
+    type IntoIter = ListIntoIter[T]
+    fn into_iter(self) -> ListIntoIter[T]:
+        end := self.len
+        ListIntoIter::[T] { buffer: self.buffer, at: 0, end: end }
+
+impl[T < ?Copy, 'a] Iterable[&'a T] for &'a List[T]:
+    type IntoIter = ListIter[T, 'a]
+    ## `for x in &list` yields a shared reference to each element in order.
+    ## See [std-collections.uniq-list.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.iterable-ref).
+    fn into_iter(self) -> ListIter[T, 'a]:
+        ListIter { items: self, at: 0, end: self.len }
+
+impl[T < ?Copy, 'a] Iterable[&'a mut T] for &'a mut List[T]:
+    type IntoIter = ListIterMut[T, 'a]
+    ## `for x in &mut list` yields a writable reference to each element in order.
+    ## See [std-collections.uniq-list.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-list.iterable-ref).
+    fn into_iter(self) -> ListIterMut[T, 'a]:
+        end := self.len
+        ListIterMut { items: self, at: 0, end: end }
+
+impl[T < ?Copy] FromIterator[T] for List[T]:
+    fn from_iter[I < ?Copy & Iterator[T]](items: I) -> List[T]:
+        let mut cursor = items
+        let mut out = List::[T].new()
+        while true:
+            match cursor.next():
+                .Some(item) => out.push(item)
+                .None => break
+        out
+
+# Rust's `Vec::append_elements`: one reserve and one copy of the run's
+# bytes, which moves its items, whatever `T` is. `std.iter`'s literal
+# builder calls it; `std.collections` does not re-export it.
+## Moves the run's items in at the end of `items` with one reservation and one copy.
+## See [std-collections.list.literal](../../../spec/std/collections.md#r-std-collections.list.literal).
+pub fn list_extend_run[T < ?Copy](items: &mut List[T], run: Run[T]) -> void:
+    let mut run = run
+    count := run.remaining()
+    if count == 0:
+        return
+    items.reserve(count)
+    copy_bytes(items.buffer.at(items.len).address, run.rest().address, count * size_of::[T]())
+    items.len += count
+    run.hand_over()
+
+impl[T < ?Copy] AsSpan[T] for List[T]:
+    ## The place of the first element; the elements follow it in order.
+    ## See [std-collections.uniq-list.as-span](../../../spec/std/collections.md#r-std-collections.uniq-list.as-span).
+    fn span_base(&self) -> Ptr[T]:
+        self.buffer.at(0)
+
+    ## The number of elements.
+    ## See [std-collections.uniq-list.as-span](../../../spec/std/collections.md#r-std-collections.uniq-list.as-span).
+    fn span_len(&self) -> usize:
+        self.len
+
+impl[T < ?Copy & Clone] Clone for List[T]:
+    ## Returns a list of the same length with each element cloned, in order.
+    ## See [std-collections.uniq-list.clone](../../../spec/std/collections.md#r-std-collections.uniq-list.clone).
+    fn clone(&self) -> List[T]:
+        let mut out = List::[T].with_capacity(self.len)
+        let index: usize = 0
+        while index < self.len:
+            out.buffer.at(index).write(self.buffer.at(index).as_ref().clone())
+            index += 1
+            out.len = index
+        out
+
+impl[T < ?Copy & Eq] Eq for List[T]:
+    fn eq(&self, other: &List[T]) -> bool:
+        if self.len() != other.len():
+            return false
+        let index: usize = 0
+        while index < self.len():
+            if !self.buffer.at(index).as_ref().eq(other.buffer.at(index).as_ref()):
+                return false
+            index += 1
+        true
+
+impl[T < ?Copy & Debug] Debug for List[T]:
+    fn debug(&self, out: *mut DebugWriter) -> void:
+        let mut list = out.debug_list()
+        let index: usize = 0
+        while index < self.len():
+            _ := list.entry(self.buffer.at(index).as_ref())
+            index += 1
+        list.finish()
+
+impl[T < ?Copy & Hash] Hash for List[T]:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
+        state.write_u64(u64(self.len()))
+        let index: usize = 0
+        while index < self.len():
+            self.buffer.at(index).as_ref().hash(state)
+            index += 1
+
+impl[T < ?Copy, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a]:
+    fn next_back(&mut self) -> (&'a T)?:
+        if self.at >= self.end:
+            return .None
+        self.end -= 1
+        .Some(self.items.buffer.at(self.end).as_ref())
+
+impl[T < ?Copy, 'a] ExactSizeIterator[(&'a T)] for ListIter[T, 'a]:
+    fn len(&self) -> usize:
+        self.end - self.at
+
+impl[T < ?Copy, 'a] ListIter[T, 'a]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, (&'a T)]:
+        DoubleEndedIterator::[_]::rev(self)
+
+impl[T < ?Copy, 'a] DoubleEndedIterator[T] for ListDrain[T, 'a]:
+    fn next_back(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        match self.items:
+            .Some(items) =>
+                self.end -= 1
+                .Some(items.buffer.at(self.end).read())
+            .None => .None
+
+impl[T < ?Copy, 'a] ExactSizeIterator[T] for ListDrain[T, 'a]:
+    fn len(&self) -> usize:
+        self.end - self.at
+
+impl[T < ?Copy, 'a] ListDrain[T, 'a]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, T]:
+        DoubleEndedIterator::[T]::rev(self)
+
+impl[T < ?Copy] DoubleEndedIterator[T] for ListIntoIter[T]:
+    fn next_back(&mut self) -> T?:
+        if self.at >= self.end:
+            return .None
+        self.end -= 1
+        .Some(self.buffer.at(self.end).read())
+
+impl[T < ?Copy] ExactSizeIterator[T] for ListIntoIter[T]:
+    fn len(&self) -> usize:
+        self.end - self.at
+
+impl[T < ?Copy] ListIntoIter[T]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+    pub fn rev(self) -> Rev[Self, T]:
+        DoubleEndedIterator::[T]::rev(self)
+
+# A `Send` crossing makes each element or slot in use unique
+# (fn.crossing.mode.unique): the buffer is raw memory, which the type's
+# fields do not show.
+fn unique_list[T < ?Copy](items: &mut List[T]) -> void:
+    let index: usize = 0
+    while index < items.len:
+        unique(items.buffer.at(index).as_mut())
+        index += 1
+
+tests:
+    it("growth sizing handles the address-space boundary without allocating"):
+        for (current, minimum, expected) in [
+            (0, 1, 4),
+            (8, 9, 16),
+            (8, 1000, 1000),
+            (0x80000000, 0x80000001, 0x80000001),
+            (0xfffffffe, 0xffffffff, 0xffffffff),
+        ]:
+            assert_equal(growth_capacity(current, minimum), expected)
