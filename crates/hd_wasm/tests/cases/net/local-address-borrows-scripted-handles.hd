@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: release
+# @helper: std/net/impl TcpListener for ScriptedListener.local_address
+# @helper: std/net/impl UdpSocket for ScriptedUdp.local_address
+# expected: local_address borrows each handle's state; no List clone or move from the scripted listener or socket.
+use std.net.{NetError, ScriptedListener, ScriptedUdp, TcpListener, UdpSocket}
+
+fn listener_address(listener: &ScriptedListener) -> Result[(string, u16), NetError]:
+    listener.local_address()
+
+fn udp_address(socket: &ScriptedUdp) -> Result[(string, u16), NetError]:
+    socket.local_address()

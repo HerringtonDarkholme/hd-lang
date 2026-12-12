@@ -33,7 +33,7 @@ pub enum NetError:
     Other(message: string)
 
 # A socket is a handle behind a trait value reference, `&mut dyn
-# TcpStream` (r-std-net.handles.decl-ref): each copy of the reference
+# TcpStream` (r-std-net.handles.decl-borrowed-address): each copy of the reference
 # reaches the one socket.
 # A composed deadline has the same error as the operation it bounds.
 impl From[TimedOut] for NetError:
@@ -69,7 +69,7 @@ pub fn bind_udp!(host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError
     $.use(Net).bind_udp!(host, port)
 
 ## A TCP stream: a closable handle that a `using!` binding disposes.
-## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
+## See [std-net.handles.decl-borrowed-address](../../spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 pub trait TcpStream < AsyncDisposable:
     fn read!(&mut self, max: usize) -> Result[List[u8], NetError]
     fn write!(&mut self, bytes: List[u8]) -> Result[void, NetError]
@@ -79,15 +79,15 @@ pub trait TcpStream < AsyncDisposable:
     fn close(&mut self) -> Result[void, NetError]
 
 ## A TCP listener: a closable handle that a `using!` binding disposes.
-## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
+## See [std-net.handles.decl-borrowed-address](../../spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 pub trait TcpListener < AsyncDisposable:
     fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(self) -> Result[(string, u16), NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 
 ## One UDP datagram with its sender.
-## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
+## See [std-net.handles.decl-borrowed-address](../../spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 @derive(Clone, Debug, Eq)
 pub struct Datagram:
     pub bytes: List[u8]
@@ -95,12 +95,12 @@ pub struct Datagram:
     pub port: u16
 
 ## A UDP socket: a closable handle that a `using!` binding disposes.
-## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
+## See [std-net.handles.decl-borrowed-address](../../spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 pub trait UdpSocket < AsyncDisposable:
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
     fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(self) -> Result[(string, u16), NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 
 # The deterministic providers (spec/std/net.md#scripted-net). Every
@@ -338,7 +338,7 @@ impl TcpListener for ScriptedListener:
         self.bound = timeout
         .Ok(())
 
-    fn local_address(self) -> Result[(string, u16), NetError]:
+    fn local_address(&self) -> Result[(string, u16), NetError]:
         if self.closed:
             return .Err(.Closed)
         match self.address:
@@ -445,7 +445,7 @@ impl UdpSocket for ScriptedUdp:
         self.bound = timeout
         .Ok(())
 
-    fn local_address(self) -> Result[(string, u16), NetError]:
+    fn local_address(&self) -> Result[(string, u16), NetError]:
         if self.closed:
             return .Err(.Closed)
         match self.address:

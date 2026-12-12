@@ -131,7 +131,6 @@ std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-misma
 std/json/writing/json-rest-collisions.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-rest-collisions.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/net/local-address/net-local-address.hd	#3076		#3059 migration: move-out-of-place
 std/option/borrowed-payloads/map-loop-view-entry-references.hd	#3081	node@dev	#3059 migration: not-writable
 std/option/borrowed-payloads/map-loop-view-entry-references.hd	#3081	node@optimized	#3059 migration: not-writable
 std/option/optional-methods/map-get-unwrap-or.hd	#3076	node@dev	#3059 migration: use-of-moved-value
