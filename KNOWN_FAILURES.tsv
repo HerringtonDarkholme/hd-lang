@@ -251,3 +251,4 @@ std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	#3081		st
 std/collections/map-methods/map-capacity-and-shrink.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
+lang/references/element-references/element-reference-length-argument.hd	#3081	node	Conformance rejects the conflicting-access diagnostic set in all three Node profiles
