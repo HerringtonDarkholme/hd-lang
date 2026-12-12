@@ -304,13 +304,11 @@ whether the cursor is in range and advances it before running the body,
 so `continue` needs no separate increment. At an inclusive endpoint it
 clears the flag rather than overflowing the cursor.
 
-Built-in list and map loops read indexed elements or live entries. A
-loop holds its source value: a copy of a place's collection shares its
-initial buffer, and changes copy that buffer first (`flow.for.consume`);
-the ownership passes lend it when nothing in the loop changes the place.
-A fresh source is owned by the loop. Iterator-protocol loops instead
-call `into_iter`/`next` and match the optional item. No specialized counted-loop
-tags remain for emission to interpret.
+A loop over a list, a map or any other `Iterable` calls `into_iter` and
+then `next`, and matches the optional item. A loop over `xs` consumes
+the list, and one over `&xs` or `&mut xs` borrows it for the whole loop
+(`flow.for.consume`). No specialized counted-loop tags remain for
+emission to interpret.
 
 **Checks.** TIR holds no check sequences; emission adds them by profile.
 
@@ -542,12 +540,7 @@ single-address layout and owned parameter convention. A thin reference
 passes as a loan, so its key keeps the concrete type. The ownership pass
 and the emitter then agree on how a parameter of that instance takes its
 argument. Move-only boxed types can still share one instance, emitted,
-cached and compiled once. A type argument whose copy copies a collection
-(a `List` or `Map` value, or a struct holding one, `hd_mono::holds_coll`)
-stays exact: a count of a `T` value in the body counts the buffer of
-each collection in it, so it must know what it counts
-(`crates/hd_wasm/DESIGN.md` §15.2, "Collection values"), so
-`List[List[i32]].push` is its own instance. The callees of a class instance see the class
+cached and compiled once. The callees of a class instance see the class
 as their argument too. The rule reads only the item's signature, its own
 body and the argument's layout, so it is type-only. With bounds decided
 by the signature, only closure types still read the body. At 10k lines the compile study
@@ -988,7 +981,10 @@ uses `Target::ConstDefault` for a body containing one non-string scalar
 constant, so emission pushes that value directly and creates no default
 instance (`scalar_constant`). Other defaults have shared body instances;
 the call feeds earlier arguments to them once, in declaration order
-(`fn.default.eval`).
+(`fn.default.eval`). It lends each earlier argument that does not copy
+as a shared borrow (`fn.default.earlier-borrows`, `Env::default_borrows`):
+the default body owns none of them, and the call consumes its arguments
+as any call does.
 
 Footprint per function with D defaulted parameters, per distinct type
 tuple that reaches it: one instance per default body (the default

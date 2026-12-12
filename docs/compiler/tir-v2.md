@@ -37,8 +37,8 @@ takes its address. A field write through `&mut Body` is one instruction,
 
 The duty is **visible ownership**. Each `Read` says how it reads: `copy`
 (takes a count), `move` (takes the place's count and leaves it empty)
-or `borrow` (no count). Drops, uniqueness checks, retains, releases and
-drop flags are statements. The checker writes none of this: it emits
+or `borrow` (no count). Drops, retains, releases and drop flags are
+statements. The checker writes none of this: it emits
 plain reads (mode `use`). The ownership passes decide the rest, per
 instance, after the folds and the inliner.
 
@@ -100,8 +100,7 @@ run time.
 
 **Decided by the owner: the checker does not do reference
 counting.** It emits places, plain reads, stores and references. All
-count work (copies, drops, uniqueness checks, borrows, moves and
-known-null) is done by passes over the same TIR in `hd_tir`. There is no
+count work (copies, drops, borrows, moves and known-null) is done by passes over the same TIR in `hd_tir`. There is no
 second IR, and the checker holds no count rule.
 [Should the checker mark move, copy and borrow?](#should-the-checker-mark-move-copy-and-borrow)
 settles the one open point: the checker marks no read mode at all.
@@ -130,7 +129,7 @@ A place names where a value lives. It is a **root** and zero or more
 | --- | --- | --- |
 | dereference | `*` before the root or after a projection | the place a reference value refers to |
 | field | `.x` | a struct field or tuple element, by declaration index; embedded fields are explicit steps |
-| element | `[%5]` | a slot of a list's buffer at the index value `%5`, bounds-checked unless `hd_opt::prove` set the record word's `ELEM_UNCHECKED` bit (the text form does not show it); a map value's entry at an entry number (`MapEntry`) |
+| element | `[%5]` | reserved in the encoding; no lowering writes one. A collection element is reached through the reference an `Index` or `IndexMut` call returns |
 | variant | `as .Circle` | the payload of an enum value known to be that variant, before its fields |
 
 Examples, with the source they come from:
@@ -139,13 +138,12 @@ Examples, with the source they come from:
 | --- | --- |
 | `body.x` where `body: &mut Body` | `[*$0 .x]` |
 | `nested.body.x` on a local | `[$1 .body .x]` |
-| `bodies[i].vx` where `bodies: &mut List[Body]` | `[*$0 [%5] .vx]` |
+| `bodies[i].vx` where `bodies: &mut List[Body]` | `[*%5 .vx]`, `%5` the `index` call's `&Body` |
 | `f().x` where `f` returns `&Point` | `[*%3 .x]` |
 | the payload `r` of `.Circle(r)` matched in `$0` | `[$0 as .Circle .r]` |
 
 Two places **overlap** when one's projection list is a prefix of the
-other's after their roots match, ignoring element indices (two elements
-of one list may be the same slot). Overlap is the one aliasing test the
+other's after their roots match. Overlap is the one aliasing test the
 passes use; a dereference of a reference that came from elsewhere
 overlaps every place of its referent type that a reference can reach.
 A reference reaches a local only when one outlives the one call it
@@ -184,8 +182,7 @@ emitter emits the same loads for all four.
 owned values. A use of a value either **consumes** it (a `Store`, an
 owned argument, a construction part, a `Return` or `Break` value, a
 capture, a coercion that keeps its operand's values) or **lends** it (a
-borrowed argument, an operand of `Prim`, an element index, the root of a
-place). After the passes, every owned value has exactly one consumer or
+borrowed argument, an operand of `Prim`, the root of a place). After the passes, every owned value has exactly one consumer or
 one `Drop`. A coercion that keeps its operand's values (`Weaken`,
 `Variance`, `RowSubsume`, `SuspendFnToCtor`, `Identity`,
 `ProviderAsRef`) is its operand under another type: it takes the
@@ -198,9 +195,8 @@ The passes write these; the checker writes none but the pointer loans.
 | Tag | Operands | Meaning |
 | --- | --- | --- |
 | `Drop` | a: place | releases the value at the place and leaves it empty. A drop of an empty place does nothing |
-| `IsUnique` | a: place of a list or map | makes the collection's buffer the place's own: copies it when another holder shares it. Precedes every in-place change |
+| `IsUnique`, `MakeUnique` | reserved | no collection shares a buffer, so no pass places one and a backend emits nothing for one |
 | `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.rs`) |
-| `MakeUnique` | a: an instruction, b: a count record | a deferred operation's uniqueness action |
 | `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
 | `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`own/loans.rs`; docs/compiler/ownership.md) |
@@ -283,7 +279,7 @@ The verifier's invariants are numbered in crates/hd_tir/DESIGN.md
    dereference or an element in its projections. A value root is never
    written in place.
 3. **Checker output has no ownership.** Before the passes every `Read`
-   has mode `use` and there is no `Drop`, `IsUnique`, flag statement,
+   has mode `use` and there is no `Drop`, flag statement,
    `exit_drops`, `cancel` or stable-list row. The checker does write the
    run-time pointer loans, `LoanBegin` and `LoanClose`
    (`hd_tir::own::loans`), from its lifetime regions; the passes copy
@@ -308,7 +304,7 @@ is (owner):
 trait resolution, coercions, match decision trees, and sugar whose
 meaning depends on types (`?`, interpolation, `for` over an `Iterable`)
 stay in the checker. Representation and ownership do not: copies,
-drops, snapshots, uniqueness and reference forms belong to passes over
+drops and reference forms belong to passes over
 TIR or to the emitter. A checker change that adds representation work
 is a design violation.
 
@@ -341,21 +337,18 @@ top-level binding: `Store [@app.main.total .count] v`.
 
 ### Element reads and writes
 
+`List` and `Map` are std structs, so an element access is a call of
+their `Index`, `IndexMut` or `IndexSet` implementation
+([Indexing](../../spec/lang/05-expressions.md#indexing)).
 `bodies[i].x = bodies[i].x + dt * bodies[i].vx` through
-`bodies: &mut List[Body]` reads `Read [*$0 [%0] .x]` and
-`Read [*$0 [%0] .vx]`, each loading one field, and writes
-`Store [*$0 [%0] .x] %8`. Here `*$0 [%0]` means: the list `$0` refers
-to, its buffer, slot `%0`. A store through an element projection makes
-the buffer unique first: insertion puts an `IsUnique [*$0]` before it,
-which hoisting can move out of a loop. A whole-element store `xs[i] = v`
-is `Store [$0 [%1]] v`.
-
-A map value is a place too (`ref.elem.map`,
-`types.coll.map-value.place`), with the key's entry in place of the
-index: `m[k].x = v` is `%e = Intrinsic MapEntry [%m %k]` and
-`Store [%m [%e] .x] v`, and `&mut m[k]` is `Ref mut [%m [%e]]`. A plain
-`m[k]` read is `Read [%m [%e]]` too, and so is the receiver of
-`m[k].push(v)`; `m[k] = v` is `MapSet`, since a new key adds an entry.
+`bodies: &mut List[Body]` calls `index` for each read, whose `&Body`
+result `%r` roots `Read [*%r .x]`, and `index_mut` for the write, whose
+`&mut Body` result `%w` roots `Store [*%w .x] %8`. Inlined, each call
+bounds-checks `i` and returns the address of its buffer's slot, so each
+read loads one field and the store writes one. A whole-element store
+`xs[i] = v` is a call of `index_set`, and so is `m[k] = v`, since a new
+key adds an entry. `p[k] op= e` evaluates `e` before `index_mut` lends
+the place (`expr.assign.compound.once`).
 
 ### `&` and `&mut`
 
@@ -371,9 +364,8 @@ index: `m[k].x = v` is `%e = Intrinsic MapEntry [%m %k]` and
 
 `&e` on a value that is no place makes a new object: the checker binds
 the value to a hidden local and takes `Ref [$k]` of it. An element
-reference `&xs[i]` is `Ref [*$0 [%5]]`, with the index value `%5` (an
-element index is always a value, evaluated once); insertion adds the
-`IsUnique`s before it ([insertion](#insertion)). `*r` as a whole value
+reference `&xs[i]` is the result of a call of `index`, and `&mut xs[i]`
+of `index_mut`, each with the index evaluated once. `*r` as a whole value
 is `Read [*$0]`; `*r = v` is `Store [*$0] v`.
 
 Identity (`is`, `identity_of`) needs nothing in the IR: the backend
@@ -638,7 +630,7 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
    A frame local's accesses include each use of a value that may point
    into it (`crates/hd_wasm/DESIGN.md` §23.38), and so do a cell local's
    (one a closure captures), since a reference into what the cell holds,
-   as a `UniqList` element's, takes no count of the cell
+   as a `List` element's, takes no count of the cell
    (`hd_tir::own::frame` rule 4). Parameters and captures live
    in the sub-body's root block. A `Break` or `Continue` that leaves that block
    before the drop gets a `Drop` before it; the function's exit drops
@@ -646,30 +638,10 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 4. **Cleanup suites.** `own::scopes` has already copied each suite to
    every way out of its scope, so a suite's reads are ordinary uses
    there.
-5. **Uniqueness.** Every in-place change of a collection place gets an
-   `IsUnique` of that place just before it: a `Store` through an element
-   projection, `ListPush`, a read of an element that a change then goes
-   through (`xs[i].push(v)`), `MapSet`, `MapRemove`, and a write through
-   a map value. The intrinsics do not check for themselves.
-6. **Element references.** A `Ref` of an element place gets `IsUnique`
-   of its list places before it, outermost first, again after any index
-   evaluation since its base was read. The reference counts nothing; the
-   list's holder lives until its last use. An immutable one needs no
-   `IsUnique` where nothing in its access can change the collection: one
-   read-only direct call takes it, or an inline reference binding (an
-   inlined reader's parameter) holds it, and no call that may write, no
-   change of a place holding the collection and no other address that
-   needs its own check runs before the binding's last use
-   (`own::readonly_elements`). The binding's whole reads count as its
-   uses wherever the address goes on: a rebinding, a field of a local
-   struct stored once (an inlined derived `cmp`'s walker), a shared
-   reference to a part of the referent, or a call whose result holds no
-   address. Anything else that may keep the address voids the binding,
-   as LLVM's capture tracking gives up at a capturing use.
-7. **Collection copies.** A copy of a list or a map is a count of its
-   buffer, which the backend takes as any address's count; the passes
-   keep a parameter that a change reaches in place owned
-   ([List and Map buffers](#list-and-map-buffers)).
+5. **Collections.** A collection is a std struct, so a change of one is
+   a call and its elements are reached through call results. No
+   statement counts or checks a collection's buffer; `.clone()` is the
+   one copy, and it is std code.
 
 Why it is sound: every owned value and local is dropped exactly once on
 every path. On the normal path, by the drop after the last use; on a
@@ -690,7 +662,7 @@ on the place's count. A read borrows when all of these hold over its
    A coercion that keeps the value's values passes the read on: the
    coercion's uses must lend, and the span runs to its last use.
 2. **Nothing writes an overlapping place.** No `Store`, `Drop`, `move`
-   read, `IsUnique` or mutable `Ref` of a place that overlaps the read's
+   read or mutable `Ref` of a place that overlaps the read's
    place stands in the span.
 3. **Nothing reaches the place behind the body's back.** For a local
    root: the local is never addressed (`Ref`), never captured, and lives
@@ -776,145 +748,29 @@ the test.
 
 ### Hoisting
 
-Hoisting moves an `IsUnique` out of a loop. An `IsUnique`
-of place `p` inside a loop moves to just before the loop, guarded by the
-loop's entry test so an empty loop copies nothing, when:
-
-1. the `IsUnique` runs on every iteration that is entered (no `If` or
-   `Match` around it skips it), or whenever an inner loop is entered that
-   stands so in the loop, at any depth; a shared buffer then costs a copy
-   the loop did not need only if no iteration enters that inner loop. A
-   loop with no entry test (`while true`) runs its body whenever it is
-   entered, so its check runs before it unguarded;
-2. the loop never copies `p` or an overlapping place, takes no `Ref` of
-   it, and holds no suspension point. A local reference to
-   one element of `p` that the loop uses up is an address that counts
-   nothing, so it is allowed; a shared one only when a change's own check
-   hoists `p`, since short loans already drop a check that serves a shared
-   reference alone;
-3. no call in the loop may write, unless `p`'s root is a local that no
-   closure captures and no reference reaches while the loop runs, or the body is an exclusive copy and `p`
-   is behind a reference parameter the loop hands to nothing: its callers
-   leave nothing else able to reach `p` during the call. A change in
-   another reference parameter's place (stores, its own checks, pushes)
-   never reaches `p` behind a reference parameter: the two places never
-   overlap (`ref.excl.params.disjoint`). A change through a second
-   dereference may leave that place, so it still counts.
-
-A `break`, `continue` or `return` before a check can skip it. Such a
-check is deferred to the first reached write instead of running before
-the loop. A flag initialized at loop entry records that the buffer has
-been made unique; later covered writes use that decision without another
-uniqueness operation. The same non-sharing proof (rules 2 and 3) keeps
-that decision valid. A loop that exits before its first write copies
-nothing. An eager check remains before the loop when no exit can skip it.
-A deferred decision whose checks all stand in inner loops that each
-reach a check on every iteration before any exit is left to those loops:
-each hoists its own check eagerly before it, once per entry, and keeps
-its buffer in locals, where the outer flag would be tested on every inner
-iteration. An inner loop that would defer too stays under the outer
-decision, which then decides once for all its rounds. A same-block repeat
-of a deferred check stays a repeat.
-
-A deferred decision does not mark its place stable from loop entry:
-the first write can replace the buffer. When no operation in the loop can
-grow or replace the header, the decision also caches the successful buffer.
-The backend keeps the initialized bit in an unused alignment bit of that
-private Wasm local; header zero has initialized encoding one. The header
-is untagged before use. Growing loops keep a boolean decision and reload
-the current buffer. An adjacent element store reuses the header its
-uniqueness check just resolved, preserving its ordinary bounds check.
-
-The same proof otherwise marks the loop's **stable list places**: a list place
-whose header nothing in the loop replaces. The pass records them in a
-side table, and the emitter keeps their buffer address and length in
-Wasm locals for the loop. A list place whose length nothing in the loop changes,
-though an `IsUnique` in it may copy the buffer, gets a row that keeps
-only the length. So does the whole of a local no reference, capture or
-kept read reaches, across calls that may write, which rule 3 refuses for
-hoisting: a caller lends a by-value parameter, and a binding local
-borrows, only where no call may change the source. Each row also bounds the list's region around the
-loop: the last instruction before the loop and the first after it that
-may change the list, found by one forward and one backward sweep over
-the body with the same per-instruction rule, so a length read past the
-first bound keeps its length through any statement around the loop that
-ends before the second (the counter proofs' question).
-
-Why it is sound: a buffer made unique before the loop stays unique,
-since nothing in the loop can make a second owner (rule 2) and nothing
-outside can reach the place while the loop runs (rule 3).
-
-**Carried uniqueness** (#2919). The same argument holds after the loop:
-its last round leaves the buffer as unique as its first found it. So a
-hoisted check of `p` before a later loop of the same block repeats one
-before an earlier loop when every statement between them adds no owner
-(operators, constructions, stores and reads that cannot reach `p`'s
-header, `borrow` reads of `p` that no use keeps, retains of values made
-after the first check). A call, a suspension, a `Ref`, a branch, a copy
-of `p` and any other loop stop the fact; a loop between that hoists its
-own check of `p` carries it, and that check is carried in turn. The
-earlier check runs only when its loop's entry test lets it, so a
-zero-trip first loop leaves the buffer unchecked. The later check is
-kept as `unique_word::CARRIED`: it runs where it stands, before any
-length read the proofs add for its loop, only when no check of its
-place word ran since the last hoisted one's guard. The backend keeps
-one flag local per place word: set to each hoisted check's guard
-condition, and by each carried check that runs. A deferred decision before the later
-loop becomes that carried check, and its loop's checks go.
-
-The rule was picked over proving that the later loop's entry test
-implies the earlier one's: the flag covers any pair of tests, while the
-implication needs a value numbering of both tests' replayed prefixes
-and holds only for equal or ordered bounds. A carried check costs a
-`local.tee` of the guard's condition and a test where a check was a
-guarded call; when both loops test the same bound, Cranelift folds the
-flag into that test. With a zero-trip
-first loop and a shared buffer it copies even when its own loop is
-empty too, a copy the guarded check would have skipped. Followed:
-LLVM's EarlyCSE (a scoped table of available facts, cleared by what
-may write) and Swift's `COWArrayOpts`, which hoists `make_mutable` by
-the same no-retain-between proof. The owned verifier proves each
-carried check again on the final body (`own::hoist::carries`), and its
-loop by rules 2 and 3 as a hoisted check's.
-
-In one block, a direct call receiving only scalar values and local
-mutable element references preserves the uniqueness of a private collection
-local. Its root is neither captured nor addressed as a whole. Making
-the buffer unique separates earlier owners, and a reference into an
-element cannot give the call another owner of the header. The same
-block scan records that the element reference checked its index.
-Copies, header or index stores, unknown calls, and control-flow
-boundaries discard the facts. An element-reference drop ends its loan
-without changing the header. A shared short loan can omit its preceding
-uniqueness check, so it discards these facts.
+No collection shares a buffer, so no pass places an `IsUnique` and
+hoisting (`own/hoist.rs`) finds none to move. The pass, the reserved
+tags, the element projection and `Body::stable_lists` remain in the
+encoding; a backend reads none of them.
 
 ### Why this order
 
 Insertion makes every count explicit. Borrow runs next, because each
 copy it removes is one that move need not look at. Known-null needs the
-final moves and drops, so it runs after them. Hoisting runs on the
-`IsUnique`s that survive. Up to the final splice every pass after
+final moves and drops, so it runs after them. Up to the final splice every pass after
 insertion only weakens or deletes, so stopping after any prefix of that
 part still gives a correct program; the steps after the splice add
 statements ([the summary](#summary)).
 
 ### List and Map buffers
 
-A list or a map value is the address of its counted buffer (a map's
-table), whose count is its holder count (crates/hd_wasm/DESIGN.md
-§23.7, §23.17, §23.18). A copy of a collection is one more count of its
-buffer (`rt:retain_known`), and a change first makes the buffer the place's
-own: insertion puts an `IsUnique` before it, which copies a shared
-buffer, and every change that may replace the buffer (an `IsUnique`
-that copies it, a `push` that grows it, a put that grows a table,
-`list_truncate`) names the place it changes, so the new address is
-stored there. No pass decides a collection copy of its own: insertion's
-copy read of a value with a collection leaf is that copy. So a match
-binding of a map's list keeps its value when the map's list changes in
-place afterwards: its count makes the buffer shared, and the change
-copies it first. An element reference counts nothing; the passes keep
-the list's holder alive while one lives, and the checker forbids
-changing the list then (`ref.elem.access.*`).
+A list or a map is a std struct that owns a `std.rt.memory.Buffer`
+([ownership.md](ownership.md#raw-buffers)). It is not `Copy`: a read of
+one moves or borrows it, and `.clone()` copies it through std code. No
+statement counts its buffer or checks it for sharing. An element
+reference is an address that counts nothing; the checker keeps the
+collection from changing while one lives (`ref.excl.live`), and the
+passes keep its holder alive until the reference's last use.
 
 ## Lowered TIR: what a backend reads
 
@@ -949,7 +805,7 @@ statement is that an LLVM backend could lower it as written.
 ## The inliner
 
 Much of std's collection and iterator code is hd: an element access of
-a `UniqList` is a call of `index`, and a loop step through an iterator a
+a `List` is a call of `index`, and a loop step through an iterator a
 call of `next`. Without inlining, each is a call in the loop. The
 inliner removes that cost.
 
@@ -1074,7 +930,7 @@ ownership lowering preserves the reference's lifetime.
 The limit applies to a callee with its own calls copied, and a callee
 over it with them is copied as written. In a release build the caller
 then judges each call that copy brought and that stands in a loop as its
-own, for up to four rounds, so `xs[i]` on a `UniqList` in a loop copies
+own, for up to four rounds, so `xs[i]` on a `List` in a loop copies
 `index`, then its `len` and `Buffer.at`. Those two calls per element took
 matmul from 25 to 64 ms on wasmtime and from 70 to 180 ms on V8. Outside
 a loop the rounds saved little and cost binary_trees 10% on V8's default

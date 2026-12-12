@@ -16,14 +16,13 @@ build.
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| `Set`, `Deque`, `Heap`, `ListView`, string operations, formatting, `Debug`, `Display`, JSON, iterators | hd in `lib/std` | over `Array[T]` and string intrinsics; `Deque` and `Heap` store `T?` in `List` slots, laid out as in crates/hd_wasm/DESIGN.md §15.2 |
-| `Map` | runtime helpers the emitter writes (`hd_wasm/src/map.rs`) | insertion-ordered table |
+| `List`, `Map`, `Set`, `Deque`, `Heap`, string operations, formatting, `Debug`, `Display`, JSON, iterators | hd in `lib/std` | over `std.rt.memory` buffers and string intrinsics; `Map` is an insertion-ordered table, and `Deque` stores `T?` in `List` slots, laid out as in crates/hd_wasm/DESIGN.md §15.2 |
 | `Choices`, shrink-free generators | hd in `lib/std` (`std.testing`) | the runner shrinks on the host side |
 | `block_on`, `join!`, `race!`'s frame, `Waker` | compiler intrinsics | the spec names them so ([Standard Combinators](../../spec/lang/11-requirements-and-suspension.md#standard-combinators)); `race!` itself is hd in `std.task` |
 | the default profile's providers of std's capability traits (`Console`, `Args`, ...) | provider stubs `hd_wasm` generates from the ABI table (§17.1) | each method is a host import; the trait is plain hd in `lib/std` |
 | frames, `join!` and `race!` frames, vtables, closure environments, entry wrappers, init sequencing, panic stubs, check sequences | generated | §12 to §15 |
 | boundary encoders and decoders | generated per boundary type | like a derive, from the type's structure (§17.4) |
-| `Array[T]` operations, string byte access, `dbg`, panics | intrinsics (`hd_resolve::intrinsics::INTRINSICS`) | a few Wasm instructions each |
+| `std.rt.memory` operations, string byte access, `dbg`, panics | intrinsics (`hd_resolve::intrinsics::INTRINSICS`) | a few Wasm instructions each |
 | float text, float parsing, case mapping | host primitives (`hd:prim`, §17.2) | the spec makes them host work |
 | capability methods, `hd:rt` (block, abort, stderr, stdout, panic), `TestRunner`, `TestExecution`, `TestEngine` | host | §17 |
 
@@ -140,8 +139,8 @@ keeps the answer in runtime globals shared by a session's inputs.
 `map_hash_seed` mixes that seed with a per-run counter to give each map
 its own seed (`std-hash.map.seed-new`). A session's journal records the
 host call as a `Call` row, so a rebuild reproduces the same seed sequence.
-An emptying map takes a fresh seed; a copy-on-write copy keeps its
-source's seed. Bucket placement uses foldhash 0.2 fast
+An emptying map takes a fresh seed; a `.clone()` keeps its source's
+seed. Bucket placement uses foldhash 0.2 fast
 (`std-hash.map.foldhash-fast`).
 
 `fact(len)` marks where a facts body runs: it is called as the body

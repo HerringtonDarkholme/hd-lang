@@ -27,6 +27,18 @@ value edges contribute inline scalar leaves.
 ### 15.4 Globals And Module Initialization
 
 `hd.init` runs initializers in dependency order; `hd.poll` drives the root.
+A top-level binding whose initializer is a constant expression is
+constant-initialized (`module.init.constant`). The checker evaluates it
+with the const evaluator a const generic argument uses: literals,
+arithmetic and names of `:=` bindings, for an integer, `bool` or `char`,
+where overflow and division by zero are compile errors. The value goes
+in the init body's `const_inits`, and the binding's statement computes and
+stores nothing. The backend makes the value the Wasm global's
+initializer; a binding in a static slot gets it at its module's init
+start. A checked teardown gives a written binding its value back for a
+test's re-init, except a runtime module's, whose bindings the count audit
+reads. A constant-initialized binding no function writes folds into its
+reads, and no statement of a module cycle waits on one.
 A runtime module's init is left out when its call does nothing: link reads
 a binding that only the init writes, with a constant, as that constant, so
 an init whose bindings no reached code writes ends empty.
@@ -273,7 +285,7 @@ type in every position; aggregate values are inline in memory.
 | `string` | `(address, length)`: two `i32` | 8 bytes |
 | `&T`, `&mut T` | the address of the `T`, possibly inside an object (§23.5); of a trait value, that trait value (§23.20) | 4 bytes; 8 for a trait value |
 | a compiler-supplied data type | the address of a counted object holding the fields | 4 bytes |
-| `List[T]`, `Map[K, V]` | the address of a counted buffer (§23.7) | 4 bytes |
+| `List[T]`, `Map[K, V]` | std structs, laid out as any struct (§23.7) | their fields' |
 | closure | the payload address of a closure object `[count][descriptor][code][captures...]`, never 0; a capture-free one's is a static object with count 0 | 4 bytes |
 | trait value reference (`&dyn Tr`, `&mut dyn Tr`, `*dyn Tr`, `*mut dyn Tr`) | `(data, vtable)`: the referent's address and a static vtable's (§23.8) | 8 bytes |
 | suspension | the address of a counted frame owned by its task | 4 bytes |
@@ -554,7 +566,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   A string's bytes are its address, and a new string is a `Str` block,
   or the static empty string for no bytes.
 - **Hooks only.** A type whose values hold no counted address but
-  implement `std.rt.Drop` (a `UniqList` of scalars) is still counted
+  implement `std.rt.Drop` (a `List` of scalars) is still counted
   (`hd_layout::counted`), so the ownership passes and the parameter
   convention treat it as owned and released, and its release shim runs
   the hook in place, where the value lives (`hd_layout::shims::in_place`,
@@ -865,13 +877,9 @@ shims of the parts that have their own. A heap object's release glue
   fields keeps the old lowering. A field picks its part (in
   locals, or an offset in memory), a variant its inline payload field,
   a dereference of a data
-  value the object's field, an element its slot in the buffer,
-  bounds-checked. The first element of a local's list, or of the list
-  the reference it holds refers to, takes the loop's cached header where
-  the list is one of `Body::stable_lists`. Any element step goes
-  unchecked where `hd_opt::prove` cleared its check
-  (`place::ELEM_UNCHECKED`); its loop proofs key a list by its place, a
-  local and a path of fields and dereferences (`prove::rooted_elem`). A dereference
+  value the object's field. No lowering writes an element step, so the
+  walk reports one as an internal error (`no_elem`): a collection element
+  is the referent of an `Index` or `IndexMut` call's result. A dereference
   of a thin reference goes on at its referent's address, and a field or
   payload step adds its offset. A `Read` then loads only the leaves the place
   names (copy or borrow as its mode says; a `move` reaches the walk only
@@ -1160,7 +1168,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   borrow) ends with the decision: only the statements up to the match
   and the decision are checked, so an arm may write the collection or
   return, and each holder `Drop` in the origin's loop ends it
-  (`UniqMap.insert`'s probe). Other references keep their normal
+  (`Map.insert`'s probe). Other references keep their normal
   ownership and lifetime handling.
 - **Pointer loans and borrow-state checks** (model A of
   [docs/compiler/ownership.md](../../docs/compiler/ownership.md#pointer-loans-model-a), #1336; `emit/borrow.rs`). A
@@ -1781,7 +1789,7 @@ The backend lowers requirement rows with row parameters, function values
 whose row changes and `$.Context` values on the linear backend
 (`emit/ctx.rs`), after crates/hd_mono/DESIGN.md §12.4.
 
-- **A context** is a counted list buffer (§23.7) whose elements are
+- **A context** is a counted runtime buffer whose elements are
   16-byte entries: a key id (`i64`, the first 64 bits of the key's
   content hash) and a provider, the trait value's data and
   vtable. Each entry holds a count of its provider's data, so the
@@ -1883,14 +1891,14 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
 - **Buffers are part of their holder**. A `std.rt.memory.Buffer`
   is a field of its holder, and its room is no object. A trace runs the
   holder's glue, whose `std.rt.Drop` calls run in every pass
-  (`module.rt.drop.trace`): a `UniqList`'s drop reads each element out
+  (`module.rt.drop.trace`): a `List`'s drop reads each element out
   and drops it, so its references reach `visit` as the holder's own.
   The buffer's own drop asks `hold_room`: while a trace marks or scans
   it keeps the room, and while it frees white objects it lists the room,
   which `collect` frees after the references to objects that do not
   take part are released, since one of those can be a reference into
   the room. `cycle_tests.hd` drops 200,000 rings of boxes linked through
-  `UniqList`s and checks the heap, and `uniq-list-cycle-collected` runs
+  `List`s and checks the heap, and `uniq-list-cycle-collected` runs
   under checked mode's leak audit.
 - **Tracing is the release glue.** `CycleTrace` runs the descriptor's
   glue on the payload with the `Tracing` global set, and `rt:release_ref`
@@ -2189,7 +2197,7 @@ references, and open values.
   closures about 27%, while on V8 nbody and closures run 4 to 6 per cent
   slower.
 - **Direct retain calls** (`Module::call_retains_directly`). The
-  retain helpers `rt:retain_known`, `rt:retain_coll` and `rt:retain_any`
+  retain helpers `rt:retain_known` and `rt:retain_any`
   only forward to std's `retain_known` and `retain`. They stay distinct
   symbols through the link's count passes, which read them. After those
   passes, a non-checked link calls std directly, so no retain pays a
@@ -2229,13 +2237,10 @@ is below.
   call: the object's loan check then stops any other write
   (`Cx::exclusive_slots`). Every other call, a function value's
   included, runs the plain body, and no borrow flag is needed.
-  Hoisting relies on it the same way: a loop's check of a place behind
-  such a parameter moves before the loop over a call that may write
-  (`own/hoist.rs`, rule 3), and a caller that hands its own parameter on
-  to a relied-on position gets a copy too (`Env::forwarded_relies`).
+  A caller that hands its own parameter on to a relied-on position gets
+  a copy too (`Env::forwarded_relies`).
 - **Checked by** fixtures covering invalidating alias calls, generic
-  getter temporaries, early returns, initial copy-on-write sharing and
-  snapshots created by callbacks between writes.
+  getter temporaries and early returns.
 
 ### 23.32 Element Field Stores And Constant Branches
 
@@ -2391,7 +2396,7 @@ the value alive.
   replace the local:
   1. Every use lends: no use needs a count of its own (an owned
      argument, a store, a return).
-  2. No `Store`, `Drop`, `move` read, `IsUnique` or mutable `Ref` of an
+  2. No `Store`, `Drop`, `move` read or mutable `Ref` of an
      overlapping place stands in the span.
   3. No `Ref` starts from the local, no closure captures it, and it
      lives in no cell. Then no call, global or write through a
