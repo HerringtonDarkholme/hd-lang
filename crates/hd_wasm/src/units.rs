@@ -73,6 +73,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             allocation_kind_reporting,
             // ruled out: initializer order is used only by finish-time folding and helpers.
             init_insts: _,
+            slot_consts,
             open_world,
             driven,
             blocking_driven,
@@ -144,6 +145,16 @@ impl<'i, 'a> Keys<'i, 'a> {
             h.str(&format!("{a:?}"));
         }
         sorted(&mut h, objects.iter().copied());
+        h.len(slot_consts.len());
+        for (at, slots) in slot_consts {
+            h.hash(*at);
+            h.len(slots.len());
+            for &(k, t, bits) in slots {
+                h.hash(k);
+                h.hash(canon(&mut memo, t));
+                h.u64(bits);
+            }
+        }
         sorted(
             &mut h,
             binding_slots.iter().map(|(k, at)| {

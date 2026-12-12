@@ -2078,7 +2078,7 @@ pub fn price_of(sku: string) -> i32:
    - Such a binding has its value before any statement of any module runs, and its statement does nothing when it runs. No statement of a cycle waits for it.
    - A test's re-initialization gives a written one its value back before the statements run again.
    - A binding of a float, a string or another type stays an ordinary statement, as does one whose initializer is not a constant expression.
-   - A constant-initialized binding in a static slot gets its value when its module's initialization starts, not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
+   - A constant-initialized binding in a static slot gets its value when the initialization of its module's cycle starts, before any statement of the cycle runs, and not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
 5. r[module.init.cycle.stuck] When statements remain and none of them is ready, they form an initialization cycle, which is an error. Error: `top-level-read-before-initialization`.
 
 > **Note.** In a cycle of one module, definite initialization makes every
