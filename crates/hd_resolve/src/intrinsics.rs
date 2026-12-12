@@ -59,6 +59,11 @@ pub struct Shape {
     /// than that argument's owner keeps it ([`view_argument`]). An empty
     /// view is the empty value and holds no block of the argument's.
     pub view: Option<u8>,
+    /// Whether the lowering is a host operation that crosses the host
+    /// boundary (`module.boundary.direction`): each parameter leaves hd
+    /// through its boundary codec, and the result, a `Suspend[T]`'s `T`,
+    /// enters hd through its own ([`crosses_host`]).
+    pub host: bool,
 }
 
 use Kind::{Any, Fn, Is, Named, Opt, Tuple};
@@ -104,6 +109,16 @@ const fn s(generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
         ret,
         addresses: 0,
         view: None,
+        host: false,
+    }
+}
+
+/// [`s`] for an intrinsic lowered as a host operation whose arguments and
+/// result cross the host boundary ([`Shape::host`]).
+const fn host(generics: u8, params: &'static [Kind], ret: Kind) -> Shape {
+    Shape {
+        host: true,
+        ..s(generics, params, ret)
     }
 }
 
@@ -314,7 +329,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("task_idle_hook", &[s(0, &[Fn], VOID)]),
     ("task_pending_frame", &[s(1, &[], SUSPEND)]),
     ("task_race_frame", &[s(1, &[REF_MUT, PTR, USIZE], SUSPEND)]),
-    ("task_step_frame", &[s(0, &[LIST], SUSPEND)]),
+    ("task_step_frame", &[host(0, &[LIST], SUSPEND)]),
     ("task_thread_frame", &[s(0, &[USIZE, U32], SUSPEND)]),
     ("task_wait_cell", &[s(0, &[], COUNTED_MUT)]),
     ("task_wait_frame", &[s(0, &[COUNTED_MUT], SUSPEND)]),
@@ -357,6 +372,14 @@ pub fn view_argument(key: &str) -> Option<u8> {
         .iter()
         .all(|shape| shape.view == Some(first))
         .then_some(first)
+}
+
+/// Whether intrinsic `key` is a host operation whose arguments and result
+/// cross the host boundary through their codecs ([`Shape::host`]): every
+/// shape of it is; `false` for any other key.
+#[must_use]
+pub fn crosses_host(key: &str) -> bool {
+    shapes(key).is_some_and(|shapes| shapes.iter().all(|shape| shape.host))
 }
 
 /// Whether `t` has kind `k`.

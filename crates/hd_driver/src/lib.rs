@@ -15902,6 +15902,9 @@ impl ProgramEnv for Env<'_> {
         let k = self.p.items.get(def)?.intrinsic()?;
         Some(self.run.syms.resolve(k).to_owned())
     }
+    fn host_intrinsic(&self, key: &str) -> bool {
+        hd_resolve::intrinsics::crosses_host(key)
+    }
     fn is_package_host_trait(&self, def: DefId) -> bool {
         self.run.package_host_identity(def).is_some()
     }
