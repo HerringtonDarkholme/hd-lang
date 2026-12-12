@@ -37,7 +37,10 @@ stores nothing. The backend makes the value the Wasm global's
 initializer; a binding in a static slot gets it at the start of its
 module cycle's first init, so a cycle-mate's statement that runs first
 reads it (a program's first init takes all of them; a test's unit, one
-cycle, its own). A checked teardown gives a written binding its value back for a
+cycle, its own). A REPL build's first init takes those of every init it
+runs, the runtime's too, since a cycle-mate may allocate before the
+allocator's init (#3102); a binding an earlier build made keeps its value,
+though a later input's init carries its row. A checked teardown gives a written binding its value back for a
 test's re-init, except a runtime module's, whose bindings the count audit
 reads. A constant-initialized binding no function writes folds into its
 reads, and no statement of a module cycle waits on one.

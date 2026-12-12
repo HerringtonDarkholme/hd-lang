@@ -1,5 +1,4 @@
 # @dump: stdout wat
-# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 # Instance TIR step 3 (#2103): `std.format.dbg_structural` calls the
 # private `DbgStructural.show` through a bound, which no impl answers. Its
 # instance at a struct with no `Debug` chooses that call as the compiler's
