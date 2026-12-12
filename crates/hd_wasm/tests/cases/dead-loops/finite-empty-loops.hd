@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release std
-# @helper: std/collections.uniq_list/impl[T] Drop for List[T].drop
+# @helper: std/collections.list/impl[T] Drop for List[T].drop
 # expected: scalar destruction has no counter loop; string destruction
 # keeps releases; a wrapping +2 induction variable keeps its loop.
 use std.rt.Drop

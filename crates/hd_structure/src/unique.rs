@@ -1,6 +1,6 @@
 //! The body of `std.rt.unique[T]` at an exact `T`
 //! (`fn.crossing.mode.unique`), which a `Send` crossing calls on each
-//! capture. A `string`, `List`, `Map`, `UniqList` or `UniqMap` calls std's
+//! capture. A `string`, `List` or `Map` calls std's
 //! walk; a struct, enum, tuple, union or newtype calls `unique` on each
 //! member that may hold a buffer, in place; any other body is empty.
 //! Rust's `drop_in_place::<T>` glue has this shape: one body per type, a
@@ -22,9 +22,8 @@ use hd_resolve::known::{
 };
 
 /// Whether a `ty` may hold a counted buffer (`module.marker.sync.leaf`):
-/// a `string`, `List` or `Map`, a `UniqList` or `UniqMap` of one, or a
-/// composite with such a member. A type reaches itself only through a
-/// collection, which holds one. `memo` reads each type's members once.
+/// a `string`, `List` or `Map`, or a composite with such a member. A type
+/// reaches itself only through a collection, which holds one. `memo` reads each type's members once.
 fn holds(cx: &Cx<'_, '_>, ty: Ty, memo: &mut HashMap<Ty, bool>) -> bool {
     if let Some(&h) = memo.get(&ty) {
         return h;
@@ -43,7 +42,7 @@ fn holds(cx: &Cx<'_, '_>, ty: Ty, memo: &mut HashMap<Ty, bool>) -> bool {
     held
 }
 
-/// std's walk of `UniqList` or `UniqMap` `d`, whose raw buffer the type's
+/// std's walk of `List` or `Map` `d`, whose raw buffer the type's
 /// members do not show: the module declaring both, and the walk.
 fn uniq(cx: &Cx<'_, '_>, d: DefId) -> Option<(&'static str, &'static str)> {
     [

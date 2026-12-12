@@ -132,7 +132,7 @@ mod owned_cache_tests {
     /// checked arithmetic, not a checked build.
     #[test]
     fn only_a_verifying_build_verifies_elaborated_bodies() {
-        let text = include_str!("programs/owned-cache/uniq-list-into-list.hd");
+        let text = include_str!("programs/owned-cache/list-into-iter.hd");
         for jobs in JOBS {
             for profile in [BuildProfile::Checked, BuildProfile::Release] {
                 for (checked, verify_own) in [(false, false), (false, true), (true, false)] {
@@ -159,12 +159,12 @@ mod owned_cache_tests {
 
     /// A body that moves its parameter before every way out keeps no flag
     /// no drop reads, so a warm build that takes it from a store holding
-    /// only owned entries verifies it (#2860): `UniqList.into_list`, and
+    /// only owned entries verifies it (#2860): `List.into_iter`, and
     /// base64's decoding, which reaches it.
     #[test]
     fn a_warm_owned_cache_verifies_a_moved_parameters_body() {
         const PROGRAMS: [&str; 2] = [
-            include_str!("programs/owned-cache/uniq-list-into-list.hd"),
+            include_str!("programs/owned-cache/list-into-iter.hd"),
             include_str!("programs/owned-cache/base64-decode.hd"),
         ];
         verify_stored_bodies();

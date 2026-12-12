@@ -1173,18 +1173,6 @@ hd = "bench/programs/tuple-ordering-shared/main.hd"
 expected = "bench/programs/tuple-ordering-shared/expected.out"
 
 [[cases]]
-name = "uniq-list-sort"
-audit = true
-tags = ["alloc", "kernel", "micro"]
-quickInput = "fixed source literals: 1_000_000"
-fullInput = "fixed source literals: 1_000_000"
-quick = []
-full = []
-hd = "bench/programs/uniq-list-sort/main.hd"
-js = "bench/programs/uniq-list-sort/main.js"
-expected = "bench/programs/uniq-list-sort/expected.out"
-
-[[cases]]
 name = "awfy-havlak"
 audit = true
 tags = ["default", "graph", "alloc", "dispatch"]

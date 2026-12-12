@@ -46,8 +46,8 @@ STD=$(for d in "$HD_STD" "$(dirname "$(command -v hd)")/lib/std" "$(git rev-pars
 ```
 
 Then search it: `grep -rn 'fn retry' "$STD"`, or open `"$STD"/task.hd`.
-A module's file is its path: `std.collections.uniq_list` is
-`collections/uniq_list.hd`, and `std.crypto` is `crypto/mod.hd`. An empty
+A module's file is its path: `std.collections.list` is
+`collections/list.hd`, and `std.crypto` is `crypto/mod.hd`. An empty
 result means no tree on disk: read the source online (step 9).
 
 ## Spec chapters by topic

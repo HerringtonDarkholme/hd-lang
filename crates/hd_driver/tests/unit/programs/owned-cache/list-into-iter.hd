@@ -1,4 +1,5 @@
 pub fn main() -> void $ Console:
     let mut items = List::[u8].new()
     items.push(7)
-    println(items.into_list().len())
+    let mut cursor = items.into_iter()
+    println(cursor.next().unwrap_or(0))

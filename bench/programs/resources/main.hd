@@ -1,6 +1,5 @@
-# Resource batches: using/Disposable sessions and Drop-backed UniqList buffers owned by a UniqList.
+# Resource batches: using/Disposable sessions and Drop-backed List buffers owned by a List.
 use std.ops.Disposable
-use std.collections.UniqList
 use std.iter.Iterable
 
 struct Counters:
@@ -26,9 +25,9 @@ fn open(counters: *mut Counters) -> Session:
 
 fn batch(counters: *mut Counters, seed: usize) -> u64:
     using session = open(counters)
-    let mut buffers = UniqList::[UniqList[u8]].new()
+    let mut buffers = List::[List[u8]].new()
     for part in 0..8:
-        let mut buffer = UniqList::[u8].with_capacity(256)
+        let mut buffer = List::[u8].with_capacity(256)
         for index in 0..256:
             buffer.push(u8((seed + part * 13 + index) % 251))
         buffers.push(buffer)
