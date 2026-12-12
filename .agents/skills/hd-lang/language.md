@@ -327,7 +327,7 @@ fn describe(status: Status) -> string:
             note := "refunded $cents"
             "$note: $reason"
 
-fn first_tag(item: Item) -> string:
+fn first_tag(item: &Item) -> string:
     let .Some(tag) = item.tags.get(0) else: return "untagged"
     tag
 
@@ -335,7 +335,7 @@ gift := Item { ...Item::free("tea"), tags: ["gift"] }    # copy, with changes
 let mut cake = Item::free("cake")
 cake.raise(400)                         # `&mut self` needs a `let mut` variable
 status := Status.Refunded(250, "late")  # the full name, where the type is not known
-println("${first_tag(gift)} ${first_tag(cake)} ${cake.cents} ${string(UserId("u-1"))}")   # gift untagged 400 u-1
+println("${first_tag(&gift)} ${first_tag(&cake)} ${cake.cents} ${string(UserId("u-1"))}")   # gift untagged 400 u-1
 # prints refunded 250: late pending false Status.Refunded(cents=250, reason="late")
 println("${describe(status)} ${describe(.Pending)} ${status == .Pending} ${debug(status)}")
 ```

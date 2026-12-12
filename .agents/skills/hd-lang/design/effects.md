@@ -26,10 +26,10 @@ in `main`. The test installs a scripted disk and a manual clock.
 ```hd
 use std.time.{Clock, ManualClock, Timestamp, now}
 
-pub trait Pager:
+pub trait Pager < ?Copy:
     fn page(&mut self, team: string, text: string) -> void
 
-pub trait Disks:
+pub trait Disks < ?Copy:
     fn used_percent(&self, mount: string) -> u32
 
 fn check_mount(mount: string, limit: u32) -> void $ Pager + Disks + Clock:
@@ -74,7 +74,7 @@ tests:
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         $.with(Pager=pager, Disks=box(ScriptedDisks { full: ["/data"] }), Clock=clock):
             check_all(["/", "/data"])
-        assert_equal(pager.lines, ["[infra] 1970-01-01T00:00:00Z /data is 99% full"])
+        assert_equal(&pager.lines, &["[infra] 1970-01-01T00:00:00Z /data is 99% full"])
 ```
 
 ```output

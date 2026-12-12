@@ -73,7 +73,7 @@ fn load!(path: Path) -> Result[Config, ConfigError] $ FsRead + Env:
     config := with_environment(from_file!(path)?)?
     .Ok(config.validated()?)                    # the rules on the fields
 
-fn save!(path: Path, config: Config) -> Result[void, ConfigError] $ FsWrite:
+fn save!(path: Path, config: &Config) -> Result[void, ConfigError] $ FsWrite:
     write_text!(path, encode_pretty(config)?)?
     .Ok(())
 
@@ -116,12 +116,12 @@ tests:
         fs := MemoryFs::new()
         config := Config { name: "shop", tags: ["a"] }
         $.with(FsWrite=fs, FsRead=fs, Env=box(ScriptedEnv::new({}))):
-            assert(save!(Path("out.json"), config).is_ok())
+            assert(save!(Path("out.json"), &config).is_ok())
             assert_equal(load!(Path("out.json")).ok(), .Some(config))
 
     # Any value, not one example: what is encoded decodes to the same value.
     it_prop("every config survives encode and decode", prop=fn!(config: Config):
-        assert_equal(decode::[Config](encode(config).expect("derived config writes")).ok(), .Some(config))
+        assert_equal(decode::[Config](encode(&config).expect("derived config writes")).ok(), .Some(config))
     )
 ```
 

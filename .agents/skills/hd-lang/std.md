@@ -159,9 +159,9 @@ tests:
     it("sorts and slices"):
         let mut xs = [3, 1, 2]
         xs.sort()                                       # returns void
-        assert_equal(xs, [1, 2, 3])
+        assert_equal(&xs, &[1, 2, 3])
         xs.sort_by(fn(a, b): b.cmp(a))                  # descending
-        assert_equal(xs, [3, 2, 1])
+        assert_equal(&xs, &[3, 2, 1])
         assert_equal(xs.get(9), .None)
         assert_equal(xs.index_of(2), .Some(1))
         assert_equal([1, 2].zip(["a", "b"]), [(1, "a"), (2, "b")])

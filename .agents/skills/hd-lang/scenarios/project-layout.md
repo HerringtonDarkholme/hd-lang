@@ -127,7 +127,7 @@ pub fn load!(path: Path) -> Result[List[Task], StorageError] $ FsRead:
         return .Ok([])                      # first run: no file yet
     .Ok(decode::[List[Task]](read_text!(path)?)?)
 
-pub fn save!(path: Path, tasks: List[Task]) -> Result[void, StorageError] $ FsWrite:
+pub fn save!(path: Path, tasks: &List[Task]) -> Result[void, StorageError] $ FsWrite:
     write_text!(path, encode_pretty(tasks)?)?
     .Ok(())
 
@@ -136,13 +136,13 @@ tests:
         fs := MemoryFs::new()
         $.with(FsRead=fs, FsWrite=fs):
             assert_equal(load!(Path("todo.json")).ok(), .Some([]))
-            assert(save!(Path("todo.json"), [Task { title: "a" }]).is_ok())
+            assert(save!(Path("todo.json"), &[Task { title: "a" }]).is_ok())
             assert_equal(load!(Path("todo.json")).ok(), .Some([Task { title: "a" }]))
 
     it_prop("any task list loads back as saved", prop=fn!(tasks: List[Task]):
         fs := MemoryFs::new()
         $.with(FsRead=fs, FsWrite=fs):
-            assert(save!(Path("todo.json"), tasks).is_ok())
+            assert(save!(Path("todo.json"), &tasks).is_ok())
             assert_equal(load!(Path("todo.json")).ok(), .Some(tasks))
     )
 ```
@@ -194,10 +194,10 @@ pub fn run!(command: Command) -> Result[void, CommandError] $ Console + FsRead +
     tasks := load!(file)?
     match command:
         .Add(options) =>
-            save!(file, added(tasks, options.title)?)?
+            save!(file, &added(tasks, options.title)?)?
             println("added: ${options.title}")
         .Done(options) =>
-            save!(file, completed(tasks, options.number)?)?
+            save!(file, &completed(tasks, options.number)?)?
             println("done: ${options.number}")
         .List => println(listing(tasks))
     .Ok(())
