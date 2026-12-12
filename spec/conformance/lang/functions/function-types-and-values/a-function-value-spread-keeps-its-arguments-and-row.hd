@@ -22,6 +22,6 @@ fn greet(name: string, items: List[i32]) -> string $ Label:
 pub fn main() -> void $ Console:
     let mut items: List[i32] = [+1, 2]
     $.with(Label=Prefix { text: "hello " }):
-        println(call(greet, ("Ada", items.clone())))
+        println(call(greet, ("Ada", items)))
     items.push(3)
     println(items.len())

@@ -15,7 +15,7 @@ fn fold[A, S](step: fn(S, A) -> S, items: List[A], start: S) -> S:
 
 fn priced() -> i32:
     items := [Item { name: "tea", cents: +250 }, Item { name: "cake", cents: +400 }]
-    names := map_join(fn(item): item.name, items.clone())
+    names := map_join(fn(item): item.name, items)
     total := fold(fn(sum, item): sum + item.cents, items=items, start=+0)
     total + i32(names.len())
 

@@ -14,7 +14,7 @@ pub fn main() -> void $ Console:
     doubled := wire:
         (n + 1) * 2
     mine := ["ab"]
-    before := mine.clone()
+    before := mine
     theirs := send:
         let mut changed = mine
         changed.push("theirs")

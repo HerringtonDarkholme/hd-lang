@@ -26,4 +26,4 @@ fn total(a: User, b: User) -> usize:
     by[a.name] = &a
     let mut xs = one(&a)
     xs.push(&b)
-    first(xs.clone()).name.len() + count(by) + both(one(&b), Wrapper { value: &a }) + seen(&mut xs)
+    first(xs).name.len() + count(by) + both(one(&b), Wrapper { value: &a }) + seen(&mut xs)
