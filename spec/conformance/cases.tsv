@@ -8303,6 +8303,12 @@ lang/references/clone/a-relaxed-parameter-has-no-clone.hd	type	reject:unknown-me
 lang/references/clone/a-mut-reference-is-not-clone.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.clone.mut-reference
 std/collections/uniqlist/a-uniq-list-clones-each-element.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.clone
 std/collections/uniqmap/a-uniq-map-clone-keeps-order-and-clones-values.hd	runtime	accept	std/collections.md#r-std-collections.uniq-map.clone
+lang/traits/trait-implementations/implementation-ownership/a-reference-to-an-owned-type-is-an-owned-target.hd	runtime	accept	lang/09-traits.md#r-trait.own.fundamental
+lang/traits/trait-implementations/implementation-ownership/a-reference-to-a-std-type-is-an-orphan-target.hd	type	reject:orphan-impl	lang/09-traits.md#r-trait.own.orphan
+lang/references/dependent-results/lifetime-implementation-targets/a-reference-target-gives-a-by-value-self-its-lifetime.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.impl-target
+lang/references/dependent-results/lifetime-implementation-targets/a-reference-target-result-may-not-outlive-its-referent.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.return
+std/collections/uniqlist/loops-over-a-uniq-list-reference-borrow-it.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.iterable-ref
+std/collections/uniqmap/loops-over-a-uniq-map-reference-borrow-it.hd	runtime	accept	std/collections.md#r-std-collections.uniq-map.iterable-ref
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

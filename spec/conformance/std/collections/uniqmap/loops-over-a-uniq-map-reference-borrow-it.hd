@@ -1,0 +1,16 @@
+# test: a loop over &map or &mut map borrows a UniqMap through its reference Iterable implementations
+# expect-stdout: a 10
+# expect-stdout: b 20
+# expect-stdout: 2
+# Spec std/collections UniqMap: std-collections.uniq-map.iterable-ref, std-collections.uniq-map.iter-mut.
+use std.collections.UniqMap
+
+pub fn main() -> void $ Console:
+    let mut map = UniqMap::[string, i32].new()
+    _ := map.insert("a", 1)
+    _ := map.insert("b", 2)
+    for (key, value) in &mut map:
+        *value = *value * 10
+    for (key, value) in &map:
+        println("$key ${*value}")
+    println("${map.len()}")

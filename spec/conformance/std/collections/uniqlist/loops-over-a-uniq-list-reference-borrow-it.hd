@@ -1,0 +1,20 @@
+# test: a loop over &list or &mut list borrows a UniqList through its reference Iterable implementations
+# expect-stdout: a b
+# expect-stdout: a! b! 2
+# Spec std/collections UniqList: std-collections.uniq-list.iterable-ref, std-collections.uniq-list.iter-mut.
+use std.collections.UniqList
+
+pub fn main() -> void $ Console:
+    let mut list = UniqList::[string].new()
+    list.push("a")
+    list.push("b")
+    let seen = ""
+    for item in &list:
+        seen = if seen == "": *item else: "$seen ${*item}"
+    println(seen)
+    for item in &mut list:
+        *item = *item + "!"
+    let after = ""
+    for item in list.iter():
+        after = "$after${*item} "
+    println("$after${list.len()}")

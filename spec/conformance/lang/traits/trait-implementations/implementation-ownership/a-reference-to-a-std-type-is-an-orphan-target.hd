@@ -1,0 +1,5 @@
+# test: a reference to a type the standard library owns gives no ownership, so implementing a std trait for it is an orphan
+# Spec lang/09 trait.own.fundamental.
+impl Display for &List[i32]: # diagnostic: orphan-impl
+    fn to_string(&self) -> string:
+        "list"

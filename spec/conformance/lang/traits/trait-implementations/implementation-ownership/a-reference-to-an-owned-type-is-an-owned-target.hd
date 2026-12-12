@@ -1,0 +1,36 @@
+# expect-stdout: 3 2 1
+# test: the package that declares a type may implement a std trait for a reference to it, so a loop over that reference borrows
+# Spec lang/09 trait.own.fundamental.
+struct Bag:
+    first: i32
+    second: i32
+    third: i32
+
+struct BagIter['a]:
+    bag: &'a Bag
+    at: usize
+
+impl['a] Iterator[i32] for BagIter['a]:
+    fn next(&mut self) -> i32?:
+        at := self.at
+        self.at = at + 1
+        match at:
+            0 => .Some(self.bag.third)
+            1 => .Some(self.bag.second)
+            2 => .Some(self.bag.first)
+            _ => .None
+
+impl['a] Iterable[i32] for &'a Bag:
+    type IntoIter = BagIter['a]
+    fn iter(self) -> BagIter['a]:
+        BagIter { bag: self, at: 0 }
+
+impl !Copy for Bag
+
+pub fn main() -> void $ Console:
+    bag := Bag { first: 1, second: 2, third: 3 }
+    let out = ""
+    for n in &bag:
+        out = if out == "": "$n" else: "$out $n"
+    println(out)
+    _ := bag

@@ -5195,7 +5195,8 @@ impl Lower<'_, '_, '_> {
                     // `fn.method.counted-self`: `*self` and `*mut self` are
                     // today's reference too.
                     let counted = p.direct_token(toks, TokenKind::Star).is_some();
-                    let st = if p.direct_token(toks, TokenKind::Amp).is_some() || counted {
+                    let by_ref = p.direct_token(toks, TokenKind::Amp).is_some();
+                    let st = if by_ref || counted {
                         pool.reference(st, mutable, counted)
                     } else {
                         // `fn.method.mut-self-struct`: `mut self` is the
@@ -5205,13 +5206,13 @@ impl Lower<'_, '_, '_> {
                     };
                     // ref.lifetime.receiver: `&'a self`; the referent's
                     // slots are the target's (`ref.lifetime.struct.impl`).
+                    // A by-value `self` is `Self` whole, so a target that is
+                    // itself a reference, as `&'a Bag`, gives `self` its
+                    // lifetime too (`ref.lifetime.impl-target`).
                     let lifetime = self.lifetime(p, gn);
                     if let Some(slots) = &mut self.slots {
                         let want = pool.types().ref_slots(st);
-                        let mut own = match pool.get(st) {
-                            TyData::Ref { counted: false, .. } => vec![lifetime],
-                            _ => vec![],
-                        };
+                        let mut own = if by_ref { vec![lifetime] } else { vec![] };
                         own.extend(&gn.self_slots);
                         if own.len() != want {
                             own = vec![lifetime];
@@ -8106,6 +8107,20 @@ pub fn impl_placement(
             _ => None,
         }
     };
+    // `trait.own.fundamental`: a reference is also owned by its referent's
+    // outer constructor, through any depth of references, as Rust's
+    // `#[fundamental]` `&` and `&mut` are (RFC 1023), so the package of a
+    // collection may write `impl Iterable[&T] for &Coll[T]`.
+    let owners_of = |t: Ty, out: &mut Vec<PathId>| {
+        let mut at = t;
+        loop {
+            out.extend(ctor_module(at));
+            match pool.get(at) {
+                TyData::Ref { inner, .. } => at = inner,
+                _ => break,
+            }
+        }
+    };
     let mut owners = Vec::new();
     if trait_ == DefId::NONE {
         // `trait.own.inherent`, `trait.own.module.inherent-target`: only
@@ -8134,13 +8149,10 @@ pub fn impl_placement(
             return None;
         }
         owners.push(names.module_node(trait_));
-        owners.extend(ctor_module(self_ty));
-        owners.extend(
-            pool.list_items(trait_args)
-                .iter()
-                .copied()
-                .filter_map(ctor_module),
-        );
+        owners_of(self_ty, &mut owners);
+        for &arg in pool.list_items(trait_args) {
+            owners_of(arg, &mut owners);
+        }
     }
     if owners.iter().any(|o| *o == module || session.contains(o)) {
         return None;

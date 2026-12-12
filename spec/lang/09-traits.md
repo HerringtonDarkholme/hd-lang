@@ -1063,16 +1063,17 @@ one of these declarations:
 4. r[trait.own.argument.example] For example, the package that declares `Money` may write `impl Add[Money] for i32`, because it owns the trait argument `Money`.
 5. r[trait.own.bare-parameter] The trait-argument case never applies to a target that is a bare type parameter.
 6. r[trait.own.aliases] Transparent aliases do not create ownership; nominal newtypes do.
-7. r[trait.own.std] The standard library owns primitives, built-in collection type constructors, tuple constructors, and the prelude enums `Option` and `Result`.
-8. r[trait.own.optional] An implementation for `string?` therefore needs the package of the trait or of a trait argument. An example is `impl Validate for string?` in the package that owns `Validate`.
-9. r[trait.own.std.ops] The standard library also owns the function type constructors `Fn` and `SuspendFn`. An implementation for a function type therefore needs the package of the trait or of a trait argument.
-10. r[trait.own.inherent] An inherent implementation may be declared only in the package that owns its target nominal type. Error: `orphan-impl`.
-11. r[trait.own.inherent.target-forms] An inherent implementation cannot target a tuple, a transparent alias, or a type owned by another package. A `dyn` type is a target only as [Inherent Methods On `dyn` Types](#inherent-methods-on-dyn-types) allows.
-12. r[trait.own.inherent.tuple-alias] An inherent implementation whose target is a tuple or a transparent alias is an error, whichever package owns the type it names. Error: `invalid-impl-target`.
-13. r[trait.own.inherent.std] The standard library, which owns them, may declare inherent implementations for primitives, built-in collection type constructors, and the prelude enums `Option` and `Result`.
-14. r[trait.own.inherent.std.no-use] Their `pub` members are found by ordinary member lookup on the receiver's type, so calling one needs no `use`.
-15. r[trait.own.inherent.std.no-tuple] Tuples have no inherent members, including from the standard library; they get only trait implementations. A member that no trait supplies is an error. Error: `unknown-method`.
-16. r[trait.own.graph] The compiler must also reject a resolved dependency graph containing duplicate exact implementations. This includes the possible conflict where two owning packages each provide the same pair.
+7. r[trait.own.fundamental] A reference type `&T` or `&mut T` is also owned by what owns `T`'s outer type constructor, through any depth of references. So the package that declares `Bag` may write `impl Iterable[&i32] for &Bag`, and `impl Display for &List[i32]` stays an orphan.
+8. r[trait.own.std] The standard library owns primitives, built-in collection type constructors, tuple constructors, and the prelude enums `Option` and `Result`.
+9. r[trait.own.optional] An implementation for `string?` therefore needs the package of the trait or of a trait argument. An example is `impl Validate for string?` in the package that owns `Validate`.
+10. r[trait.own.std.ops] The standard library also owns the function type constructors `Fn` and `SuspendFn`. An implementation for a function type therefore needs the package of the trait or of a trait argument.
+11. r[trait.own.inherent] An inherent implementation may be declared only in the package that owns its target nominal type. Error: `orphan-impl`.
+12. r[trait.own.inherent.target-forms] An inherent implementation cannot target a tuple, a transparent alias, or a type owned by another package. A `dyn` type is a target only as [Inherent Methods On `dyn` Types](#inherent-methods-on-dyn-types) allows.
+13. r[trait.own.inherent.tuple-alias] An inherent implementation whose target is a tuple or a transparent alias is an error, whichever package owns the type it names. Error: `invalid-impl-target`.
+14. r[trait.own.inherent.std] The standard library, which owns them, may declare inherent implementations for primitives, built-in collection type constructors, and the prelude enums `Option` and `Result`.
+15. r[trait.own.inherent.std.no-use] Their `pub` members are found by ordinary member lookup on the receiver's type, so calling one needs no `use`.
+16. r[trait.own.inherent.std.no-tuple] Tuples have no inherent members, including from the standard library; they get only trait implementations. A member that no trait supplies is an error. Error: `unknown-method`.
+17. r[trait.own.graph] The compiler must also reject a resolved dependency graph containing duplicate exact implementations. This includes the possible conflict where two owning packages each provide the same pair.
 
 ```text
 impl Display for i32:  # error: orphan-impl
@@ -1102,13 +1103,15 @@ impl Person:  # error: invalid-impl-target
 ```
 
 > **Why.** These ownership rules prevent downstream packages from creating
-> globally surprising conformance.
+> globally surprising conformance. References are transparent to them, as
+> Rust's fundamental `&` and `&mut` are, so a collection's own package can
+> make `for x in &items` borrow instead of move.
 
 #### Implementation Modules
 
 1. r[trait.own.module.inherent-target] An inherent implementation must be declared in the module that declares its target type, except as `trait.own.module.inherent.home` allows.
 2. r[trait.own.module.inherent.home] An inherent implementation that `trait.own.inherent.std` allows must be declared in its target's home module, listed below.
-3. r[trait.own.module.trait] A trait implementation must be declared in a module that declares one of three things. They are the trait, the target's outer type constructor, or the outer type constructor of a trait argument that gives its package ownership.
+3. r[trait.own.module.trait] A trait implementation must be declared in a module that declares one of three things. They are the trait, the target's outer type constructor, or the outer type constructor of a trait argument that gives its package ownership. A reference's outer type constructor here is also its referent's, by [`trait.own.fundamental`](#r-trait.own.fundamental).
 4. r[trait.own.module.error] An implementation declared in any other module of the owning package is an error. Error: `nonlocal-impl`.
 5. r[trait.own.module.generated] A derived implementation is generated in the module of its declaration, so it always satisfies these rules.
 

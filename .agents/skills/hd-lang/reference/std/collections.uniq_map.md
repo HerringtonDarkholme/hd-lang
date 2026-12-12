@@ -4,6 +4,7 @@
 
 - [`UniqMap`](#UniqMap): A uniquely owned hash map whose values may be non-copyable.
 - [`UniqMapIter`](#UniqMapIter): A cursor that borrows a `UniqMap` and yields its keys and value references.
+- [`UniqMapIterMut`](#UniqMapIterMut): A cursor that borrows a `UniqMap` mutably and yields its keys and writable value references.
 - [`UniqMapKeys`](#UniqMapKeys): A cursor that borrows a `UniqMap` and yields its keys.
 - [`UniqMapValues`](#UniqMapValues): A cursor that borrows a `UniqMap` and yields references to its values.
 - [`UniqMapDrain`](#UniqMapDrain): A borrowing cursor that moves all entries out and drops any unvisited entries.
@@ -99,6 +100,16 @@ pub fn iter['a](&'a self) -> UniqMapIter[K, V, 'a]
 
 Returns a cursor that borrows the map and yields its entries.
 See [std-collections.uniq-map.iter](../../../spec/std/collections.md#r-std-collections.uniq-map.iter).
+
+<a id="UniqMap.iter_mut"></a>
+### `UniqMap.iter_mut`
+
+```hd
+pub fn iter_mut['a](&'a mut self) -> UniqMapIterMut[K, V, 'a]
+```
+
+Returns a cursor that borrows the map mutably and yields each key with a writable reference to its value.
+See [std-collections.uniq-map.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-map.iter-mut).
 
 <a id="UniqMap.values"></a>
 ### `UniqMap.values`
@@ -220,6 +231,17 @@ pub struct UniqMapIter[K < Eq & Hash, V < ?Copy, 'a]:
 
 A cursor that borrows a `UniqMap` and yields its keys and value references.
 See [std-collections.uniq-map.iter](../../../spec/std/collections.md#r-std-collections.uniq-map.iter).
+
+<a id="UniqMapIterMut"></a>
+## `UniqMapIterMut`
+
+```hd
+pub struct UniqMapIterMut[K < Eq & Hash, V < ?Copy, 'a]:
+    # private fields omitted
+```
+
+A cursor that borrows a `UniqMap` mutably and yields its keys and writable value references.
+See [std-collections.uniq-map.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-map.iter-mut).
 
 <a id="UniqMapKeys"></a>
 ## `UniqMapKeys`

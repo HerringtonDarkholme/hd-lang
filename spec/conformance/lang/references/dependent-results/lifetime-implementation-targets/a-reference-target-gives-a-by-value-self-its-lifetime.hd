@@ -1,0 +1,19 @@
+# expect-stdout: 5
+# test: when an implementation's target is itself a reference, a by-value self has the target's lifetime, so a result may keep it
+# Spec lang/13 ref.lifetime.impl-target.
+struct Cell:
+    value: i32
+
+trait Pick:
+    type Out
+    fn pick(self) -> Self::Out
+
+impl['a] Pick for &'a Cell:
+    type Out = &'a i32
+    fn pick(self) -> &'a i32:
+        &self.value
+
+pub fn main() -> void $ Console:
+    cell := Cell { value: 5 }
+    picked := (&cell).pick()
+    println("${*picked}")
