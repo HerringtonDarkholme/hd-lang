@@ -6,21 +6,22 @@ use std.testing.assert_equal
 pub fn main() -> void:
     let mut values: Set[string] = Set::new()
     values.extend(["a", "bb", "ccc", "bb"])
-    values.extend(values)
-    saved := values
+    extension := values.clone()
+    values.extend(extension)
+    saved := values.clone()
     let mut visited: List[string] = []
     values.retain(fn(value: &string) -> bool:
         visited.push(*value)
         value.len() != 2
     )
-    assert_equal(visited, ["a", "bb", "ccc"])
-    assert_equal(values.into_iter().collect::[List[string]](), ["a", "ccc"])
-    assert_equal(saved.into_iter().collect::[List[string]](), ["a", "bb", "ccc"])
+    assert_equal(&visited, &["a", "bb", "ccc"])
+    assert_equal((&values).into_iter().collect::[List[string]](), ["a", "ccc"])
+    assert_equal((&saved).into_iter().collect::[List[string]](), ["a", "bb", "ccc"])
     let mut extra: List[string] = List::new()
     extra.push("ccc")
     extra.push("last")
     values.extend(extra)
-    assert_equal(values.into_iter().collect::[List[string]](), ["a", "ccc", "last"])
+    assert_equal((&values).into_iter().collect::[List[string]](), ["a", "ccc", "last"])
     values.clear()
     assert_equal(values.len(), 0)
     values.clear()
@@ -38,4 +39,4 @@ pub fn main() -> void:
         positions.push(positions.len())
         positions.len() <= 2
     values.retain(linear)
-    assert_equal(values.into_iter().collect::[List[string]](), ["first", "second"])
+    assert_equal((&values).into_iter().collect::[List[string]](), ["first", "second"])

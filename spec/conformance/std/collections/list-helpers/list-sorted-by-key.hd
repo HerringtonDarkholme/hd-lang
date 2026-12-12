@@ -4,7 +4,7 @@ struct Task:
     name: string
     hours: i32
 
-fn names(tasks: List[Task]) -> List[string]:
+fn names(tasks: &List[Task]) -> List[string]:
     tasks.map(fn(task: &Task) -> string: task.name)
 
 tests:
@@ -17,8 +17,8 @@ tests:
             Task { name: "c", hours: 3 },
         ]
         plan := tasks.sorted_by_key(fn(task: &Task) -> i32: task.hours)
-        assert_equal(names(plan), ["a", "b", "c"], reason="stable")
-        assert_equal(names(tasks), ["b", "a", "c"], reason="the receiver is unchanged")
+        assert_equal(names(&plan), ["a", "b", "c"], reason="stable")
+        assert_equal(names(&tasks), ["b", "a", "c"], reason="the receiver is unchanged")
     it("sorts in ascending order"):
         assert_equal([3, 1, 2].sorted(), [1, 2, 3], reason="sorted")
         assert_equal(["b", "a"].sorted(), ["a", "b"], reason="strings")
@@ -32,19 +32,19 @@ tests:
                 tasks.push(Task { name: "$index", hours: i32((index * 7) % 5) })
             let mut expected: List[string] = []
             for hours in 0..5:
-                for task in tasks:
+                for task in &tasks:
                     if task.hours == i32(hours):
                         expected.push(task.name)
             by_compare := tasks.sorted_by(fn(a: &Task, b: &Task) -> Ordering: a.hours.cmp(&b.hours))
             by_key := tasks.sorted_by_key(fn(task: &Task) -> i32: task.hours)
             assert_equal(
-                names(by_compare),
-                expected,
+                &names(&by_compare),
+                &expected,
                 reason="stable comparator order through every merge pass",
             )
-            assert_equal(names(by_key), expected, reason="stable cached-key order")
+            assert_equal(names(&by_key), expected, reason="stable cached-key order")
             assert_equal(
-                names(tasks),
+                names(&tasks),
                 (0..size).into_iter().map(fn(index: usize) -> string: "$index").collect(),
                 reason="input record order unchanged",
             )
@@ -55,8 +55,8 @@ tests:
                 .map(fn(index: usize) -> i32: i32(index))
                 .collect::[List[i32]]()
             descending := ascending.reversed()
-            assert_equal(ascending.sorted(), ascending, reason="already sorted")
-            assert_equal(descending.sorted(), ascending, reason="reversed input")
+            assert_equal(&ascending.sorted(), &ascending, reason="already sorted")
+            assert_equal(&descending.sorted(), &ascending, reason="reversed input")
             assert_equal(
                 descending.sorted_by(fn(a: &i32, b: &i32) -> Ordering: .Equal),
                 descending,

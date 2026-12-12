@@ -10,12 +10,12 @@ tests:
 
     it("joined leaves its arguments"):
         first := [+1]
-        assert_equal(joined(first, [2]), [+1, 2], reason="the copy took both")
+        assert_equal(joined(first.clone(), [2]), [+1, 2], reason="the copy took both")
         assert_equal(first, [+1], reason="the argument is unchanged")
 
     it("extend changes only the receiver"):
         first := [+1, 2]
-        let mut all = first
+        let mut all = first.clone()
         all.extend([3])
         assert_equal(first, [+1, 2], reason="the source copy is unchanged")
         assert_equal(all, [+1, 2, 3], reason="the receiver changed")

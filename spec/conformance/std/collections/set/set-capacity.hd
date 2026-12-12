@@ -11,7 +11,7 @@ tests:
         for index in 0..8:
             assert(values.insert("key-$index"))
             assert_equal(values.capacity(), previous)
-        saved := values
+        saved := values.clone()
         assert(values.remove("key-3"))
         values.reserve(100)
         assert(values.capacity() >= values.len() + 100)
