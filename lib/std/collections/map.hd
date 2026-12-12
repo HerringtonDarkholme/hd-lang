@@ -12,15 +12,15 @@ use std.rt.{panic_with}
 use std.rt.{hash_key}
 use std.rt.{Buffer, copy_bytes, fill, load_u32, load_u64, size_of, store_u8, store_u32}
 
-enum MapSlot[K < Eq & Hash, V < ?Copy]:
+enum MapSlot[K < ?Copy & Eq & Hash, V < ?Copy]:
     Deleted
     Occupied(hash: usize, key: K, value: V)
 
-impl[K < Eq & Hash, V < ?Copy] !Copy for MapSlot[K, V]
+impl[K < ?Copy & Eq & Hash, V < ?Copy] !Copy for MapSlot[K, V]
 
 ## A uniquely owned hash map whose values may be non-copyable.
 ## See [std-collections.uniq-map.type](../../../spec/std/collections.md#r-std-collections.uniq-map.type).
-pub struct Map[K < Eq & Hash, V < ?Copy]:
+pub struct Map[K < ?Copy & Eq & Hash, V < ?Copy]:
     slots: Buffer[MapSlot[K, V]]
     entry_capacity: usize
     size: usize
@@ -29,10 +29,10 @@ pub struct Map[K < Eq & Hash, V < ?Copy]:
     # Growth preserves the seed with the cached bucket hashes.
     seed: u64
 
-impl[K < Eq & Hash, V < ?Copy] !Copy for Map[K, V]
+impl[K < ?Copy & Eq & Hash, V < ?Copy] !Copy for Map[K, V]
 
 # The map drops the slots in use; its buffer then frees the room.
-impl[K < Eq & Hash, V < ?Copy] Drop for Map[K, V]:
+impl[K < ?Copy & Eq & Hash, V < ?Copy] Drop for Map[K, V]:
     fn drop(&mut self) -> void:
         let index: usize = 0
         while index < self.used:
