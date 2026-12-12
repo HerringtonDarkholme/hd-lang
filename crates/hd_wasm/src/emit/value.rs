@@ -427,7 +427,7 @@ impl Em<'_, '_, '_> {
 
     /// Replaces the `t` value at `d` with value `v`: a counted place takes
     /// a count of the new value ([`Em::consumed`]; a copy of each
-    /// collection a place holds, `types.coll.value`) and releases the old
+    /// collection a place holds, `types.coll.clone`) and releases the old
     /// one's before the write.
     pub(super) fn replace(&mut self, d: Dst, t: Ty, v: u32) -> StageResult<()> {
         if !self.needs_drop(t) {

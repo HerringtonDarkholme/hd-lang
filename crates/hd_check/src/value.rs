@@ -421,7 +421,7 @@ impl Ck<'_, '_> {
     /// Marks the `mut` parameters of the function `f`: each is its own
     /// changeable copy, so it may be reassigned and, for a struct, its
     /// fields are writable places (`fn.param.mut`). So is `mut self`, for
-    /// every kind of `Self` (`fn.method.mut-self-struct`).
+    /// every kind of `Self` (`fn.method.mut-self-value`).
     pub(crate) fn mark_mut_params(&mut self, f: NodeRef<'_>) {
         let Some(list) = hd_resolve::Src::child(f, SyntaxKind::ParameterList) else {
             return;

@@ -41,7 +41,7 @@ pub struct SealedTraits {
     /// impl head matches meets it by copy (`ref.clone.copy`). No row
     /// answers it, so it is not among [`Self::supplied`].
     pub clone: DefId,
-    /// `List` and `Map`, values with copy-on-write (`types.coll.value`),
+    /// `List` and `Map`, values with no identity (`types.coll.no-identity`),
     /// so `AnyVal` types.
     pub list: DefId,
     pub map: DefId,
@@ -255,7 +255,7 @@ fn category(pool: Types<'_>, decls: &dyn Declarations, t: Ty) -> Category {
         | TyData::Adt(ANON_SUM | AdtId::Product { .. }, _) => Category::Val,
         // A reference has identity: what it refers to (ref.type.any-ref).
         TyData::TraitValue { .. } | TyData::Ref { .. } => Category::Ref,
-        // A collection is a value (`types.coll.value`).
+        // A collection is a value with no identity (`types.coll.no-identity`).
         TyData::Adt(AdtId::Declared(def), _)
             if def != DefId::NONE && (def == decls.sealed().list || def == decls.sealed().map) =>
         {
