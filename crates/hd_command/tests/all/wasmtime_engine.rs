@@ -1292,7 +1292,7 @@ fn code_packs(cache: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
 fn a_warm_run_compiles_no_function() {
     let dir = program(
         "code-cache",
-        "struct Item:\n    name: string\n    cents: i32\n\nfn total(items: List[Item]) -> i32:\n    let sum = +0\n    for item in items:\n        sum = sum + item.cents\n    sum\n\npub fn main() -> void $ Console:\n    items := [Item { name: \"tea\", cents: 250 }, Item { name: \"cake\", cents: 425 }]\n    for item in items:\n        println(\"${item.name}: ${item.cents}\")\n    println(\"total ${total(items)}\")\n\ntests:\n    use std.testing.assert_equal\n\n    it(\"totals two items\"):\n        assert_equal(total([Item { name: \"a\", cents: 1 }, Item { name: \"b\", cents: 2 }]), +3, reason=\"one and two\")\n",
+        "struct Item:\n    name: string\n    cents: i32\n\nfn total(items: List[Item]) -> i32:\n    let sum = +0\n    for item in items:\n        sum = sum + item.cents\n    sum\n\npub fn main() -> void $ Console:\n    items := [Item { name: \"tea\", cents: 250 }, Item { name: \"cake\", cents: 425 }]\n    for item in &items:\n        println(\"${item.name}: ${item.cents}\")\n    println(\"total ${total(items)}\")\n\ntests:\n    use std.testing.assert_equal\n\n    it(\"totals two items\"):\n        assert_equal(total([Item { name: \"a\", cents: 1 }, Item { name: \"b\", cents: 2 }]), +3, reason=\"one and two\")\n",
     );
     // The cache `hd` gives this directory.
     let name = dir.file_name().expect("name").to_string_lossy();

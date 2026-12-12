@@ -34,8 +34,10 @@ arithmetic and names of `:=` bindings, for an integer, `bool` or `char`,
 where overflow and division by zero are compile errors. The value goes
 in the init body's `const_inits`, and the binding's statement computes and
 stores nothing. The backend makes the value the Wasm global's
-initializer; a binding in a static slot gets it at its module's init
-start. A checked teardown gives a written binding its value back for a
+initializer; a binding in a static slot gets it at the start of its
+module cycle's first init, so a cycle-mate's statement that runs first
+reads it (a program's first init takes all of them; a test's unit, one
+cycle, its own). A checked teardown gives a written binding its value back for a
 test's re-init, except a runtime module's, whose bindings the count audit
 reads. A constant-initialized binding no function writes folds into its
 reads, and no statement of a module cycle waits on one.

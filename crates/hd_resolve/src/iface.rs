@@ -498,7 +498,7 @@ pub struct FnSig {
     /// The last parameter collects the rest of the arguments (`xs...: T`).
     pub variadic: bool,
     /// The receiver is written `mut self`: the method's own changeable
-    /// copy of a receiver of type `Self` (`fn.method.mut-self-struct`).
+    /// copy of a receiver of type `Self` (`fn.method.mut-self-value`).
     pub mut_self: bool,
     /// The written lifetimes, for checking them (#1011): one per local
     /// reference slot of the parameters, then of the result, in

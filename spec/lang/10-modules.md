@@ -1518,17 +1518,17 @@ pub fn it_each[A, T < Termination, $R](name: string, rows: List[A], ignore: stri
 `it_prop` and `it_prop_with` register one property test case each:
 
 ```text
-pub fn it_prop[T < Arbitrary & Debug, R < Termination, $Q](name: string, ignore: string? = .None,
+pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $Q](name: string, ignore: string? = .None,
                                                            expect_panic: string? = .None, timeout: Duration? = .None,
                                                            cases: usize = 100, shrink: usize = 500, examples: List[T] = [],
                                                            prop: fn!(T) -> R $ Q) -> void $ Q
-pub fn it_prop_with[T < Debug, R < Termination, $Q](name: string, gen: fn(&mut Choices) -> T, ignore: string? = .None,
+pub fn it_prop_with[T < Clone & Debug, R < Termination, $Q](name: string, gen: fn(&mut Choices) -> T, ignore: string? = .None,
                                                     expect_panic: string? = .None, timeout: Duration? = .None,
                                                     cases: usize = 100, shrink: usize = 500, examples: List[T] = [],
                                                     prop: fn!(T) -> R $ Q) -> void $ Q
 ```
 
-1. r[module.testing.reg.calls-ref] `it_each`, `it_prop`, and `it_prop_with` take test registration calls with the signatures above; `std.testing` declares them. The test-position rules of `it` apply to them.
+1. r[module.testing.reg.calls-clone-input] `it_each`, `it_prop`, and `it_prop_with` take test registration calls with the signatures above; `std.testing` declares them. The test-position rules of `it` apply to them.
 2. r[module.testing.reg.import] None of the three is a prelude name. Code imports them from `std.testing`, as in `use std.testing.it_each`.
 3. r[module.testing.reg.identity] A call is a test registration call by declaration identity, not by spelling. The test-position rules and the rules of this section apply to it under any spelling.
 4. r[module.testing.reg.identity.spellings] So a bare `it_each(...)`, a call of a renamed import such as `use std.testing.{it_each as each}`, and `testing.it_each(...)` after `use std.testing` all call `it_each`.
@@ -2078,7 +2078,7 @@ pub fn price_of(sku: string) -> i32:
    - Such a binding has its value before any statement of any module runs, and its statement does nothing when it runs. No statement of a cycle waits for it.
    - A test's re-initialization gives a written one its value back before the statements run again.
    - A binding of a float, a string or another type stays an ordinary statement, as does one whose initializer is not a constant expression.
-   - A constant-initialized binding in a static slot gets its value when its module's initialization starts, not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
+   - A constant-initialized binding in a static slot gets its value when the initialization of its module's cycle starts, before any statement of the cycle runs, and not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
 5. r[module.init.cycle.stuck] When statements remain and none of them is ready, they form an initialization cycle, which is an error. Error: `top-level-read-before-initialization`.
 
 > **Note.** In a cycle of one module, definite initialization makes every

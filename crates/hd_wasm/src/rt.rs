@@ -366,7 +366,7 @@ pub enum Helper {
     RowAdapter(RowAdapter),
     /// `(at, n)`: the `n` elements at `at`, just copied from a buffer that
     /// keeps them too, take their own counts: a collection's is one more
-    /// count on its buffer (`types.coll.value`).
+    /// count on its buffer (`types.coll.clone`).
     CopyElems {
         elem: Elem,
     },

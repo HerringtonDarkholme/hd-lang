@@ -610,7 +610,7 @@ fn body_func<'i>(
         }
     }
     if sub == 0 && b.kind == BodyKind::Init {
-        em.slot_constants()?;
+        em.slot_constants(own.key)?;
     }
     if suspending {
         em.f.op(Instruction::End);

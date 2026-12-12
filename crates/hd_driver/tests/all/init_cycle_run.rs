@@ -132,9 +132,31 @@ fn a_three_module_cycle_follows_calls_through_every_module() {
 }
 
 #[test]
+fn a_constant_binding_in_a_cycle_waits_for_no_statement() {
+    // c's `c_val` is constant-initialized (`module.init.constant`), so a's
+    // statement, which reads it through b, is ready first and runs first
+    // by module identity.
+    let a = include_str!("programs/init_cycle_run/three/a.hd");
+    let b = include_str!("programs/init_cycle_run/three/b.hd");
+    let c = include_str!("programs/init_cycle_run/constant/c.hd");
+    let main = include_str!("programs/init_cycle_run/three/main.hd");
+    let out = run(
+        "constant",
+        &[
+            ("main.hd", main),
+            ("ring/a.hd", a),
+            ("ring/b.hd", b),
+            ("ring/c.hd", c),
+        ],
+    );
+    assert_eq!(out, "41\na 41\nc hello\n");
+}
+
+#[test]
 fn statements_interleave_with_the_bindings_they_wait_on() {
-    // Order: a's second statement (ready, earliest), b's `y`, a's `x`,
-    // a's `z`, then b's rest. Both modules' inits split into runs.
+    // b's `y` is constant-initialized, and `${y}` gives it a static slot,
+    // which holds 1 before the cycle's first statement: a's `x` reads it
+    // before b's init starts. Order: a's statements, then b's.
     let a = include_str!("programs/init_cycle_run/interleave/a.hd");
     let b = include_str!("programs/init_cycle_run/interleave/b.hd");
     let main = include_str!("programs/init_cycle_run/interleave/main.hd");

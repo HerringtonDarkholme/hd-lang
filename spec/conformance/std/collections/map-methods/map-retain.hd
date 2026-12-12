@@ -7,10 +7,10 @@ tests:
 
     it("map-retain"):
         let mut items = { "a": +1, "b": 2, "c": 3 }
-        snapshot := items
-        let visited: List[string] = []
+        snapshot := items.clone()
+        let mut visited: List[string] = []
         items.retain(fn(key: &string, value: &mut i32) -> bool:
-            visited = [visited..., *key]
+            visited.push(*key)
             *value *= 10
             *key != "b"
         )

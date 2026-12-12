@@ -2,4 +2,4 @@
 # Spec 09 Stability And Printing: trait.typeid.name.package.
 run: hd run
 stdout: acme_shop.model.User
-stdout: List[acme_shop.model.User]
+stdout: std.collections.list.List[acme_shop.model.User]

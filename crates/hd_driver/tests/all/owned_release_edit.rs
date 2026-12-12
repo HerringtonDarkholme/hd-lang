@@ -85,9 +85,10 @@ fn a_release_body_edit_owns_only_the_edited_body_at_25_modules() {
 }
 
 /// `m1.touch` is never inlined, so `main`'s passes read its summary.
-/// While `touch` only reads its list, it lends it, and `main` passes `xs`
-/// with no count; once it stores the list, `main` must give it a count of
-/// its own. After that edit, `main`'s recorded answer changes and it is
+/// While `touch` does not keep its string, it lends it, and `main` passes
+/// `xs` with no count; once it stores the string, `main` must give it a
+/// count of its own. It is a string because a `List` is not `Copy`: each
+/// call would move one, so no list is lent. After that edit, `main`'s recorded answer changes and it is
 /// owned again, though its key, `touch`'s signature included, is the same.
 /// After the edit back, the first build's stored forms serve again. Each
 /// module is a cold build's, so a stale reuse shows in its bytes.
@@ -260,12 +261,13 @@ fn an_edit_to_a_callee_of_a_simplified_copy_inlines_its_caller_again() {
 /// A warm walk reads each stored inlined body's callees and memory
 /// equation from the store beside it, and decodes the body only when its
 /// component's passes run (#2826). After an edit to `m0.run`, no body of
-/// the program is decoded. After `m1.touch` starts keeping its list,
+/// the program is decoded. After `m1.touch` starts keeping its string,
 /// `main`'s recorded answer changes, so its passes run again on its stored
-/// inlined body: the one decoded. Both forms of `touch` write `c.seen`, so
-/// what the inliner reads of the call, and so `main`'s inlined body, stays
-/// the same; a `touch` that wrote nothing before would inline `main` again
-/// and decode nothing. Each module is a cold build's.
+/// inlined body: the one decoded. Both forms of `touch` write `c.seen` and
+/// call nothing, so what the inliner reads of the call, and so `main`'s
+/// inlined body, stays the same; a `touch` that wrote nothing before, or
+/// called a function the other does not, would inline `main` again and
+/// decode nothing. Each module is a cold build's.
 #[test]
 fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
     let store = MemoryStore::default();

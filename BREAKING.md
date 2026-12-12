@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Property test inputs now require `Clone`: `it_prop` takes
+  `T < Arbitrary & Clone & Debug`, and `it_prop_with` takes
+  `T < Clone & Debug` (#3080). Derive or implement `Clone` for a
+  property input that moves. The runner lends the input to its debug
+  renderer and passes a fresh clone to each property invocation, so
+  properties may consume lists and other unique values.
+
 - A type parameter, an `impl Trait` parameter and a trait's `Self` are
   no longer `Copy` by default (`ref.copy.generic.explicit`,
   `ref.copy.trait.explicit`). A generic body that copies such a value

@@ -368,7 +368,7 @@ pub struct KnownItems {
     pub step: DefId,
     pub step_do: DefId,
     /// The test registration functions besides `it`
-    /// (`module.testing.reg.calls-ref`), and the private std bodies that their
+    /// (`module.testing.reg.calls-clone-input`), and the private std bodies that their
     /// test cases run, which take the generics of the registration
     /// function in order.
     /// `hd_run!`, legal only in an integration test module

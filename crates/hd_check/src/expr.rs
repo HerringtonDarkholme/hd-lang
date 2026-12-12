@@ -4341,7 +4341,7 @@ impl Ck<'_, '_> {
                     .call(&c, &[sr], hd_tir::ir::Providers::None, it_t, src.index());
                 (self.cursor_ref(r, it_t, src), it_t, et)
             }
-            // `flow.for.iterable.cursor`: `into_iter` gives the type's own
+            // `flow.for.iterable.noncopy-cursor`: `into_iter` gives the type's own
             // cursor, `Self::IntoIter`, which the loop owns as a writable
             // copy and advances with no trait value.
             _ => {

@@ -310,7 +310,6 @@ check-fix-parser-byte-edits	cli.json.diagnostic.nonempty-fixes,cli.json.fix.obje
 check-fix-parser-migrations	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
 check-fix-parser-punctuation	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
 check-fix-elif-continuations	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
-check-fix-empty-map-constructor	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
 check-fix-collection-interpolation	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
 check-fix-known-name-errors	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
 check-fix-legacy-syntax	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.check.fix.whole-package,cli.check.fix.safe,cli.check.fix.status
@@ -525,3 +524,4 @@ lint-unused-expression-i64	cli.lint.unused-expression
 lint-unused-expression-nested-call	cli.lint.unused-expression.effects
 lint-unused-expression-user-add	cli.lint.unused-expression.effects
 lint-unused-expression-quiet	cli.lint.unused-expression,cli.lint.unused-expression.effects,cli.lint.unused-expression.exclusions
+property-consumes-list	cli.test.runner,cli.test.seed.flag

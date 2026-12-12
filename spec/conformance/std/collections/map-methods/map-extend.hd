@@ -7,7 +7,7 @@ tests:
 
     it("map-extend"):
         let mut items = { "a": +1, "b": 2 }
-        snapshot := items
+        snapshot := items.clone()
         items.extend([("b", +20), ("c", +3), ("c", +30)])
         entries := items.entries()
         assert_equal(entries.len(), 3)
@@ -17,7 +17,8 @@ tests:
             reason="the last pair for a repeated key wins, compared sorted",
         )
         assert_equal(snapshot, { "a": +1, "b": 2 })
-        items.extend(items)
+        extension := items.clone()
+        items.extend(extension)
         assert_equal(items.len(), 3)
         let mut unique = List::[(string, i32)].new()
         unique.push(("d", +4))

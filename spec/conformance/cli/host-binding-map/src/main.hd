@@ -7,6 +7,6 @@ pub trait Surface:
 pub fn main() -> void $ Surface + Console:
     n := $.use(Surface).render({"b": +2, "a": +1})
     let out = ""
-    for (k, v) in n:
+    for (k, v) in &n:
         out = out + "$k=$v;"
     println("${n.len()} $out ${n["a"]}")
