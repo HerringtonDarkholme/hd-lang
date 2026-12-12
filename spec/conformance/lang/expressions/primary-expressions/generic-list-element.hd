@@ -1,11 +1,11 @@
 # test: generic list element
 
-fn first[T](items: List[T]) -> T:
+fn first[T](items: &List[T]) -> T:
     items[0]
 
 fn main() -> i32:
     numbers := [+40, 2]
-    first(numbers.clone()) + numbers[numbers.len() - 1]
+    first(&numbers) + numbers[numbers.len() - 1]
 
 tests:
     use std.testing.assert_equal

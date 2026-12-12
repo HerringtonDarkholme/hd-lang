@@ -2,8 +2,8 @@
 # expect: parse
 
 fn total(t: (usize, List[i32]...)) -> usize:
-    let (a, xs...) = t
     let (_, _...) = t
+    let (a, xs...) = t
     a + xs.len()
 
 fn only(values: (List[i32]...,)) -> usize:

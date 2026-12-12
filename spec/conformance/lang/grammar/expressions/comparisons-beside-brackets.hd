@@ -10,7 +10,7 @@ fn pick(x: bool, y: bool) -> string:
 fn count(flag: bool, other: bool) -> i32:
     if flag && !other: 1 else: 0
 
-fn bounded[T < Ord](items: List[T], i: usize, j: usize) -> bool:
+fn bounded[T < Ord](items: &List[T], i: usize, j: usize) -> bool:
     items[i] < items[j]
 
 pub fn main() -> void $ Console:
@@ -21,6 +21,6 @@ pub fn main() -> void $ Console:
     println(pick(a < b, c < d))
     println("${count(a < b, c < d) + 1} ${count(a > b, c > d)}")
     xs := [+3, +9, +4]
-    println(bounded(xs.clone(), 0, 1) && xs[1] > xs[2] && xs.len() < 4)
+    println(bounded(&xs, 0, 1) && xs[1] > xs[2] && xs.len() < 4)
     let widths: List[List[i32]] = [[+1], []]
     println("${widths[0].len() + 0} ${widths[1].len() + 0}")

@@ -19,10 +19,10 @@ impl Display for Cart:
         self.owner
 
 impl Cart:
-    fn label(self) -> string:
+    fn label(&self) -> string:
         "cart of $self"
 
-    fn summary(self) -> string:
+    fn summary(&self) -> string:
         "${self.owner} has ${self.items.len()} items: [${self.items[0]}, ${self.items[1]}]"
 
 fn total(lines: List[i32]) -> i32:
