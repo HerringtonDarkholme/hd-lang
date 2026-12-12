@@ -4,11 +4,11 @@
 # Spec lang/11 Cooperative Scheduling: req.schedule.race-order.
 use std.task.race
 
-fn first!(log: &mut List[string]) -> string:
+fn first!(log: *mut List[string]) -> string:
     log.push("first")
     "first"
 
-fn second!(log: &mut List[string]) -> string:
+fn second!(log: *mut List[string]) -> string:
     log.push("second")
     "second"
 

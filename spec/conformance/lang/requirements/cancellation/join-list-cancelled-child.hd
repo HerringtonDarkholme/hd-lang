@@ -29,27 +29,27 @@ fn ended!(job: Suspend[void]) -> string:
         .Finished => "finished"
         .Abandoned => "abandoned"
 
-fn slow!(name: string, log: &mut List[string]) -> void $ Clock:
+fn slow!(name: string, log: *mut List[string]) -> void $ Clock:
     defer(fn() -> void: log.push("${name} defer"))
     sleep!(s(60))
 
-fn stop_later!(job: Suspend[void], log: &mut List[string]) -> void $ Clock:
+fn stop_later!(job: Suspend[void], log: *mut List[string]) -> void $ Clock:
     sleep!(ms(1))
     match job.cancel!():
         .Finished => log.push("stopper finished")
         .Abandoned => log.push("stopper abandoned")
 
-fn waiter!(job: Suspend[void], log: &mut List[string]) -> void:
+fn waiter!(job: Suspend[void], log: *mut List[string]) -> void:
     defer(fn() -> void: log.push("waiter defer"))
     job!()
     log.push("waiter never")
 
-fn supervise!(job: Suspend[void], log: &mut List[string]) -> string $ Clock:
+fn supervise!(job: Suspend[void], log: *mut List[string]) -> string $ Clock:
     defer(fn() -> void: log.push("supervise defer"))
     _ := join!([job, stop_later(job, log)]...)
     "supervise never"
 
-fn supervise_waiter!(job: Suspend[void], log: &mut List[string]) -> string $ Clock:
+fn supervise_waiter!(job: Suspend[void], log: *mut List[string]) -> string $ Clock:
     defer(fn() -> void: log.push("supervise defer"))
     _ := join!(waiter(job, log), stop_later(job, log))
     "supervise never"
