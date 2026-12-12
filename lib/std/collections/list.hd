@@ -9,7 +9,7 @@ use std.hash.Hasher
 use std.iter.{DoubleEndedIterator, Enumerate, ExactSizeIterator, Rev}
 use std.collections.set.Set
 use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
-use std.num.Num
+use std.num.{Num, Unsigned}
 use std.text.StringBuilder
 use std.rt.TextBuilderValue
 use std.iter.FromIterator
@@ -532,22 +532,28 @@ impl[T < Copy] List[T]:
     pub fn last(&self) -> T?:
         if self.is_empty(): .None else: self.get(self.len() - 1)
 
-impl[T] Index[usize] for List[T]:
+# Every unsigned width indexes a list (expr.index.list.unsigned):
+# `to_index` is the identity on `usize`, and a `u64` past `usize` saturates
+# to an index no list reaches, so the one bounds check covers it.
+impl[T, I < Unsigned] Index[I] for List[T]:
     type Out = T
-    fn index(&self, key: usize) -> &T:
+    fn index(&self, at: I) -> &T:
+        key := at.to_index()
         if key >= self.len():
             panic_with("index-out-of-bounds", "list index out of bounds")
         self.buffer.at(key).as_ref()
 
-impl[T] IndexMut[usize] for List[T]:
-    fn index_mut(&mut self, key: usize) -> &mut T:
+impl[T, I < Unsigned] IndexMut[I] for List[T]:
+    fn index_mut(&mut self, at: I) -> &mut T:
+        key := at.to_index()
         if key >= self.len():
             panic_with("index-out-of-bounds", "list index out of bounds")
         self.buffer.at(key).as_mut()
 
-impl[T] IndexSet[usize, T] for List[T]:
+impl[T, I < Unsigned] IndexSet[I, T] for List[T]:
     @inline
-    fn index_set(&mut self, key: usize, value: T) -> void:
+    fn index_set(&mut self, at: I, value: T) -> void:
+        key := at.to_index()
         if key >= self.len():
             panic_with("index-out-of-bounds", "list index out of bounds")
         previous := self.buffer.at(key).read()

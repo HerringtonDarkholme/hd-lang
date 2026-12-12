@@ -125,12 +125,12 @@
 == @build: release
 (module
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     observe((p.items.at(0), +0)._0, later(alias))
     local.get $p
@@ -154,19 +154,8 @@
       i32.store $heap
     end
     local.get $p
-    i32.load $heap
-    local.set $p
     i32.const 0
-    local.get $p
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $p
-    i32.const 16
-    i32.add
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
     local.get $alias
     call $later
     local.tee $p

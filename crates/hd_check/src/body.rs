@@ -5578,6 +5578,7 @@ impl Ck<'_, '_> {
         }
         let set = self.cx.names.known.index_set;
         self.open_key_choice(set, bt, (kt, key))?;
+        self.literal_key_default(set, bt, kt)?;
         if !self.op_fits(set, bt, Some(kt))? {
             self.no_index_set(bt, lhs);
             return Ok(());

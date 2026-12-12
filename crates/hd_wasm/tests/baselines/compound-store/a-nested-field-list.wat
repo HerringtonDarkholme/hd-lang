@@ -2,40 +2,53 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "release_value[Machine]" (func $"release_value[Machine]" (param i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $Machine.tape (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $Machine.tape (result i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 14 |     tape: Tape = Tape {}
     block
       i32.const 0
       local.set $t0
+      global.get $forbid
+      i32.const 1
+      i32.add
+      global.set $forbid
       call $Tape.cells
+      global.get $forbid
+      i32.const -1
+      i32.add
+      global.set $forbid
       local.set $t1
+      local.set $t2
+      local.set $t3
     end
     local.get $t0
+    local.get $t3
+    local.get $t2
     local.get $t1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $machine i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $machine i32) (local $t0 i32)
     ;; 20 |     let mut machine = Machine {}
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
@@ -53,6 +66,8 @@
       global.set $forbid
       local.set $t2
       local.set $t3
+      local.set $t4
+      local.set $t5
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -62,13 +77,46 @@
       local.set $machine
       local.get $machine
       local.get $t1
-      i32.store $heap offset=8
+      i32.store $heap offset=16
       local.get $machine
-      local.get $t3
+      local.get $t5
+      i32.store $heap
+      local.get $machine
+      local.get $t4
       i32.store $heap offset=4
       local.get $machine
+      local.get $t3
+      i32.store $heap offset=8
+      local.get $machine
       local.get $t2
-      i32.store $heap
+      i32.store $heap offset=12
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=28
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=32
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=36
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=40
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=44
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=48
+      local.get $machine
+      i32.const 1
+      i32.store $heap offset=52
     ;; 21 |     add(&mut machine, 3)
       local.get $machine
       local.set $t1
@@ -79,191 +127,225 @@
       local.set $t1
     ;; 22 |     println(machine.tape.cells[0])
       local.get $machine
-      i32.load $heap offset=8
+      i32.const 4
+      i32.add
       local.set $t1
-      local.get $machine
-      i32.load $heap offset=4
+      local.get $t1
+      i32.const 0
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+      local.set $t2
+      i32.const 0
       local.set $t1
-      local.get $machine
+      local.get $t2
       i32.load $heap
       local.set $t1
       i32.const 0
       local.set $t2
-      local.get $t2
-      local.get $t1
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t1
-      local.get $t2
-      i32.const 4
-      i32.mul
-      i32.add
-      local.set $t1
-      local.get $t1
-      i32.load $heap offset=16
-      local.set $t1
-      local.get $machine
-      if
-        local.get $machine
-        i32.load $heap offset=8
-        local.set $t2
-        local.get $machine
-        i32.load $heap offset=4
-        local.set $t2
-        local.get $machine
-        i32.load $heap
-        local.set $machine
-        local.get $machine
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $machine
       local.get $t1
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 20 |     let mut machine = Machine {}
+      local.get $machine
+      if
+        local.get $machine
+        call $"release_value[Machine]"
+      end
+      i32.const 0
+      local.set $machine
     end
     local.get $t0
-    i32.const 24
+    i32.const 64
     i32.add
     global.set $stack
   )
-  (func $Tape.cells (result i32) (local $t1 i32) (local $t0 i32)
+  (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; 10 |     cells: List[i32] = [0]
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 40
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
     block
       i32.const 1
-      local.set $t0
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
+      local.set $t1
+      local.set $t2
+      local.set $t3
       local.get $t0
-      call $rt:list_buf
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.set $t4
+      local.get $t4
+      local.get $t3
+      i32.store $heap
+      local.get $t4
+      local.get $t2
+      i32.store $heap offset=4
+      local.get $t4
+      local.get $t1
+      i32.store $heap offset=8
+      local.get $t4
+      i32.const 1
+      i32.store $heap offset=12
+      local.get $t4
+      i32.const 1
+      i32.store $heap offset=16
+      local.get $t4
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t4
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t4
+      i32.const 1
+      i32.store $heap offset=28
+      i32.const 1
+      local.set $t1
+      local.get $t4
       local.set $t1
       local.get $t1
-      local.get $t0
-      i32.store $heap offset=4
-      local.get $t1
-      local.set $t0
-      local.get $t0
       i32.const 0
-      i32.store $heap offset=16
-      local.get $t0
-      i32.const 4
-      i32.add
-      local.set $t0
+      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t1
+      local.get $t4
+      i32.load $heap
+      local.set $t1
+      local.get $t4
+      i32.load $heap offset=4
+      local.set $t2
+      local.get $t4
+      i32.load $heap offset=8
+      local.set $t3
+      local.get $t4
+      local.get $t5
+      i32.store $heap
+      local.get $t4
+      local.get $t6
+      i32.store $heap offset=4
+      local.get $t4
+      local.get $t7
+      i32.store $heap offset=8
     end
     local.get $t1
+    local.get $t2
+    local.get $t3
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
   )
-  (func $add (param $machine i32) (param $amount i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64)
+  (func $add (param $machine i32) (param $amount i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
     ;; 17 |     machine.tape.cells[machine.tape.position] += amount
     block
       local.get $machine
-      i32.load $heap offset=4
+      i32.const 4
+      i32.add
       local.set $t0
       local.get $machine
       i32.load $heap
-      local.set $t1
-      local.get $t1
-      call $rt:list_unique
-      local.set $t1
+      local.set $machine
+      local.get $t0
       local.get $machine
-      local.get $t1
-      i32.store $heap
+      call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
+      local.set $machine
+      i32.const 0
+      local.set $t0
       local.get $machine
       i32.load $heap
-      local.set $t1
+      local.set $t0
       local.get $t0
-      local.set $t2
-      local.get $t2
-      local.get $t1
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t1
-      local.get $t2
-      i32.const 4
-      i32.mul
-      i32.add
-      local.set $t1
-      local.get $t1
-      i32.load $heap offset=16
-      local.set $t1
-      local.get $t1
       i64.extend_i32_s
-      local.set $t3
+      local.set $t1
       local.get $amount
       i64.extend_i32_s
-      local.set $t4
-      local.get $t3
-      local.get $t4
+      local.set $t2
+      local.get $t1
+      local.get $t2
       i64.add
-      local.set $t3
-      local.get $t3
+      local.set $t1
+      local.get $t1
       i64.const 2147483647
       i64.gt_s
-      local.get $t3
+      local.get $t1
       i64.const -2147483648
       i64.lt_s
       i32.or
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
-      local.get $t3
+      local.get $t1
       i32.wrap_i64
       local.set $amount
       local.get $machine
       i32.load $heap
-      local.set $machine
-      local.get $t0
-      local.get $machine
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $machine
-      local.get $t0
-      i32.const 4
-      i32.mul
-      i32.add
-      local.set $machine
+      local.set $t0
       local.get $machine
       local.get $amount
-      i32.store $heap offset=16
+      i32.store $heap
+      i32.const 0
+      local.set $machine
     end
   )
 )
 == @build: release
 (module
-  (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
+  (import "fixture" "release_value[Machine]" (func $"release_value[Machine]" (param i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 1))
-  (func $Machine.tape (result i32 i32) (local $t0 i32)
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (func $Machine.tape (result i32 i32 i32 i32)
     ;; 14 |     tape: Tape = Tape {}
+    global.get $forbid
     i32.const 1
-    call $rt:list_buf
-    local.tee $t0
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $t0
+    i32.add
+    global.set $forbid
     i32.const 0
-    i32.store $heap offset=16
-    i32.const 0
-    local.get $t0
+    call $Tape.cells
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $machine.tape.position i32) (local $machine.tape.cells i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 20 |     let mut machine = Machine {}
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 64
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 64
+    i32.sub
+    local.tee $t0
+    global.set $stack
     global.get $forbid
     i32.const 1
     i32.add
@@ -273,99 +355,169 @@
     i32.const -1
     i32.add
     global.set $forbid
-    local.set $machine.tape.cells
-    local.tee $machine.tape.position
-    ;; 21 |     add(&mut machine, 3)
-    local.get $machine.tape.cells
-    call $rt:list_unique
-    local.set $machine.tape.cells
-    local.tee $t0
-    local.get $machine.tape.cells
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $machine.tape.cells
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
     local.get $t0
-    i32.const 4
-    i32.mul
-    i32.add
-    i32.load $heap offset=16
-    i32.const 3
-    i32.add
-    local.set $t0
-    local.get $machine.tape.cells
-    local.get $machine.tape.position
-    i32.const 4
-    i32.mul
-    i32.add
+    i64.const 0
+    i64.store $heap
     local.get $t0
-    i32.store $heap offset=16
-    ;; 22 |     println(machine.tape.cells[0])
     i32.const 0
-    local.get $machine.tape.cells
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $machine.tape.cells
-    i32.load $heap offset=16
-    local.get $machine.tape.cells
-    if
-      local.get $machine.tape.cells
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $machine.tape.cells
-        call $rt:release_ref
-      end
-    end
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    ;; 21 |     add(&mut machine, 3)
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 3
+    call $add
+    ;; 22 |     println(machine.tape.cells[0])
+    local.get $t0
+    i32.const 12
+    i32.add
+    i32.const 0
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+    i32.load $heap
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i32]"
+    call $"println[i32]"
+    ;; 20 |     let mut machine = Machine {}
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[Machine]"
+    local.get $t0
+    i32.const 64
+    i32.add
+    global.set $stack
   )
-  (func $add (param $machine i32) (param $amount i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 17 |     machine.tape.cells[machine.tape.position] += amount
-    local.get $machine
-    i32.load $heap offset=4
-    local.tee $t0
-    local.get $machine
-    local.get $machine
-    i32.load $heap
-    call $rt:list_unique
-    i32.store $heap
-    local.get $machine
-    i32.load $heap
-    local.set $t1
-    local.tee $t2
-    local.get $t1
-    i32.load $heap offset=4
-    i32.ge_u
+  (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+    ;; 10 |     cells: List[i32] = [0]
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 40
+    i32.lt_u
     if
       call $rt:panic
       unreachable
     end
-    local.get $t1
+    global.get $stack
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 1
+    call $"impl[T] List[T].with_capacity[i32]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
     local.get $t2
-    i32.const 4
-    i32.mul
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 8
     i32.add
+    i32.const 0
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
     i32.load $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
+  )
+  (func $add (param $machine i32) (param $amount i32)
+    ;; 17 |     machine.tape.cells[machine.tape.position] += amount
+    local.get $machine
+    i32.const 4
+    i32.add
+    local.get $machine
+    i32.load $heap
+    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
+    local.tee $machine
+    i32.load $heap
     local.get $amount
     i32.add
     local.set $amount
     local.get $machine
-    i32.load $heap
-    local.get $t0
-    i32.const 4
-    i32.mul
-    i32.add
     local.get $amount
-    i32.store $heap offset=16
+    i32.store $heap
   )
 )

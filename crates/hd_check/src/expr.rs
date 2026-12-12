@@ -2135,6 +2135,58 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
+    /// An open integer literal key, written (`xs[0]`) or bound (`i` of
+    /// `for i in 0..+10`), whose receiver has one candidate on `tr` and
+    /// that candidate takes any key its bound allows, as
+    /// `impl[T, I < Unsigned] Index[I] for List[T]` does. Nothing else
+    /// fixes the key, so it takes the literal's default when the bound
+    /// holds for it, and else `usize`, the unsigned literal default
+    /// (`expr.index.trait.choice`, `expr.index.list.unsigned`). Fixing it
+    /// here, before the value and the `Out` are read, keeps those from
+    /// falling back on their own defaults, as a receiver whose elements
+    /// are still literals (`[+1, 2]`) would. Cost: one `Instantiations`
+    /// goal, cached for a closed receiver, and at most two solves.
+    pub(crate) fn literal_key_default(&mut self, tr: DefId, at: Ty, kt: Ty) -> StageResult<()> {
+        let pool = self.pool();
+        let key = self.infer.resolve(pool, self.resolved(kt));
+        let Some(kind) = self
+            .infer
+            .kind_of(pool, key)
+            .filter(|&k| k != VarKind::General)
+        else {
+            return Ok(());
+        };
+        if kind == VarKind::FloatLit {
+            return Ok(());
+        }
+        let t = self.resolved(self.infer.resolve(pool, at));
+        let t = self.ref_of(t).map_or(t, |(inner, _)| inner);
+        if self.bound_keys(tr, t).is_some() || !self.nominal(t) {
+            return Ok(());
+        }
+        let Ok(found) = self.instantiations(t, tr)? else {
+            return Ok(());
+        };
+        let [only] = &found.cands[..] else {
+            return Ok(());
+        };
+        let Some(open) = self.candidate_key(only) else {
+            return Ok(());
+        };
+        if !matches!(pool.get(self.infer.resolve(pool, open)), TyData::Infer(_)) {
+            return Ok(());
+        }
+        let unsigned = VarKind::IntLit.literal_default();
+        for d in [kind.literal_default(), unsigned].into_iter().flatten() {
+            let tref = self.op_tref(tr, t, Some(d));
+            if matches!(self.solve(tref)?, Answer::Holds { .. }) {
+                let _ = self.infer.unify(pool, key, d);
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// The keys, first trait arguments, of the clauses on `tr` that bound
     /// a parameter or opaque result `t`, read from the environment's
     /// index by self type (`expr.index.trait.choice`). A trait value's one
@@ -3158,6 +3210,7 @@ impl Ck<'_, '_> {
             self.index_receiver(br, bt, n)
         };
         self.open_key_choice(index, bt, (kt, key))?;
+        self.literal_key_default(index, bt, kt)?;
         if !self.op_fits(index, bt, Some(kt))? {
             let name = if mutable { "IndexMut" } else { "Index" };
             let msg = format!(

@@ -39,6 +39,14 @@ pub trait Integer < Num & Ord & BitAnd[Out = Self] & BitOr[Out = Self] & BitXor[
     fn to_u64(self) -> u64
     fn from_u64(n: u64) -> Self
 
+## The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
+## See [std-num.unsigned.trait](../../spec/std/num.md#r-std-num.unsigned.trait).
+pub trait Unsigned < Integer:
+    ## The value as a list index: itself on `usize`, widened from a narrower
+    ## type, and `usize`'s greatest value for a `u64` past it, which no list reaches.
+    ## See [std-num.unsigned.to-index](../../spec/std/num.md#r-std-num.unsigned.to-index).
+    fn to_index(self) -> usize
+
 ## The trait the built-in floating-point types implement: `Num` plus negation.
 ## See [trait.num.float](../../spec/lang/09-traits.md#r-trait.num.float).
 pub trait Float < Num & PartialOrd & Neg[Out = Self]
@@ -184,6 +192,31 @@ impl Integer for u64:
         self
     fn from_u64(n: u64) -> u64:
         n
+
+impl Unsigned for u8:
+    @inline(.Always)
+    fn to_index(self) -> usize:
+        usize(self)
+
+impl Unsigned for u16:
+    @inline(.Always)
+    fn to_index(self) -> usize:
+        usize(self)
+
+impl Unsigned for u32:
+    @inline(.Always)
+    fn to_index(self) -> usize:
+        usize(self)
+
+impl Unsigned for usize:
+    @inline(.Always)
+    fn to_index(self) -> usize:
+        self
+
+impl Unsigned for u64:
+    @inline(.Always)
+    fn to_index(self) -> usize:
+        if self > u64(usize::max_value()): usize::max_value() else: usize(self)
 
 impl Float for f32
 

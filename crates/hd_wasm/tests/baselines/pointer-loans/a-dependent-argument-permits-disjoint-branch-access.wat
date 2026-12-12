@@ -285,12 +285,12 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $other i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $pick i32) (local $alias i32) (local $t2 i32) (local $t3 i32) (local $t5 i32)
     ;; 26 |     for round in 0..4:
     block
@@ -392,20 +392,21 @@
           i32.const 65536
           i32.add
           local.set $t3
-          local.get $p
-          i32.load $heap
-          local.set $pick
           i32.const 0
-          local.get $pick
-          i32.load $heap offset=4
+          local.get $p
+          i32.load $heap offset=8
           i32.ge_u
           if
-            call $rt:panic
+            i32.const 237 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 256 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 2
+            call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $pick
-          i32.const 16
-          i32.add
+          local.get $p
+          i32.load $heap
           local.set $pick
         else
           local.get $other
@@ -458,20 +459,21 @@
           i32.const 65536
           i32.add
           local.set $t5
-          local.get $other
-          i32.load $heap
-          local.set $pick
           i32.const 0
-          local.get $pick
-          i32.load $heap offset=4
+          local.get $other
+          i32.load $heap offset=8
           i32.ge_u
           if
-            call $rt:panic
+            i32.const 237 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 256 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 2
+            call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $pick
-          i32.const 16
-          i32.add
+          local.get $other
+          i32.load $heap
           local.set $pick
         end
         local.get $alias

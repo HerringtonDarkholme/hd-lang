@@ -1,5 +1,8 @@
 # @dump: wat
 # @build: v8 release
+# expected: `total`'s code is copied into `sums`' loop, as it was before
+# `Index` on `List` took every unsigned width; its `to_index` call now
+# keeps the closure a call per row (#3069)
 # A closure's sub-body proves its own counted loop (#2175): `hd_opt::prove`
 # reads the storage rows of the loop's sub-body, and `xs` lives in no cell
 # there, so the element read has no bounds check.

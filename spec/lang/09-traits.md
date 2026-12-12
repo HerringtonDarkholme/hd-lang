@@ -2520,7 +2520,7 @@ pub trait Num < AnyVal & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self
 | r[trait.num.float] Float | `Float` | `Num`, `PartialOrd`, and `Neg[Out = Self]` |
 
 1. r[trait.num.module] `std.num` declares `Num`, `Integer`, and `Float`, with the supertraits in the table above.
-2. r[trait.num.sealed] The three traits are sealed. They stand for the built-in primitive number types only, and only the standard library implements them.
+2. r[trait.num.sealed] The three traits are sealed. They stand for the built-in primitive number types only, and only the standard library implements them. So is `std.num`'s `Unsigned < Integer`, of the unsigned integer types ([`std-num.unsigned.trait`](../std/num.md#r-std-num.unsigned.trait)).
 3. r[trait.num.not-newtypes] A newtype over a number, such as `type Meters(i64)`, and a library number type, such as a `BigInt`, are not `Num`. They implement the operator traits they need by hand.
 4. r[trait.num.members.std] `Num` declares `zero`, `one`, and `from_i64`. The other numeric methods, such as `checked_add` and `is_nan`, are stdlib-tier inherent methods of the number types.
 5. r[trait.num.zero-one] `T::zero()` and `T::one()` are the values 0 and 1 of `T`. A numeric literal never has a type parameter's type, so generic code builds constants from these functions.

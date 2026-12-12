@@ -4,6 +4,7 @@ Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and pa
 
 - [`Num`](#Num): The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
 - [`Integer`](#Integer): The trait every built-in integer type implements: `Num` plus a total order, the bitwise operators, and the shifts.
+- [`Unsigned`](#Unsigned): The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
 - [`Float`](#Float): The trait the built-in floating-point types implement: `Num` plus negation.
 - [`ParseNumberError`](#ParseNumberError): Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
 - [`TryFromIntError`](#TryFromIntError): An integer conversion failed because the value is outside the destination type's range.
@@ -70,6 +71,28 @@ fn min_value() -> Self
 ```
 
 The least value this integer type can hold.
+
+<a id="Unsigned"></a>
+## `Unsigned`
+
+```hd
+pub trait Unsigned < Integer:
+    fn to_index(self) -> usize
+```
+
+The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
+See [std-num.unsigned.trait](spec/std/num.md#r-std-num.unsigned.trait).
+
+<a id="Unsigned.to_index"></a>
+### `Unsigned.to_index`
+
+```hd
+fn to_index(self) -> usize
+```
+
+The value as a list index: itself on `usize`, widened from a narrower
+type, and `usize`'s greatest value for a `u64` past it, which no list reaches.
+See [std-num.unsigned.to-index](spec/std/num.md#r-std-num.unsigned.to-index).
 
 <a id="Float"></a>
 ## `Float`

@@ -3336,7 +3336,12 @@ impl<'s, 'a> Search<'s, 'a> {
             let (o, h) = self.supplied(key, cg, sealed.copy, row, depth, root)?;
             return Ok((o, h.saturating_add(heads)));
         }
-        if yes.is_empty() && maybes == 0 && !pool.has_infer(self_ty) {
+        // No head matches, and none can: a declared or primitive self type
+        // keeps its head whatever its variables become, so `Range[{integer}]:
+        // Unsigned` fails now, as rustc rejects a goal no impl's head unifies
+        // with. A bare variable, a tuple or a projection still waits.
+        let rigid = matches!(pool.get(self_ty), TyData::Adt(..) | TyData::Prim(_));
+        if yes.is_empty() && maybes == 0 && (rigid || !pool.has_infer(self_ty)) {
             let fails = Answer::Fails(Box::new(FailInfo {
                 leaf: cg,
                 chain: vec![],

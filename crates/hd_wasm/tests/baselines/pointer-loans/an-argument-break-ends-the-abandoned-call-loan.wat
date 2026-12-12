@@ -5,6 +5,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
@@ -104,12 +105,13 @@
             i32.const 0
             local.set $t3
             local.get $p
-            i32.load $heap
             local.set $t3
             local.get $t3
-            i32.load $heap offset=4
+            call $"impl[T] List[T].len[string]"
+            local.set $t5
+            i32.const 0
             local.set $t3
-            local.get $t3
+            local.get $t5
             i32.const 1
             i32.eq
             local.set $t3
@@ -217,7 +219,7 @@
       local.get $alias
       local.set $t4
       local.get $t4
-      i32.const 633 ;; &"after the loop"
+      i32.const 667 ;; &"after the loop"
       i32.const 14
       call $"impl Slots.push"
     ;; 26 |     for round in 0..2:
@@ -234,15 +236,15 @@
 (module
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 26 |     for round in 0..2:
     block
@@ -307,24 +309,24 @@
         i32.const 65536
         i32.add
         local.set $t4
-        local.get $p
-        i32.load $heap
-        local.set $t1
         i32.const 0
-        local.get $t1
-        i32.load $heap offset=4
+        local.get $p
+        i32.load $heap offset=8
         i32.ge_u
         if
-          call $rt:panic'1
+          i32.const 237 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 256 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t1
-        i32.const 16
-        i32.add
-        local.set $t1
         local.get $p
         i32.load $heap
-        i32.load $heap offset=4
+        local.set $t1
+        local.get $p
+        i32.load $heap offset=8
         i32.const 1
         i32.eq
         if
@@ -424,11 +426,11 @@
     i32.const 4128768
     i32.and
     if
-      call $rt:panic'2
+      call $rt:panic
       unreachable
     end
     local.get $alias
-    i32.const 557 ;; &"after the loop"
+    i32.const 667 ;; &"after the loop"
     i32.const 14
     return_call $"impl Slots.push"
   )

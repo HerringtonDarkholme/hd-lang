@@ -5,11 +5,11 @@
   (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[i32]" (func $"impl[T, 'a] Span[T, 'a].len[i32]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first (param $heap i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $at i32) (local $value i32) (local $cursor i32) (local $t0 i32) (local $self i32) (local $t3 i64) (local $t4 i64)
+  (func $first (param $heap i32) (result i32 i32) (local $self i32) (local $t1 i32) (local $at i32) (local $value i32) (local $cursor i32) (local $t0 i32) (local $t2 i64) (local $t3 i64)
     ;; 7 |     let mut cursor = heap.iter()
     global.get $stack
     global.get $stack_limit
@@ -32,7 +32,7 @@
       local.set $value
       local.set $at
       local.set $t1
-      local.set $t2
+      local.set $self
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -41,7 +41,7 @@
       i32.add
       local.set $cursor
       local.get $cursor
-      local.get $t2
+      local.get $self
       i32.store $heap
       local.get $cursor
       local.get $t1
@@ -81,27 +81,27 @@
           local.set $at
           local.get $heap
           i32.load $heap offset=12
-          local.set $self
-          local.get $self
+          local.set $value
+          local.get $value
           i32.const -2
           i32.gt_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self
+          local.get $value
           i32.const 1
           i32.add
-          local.set $self
+          local.set $value
           local.get $heap
           i32.const 12
           i32.add
-          local.set $value
-          local.get $value
-          i32.load $heap
           local.set $t1
+          local.get $t1
+          i32.load $heap
+          local.set $self
+          local.get $t1
           local.get $value
-          local.get $self
           i32.store $heap
           local.get $heap
           i32.load $heap
@@ -151,64 +151,65 @@
                 local.set $value
                 local.get $self
                 i32.load $heap offset=4
-                local.set $value
+                local.set $heap
                 local.get $self
                 i32.load $heap offset=8
                 local.set $heap
-                local.get $value
+                local.get $self
+                i32.load $heap
+                local.set $heap
+                local.get $self
+                i32.load $heap offset=4
+                local.set $heap
+                local.get $self
+                i32.load $heap offset=8
+                local.set $t1
+                local.get $heap
                 i64.extend_i32_u
-                local.set $t3
+                local.set $t2
                 local.get $at
                 i64.extend_i32_u
-                local.set $t4
-                local.get $t3
-                local.get $t4
-                i64.add
                 local.set $t3
+                local.get $t2
                 local.get $t3
+                i64.add
+                local.set $t2
+                local.get $t2
                 i64.const 4294967295
                 i64.gt_u
                 if
                   call $rt:panic'2
                   unreachable
                 end
-                local.get $t3
+                local.get $t2
                 i32.wrap_i64
-                local.set $value
-                local.get $self
-                i32.load $heap
-                local.set $heap
-                local.get $self
-                i32.load $heap offset=4
-                local.set $at
-                local.get $self
-                i32.load $heap offset=8
-                local.set $at
-                local.get $heap
-                i32.load $heap
                 local.set $heap
                 local.get $value
                 local.get $heap
-                i32.load $heap offset=4
-                i32.ge_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
+                call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+                local.set $heap
                 local.get $heap
-                local.get $value
-                i32.const 4
-                i32.mul
-                i32.add
                 local.set $value
-                local.get $value
-                i32.const 16
-                i32.add
-                local.set $value
+                i32.const 0
+                local.set $heap
               end
               br 0
             end
           end
+          local.get $self
+          if
+            local.get $self
+            i32.load $heap
+            local.set $heap
+            local.get $self
+            i32.load $heap offset=4
+            local.set $heap
+            local.get $self
+            i32.load $heap offset=8
+            local.set $self
+          end
+          i32.const 0
+          local.set $self
           br 0
         end
       end
@@ -245,20 +246,6 @@
     ;; 7 |     let mut cursor = heap.iter()
       i32.const 0
       local.set $value
-      local.get $self
-      if
-        local.get $self
-        i32.load $heap
-        local.set $heap
-        local.get $self
-        i32.load $heap offset=4
-        local.set $heap
-        local.get $self
-        i32.load $heap offset=8
-        local.set $self
-      end
-      i32.const 0
-      local.set $self
       i32.const 0
       local.set $heap
       local.get $cursor
@@ -296,11 +283,11 @@
   (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[i32]" (func $"impl[T, 'a] Span[T, 'a].len[i32]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first (param $heap i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $at i32) (local $value i32) (local $cursor i32) (local $t0 i32) (local $self i32) (local $t3 i64) (local $t4 i64)
+  (func $first (param $heap i32) (result i32 i32) (local $self i32) (local $t1 i32) (local $at i32) (local $value i32) (local $cursor i32) (local $t0 i32) (local $t2 i64) (local $t3 i64)
     ;; 7 |     let mut cursor = heap.iter()
     global.get $stack
     global.get $stack_limit
@@ -323,7 +310,7 @@
       local.set $value
       local.set $at
       local.set $t1
-      local.set $t2
+      local.set $self
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -332,7 +319,7 @@
       i32.add
       local.set $cursor
       local.get $cursor
-      local.get $t2
+      local.get $self
       i32.store $heap
       local.get $cursor
       local.get $t1
@@ -372,27 +359,27 @@
           local.set $at
           local.get $heap
           i32.load $heap offset=12
-          local.set $self
-          local.get $self
+          local.set $value
+          local.get $value
           i32.const -2
           i32.gt_u
           if
             call $rt:panic'2
             unreachable
           end
-          local.get $self
+          local.get $value
           i32.const 1
           i32.add
-          local.set $self
+          local.set $value
           local.get $heap
           i32.const 12
           i32.add
-          local.set $value
-          local.get $value
-          i32.load $heap
           local.set $t1
+          local.get $t1
+          i32.load $heap
+          local.set $self
+          local.get $t1
           local.get $value
-          local.get $self
           i32.store $heap
           local.get $heap
           i32.load $heap
@@ -442,64 +429,65 @@
                 local.set $value
                 local.get $self
                 i32.load $heap offset=4
-                local.set $value
+                local.set $heap
                 local.get $self
                 i32.load $heap offset=8
                 local.set $heap
-                local.get $value
+                local.get $self
+                i32.load $heap
+                local.set $heap
+                local.get $self
+                i32.load $heap offset=4
+                local.set $heap
+                local.get $self
+                i32.load $heap offset=8
+                local.set $t1
+                local.get $heap
                 i64.extend_i32_u
-                local.set $t3
+                local.set $t2
                 local.get $at
                 i64.extend_i32_u
-                local.set $t4
-                local.get $t3
-                local.get $t4
-                i64.add
                 local.set $t3
+                local.get $t2
                 local.get $t3
+                i64.add
+                local.set $t2
+                local.get $t2
                 i64.const 4294967295
                 i64.gt_u
                 if
                   call $rt:panic'2
                   unreachable
                 end
-                local.get $t3
+                local.get $t2
                 i32.wrap_i64
-                local.set $value
-                local.get $self
-                i32.load $heap
-                local.set $heap
-                local.get $self
-                i32.load $heap offset=4
-                local.set $at
-                local.get $self
-                i32.load $heap offset=8
-                local.set $at
-                local.get $heap
-                i32.load $heap
                 local.set $heap
                 local.get $value
                 local.get $heap
-                i32.load $heap offset=4
-                i32.ge_u
-                if
-                  call $rt:panic'3
-                  unreachable
-                end
+                call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+                local.set $heap
                 local.get $heap
-                local.get $value
-                i32.const 4
-                i32.mul
-                i32.add
                 local.set $value
-                local.get $value
-                i32.const 16
-                i32.add
-                local.set $value
+                i32.const 0
+                local.set $heap
               end
               br 0
             end
           end
+          local.get $self
+          if
+            local.get $self
+            i32.load $heap
+            local.set $heap
+            local.get $self
+            i32.load $heap offset=4
+            local.set $heap
+            local.get $self
+            i32.load $heap offset=8
+            local.set $self
+          end
+          i32.const 0
+          local.set $self
           br 0
         end
       end
@@ -536,20 +524,6 @@
     ;; 7 |     let mut cursor = heap.iter()
       i32.const 0
       local.set $value
-      local.get $self
-      if
-        local.get $self
-        i32.load $heap
-        local.set $heap
-        local.get $self
-        i32.load $heap offset=4
-        local.set $heap
-        local.get $self
-        i32.load $heap offset=8
-        local.set $self
-      end
-      i32.const 0
-      local.set $self
       i32.const 0
       local.set $heap
       local.get $cursor
@@ -583,15 +557,13 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T < Copy] List[T].span[i32]" (func $"impl[T < Copy] List[T].span[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T, 'a] Span[T, 'a].iter[i32]" (func $"impl[T, 'a] Span[T, 'a].iter[i32]" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $first (param $heap i32) (result i32 i32) (local $cursor.span.items i32) (local $cursor.span.start i32) (local $cursor.span.end i32) (local $cursor.at i32)
     ;; 7 |     let mut cursor = heap.iter()
     local.get $heap
-    call $"impl[T < Copy] List[T].span[i32]"
-    call $"impl[T, 'a] Span[T, 'a].iter[i32]"
+    call $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]"
     local.set $heap
     local.set $cursor.at
     local.set $cursor.span.end
@@ -611,27 +583,11 @@
           i32.sub
           i32.ge_u
           br_if 2
+          local.get $cursor.span.items
           local.get $cursor.span.start
           local.get $cursor.at
           i32.add
-          local.get $cursor.span.items
-          i32.load $heap
-          local.set $heap
-          local.tee $cursor.at
-          local.get $heap
-          i32.load $heap offset=4
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $heap
-          local.get $cursor.at
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.const 16
-          i32.add
+          call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
           local.set $heap
           br 1
         end

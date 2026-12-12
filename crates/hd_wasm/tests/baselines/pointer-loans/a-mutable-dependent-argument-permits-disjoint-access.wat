@@ -217,12 +217,11 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 27 |     observe(p.items.at(0), later(alias))
     local.get $p
@@ -292,24 +291,8 @@
       local.set $t2
     end
     local.get $p
-    local.get $p
-    i32.load $heap
-    call $rt:list_unique
-    i32.store $heap
-    local.get $p
-    i32.load $heap
-    local.set $p
     i32.const 0
-    local.get $p
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic'3
-      unreachable
-    end
-    local.get $p
-    i32.const 16
-    i32.add
+    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]"
     local.get $alias
     call $later
     local.tee $p

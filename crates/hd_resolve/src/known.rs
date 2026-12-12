@@ -795,6 +795,7 @@ impl KnownItems {
 /// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
 /// program that does not use it.
 pub const SEALED_BY_PATH: &[(&str, &str)] = &[
+    ("std.num", "Unsigned"),
     ("std.sync", "AtomicValue"),
     ("std.sync", "AtomicInt"),
     (SIMD_MODULE, "Lane"),

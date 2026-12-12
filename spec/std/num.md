@@ -185,6 +185,26 @@ fn narrow[N < Integer](n: u64) -> N:
 > A wrapping conversion would turn a bad range bound into a silent wrong
 > number.
 
+## Unsigned Integers
+
+`Unsigned` is the sealed trait of the unsigned integer types. A list
+index takes any of them through it:
+
+```text
+use std.num.Unsigned
+
+fn at[T, I < Unsigned](items: &List[T], i: I) -> &T:
+    &items[i]
+```
+
+| Rule | Member | Result |
+| --- | --- | --- |
+| r[std-num.unsigned.to-index] `to_index` | `fn to_index(self) -> usize` | the value as a list index |
+
+1. r[std-num.unsigned.trait] `std.num` declares `trait Unsigned < Integer`. It is sealed: `u8`, `u16`, `u32`, `u64`, and `usize` implement it, and only the standard library does.
+2. r[std-num.unsigned.exact] `to_index` returns the value itself on `usize` and the widened value on `u8`, `u16`, and `u32`. On `u64`, a value past `usize`'s range gives `usize`'s greatest value, which no list length reaches, so the index is out of bounds rather than an overflow.
+3. r[std-num.unsigned.index] `List[T]` implements `Index[I]`, `IndexMut[I]`, and `IndexSet[I, T]` for every `I < Unsigned`, with one bounds check on `key.to_index()` ([`expr.index.list.unsigned`](../lang/05-expressions.md#r-expr.index.list.unsigned)).
+
 ## Bit Counts
 
 The bit counts read the two's-complement form of an integer:
