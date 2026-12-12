@@ -25,7 +25,7 @@ pub fn main!() -> void $ Console + Clock:
     for item in 0..2000:
         items.push(item)
     count := items.len()
-    values := map_join!(items, count, fn!(item: usize) -> usize: item + 1)
+    values := map_join!(items.clone(), count, fn!(item: usize) -> usize: item + 1)
     assert_equal(values.len(), 2000, reason="one value per item")
     for item in 0..2000:
         assert_equal(values[item], item + 1, reason="results keep input order")

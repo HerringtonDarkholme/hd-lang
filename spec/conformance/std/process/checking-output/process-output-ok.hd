@@ -44,8 +44,8 @@ tests:
             reason="serving a reply does not change the caller's value",
         )
         assert_equal(
-            process.received(),
-            [*command],
+            &process.received(),
+            &[(*command).clone()],
             reason="the neutral provider still sees the whole command",
         )
 
@@ -55,7 +55,7 @@ tests:
         process.reply("good", .Ok(ProcessOutput { stdout: "ok" }))
         $.with(Process=process):
             assert_equal(
-                run!(*Command::new("tool")),
+                run!((*Command::new("tool")).clone()),
                 .Err(
                     ProcessError.Exited(
                         ProcessOutput {
@@ -69,12 +69,12 @@ tests:
                 reason="free run rejects a nonzero exit",
             )
             assert_equal(
-                run!(*Command::new("good")),
+                run!((*Command::new("good")).clone()),
                 .Ok(ProcessOutput { stdout: "ok", program: "good" }),
                 reason="free run accepts zero",
             )
             assert_equal(
-                run!(*Command::new("missing")),
+                run!((*Command::new("missing")).clone()),
                 .Err(ProcessError.NotFound(program="missing")),
                 reason="start errors pass through",
             )

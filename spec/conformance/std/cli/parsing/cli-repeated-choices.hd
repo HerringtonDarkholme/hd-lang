@@ -8,17 +8,25 @@ tests:
     it("repeated options keep ordered values and the last value"):
         parser := ArgParser::new("tool").arg(Arg { name: "exclude", short: 'x', repeated: true })
         parsed := parser.parse(["-x", "a", "--exclude=b", "-x", "c"]).expect("repeat allowed")
-        assert_equal(parsed.values("exclude"), ["a", "b", "c"], reason="all values in input order")
         assert_equal(
-            parsed.value("exclude"),
+            parsed.clone().values("exclude"),
+            ["a", "b", "c"],
+            reason="all values in input order",
+        )
+        assert_equal(
+            parsed.clone().value("exclude"),
             .Some("c"),
             reason="last-value accessor stays compatible",
         )
-        assert_equal(parsed.values("missing"), [], reason="absent and undeclared have no values")
-        let mut copy = parsed.values("exclude")
+        assert_equal(
+            parsed.clone().values("missing"),
+            [],
+            reason="absent and undeclared have no values",
+        )
+        let mut copy = parsed.clone().values("exclude")
         copy.push("changed")
         assert_equal(
-            parsed.values("exclude"),
+            parsed.clone().values("exclude"),
             ["a", "b", "c"],
             reason="private buffers do not escape",
         )
@@ -32,7 +40,7 @@ tests:
         )
         parsed := parser.parse(["-o", "a"]).expect("one value")
         assert_equal(
-            parsed.values("out"),
+            parsed.clone().values("out"),
             ["a"],
             reason="single-valued options still expose a list",
         )
@@ -43,11 +51,15 @@ tests:
             .arg(Arg { name: "mode", kind: .Positional, choices: ["read", "write"] })
         parsed := parser.parse(["--format=json", "-f", "markdown", "read"]).expect("allowed values")
         assert_equal(
-            parsed.values("format"),
+            parsed.clone().values("format"),
             ["json", "markdown"],
             reason="each occurrence is retained",
         )
-        assert_equal(parsed.values("mode"), ["read"], reason="named positional values are exposed")
+        assert_equal(
+            parsed.clone().values("mode"),
+            ["read"],
+            reason="named positional values are exposed",
+        )
         assert_equal(
             parser.parse(["--format=html"]),
             .Err(CliError.InvalidValue("format", "expected json or markdown, got html")),
@@ -99,7 +111,7 @@ tests:
             .arg(Arg { name: "exclude", short: 'x', repeated: true })
             .parse(args)
             .expect("many values")
-        values := parsed.values("exclude")
+        values := parsed.clone().values("exclude")
         assert_equal(values.len(), 2000, reason="one in-place append per occurrence")
         assert_equal(values[0], "0", reason="first")
         assert_equal(values[1999], "1999", reason="last")

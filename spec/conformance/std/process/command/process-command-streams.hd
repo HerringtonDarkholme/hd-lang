@@ -15,9 +15,9 @@ tests:
         assert_equal(command.stdout, .Some(.Append(Path("out"))))
         assert_equal(command.stderr, .Some(.Inherit))
         other := Command::new("tool").stdout(.Append(Path("out"))).stderr(.Inherit)
-        assert_equal(*command, *other)
+        assert_equal(&*command, &*other)
         _ := other.stderr(.Null)
-        assert_equal(*command == *other, false)
+        assert_equal(&*command == &*other, false)
 
     it("the scripted provider records output and status destinations"):
         process := ScriptedProcess::new()
@@ -30,10 +30,10 @@ tests:
                 .run!()
                 .expect("scripted output")
             assert_equal(Command::new("tool").stdout(.Null).stderr(.Inherit).status!(), .Ok(7))
-        assert_equal(process.received()[0].stdout, .Some(.Append(Path("both"))))
-        assert_equal(process.received()[0].stderr, .Some(.Append(Path("both"))))
-        assert_equal(process.received_status()[0].stdout, .Some(.Null))
-        assert_equal(process.received_status()[0].stderr, .Some(.Inherit))
+        assert_equal(&process.received()[0].stdout, &.Some(.Append(Path("both"))))
+        assert_equal(&process.received()[0].stderr, &.Some(.Append(Path("both"))))
+        assert_equal(&process.received_status()[0].stdout, &.Some(.Null))
+        assert_equal(&process.received_status()[0].stderr, &.Some(.Inherit))
 
     it("an output grant refusal is matchable and names its path"):
         error := ProcessError.OutputNotGranted(path="logs/denied")

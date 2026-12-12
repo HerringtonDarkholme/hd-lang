@@ -44,11 +44,11 @@ tests:
             println(Label { text: "hello" })
         assert_equal(conversions, 1, reason="the value is converted once")
         assert_equal(streamed, 0, reason="println uses to_string rather than Display.write")
-        assert_equal(console.chunks, ["hello\n"], reason="text and newline share one raw write")
+        assert_equal(&console.chunks, &["hello\n"], reason="text and newline share one raw write")
 
     it("empty values and existing newlines keep one write per call"):
         console := box(RecordingConsole { chunks: [] })
         $.with(Console=console):
             println("")
             println("line\n")
-        assert_equal(console.chunks, ["\n", "line\n\n"], reason="raw text is unchanged")
+        assert_equal(&console.chunks, &["\n", "line\n\n"], reason="raw text is unchanged")
