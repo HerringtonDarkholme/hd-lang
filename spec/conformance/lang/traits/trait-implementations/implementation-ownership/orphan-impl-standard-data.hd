@@ -5,5 +5,5 @@ use std.hash.Hasher
 use std.meta.TypeId
 
 impl Hash for TypeId: # diagnostic: orphan-impl
-    fn hash[H < Hasher](&self, hasher: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, hasher: &mut H) -> void:
         0.hash(hasher)

@@ -2472,7 +2472,7 @@ See also: [Dynamic Trait Values](09-traits.md#dynamic-trait-values),
 ```text
 pub type ExitCode(u8)
 
-pub trait Termination:
+pub trait Termination < ?Copy:
     fn report(self) -> ExitCode
 ```
 

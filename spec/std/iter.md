@@ -439,9 +439,10 @@ fn indexed(items: List[i32]) -> List[(usize, i32)]:
 2. r[std-iter.collect.string.empty] An empty character cursor collects to the empty string.
 3. r[std-iter.collect.string.stop] String collection stops at the first `.None` and accepts any `I < ?Copy & Iterator[char]`.
 4. r[std-iter.collect.string.cost] Collection takes amortized linear time in the emitted bytes and uses one growing output buffer, excluding source advancement costs.
-5. r[std-iter.list.enumerate.borrow] The inherent `List[T].enumerate(&self) -> Enumerate[ListIter[T], T]` is equivalent to `self.iter().enumerate()`.
-6. r[std-iter.list.enumerate.snapshot] It holds the list's snapshot at creation and yields `(index, item)` pairs in order, starting with the `usize` index zero.
-7. r[std-iter.list.enumerate.lazy] Construction takes constant time and advances no cursor; subsequent calls use the existing `Enumerate` state.
+5. r[std-iter.list.iter.borrow] The inherent `List[T].iter(&self) -> ListIter[T]` is equivalent to `Iterable::[T]::iter(*self)`. It takes the list's address, so `xs.iter()` does not move `xs`; `for` still calls the `Iterable` implementation.
+6. r[std-iter.list.enumerate.borrow] The inherent `List[T].enumerate(&self) -> Enumerate[ListIter[T], T]` is equivalent to `self.iter().enumerate()`.
+7. r[std-iter.list.enumerate.snapshot] It holds the list's snapshot at creation and yields `(index, item)` pairs in order, starting with the `usize` index zero.
+8. r[std-iter.list.enumerate.lazy] Construction takes constant time and advances no cursor; subsequent calls use the existing `Enumerate` state.
 
 > **Why.** String collection follows Rust's `FromIterator<char>` and writes through the existing UTF-8 builder without per-character strings.
 > The protocol has no size hint; its output buffer therefore grows amortized.

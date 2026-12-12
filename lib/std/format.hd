@@ -715,7 +715,7 @@ impl[K < Debug & Eq & Hash, V < Debug] Debug for Map[K, V]:
 # `Debug` writes for `value` (spec/std/format.md#r-std-format.debug.render).
 ## Returns the text that `Debug` writes for `value`: stable, field by field, multi-line, and consistently indented.
 ## See [std-format.debug.render](../../spec/std/format.md#r-std-format.debug.render).
-pub fn debug[T < Debug](value: T) -> string:
+pub fn debug[T < ?Copy & Debug](value: T) -> string:
     # Boxed because Debug builder values store the writer in pointer fields.
     out := box(DebugWriter { parts: [], limited: false, pretty: false, depth: 0, active: [] })
     value.debug(out)
@@ -731,7 +731,7 @@ pub fn debug[T < Debug](value: T) -> string:
 ## Prints each value's debug text with its call site, for troubleshooting.
 ## See [module.dbg.declaration](../../spec/lang/10-modules.md#r-module.dbg.declaration).
 @track_caller
-pub fn dbg[Args < Tuple](values...: Args) -> void:
+pub fn dbg[Args < ?Copy & Tuple](values...: Args) -> void:
     at := Location::caller()
     if !at.in_root_package():
         return
@@ -750,7 +750,7 @@ pub fn dbg[Args < Tuple](values...: Args) -> void:
 # element's text, laid out after the head's width (r-module.dbg.layout).
 # As a `@track_caller` function it passes `dbg`'s record on to `debug_texts`.
 @track_caller
-fn dbg_lines[Args < Tuple](place: string, heads: List[string], values: Args) -> void:
+fn dbg_lines[Args < ?Copy & Tuple](place: string, heads: List[string], values: Args) -> void:
     let mut columns: List[usize] = []
     for head in heads:
         columns.push(head.len())
@@ -788,7 +788,7 @@ fn dbg_source(text: string) -> string:
 ## See [module.dbg.texts](../../spec/lang/10-modules.md#r-module.dbg.texts).
 @track_caller
 @intrinsic("debug_texts")
-fn debug_texts[Args < Tuple](values: Args, columns: List[usize]) -> List[string]:
+fn debug_texts[Args < ?Copy & Tuple](values: Args, columns: List[usize]) -> List[string]:
     panic("intrinsic")
 
 # Writes one `dbg` line to the program's debug output, which is no effect and

@@ -1020,14 +1020,14 @@ fn rotate(ring: &mut Ring) -> i32:
 `std.ops` declares them in this shape:
 
 ```text
-pub trait Index[K] < ?Copy:
+pub trait Index[K < ?Copy] < ?Copy:
     type Out
     fn index(&self, key: K) -> &Self::Out
 
-pub trait IndexMut[K] < ?Copy & Index[K]:
+pub trait IndexMut[K < ?Copy] < ?Copy & Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 
-pub trait IndexSet[K, V < ?Copy] < ?Copy:
+pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
     fn index_set(&mut self, key: K, value: V) -> void
 ```
 
@@ -1269,11 +1269,11 @@ fn badge(count: Cell[i32]) -> string:
 `std.ops` declares them in this shape:
 
 ```text
-pub trait Apply:
+pub trait Apply < ?Copy:
     type Out
     fn apply(self) -> Self::Out
 
-pub trait Update[V]:
+pub trait Update[V < ?Copy] < ?Copy:
     fn update(&mut self, value: V) -> void
 ```
 
@@ -1965,11 +1965,11 @@ fn net(price: Money, refund: Money) -> Money:
 unary ones without the argument:
 
 ```text
-pub trait Add[Rhs = Self]:
+pub trait Add[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 
-pub trait Neg:
+pub trait Neg < ?Copy:
     type Out
     fn neg(self) -> Self::Out
 ```
