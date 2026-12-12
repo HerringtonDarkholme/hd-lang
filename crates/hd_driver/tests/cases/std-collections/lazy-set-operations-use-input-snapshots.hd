@@ -1,9 +1,9 @@
 # @dump: wat
 # @build: v8 release
-# @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for Union[T].next
-# @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for Intersection[T].next
-# @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for Difference[T].next
-# @helper: std/collections.set/impl[T < Eq & Hash] Iterator[T] for SymmetricDifference[T].next
+# @helper: std/collections.set/impl[T, 'a] Iterator[T] for Union[T, 'a].next
+# @helper: std/collections.set/impl[T, 'a] Iterator[T] for Intersection[T, 'a].next
+# @helper: std/collections.set/impl[T, 'a] Iterator[T] for Difference[T, 'a].next
+# @helper: std/collections.set/impl[T, 'a] Iterator[T] for SymmetricDifference[T, 'a].next
 # @helper: std/collections.set/impl[T < Eq & Hash] Set[T].difference
 # @helper: std/collections.set/impl[T < Eq & Hash] Set[T].symmetric_difference
 # expected: next walks existing cursors and tests membership without building a result set.

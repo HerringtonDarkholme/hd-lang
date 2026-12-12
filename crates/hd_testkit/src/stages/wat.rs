@@ -45,7 +45,11 @@ use super::{Build, Program};
 #[must_use]
 pub fn wat_for(p: &Program, at: Build) -> String {
     // Build once: selection costs O(S log S + F log S), with O(S) space.
-    let selected: BTreeSet<&str> = p.helpers.iter().map(String::as_str).collect();
+    let selected: Selected<'_> = p
+        .helpers
+        .iter()
+        .map(|h| (unbounded(h), h.as_str()))
+        .collect();
     let (prefix, case) = if at.std {
         ("std/rt_tests.stage_case/", super::own::STD_CASE.to_owned())
     } else {
@@ -97,7 +101,10 @@ pub fn wat_for(p: &Program, at: Build) -> String {
                 .instruction_origins
                 .as_slice();
             let unresolved = match &dev {
-                Some(_) => unemitted(&missed.iter().copied().collect(), functions),
+                Some(_) => {
+                    let missed = missed.iter().map(|&h| (unbounded(h), h)).collect();
+                    unemitted(&missed, functions)
+                }
                 None => missed.clone(),
             };
             let unknown: Vec<String> = unresolved
@@ -606,31 +613,68 @@ fn static_label(data: &StaticData, module: &Module) -> String {
     }
 }
 
+/// The `@helper` selectors, keyed by their [`unbounded`] form, each with
+/// the text the case wrote.
+type Selected<'a> = BTreeMap<String, &'a str>;
+
 /// `@helpers` keeps its short runtime names and accepts an exact item
 /// path for an ordinary function; it never expands a call graph.
-fn selected_whole(selected: &BTreeSet<&str>, item: Option<&str>, name: &str) -> bool {
-    selector(item, name).is_some_and(|s| selected.contains(s.as_str()))
+fn selected_whole(selected: &Selected<'_>, item: Option<&str>, name: &str) -> bool {
+    selector(item, name).is_some_and(|s| selected.contains_key(&s))
 }
 
-/// The `@helper` name of a function: its item path, or a runtime
-/// helper's short name without `rt:`.
+/// The `@helper` name of a function: its item path without its generic
+/// parameters' bounds, or a runtime helper's short name without `rt:`.
 fn selector(item: Option<&str>, name: &str) -> Option<String> {
     match item {
-        Some(item) => Some(item.to_owned()),
+        Some(item) => Some(unbounded(item)),
         None => short_name(name).strip_prefix("rt:").map(str::to_owned),
     }
 }
 
-/// The selectors no function of `functions` answers to, in order. One
-/// pass over the functions, O(F log S).
-fn unemitted<'a>(selected: &BTreeSet<&'a str>, functions: &[FunctionOrigins]) -> Vec<&'a str> {
+/// `path` without the bounds of the generic parameters it declares:
+/// `impl[K < Eq & Hash, V] Map[K, V].keys` is `impl[K, V] Map[K, V].keys`.
+/// A selector names its function by the parameters and the type, so a
+/// relaxed or added bound changes no case's header. A bound is the text
+/// from ` < ` to the next `,` or `]` at its own bracket depth. O(n).
+fn unbounded(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    // The bracket depth a bound being skipped started at, if any.
+    let mut skip: Option<u32> = None;
+    let mut depth = 0u32;
+    let mut rest = path;
+    while let Some(c) = rest.chars().next() {
+        if skip.is_none() && rest.starts_with(" < ") {
+            skip = Some(depth);
+            rest = &rest[3..];
+            continue;
+        }
+        match c {
+            '[' => depth += 1,
+            ']' | ',' if skip == Some(depth) => skip = None,
+            _ => {}
+        }
+        if c == ']' {
+            depth = depth.saturating_sub(1);
+        }
+        if skip.is_none() {
+            out.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+/// The selectors no function of `functions` answers to, as the case wrote
+/// them, in order. One pass over the functions, O(F log S).
+fn unemitted<'a>(selected: &Selected<'a>, functions: &[FunctionOrigins]) -> Vec<&'a str> {
     let mut missed = selected.clone();
     for f in functions {
         if let Some(s) = selector(f.item.as_deref(), &f.name) {
-            missed.remove(s.as_str());
+            missed.remove(&s);
         }
     }
-    missed.into_iter().collect()
+    missed.into_values().collect()
 }
 
 /// The report of a selector that names no emitted function, even in a dev
@@ -999,12 +1043,14 @@ fn strip_custom(wasm: &[u8]) -> (Vec<u8>, Vec<(u64, u64)>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Names, function_names, selected_whole, short_name};
-    use std::collections::BTreeSet;
+    use super::{Names, Selected, function_names, selected_whole, short_name, unbounded};
 
     #[test]
     fn whole_function_selection_requires_an_exact_item_path() {
-        let selected = BTreeSet::from(["enc", "std/hash/hash_integer"]);
+        let selected: Selected<'_> = ["enc", "std/hash/hash_integer"]
+            .into_iter()
+            .map(|h| (unbounded(h), h))
+            .collect();
         assert!(selected_whole(&selected, None, "rt:enc#7"));
         assert!(selected_whole(
             &selected,
@@ -1027,6 +1073,24 @@ mod tests {
             Some("std/hash/hash_integer_extra"),
             "std/hash/hash_integer_extra#0",
         ));
+    }
+
+    #[test]
+    fn a_selector_names_a_function_whatever_its_bounds() {
+        let keys = "std/collections.map/impl[K, V] Map[K, V].keys";
+        assert_eq!(
+            unbounded("std/collections.map/impl[K < Eq & Hash, V] Map[K, V].keys"),
+            keys
+        );
+        assert_eq!(
+            unbounded("std/collections.map/impl[K < ?Copy & Eq & Hash, V < ?Copy] Map[K, V].keys"),
+            keys
+        );
+        assert_eq!(
+            unbounded("std/iter/impl[I < Iterable[T], T < ?Copy] Iterator[T] for Chain[I].next"),
+            "std/iter/impl[I, T] Iterator[T] for Chain[I].next"
+        );
+        assert_eq!(unbounded("std/hash/hash_integer"), "std/hash/hash_integer");
     }
 
     #[test]

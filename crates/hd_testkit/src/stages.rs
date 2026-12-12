@@ -187,7 +187,9 @@ impl Program {
 /// provider (`module.host.package.c-types`); `@helpers` selects functions the `wat`
 /// view prints whole, by short runtime name or exact ordinary item path,
 /// without following their calls, and `@helper` selects one item path
-/// that holds spaces, as a method's does. `@file` begins a virtual module;
+/// that holds spaces, as a method's does. A path matches whatever bounds
+/// its generic parameters carry: `impl[T] List[T].any` names
+/// `impl[T < ?Copy] List[T].any`. `@file` begins a virtual module;
 /// subsequent lines belong to it until the next `@file`. Main defaults to
 /// `main.hd`. `@repl: N` makes the case REPL input `N` of a session whose
 /// earlier inputs each begin at `@input: K`, numbered 1 up, as `@file`
