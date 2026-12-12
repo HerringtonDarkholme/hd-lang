@@ -1,6 +1,7 @@
 # expect-stdout: 1
 use std.testing.assert_equal
 
+@derive(Clone)
 struct File:
     old_path: string
     new_path: string
@@ -23,7 +24,7 @@ struct Parser:
 
 impl Parser:
     fn finish(&mut self) -> List[File]:
-        [self.current]
+        [self.current.clone()]
 
 fn parse() -> List[File]:
     let mut parser = Parser {}
@@ -32,7 +33,7 @@ fn parse() -> List[File]:
 pub fn main() -> void $ Console:
     items := parse()
     assert_equal(items.len(), 1, reason="one returned value")
-    file := items[0]
+    file := &items[0]
     assert_equal(file.old_path, "old-path", reason="old path copied")
     assert_equal(file.new_path, "new-path", reason="new path copied")
     assert_equal(file.header_lines.len(), 1, reason="header list copied")

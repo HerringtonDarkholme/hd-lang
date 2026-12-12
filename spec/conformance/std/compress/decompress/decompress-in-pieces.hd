@@ -21,7 +21,7 @@ fn sample() -> List[u8]:
         block.push(u8(x >> 16))
     let mut out: List[u8] = []
     for k in 0..5:
-        out.extend(block.clone())
+        out.extend(block)
         block[k * 100] = block[k * 100] ^ 1
         for i in 0..30000 + k:
             out.push(u8(97 + i % 7))

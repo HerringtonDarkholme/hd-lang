@@ -13,10 +13,10 @@ impl Named for User:
 fn keep[T < 'static](value: T) -> *mut T:
     box(value)
 
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 
-fn label[N < Named & 'static](value: N) -> fn() -> string:
+fn label[N < Named & 'static & Copy](value: N) -> fn() -> string:
     fn() -> string: value.name()
 
 fn forward[T < ?Copy & 'static](value: T) -> *mut T:

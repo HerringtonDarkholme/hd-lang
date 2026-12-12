@@ -17,6 +17,6 @@ fn fill(n: usize) -> List[usize]:
 fn bump(counts: &mut List[i32]) -> void:
     counts[1] += twice(5)
 
-fn put[T](xs: &mut List[T], k: usize, v: T) -> void:
+fn put[T < Copy](xs: &mut List[T], k: usize, v: T) -> void:
     xs[k] = v
     xs.push(v)

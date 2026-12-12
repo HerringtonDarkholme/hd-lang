@@ -3,7 +3,7 @@
 # Spec 09 Recovering A Concrete Type: trait.downcast.shared-local-reference, trait.downcast.copy-through-reference.
 use std.meta.Inspectable
 
-fn recover[T < Inspectable](value: &dyn Inspectable) -> T?:
+fn recover[T < Inspectable & Copy](value: &dyn Inspectable) -> T?:
     match value.downcast_ref::[T]():
         .Some(found) => .Some(*found)
         .None => .None

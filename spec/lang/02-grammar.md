@@ -775,10 +775,10 @@ fn keep[T, N < const usize](value: Fixed[T, N]) -> Fixed[T, N]:
 
 ```hd
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Tagged:
-    fn tag(self) -> string
+    fn tag(&self) -> string
 
 fn label[T < Named & Tagged](value: T) -> string:
     value.name() + value.tag()   # T implements both traits

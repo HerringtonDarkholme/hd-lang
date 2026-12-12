@@ -2373,7 +2373,7 @@ impl[T < ?Copy & Deserialize] Deserialize for List[T]:
         .Ok(found)
 
 # Keep handwritten Serialize: write the collection wire form rather than backing storage.
-impl[K < ?Copy & Eq & Hash & MapKey, V < ?Copy & Serialize] Serialize for Map[K, V]:
+impl[K < Copy & Eq & Hash & MapKey, V < ?Copy & Serialize] Serialize for Map[K, V]:
     fn regular() -> bool:
         K::distinct() && V::regular()
 
@@ -2385,7 +2385,7 @@ impl[K < ?Copy & Eq & Hash & MapKey, V < ?Copy & Serialize] Serialize for Map[K,
         out.end_map()
 
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
-impl[K < ?Copy & Eq & Hash & MapKey, V < ?Copy & Deserialize] Deserialize for Map[K, V]:
+impl[K < Copy & Eq & Hash & MapKey, V < ?Copy & Deserialize] Deserialize for Map[K, V]:
     fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Map[K, V], R::Error]:
         input.begin_map()?
         let mut found: Map[K, V] = {}
@@ -2402,7 +2402,7 @@ impl[K < ?Copy & Eq & Hash & MapKey, V < ?Copy & Deserialize] Deserialize for Ma
 # A set is a list of its elements in its iteration order
 # (r-std-serde.std.set-elements).
 # Keep handwritten Serialize: write the collection wire form rather than backing storage.
-impl[T < Eq & Hash & Serialize] Serialize for Set[T]:
+impl[T < Copy & Eq & Hash & Serialize] Serialize for Set[T]:
     fn regular() -> bool:
         T::regular()
 
@@ -2414,7 +2414,7 @@ impl[T < Eq & Hash & Serialize] Serialize for Set[T]:
 
 # A repeated element keeps one entry (r-std-serde.std.set-elements).
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
-impl[T < Eq & Hash & Deserialize] Deserialize for Set[T]:
+impl[T < Copy & Eq & Hash & Deserialize] Deserialize for Set[T]:
     fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Set[T], R::Error]:
         input.begin_list()?
         let mut found: Set[T] = Set::new()

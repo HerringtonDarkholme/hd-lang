@@ -17,7 +17,7 @@ use std.meta.{Structure, UnionType, Walker, Source, Variant, Field, Members, Key
 
 # The compiler-known marker for a value that copies
 # (spec/lang/13-values-and-references.md#copy). A prelude name.
-## Marks a type whose values copy. The compiler answers it from the type's structure: every type is `Copy` but a `&mut T`, a type declared `impl !Copy`, a type parameter declared `?Copy`, and a type that holds one by value. A type parameter is `Copy` unless it is declared `?Copy`. No code implements it.
+## Marks a type whose values copy. The compiler answers it from the type's structure: every type is `Copy` but a `&mut T`, a type declared `impl !Copy`, a type parameter without a `Copy` bound, and a type that holds one by value. A type parameter is `Copy` only when a bound says so. No code implements it.
 ## See [ref.copy.marker](../../../spec/lang/13-values-and-references.md#r-ref.copy.marker).
 pub trait Copy:
     pass
@@ -34,7 +34,7 @@ pub trait Clone < ?Copy:
 # The `clone` of a `Copy` type with no `Clone` implementation of its own
 # (r-ref.clone.copy). The compiler selects it for such a type; nothing
 # calls it by name.
-fn copy_clone[T](value: &T) -> T:
+fn copy_clone[T < Copy](value: &T) -> T:
     *value
 
 ## The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
@@ -223,7 +223,7 @@ impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E]:
 # Maps are equal when they have the same keys, each with an equal value, in
 # any order (spec/lang/05-expressions.md#r-expr.eq.map-order).
 # Keep handwritten Eq: compare logical entries rather than backing storage.
-impl[K < Eq & Hash, V < ?Copy & Eq] Eq for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy & Eq] Eq for Map[K, V]:
     fn eq(&self, other: &Map[K, V]) -> bool:
         if self.len() != other.len():
             return false

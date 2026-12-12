@@ -63,5 +63,5 @@ tests:
 
     it("a PNG chunk's CRC covers its type and its data"):
         kind := text("IEND")
-        assert(chunk_ok(kind.clone(), [], 0xae426082), reason="the IEND chunk's stored CRC")
+        assert(chunk_ok(kind, [], 0xae426082), reason="the IEND chunk's stored CRC")
         assert(!chunk_ok(kind, [0], 0xae426082), reason="one more byte changes it")

@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve[u8]" (func $"impl[T] List[T].reserve[u8]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].reserve[u8]" (func $"impl[T < Copy] List[T].reserve[u8]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $either (param $out i32) (param $value i32) (local $t0 i32) (local $t1 i32)
@@ -56,7 +56,7 @@
       else
         local.get $out
         i32.const 1
-        call $"impl[T] List[T].reserve[u8]"
+        call $"impl[T < Copy] List[T].reserve[u8]"
       end
     end
   )

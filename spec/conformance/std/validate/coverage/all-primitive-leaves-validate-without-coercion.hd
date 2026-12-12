@@ -3,7 +3,7 @@ use std.meta.Structure
 use std.testing.{assert, assert_equal}
 use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
 
-fn same[T < Validate & Eq & Debug](value: T) -> void:
+fn same[T < Validate & Eq & Debug & Copy](value: T) -> void:
     assert_equal(value.validated().expect("valid leaf"), value, reason="leaf returns unchanged")
 pub fn main() -> void:
     same(" é ")

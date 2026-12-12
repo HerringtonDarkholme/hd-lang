@@ -1,0 +1,8 @@
+# test: a type parameter without a `Copy` bound is no argument for a `Copy` parameter
+# Spec 13 Copy: ref.copy.generic.argument, ref.copy.generic.explicit; `pass_on`'s
+# `T` has no `Copy` bound, so `need`'s inferred argument `T` is not `Copy`.
+fn need[T < Copy](x: T) -> T:
+    x
+
+fn pass_on[T](x: T) -> T:
+    need(x) # diagnostic: unsatisfied-trait-bound

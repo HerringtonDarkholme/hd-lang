@@ -4,7 +4,7 @@
 struct Holder[T]:
     value: T
 
-impl[T < Display & 'static] Holder[T]:
+impl[T < Display & 'static & Copy] Holder[T]:
     fn describe(&self) -> string:
         fn second[B < Display & 'static](b: B, value: T) -> string:
             fn inner[C < Display & 'static](c: C, b: B, value: T) -> string:

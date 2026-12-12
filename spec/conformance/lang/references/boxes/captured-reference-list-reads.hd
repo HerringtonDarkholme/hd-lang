@@ -11,7 +11,7 @@ fn read_twice[T](xs: &List[T]) -> usize:
 
 fn snapshot(xs: &mut List[string]) -> usize:
     apply:
-        before := (*xs).clone()
+        before := (*xs)
         xs.push("later")
         before.len()
 

@@ -399,7 +399,7 @@ A hyphenated 8-4-4-4-12 hexadecimal UUID.
 ## `one_of`
 
 ```hd
-pub fn one_of[F < Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]
+pub fn one_of[F < Copy & Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]
 ```
 
 Membership in the listed values.

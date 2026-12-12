@@ -704,7 +704,7 @@ See [std-collections.list.zip](../../../spec/std/collections.md#r-std-collection
 ### `List.sorted_by_key`
 
 ```hd
-pub fn sorted_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]
+pub fn sorted_by_key[K < Copy & Ord, F < ?Copy & FnMut(&T) -> K](&self, mut key: F) -> List[T]
 ```
 
 Returns copies of the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.

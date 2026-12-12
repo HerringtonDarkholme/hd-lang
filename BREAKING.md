@@ -29,6 +29,29 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A type parameter, an `impl Trait` parameter and a trait's `Self` are
+  no longer `Copy` by default (`ref.copy.generic.explicit`,
+  `ref.copy.trait.explicit`). A generic body that copies such a value
+  (uses it twice, or reads it out of a reference) now reports
+  `use-of-moved-value` or `move-out-of-place`. Add `Copy` to the bound,
+  or take `&T` when the body only reads the value; `hd check --fix`
+  adds the bound when no `.clone()` fix applies. A trait whose `Self`
+  must copy names `Copy` as a supertrait.
+
+  ```text
+  fn twice[T](x: T) -> (T, T): (x, x)           # before
+  fn twice[T < Copy](x: T) -> (T, T): (x, x)    # after
+
+  trait Shape:                                  # before
+  trait Shape < Copy:                           # after
+  ```
+
+  `?Copy` now relaxes nothing. It still parses, and `hd lint` warns with
+  `deprecated-relaxed-copy` and removes it under `hd lint --fix`. Several
+  std functions and implementations now state the `Copy` bound they used
+  to get by default, so their item paths read `impl[T < Copy] List[T]`
+  instead of `impl[T] List[T]`.
+
 - `Iterable`'s consuming method is renamed from `iter(self)` to
   `into_iter(self)`, as Rust's `IntoIterator` names it, so `iter` can mean
   a borrowing cursor on every type. A `for` loop calls `into_iter`, so
@@ -84,16 +107,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   its own `Clone`, or binds the name another way, now reports
   `prelude-name-shadow`; rename it. `Arc.clone` and `Weak.clone` are now
   their `Clone` implementations, with the same behaviour.
-- `std.meta.Source`'s member hooks take `F < ?Copy`, so a derived `build`
-  can supply members that move. An implementation's `missing` must now be
-  written `fn missing[F < ?Copy](...)`; its `member` may keep a stronger
-  bound.
-
-  ```text
-  fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]           # before
-  fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, never]  # after
-  ```
-
 - `for` and comprehensions now advance through `Iterator.next`, as the
   iteration protocol specifies, even when the cursor has an inherent `next`
   method. Such loops can yield different values from older builds. Call the

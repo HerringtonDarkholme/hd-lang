@@ -457,7 +457,6 @@ impl Ck<'_, '_> {
                     continue;
                 }
                 let mut bs = Vec::new();
-                let mut lifted = false;
                 if let Some(bl) = Src::child(g, SyntaxKind::BoundList) {
                     // `parser::ty_bound_trait` rejects `mut` in every bound.
                     // The first token of each bound written after a `?`.
@@ -467,18 +466,15 @@ impl Ck<'_, '_> {
                         .collect();
                     for b in bl.children().filter(|c| c.kind() == SyntaxKind::NamedType) {
                         let t = self.ty_node_as(b, NameRole::Trait)?;
-                        // `?Copy` lifts the default bound and adds none
-                        // (`ref.copy.generic.relaxed`).
+                        // `?Copy` adds no bound (`ref.copy.relaxed.deprecated`).
                         if relaxed.contains(&b.first_token().raw()) {
                             if t != Ty::POISON
                                 && pool.trait_value(t).map(|(d, _)| d)
                                     != Some(self.cx.names.known.copy)
                             {
-                                let msg =
-                                    "only `Copy` is a default bound, so `?` lifts only `?Copy`";
+                                let msg = "no bound is implied, so `?` is written only in the deprecated `?Copy`";
                                 self.err(Code::InvalidRelaxedBound, b, msg);
                             }
-                            lifted = true;
                             continue;
                         }
                         if matches!(pool.get(t), TyData::TraitValue { .. }) {
@@ -528,12 +524,6 @@ impl Ck<'_, '_> {
                                 .error(Code::UnknownLifetime, src.token_span(l), &msg);
                         }
                     }
-                }
-                // The default `Copy` bound (`ref.copy.generic.default`).
-                if !lifted && !generic.row && !self.cx.names.known.fn_bounded(pool, &bs) {
-                    let copy = pool.bare_trait(self.cx.names.known.copy);
-                    self.add_bound(p, copy);
-                    bs.push(copy);
                 }
                 generic.bounds = bs;
                 let written = Src::child(g, SyntaxKind::TypeDefault)
@@ -605,8 +595,9 @@ impl Ck<'_, '_> {
     }
 
     /// The bounds of the anonymous parameter `p` of the `impl` annotation
-    /// `n`: its written trait, `'static` if written, and the default
-    /// `Copy` (`types.impl-parameter.anonymous`, `ref.copy.generic.default`).
+    /// `n`: its written trait and `'static` if written; no `Copy` unless
+    /// the trait implies it (`types.impl-parameter.anonymous`,
+    /// `ref.copy.generic.explicit`).
     fn anonymous_bounds(&mut self, p: Ty, n: NodeRef<'_>) -> StageResult<Vec<Ty>> {
         let pool = self.pool();
         let mut bounds = Vec::new();
@@ -629,9 +620,6 @@ impl Ck<'_, '_> {
                     "a lifetime inside a function body is not checked yet",
                 );
             }
-        }
-        if !self.cx.names.known.fn_bounded(pool, &bounds) {
-            bounds.push(pool.bare_trait(self.cx.names.known.copy));
         }
         for &b in &bounds {
             self.add_bound(p, b);

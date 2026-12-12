@@ -1209,6 +1209,11 @@ pub mod local_flags {
     /// count of its own, and that nothing takes out of. A match guard's
     /// twin of its arm's binding is one (`flow.match.guard.borrow`).
     pub const VIEW: u16 = 256;
+    /// A captured local the checker shares only because its type may not
+    /// copy: nothing assigns or changes it after the capture, so an
+    /// instance whose type copies captures it by copy
+    /// ([`crate::own::copy_captures`]).
+    pub const COPY_CAPTURE: u16 = 512;
 }
 
 /// Sub-body flags (u8).

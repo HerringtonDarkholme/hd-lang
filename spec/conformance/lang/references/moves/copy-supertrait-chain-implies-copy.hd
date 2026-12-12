@@ -1,0 +1,23 @@
+# test: a bound on a trait whose supertraits name `Copy` through another trait implies `Copy`
+# Spec 13 Copy: ref.copy.trait.explicit, ref.copy.generic.explicit.
+# expect-stdout: 4 4
+trait Plain < Copy:
+    fn number(&self) -> i32
+
+trait Shown < Plain:
+    fn shown(&self) -> string
+
+impl Plain for i32:
+    fn number(&self) -> i32:
+        *self
+
+impl Shown for i32:
+    fn shown(&self) -> string:
+        "${self.number()}"
+
+fn twice[T < Shown](x: T) -> (T, T):
+    (x, x)
+
+pub fn main() -> void $ Console:
+    pair := twice(+4)
+    println("${pair._0.shown()} ${pair._1.shown()}")

@@ -1045,7 +1045,7 @@ impl[T < ?Copy] FromListLiteral[T] for List[T]:
 # A map literal with no expected type is a `Map`
 # (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[K < Eq & Hash, V < ?Copy] FromMapLiteral[K, V] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] FromMapLiteral[K, V] for Map[K, V]:
     ## `let map: Map[K, V] = {k: v, ...}` reserves room for the written
     ## entries, then inserts each in order; a later equal key wins.
     ## See [std-collections.map.literal](../../spec/std/collections.md#r-std-collections.map.literal).
@@ -1071,7 +1071,7 @@ impl[I < ?Copy & Iterator[Result[T, E]], T < ?Copy, E < ?Copy] Iterator[T] for R
                         .None
             .None => .None
 
-impl[T < ?Copy, E < ?Copy & 'static, C < ?Copy & FromIterator[T]] FromIterator[
+impl[T < ?Copy, E < Copy & 'static, C < ?Copy & FromIterator[T]] FromIterator[
     Result[T, E],
 ] for Result[C, E]:
     fn from_iter[I < ?Copy & Iterator[Result[T, E]]](items: I) -> Result[C, E]:

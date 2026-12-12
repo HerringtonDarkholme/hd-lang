@@ -5,7 +5,7 @@ fn apply[A < ?Copy, B < ?Copy](value: A, f: fn(A) -> B) -> B:
     f(value)
 
 fn sizes() -> string:
-    fn wrap[U](u: U) -> List[U]:
+    fn wrap[U < Copy](u: U) -> List[U]:
         [u, u]
     let typed: fn(i32) -> List[i32] = wrap
     explicit := wrap::[string]

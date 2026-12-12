@@ -3,7 +3,7 @@
 # parameter passed through a chain, and a local alias in a trait's
 # default method, which takes the trait's `Self` as its parameter 0. The
 # one finding is the wrong const argument.
-trait Shape:
+trait Shape < Copy:
     fn area(self) -> i32
     fn pair(self) -> (Self, Self):
         type Two = (Self, Self)

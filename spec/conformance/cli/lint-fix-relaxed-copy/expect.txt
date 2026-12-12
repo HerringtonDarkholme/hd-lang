@@ -1,0 +1,11 @@
+# `?Copy` relaxes nothing once no bound implies `Copy`, so removing it
+# leaves the program's behavior unchanged and lint applies it: after a
+# trait's colon, alone in a bound, and before another bound.
+run: hd lint --format json
+stdout-json: [{"kind":"diagnostic","code":"deprecated-relaxed-copy","file":"src/lib.hd","line":1,"fixes":[{"message":"remove `?Copy`","edits":[{"file":"src/lib.hd","start":16,"end":24,"text":""}]}]},{"kind":"diagnostic","code":"deprecated-relaxed-copy","file":"src/lib.hd","line":4,"fixes":[{"message":"remove `?Copy`","edits":[{"file":"src/lib.hd","start":66,"end":74,"text":""}]}]},{"kind":"diagnostic","code":"deprecated-relaxed-copy","file":"src/lib.hd","line":7,"fixes":[{"message":"remove `?Copy`","edits":[{"file":"src/lib.hd","start":111,"end":119,"text":""}]}]},{"kind":"summary","errors":0,"warnings":3,"status":0}]
+run: hd lint --fix
+same-text: src/lib.hd want/lib.hd
+run: hd lint --format json
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]
+run: hd check --format json
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]

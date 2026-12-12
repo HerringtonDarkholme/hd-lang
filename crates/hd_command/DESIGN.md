@@ -149,7 +149,7 @@ no FILE, no `-p` and no `--format`, as the Commands table and
    and nothing is written until the end.
 2. Check every entry as `hd check --all` does. Lint fixing reruns the same
    explicit lint policy and admits only rules whose edit is proven
-   behavior-preserving: `redundant-let-mut`.
+   behavior-preserving: `redundant-let-mut` and `deprecated-relaxed-copy`.
 3. Of each diagnostic, in output order, take its first `Exact` fix-it
    whose edits fit package source files, or a missing-capability fix
    that inserts grants into `hd.toml`. An overlapping edit waits

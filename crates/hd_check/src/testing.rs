@@ -303,13 +303,7 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
     /// environment; whether any was added.
     pub fn add_projection_bounds(&mut self, t: Ty) -> bool {
         let cx = self.ck.cx;
-        crate::body::add_projection_bounds(
-            cx.lookup,
-            self.ck.pool(),
-            &mut self.ck.env,
-            t,
-            cx.names.known.copy,
-        )
+        crate::body::add_projection_bounds(cx.lookup, self.ck.pool(), &mut self.ck.env, t)
     }
 
     pub fn unify_join(&mut self, a: Ty, b: Ty) -> bool {

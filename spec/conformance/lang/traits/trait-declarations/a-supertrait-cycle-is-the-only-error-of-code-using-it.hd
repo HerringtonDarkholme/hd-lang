@@ -8,10 +8,10 @@ trait Second < First:
 trait Third < Second:
     fn third(self) -> i32
 
-fn all[X < First](x: X) -> i32:
+fn all[X < First & Copy](x: X) -> i32:
     x.first() + x.second() + x.third()
 
-fn back[X < Third](x: X) -> i32:
+fn back[X < Third & Copy](x: X) -> i32:
     x.third() + x.second() + x.first()
 
 struct S:

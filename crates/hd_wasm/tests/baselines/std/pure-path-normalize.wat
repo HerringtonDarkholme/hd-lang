@@ -13,8 +13,8 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].last[string]" (func $"impl[T] List[T].last[string]" (param i32) (result i32 i32)))
-  (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].last[string]" (func $"impl[T < Copy] List[T].last[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].pop[string]" (func $"impl[T < Copy] List[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
@@ -400,7 +400,7 @@
         i32.and
         if
           local.get $t6
-          call $"impl[T] List[T].last[string]"
+          call $"impl[T < Copy] List[T].last[string]"
           local.set $t5
           local.set $t7
           block
@@ -441,7 +441,7 @@
                 i32.eqz
                 if
                   local.get $t6
-                  call $"impl[T] List[T].pop[string]"
+                  call $"impl[T < Copy] List[T].pop[string]"
                   drop
                   local.tee $t3
                   if
@@ -650,7 +650,7 @@
               local.get $t0
               i32.const 8
               i32.add
-              call $"impl[T] List[T].last[string]"
+              call $"impl[T < Copy] List[T].last[string]"
               local.set $t4
               local.set $t6
               block
@@ -679,7 +679,7 @@
                     local.get $t0
                     i32.const 8
                     i32.add
-                    call $"impl[T] List[T].pop[string]"
+                    call $"impl[T < Copy] List[T].pop[string]"
                     drop
                     local.tee $t1
                     if
@@ -872,7 +872,7 @@
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].pop[string]" (func $"impl[T] List[T].pop[string]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].pop[string]" (func $"impl[T < Copy] List[T].pop[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
@@ -1355,7 +1355,7 @@
                 i32.eqz
                 if
                   local.get $t6
-                  call $"impl[T] List[T].pop[string]"
+                  call $"impl[T < Copy] List[T].pop[string]"
                   drop
                   local.tee $t4
                   if
@@ -1618,7 +1618,7 @@
                     local.get $t0
                     i32.const 8
                     i32.add
-                    call $"impl[T] List[T].pop[string]"
+                    call $"impl[T < Copy] List[T].pop[string]"
                     drop
                     local.tee $t1
                     if

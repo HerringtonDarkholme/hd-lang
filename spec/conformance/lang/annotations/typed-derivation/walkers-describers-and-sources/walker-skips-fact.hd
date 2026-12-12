@@ -26,7 +26,7 @@ impl[S] Walker[S] for Writing:
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < Write](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Write & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.out = self.out + h.info.name + "=" + value.write() + ";"
         .Ok(())
 

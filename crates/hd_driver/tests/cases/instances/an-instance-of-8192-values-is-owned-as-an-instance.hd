@@ -7,7 +7,7 @@
 # such tuples runs the compiler-supplied walk at the widest one, so a
 # source item and a supplied body are both owned as instances.
 # expected: both builds print `true` then `false`.
-fn twice[T](x: T) -> (T, T):
+fn twice[T < Copy](x: T) -> (T, T):
     (x, x)
 
 pub fn main() -> void $ Console:

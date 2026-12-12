@@ -5,7 +5,7 @@ struct Shelf[T]:
     first: T
     rest: List[T] = []
 
-impl[T] Shelf[T]:
+impl[T < Copy] Shelf[T]:
     fn all(&self, extra: List[T] = [self.first]) -> usize:
         extra.len() + self.rest.len()
 

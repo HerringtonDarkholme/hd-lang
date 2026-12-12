@@ -30,7 +30,7 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   unique List[string] (may be shared)
 >   release string (overwritten)
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 
 fn generic_first(xs: List[string]) -> usize:

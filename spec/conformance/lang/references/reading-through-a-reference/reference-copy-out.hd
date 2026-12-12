@@ -20,7 +20,7 @@ struct Team:
 struct Outer:
     team: Team
 
-fn dup[T](source: &T) -> T:
+fn dup[T < Copy](source: &T) -> T:
     *source
 
 fn concrete(source: &Team) -> void:

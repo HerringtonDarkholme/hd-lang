@@ -28,7 +28,7 @@ struct Named[T]:
 enum Adjacent[T]:
     Value(T)
 
-fn error_for[T < Serialize](value: T, expected: JsonWriteError) -> void:
+fn error_for[T < Serialize & Copy](value: T, expected: JsonWriteError) -> void:
     assert_equal(to_json(value).err(), .Some(expected), reason="tree error")
     assert_equal(encode(value).err(), .Some(expected), reason="compact error")
     assert_equal(encode_pretty(value).err(), .Some(expected), reason="pretty error")

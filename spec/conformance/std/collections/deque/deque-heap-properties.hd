@@ -50,16 +50,16 @@ fn heap_cases(c: &mut Choices) -> HeapCase:
     HeapCase { initial: initial, operations: operations }
 
 # The sequence model only copies and indexes List elements; it has no ring.
-fn slice(items: List[i32], from: usize, to: usize) -> List[i32]:
+fn slice(items: &List[i32], from: usize, to: usize) -> List[i32]:
     let mut found: List[i32] = []
     for index in from..to:
         found.push(items[index])
     found
 
-fn last(items: List[i32]) -> i32?:
+fn last(items: &List[i32]) -> i32?:
     if items.is_empty(): .None else: .Some(items[items.len() - 1])
 
-fn check_queue(queue: &Deque[i32], model: List[i32]) -> void:
+fn check_queue(queue: &Deque[i32], model: &List[i32]) -> void:
     assert_equal(queue.len(), model.len(), reason="deque length follows the sequence model")
     assert_equal(queue.is_empty(), model.is_empty(), reason="deque emptiness follows its length")
     assert_equal(queue.front(), model.get(0), reason="front reads without removing")
@@ -73,7 +73,7 @@ fn check_queue(queue: &Deque[i32], model: List[i32]) -> void:
     assert_equal(queue.get(model.len()), .None, reason="the first out-of-range position is absent")
     assert_equal(queue.get(4294967295), .None, reason="a distant out-of-range position is absent")
     assert_equal(
-        queue.iter().map(fn(value): *value).collect::[List[i32]](),
+        &queue.iter().map(fn(value): *value).collect::[List[i32]](),
         model,
         reason="iteration is front to back",
     )
@@ -81,7 +81,7 @@ fn check_queue(queue: &Deque[i32], model: List[i32]) -> void:
 fn check_queue_case(case: QueueCase) -> void:
     let mut queue = case.initial.iter().map(fn(value): *value).collect::[Deque[i32]]()
     let mut model = case.initial
-    check_queue(&queue, model)
+    check_queue(&queue, &model)
     for operation in case.operations:
         match operation:
             .Front(value) =>
@@ -97,31 +97,31 @@ fn check_queue_case(case: QueueCase) -> void:
                     reason="pop_front removes the first sequence element",
                 )
                 if !model.is_empty():
-                    model = slice(model, 1, model.len())
+                    model = slice(&model, 1, model.len())
             .PopBack =>
                 assert_equal(
                     queue.pop_back(),
-                    last(model),
+                    last(&model),
                     reason="pop_back removes the final sequence element",
                 )
                 if !model.is_empty():
-                    model = slice(model, 0, model.len() - 1)
-        check_queue(&queue, model)
+                    model = slice(&model, 0, model.len() - 1)
+        check_queue(&queue, &model)
     let front = true
     while !model.is_empty():
         if front:
             assert_equal(queue.pop_front(), model.get(0), reason="drain from the front")
-            model = slice(model, 1, model.len())
+            model = slice(&model, 1, model.len())
         else:
-            assert_equal(queue.pop_back(), last(model), reason="drain from the back")
-            model = slice(model, 0, model.len() - 1)
+            assert_equal(queue.pop_back(), last(&model), reason="drain from the back")
+            model = slice(&model, 0, model.len() - 1)
         front = !front
-        check_queue(&queue, model)
+        check_queue(&queue, &model)
     assert_equal(queue.pop_front(), .None, reason="front pop stays absent after drain")
     assert_equal(queue.pop_back(), .None, reason="back pop stays absent after drain")
     queue.push_front(-1)
     queue.push_back(1)
-    check_queue(&queue, [-1, +1])
+    check_queue(&queue, &[-1, +1])
 
 # A linear insertion sort is independent of the heap and of List.sorted.
 fn insert_sorted(items: List[i32], value: i32) -> List[i32]:
@@ -142,7 +142,7 @@ fn sort_model(items: List[i32]) -> List[i32]:
         found = insert_sorted(found, value)
     found
 
-fn check_heap(heap: &Heap[i32], model: List[i32]) -> void:
+fn check_heap(heap: &Heap[i32], model: &List[i32]) -> void:
     assert_equal(
         heap.len(),
         model.len(),
@@ -151,7 +151,7 @@ fn check_heap(heap: &Heap[i32], model: List[i32]) -> void:
     assert_equal(heap.is_empty(), model.is_empty(), reason="heap emptiness follows its length")
     assert_equal(heap.peek(), last(model), reason="peek reads a largest model value")
     assert_equal(
-        heap.to_sorted_list(),
+        &heap.to_sorted_list(),
         model,
         reason="the sorted snapshot matches naive insertion sort",
     )
@@ -160,29 +160,29 @@ fn check_heap(heap: &Heap[i32], model: List[i32]) -> void:
 fn check_heap_case(case: HeapCase) -> void:
     let mut heap = case.initial.iter().map(fn(value): *value).collect::[Heap[i32]]()
     let mut model = sort_model(case.initial)
-    check_heap(&heap, model)
+    check_heap(&heap, &model)
     for operation in case.operations:
         match operation:
             .Push(value) =>
                 heap.push(value)
                 model = insert_sorted(model, value)
             .Pop =>
-                assert_equal(heap.pop(), last(model), reason="pop removes a largest element")
+                assert_equal(heap.pop(), last(&model), reason="pop removes a largest element")
                 if !model.is_empty():
-                    model = slice(model, 0, model.len() - 1)
-        check_heap(&heap, model)
+                    model = slice(&model, 0, model.len() - 1)
+        check_heap(&heap, &model)
     while !model.is_empty():
         assert_equal(
             heap.pop(),
-            last(model),
+            last(&model),
             reason="drain preserves descending order and duplicate counts",
         )
-        model = slice(model, 0, model.len() - 1)
-        check_heap(&heap, model)
+        model = slice(&model, 0, model.len() - 1)
+        check_heap(&heap, &model)
     assert_equal(heap.pop(), .None, reason="an empty heap returns None")
     heap.push(7)
     assert_equal(heap.pop(), .Some(7), reason="a fully drained heap can be refilled")
-    check_heap(&heap, [])
+    check_heap(&heap, &[])
 
 fn wrapping_case(size: usize, rotations: usize, growth: usize) -> QueueCase:
     initial := [for index in 0..size => i32(index)]

@@ -10,7 +10,7 @@
 # expect-stdout: 7
 # expect-stdout: 2
 # expect-stdout: 3
-fn wrap[T](x: T, y: T) -> T:
+fn wrap[T < Copy](x: T, y: T) -> T:
     struct W:
         v: T
     enum Pick:
@@ -36,7 +36,7 @@ fn wrap[T](x: T, y: T) -> T:
         Pick.One(v) => v
         Pick.Neither => p.a
 
-fn same[T < Eq](x: T) -> bool:
+fn same[T < Eq & Copy](x: T) -> bool:
     struct Box:
         v: T
     impl Box:
@@ -47,7 +47,7 @@ fn same[T < Eq](x: T) -> bool:
 struct Holder[T]:
     item: T
 
-impl[T] Holder[T]:
+impl[T < Copy] Holder[T]:
     fn pair[U](&self, u: U) -> U:
         struct Both:
             t: T
@@ -62,7 +62,7 @@ impl[T] Holder[T]:
             Slot.Full(v) => v
             Slot.Empty => self.item
 
-fn twice[T](x: T) -> List[T]:
+fn twice[T < Copy](x: T) -> List[T]:
     type Many = List[T]
     let xs: Many = [x, x]
     xs

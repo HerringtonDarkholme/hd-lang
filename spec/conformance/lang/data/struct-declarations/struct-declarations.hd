@@ -10,6 +10,7 @@ impl[T] Pair[T]:
     fn swapped(self) -> Pair[T]:
         Pair { ...self, first: self.second, second: self.first }
 
+@derive(Clone)
 struct Node:
     value: i32
     children: List[Node]
@@ -32,8 +33,8 @@ fn build() -> Pair[i32]:
 
 fn tree() -> Node:
     leaf := Node { value: 1, children: [] }
-    Node { value: 0, children: [leaf, leaf] }
+    Node { value: 0, children: [leaf.clone(), leaf] }
 
 fn hold(h: &mut Holder) -> void:
     h.node.value = 5
-    h.peers.push(h.node)
+    h.peers.push(h.node.clone())

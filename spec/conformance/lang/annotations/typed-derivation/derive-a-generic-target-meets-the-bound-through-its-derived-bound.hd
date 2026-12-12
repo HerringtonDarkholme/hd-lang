@@ -1,7 +1,7 @@
 # test: derive members generic target meets the bound through its derived bound
 use std.meta.{Structure, Field, Variant, Walker}
 
-trait Show:
+trait Show < Copy:
     fn show(self) -> string
 
 impl Show for i64:

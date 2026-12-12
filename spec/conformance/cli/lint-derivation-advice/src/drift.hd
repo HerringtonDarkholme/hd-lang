@@ -2,7 +2,7 @@
 # block, `Count`, configures different member lines than `Show`.
 use std.meta.{Structure, Field, Variant, Walker, Describer}
 
-trait Show:
+trait Show < Copy:
     fn show(self) -> string
 
 trait Count:

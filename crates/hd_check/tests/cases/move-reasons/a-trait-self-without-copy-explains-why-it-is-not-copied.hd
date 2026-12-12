@@ -1,6 +1,7 @@
 # @dump: diagnostics
-# A relaxed trait's Self is not copied, including in a default method.
-trait Resource < ?Copy:
+# The Self of a trait that does not imply Copy is not copied, including
+# in a default method.
+trait Resource:
     fn twice(self) -> (Self, Self):
         (self, self)
 

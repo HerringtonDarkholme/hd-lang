@@ -2,14 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].truncate[i32]" (func $"impl[T] List[T].truncate[i32]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].truncate[i32]" (func $"impl[T < Copy] List[T].truncate[i32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $compact (param $items i32)
-    ;; 7 |     items.dedup()
-    local.get $items
-    return_call $"impl[T < Eq] List[T].dedup[i32]"
-  )
-  (func $"impl[T < Eq] List[T].dedup[i32]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T < Copy & Eq] List[T].dedup[i32]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     block
     ;; (no span)
       local.get $t0
@@ -133,8 +128,13 @@
       if
         local.get $t0
         local.get $t2
-        return_call $"impl[T] List[T].truncate[i32]"
+        return_call $"impl[T < Copy] List[T].truncate[i32]"
       end
     end
+  )
+  (func $compact (param $items i32)
+    ;; 7 |     items.dedup()
+    local.get $items
+    return_call $"impl[T < Copy & Eq] List[T].dedup[i32]"
   )
 )

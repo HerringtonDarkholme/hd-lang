@@ -385,7 +385,7 @@ fn environment(cx: &HeaderCx<'_>, it: &Item) -> ParamEnv {
             let index = offset + u16::try_from(i).unwrap_or(u16::MAX);
             let p = pool.intern_ty(&TyData::Param(ParamRef { owner, index }));
             for b in &g.bounds {
-                add_bound(cx.lookup, pool, env, (p, *b), cx.names.known.copy);
+                add_bound(cx.lookup, pool, env, (p, *b));
             }
         }
     };
@@ -395,7 +395,7 @@ fn environment(cx: &HeaderCx<'_>, it: &Item) -> ParamEnv {
         };
         if let ItemData::Trait(_) = o.data {
             let (s, tv) = trait_identity(pool, owner, &o.generics);
-            add_bound(cx.lookup, pool, env, (s, tv), cx.names.known.copy);
+            add_bound(cx.lookup, pool, env, (s, tv));
             generics(owner, &o.generics, 1, env);
         } else {
             generics(owner, &o.generics, 0, env);
@@ -490,13 +490,7 @@ impl<'c, 'a> ItemCheck<'c, 'a> {
     /// The clauses the associated-type bounds give each projection inside
     /// `t` (`trait.assoc.bound-use`), added once per projection.
     fn add_projection_clauses(&mut self, pool: Types<'_>, t: Ty) {
-        crate::body::add_projection_bounds(
-            self.cx.lookup,
-            pool,
-            &mut self.env,
-            t,
-            self.cx.names.known.copy,
-        );
+        crate::body::add_projection_bounds(self.cx.lookup, pool, &mut self.env, t);
     }
 
     /// The goals of `it`, under its environment, with a fresh memo and
@@ -1605,9 +1599,9 @@ impl<'a> ItemCheck<'_, 'a> {
         Ok(())
     }
 
-    /// The supertraits of `trait_[args]`, `Self` replaced by `self_ty`,
-    /// then `Copy` unless the trait is declared `< ?Copy`
-    /// (`ref.copy.trait.default`).
+    /// The supertraits of `trait_[args]`, `Self` replaced by `self_ty`.
+    /// `Copy` is among them only when written or implied by one
+    /// (`ref.copy.trait.explicit`).
     fn supers(&self, trait_: DefId, args: TyList, self_ty: Ty) -> Vec<Ty> {
         let pool = self.pool();
         let Some(it) = self.cx.lookup.item(trait_) else {
@@ -1616,12 +1610,9 @@ impl<'a> ItemCheck<'_, 'a> {
         let ItemData::Trait(t) = &it.data else {
             return Vec::new();
         };
-        let copy = self.cx.names.known.copy;
-        let implied = (trait_ != copy && it.requires_copy()).then(|| pool.bare_trait(copy));
         let args = pool.list_items(args);
         t.supers
             .iter()
-            .chain(&implied)
             .map(|s| pool.subst_trait_params(*s, trait_, Some(self_ty), args))
             .collect()
     }

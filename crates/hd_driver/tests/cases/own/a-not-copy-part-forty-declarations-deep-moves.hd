@@ -4,8 +4,8 @@
 # passes' walk has no depth cap, so `keep`'s read of `x` moves it, as it
 # does for the one-level `Top`. Past 32 levels the walk once answered
 # "copies" and kept the read a copy. The chain under a tuple, an option
-# and a union moves too; under a `?Copy` parameter's instance it may not
-# copy, so it moves. A chain of plain parts copies; a `Copy`
+# and a union moves too; under a parameter without a `Copy` bound it may
+# not copy, so it moves. A chain of plain parts copies; a `Copy`
 # parameter's struct is read in place, then moved at its last use.
 struct Bottom:
     id: i32
@@ -159,11 +159,11 @@ struct Plain[T]:
     item: T
     id: i32
 
-fn keep_unknown[T < ?Copy](x: (T, i32)) -> (T, i32):
+fn keep_unknown[T](x: (T, i32)) -> (T, i32):
     y := x
     y
 
-fn keep_plain[T](x: Plain[T]) -> Plain[T]:
+fn keep_plain[T < Copy](x: Plain[T]) -> Plain[T]:
     y := x
     _ := x
     y

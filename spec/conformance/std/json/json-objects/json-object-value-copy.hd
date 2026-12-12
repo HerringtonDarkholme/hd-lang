@@ -14,11 +14,11 @@ fn shown(value: Json?) -> string:
 pub fn main() -> void $ Console:
     let mut first = JsonObject::new()
     first.set("a", Json.Bool(true))
-    let mut second = first
+    let mut second = first.clone()
     second.set("b", Json.Null)
     _ := second.remove("a")
-    println("${Json.Object(first)} ${Json.Object(second)}")
-    held := Json.Object(first)
+    println("${Json.Object(first.clone())} ${Json.Object(second)}")
+    held := Json.Object(first.clone())
     first.set("c", Json.Null)
     println("$held")
     # An object past eight members keeps an index; a copy keeps its own.
@@ -27,7 +27,7 @@ pub fn main() -> void $ Console:
     while i < 10:
         big.set("k$i", Json.Text("v$i"))
         i = i + 1
-    let mut copy = big
+    let mut copy = big.clone()
     _ := copy.remove("k3")
     copy.set("k3", Json.Text("again"))
     keys := copy.keys()

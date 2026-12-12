@@ -24,6 +24,7 @@ std/format/impl[S < ?Copy] Walker[S] for DebugShape[S].member#0 [std.process.Pro
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/process/ProcessOutput.structure handle 0#0
+std/collections.list/impl[T < Copy] List[T].pop#0 [usize]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, string]
 std/rt.checked/observe_unique#0
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
@@ -52,7 +53,6 @@ std/rt.checked/first_live#0
 std/process/Command.structure handle 0 0#2
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.process.ProcessError]
 std/rt.cycle/drain#0
-std/collections.list/impl[T] List[T].is_empty#0 [std.encoding.json.OpenFrame]
 std/meta/Walker.data_variant#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput]
 std/format/impl DebugTuple.part#0 [&std.path.Path?]
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
@@ -113,6 +113,7 @@ std/encoding.json/push_escaped#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
 std/encoding.json/impl JsonWriter.check_error#0
 std/rt.alloc/block_of#0
+std/collections.list/impl[T < Copy] List[T].pop#0 [string]
 std/format/impl DebugTuple.field#0 [string]
 app/main/main#0
 app/main/main#0.poll
@@ -146,6 +147,7 @@ std/cli/args#0
 std/process/ProcessError.structure handle 2#1
 std/core/impl[T < ?Copy & Clone] Clone for T?.clone#0 [List[u8]]
 std/text/impl string.len#0
+std/collections.list/impl[T < Copy] List[T].is_empty#0 [std.encoding.json.OpenFrame]
 std/format/impl DebugTuple.named_field#0 [&i32]
 std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].uint#0 [std.encoding.json.ObservedText]
 std/process/ProcessError.structure handle 0 0#0
@@ -274,7 +276,6 @@ std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessOutput, i32]
 std/rt.memory/room#0
-std/collections.list/impl[T] List[T].pop#0 [string]
 std/format/impl DebugStruct.field#0 [&string]
 std/rt.alloc/alloc#0
 std/process/derive Debug for ProcessError.debug#0
@@ -325,7 +326,6 @@ std/rt.checked/counted#0
 std/process/Command.structure handle 0 2#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/encoding.json/impl Serializer for JsonWriter.uint#0
-std/collections.list/impl[T] List[T].pop#0 [usize]
 std/format/impl DebugTuple.field#0 [&std.process.ProcessOutput]
 std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/process/Command.structure handle 0 9#1

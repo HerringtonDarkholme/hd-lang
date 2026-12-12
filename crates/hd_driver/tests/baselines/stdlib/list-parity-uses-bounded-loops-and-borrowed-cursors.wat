@@ -10,15 +10,15 @@
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "debug[Result[usize, usize]]" (func $"debug[Result[usize, usize]]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "impl[T] List[T].chunks_exact[string]" (func $"impl[T] List[T].chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]" (func $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].chunks_exact[string]" (func $"impl[T < Copy] List[T].chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]" (func $"impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] ListView[T].to_list[string]" (func $"impl[T] ListView[T].to_list[string]" (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].splice[string, List[string]]" (func $"impl[T] List[T].splice[string, List[string]]" (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].splice[string, List[string]]" (func $"impl[T < Copy] List[T].splice[string, List[string]]" (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "impl[T] List[T].dedup_by_key[string, usize, compact#closure1]" (func $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]" (func $"impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -269,7 +269,7 @@
       local.set $t4
       local.get $t4
       i32.const 2
-      call $"impl[T] List[T].chunks_exact[string]"
+      call $"impl[T < Copy] List[T].chunks_exact[string]"
       local.set $items
       local.set $t1
       local.set $t2
@@ -316,7 +316,7 @@
       block
         loop
           local.get $items
-          call $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]"
+          call $"impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]"
           local.set $t1
           local.set $saved
           local.set $t2
@@ -473,7 +473,7 @@
       local.get $t2
       local.get $t1
       local.get $t5
-      call $"impl[T] List[T].splice[string, List[string]]"
+      call $"impl[T < Copy] List[T].splice[string, List[string]]"
       local.set $items
       local.set $t1
       local.set $t2
@@ -646,11 +646,11 @@
   (func $compact (param $items i32) (local $t0 i32)
     ;; 7 |     items.dedup_by_key(fn(item): item.len())
     block
-      i32.const 11
+      i32.const 10
       local.set $t0
       local.get $items
       local.get $t0
-      call $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]"
+      call $"impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]"
     end
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -680,12 +680,12 @@
     local.get $t1
     i32.store $heap
     block
-      i32.const 12
+      i32.const 11
       local.set $t1
       local.get $items
       local.get $value
       local.get $t1
-      call $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]"
+      call $"impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1
       i32.const 0
@@ -736,15 +736,15 @@
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "debug[Result[usize, usize]]" (func $"debug[Result[usize, usize]]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "impl[T] List[T].chunks_exact[string]" (func $"impl[T] List[T].chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]" (func $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].chunks_exact[string]" (func $"impl[T < Copy] List[T].chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]" (func $"impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] ListView[T].to_list[string]" (func $"impl[T] ListView[T].to_list[string]" (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].splice[string, List[string]]" (func $"impl[T] List[T].splice[string, List[string]]" (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].splice[string, List[string]]" (func $"impl[T < Copy] List[T].splice[string, List[string]]" (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "impl[T] List[T].dedup_by_key[string, usize, compact#closure1]" (func $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]" (func $"impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -995,7 +995,7 @@
       local.set $t4
       local.get $t4
       i32.const 2
-      call $"impl[T] List[T].chunks_exact[string]"
+      call $"impl[T < Copy] List[T].chunks_exact[string]"
       local.set $items
       local.set $t1
       local.set $t2
@@ -1042,7 +1042,7 @@
       block
         loop
           local.get $items
-          call $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]"
+          call $"impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]"
           local.set $t1
           local.set $saved
           local.set $t2
@@ -1199,7 +1199,7 @@
       local.get $t2
       local.get $t1
       local.get $t5
-      call $"impl[T] List[T].splice[string, List[string]]"
+      call $"impl[T < Copy] List[T].splice[string, List[string]]"
       local.set $items
       local.set $t1
       local.set $t2
@@ -1372,11 +1372,11 @@
   (func $compact (param $items i32) (local $t0 i32)
     ;; 7 |     items.dedup_by_key(fn(item): item.len())
     block
-      i32.const 11
+      i32.const 10
       local.set $t0
       local.get $items
       local.get $t0
-      call $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]"
+      call $"impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]"
     end
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -1406,12 +1406,12 @@
     local.get $t1
     i32.store $heap
     block
-      i32.const 12
+      i32.const 11
       local.set $t1
       local.get $items
       local.get $value
       local.get $t1
-      call $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]"
+      call $"impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1
       i32.const 0
@@ -1464,14 +1464,14 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
   (import "fixture" "impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].debug[usize, usize]" (func $"impl[T < ?Copy & Debug, E < ?Copy & Debug] Debug for Result[T, E].debug[usize, usize]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].chunks_exact[string]" (func $"impl[T] List[T].chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]" (func $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].chunks_exact[string]" (func $"impl[T < Copy] List[T].chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]" (func $"impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] ListView[T].to_list[string]" (func $"impl[T] ListView[T].to_list[string]" (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].drain[string]" (func $"impl[T] List[T].drain[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].drain[string]" (func $"impl[T < Copy] List[T].drain[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < ?Copy & Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
-  (import "fixture" "impl[T] List[T].dedup_by_key[string, usize, compact#closure1]" (func $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]" (func $"impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]" (func $"impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -1893,7 +1893,7 @@
     ;; 26 |     for chunk in saved.chunks_exact(2):
     local.get $saved
     i32.const 2
-    call $"impl[T] List[T].chunks_exact[string]"
+    call $"impl[T < Copy] List[T].chunks_exact[string]"
     local.set $value
     local.set $t1
     local.set $t2
@@ -1939,7 +1939,7 @@
         local.get $t0
         i32.const 40
         i32.add
-        call $"impl[T] Iterator[ListView[T]] for ChunksExact[T].next[string]"
+        call $"impl[T < Copy] Iterator[ListView[T]] for ChunksExact[T].next[string]"
         local.set $saved
         local.set $value
         local.set $t1
@@ -2129,7 +2129,7 @@
       i32.const 1
       i32.const 3
       i32.const 0
-      call $"impl[T] List[T].drain[string]"
+      call $"impl[T < Copy] List[T].drain[string]"
       local.set $items
       local.set $t2
       local.set $t3
@@ -2265,7 +2265,7 @@
     ;; 7 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
     i32.const 9
-    call $"impl[T] List[T].dedup_by_key[string, usize, compact#closure1]"
+    call $"impl[T < Copy] List[T].dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $t0 i32)
     ;; 10 |     items.binary_search_by_key(&value, fn(item): *item)
@@ -2294,7 +2294,7 @@
     i32.const 8
     i32.add
     i32.const 10
-    call $"impl[T] List[T].binary_search_by_key[usize, usize, search#closure1]"
+    call $"impl[T < Copy] List[T].binary_search_by_key[usize, usize, search#closure1]"
     local.get $t0
     i32.const 16
     i32.add

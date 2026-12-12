@@ -21,7 +21,7 @@ impl Tagged for Item:
     fn tag(self) -> string:
         "t"
 
-fn labels[T < Named](items: List[T]) -> List[string]:
+fn labels[T < Named & Copy](items: List[T]) -> List[string]:
     items.map(fn(item: &T) -> string: item.label())
 
 pub fn main() -> void $ Console:

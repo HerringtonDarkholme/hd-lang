@@ -4,7 +4,7 @@
 use std.meta.inline
 
 @inline(.Never)
-fn replace[T < 'static](mut value: T, next: T) -> (T, T):
+fn replace[T < 'static & Copy](mut value: T, next: T) -> (T, T):
     first := fn() -> T: value
     second := fn() -> T: value
     value = next

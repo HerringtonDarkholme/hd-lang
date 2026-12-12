@@ -101,7 +101,7 @@ fn old_encode[T < Serialize](value: T) -> string:
     old_text(to_json(value).expect("JSON value is writable"), false)
 
 # Where encode, Display, or pretty differ from the old renderer, or "".
-fn disagreement[T < Serialize](value: T) -> string:
+fn disagreement[T < Serialize & Copy](value: T) -> string:
     tree := to_json(value).expect("JSON value is writable")
     expected := old_text(tree, false)
     now := encode(value).expect("JSON value is writable")
@@ -386,7 +386,7 @@ fn script_gen(c: &mut Choices) -> *Script:
     append_steps(json_gen(c, 0), &mut calls)
     box(Script { steps: box(calls) })
 
-fn write_error[T < Serialize](value: T, expected: JsonWriteError) -> void:
+fn write_error[T < Serialize & Copy](value: T, expected: JsonWriteError) -> void:
     assert_equal(to_json(value).err(), .Some(expected), reason="tree error")
     assert_equal(encode(value).err(), .Some(expected), reason="compact error")
     assert_equal(encode_pretty(value).err(), .Some(expected), reason="pretty error")

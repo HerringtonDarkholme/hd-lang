@@ -6,7 +6,7 @@
 trait Show:
     fn show(&self) -> string
 
-fn outer[T < Display](x: T) -> string:
+fn outer[T < Display & Copy](x: T) -> string:
     struct Cell:
         v: T
     fn inner[U](x: T, u: U, n: i32) -> string:

@@ -94,7 +94,7 @@ fn neg_tag(a: Tag) -> Tag:
 >   %11 = Block %5 : Tag
 >   summary kept [] borrows [$0]
 
-fn sum[T < Add[Out = T]](items: List[T], zero: T) -> T:
+fn sum[T < Add[Out = T] & Copy](items: List[T], zero: T) -> T:
 > app/main/sum
 >   local $0 items: List[T] [param read]
 >   local $1 zero: T [param read]

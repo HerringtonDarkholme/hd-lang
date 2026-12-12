@@ -434,7 +434,7 @@ impl[T < ?Copy & Validate] Validate for T?:
             .Some(value) => apply_optional_facts(value, field, context)
             .None => pass
 
-impl[K < Eq & Hash & Validate, V < Validate] Validate for Map[K, V]:
+impl[K < Copy & Eq & Hash & Validate, V < Copy & Validate] Validate for Map[K, V]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         for (key, value) in &self:
             context.push(.Key(key.path_name().unwrap_or("<key>")))
@@ -995,7 +995,7 @@ pub fn uuid(message: string? = .None) -> Uuid[string]:
     Uuid::[string] { message: message }
 
 ## Membership in the listed values.
-pub fn one_of[F < Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]:
+pub fn one_of[F < Copy & Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]:
     OneOf::[F] { contains: fn(value: &F) -> bool: values.contains(value), message: message }
 
 ## No two list elements compare equal.

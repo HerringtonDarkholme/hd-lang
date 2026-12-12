@@ -1382,9 +1382,8 @@ pub(crate) fn is_inspectable_key(
 /// Elaborates one declared bound into an environment (`crates/hd_check/DESIGN.md` (trait solver)
 /// §2.3, §4.2): the clause, a defaulted trait argument left out filled
 /// in, then its supertraits, depth first in declared order, each trait
-/// reference once. A bound on a trait that is not declared `< ?Copy`
-/// also adds `Copy` (`ref.copy.trait.default`), the trait `copy`. Bodies
-/// and header checks build their environments with it. The bounds of
+/// reference once. `Copy` is among them only when written or implied by
+/// a supertrait (`ref.copy.trait.explicit`). Bodies and header checks build their environments with it. The bounds of
 /// the trait's associated types wait for a use of their projection
 /// ([`add_projection_bounds`]). Cost: one hash probe per clause, and a
 /// clause per trait the bound reaches.
@@ -1393,7 +1392,6 @@ pub(crate) fn add_bound(
     pool: hd_types::Types<'_>,
     env: &mut ParamEnv,
     (self_ty, bound): (Ty, Ty),
-    copy: DefId,
 ) {
     // A bound that names no trait, already reported, is a clause on no
     // trait: the parameter satisfies every trait (`implements`).
@@ -1425,15 +1423,7 @@ pub(crate) fn add_bound(
         let known = pool.list_items(args);
         for s in &t.supers {
             let s = pool.subst_trait_params(*s, def, Some(self_ty), known);
-            add_bound(lookup, pool, env, (self_ty, s), copy);
-        }
-        if def != copy
-            && lookup
-                .item(def)
-                .is_some_and(hd_resolve::Item::requires_copy)
-        {
-            let c = pool.bare_trait(copy);
-            add_bound(lookup, pool, env, (self_ty, c), copy);
+            add_bound(lookup, pool, env, (self_ty, s));
         }
     }
 }
@@ -1453,30 +1443,23 @@ pub(crate) fn add_projection_bounds(
     pool: hd_types::Types<'_>,
     env: &mut ParamEnv,
     t: Ty,
-    copy: DefId,
 ) -> bool {
     if !pool.has_assoc(t) {
         return false;
     }
     let before = env.changes();
-    projection_bounds_in(lookup, pool, env, t, copy);
+    projection_bounds_in(lookup, pool, env, t);
     env.changes() != before
 }
 
-fn projection_bounds_in(
-    lookup: &Lookup<'_>,
-    pool: hd_types::Types<'_>,
-    env: &mut ParamEnv,
-    t: Ty,
-    copy: DefId,
-) {
+fn projection_bounds_in(lookup: &Lookup<'_>, pool: hd_types::Types<'_>, env: &mut ParamEnv, t: Ty) {
     if !pool.has_assoc(t) {
         return;
     }
     let mut children = Vec::new();
     hd_base::stack::all((t, false), |(t, finish), stack| {
         if finish {
-            projection_bounds_one(lookup, pool, env, t, copy);
+            projection_bounds_one(lookup, pool, env, t);
             env.projection_scan_done(t);
         } else if pool.has_assoc(t) && env.projection_scan_enter(t) {
             hd_types::work::type_node();
@@ -1497,7 +1480,6 @@ fn projection_bounds_one(
     pool: hd_types::Types<'_>,
     env: &mut ParamEnv,
     t: Ty,
-    copy: DefId,
 ) {
     let TyData::Assoc {
         assoc,
@@ -1535,7 +1517,7 @@ fn projection_bounds_one(
         let known = pool.list_items(args);
         for b in bounds {
             let b = pool.subst_trait_params(*b, trait_, Some(self_ty), known);
-            add_bound(lookup, pool, env, (t, b), copy);
+            add_bound(lookup, pool, env, (t, b));
         }
     }
     env.mark_elaborated(t);
@@ -2471,13 +2453,7 @@ impl Ck<'_, '_> {
 
     /// Adds a bound and, transitively, its supertraits to the environment.
     pub(crate) fn add_bound(&mut self, self_ty: Ty, bound: Ty) {
-        add_bound(
-            self.cx.lookup,
-            self.pool(),
-            &mut self.env,
-            (self_ty, bound),
-            self.cx.names.known.copy,
-        );
+        add_bound(self.cx.lookup, self.pool(), &mut self.env, (self_ty, bound));
     }
 
     /// A local by name, innermost first, with its scope depth.
@@ -3924,8 +3900,8 @@ impl Ck<'_, '_> {
                 {
                     return Ok(Some(Evidence::Poison));
                 }
-                // The default `Copy` bound adds no second error where a
-                // written bound already failed (`ref.copy.generic.default`).
+                // A `Copy` bound adds no second error where another
+                // bound already failed (`ref.copy.generic.explicit`).
                 let span = self.cx.src.span(at);
                 if tref.trait_ == self.cx.names.known.copy
                     && (0..self.diags.code.len()).any(|i| {
@@ -4030,13 +4006,7 @@ impl Ck<'_, '_> {
             return;
         }
         let t = self.infer.resolve(pool, t);
-        add_projection_bounds(
-            self.cx.lookup,
-            pool,
-            &mut self.env,
-            t,
-            self.cx.names.known.copy,
-        );
+        add_projection_bounds(self.cx.lookup, pool, &mut self.env, t);
     }
 
     /// Moves the checker to byte `at` of the module: the local declarations
@@ -6487,7 +6457,11 @@ impl Ck<'_, '_> {
                 }
             }
             let pool = self.pool();
-            (0..self.b.body().cap_local.len())
+            // A capture shared only because its type may not copy: an
+            // instance whose type copies copies it instead
+            // (`local_flags::COPY_CAPTURE`).
+            let mut copy_captures = Vec::new();
+            let modes = (0..self.b.body().cap_local.len())
                 .map(|at| {
                     let body = self.b.body();
                     let l = body.cap_local[at];
@@ -6503,14 +6477,23 @@ impl Ck<'_, '_> {
                         }
                     } else if f & (local_flags::CAPTURED_ASSIGNED | local_flags::MUTATED) != 0
                         || changed.contains(&l)
-                        || owns_noncopyable
                     {
+                        hd_tir::ir::CaptureMode::Shared
+                    } else if owns_noncopyable {
+                        copy_captures.push(l);
                         hd_tir::ir::CaptureMode::Shared
                     } else {
                         hd_tir::ir::CaptureMode::Copy
                     }
                 })
-                .collect()
+                .collect();
+            // The reasons above are the local's, so every closure that
+            // captures it shares it for this one reason alone.
+            let body = self.b.body_mut();
+            for l in copy_captures {
+                body.local_flags[l.idx()] |= local_flags::COPY_CAPTURE;
+            }
+            modes
         };
         let facts = self.row_facts();
         let waits = self.row_waits();

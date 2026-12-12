@@ -1164,12 +1164,31 @@ pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
     }
 }
 
+/// A capture the checker shares only because its type may not copy
+/// (`local_flags::COPY_CAPTURE`) is a copy in a body whose type for it
+/// copies, as an instance of `i32` does: no cell, no allocation. Nothing
+/// assigns or changes the local after the capture, so the copy reads what
+/// the cell would. Swift's SIL decides a closure's capture convention per
+/// specialization the same way. One pass over the captures.
+pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
+    for k in 0..b.cap_local.len() {
+        let l = b.cap_local[k].idx();
+        if b.cap_mode[k] == CaptureMode::Shared
+            && b.local_flags[l] & crate::ir::local_flags::COPY_CAPTURE != 0
+            && cx.copies(b.local_ty[l]) == Tri::Yes
+        {
+            b.cap_mode[k] = CaptureMode::Copy;
+        }
+    }
+}
+
 /// Runs the pipeline documented above over every sub-body. Dependent
 /// structural stages materialize their edits before the next reader;
 /// derivation through hoisting share one batch, as do final count producers.
 /// The copy verifier ([`uncopied`]) leaves its findings in `scratch`.
 /// Malformed insertion or splice inputs return their structural error.
 pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
+    copy_captures(b, cx);
     scopes::lower(b)?;
     return_loan::forward_places(b, cx);
     local_refs::run(b, cx, &mut scratch.topo, &mut scratch.splice)?;

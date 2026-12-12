@@ -10,11 +10,11 @@ trait Wrapped[Item] < Source[List[Item]]:
 struct Crate[T]:
     item: T
 
-impl[T] Source[List[T]] for Crate[T]:
+impl[T < Copy] Source[List[T]] for Crate[T]:
     fn source(self) -> List[T]:
         [self.item, self.item]
 
-impl[T] Wrapped[T] for Crate[T]:
+impl[T < Copy] Wrapped[T] for Crate[T]:
     fn count(self) -> i32:
         2
 

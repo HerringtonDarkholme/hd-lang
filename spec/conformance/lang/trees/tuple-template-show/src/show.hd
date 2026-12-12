@@ -1,7 +1,7 @@
 use std.ops.Tuple
 use std.meta.{Structure, Field, Variant, Walker}
 
-pub trait Show:
+pub trait Show < Copy:
     fn show(self) -> string
 
 impl Show for i64:

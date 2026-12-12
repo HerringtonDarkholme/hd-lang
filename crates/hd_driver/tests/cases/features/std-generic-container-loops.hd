@@ -8,7 +8,7 @@
 pub struct Queue[T < Ord]:
     items: List[T]
 
-impl[T < Ord] Queue[T]:
+impl[T < Copy & Ord] Queue[T]:
     pub fn new() -> Queue[T]:
         Queue::[T] { items: [] }
 

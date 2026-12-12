@@ -20,7 +20,7 @@ struct View['a]:
 fn view(value: &Wrapped) -> View:
     View { text: &value.values.second }
 
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 
 fn first_len(items: List[string]) -> usize:

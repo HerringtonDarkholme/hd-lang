@@ -31,10 +31,10 @@ fn copied!() -> i64:
     run := fn!() -> i64: read!(&tally)
     run!()
 
-fn copy![T](value: &T) -> T:
+fn copy![T < Copy](value: &T) -> T:
     *value
 
-fn generic![T](value: T) -> T:
+fn generic![T < Copy](value: T) -> T:
     copy!(&value)
 
 pub fn main!() -> void $ Console:

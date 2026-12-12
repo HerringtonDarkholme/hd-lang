@@ -23,7 +23,7 @@ fn nested[U < 'static](u: U, n: i32) -> (U, i32):
     outer(u, n)
 
 fn aliased(x: i32) -> i32:
-    fn twice[T](v: T) -> (T, T):
+    fn twice[T < Copy](v: T) -> (T, T):
         (v, v)
     let f = twice::[i32]
     let (a, b) = f(x)

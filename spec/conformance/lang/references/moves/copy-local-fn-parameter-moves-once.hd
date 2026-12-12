@@ -1,0 +1,7 @@
+# test: a local function's type parameter with no `Copy` bound may move its value once
+# Spec 13 Copy: ref.copy.generic.explicit.
+# expect-stdout: 1
+pub fn main() -> void $ Console:
+    fn keep[T](x: T) -> T:
+        x
+    println("${keep(+1)}")

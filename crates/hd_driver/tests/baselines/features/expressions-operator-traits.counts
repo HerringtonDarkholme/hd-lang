@@ -26,7 +26,7 @@ fn add_tags(a: Tag, b: Tag) -> Tag:
 fn neg_tag(a: Tag) -> Tag:
     -a
 
-fn sum[T < Add[Out = T]](items: List[T], zero: T) -> T:
+fn sum[T < Add[Out = T] & Copy](items: List[T], zero: T) -> T:
     let total = zero
     for item in items:
         total = total + item

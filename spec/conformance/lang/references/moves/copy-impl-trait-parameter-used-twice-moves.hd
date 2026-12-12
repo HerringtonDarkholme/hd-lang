@@ -1,0 +1,16 @@
+# test: an `impl Trait` parameter whose trait does not imply `Copy` moves, so a body that uses it twice is an error
+# Spec 13 Copy: ref.copy.generic.explicit.
+trait Shown:
+    fn shown(&self) -> string
+
+impl Shown for i32:
+    fn shown(&self) -> string:
+        "$self"
+
+fn both(x: impl Shown) -> string:
+    first := x
+    second := x # diagnostic: use-of-moved-value
+    "${first.shown()} ${second.shown()}"
+
+pub fn main() -> void $ Console:
+    println(both(+5))

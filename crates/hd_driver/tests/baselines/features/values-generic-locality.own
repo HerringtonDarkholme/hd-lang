@@ -83,7 +83,7 @@ fn keep[T < 'static](value: T) -> *mut T:
 >   storage sub 0: $1 cell
 >   summary kept [$0]
 
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < 'static & Copy](value: T) -> fn() -> T:
 > app/main/later
 >   local $0 value: T [param read captured]
 >   %1 = Retain %8 Entry local $0 #0 : ()

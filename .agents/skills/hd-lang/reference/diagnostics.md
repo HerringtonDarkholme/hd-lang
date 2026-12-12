@@ -18,6 +18,7 @@ covers many causes, so match on the middle column.
 | `cannot-infer-type` | `ys := xs.into_iter().map(f).collect()` | `let ys: List[i32] = ...collect()`, or `.collect::[List[i32]]()` |
 | `conflicting-access` | `f(&mut value, value.len())` | copy what the second argument needs into a local first |
 | `conflicting-access` | `r := &mut xs[0]`, then `xs.push(3)`, then `*r = 5` | finish with `r` before changing the list, or keep the index and write `xs[0] = 5` |
+| `deprecated-relaxed-copy`, from `hd lint` only | `fn keep[T < ?Copy]` | `fn keep[T]`; every type parameter is not `Copy` unless bounded |
 | `discarded-must-use-value` | `m.insert(key, value)` as a statement | `m[key] = value`; `insert` returns the old value as `V?` |
 | `discarded-must-use-value` ("a Suspend value is discarded") | `sleep(1ms)` without the `!` | `sleep!(1ms)` |
 | `discarded-must-use-value` | `xs.pop()` or `m.remove(k)` as a statement | `_ := xs.pop()` |
@@ -126,6 +127,7 @@ covers many causes, so match on the middle column.
 | `unsatisfied-trait-bound` | `assert_equal(a, b)` on your own type | `@derive(Eq, Debug)` on the type |
 | `unsatisfied-trait-bound` | `decode::[Plain](text)` on a struct with no derive | `@derive(Deserialize)` on it, with `use std.encoding.Deserialize`; `Serialize` for `encode` |
 | `unsatisfied-trait-bound` | `r.unwrap()` with unconstrained `Result[T, E]` | Add `E < Debug`, or use `r.unwrap_or(fallback)` without formatting the error |
+| `use-of-moved-value` | `fn dup[T](x: T) -> (T, T): (x, x)`; a type parameter is not `Copy` unless bounded | `fn dup[T < Copy]`, which `hd check --fix` writes; or take `x: &T` when the body only reads it |
 | `use-of-moved-value` | `kept := keep(shelf)`, then `shelf.count`, for a type that moves | `keep(shelf.clone())`, which `hd check --fix` writes when the type has `Clone`; or pass `&shelf` |
 
 ## No diagnostic: wrong when it runs

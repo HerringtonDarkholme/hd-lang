@@ -33,7 +33,7 @@ fn choose(text: string, other: string, kind: usize) -> string:
         .Pair(first, _) => first
         .Empty => fallback
 
-fn first[T](items: List[T]) -> T?:
+fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)
@@ -155,7 +155,7 @@ fn choose(text: string, other: string, kind: usize) -> string:
         .Pair(first, _) => first
         .Empty => fallback
 
-fn first[T](items: List[T]) -> T?:
+fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)
@@ -276,7 +276,7 @@ fn choose(text: string, other: string, kind: usize) -> string:
         .Pair(first, _) => first
         .Empty => fallback
 
-fn first[T](items: List[T]) -> T?:
+fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)

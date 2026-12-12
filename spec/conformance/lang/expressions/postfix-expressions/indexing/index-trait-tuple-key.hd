@@ -11,7 +11,7 @@ impl[T] Index[(usize, usize)] for Grid[T]:
     fn index(&self, at: (usize, usize)) -> &T:
         &self.cells[at._0 * self.width + at._1]
 
-fn corner[T](grid: Grid[T]) -> T:
+fn corner[T < Copy](grid: Grid[T]) -> T:
     grid[(1, 1)]
 
 fn total(grid: Grid[f64]) -> f64:

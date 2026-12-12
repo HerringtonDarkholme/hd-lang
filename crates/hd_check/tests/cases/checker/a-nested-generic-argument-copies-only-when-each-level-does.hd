@@ -2,7 +2,7 @@
 # #1912: the `Copy` row keeps each type's answer across goals, so a level
 # of a generic nest answers from the level below it. A part that does
 # not copy fails every level above it: a `!Copy` struct, a `&mut`, and a
-# `?Copy` parameter; a nest of copying parts copies at every level.
+# parameter without a `Copy` bound; a nest of copying parts copies at every level.
 struct W[T]:
     v: T
 
@@ -11,7 +11,7 @@ struct Token:
 
 impl !Copy for Token
 
-fn wrap[T](x: T) -> W[T]: W { v: x }
+fn wrap[T < Copy](x: T) -> W[T]: W { v: x }
 
 fn token() -> i32:
     w := wrap(wrap(wrap(Token { id: 1 })))
@@ -20,7 +20,7 @@ fn token() -> i32:
 fn borrowed(r: &mut i32) -> void:
     _ := wrap(wrap(r))
 
-fn param[T < ?Copy](x: T) -> T:
+fn param[T](x: T) -> T:
     w := wrap(wrap(x))
     w.v.v
 

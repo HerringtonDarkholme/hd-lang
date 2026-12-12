@@ -71,7 +71,7 @@
     ;; 25 |     xs.index_of(byte)
     local.get $xs
     local.get $byte
-    return_call $"impl[T < Eq] List[T].index_of[u8]"
+    return_call $"impl[T < Copy & Eq] List[T].index_of[u8]"
   )
   (func $for_search (param $xs i32) (param $a i32) (param $b i32) (result i32 i32) (local $t0 i32) (local $i i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |     for i in a..b:
@@ -175,7 +175,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl[T < Eq] List[T].index_of[u8]" (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 v128) (local $t6 i32)
+  (func $"impl[T < Copy & Eq] List[T].index_of[u8]" (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 v128) (local $t6 i32)
     ;; (no span)
     i32.const 0
     local.get $t0

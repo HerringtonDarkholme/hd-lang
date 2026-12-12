@@ -1,4 +1,4 @@
-# test: `?` lifts only the default `Copy` bound
+# test: `?` applies only to `Copy`
 # Spec 13 Copy: ref.copy.generic.relaxed.only.
 fn show[T < ?Eq](x: T) -> void: # diagnostic: invalid-relaxed-bound
     pass

@@ -9,7 +9,7 @@ impl Eq for Item:
     fn eq(&self, other: &Item) -> bool:
         self.text == other.text
 
-fn list_has[T < Eq](items: &List[T], value: &T) -> bool:
+fn list_has[T < Copy & Eq](items: &List[T], value: &T) -> bool:
     items.contains(value)
 
 fn unique_has[T < ?Copy & Eq](items: &List[T], value: &T) -> bool:

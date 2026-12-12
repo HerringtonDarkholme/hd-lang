@@ -13,7 +13,7 @@ fn pong[X, Y](first: X, second: Y, n: i32) -> i32:
     if n == 0: 0 else: ping(first, second, n - 1) + 1
 
 # A larger type argument outside any cycle: `count` never calls `wrap_once`.
-fn wrap_once[T](value: T, n: i32) -> i32:
+fn wrap_once[T < Copy](value: T, n: i32) -> i32:
     count([value], n)
 
 pub fn main() -> void:

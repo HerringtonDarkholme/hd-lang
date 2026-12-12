@@ -3,6 +3,7 @@
 # expect-stdout: 2
 # expect-stdout: 1
 
+@derive(Clone)
 struct Tally:
     tags: List[string]
     name: string
@@ -10,7 +11,7 @@ struct Tally:
 
 pub fn main() -> void $ Console:
     t := Tally { tags: ["a"], name: "box", count: +2 }
-    let Tally { mut tags, name } = t
+    let Tally { mut tags, name } = t.clone()
     tags.push(name)
     tags = tags
     println(tags.len())

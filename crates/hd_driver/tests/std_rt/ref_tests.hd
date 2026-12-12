@@ -123,7 +123,7 @@ fn closure_copy[T](by: fn(&T) -> T, value: &T) -> T:
     by(value)
 
 @inline(.Never)
-fn generic_closure_copy[T](value: &T) -> T:
+fn generic_closure_copy[T < Copy](value: &T) -> T:
     closure_copy(fn(input: &T): *input, value)
 
 fn closure_view_round(round: i32) -> usize:

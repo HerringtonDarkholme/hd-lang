@@ -4,8 +4,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].insert[i64]" (func $"impl[T] List[T].insert[i64]" (param i32 i32 i64)))
-  (import "fixture" "impl[T] List[T].pop[i64]" (func $"impl[T] List[T].pop[i64]" (param i32) (result i32 i64)))
+  (import "fixture" "impl[T < Copy] List[T].insert[i64]" (func $"impl[T < Copy] List[T].insert[i64]" (param i32 i32 i64)))
+  (import "fixture" "impl[T < Copy] List[T].pop[i64]" (func $"impl[T < Copy] List[T].pop[i64]" (param i32) (result i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -170,7 +170,7 @@
     i32.add
     i32.const 0
     i64.const 7
-    call $"impl[T] List[T].insert[i64]"
+    call $"impl[T < Copy] List[T].insert[i64]"
     ;; 26 |     ys[j] = c
     local.set $t1
     local.get $t0
@@ -301,7 +301,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T] List[T].pop[i64]"
+    call $"impl[T < Copy] List[T].pop[i64]"
     drop
     drop
     ;; 19 |     ys[j] = c

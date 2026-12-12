@@ -34,7 +34,7 @@ impl[S] Walker[S] for Encoder:
 >   %0 = NewVariant #0 [-] : Result[(), never]
 >   %1 = Block %0 : Result[(), never]
 
-    fn member[F < Encode](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Encode & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.out = self.out + value.encode() + ";"
 > app/main/impl[S] Walker[S] for Encoder.member
 >   %0 = Read [*$0 .out] : string

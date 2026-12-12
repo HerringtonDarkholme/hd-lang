@@ -26,10 +26,10 @@ in `main`. The test installs a scripted disk and a manual clock.
 ```hd
 use std.time.{Clock, ManualClock, Timestamp, now}
 
-pub trait Pager < ?Copy:
+pub trait Pager:
     fn page(&mut self, team: string, text: string) -> void
 
-pub trait Disks < ?Copy:
+pub trait Disks:
     fn used_percent(&self, mount: string) -> u32
 
 fn check_mount(mount: string, limit: u32) -> void $ Pager + Disks + Clock:

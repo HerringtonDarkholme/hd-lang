@@ -6,7 +6,7 @@ use std.ops.{Fn, SuspendFn}
 fn plain() -> Fn[(), impl Display, $()]:
     fn() -> i64: 7i64
 
-fn capture[T < Display & 'static](value: T) -> Fn[(), impl Display, $()]:
+fn capture[T < Display & 'static & Copy](value: T) -> Fn[(), impl Display, $()]:
     fn() -> T: value
 
 fn suspended() -> SuspendFn[(), impl Display, $()]:

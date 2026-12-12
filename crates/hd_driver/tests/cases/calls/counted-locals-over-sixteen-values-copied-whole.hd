@@ -121,7 +121,7 @@ struct Gen[T]:
     big: Big
     extra: T
 
-fn gen[T](x: i32, e: T) -> i32:
+fn gen[T < Copy](x: i32, e: T) -> i32:
     let g = Gen { big: mk(x, "g"), extra: e }
     let h = g
     g.big.f9 + i32(h.big.name.len())

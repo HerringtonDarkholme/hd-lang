@@ -25,11 +25,11 @@ fn leaves(t: Tree) -> i32:
                 total += leaves(k)
             total
 
-fn depth_of(t: Tree) -> i32:
+fn depth_of(t: &Tree) -> i32:
     match t:
         Tree.Leaf => +0
-        Tree.Node(kids) => depth_of(kids[0]) + 1
+        Tree.Node(kids) => depth_of(&kids[0]) + 1
 
 pub fn main() -> void $ Surface + Console:
     t := $.use(Surface).render(chain(40))
-    println("${depth_of(t)} ${leaves(t)}")
+    println("${depth_of(&t)} ${leaves(t)}")

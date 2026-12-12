@@ -71,7 +71,7 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %4 = Store [$3] %3 : ()
     for first in snapshot.iter():
 >   %5 = Ref local [$3] : &List[string]
->   %6 = Call std/collections.list/impl[T] List[T].iter[string] (%5) : SpanIter[string]
+>   %6 = Call std/collections.list/impl[T < Copy] List[T].iter[string] (%5) : SpanIter[string]
 >   %7 = Store [$4] %6 : ()
 >   %8 = Ref mut local [$4] : &mut SpanIter[string]
 >   %9 = Store [$5] %8 : ()

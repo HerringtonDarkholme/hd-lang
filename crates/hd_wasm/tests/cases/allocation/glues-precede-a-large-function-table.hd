@@ -147,39 +147,39 @@ struct W[A]:
 impl[A] Get for W[A]:
     pass
 
-fn l0[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l0[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l1((a, +0), out)
     l1((a, 0u8), out)
 
-fn l1[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l1[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l2((a, +0), out)
     l2((a, 0u8), out)
 
-fn l2[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l2[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l3((a, +0), out)
     l3((a, 0u8), out)
 
-fn l3[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l3[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l4((a, +0), out)
     l4((a, 0u8), out)
 
-fn l4[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l4[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l5((a, +0), out)
     l5((a, 0u8), out)
 
-fn l5[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l5[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l6((a, +0), out)
     l6((a, 0u8), out)
 
-fn l6[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l6[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l7((a, +0), out)
     l7((a, 0u8), out)
 
-fn l7[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l7[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l8((a, +0), out)
     l8((a, 0u8), out)
 
-fn l8[A < 'static](a: A, out: &mut List[*dyn Get]) -> void:
+fn l8[A < 'static & Copy](a: A, out: &mut List[*dyn Get]) -> void:
     l9((a, +0), out)
     l9((a, 0u8), out)
 

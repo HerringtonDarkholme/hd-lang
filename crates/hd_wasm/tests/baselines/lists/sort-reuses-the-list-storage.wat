@@ -3,85 +3,17 @@
   (import "fixture" "rt:list_unique'1" (func $rt:list_unique'1 (param i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "drift_sort[u32, std.collections.sort.DriftByOrd]" (func $"drift_sort[u32, std.collections.sort.DriftByOrd]" (param i32 i32 i32)))
-  (import "fixture" "rt:list_unique'2" (func $rt:list_unique'2 (param i32) (result i32)))
   (import "fixture" "drift_sort[(i64, string, List[i32]), std.collections.sort.DriftByFn[counted#closure1]]" (func $"drift_sort[(i64, string, List[i32]), std.collections.sort.DriftByFn[counted#closure1]]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:list_unique'2" (func $rt:list_unique'2 (param i32) (result i32)))
+  (import "fixture" "drift_sort[u32, std.collections.sort.DriftByOrd]" (func $"drift_sort[u32, std.collections.sort.DriftByOrd]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $ordinary (param $items i32)
     ;; 9 |     items.sort()
     local.get $items
-    return_call $"impl[T < Ord] List[T].sort[u32]"
-  )
-  (func $"impl[T < Ord] List[T].sort[u32]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
-    block
-    ;; (no span)
-      local.get $t0
-      i32.load $heap
-      i32.load $heap offset=4
-      local.tee $t1
-      i32.const 1
-      i32.le_u
-      br_if 0
-      local.get $t0
-      local.get $t0
-      i32.load $heap
-      call $rt:list_unique'1
-      i32.store $heap
-      local.get $t0
-      i32.load $heap
-      local.set $t2
-      i32.const 0
-      local.get $t2
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      global.get $stack
-      global.get $stack_limit
-      i32.sub
-      i32.const 16
-      i32.lt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      global.get $stack
-      i32.const 16
-      i32.sub
-      local.tee $t3
-      global.set $stack
-      local.get $t2
-      i32.const 16
-      i32.add
-      local.get $t0
-      i32.load $heap
-      local.tee $t0
-      i32.const 0
-      i32.store $heap offset=4
-      local.get $t3
-      i64.const 0
-      i64.store $heap
-      local.get $t3
-      i32.const 0
-      i32.store8 $heap offset=8
-      local.get $t1
-      local.get $t3
-      i32.const 8
-      i32.add
-      call $"drift_sort[u32, std.collections.sort.DriftByOrd]"
-      local.get $t3
-      i32.const 16
-      i32.add
-      global.set $stack
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=4
-    end
+    return_call $"impl[T < Copy & Ord] List[T].sort[u32]"
   )
   (func $counted#1 (param $env i32) (param $left i32) (param $right i32) (param $ctx i32) (result i32) (local $t0 i64) (local $t1 i64)
     ;; 19 |             left._0.cmp(&right._0)
@@ -105,7 +37,13 @@
     i64.lt_s
     i32.sub
   )
-  (func $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t0 i32) (param $t4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $counted (param $items i32)
+    ;; 17 |     items.sort_by(
+    local.get $items
+    i32.const 4
+    return_call $"impl[T < Copy] List[T].sort_by[(i64, string, List[i32]), counted#closure1]"
+  )
+  (func $"impl[T < Copy] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t0 i32) (param $t4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     block
     ;; (no span)
       local.get $t0
@@ -118,7 +56,7 @@
       local.get $t0
       local.get $t0
       i32.load $heap
-      call $rt:list_unique'2
+      call $rt:list_unique'1
       i32.store $heap
       local.get $t0
       i32.load $heap
@@ -173,12 +111,6 @@
       i32.store $heap offset=4
     end
   )
-  (func $counted (param $items i32)
-    ;; 17 |     items.sort_by(
-    local.get $items
-    i32.const 4
-    return_call $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]"
-  )
   (func $shared (param $items i32) (result i32 i32) (local $t0 i32)
     ;; 12 |     let mut changed = items
     global.get $stack
@@ -207,7 +139,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Ord] List[T].sort[u32]"
+    call $"impl[T < Copy & Ord] List[T].sort[u32]"
     ;; 14 |     (items, changed)
     local.get $items
     local.get $t0
@@ -220,5 +152,73 @@
     i32.const 16
     i32.add
     global.set $stack
+  )
+  (func $"impl[T < Copy & Ord] List[T].sort[u32]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+    block
+    ;; (no span)
+      local.get $t0
+      i32.load $heap
+      i32.load $heap offset=4
+      local.tee $t1
+      i32.const 1
+      i32.le_u
+      br_if 0
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      call $rt:list_unique'2
+      i32.store $heap
+      local.get $t0
+      i32.load $heap
+      local.set $t2
+      i32.const 0
+      local.get $t2
+      i32.load $heap offset=4
+      i32.ge_u
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      global.get $stack
+      global.get $stack_limit
+      i32.sub
+      i32.const 16
+      i32.lt_u
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      global.get $stack
+      i32.const 16
+      i32.sub
+      local.tee $t3
+      global.set $stack
+      local.get $t2
+      i32.const 16
+      i32.add
+      local.get $t0
+      i32.load $heap
+      local.tee $t0
+      i32.const 0
+      i32.store $heap offset=4
+      local.get $t3
+      i64.const 0
+      i64.store $heap
+      local.get $t3
+      i32.const 0
+      i32.store8 $heap offset=8
+      local.get $t1
+      local.get $t3
+      i32.const 8
+      i32.add
+      call $"drift_sort[u32, std.collections.sort.DriftByOrd]"
+      local.get $t3
+      i32.const 16
+      i32.add
+      global.set $stack
+      local.get $t0
+      local.get $t1
+      i32.store $heap offset=4
+    end
   )
 )

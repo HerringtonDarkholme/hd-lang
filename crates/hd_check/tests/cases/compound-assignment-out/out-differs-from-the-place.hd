@@ -19,7 +19,7 @@ fn element[T < Add[i32, Out = i32]](xs: List[T]) -> void:
     let mut ys = xs
     ys[0] += 1
 
-fn through[T < Add[i32, Out = i32]](p: &mut T) -> void:
+fn through[T < Add[i32, Out = i32] & Copy](p: &mut T) -> void:
     *p += 1
 
 fn same[T < Add[i32, Out = T]](x: T) -> T:

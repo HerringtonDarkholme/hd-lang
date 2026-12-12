@@ -373,18 +373,10 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 vec![],
                 ItemData::Trait(TraitData {
                     methods,
-                    relaxed_copy: true,
                     ..TraitData::default()
                 }),
             );
-            item(
-                "UnionType",
-                vec![],
-                ItemData::Trait(TraitData {
-                    relaxed_copy: true,
-                    ..TraitData::default()
-                }),
-            );
+            item("UnionType", vec![], ItemData::Trait(TraitData::default()));
             out.extend(members);
         }
         known::TESTING_MODULE => {

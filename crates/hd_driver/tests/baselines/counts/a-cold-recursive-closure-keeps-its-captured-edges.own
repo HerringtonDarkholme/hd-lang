@@ -62,7 +62,7 @@ fn make(value: string) -> fn!(usize) -> string:
 >   cancel %16 releases [%15 %2147483648 %2147483650 %4294967295]
 >   cancel %25 releases [%16 %42 %16 %46]
 
-fn generic[T < 'static](value: T) -> fn!() -> T:
+fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
 > app/main/generic
 >   local $0 value: T [param read captured]
 >   %5 = Retain %12 Entry local $0 #0 : ()

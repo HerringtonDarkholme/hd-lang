@@ -28,8 +28,8 @@ impl[T] Wrap[T]:
 
 fn unit_of[S < Shape](s: S, u: S::Unit) -> S::Unit: u
 
-fn pair_of[T](x: T, label: string = "pair") -> (T, string):
-    fn dup[U](u: U) -> (U, U): (u, u)
+fn pair_of[T < Copy](x: T, label: string = "pair") -> (T, string):
+    fn dup[U < Copy](u: U) -> (U, U): (u, u)
     let (a, _) = dup(x)
     (a, label)
 

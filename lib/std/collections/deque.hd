@@ -18,12 +18,12 @@ use std.rt.{panic_with}
 ## A double-ended queue: pushes and pops at both ends, in amortized constant time.
 ## See [std-collections.deque.collect-surface](../../../spec/std/collections.md#r-std-collections.deque.collect-surface).
 @derive(Clone)
-pub struct Deque[T < ?Copy]:
+pub struct Deque[T]:
     slots: List[T?]
     head: usize
     count: usize
 
-impl[T < ?Copy] Deque[T]:
+impl[T] Deque[T]:
     ## Returns an empty deque.
     ## See [std-collections.deque.order](../../../spec/std/collections.md#r-std-collections.deque.order).
     pub fn new() -> Deque[T]:
@@ -129,7 +129,7 @@ impl[T < ?Copy] Deque[T]:
         self.slots = grown
         self.head = 0
 
-impl[T] Deque[T]:
+impl[T < Copy] Deque[T]:
     ## Returns a copy of the front element without removing it, or `.None` when the deque is empty.
     ## See [std-collections.deque.ends-copy](../../../spec/std/collections.md#r-std-collections.deque.ends-copy).
     pub fn front(&self) -> T?:
@@ -149,6 +149,19 @@ impl[T] Deque[T]:
             return .None
         self.slots[self.slot(index)]
 
+    ## Changes the length to `len`: removes the elements after the first
+    ## `len`, or adds copies of `value` after the back.
+    ## See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
+    pub fn resize(&mut self, len: usize, value: T) -> void:
+        if len <= self.count:
+            self.truncate(len)
+            return
+        self.reserve(len - self.count)
+        while self.count < len:
+            self.slots[self.slot(self.count)] = .Some(value)
+            self.count += 1
+
+impl[T] Deque[T]:
     ## Inserts `value` at `index`, so `get(index)` gives it, moving the
     ## elements before it or those from it on, whichever are fewer, one
     ## place. `index == len()` adds it after the back; a greater `index`
@@ -171,7 +184,7 @@ impl[T] Deque[T]:
     pub fn remove(&mut self, index: usize) -> T?:
         if index >= self.count:
             return .None
-        value := self.slots[self.slot(index)]
+        value := replace(&mut self.slots[self.slot(index)], .None)
         self.close(index, 1)
         value
 
@@ -205,9 +218,11 @@ impl[T] Deque[T]:
             return
         self.reserve(other.count)
         for index in 0..other.count:
-            self.slots[self.slot(self.count + index)] = other.slots[other.slot(index)]
+            to := self.slot(self.count + index)
+            self.slots[to] = replace(&mut other.slots[other.slot(index)], .None)
         self.count += other.count
-        other.clear()
+        other.head = 0
+        other.count = 0
 
     ## Moves the elements from `at` on into a new deque, front first, and
     ## keeps the first `at`; an `at` greater than `len` panics with
@@ -222,22 +237,10 @@ impl[T] Deque[T]:
         size := self.count - at
         let mut tail = Deque::[T].with_capacity(size)
         for index in 0..size:
-            tail.slots[index] = self.slots[self.slot(at + index)]
+            tail.slots[index] = replace(&mut self.slots[self.slot(at + index)], .None)
         tail.count = size
         self.truncate(at)
         tail
-
-    ## Changes the length to `len`: removes the elements after the first
-    ## `len`, or adds copies of `value` after the back.
-    ## See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
-    pub fn resize(&mut self, len: usize, value: T) -> void:
-        if len <= self.count:
-            self.truncate(len)
-            return
-        self.reserve(len - self.count)
-        while self.count < len:
-            self.slots[self.slot(self.count)] = .Some(value)
-            self.count += 1
 
     ## Keeps the elements for which `keep` is true, front to back, and
     ## removes the rest; `keep` runs once per element, from the front.
@@ -245,12 +248,10 @@ impl[T] Deque[T]:
     pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void:
         let kept: usize = 0
         for index in 0..self.count:
-            item := self.slots[self.slot(index)]
-            match item:
+            match replace(&mut self.slots[self.slot(index)], .None):
                 .Some(value) =>
                     if keep(&value):
-                        if kept != index:
-                            self.slots[self.slot(kept)] = item
+                        self.slots[self.slot(kept)] = .Some(value)
                         kept += 1
                 .None => pass
         self.truncate(kept)
@@ -266,11 +267,7 @@ impl[T] Deque[T]:
             )
         if a == b:
             return
-        x := self.slot(a)
-        y := self.slot(b)
-        held := self.slots[x]
-        self.slots[x] = self.slots[y]
-        self.slots[y] = held
+        self.slots.swap(self.slot(a), self.slot(b))
 
     ## Removes the elements in `range` and returns a cursor over them,
     ## front first. They are removed at the call, whether or not the cursor
@@ -284,34 +281,36 @@ impl[T] Deque[T]:
             end += 1
         if range.start > end || end > self.count:
             panic_with("index-out-of-bounds", "deque drain range out of bounds")
-        let mut items: List[T] = []
-        items.reserve(end - range.start)
+        let mut items = Deque::[T].with_capacity(end - range.start)
         for index in range.start..end:
-            match self.slots[self.slot(index)]:
-                .Some(value) => items.push(value)
+            match replace(&mut self.slots[self.slot(index)], .None):
+                .Some(value) => items.push_back(value)
                 .None => pass
         self.close(range.start, end - range.start)
-        DequeDrain { items: items, at: 0, end: end - range.start }
+        DequeDrain { items: items }
 
     # Frees the slot at `index` for one more element, which the caller
     # stores there, by moving the shorter side outward one place, as Rust's
     # `VecDeque::insert` does: the front back one slot, or the back on one.
-    # The ring has room for it.
+    # The ring has room for it. Each move swaps an element with the empty
+    # slot beside it, so the empty slot walks to `index`.
     fn open(&mut self, index: usize) -> void:
         if index < self.count - index:
             self.head = self.slot(self.slots.len() - 1)
             for at in 0..index:
-                self.slots[self.slot(at)] = self.slots[self.slot(at + 1)]
+                self.slots.swap(self.slot(at), self.slot(at + 1))
         else:
             let at = self.count
             while at > index:
-                self.slots[self.slot(at)] = self.slots[self.slot(at - 1)]
+                self.slots.swap(self.slot(at), self.slot(at - 1))
                 at -= 1
         self.count += 1
 
     # Removes the `size` elements from `index` on by moving the shorter
     # side inward over them, as Rust's `VecDeque` does, and empties the
-    # slots it leaves. cost: min(index, len - index - size) moves.
+    # slots it leaves. Each move swaps an element with a slot that is
+    # empty or already moved, and `vacate` drops whatever the removed
+    # range still holds. cost: min(index, len - index - size) moves.
     fn close(&mut self, index: usize, size: usize) -> void:
         if size == 0:
             return
@@ -319,12 +318,12 @@ impl[T] Deque[T]:
             let at = index
             while at > 0:
                 at -= 1
-                self.slots[self.slot(at + size)] = self.slots[self.slot(at)]
+                self.slots.swap(self.slot(at + size), self.slot(at))
             self.vacate(0, size)
             self.head = self.slot(size)
         else:
             for at in index + size..self.count:
-                self.slots[self.slot(at - size)] = self.slots[self.slot(at)]
+                self.slots.swap(self.slot(at - size), self.slot(at))
             self.vacate(self.count - size, self.count)
         self.count -= size
 
@@ -338,7 +337,7 @@ impl[T < Eq] Deque[T]:
     ## See [std-collections.deque.contains](../../../spec/std/collections.md#r-std-collections.deque.contains).
     pub fn contains(&self, value: &T) -> bool:
         for index in 0..self.count:
-            match self.slots[self.slot(index)]:
+            match self.slots[self.slot(index)].as_ref():
                 .Some(item) =>
                     if item.eq(value):
                         return true
@@ -348,27 +347,19 @@ impl[T < Eq] Deque[T]:
 ## The cursor `Deque.drain` returns: the removed elements, front first.
 ## See [std-collections.deque.drain](../../../spec/std/collections.md#r-std-collections.deque.drain).
 pub struct DequeDrain[T]:
-    items: List[T]
-    at: usize
-    end: usize
+    items: Deque[T]
 
 impl[T] Iterator[T] for DequeDrain[T]:
     fn next(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.at += 1
-        .Some(self.items[self.at - 1])
+        self.items.pop_front()
 
 impl[T] DoubleEndedIterator[T] for DequeDrain[T]:
     fn next_back(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.end -= 1
-        .Some(self.items[self.end])
+        self.items.pop_back()
 
 impl[T] ExactSizeIterator[T] for DequeDrain[T]:
     fn len(&self) -> usize:
-        self.end - self.at
+        self.items.count
 
 impl[T] DequeDrain[T]:
     ## Reverses the remaining sequence without advancing or buffering it.
@@ -381,22 +372,19 @@ impl[T] DequeDrain[T]:
 impl[T] Iterable[T] for Deque[T]:
     type IntoIter = DequeIter[T]
     fn into_iter(self) -> DequeIter[T]:
-        end := self.count
-        DequeIter { deque: self, at: 0, end: end }
+        DequeIter { deque: self }
 
 ## The cursor of a deque's `into_iter`: its elements front to back.
 ## See [std-collections.deque.iter](../../../spec/std/collections.md#r-std-collections.deque.iter).
 pub struct DequeIter[T]:
     deque: Deque[T]
-    at: usize
-    end: usize
 
 # Like Rust's VecDeque::Iter, this borrows elements and tracks both ends.
 # Reuse the existing ring index instead of exposing two storage slices.
 # cost: constant cursor state and O(1) construction and advance.
 ## A cursor borrowing a deque's elements from front to back.
 ## See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
-pub struct DequeBorrowIter[T < ?Copy, 'a]:
+pub struct DequeBorrowIter[T, 'a]:
     deque: &'a Deque[T]
     at: usize
     end: usize
@@ -433,10 +421,7 @@ impl[T, 'a] Iterable[&'a T] for &'a Deque[T]:
 
 impl[T] Iterator[T] for DequeIter[T]:
     fn next(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.at = self.at + 1
-        self.deque.get(self.at - 1)
+        self.deque.pop_front()
 
 # Collect directly into the ring buffer, in front-to-back order.
 # See r-std-collections.deque.collect.
@@ -458,11 +443,10 @@ impl[T < Eq] Eq for Deque[T]:
     fn eq(&self, other: &Deque[T]) -> bool:
         if self.count != other.count:
             return false
-        let index: usize = 0
-        while index < self.count:
-            if self.get(index) != other.get(index):
+        let mut right = other.iter()
+        for item in self.iter():
+            if !item.eq(right.next().unwrap()):
                 return false
-            index = index + 1
         true
 
 # The elements front to back, as `List`'s `Debug` writes them
@@ -477,14 +461,11 @@ impl[T < Debug] Debug for Deque[T]:
 
 impl[T] DoubleEndedIterator[T] for DequeIter[T]:
     fn next_back(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.end -= 1
-        self.deque.get(self.end)
+        self.deque.pop_back()
 
 impl[T] ExactSizeIterator[T] for DequeIter[T]:
     fn len(&self) -> usize:
-        self.end - self.at
+        self.deque.count
 
 impl[T] DequeIter[T]:
     ## Reverses the remaining sequence without advancing or buffering it.

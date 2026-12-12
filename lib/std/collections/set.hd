@@ -13,12 +13,12 @@ use std.ops.FnMut
 pub struct Set[T < ?Copy & Eq & Hash]:
     entries: Map[T, void]
 
-impl[T < Eq & Hash] Clone for Set[T]:
+impl[T < Copy & Eq & Hash] Clone for Set[T]:
     ## Returns a set with the same elements, in the same order.
     fn clone(&self) -> Set[T]:
         Set { entries: self.entries.clone() }
 
-impl[T < Eq & Hash] Set[T]:
+impl[T < Copy & Eq & Hash] Set[T]:
     ## Returns an empty set.
     ## See [std-collections.set.distinct](../../../spec/std/collections.md#r-std-collections.set.distinct).
     pub fn new() -> Set[T]:
@@ -148,13 +148,13 @@ impl[T < Eq & Hash] Set[T]:
         self.entries.remove(value).is_some()
 
 # The set moves into the cursor, which moves its elements out in order.
-impl[T < Eq & Hash] Iterable[T] for Set[T]:
+impl[T < Copy & Eq & Hash] Iterable[T] for Set[T]:
     type IntoIter = SetIntoIter[T]
     fn into_iter(self) -> SetIntoIter[T]:
         SetIntoIter { entries: Iterable::[(T, void)]::into_iter(self.entries) }
 
 # A borrowed set iterates without moving (r-std-collections.set.iter.borrow).
-impl[T < Eq & Hash, 'a] Iterable[T] for &'a Set[T]:
+impl[T < Copy & Eq & Hash, 'a] Iterable[T] for &'a Set[T]:
     type IntoIter = SetIter[T, 'a]
     fn into_iter(self) -> SetIter[T, 'a]:
         SetIter { entries: self.entries.iter() }
@@ -164,7 +164,7 @@ impl[T < Eq & Hash, 'a] Iterable[T] for &'a Set[T]:
 pub struct SetIter[T < Eq & Hash, 'a]:
     entries: MapIter[T, void, 'a]
 
-impl[T < Eq & Hash, 'a] Iterator[T] for SetIter[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SetIter[T, 'a]:
     fn next(&mut self) -> T?:
         match self.entries.next():
             .Some((value, _)) => .Some(value)
@@ -175,7 +175,7 @@ impl[T < Eq & Hash, 'a] Iterator[T] for SetIter[T, 'a]:
 pub struct SetIntoIter[T < Eq & Hash]:
     entries: MapIntoIter[T, void]
 
-impl[T < Eq & Hash] Iterator[T] for SetIntoIter[T]:
+impl[T < Copy & Eq & Hash] Iterator[T] for SetIntoIter[T]:
     fn next(&mut self) -> T?:
         match self.entries.next():
             .Some((value, _)) => .Some(value)
@@ -189,7 +189,7 @@ pub struct Union[T < Eq & Hash, 'a]:
     seen: &'a Set[T]
     first_open: bool
 
-impl[T < Eq & Hash, 'a] Iterator[T] for Union[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Union[T, 'a]:
     fn next(&mut self) -> T?:
         if self.first_open:
             match self.first.next():
@@ -208,7 +208,7 @@ pub struct Intersection[T < Eq & Hash, 'a]:
     source: SetIter[T, 'a]
     other: &'a Set[T]
 
-impl[T < Eq & Hash, 'a] Iterator[T] for Intersection[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Intersection[T, 'a]:
     fn next(&mut self) -> T?:
         while true:
             match self.source.next():
@@ -223,7 +223,7 @@ pub struct Difference[T < Eq & Hash, 'a]:
     source: SetIter[T, 'a]
     other: &'a Set[T]
 
-impl[T < Eq & Hash, 'a] Iterator[T] for Difference[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Difference[T, 'a]:
     fn next(&mut self) -> T?:
         # cost: each source element advances once across the cursor's lifetime,
         # with one membership probe; no result buffer or repeated prefix scan.
@@ -241,7 +241,7 @@ pub struct SymmetricDifference[T < Eq & Hash, 'a]:
     rest: Difference[T, 'a]
     first_open: bool
 
-impl[T < Eq & Hash, 'a] Iterator[T] for SymmetricDifference[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SymmetricDifference[T, 'a]:
     fn next(&mut self) -> T?:
         if self.first_open:
             match self.first.next():
@@ -257,7 +257,7 @@ pub struct SetDrain[T < Eq & Hash, 'a]:
 
 impl[T < Eq & Hash, 'a] !Copy for SetDrain[T, 'a]
 
-impl[T < Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
     fn next(&mut self) -> T?:
         match self.entries.next():
             .Some((key, _)) =>
@@ -265,12 +265,12 @@ impl[T < Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
                 .Some(key)
             .None => .None
 
-impl[T < Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
+impl[T < Copy & Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
     fn len(&self) -> usize:
         self.remaining
 
 # A set of the distinct items (r-std-collections.set.collect-distinct).
-impl[T < Eq & Hash] FromIterator[T] for Set[T]:
+impl[T < Copy & Eq & Hash] FromIterator[T] for Set[T]:
     fn from_iter[I < ?Copy & Iterator[T]](items: I) -> Set[T]:
         let mut cursor = items
         let mut collected: Set[T] = Set::new()
@@ -282,7 +282,7 @@ impl[T < Eq & Hash] FromIterator[T] for Set[T]:
 
 # The same elements, in any order (r-std-collections.set.eq).
 # Keep handwritten Eq: compare membership, independent of insertion order.
-impl[T < Eq & Hash] Eq for Set[T]:
+impl[T < Copy & Eq & Hash] Eq for Set[T]:
     fn eq(&self, other: &Set[T]) -> bool:
         if self.len() != other.len():
             return false
@@ -294,7 +294,7 @@ impl[T < Eq & Hash] Eq for Set[T]:
 # One `debug_list` entry per element, in iteration order
 # (r-std-format.debug.std-types.set).
 # Keep handwritten Debug: render logical entries as collection syntax rather than storage fields.
-impl[T < Eq & Hash & Debug] Debug for Set[T]:
+impl[T < Copy & Eq & Hash & Debug] Debug for Set[T]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut list = out.debug_list()
         for item in self:

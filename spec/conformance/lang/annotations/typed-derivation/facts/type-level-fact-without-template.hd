@@ -20,7 +20,7 @@ impl[S] Walker[S] for Shower:
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < Show](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Show & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.out = self.out + value.show() + ";"
         .Ok(())
 

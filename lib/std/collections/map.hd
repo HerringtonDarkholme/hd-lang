@@ -39,7 +39,7 @@ impl[K < ?Copy & Eq & Hash, V < ?Copy] Drop for Map[K, V]:
             _ := self.slots.at(index).read()
             index += 1
 
-impl[K < Eq & Hash, V < ?Copy] Map[K, V]:
+impl[K < Eq & Hash, V] Map[K, V]:
     ## Returns an empty map.
     ## See [std-collections.uniq-map.new](../../../spec/std/collections.md#r-std-collections.uniq-map.new).
     pub fn new() -> Map[K, V]:
@@ -94,6 +94,38 @@ impl[K < Eq & Hash, V < ?Copy] Map[K, V]:
     pub fn is_empty(&self) -> bool:
         self.size == 0
 
+    # The index follows the entries (#1711): a quarter of their capacity
+    # in Swiss groups of 40 bytes, so twice the capacity in slots, and a
+    # probe always meets an empty one. A group is an 8-byte control word,
+    # each byte 0x80 when its slot is empty, else the low 7 bits of its
+    # entry's hash, then the 8 slots' u32 entry numbers. The hash's other
+    # bits pick the first group. A probe tests the whole control word
+    # against the hash's 7 bits at once (Go's `matchH2`,
+    # `internal/runtime/maps/group.go`) and loads only matching entries;
+    # a group with an empty slot ends it.
+    fn index_base(&self) -> usize:
+        self.slots.at(self.entry_capacity).address
+
+    # Marks every index slot empty.
+    fn clear_index(&mut self) -> void:
+        fill(self.index_base(), 128, self.entry_capacity / 4 * 40)
+
+    fn group_mask(&self) -> usize:
+        self.entry_capacity / 4 - 1
+
+    ## Removes every entry and drops every value.
+    ## See [std-collections.uniq-map.clear](../../../spec/std/collections.md#r-std-collections.uniq-map.clear).
+    pub fn clear(&mut self) -> void:
+        capacity := self.entry_capacity
+        seed := if self.size == 0: self.seed else: map_hash_seed()
+        *self = Map::[K, V].allocate_seeded(capacity, seed)
+
+    ## Returns how many entries the map holds before it grows.
+    ## See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collections.map.capacity).
+    pub fn capacity(&self) -> usize:
+        self.entry_capacity
+
+impl[K < Copy & Eq & Hash, V < ?Copy] Map[K, V]:
     ## Returns a shared reference to the value for `key`, or `.None` when absent.
     ## See [std-collections.uniq-map.get-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.get-ref).
     pub fn get_ref['a](&'a self, key: K) -> (&'a V)?:
@@ -188,25 +220,6 @@ impl[K < Eq & Hash, V < ?Copy] Map[K, V]:
     ## See [std-collections.uniq-map.keys](../../../spec/std/collections.md#r-std-collections.uniq-map.keys).
     pub fn keys['a](&'a self) -> MapKeys[K, V, 'a]:
         MapKeys { entries: self.iter() }
-
-    # The index follows the entries (#1711): a quarter of their capacity
-    # in Swiss groups of 40 bytes, so twice the capacity in slots, and a
-    # probe always meets an empty one. A group is an 8-byte control word,
-    # each byte 0x80 when its slot is empty, else the low 7 bits of its
-    # entry's hash, then the 8 slots' u32 entry numbers. The hash's other
-    # bits pick the first group. A probe tests the whole control word
-    # against the hash's 7 bits at once (Go's `matchH2`,
-    # `internal/runtime/maps/group.go`) and loads only matching entries;
-    # a group with an empty slot ends it.
-    fn index_base(&self) -> usize:
-        self.slots.at(self.entry_capacity).address
-
-    # Marks every index slot empty.
-    fn clear_index(&mut self) -> void:
-        fill(self.index_base(), 128, self.entry_capacity / 4 * 40)
-
-    fn group_mask(&self) -> usize:
-        self.entry_capacity / 4 - 1
 
     # The index of `key`, borrowing every probed slot rather than moving it.
     fn find_index(&self, key: K) -> usize?:
@@ -343,18 +356,6 @@ impl[K < Eq & Hash, V < ?Copy] Map[K, V]:
                         .Some(value)
                     .Deleted => panic("map found a deleted entry")
 
-    ## Removes every entry and drops every value.
-    ## See [std-collections.uniq-map.clear](../../../spec/std/collections.md#r-std-collections.uniq-map.clear).
-    pub fn clear(&mut self) -> void:
-        capacity := self.entry_capacity
-        seed := if self.size == 0: self.seed else: map_hash_seed()
-        *self = Map::[K, V].allocate_seeded(capacity, seed)
-
-    ## Returns how many entries the map holds before it grows.
-    ## See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collections.map.capacity).
-    pub fn capacity(&self) -> usize:
-        self.entry_capacity
-
     ## Tries to release excess storage while preserving every entry.
     ## See [std-collections.map.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.map.shrink-to-fit).
     pub fn shrink_to_fit(&mut self) -> void:
@@ -362,7 +363,7 @@ impl[K < Eq & Hash, V < ?Copy] Map[K, V]:
         if room.entry_capacity < self.entry_capacity:
             self.rehash(room)
 
-impl[K < Eq & Hash, V < Copy] Map[K, V]:
+impl[K < Copy & Eq & Hash, V < Copy] Map[K, V]:
     ## Returns a copy of the value for `key`, or `.None` when absent.
     ## See [std-collections.uniq-map.get](../../../spec/std/collections.md#r-std-collections.uniq-map.get).
     pub fn get(&self, key: K) -> V?:
@@ -381,7 +382,7 @@ impl[K < Eq & Hash, V < Copy] Map[K, V]:
             found.push((key, *value))
         found
 
-impl[K < Eq & Hash] Map[K, usize]:
+impl[K < Copy & Eq & Hash] Map[K, usize]:
     ## Returns the `n` pairs with the largest counts, largest first; equal counts keep the map's order.
     ## See [std-collections.map.most-common](../../../spec/std/collections.md#r-std-collections.map.most-common).
     pub fn most_common(&self, n: usize) -> List[(K, usize)]:
@@ -398,7 +399,7 @@ pub struct MapIter[K < Eq & Hash, V < ?Copy, 'a]:
     # The entries not yet yielded.
     left: usize
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a V)] for MapIter[K, V, 'a]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a V)] for MapIter[K, V, 'a]:
     fn next(&mut self) -> (K, &'a V)?:
         while self.at < self.items.used:
             index := self.at
@@ -410,7 +411,7 @@ impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a V)] for MapIter[K, V, 'a]:
                 .Deleted => pass
         .None
 
-impl[K < Eq & Hash, V < ?Copy, 'a] ExactSizeIterator[(K, &'a V)] for MapIter[K, V, 'a]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] ExactSizeIterator[(K, &'a V)] for MapIter[K, V, 'a]:
     ## The number of entries the cursor has yet to yield.
     ## See [std-collections.uniq-map.iter](../../../spec/std/collections.md#r-std-collections.uniq-map.iter).
     fn len(&self) -> usize:
@@ -422,7 +423,7 @@ pub struct MapIterMut[K < Eq & Hash, V < ?Copy, 'a]:
     items: &'a mut Map[K, V]
     at: usize
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a mut V)] for MapIterMut[K, V, 'a]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a mut V)] for MapIterMut[K, V, 'a]:
     fn next(&mut self) -> (K, &'a mut V)?:
         while self.at < self.items.used:
             index := self.at
@@ -438,7 +439,7 @@ impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a mut V)] for MapIterMut[K, V,
 pub struct MapKeys[K < Eq & Hash, V < ?Copy, 'a]:
     entries: MapIter[K, V, 'a]
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[K] for MapKeys[K, V, 'a]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterator[K] for MapKeys[K, V, 'a]:
     fn next(&mut self) -> K?:
         match self.entries.next():
             .Some((key, _)) => .Some(key)
@@ -449,7 +450,7 @@ impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[K] for MapKeys[K, V, 'a]:
 pub struct MapValues[K < Eq & Hash, V < ?Copy, 'a]:
     entries: MapIter[K, V, 'a]
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[&'a V] for MapValues[K, V, 'a]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterator[&'a V] for MapValues[K, V, 'a]:
     fn next(&mut self) -> (&'a V)?:
         match self.entries.next():
             .Some((_, value)) => .Some(value)
@@ -464,7 +465,7 @@ pub struct MapDrain[K < Eq & Hash, V < ?Copy, 'a]:
 
 impl[K < Eq & Hash, V < ?Copy, 'a] !Copy for MapDrain[K, V, 'a]
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, V)] for MapDrain[K, V, 'a]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterator[(K, V)] for MapDrain[K, V, 'a]:
     fn next(&mut self) -> (K, V)?:
         match self.items:
             .Some(items) =>
@@ -496,7 +497,7 @@ pub struct MapIntoIter[K < Eq & Hash, V < ?Copy]:
 
 impl[K < Eq & Hash, V < ?Copy] !Copy for MapIntoIter[K, V]
 
-impl[K < Eq & Hash, V < ?Copy] Iterator[(K, V)] for MapIntoIter[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] Iterator[(K, V)] for MapIntoIter[K, V]:
     fn next(&mut self) -> (K, V)?:
         while self.at < self.items.used:
             index := self.at
@@ -514,7 +515,7 @@ impl[K < Eq & Hash, V < ?Copy] Iterator[(K, V)] for MapIntoIter[K, V]:
 # clone does: each slot is cloned in place and the probe index is copied
 # as bytes, so nothing is rehashed. Cost: O(capacity) bytes plus one
 # value clone per entry.
-impl[K < Eq & Hash, V < ?Copy & Clone] Clone for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy & Clone] Clone for Map[K, V]:
     ## Returns a map with the same entries, in the same order, each value cloned.
     ## See [std-collections.uniq-map.clone](../../../spec/std/collections.md#r-std-collections.uniq-map.clone).
     fn clone(&self) -> Map[K, V]:
@@ -531,26 +532,26 @@ impl[K < Eq & Hash, V < ?Copy & Clone] Clone for Map[K, V]:
         out.used = self.used
         out
 
-impl[K < Eq & Hash, V < ?Copy] Iterable[(K, V)] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] Iterable[(K, V)] for Map[K, V]:
     type IntoIter = MapIntoIter[K, V]
     fn into_iter(self) -> MapIntoIter[K, V]:
         MapIntoIter { items: self, at: 0 }
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a Map[K, V]:
     type IntoIter = MapIter[K, V, 'a]
     ## `for (key, value) in &map` yields each key with a shared reference to its value.
     ## See [std-collections.uniq-map.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.iterable-ref).
     fn into_iter(self) -> MapIter[K, V, 'a]:
         MapIter { items: self, at: 0, left: self.size }
 
-impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a mut V)] for &'a mut Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a mut V)] for &'a mut Map[K, V]:
     type IntoIter = MapIterMut[K, V, 'a]
     ## `for (key, value) in &mut map` yields each key with a writable reference to its value.
     ## See [std-collections.uniq-map.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.iterable-ref).
     fn into_iter(self) -> MapIterMut[K, V, 'a]:
         MapIterMut { items: self, at: 0 }
 
-impl[K < Eq & Hash, V < ?Copy] FromIterator[(K, V)] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] FromIterator[(K, V)] for Map[K, V]:
     fn from_iter[I < ?Copy & Iterator[(K, V)]](items: I) -> Map[K, V]:
         let mut cursor = items
         let mut out = Map::[K, V].new()
@@ -560,24 +561,24 @@ impl[K < Eq & Hash, V < ?Copy] FromIterator[(K, V)] for Map[K, V]:
                 .None => break
         out
 
-impl[K < Eq & Hash, V < ?Copy] Index[K] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] Index[K] for Map[K, V]:
     type Out = V
     fn index(&self, key: K) -> &V:
         match self.get_ref(key):
             .Some(value) => value
             .None => panic_with("index-out-of-bounds", "map key is absent")
 
-impl[K < Eq & Hash, V < ?Copy] IndexMut[K] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] IndexMut[K] for Map[K, V]:
     fn index_mut(&mut self, key: K) -> &mut V:
         match self.get_mut(key):
             .Some(value) => value
             .None => panic_with("index-out-of-bounds", "map key is absent")
 
-impl[K < Eq & Hash, V < ?Copy] IndexSet[K, V] for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy] IndexSet[K, V] for Map[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void:
         _ := self.insert(key, value)
 
-fn unique_map[K < Eq & Hash, V < ?Copy](entries: &mut Map[K, V]) -> void:
+fn unique_map[K < Copy & Eq & Hash, V < ?Copy](entries: &mut Map[K, V]) -> void:
     let index: usize = 0
     while index < entries.used:
         unique(entries.slots.at(index).as_mut())

@@ -61,7 +61,7 @@ fn keep[T < 'static](value: T) -> *mut T:
 >   %2 = Ref mut [$1] : *mut T
 >   %3 = Block %2 : *mut T
 
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 > app/main/later
 >   local $0 value: T [param read captured]

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].fill[u8]" (func $"impl[T] List[T].fill[u8]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].fill[u8]" (func $"impl[T < Copy] List[T].fill[u8]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -57,7 +57,7 @@
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T] List[T].fill[u8]"
+    call $"impl[T < Copy] List[T].fill[u8]"
     ;; 15 |     for x in 0..n:
     local.get $t0
     i32.load $heap offset=8

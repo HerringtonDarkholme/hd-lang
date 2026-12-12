@@ -2,8 +2,8 @@
 # Spec 05 Built-In Implementations: expr.index.std.hd-bodies, expr.index.map.read-value (Strings STR8; SSC Q8, batch 26).
 use std.ops.Index
 
-fn lookup[K, V, C < Index[K, Out = V]](entries: C, key: K) -> V:
+fn lookup[K, V < Copy, C < Index[K, Out = V]](entries: &C, key: K) -> V:
     entries[key] # panic: index-out-of-bounds
 
 ages := { "ada": 36 }
-age := lookup(ages, "grace")
+age := lookup(&ages, "grace")

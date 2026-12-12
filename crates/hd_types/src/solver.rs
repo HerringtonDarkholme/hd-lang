@@ -2585,8 +2585,7 @@ fn match_list(
 /// stands for one impl per type its bound's trait lists
 /// (`trait.target.numeric-family.each`, `trait.target.sealed-blanket`),
 /// so it matches only those types: those a head of the bound's trait
-/// matches. The bound is the parameter's first, the one written: the
-/// default `Copy` bound follows it (`ref.copy.generic.default`). A
+/// matches. The bound is the parameter's first, as written. A
 /// callable bound (its plan has a `Call` step) stands for function types,
 /// so it matches a function type or a closure, whose signature the plan
 /// then checks. A parameter of the asking item matches, and the bound
@@ -3135,7 +3134,7 @@ impl<'s, 'a> Search<'s, 'a> {
             _ => self_ty,
         };
         // A `&mut dyn` value is not `Copy`, so it meets no bound on a trait
-        // whose `Self` is (`ref.copy.trait.default`).
+        // whose `Self` is (`ref.copy.trait.explicit`).
         let copies = !matches!(
             pool.get(self_ty),
             TyData::Ref {
@@ -3545,9 +3544,9 @@ impl<'s, 'a> Search<'s, 'a> {
             k += 1;
             let o = self.goal(Ask::Implements(sub), depth + 1, false, true)?;
             height = height.max(above(o.height));
-            // The default `Copy` bound on an argument still open waits for
-            // the construction that fixes it, which checks it there
-            // (`ref.copy.generic.default`), so it does not stall the impl.
+            // A `Copy` bound on an argument still open waits for the
+            // construction that fixes it, which checks it there
+            // (`ref.copy.generic.explicit`), so it does not stall the impl.
             if sub.trait_ == self.cx.decls.sealed().copy
                 && matches!(pool.get(sub.self_ty), TyData::Infer(_))
                 && matches!(o.answer, Answer::Stalled { .. })
@@ -3564,8 +3563,8 @@ impl<'s, 'a> Search<'s, 'a> {
                         requirements.push((step, obligations));
                     }
                     // A bare variable that a step learned fixes the impl
-                    // argument for the later steps, as the default `Copy`
-                    // bound after `I < Iterator[T]` (`ref.copy.generic.default`).
+                    // argument for the later steps, as a `Copy` bound
+                    // after `I < Iterator[T]` (`ref.copy.generic.explicit`).
                     let mut fixed = false;
                     for a in &mut step_args {
                         if let TyData::Infer(v) = pool.get(*a)

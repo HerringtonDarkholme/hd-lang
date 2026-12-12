@@ -5,7 +5,7 @@ use std.ops.Fn
 fn run[F < Fn() -> bool](f: F) -> bool:
     f()
 
-fn nested[T](value: T) -> bool:
+fn nested[T < Copy](value: T) -> bool:
     run(fn() -> bool:
         inner := fn() -> T: value # diagnostic: local-reference-escapes
         _ := inner()

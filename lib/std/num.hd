@@ -16,7 +16,7 @@ use std.rt.{address_of, load_u64, store_u64, string_bytes}
 # a value the integer type cannot hold panics with integer overflow.
 ## The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
 ## See [trait.num.num-ordered](../../spec/lang/09-traits.md#r-trait.num.num-ordered).
-pub trait Num < AnyVal & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[
+pub trait Num < AnyVal & Copy & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self] & Mul[
     Out = Self,
 ] & Div[Out = Self] & Rem[Out = Self]:
     fn zero() -> Self

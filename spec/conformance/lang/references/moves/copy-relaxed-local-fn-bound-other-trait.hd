@@ -1,4 +1,4 @@
-# test: a local function's type parameter lifts only `Copy` with `?`
+# test: in a local function's type parameter, `?` applies only to `Copy`
 # Spec 13 Copy: ref.copy.generic.relaxed.only.
 pub fn main() -> void $ Console:
     fn keep[T < ?Eq](x: T) -> T: # diagnostic: invalid-relaxed-bound

@@ -1100,12 +1100,12 @@ pub trait Source[S < ?Copy] < ?Copy:
 use std.meta.Inspectable
 use std.meta.Facts
 
-fn fact_or[M < Inspectable](facts: Facts, fallback: M) -> M:
+fn fact_or[M < Copy & Inspectable](facts: Facts, fallback: M) -> M:
     match facts.find::[M]():
         .Some(found) => found
         .None => fallback
 
-fn first_or[M](facts: Facts, fallback: M) -> M:
+fn first_or[M < Copy](facts: Facts, fallback: M) -> M:
     match facts.find::[M]():  # error: unsatisfied-trait-bound
         .Some(found) => found
         .None => fallback

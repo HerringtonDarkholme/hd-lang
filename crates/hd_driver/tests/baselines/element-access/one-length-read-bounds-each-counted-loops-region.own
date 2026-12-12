@@ -108,7 +108,7 @@ fn total(c: bool) -> i64:
 >   %64 = Store [$3] %63 : ()
     let _ = xs.pop()
 >   %71 = Ref mut local frame [$1] : &mut List[i64]
->   %72 = Call std/collections.list/impl[T] List[T].pop[i64] (%71) : i64?
+>   %72 = Call std/collections.list/impl[T < Copy] List[T].pop[i64] (%71) : i64?
 >   %73 = LoanEnd [%71] : ()
 >   %74 = Block - : ()
 >   %76 = Block - : ()

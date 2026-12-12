@@ -151,10 +151,10 @@ impl Rng:
 
     ## One of `items`, each with the same chance, or `.None` for an empty list.
     ## See [std-random.rng.choose-ref](../../spec/std/random.md#r-std-random.rng.choose-ref).
-    pub fn choose[T](&mut self, items: List[T]) -> T?:
+    pub fn choose[T](&mut self, mut items: List[T]) -> T?:
         if items.len() == 0:
             return .None
-        .Some(items[usize(self.below(u64(items.len())))])
+        .Some(items.swap_remove(usize(self.below(u64(items.len())))))
 
     # Fisher-Yates from the last position down (r-std-random.rng.shuffle.order).
     ## Reorders `items` at random, each permutation with the same chance.
@@ -163,10 +163,7 @@ impl Rng:
         let i = items.len()
         while i > 1:
             i = i - 1
-            j := usize(self.below(u64(i + 1)))
-            held := items[i]
-            items[i] = items[j]
-            items[j] = held
+            items.swap(i, usize(self.below(u64(i + 1))))
 
     # The first `count` steps of Fisher-Yates from the front, on a copy
     # (r-std-random.rng.sample.order).
@@ -175,19 +172,13 @@ impl Rng:
     pub fn sample[T](&mut self, items: List[T], count: usize) -> List[T]:
         if count > items.len():
             panic("std.random: sample count above the list length")
-        let mut pool: List[T] = []
-        for item in items:
-            pool.push(item)
-        let mut chosen: List[T] = []
+        let mut pool = items
         let i: usize = 0
         while i < count:
-            j := i + usize(self.below(u64(pool.len() - i)))
-            held := pool[i]
-            pool[i] = pool[j]
-            pool[j] = held
-            chosen.push(pool[i])
+            pool.swap(i, i + usize(self.below(u64(pool.len() - i))))
             i = i + 1
-        chosen
+        pool.truncate(count)
+        pool
 
     # An unbiased draw below `count` by rejection (r-std-random.rng.below):
     # a draw under 2^64 mod `count` is drawn again, so every remainder has

@@ -48,7 +48,7 @@ impl Arbitrary for Script:
 
 # The oracle has no map, hashing or bucket storage. It scans a list for
 # lookups, replaces a pair in place, and reconstructs the list for removal.
-fn model_get(model: List[(i32, i32)], key: i32) -> i32?:
+fn model_get(model: &List[(i32, i32)], key: i32) -> i32?:
     for pair in model:
         if pair._0 == key:
             return .Some(pair._1)
@@ -78,7 +78,7 @@ fn apply_model(model: &mut List[(i32, i32)], op: Operation) -> i32?:
             model_put(model, key, value)
             .None
         .Remove(key) => model_remove(model, key)
-        .Read(key) => model_get(*model, key)
+        .Read(key) => model_get(model, key)
         .Reinsert(key, value) =>
             _ := model_remove(model, key)
             model_put(model, key, value)
@@ -96,16 +96,16 @@ fn apply_map(values: &mut Map[CollisionKey, i32], op: Operation) -> i32?:
             values[CollisionKey { id: key }] = value
             .None
 
-fn snapshot(values: Map[CollisionKey, i32]) -> List[(i32, i32)]:
+fn snapshot(values: &Map[CollisionKey, i32]) -> List[(i32, i32)]:
     let mut pairs: List[(i32, i32)] = []
     for (key, value) in values:
         pairs.push((key.id, *value))
     pairs
 
-fn key_ids(values: Map[CollisionKey, i32]) -> List[i32]:
+fn key_ids(values: &Map[CollisionKey, i32]) -> List[i32]:
     [for key in values.keys() => key.id]
 
-fn check_map(values: Map[CollisionKey, i32], model: List[(i32, i32)]) -> void:
+fn check_map(values: &Map[CollisionKey, i32], model: &List[(i32, i32)]) -> void:
     actual := snapshot(values)
     assert_equal(values.len(), model.len(), reason="map length matches the reference pairs")
     assert_equal(values.is_empty(), model.is_empty(), reason="map emptiness matches the reference")
@@ -169,11 +169,11 @@ fn exercise(script: Script) -> void:
     let mut actual: Map[CollisionKey, i32] = {}
     let mut replay: Map[CollisionKey, i32] = {}
     let mut model: List[(i32, i32)] = []
-    check_map(actual, model)
+    check_map(&actual, &model)
     for op in script.ops:
-        before := key_ids(actual)
+        before := key_ids(&actual)
         replacing := match op:
-            .Put(key, _) => model_get(model, key).is_some()
+            .Put(key, _) => model_get(&model, key).is_some()
             _ => false
         expected := apply_model(&mut model, op)
         assert_equal(
@@ -186,15 +186,15 @@ fn exercise(script: Script) -> void:
             expected,
             reason="replaying the same operation returns the same result",
         )
-        check_map(actual, model)
+        check_map(&actual, &model)
         assert_equal(
-            snapshot(actual),
-            snapshot(replay),
+            snapshot(&actual),
+            snapshot(&replay),
             reason="the same operations and data replay the same iteration order",
         )
         if replacing:
             assert_equal(
-                key_ids(actual),
+                key_ids(&actual),
                 before,
                 reason="replacement does not change the map's existing order",
             )
@@ -206,14 +206,14 @@ fn colliding_growth(size: usize) -> void:
         key := i32(index)
         actual[CollisionKey { id: key }] = key * 3 + 7
         model_put(&mut model, key, key * 3 + 7)
-    check_map(actual, model)
-    before := key_ids(actual)
+    check_map(&actual, &model)
+    before := key_ids(&actual)
     for index in 0..size:
         key := i32(index)
         actual[CollisionKey { id: key }] = key * 5 - 1
         model_put(&mut model, key, key * 5 - 1)
-    assert_equal(key_ids(actual), before, reason="overwriting every colliding key preserves order")
-    check_map(actual, model)
+    assert_equal(key_ids(&actual), before, reason="overwriting every colliding key preserves order")
+    check_map(&actual, &model)
     for index in 0..size:
         if index % 2 == 0:
             key := i32(index)
@@ -222,13 +222,13 @@ fn colliding_growth(size: usize) -> void:
                 model_remove(&mut model, key),
                 reason="removing alternate collision-chain entries",
             )
-    check_map(actual, model)
+    check_map(&actual, &model)
     for index in 0..size:
         if index % 2 == 0:
             key := i32(index)
             actual[CollisionKey { id: key }] = -key - 9
             model_put(&mut model, key, -key - 9)
-    check_map(actual, model)
+    check_map(&actual, &model)
 
 # A large non-colliding-key churn case separately exercises tombstones and
 # rebuilds without a quadratic reference scan or any timing assertion.

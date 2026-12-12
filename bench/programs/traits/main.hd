@@ -1,6 +1,6 @@
 use pkg.metrics.shapes.{Rect, Square, Measure, adjusted}
 
-fn twice[T < Measure](value: T) -> i32:
+fn twice[T < Measure & Copy](value: T) -> i32:
     return value.measure() + value.measure()
 
 pub fn main() -> void $ Console:

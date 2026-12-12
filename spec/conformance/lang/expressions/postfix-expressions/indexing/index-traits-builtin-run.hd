@@ -2,10 +2,10 @@
 # Spec 05 Built-In Implementations: expr.index.std.list.places, expr.index.std.map.places, expr.index.std.map-store, expr.index.std.string.usize (Strings STR8).
 # expect: test
 use std.ops.{Index, IndexSet}
-fn first[T, C < Index[usize, Out = T]](items: C) -> T:
+fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 
-fn lookup[K, V, C < Index[K, Out = V]](entries: C, key: K) -> V:
+fn lookup[K, V < Copy, C < Index[K, Out = V]](entries: C, key: K) -> V:
     entries[key]
 
 fn put[K, V, C < IndexSet[K, V]](target: &mut C, key: K, value: V) -> void:

@@ -74,7 +74,7 @@ impl[T] Box[T]:
     pub fn echo[T](self, value: T) -> T:  # error: duplicate-binding
         value
 
-fn work[T < Display](value: T) -> string:
+fn work[T < Display & Copy](value: T) -> string:
     struct T:  # error: duplicate-binding
         count: i32
     T := value  # error: duplicate-binding

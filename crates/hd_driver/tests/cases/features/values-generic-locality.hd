@@ -26,7 +26,7 @@ fn demo(u: &User) -> usize:
 fn keep[T < 'static](value: T) -> *mut T:
     box(value)
 
-fn later[T < 'static](value: T) -> fn() -> T:
+fn later[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 
 fn bounded(u: User) -> usize:

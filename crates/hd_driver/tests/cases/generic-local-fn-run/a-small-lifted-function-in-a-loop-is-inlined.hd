@@ -5,7 +5,7 @@
 # `function_ref`, so the release inliner's rule for any function decides
 # it. No closure value is made and no instance is left to emit.
 fn total(xs: List[i32]) -> i32:
-    fn twice[T](x: T) -> (T, T):
+    fn twice[T < Copy](x: T) -> (T, T):
         (x, x)
     let sum: i32 = 0
     for x in xs:

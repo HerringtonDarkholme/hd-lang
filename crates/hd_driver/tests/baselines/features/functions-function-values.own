@@ -87,25 +87,25 @@ fn ident[T](x: T) -> T:
 >   summary kept [$0] returns $0
 
 fn map_one[A, B](x: A, f: fn(A) -> B) -> B:
-    f(x)
 > app/main/map_one
 >   local $0 x: A [param read]
 >   local $1 f: fn(A) -> B [param read]
->   %0 = Read borrow [$1] : fn(A) -> B
->   %1 = Read borrow [$0] : A
->   %2 = CallValue %0 [%1] tail : B
->   %3 = Intrinsic ParamOwned [0:i32] : bool
->   %4 = Drop [$0] : ()
->   %5 = Block - : ()
->   %6 = If %3 [%5 -] : ()
->   %7 = Release %13 Exit local $0 #2 : ()
->   %8 = Intrinsic ParamOwned [1:i32] : bool
->   %9 = Drop [$1] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $1 #2 : ()
->   %13 = Block %2 : B
->   summary kept [] borrows [$0 $1] writes
+>   %0 = Retain %12 Entry local $0 #0 : ()
+    f(x)
+>   %1 = Read borrow [$1] : fn(A) -> B
+>   %2 = Read move [$0] : A
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = CallValue %1 [%2] : B
+>   %5 = Release %4 Operation arguments #2 : ()
+>   %6 = Drop [%2] : ()
+>   %7 = Intrinsic ParamOwned [1:i32] : bool
+>   %8 = Drop [$1] : ()
+>   %9 = Block - : ()
+>   %10 = If %7 [%9 -] : ()
+>   %11 = Release %12 Exit local $1 #2 : ()
+>   %12 = Block %4 : B
+>   exit sub 0 drops [$0]
+>   summary kept [$0] borrows [$1] writes
 
 fn generic_value(s: string) -> string:
 > app/main/generic_value

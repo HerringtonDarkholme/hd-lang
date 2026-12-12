@@ -132,7 +132,7 @@ fn rounds(n: usize) -> usize:
 >   %81 = Block %79 : string
 >   %82 = Closure #1 : closure fn(&string) -> string
 >   %83 = Retain %82 Operation captures #0 : ()
->   %84 = Call std/collections.list/impl[T] List[T].map[string, string, closure fn(&string) -> string] (%38, %82) : List[string]
+>   %84 = Call std/collections.list/impl[T < Copy] List[T].map[string, string, closure fn(&string) -> string] (%38, %82) : List[string]
 >   %85 = LoanEnd [%38] : ()
 >   %86 = Store [$1] %84 : ()
 >   %87 = Release %86 Operation #3 : ()

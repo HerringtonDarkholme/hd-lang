@@ -24,7 +24,7 @@ pub fn copied(template: List[string]) -> usize:
 >   %19 = Block %13 : usize
     xs.sort()
 >   %4 = Ref mut local frame [$1] : &mut List[string]
->   %5 = Call std/collections.list/impl[T < Ord] List[T].sort[string] (%4) : ()
+>   %5 = Call std/collections.list/impl[T < Copy & Ord] List[T].sort[string] (%4) : ()
 >   %6 = LoanEnd [%4] : ()
     xs.len() + template.len()
 >   %7 = Read move [$1] : List[string]
@@ -56,7 +56,7 @@ pub fn cloned(template: List[string]) -> usize:
 >   %20 = Block %14 : usize
     xs.sort()
 >   %5 = Ref mut local frame [$1] : &mut List[string]
->   %6 = Call std/collections.list/impl[T < Ord] List[T].sort[string] (%5) : ()
+>   %6 = Call std/collections.list/impl[T < Copy & Ord] List[T].sort[string] (%5) : ()
 >   %7 = LoanEnd [%5] : ()
     xs.len() + template.len()
 >   %8 = Read move [$1] : List[string]

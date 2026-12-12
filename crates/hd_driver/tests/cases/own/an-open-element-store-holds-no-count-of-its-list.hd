@@ -9,7 +9,7 @@ struct Cell[T]:
     value: T
     hits: usize
 
-fn shift[T](items: List[T], i: usize) -> List[T]:
+fn shift[T < Copy](items: List[T], i: usize) -> List[T]:
     let mut xs = items
     xs[i] = xs[i + 1]
     xs

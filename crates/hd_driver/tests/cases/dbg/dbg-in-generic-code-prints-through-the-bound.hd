@@ -1,5 +1,5 @@
 # @dump: stdout
-fn show[T < Debug](value: T) -> T:
+fn show[T < Debug & Copy](value: T) -> T:
     dbg(value)
     value
 

@@ -16222,7 +16222,12 @@ impl Declarations for Env<'_> {
             .map_or(hd_types::CopyDecl::Copies, Item::copy_decl)
     }
     fn trait_requires_copy(&self, trait_: DefId) -> bool {
-        self.p.items.get(trait_).is_some_and(Item::requires_copy)
+        hd_resolve::iface::trait_implies_copy(
+            self.run.pool.types(),
+            &|d| self.p.items.get(d),
+            self.sealed.copy,
+            trait_,
+        )
     }
 }
 

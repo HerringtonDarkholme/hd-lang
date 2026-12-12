@@ -34,7 +34,7 @@ pub struct BlockHash[S < BlockState]:
     # `finish` hashes ahead of the inner digest (RFC 2104).
     outer: List[u8]
 
-impl[S < BlockState] BlockHash[S]:
+impl[S < Copy & BlockState] BlockHash[S]:
     ## A computation that has seen no bytes.
     pub fn new() -> BlockHash[S]:
         BlockHash { state: S::initial(), block: [], length_low: 0, length_high: 0, outer: [] }

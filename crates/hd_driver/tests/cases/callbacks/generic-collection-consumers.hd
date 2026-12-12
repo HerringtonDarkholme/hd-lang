@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: std release
-# @helper: std/collections.list/impl[T] List[T].any
+# @helper: std/collections.list/impl[T < Copy] List[T].any
 # @helper: std/iter/Iterator.fold
 # @helper: std/collections.sort/drift_insertion_sort
 # expected: predicate and fold callbacks called in a loop are copied into their consumer (#2910); ordinary Ord sorting keeps static comparisons.

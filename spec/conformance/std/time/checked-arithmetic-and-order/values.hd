@@ -27,7 +27,7 @@ fn calendar(
         zone,
     }
 
-fn key_roundtrip[K < Hash & Eq](key: K) -> void:
+fn key_roundtrip[K < Hash & Eq & Copy](key: K) -> void:
     let values: Map[K, u32] = { key: 7 }
     assert_equal(values.get(key), .Some(7))
 

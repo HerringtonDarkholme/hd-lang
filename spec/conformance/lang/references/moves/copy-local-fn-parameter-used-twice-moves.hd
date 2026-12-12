@@ -1,0 +1,7 @@
+# test: a local function's type parameter with no `Copy` bound moves, so a body that uses it twice is an error
+# Spec 13 Copy: ref.copy.generic.explicit.
+pub fn main() -> void $ Console:
+    fn twice[T](x: T) -> (T, T):
+        (x, x) # diagnostic: use-of-moved-value
+    pair := twice(+1)
+    println("${pair._0}")

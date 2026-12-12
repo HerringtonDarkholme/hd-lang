@@ -14,7 +14,7 @@ fn generic(captured: string) -> (string, i32, string):
     let (_, s) = pair("s")
     (a, n + m, s)
 
-fn outer[T](x: T) -> (T, i32):
+fn outer[T < Copy](x: T) -> (T, i32):
     fn wrap[U](u: U, t: T) -> (T, U):
         (t, u)
     let (t, k) = wrap(4, x)
@@ -51,7 +51,7 @@ fn bounded() -> i32:
 trait Named:
     fn name(self) -> string
     fn shout(self) -> string:
-        fn twice[S](s: S) -> (S, S):
+        fn twice[S < Copy](s: S) -> (S, S):
             (s, s)
         let (a, b) = twice(self.name())
         a + b

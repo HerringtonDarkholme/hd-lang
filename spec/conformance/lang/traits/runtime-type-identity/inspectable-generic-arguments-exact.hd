@@ -15,7 +15,7 @@ fn is_int_box(value: *dyn Inspectable) -> bool:
         .None => false
 
 fn is_string_list(value: *dyn Inspectable) -> bool:
-    match value.downcast_ref::[List[string]]().map(fn(found): *found):
+    match value.downcast_ref::[List[string]]():
         .Some(_) => true
         .None => false
 

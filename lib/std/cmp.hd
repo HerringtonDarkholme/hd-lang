@@ -423,7 +423,7 @@ impl[T < ?Copy & DeepEq] DeepEq for List[T]:
         true
 
 # Keys match by `Eq`, as a map finds them; values compare deeply.
-impl[K < Eq & Hash, V < ?Copy & DeepEq] DeepEq for Map[K, V]:
+impl[K < Copy & Eq & Hash, V < ?Copy & DeepEq] DeepEq for Map[K, V]:
     fn deep_eq(&self, other: &Map[K, V], visits: &mut DeepVisits) -> bool:
         if self.len() != other.len():
             return false

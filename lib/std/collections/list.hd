@@ -861,7 +861,7 @@ impl[T < Copy] List[T]:
 
     ## Groups copies of the elements by `key(element)`, each group in list order.
     ## See [std-collections.list.group-by](../../../spec/std/collections.md#r-std-collections.list.group-by).
-    pub fn group_by[K < Eq & Hash, F < ?Copy & FnMut(&T) -> K](
+    pub fn group_by[K < Copy & Eq & Hash, F < ?Copy & FnMut(&T) -> K](
         &self,
         mut key: F,
     ) -> Map[K, List[T]]:
@@ -1048,7 +1048,7 @@ impl[T < ?Copy & Display] List[T]:
 
 ## The elements that occur in `items`, each with how many times it occurs.
 ## See [std-collections.list.counts](../../../spec/std/collections.md#r-std-collections.list.counts).
-pub fn counts[T < Eq & Hash](items: List[T]) -> Map[T, usize]:
+pub fn counts[T < Copy & Eq & Hash](items: List[T]) -> Map[T, usize]:
     let mut tally: Map[T, usize] = {}
     for item in items:
         *tally.get_or_insert(item, 0) += 1

@@ -20,7 +20,7 @@
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
-  (import "fixture" "impl[T] List[T].map[string, string, rounds#closure1]" (func $"impl[T] List[T].map[string, string, rounds#closure1]" (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "impl[T < Copy] List[T].map[string, string, rounds#closure1]" (func $"impl[T < Copy] List[T].map[string, string, rounds#closure1]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -143,7 +143,7 @@
       i32.eq
       if
         local.get $ctx
-        i32.const 2
+        i32.const 3
         call_indirect $table0 (param i32) (result i32)
         local.set $ctx
         local.get $env
@@ -492,7 +492,7 @@
             local.get $t6
             local.get $tag.1
             local.get $x.0
-            call $"impl[T] List[T].map[string, string, rounds#closure1]"
+            call $"impl[T < Copy] List[T].map[string, string, rounds#closure1]"
             local.set $x.0
             i32.const 0
             local.set $n

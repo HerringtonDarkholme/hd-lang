@@ -33,7 +33,7 @@ fn make(value: string) -> fn!(usize) -> string:
 >   release string (last use)
     read
 
-fn generic[T < 'static](value: T) -> fn!() -> T:
+fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
     fn!() -> T: value
 > app/main/generic
 >   retain string (stored)

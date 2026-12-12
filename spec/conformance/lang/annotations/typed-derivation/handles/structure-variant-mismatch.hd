@@ -18,7 +18,7 @@ impl[S] Walker[S] for SameWalker[S]:
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < Same](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Same & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         other := h.get(&self.other) # panic: structure-variant-mismatch
         self.equal = self.equal && value.same(*other)
         .Ok(())

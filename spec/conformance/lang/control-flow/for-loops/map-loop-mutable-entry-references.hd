@@ -15,7 +15,7 @@ fn restock(items: &mut Map[string, Stock]) -> void:
 
 pub fn main() -> void:
     let mut items = { "a": Stock { qty: 1, note: "first" }, "bb": Stock { qty: 2, note: "second" } }
-    before := items.clone()
+    before := items
     restock(&mut items)
     assert_equal(items["a"].qty, 2)
     assert_equal(items["bb"].qty, 4)

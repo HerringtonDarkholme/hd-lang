@@ -45,7 +45,7 @@ tests:
 
     it("list enumeration borrows an explicit snapshot"):
         let mut items = ["a", "b"]
-        snapshot := items.clone()
+        snapshot := items
         let mut cursor = snapshot.enumerate().map(fn(pair): (pair._0, *pair._1))
         items.push("c")
         items[0] = "changed"

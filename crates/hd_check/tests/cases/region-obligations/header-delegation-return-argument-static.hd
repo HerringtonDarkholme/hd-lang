@@ -6,7 +6,7 @@ trait Saved[A]:
 struct Wrapped[T]:
     value: T
 
-impl[T < 'static] Saved[T] for Wrapped[T]:
+impl[T < 'static & Copy] Saved[T] for Wrapped[T]:
     fn get(&self) -> T:
         self.value
 

@@ -7,7 +7,7 @@ trait Feed[T < Display]:
 struct Source[T]:
     value: T
 
-impl[T < Display] Feed[T] for Source[T]:
+impl[T < Display & Copy] Feed[T] for Source[T]:
     fn get(&self) -> T:
         self.value
 
@@ -17,7 +17,7 @@ struct Envelope[$ R]:
 fn hidden() -> impl Display:
     +7
 
-fn make[T < Display](value: T) -> $.Context[$ Feed[T]]:
+fn make[T < Display & Copy](value: T) -> $.Context[$ Feed[T]]:
     $.context(Feed[T]=box(Source { value }))
 
 fn read[T < Display]() -> string $ Feed[T]:

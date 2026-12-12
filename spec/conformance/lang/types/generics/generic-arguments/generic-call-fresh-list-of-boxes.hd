@@ -3,7 +3,7 @@
 struct Box[T]:
     item: T
 
-fn first_item[T](boxes: List[Box[T]]) -> T?:
+fn first_item[T < Copy](boxes: List[Box[T]]) -> T?:
     match boxes.first():
         .Some(b) => .Some(b.item)
         .None => .None

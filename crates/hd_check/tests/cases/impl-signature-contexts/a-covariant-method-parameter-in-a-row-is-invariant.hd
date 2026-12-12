@@ -3,6 +3,6 @@ trait Key[T]:
     pass
 struct Holder[+T]:
     value: T
-impl[T] Holder[T]:
+impl[T < Copy] Holder[T]:
     fn read(&self) -> T $ Key[T]:
         self.value

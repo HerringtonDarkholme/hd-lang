@@ -86,7 +86,7 @@ fn generic(captured: string) -> (string, i32, string):
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 
-fn outer[T](x: T) -> (T, i32):
+fn outer[T < Copy](x: T) -> (T, i32):
     fn wrap[U](u: U, t: T) -> (T, U):
 > app/main/outer
 >   local $0 x: T [param read]
@@ -162,21 +162,17 @@ fn outer[T](x: T) -> (T, i32):
 >   exit sub 1 drops [$1 $2]
 
 fn nested[T](x: T) -> T:
-    fn a[S](s: S) -> S:
 > app/main/nested
 >   local $0 x: T [param read]
 >   local $1 s: S [param read]
 >   local $3 u: U [param read]
->   %0 = Retain %17 Entry local $1 #0 : ()
->   %17 = Block %14 : S
->   %18 = Closure #1 : fn(S) -> S
->   %19 = Drop [%18] : ()
->   %28 = Intrinsic ParamOwned [0:i32] : bool
->   %29 = Drop [$0] : ()
->   %30 = Block - : ()
->   %31 = If %28 [%30 -] : ()
->   %32 = Release %33 Exit local $0 #2 : ()
->   %33 = Block %25 : T
+>   %0 = Retain %33 Entry local $0 #0 : ()
+    fn a[S](s: S) -> S:
+>   %1 = Retain %18 Entry local $1 #0 : ()
+>   %18 = Block %15 : S
+>   %19 = Closure #1 : fn(S) -> S
+>   %20 = Drop [%19] : ()
+>   %33 = Block %29 : T
 > app/main/nested#1
 >   local $0 s: usize [param read]
 >   %7 = Block %5 : usize
@@ -188,29 +184,29 @@ fn nested[T](x: T) -> T:
 >   %4 = Block - : ()
 >   %5 = Block - : ()
         fn b[U](u: U) -> U:
->   %1 = Retain %4 Entry local $3 #0 : ()
->   %4 = Block %2 : U
->   %5 = Closure #2 : fn(U) -> U
->   %6 = Drop [%5] : ()
+>   %2 = Retain %5 Entry local $3 #0 : ()
+>   %5 = Block %3 : U
+>   %6 = Closure #2 : fn(U) -> U
+>   %7 = Drop [%6] : ()
 >   %11 = Block - : ()
 >   %1 = Block %0 : usize
 >   %2 = Closure #2 : fn(usize) -> usize
 >   %3 = Drop [%2] : ()
             u
->   %2 = Read move [$3] : U
->   %3 = Intrinsic Empty [] : ()
+>   %3 = Read move [$3] : U
+>   %4 = Intrinsic Empty [] : ()
 >   %0 = Read copy [$0] : usize
         b(b(s))
->   %7 = Closure #2 : fn(S) -> S
 >   %8 = Closure #2 : fn(S) -> S
->   %9 = Read move [$1] : S
->   %10 = Intrinsic Empty [] : ()
->   %11 = CallValue %8 [%9] : S
->   %12 = Drop [%9] : ()
->   %13 = Drop [%8] : ()
->   %14 = CallValue %7 [%11] : S
->   %15 = Drop [%11] : ()
->   %16 = Drop [%7] : ()
+>   %9 = Closure #2 : fn(S) -> S
+>   %10 = Read move [$1] : S
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = CallValue %9 [%10] : S
+>   %13 = Drop [%10] : ()
+>   %14 = Drop [%9] : ()
+>   %15 = CallValue %8 [%12] : S
+>   %16 = Drop [%12] : ()
+>   %17 = Drop [%8] : ()
 >   %0 = Closure #2 : fn(usize) -> usize
 >   %1 = Closure #2 : fn(usize) -> usize
 >   %2 = Read copy [$0] : usize
@@ -219,14 +215,19 @@ fn nested[T](x: T) -> T:
 >   %5 = CallValue %0 [%3] : usize
 >   %6 = Drop [%0] : ()
     a(a(x))
->   %20 = Closure #1 : fn(T) -> T
 >   %21 = Closure #1 : fn(T) -> T
->   %22 = Read borrow [$0] : T
->   %23 = CallValue %21 [%22] : T
->   %24 = Drop [%21] : ()
->   %25 = CallValue %20 [%23] : T
->   %26 = Drop [%23] : ()
->   %27 = Drop [%20] : ()
+>   %22 = Closure #1 : fn(T) -> T
+>   %23 = Read move [$0] : T
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = CallValue %22 [%23] : T
+>   %26 = Release %25 Operation arguments #2 : ()
+>   %27 = Drop [%23] : ()
+>   %28 = Drop [%22] : ()
+>   %29 = CallValue %21 [%25] : T
+>   %30 = Release %29 Operation arguments #2 : ()
+>   %31 = Drop [%25] : ()
+>   %32 = Drop [%21] : ()
+>   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
 >   exit sub 2 drops [$3]
 
@@ -320,7 +321,7 @@ trait Named:
 >   local $3 a: string [read assigned]
 >   local $4 b: string [read assigned]
 >   %0 = Retain %34 Entry local $0 #0 : ()
-        fn twice[S](s: S) -> (S, S):
+        fn twice[S < Copy](s: S) -> (S, S):
 >   %1 = Retain %7 Entry local $1 #0 : ()
 >   %7 = Block %6 : (S, S)
 >   %8 = Closure #1 : fn(S) -> (S, S)

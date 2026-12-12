@@ -2,7 +2,7 @@
 # Spec 14 Members: annot.member.embedded; an embedded field is one member, named by its embedded type's final name.
 # Derived Bounds: annot.bound.params.
 use std.meta.{Structure, Field, Variant, Walker}
-trait Show:
+trait Show < Copy:
     fn show(self) -> string
 
 impl Show for i32:

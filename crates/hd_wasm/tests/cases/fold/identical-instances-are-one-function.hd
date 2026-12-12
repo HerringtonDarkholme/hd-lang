@@ -11,7 +11,7 @@ fn pick[T](a: T, b: T, c: bool) -> T:
     if c: a else: b
 
 @inline(.Never)
-fn twice[T](a: T, b: T) -> T:
+fn twice[T < Copy](a: T, b: T) -> T:
     pick(pick(a, b, true), b, false)
 
 @inline(.Never)

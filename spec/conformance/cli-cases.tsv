@@ -324,6 +324,7 @@ lint-fix-private-main-bang	cli.json.diagnostic.nonempty-fixes,cli.json.fix.objec
 lint-fix-private-main-clash	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.report-only
 lint-fix-private-main-unsafe	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.report-only
 lint-fix-discarded-debug	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.report-only
+lint-fix-relaxed-copy	cli.json.diagnostic.nonempty-fixes,cli.json.fix.edit,cli.lint.fix.behavior-preserving,cli.lint.fix.relaxed-copy,cli.lint.default
 lint-fix-redundant-mut	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.behavior-preserving,cli.lint.fix.redundant-mut,cli.lint.fix.mechanics,cli.exit.success
 trait-reference-messages	cli.json.commands,cli.json.lines.build,cli.json.diagnostic,cli.json.diagnostic.fields,cli.json.diagnostic.nonempty-fixes
 process-output-ok	cli.test.process,cli.host.default-profile.granted

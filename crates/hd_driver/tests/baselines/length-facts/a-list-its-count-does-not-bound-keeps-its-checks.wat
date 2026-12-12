@@ -4,8 +4,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:list_room" (func $rt:list_room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].truncate[usize]" (func $"impl[T] List[T].truncate[usize]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].pop[usize]" (func $"impl[T] List[T].pop[usize]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].truncate[usize]" (func $"impl[T < Copy] List[T].truncate[usize]" (param i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].pop[usize]" (func $"impl[T < Copy] List[T].pop[usize]" (param i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -565,7 +565,7 @@
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] List[T].truncate[usize]"
+    call $"impl[T < Copy] List[T].truncate[usize]"
     ;; 19 |     for j in 0..n:
     local.get $t0
     i32.load $heap offset=8
@@ -745,7 +745,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T] List[T].pop[usize]"
+    call $"impl[T < Copy] List[T].pop[usize]"
     local.set $t2
     local.set $t1
     block

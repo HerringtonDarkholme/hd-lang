@@ -91,7 +91,7 @@ pub fn per_request[
 ## A home with one root and one peer, as a worker has. Each call gets a
 ## copy of `root`, so state that outlives a call sits behind a box.
 ## See [std-remote.home.fixed](../../spec/std/remote.md#r-std-remote.home.fixed).
-pub fn home[S < 'static, C < ?Copy & 'static](
+pub fn home[S < Copy & 'static, C < ?Copy & 'static](
     root: S,
     session: Session,
 ) -> *mut Home[S, C] $ Random + Clock:
@@ -857,7 +857,7 @@ fn wire_put_list[T](value: &List[T], out: &mut WireOut) -> void:
 
 # An element takes at least no bytes, so the count bounds only the
 # reservation, by the bytes left.
-fn wire_take_list[T](input: &mut WireIn) -> List[T]?:
+fn wire_take_list[T < Copy](input: &mut WireIn) -> List[T]?:
     n := input.leb()?
     left := input.bytes.len() - input.at
     let mut items: List[T] = []
@@ -869,7 +869,7 @@ fn wire_take_list[T](input: &mut WireIn) -> List[T]?:
         k += 1
     .Some(items)
 
-fn wire_put_map[K < Eq & Hash, V](value: &Map[K, V], out: &mut WireOut) -> void:
+fn wire_put_map[K < Copy & Eq & Hash, V](value: &Map[K, V], out: &mut WireOut) -> void:
     out.leb(u64(value.len()))
     put_key := wire_put::[K]()
     put_value := wire_put::[V]()
@@ -877,7 +877,7 @@ fn wire_put_map[K < Eq & Hash, V](value: &Map[K, V], out: &mut WireOut) -> void:
         put_key(&key, out)
         put_value(item, out)
 
-fn wire_take_map[K < Eq & Hash, V](input: &mut WireIn) -> Map[K, V]?:
+fn wire_take_map[K < Copy & Eq & Hash, V](input: &mut WireIn) -> Map[K, V]?:
     n := input.leb()?
     let mut entries: Map[K, V] = {}
     take_key := wire_take::[K]()

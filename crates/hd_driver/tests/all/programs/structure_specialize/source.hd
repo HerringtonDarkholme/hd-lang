@@ -19,7 +19,7 @@ impl[S] Walker[S] for Totaller:
     type Error = never
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
         .Ok(())
-    fn member[F < Add](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Add & Copy](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
         value.add(self.out)
         .Ok(())
 
@@ -124,7 +124,7 @@ impl[S] Walker[S] for SameWalker[S]:
     type Error = never
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
         .Ok(())
-    fn member[F < Same](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F < Same & Copy](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
         other := handle.get(&self.other)
         self.equal = self.equal && value.same(*other)
         .Ok(())

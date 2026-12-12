@@ -1711,23 +1711,23 @@ So 63 `Box` layers around `i32` need a bound of depth 64 and are accepted, and 6
 
 ```text
 trait Parent:
-    fn parent(self) -> i32
+    fn parent(&self) -> i32
 
 trait Child < Parent:
-    fn child(self) -> i32
+    fn child(&self) -> i32
 
-fn has_parent[T < Parent](value: T) -> i32:
+fn has_parent[T < Parent](value: &T) -> i32:
     value.parent()
 
-fn has_child[T < Child](value: T) -> i32:
+fn has_child[T < Child](value: &T) -> i32:
     has_parent(value) + value.child()
 ```
 
 > **Why.** A fixed limit makes every implementation accept the same programs,
 > and it ends bound solving that would otherwise never finish.
 
-Every type parameter also has the default bound `Copy` unless it is
-declared `?Copy`, as [Copy](13-values-and-references.md#copy) states.
+A type parameter is `Copy` only when a bound says so, as
+[Copy](13-values-and-references.md#copy) states.
 
 See also: the non-normative
 [Implementation Model](04-type-system.md#implementation-model-non-normative).
@@ -1875,9 +1875,9 @@ positional type arguments:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
-fn describe[T < Display, I < Supplier[Item = T]](source: I) -> string:
+fn describe[T < Display, I < Supplier[Item = T]](source: &I) -> string:
     source.get().to_string()
 
 struct Feed[I]:
@@ -1885,7 +1885,7 @@ struct Feed[I]:
 
 impl[T < Display, I < Supplier[Item = T]] Display for Feed[I]:
     fn to_string(&self) -> string:
-        describe(self.source)
+        describe(&self.source)
 ```
 
 1. r[trait.binding.form] A trait in a generic parameter bound may bind associated types after its positional type arguments.
@@ -1986,7 +1986,7 @@ use std.ops.Add
 
 trait Summable < Add[Out = Self]
 
-fn double[T < Summable](value: T) -> T:
+fn double[T < Summable & Copy](value: T) -> T:
     value + value
 ```
 
@@ -2617,7 +2617,7 @@ impl TypeId:
 7. r[trait.inspect.dynamic] For a dynamic value of `Inspectable`, it is the concrete type recorded when the value was erased, never the trait. The same holds for a dynamic value of a trait that has `Inspectable` as a supertrait.
 8. r[trait.inspectable.counted-reference] A counted reference type is inspectable when its referent is inspectable or is a trait value type. A local reference type is not.
 9. r[trait.inspect.reference-recorded] For a trait value reference, `runtime_type()` returns the runtime identity of the concrete referent whose reference was erased.
-10. r[trait.inspect.relaxed] `Inspectable` is declared `< ?Copy`, so a type declared `impl !Copy` is inspectable and has `runtime_type()`. See [`ref.copy.trait.relaxed`](13-values-and-references.md#r-ref.copy.trait.relaxed).
+10. r[trait.inspect.relaxed] `Inspectable` does not imply `Copy` ([`ref.copy.trait.explicit`](13-values-and-references.md#r-ref.copy.trait.explicit)), so a type declared `impl !Copy` is inspectable and has `runtime_type()`.
 
 ```hd
 use std.meta.Inspectable
@@ -2813,7 +2813,7 @@ See also: [Assignability And Coercion](04-type-system.md#assignability-and-coerc
 5. r[trait.downcast.no-conversion] No variance, numeric conversion, optional unwrapping, newtype unwrapping, or supertrait search takes place.
 6. r[trait.downcast.optional-local-reference] An erased reference to `User?` is recovered with target `User?`, giving `Option[&User?]`, and never with target `User`.
 7. r[trait.downcast.copy-through-reference] Dereferencing the recovered reference with `*found` copies its value under the ordinary value-copy rules.
-8. r[trait.downcast.non-copy-target] The target `T` is declared `?Copy`, so a type declared `impl !Copy` is recovered as a reference like any other.
+8. r[trait.downcast.non-copy-target] The target `T` has no `Copy` bound, so a type declared `impl !Copy` is recovered as a reference like any other.
 9. r[trait.downcast.non-copy-copy-out] Copying such a recovered value out with `*found` reads it from behind a reference, which [`ref.move.out-of-place`](13-values-and-references.md#r-ref.move.out-of-place) rejects. Error: `move-out-of-place`.
 
 ```hd

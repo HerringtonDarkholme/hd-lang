@@ -4,7 +4,7 @@
 # its written ones. It captures, takes a default after it, is used as a
 # function value at one instantiation, nests, and accepts `& 'static`.
 # expect-stdout: 104 140 k 7 6 3 103 6 9
-trait Number:
+trait Number < Copy:
     fn number(self) -> i32
 
 impl Number for i32:

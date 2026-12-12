@@ -9,7 +9,7 @@ fn describe[T < Display, I < Supplier[Item = T]](source: I) -> string:
 struct Feed[I]:
     source: I
 
-impl[T < Display, I < Supplier[Item = T]] Display for Feed[I]:
+impl[T < Display, I < Supplier[Item = T] & Copy] Display for Feed[I]:
     fn to_string(&self) -> string:
         describe(self.source)
 

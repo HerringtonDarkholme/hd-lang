@@ -46,7 +46,7 @@ struct Cycle:
 struct Other:
     z: string
 
-fn collision[T < Serialize](value: T, path: string) -> void:
+fn collision[T < Serialize & Copy](value: T, path: string) -> void:
     error := JsonWriteError.DuplicateKey(path)
     assert_equal(to_json(value).err(), .Some(error), reason="tree collision")
     assert_equal(encode(value).err(), .Some(error), reason="compact collision")

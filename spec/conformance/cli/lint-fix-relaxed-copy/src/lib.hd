@@ -1,0 +1,8 @@
+pub trait Stored < ?Copy:
+    fn size(&self) -> u32
+
+pub fn keep[T < ?Copy](x: T) -> T:
+    x
+
+pub fn same[T < ?Copy & Eq](a: &T, b: &T) -> bool:
+    *a == *b

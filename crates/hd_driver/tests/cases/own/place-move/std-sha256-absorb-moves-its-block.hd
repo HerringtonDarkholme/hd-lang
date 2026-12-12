@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# @helper: std/crypto.block_internal/impl[S < BlockState] BlockHash[S].absorb
+# @helper: std/crypto.block_internal/impl[S < Copy & BlockState] BlockHash[S].absorb
 # `absorb`, which every block hash shares, copies `self.block` into a
 # local, pushes to it and stores it back: the field is read nowhere between,
 # and `compress` is given only values, so the read moves out of the field

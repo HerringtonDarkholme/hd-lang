@@ -12,9 +12,9 @@ fn apply[F < Fn() -> string](value: F) -> string:
 struct Shelf[T]:
     item: T
 
-impl[T < Display & 'static] Shelf[T]:
-    fn show[U < Display & 'static](self, extra: U) -> string:
-        fn both[V < Display & 'static](v: V, t: T, u: U) -> string:
+impl[T < Display & 'static & Copy] Shelf[T]:
+    fn show[U < Display & 'static & Copy](self, extra: U) -> string:
+        fn both[V < Display & 'static & Copy](v: V, t: T, u: U) -> string:
             fn deep[W < Display & 'static](w: W, v: V) -> string:
                 c := identity(fn(): "<$w $v>")
                 apply(c)

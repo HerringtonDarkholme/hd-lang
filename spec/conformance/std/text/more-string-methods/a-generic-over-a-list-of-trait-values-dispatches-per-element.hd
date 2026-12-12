@@ -4,7 +4,7 @@
 # expect-stdout: page 1: up
 # expect-stdout: email:a@example.com
 # expect-stdout: pager:1
-trait Channel < Display:
+trait Channel < Copy & Display:
     fn send(self, message: string) -> string
     fn urgent(self, message: string) -> string:
         self.send(message.upper())

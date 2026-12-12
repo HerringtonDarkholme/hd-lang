@@ -1,6 +1,6 @@
-# test: a `&mut dyn` value is not `Copy`, so it meets no bound on a trait whose `Self` is `Copy`
-# Spec 13 Copy: ref.copy.trait.default.
-trait Write:
+# test: a `&mut dyn` value is not `Copy`, so it meets no bound on a trait that names `Copy` as a supertrait
+# Spec 13 Copy: ref.copy.trait.reference.
+trait Write < Copy:
     fn bump(&mut self) -> void
 
 struct Counter:
@@ -10,7 +10,7 @@ impl Write for Counter:
     fn bump(&mut self) -> void:
         self.value += 1
 
-fn change[T < ?Copy & Write](value: T) -> void:
+fn change[T < Write](value: T) -> void:
     let mut target = value
     target.bump()
 

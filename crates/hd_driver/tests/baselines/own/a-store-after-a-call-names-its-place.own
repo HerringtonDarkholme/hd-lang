@@ -50,7 +50,7 @@ fn bump(counts: &mut List[i32]) -> void:
 >   %5 = Store [*$0 [1:usize]] %3 : ()
 >   %6 = Block - : ()
 
-fn put[T](xs: &mut List[T], k: usize, v: T) -> void:
+fn put[T < Copy](xs: &mut List[T], k: usize, v: T) -> void:
 > app/main/put
 >   local $0 xs: &mut List[T] [param read]
 >   local $1 k: usize [param read]

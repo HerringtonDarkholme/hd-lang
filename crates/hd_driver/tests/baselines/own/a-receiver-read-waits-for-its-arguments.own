@@ -47,7 +47,7 @@ impl Members:
 >   local $0 self: &mut Members [param read]
 >   local $1 info: Info [read assigned]
 >   %0 = Ref mut local [*$0 .infos] : &mut List[Info]
->   %1 = Call std/collections.list/impl[T] List[T].pop[Info] (%0) : Info?
+>   %1 = Call std/collections.list/impl[T < Copy] List[T].pop[Info] (%0) : Info?
 >   %2 = LoanEnd [%0] : ()
 >   %13 = Block - : never
 >   %14 = Match %1 [%13 %4 %5] : usize

@@ -44,7 +44,7 @@ struct Pair[A, B]:
     a: A
     b: B
 
-impl[A, B] Grow for Pair[A, B]:
+impl[A < Copy, B < Copy] Grow for Pair[A, B]:
     fn grow(self, depth: i32) -> i32:
         if depth == 0: return depth
         deeper(Pair { a: self, b: self }, depth - 1)
@@ -64,7 +64,7 @@ fn doubling_chain(levels: usize) -> String {
     for i in 0..levels {
         let _ = writeln!(
             s,
-            "fn d{i}[T](value: T) -> i32:\n    d{}(Pair {{ a: value, b: value }})\n",
+            "fn d{i}[T < Copy](value: T) -> i32:\n    d{}(Pair {{ a: value, b: value }})\n",
             i + 1
         );
     }
@@ -134,7 +134,7 @@ fn a_doubling_type_stops_without_exponential_work() {
 /// Generic calls at types that share their parts: pairs of pairs, and a
 /// function type over one.
 const SHARED: &str = "\
-fn pair[T](value: T) -> (T, T):
+fn pair[T < Copy](value: T) -> (T, T):
     (value, value)
 
 fn keep[T](value: T) -> T:

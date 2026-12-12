@@ -13,7 +13,7 @@ fn same[T < ?Copy](value: T) -> T:
     value
 
 @cold
-fn keep[T < 'static](value: T) -> fn() -> T:
+fn keep[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 
 @cold

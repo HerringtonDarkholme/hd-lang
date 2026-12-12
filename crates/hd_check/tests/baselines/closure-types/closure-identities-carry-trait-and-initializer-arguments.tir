@@ -11,7 +11,7 @@ fn invoke[T < 'static, F < Fn() -> T](f: F) -> T:
 >   %1 = CallValue %0 [] : T
 >   %2 = Block %1 : T
 
-trait Source[T < 'static]:
+trait Source[T < 'static & Copy]:
     fn choose(self, value: T) -> T:
         invoke(fn(): value)
 > app/main/Source.choose
@@ -33,10 +33,10 @@ pub fn answer() -> i32:
 struct Cell[T < 'static]:
     value: T
 
-impl[T < 'static] Cell[T]:
+impl[T < 'static & Copy] Cell[T]:
     fn choose(self) -> T:
         invoke(fn(): self.value)
-> app/main/impl[T < 'static] Cell[T].choose
+> app/main/impl[T < 'static & Copy] Cell[T].choose
 >   local $0 self: Cell[T] [param read captured]
 >   %0 = Read [$0 .value] : T
 >   %1 = Block %0 : T

@@ -626,7 +626,7 @@ impl[T] Default for List[T]:
 # Keep handwritten Default: construct the builtin zero/empty value, which has no derivable declaration.
 impl[K < Eq & Hash, V] Default for Map[K, V]:
     fn default() -> Map[K, V]:
-        {}
+        Map::[K, V].new()
 
 # Keep handwritten Default: construct the builtin zero/empty value, which has no derivable declaration.
 impl[T] Default for T?:

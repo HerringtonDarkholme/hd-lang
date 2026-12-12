@@ -10,7 +10,7 @@ use std.ops.Fn
 fn invoke[T < 'static, F < Fn() -> T](callback: F) -> T:
     callback()
 
-trait Source[T < 'static]:
+trait Source[T < 'static & Copy]:
     @inline(.Never)
     fn echo(self, value: T) -> T:
         invoke(fn(): value)

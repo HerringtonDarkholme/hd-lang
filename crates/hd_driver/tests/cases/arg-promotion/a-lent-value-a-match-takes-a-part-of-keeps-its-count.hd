@@ -14,7 +14,7 @@ enum Res[T]:
 trait Same:
     fn same(&self, other: &Self) -> bool
 
-impl[T < Eq] Same for Res[T]:
+impl[T < Eq & Copy] Same for Res[T]:
     fn same(&self, other: &Res[T]) -> bool:
         match *self:
             .Good(left) =>

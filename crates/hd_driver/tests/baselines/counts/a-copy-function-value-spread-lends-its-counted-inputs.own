@@ -3,54 +3,51 @@
 app/main/spread
   local $0 callback: Fn[Args, usize, $()] [param read]
   local $1 arguments: Args [param read]
-  %0 = Read borrow [$0] : Fn[Args, usize, $()]
-  %1 = Read borrow [$1] : Args
-  %2 = CallValue %0 [%1] : usize
-  %3 = Intrinsic ParamOwned [0:i32] : bool
-  %4 = Drop [$0] : ()
-  %5 = Block - : ()
-  %6 = If %3 [%5 -] : ()
-  %7 = Release %13 Exit local $0 #2 : ()
-  %8 = Intrinsic ParamOwned [1:i32] : bool
-  %9 = Drop [$1] : ()
-  %10 = Block - : ()
-  %11 = If %8 [%10 -] : ()
-  %12 = Release %13 Exit local $1 #2 : ()
-  %13 = Block %2 : usize
+  %1 = Read borrow [$0] : Fn[Args, usize, $()]
+  %2 = Read move [$1] : Args
+  %3 = Intrinsic Empty [] : ()
+  %4 = CallValue %1 [%2] : usize
+  %5 = Release %4 Operation arguments #2 : ()
+  %6 = Drop [%2] : ()
+  %7 = Intrinsic ParamOwned [0:i32] : bool
+  %8 = Drop [$0] : ()
+  %9 = Block - : ()
+  %10 = If %7 [%9 -] : ()
+  %11 = Release %12 Exit local $0 #2 : ()
+  %12 = Block %4 : usize
+  exit sub 0 drops [$1]
 == @build: wasmtime checked
 app/main/spread
   local $0 callback: Fn[Args, usize, $()] [param read]
   local $1 arguments: Args [param read]
-  %0 = Read borrow [$0] : Fn[Args, usize, $()]
-  %1 = Read borrow [$1] : Args
-  %2 = CallValue %0 [%1] : usize
-  %3 = Intrinsic ParamOwned [0:i32] : bool
-  %4 = Drop [$0] : ()
-  %5 = Block - : ()
-  %6 = If %3 [%5 -] : ()
-  %7 = Release %13 Exit local $0 #2 : ()
-  %8 = Intrinsic ParamOwned [1:i32] : bool
-  %9 = Drop [$1] : ()
-  %10 = Block - : ()
-  %11 = If %8 [%10 -] : ()
-  %12 = Release %13 Exit local $1 #2 : ()
-  %13 = Block %2 : usize
+  %1 = Read borrow [$0] : Fn[Args, usize, $()]
+  %2 = Read move [$1] : Args
+  %3 = Intrinsic Empty [] : ()
+  %4 = CallValue %1 [%2] : usize
+  %5 = Release %4 Operation arguments #2 : ()
+  %6 = Drop [%2] : ()
+  %7 = Intrinsic ParamOwned [0:i32] : bool
+  %8 = Drop [$0] : ()
+  %9 = Block - : ()
+  %10 = If %7 [%9 -] : ()
+  %11 = Release %12 Exit local $0 #2 : ()
+  %12 = Block %4 : usize
+  exit sub 0 drops [$1]
 == @build: wasmtime release
 app/main/spread
   local $0 callback: Fn[Args, usize, $()] [param read]
   local $1 arguments: Args [param read]
-  %0 = Read borrow [$0] : Fn[Args, usize, $()]
-  %1 = Read borrow [$1] : Args
-  %2 = CallValue %0 [%1] tail : usize
-  %3 = Intrinsic ParamOwned [0:i32] : bool
-  %4 = Drop [$0] : ()
-  %5 = Block - : ()
-  %6 = If %3 [%5 -] : ()
-  %7 = Release %13 Exit local $0 #2 : ()
-  %8 = Intrinsic ParamOwned [1:i32] : bool
-  %9 = Drop [$1] : ()
-  %10 = Block - : ()
-  %11 = If %8 [%10 -] : ()
-  %12 = Release %13 Exit local $1 #2 : ()
-  %13 = Block %2 : usize
-  summary kept [] borrows [$0 $1] writes
+  %1 = Read borrow [$0] : Fn[Args, usize, $()]
+  %2 = Read move [$1] : Args
+  %3 = Intrinsic Empty [] : ()
+  %4 = CallValue %1 [%2] : usize
+  %5 = Release %4 Operation arguments #2 : ()
+  %6 = Drop [%2] : ()
+  %7 = Intrinsic ParamOwned [0:i32] : bool
+  %8 = Drop [$0] : ()
+  %9 = Block - : ()
+  %10 = If %7 [%9 -] : ()
+  %11 = Release %12 Exit local $0 #2 : ()
+  %12 = Block %4 : usize
+  exit sub 0 drops [$1]
+  summary kept [$1] borrows [$0] writes

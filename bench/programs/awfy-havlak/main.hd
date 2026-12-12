@@ -21,7 +21,7 @@ struct Vector[T]:
     first_index: usize = 0
     last_index: usize = 0
 
-impl[T] Vector[T]:
+impl[T < Copy] Vector[T]:
     fn at(&self, index: usize) -> T?:
         if index >= self.storage.len(): .None else: self.storage[index]
 

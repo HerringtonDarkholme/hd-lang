@@ -5,7 +5,7 @@
 struct Queue[T < Ord]:
     items: List[T]
 
-impl[T < Ord] Queue[T]:
+impl[T < Ord & Copy] Queue[T]:
     # Moves `value` down from the top: the loop compares through shared
     # element references, then writes one element each round.
     fn settle(&mut self, value: T) -> void:

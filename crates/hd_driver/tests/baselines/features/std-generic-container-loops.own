@@ -9,17 +9,17 @@
 pub struct Queue[T < Ord]:
     items: List[T]
 
-impl[T < Ord] Queue[T]:
+impl[T < Copy & Ord] Queue[T]:
     pub fn new() -> Queue[T]:
         Queue::[T] { items: [] }
-> app/main/impl[T < Ord] Queue[T].new
+> app/main/impl[T < Copy & Ord] Queue[T].new
 >   %0 = NewList - [] : List[T]
 >   %1 = NewStruct [%0] : Queue[T]
 >   %2 = Block %1 : Queue[T]
 >   summary kept []
 
     pub fn add(&mut self, value: T) -> void:
-> app/main/impl[T < Ord] Queue[T].add
+> app/main/impl[T < Copy & Ord] Queue[T].add
 >   local $0 self: &mut Queue[T] [param read]
 >   local $1 value: T [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
@@ -34,7 +34,7 @@ impl[T < Ord] Queue[T]:
 >   summary kept [$1] writes
 
     pub fn settle(&mut self, start: usize, value: T) -> void:
-> app/main/impl[T < Ord] Queue[T].settle
+> app/main/impl[T < Copy & Ord] Queue[T].settle
 >   local $0 self: &mut Queue[T] [param read]
 >   local $1 start: usize [param read]
 >   local $2 value: T [param read captured]
@@ -160,17 +160,17 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     q.add(a)
 >   %7 = Ref mut local frame [$3] : &mut Queue[i64]
 >   %8 = Read copy [$0] : i64
->   %9 = Call app/main/impl[T < Ord] Queue[T].add[i64] (%7, %8) : ()
+>   %9 = Call app/main/impl[T < Copy & Ord] Queue[T].add[i64] (%7, %8) : ()
 >   %10 = LoanEnd [%7] : ()
     q.add(b)
 >   %11 = Ref mut local frame [$3] : &mut Queue[i64]
 >   %12 = Read copy [$1] : i64
->   %13 = Call app/main/impl[T < Ord] Queue[T].add[i64] (%11, %12) : ()
+>   %13 = Call app/main/impl[T < Copy & Ord] Queue[T].add[i64] (%11, %12) : ()
 >   %14 = LoanEnd [%11] : ()
     q.add(c)
 >   %15 = Ref mut local frame [$3] : &mut Queue[i64]
 >   %16 = Read copy [$2] : i64
->   %17 = Call app/main/impl[T < Ord] Queue[T].add[i64] (%15, %16) : ()
+>   %17 = Call app/main/impl[T < Copy & Ord] Queue[T].add[i64] (%15, %16) : ()
 >   %18 = LoanEnd [%15] : ()
     saved := q
 >   %19 = Read copy [$3] : Queue[i64]
@@ -179,7 +179,7 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     q.settle(0, c)
 >   %22 = Ref mut local frame [$3] : &mut Queue[i64]
 >   %23 = Read copy [$2] : i64
->   %24 = Call app/main/impl[T < Ord] Queue[T].settle[i64] (%22, 0:usize, %23) : ()
+>   %24 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[i64] (%22, 0:usize, %23) : ()
 >   %25 = LoanEnd [%22] : ()
     q.items[0] + saved.items[0]
 >   %26 = Read copy [$3 .items [0:usize]] : i64
@@ -213,13 +213,13 @@ pub fn names(a: string, b: string) -> usize:
 >   %9 = Ref mut local frame [$2] : &mut Queue[string]
 >   %10 = Read move [$0] : string
 >   %11 = Intrinsic Empty [] : ()
->   %12 = Call app/main/impl[T < Ord] Queue[T].add[string] (%9, %10) : ()
+>   %12 = Call app/main/impl[T < Copy & Ord] Queue[T].add[string] (%9, %10) : ()
 >   %13 = LoanEnd [%9] : ()
     q.add(b)
 >   %14 = Ref mut local frame [$2] : &mut Queue[string]
 >   %15 = Read move [$1] : string
 >   %16 = Intrinsic Empty [] : ()
->   %17 = Call app/main/impl[T < Ord] Queue[T].add[string] (%14, %15) : ()
+>   %17 = Call app/main/impl[T < Copy & Ord] Queue[T].add[string] (%14, %15) : ()
 >   %18 = LoanEnd [%14] : ()
     saved := q
 >   %19 = Read copy [$2] : Queue[string]
@@ -227,7 +227,7 @@ pub fn names(a: string, b: string) -> usize:
 >   %21 = Store [$3] %19 : ()
     q.settle(0, "z")
 >   %22 = Ref mut local frame [$2] : &mut Queue[string]
->   %23 = Call app/main/impl[T < Ord] Queue[T].settle[string] (%22, 0:usize, "z") : ()
+>   %23 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[string] (%22, 0:usize, "z") : ()
 >   %24 = LoanEnd [%22] : ()
     q.items[0].len() + saved.items[0].len()
 >   %25 = Read copy [$2 .items [0:usize]] : string
@@ -274,13 +274,13 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   %7 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
 >   %8 = Read copy [$0] : i64
 >   %9 = NewTuple - [%8 0:usize] : (i64, usize)
->   %10 = Call app/main/impl[T < Ord] Queue[T].add[(i64, usize)] (%7, %9) : ()
+>   %10 = Call app/main/impl[T < Copy & Ord] Queue[T].add[(i64, usize)] (%7, %9) : ()
 >   %11 = LoanEnd [%7] : ()
     q.add((b, 1))
 >   %12 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
 >   %13 = Read copy [$1] : i64
 >   %14 = NewTuple - [%13 1:usize] : (i64, usize)
->   %15 = Call app/main/impl[T < Ord] Queue[T].add[(i64, usize)] (%12, %14) : ()
+>   %15 = Call app/main/impl[T < Copy & Ord] Queue[T].add[(i64, usize)] (%12, %14) : ()
 >   %16 = LoanEnd [%12] : ()
     saved := q
 >   %17 = Read copy [$2] : Queue[(i64, usize)]
@@ -290,7 +290,7 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   %20 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
 >   %21 = Read copy [$0] : i64
 >   %22 = NewTuple - [%21 2:usize] : (i64, usize)
->   %23 = Call app/main/impl[T < Ord] Queue[T].settle[(i64, usize)] (%20, 0:usize, %22) : ()
+>   %23 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[(i64, usize)] (%20, 0:usize, %22) : ()
 >   %24 = LoanEnd [%20] : ()
     q.items[0]._0 + saved.items[0]._0
 >   %25 = Read copy [$2 .items [0:usize] .0] : i64

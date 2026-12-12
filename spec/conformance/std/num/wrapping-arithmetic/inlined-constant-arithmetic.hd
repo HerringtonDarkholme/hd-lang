@@ -50,7 +50,7 @@ fn check_values() -> void:
         log.push(7)
     else:
         log.push(99)
-    assert_equal(*log, [7])
+    assert_equal((*log), [7])
 
 # Test profiles reject oversized shifts; release masks them. The manual
 # release entry below exercises those same operations with runtime assertions.

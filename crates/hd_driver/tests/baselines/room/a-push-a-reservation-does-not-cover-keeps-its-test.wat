@@ -5,7 +5,7 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
+  (import "fixture" "impl[T < Copy] List[T].insert[usize]" (func $"impl[T < Copy] List[T].insert[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -498,7 +498,7 @@
         i32.add
         i32.const 0
         local.get $i
-        call $"impl[T] List[T].insert[usize]"
+        call $"impl[T < Copy] List[T].insert[usize]"
     ;; 45 |     for i in 0..n:
         br 0
       end
