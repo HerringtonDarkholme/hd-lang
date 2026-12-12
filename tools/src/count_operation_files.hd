@@ -55,15 +55,9 @@ pub fn options(arguments: List[string]) -> Result[Options, ToolError]:
 @error
 enum InvocationError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 fn invoke!(command: *mut Command, seconds: i64) -> Result[string, ToolError] $ Process + Clock:
     let result: Result[ProcessOutput, InvocationError] = apply!(
@@ -81,10 +75,10 @@ pub fn programs(
     let mut all: List[string] = []
     let mut inputs: Map[string, RunInput] = {}
     # cost: one catalogue pass builds both selection and runtime contexts.
-    for item in catalogue.cases:
+    for item in &catalogue.cases:
         if item.audit:
             all.push(item.hd)
-            inputs[item.hd] = runtime_input(root, &item, item.full)
+            inputs[item.hd] = runtime_input(root, item, &item.full)
     all.sort()
     let .Some(selection) = only else:
         return .Ok((all, inputs))
@@ -101,7 +95,7 @@ pub fn runner_digest!(
     version: string,
     node_options: string,
 ) -> Result[string, ToolError] $ FsRead:
-    hash := Sha256::new().update(("$version\0$node_options\0").to_utf8())
+    hash := Sha256::new().update(&("$version\0$node_options\0").to_utf8())
     let mut names: List[string] = []
     for path in files!(root.join("host"))?:
         if string(path).ends_with(".ts"):
@@ -111,31 +105,36 @@ pub fn runner_digest!(
     # byte-delimited recipe as the TS runner. Never enumerate result history.
     for name in names:
         bytes := read_bytes!(root.join(name)).map_err(fn(error): ToolError.Host("$error"))?
-        _ := hash.update((name + "\0").to_utf8()).update(bytes).update([0])
+        _ := hash.update(&(name + "\0").to_utf8()).update(&bytes).update(&[0u8])
     .Ok(hash.finish().to_hex())
 
 ## Runtime metadata and each distinct explicit file dependency, framed as
 ## the existing runner/program key is; never enumerate a granted directory.
 pub fn input_digest!(
     context: string,
-    read: List[string],
+    read: &List[string],
     memo: &mut Map[string, string],
 ) -> Result[string, ToolError] $ FsRead:
-    hash := Sha256::new().update((context + "\0").to_utf8())
+    hash := Sha256::new().update(&(context + "\0").to_utf8())
     # cost: visit explicit paths once; memo hashes each distinct file once per invocation.
-    for file in read:
+    for file_ref in read:
+        file := *file_ref
         digest := match memo.get(file):
             .Some(value) => value
             .None =>
                 bytes := read_bytes!(Path(file)).map_err(fn(error): ToolError.Host("$error"))?
-                value := Sha256::new().update(bytes).finish().to_hex()
+                value := Sha256::new().update(&bytes).finish().to_hex()
                 (*memo)[file] = value
                 value
-        _ := hash.update((file + "\0" + digest + "\0").to_utf8())
+        _ := hash.update(&(file + "\0" + digest + "\0").to_utf8())
     .Ok(hash.finish().to_hex())
 
-pub fn result_key(runner: string, program: string, module: List[u8], input: string) -> string:
-    Sha256::new().update(("$runner\0$program\0$input\0").to_utf8()).update(module).finish().to_hex()
+pub fn result_key(runner: string, program: string, module: &List[u8], input: string) -> string:
+    Sha256::new()
+        .update(&("$runner\0$program\0$input\0").to_utf8())
+        .update(module)
+        .finish()
+        .to_hex()
 
 pub fn read_result!(directory: Path, key: string, program: string) -> Entry? $ FsRead:
     text := read_text!(directory.join("$key.json")).ok()?
@@ -149,7 +148,8 @@ pub fn write_result!(
 ) -> Result[void, ToolError] $ FsWrite:
     create_dir_all!(directory).map_err(fn(error): ToolError.Host("$error"))?
     partial := directory.join("$key.$token.partial")
-    write_text!(partial, encode(row.raw)).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(partial, encode(&row.raw).map_err(fn(error): ToolError.Host("$error"))?)
+        .map_err(fn(error): ToolError.Host("$error"))?
     rename!(partial, directory.join("$key.json")).map_err(fn(error): ToolError.Host("$error"))
 
 fn resolved(directory: Path, path: string) -> Path:
@@ -203,11 +203,11 @@ pub fn run!(
         let .Some(path) = fields.get(1) else:
             return .Err(.Host("missing manifest path"))
         module := read_bytes!(resolved(root, path)).map_err(fn(error): ToolError.Host("$error"))?
-        input := inputs.get(program)
+        input := inputs.get_ref(program)
             .ok_or(ToolError.Host("counter compiler returned unknown benchmark $program"))?
-        context := encode(input)
-        dependency := input_digest!(context, input.read, &mut input_files)?
-        key := result_key(runner, program, module, dependency)
+        context := encode(input).map_err(fn(error): ToolError.Host("$error"))?
+        dependency := input_digest!(context, &input.read, &mut input_files)?
+        key := result_key(runner, program, &module, dependency)
         if options.reuse:
             match read_result!(results, key, program):
                 .Some(row) =>
@@ -227,7 +227,7 @@ pub fn run!(
         write_result!(results, key, token, &row)?
         actual.push(row)
     eprintln("count operations: ran $executed of ${actual.len()} programs")
-    write_text!(output.join("actual.json"), measurement(actual))
+    write_text!(output.join("actual.json"), measurement(&actual))
         .map_err(fn(error): ToolError.Host("$error"))?
     let base: List[Entry]? = .None
     match options.values.get("--base"):
@@ -240,7 +240,13 @@ pub fn run!(
                     .Err(error) =>
                         eprintln("::warning::unreadable base $path (Error: $error): report only")
         .None => pass
-    comparison := compare_counts(actual, base.unwrap_or([]))
+    let empty: List[Entry] = []
+    comparison := compare_counts(
+        &actual,
+        match &base:
+            .Some(rows) => rows
+            .None => &empty
+    )
     let (text, failed) = verdict(&comparison, base.is_some(), options.values.get("--cost-ok"))
     report := "$text\n${comparison.table}"
     write_text!(output.join("summary.md"), report).map_err(fn(error): ToolError.Host("$error"))?
@@ -263,19 +269,19 @@ tests:
         counts: *mut QueryCounts
 
     impl FsRead for TracedFs:
-        fn read_text!(self, path: Path) -> Result[string, FsError]:
+        fn read_text!(&self, path: Path) -> Result[string, FsError]:
             self.counts.total += 1
             self.inner.read_text!(path)
-        fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
             self.counts.total += 1
             self.inner.read_bytes!(path)
-        fn stat!(self, path: Path) -> Result[FsEntry?, FsError]:
+        fn stat!(&self, path: Path) -> Result[FsEntry?, FsError]:
             self.counts.total += 1
             self.inner.stat!(path)
-        fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
             self.counts.total += 1
             self.inner.canonicalize!(path)
-        fn list_dir!(self, path: Path) -> Result[List[FsEntry], FsError]:
+        fn list_dir!(&self, path: Path) -> Result[List[FsEntry], FsError]:
             self.counts.total += 1
             self.counts.listings += 1
             self.inner.list_dir!(path)
@@ -292,11 +298,11 @@ tests:
             root := Path("/repo")
             catalogue := load_catalogue!(root).expect("catalogue")
             let (paths, inputs) = programs(root, &catalogue, .None).expect("programs")
-            assert_equal(paths, ["bench/programs/work/main.hd"])
-            input := inputs[paths[0]]
-            assert_equal(input.args, ["2"])
+            assert_equal(&paths, &["bench/programs/work/main.hd"])
+            input := inputs.get_ref(paths[0]).expect("selected input")
+            assert_equal(&input.args, &["2"])
             assert_equal(input.program, "work")
-            assert_equal(input.read, ["/repo/bench/programs/work/input"])
+            assert_equal(&input.read, &["/repo/bench/programs/work/input"])
             assert(
                 programs(root, &catalogue, .Some("bench/programs/work/domain/helper.hd")).is_err(),
             )
@@ -317,7 +323,7 @@ tests:
                         .is_ok(),
                 )
             counts := box(QueryCounts {})
-            traced := TracedFs { inner: fs, counts }
+            traced := box(TracedFs { inner: fs, counts })
             $.with(FsRead=traced):
                 assert(read_result!(Path("/results"), "key", "loop").is_some())
             assert_equal(counts.total, 1)
@@ -347,12 +353,12 @@ tests:
             assert(stat!(directory.join("key.token.partial")).expect("renamed").is_none())
         bytes := [0u8, 97, 115, 109]
         assert(
-            result_key("runner", "loop", bytes, "input")
-            != result_key("runner", "other", bytes, "input"),
+            result_key("runner", "loop", &bytes, "input")
+            != result_key("runner", "other", &bytes, "input"),
         )
         assert(
-            result_key("runner", "loop", bytes, "input")
-            != result_key("other", "loop", bytes, "input"),
+            result_key("runner", "loop", &bytes, "input")
+            != result_key("other", "loop", &bytes, "input"),
         )
 
     it("count operation files: runtime arguments grants and file edits invalidate cached results"):
@@ -361,16 +367,21 @@ tests:
             assert(write_text!(Path("/input"), "+.").is_ok())
             assert(write_text!(Path("/other"), "-.").is_ok())
         counts := box(QueryCounts {})
-        traced := TracedFs { inner: fs, counts }
+        traced := box(TracedFs { inner: fs, counts })
         $.with(FsRead=traced, FsWrite=fs):
             let mut memo: Map[string, string] = {}
             input := RunInput { args: ["/input"], program: "brainfuck", read: ["/input"] }
-            context := encode(input)
-            first := input_digest!(context, input.read, &mut memo).expect("input")
-            assert_equal(input_digest!(context, input.read, &mut memo).ok(), .Some(first))
+            context := encode(&input).expect("input JSON")
+            first := input_digest!(context, &input.read, &mut memo).expect("input")
+            assert_equal(input_digest!(context, &input.read, &mut memo).ok(), .Some(first))
             assert_equal(counts.total, 1)
             other_args := RunInput { args: ["different"], program: "brainfuck", read: ["/input"] }
-            changed := input_digest!(encode(other_args), other_args.read, &mut memo).expect("args")
+            changed := input_digest!(
+                encode(&other_args).expect("args JSON"),
+                &other_args.read,
+                &mut memo,
+            )
+                .expect("args")
             assert(first != changed)
             assert_equal(counts.total, 1)
             other_grant := RunInput {
@@ -378,18 +389,22 @@ tests:
                 program: "brainfuck",
                 read: ["/input", "/other"],
             }
-            granted := input_digest!(encode(other_grant), other_grant.read, &mut memo)
+            granted := input_digest!(
+                encode(&other_grant).expect("grants JSON"),
+                &other_grant.read,
+                &mut memo,
+            )
                 .expect("grants")
             assert(first != granted)
             assert_equal(counts.total, 2)
             assert_equal(counts.listings, 0)
             assert(write_text!(Path("/input"), "++.").is_ok())
             let mut next_invocation: Map[string, string] = {}
-            edited := input_digest!(context, input.read, &mut next_invocation).expect("edited")
+            edited := input_digest!(context, &input.read, &mut next_invocation).expect("edited")
             assert(first != edited)
             bytes := [0u8, 97, 115, 109]
             assert(
-                result_key("runner", "loop", bytes, first)
-                != result_key("runner", "loop", bytes, edited),
+                result_key("runner", "loop", &bytes, first)
+                != result_key("runner", "loop", &bytes, edited),
             )
-            assert(input_digest!("{}", ["/missing"], &mut next_invocation).is_err())
+            assert(input_digest!("{}", &["/missing"], &mut next_invocation).is_err())

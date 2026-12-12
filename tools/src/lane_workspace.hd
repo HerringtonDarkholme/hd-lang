@@ -39,7 +39,7 @@ pub fn read(root: Path, text: string) -> Result[Workspace, ToolError]:
         .map_err(fn(error): ToolError.Host("cargo metadata: $error"))?
     let mut names: Map[string, bool] = {}
     let mut id_name: Map[string, string] = {}
-    for package in metadata.packages:
+    for package in &metadata.packages:
         names[package.name] = true
         id_name[package.id] = package.name
     let mut workspace = Workspace {
@@ -82,16 +82,16 @@ pub fn read(root: Path, text: string) -> Result[Workspace, ToolError]:
 impl Workspace:
     # cost: a worklist visits each newly selected normal edge once; direct dev
     # dependents and the std observer retain the original gate's selection policy.
-    pub fn select(&self, touched: Map[string, bool], extra: List[string]) -> Map[string, bool]:
+    pub fn select(&self, touched: &Map[string, bool], extra: List[string]) -> Map[string, bool]:
         self.selection(touched, extra)._0
 
     # At most one pop per selected vertex, and one probe per visited edge.
     fn selection(
         &self,
-        touched: Map[string, bool],
+        touched: &Map[string, bool],
         extra: List[string],
     ) -> (Map[string, bool], usize, usize):
-        let mut selected = touched
+        let mut selected = touched.clone()
         let pops: usize = 0
         let probes: usize = 0
         for name in extra:
@@ -138,7 +138,7 @@ tests:
                             ["${level + 1}/$index", "${level + 1}/0", "root"]
                         else:
                             ["root"]
-                let (selected, pops, probes) = graph.selection({ "root": true }, [])
+                let (selected, pops, probes) = graph.selection(&{ "root": true }, [])
                 assert_equal(selected.len(), 1 + width * depth)
                 assert_equal(pops, selected.len())
                 assert_equal(probes, width * (3 * depth - 1))

@@ -328,7 +328,7 @@ pub struct DeadCitation:
     pub reason: string
     pub failing: bool
 
-pub fn dead_json(dead: List[DeadCitation]) -> Json:
+pub fn dead_json(dead: &List[DeadCitation]) -> Json:
     .Array(
         dead.map(fn(found):
             # ruled out: derived serialization of Citation always emits an object.
@@ -538,7 +538,7 @@ tests:
         assert(!brief.contains("allowed history: dead"))
         assert(dead_report(&dead, false, true).contains("allowed history: dead"))
         assert_equal(
-            dead_json(dead)
+            dead_json(&dead)
                 .at(0)
                 .expect("first dead")
                 .get("file")

@@ -47,7 +47,7 @@ fn ceiling_text(counts: Map[string, usize]) -> string:
     rows := keys.map(fn(key): "${key}\t${counts[*key]}")
     "rule\tcrate\tceiling\n" + (if rows.is_empty(): "" else: rows.join("\n") + "\n")
 
-fn ordered_keys(counts: Map[string, usize], ceilings: Map[string, f64]) -> List[string]:
+fn ordered_keys(counts: &Map[string, usize], ceilings: &Map[string, f64]) -> List[string]:
     let mut keys: List[string] = []
     let mut seen: Map[string, bool] = {}
     for key in counts.keys():
@@ -64,7 +64,7 @@ fn check_messages(
 ) -> (List[string], List[string]):
     let mut failures: List[string] = []
     let mut lower: List[string] = []
-    for key in ordered_keys(counts, ceilings):
+    for key in ordered_keys(&counts, &ceilings):
         now := counts.get(key).unwrap_or(0)
         ceiling := ceilings.get(key).unwrap_or(0.0)
         label := number_label(ceiling)
@@ -103,8 +103,8 @@ fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + F
     ceilings := read_ceilings(text)
     if options.update:
         let mut raised: List[string] = []
-        for (key, count) in counts:
-            if f64(*count) > ceilings.get(*key).unwrap_or(0.0):
+        for (key, count) in &counts:
+            if f64(*count) > ceilings.get(key).unwrap_or(0.0):
                 raised.push("${key.replace("\t", " ")}: ${count}")
         if !ceilings.is_empty() && !raised.is_empty() && !options.initial:
             eprintln("--update never raises a ceiling:\n${raised.join("\n")}")

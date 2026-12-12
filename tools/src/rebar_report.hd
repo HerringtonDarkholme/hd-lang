@@ -187,13 +187,18 @@ pub fn report(csv: string) -> Result[string, ToolError]:
                 index
         median := row.get(columns.get("median").unwrap_or(row.len())).unwrap_or("undefined")
         benches[index].times[engine] = nanos(median)?
-    let mut ranked = benches.filter(
-        fn(bench):
-            (
-                bench.times.contains_key("rust/regex")
-                && (bench.times.contains_key("hd/wasmtime") || bench.times.contains_key("hd/node"))
-            )
-    )
+    let mut ranked = benches.into_iter()
+        .filter(
+            fn(bench):
+                (
+                    bench.times.contains_key("rust/regex")
+                    && (
+                        bench.times.contains_key("hd/wasmtime")
+                        || bench.times.contains_key("hd/node")
+                    )
+                )
+        )
+        .collect::[List[Bench]]()
     ranked.sort_by(fn(left, right):
         l := ratio(left, "hd/wasmtime")
         r := ratio(right, "hd/wasmtime")
@@ -206,13 +211,13 @@ pub fn report(csv: string) -> Result[string, ToolError]:
     out := StringBuilder::new()
     others := ENGINES.slice(1, ENGINES.len())
     headings := others.join(" | ")
-    separators := [for _ in others => "---:"].join(" | ")
+    separators := [for _ in &others => "---:"].join(" | ")
     out.push("| benchmark | Rust regex | $headings |\n| --- | ---: | $separators |\n")
     for bench in &ranked:
         let mut cells: List[string] = []
-        for engine in others:
-            if bench.times.contains_key(engine):
-                value := fixed(ratio(bench, engine), 2)
+        for engine in &others:
+            if bench.times.contains_key(*engine):
+                value := fixed(ratio(bench, *engine), 2)
                 cells.push("$value×")
             else:
                 cells.push("-")
@@ -223,12 +228,12 @@ pub fn report(csv: string) -> Result[string, ToolError]:
     out.push(
         "\nGeometric mean of the ratio to Rust regex, over the benchmarks each engine ran:\n\n",
     )
-    for engine in others:
+    for engine in &others:
         let sum = 0.0
         let count = 0
         for bench in &ranked:
-            if bench.times.contains_key(engine):
-                sum += ratio(bench, engine).ln()
+            if bench.times.contains_key(*engine):
+                sum += ratio(bench, *engine).ln()
                 count += 1
         if count > 0:
             mean := fixed((sum / f64(count)).exp(), 2)

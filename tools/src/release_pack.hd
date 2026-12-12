@@ -14,15 +14,9 @@ use std.time.{Clock, s}
 @error
 enum SmokeError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("release command deadline exceeded")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 pub fn native_target(rustc: string, requested: string?) -> Result[string, ToolError]:
     let host: string? = .None
@@ -48,7 +42,7 @@ fn smoke!(
     # and empty PATH: the archive must find its own std and Wasmtime runtime.
     let result: Result[ProcessOutput, SmokeError] = apply!(timeout(60s, cleanup=2s)):
         Command::new(string(executable))
-            .args(args)
+            .args(args.clone())
             .current_dir(directory)
             .env("PATH", "")
             .env_remove("HD_STD")

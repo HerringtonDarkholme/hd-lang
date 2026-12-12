@@ -67,9 +67,9 @@ fn clip(text: string) -> string:
 fn warn(out: &mut List[Warning], kind: string, file: string, line: usize, message: string) -> void:
     out.push(Warning { kind, file, line, message })
 
-fn prose_warnings(chapter: Chapter, patterns: &Patterns) -> List[Warning]:
+fn prose_warnings(chapter: &Chapter, patterns: &Patterns) -> List[Warning]:
     let mut out: List[Warning] = []
-    for block in chapter.blocks:
+    for block in &chapter.blocks:
         if block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote:
             continue
         for sentence in sentences(block.text, &patterns.prose):
@@ -82,7 +82,7 @@ fn prose_warnings(chapter: Chapter, patterns: &Patterns) -> List[Warning]:
                     block.line,
                     "sentence has $count words: ${clip(readable(sentence, &patterns.prose))}",
                 )
-    for block in chapter.blocks:
+    for block in &chapter.blocks:
         if (
             (block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote)
             || patterns.definition.is_match(block.text)
@@ -97,7 +97,7 @@ fn prose_warnings(chapter: Chapter, patterns: &Patterns) -> List[Warning]:
     let marker: usize = 0
     # cost: section intervals partition the source. Advance each marker
     # once rather than filtering all chapter rules for every section.
-    for block in chapter.blocks:
+    for block in &chapter.blocks:
         if block.kind == .Heading:
             match section:
                 .Some(previous) =>
@@ -111,7 +111,7 @@ fn prose_warnings(chapter: Chapter, patterns: &Patterns) -> List[Warning]:
                             "section \"${previous.text.trim()}\" has $count rule$plural and no example",
                         )
                 .None => pass
-            section = .Some(block)
+            section = .Some(*block)
             count = 0
             example = false
         else if section.is_some():
@@ -179,11 +179,11 @@ struct Group:
     entries: List[Entry] = []
     ids: Map[string, bool] = {}
 
-fn duplicate_warnings(chapters: List[Chapter], patterns: &Patterns) -> List[Warning]:
+fn duplicate_warnings(chapters: &List[Chapter], patterns: &Patterns) -> List[Warning]:
     let mut groups: List[Group] = []
     let mut index: Map[string, usize] = {}
     for chapter in chapters:
-        for rule in chapter.rules:
+        for rule in &chapter.rules:
             for sentence in sentences(rule.text, &patterns.prose):
                 if (
                     patterns.diagnostic.is_match(sentence.trim())
@@ -239,11 +239,11 @@ pub fn audit(
     patterns: &Patterns,
 ) -> Result[List[Warning], ToolError]:
     let mut out: List[Warning] = []
-    for chapter in chapters:
+    for chapter in &chapters:
         out.extend(prose_warnings(chapter, patterns))
     let mut seen: Map[string, string] = {}
-    for chapter in chapters:
-        for problem in chapter.scan.problems:
+    for chapter in &chapters:
+        for problem in &chapter.scan.problems:
             let (line, message) = problem.split_once(": ").expect("marker diagnostic separator")
             warn(
                 &mut out,
@@ -252,7 +252,7 @@ pub fn audit(
                 line.parse::[usize]().expect("marker line"),
                 message,
             )
-        for rule in chapter.scan.markers:
+        for rule in &chapter.scan.markers:
             match chapter.prefix:
                 .None =>
                     warn(
@@ -297,16 +297,16 @@ pub fn audit(
                     message: "prefix $prefix names two chapters in CHAPTER_PREFIXES",
                 },
             )
-    out.extend(duplicate_warnings(chapters, patterns))
+    out.extend(duplicate_warnings(&chapters, patterns))
     diagnostics := DiagnosticPatterns::new()?
     table := codes(readme, "", &diagnostics)
     panics := codes("", flow, &diagnostics)
     let mut rule_names: Map[string, bool] = {}
     let mut prose_names: Map[string, bool] = {}
-    for chapter in chapters:
+    for chapter in &chapters:
         for token in tokens(chapter.text, patterns):
             prose_names[token] = true
-        for block in chapter.blocks:
+        for block in &chapter.blocks:
             if block.kind == .Code || block.kind == .Heading:
                 continue
             if patterns.rule_block.is_match(block.text):
@@ -317,7 +317,7 @@ pub fn audit(
                 if whole.start > 0 && ascii_word_byte(block.text[whole.start - 1]):
                     continue
                 category := group(&named, 1)
-                known := if category == "Panic": panics else: table
+                known := if category == "Panic": &panics else: &table
                 for named_code in patterns.code.captures_all(group(&named, 2)):
                     code := group(&named_code, 1)
                     if !known.contains_key(code):
@@ -362,23 +362,23 @@ pub fn load!(spec: Path) -> Result[List[Warning], ToolError] $ FsRead:
         &patterns,
     )
 
-pub fn totals(warnings: List[Warning]) -> Map[string, usize]:
-    let mut totals: Map[string, usize] = {for kind in KINDS => kind: 0}
+pub fn totals(warnings: &List[Warning]) -> Map[string, usize]:
+    let mut totals: Map[string, usize] = {for kind in &KINDS => *kind: 0}
     for warning in warnings:
         totals[warning.kind] += 1
     totals
 
-pub fn json(warnings: List[Warning]) -> Json:
+pub fn json(warnings: &List[Warning]) -> Json:
     counts := totals(warnings)
     let mut totals = JsonObject::new()
-    for kind in KINDS:
-        totals.set(kind, to_json(counts[kind]))
+    for kind in &KINDS:
+        totals.set(*kind, to_json(counts[*kind]).expect("warning counts are unsigned integers"))
     let mut result = JsonObject::new()
     result.set("totals", .Object(totals))
-    result.set("warnings", to_json(warnings))
+    result.set("warnings", to_json(warnings).expect("warnings contain only text and integer positions"))
     .Object(result)
 
-pub fn report(warnings: List[Warning], list_all: bool = false) -> string:
+pub fn report(warnings: &List[Warning], list_all: bool = false) -> string:
     short := ["sent>25", "para>90", "no-ex", "dup", "bad-id", "unk-code", "unused"]
     let mut out: List[string] = []
     if list_all:
@@ -389,11 +389,11 @@ pub fn report(warnings: List[Warning], list_all: bool = false) -> string:
     let mut files: Map[string, Map[string, usize]] = {}
     for warning in warnings:
         if !files.contains_key(warning.file):
-            files[warning.file] = {for kind in KINDS => kind: 0}
+            files[warning.file] = {for kind in &KINDS => *kind: 0}
         files[warning.file][warning.kind] += 1
     let mut rows: List[List[string]] = []
     for name in [for name in files.keys() => name].sorted():
-        counts := files[name]
+        counts := &files[name]
         total := KINDS.map(fn(kind): counts[*kind]).sum()
         rows.push([name, KINDS.map(fn(kind): "${counts[*kind]}")..., "$total"])
     counts := totals(warnings)
@@ -404,7 +404,7 @@ pub fn report(warnings: List[Warning], list_all: bool = false) -> string:
     out.push("")
     out.extend(
         table(
-            ["File", short..., "total"],
+            ["File", [for label in &short => *label]..., "total"],
             rows,
             1,
             numeric_header=true,
@@ -450,7 +450,7 @@ widget
         )
         readme := "| Error | `bad-thing`, `never-named`, `syntax-error` |\n"
         warnings := audit([chapter], [], readme, "", &patterns).expect("audit")
-        counts := totals(warnings)
+        counts := totals(&warnings)
         assert_equal(warnings.len(), 6)
         assert_equal(counts["long-sentence"], 1)
         assert_equal(counts["no-example"], 1)
@@ -491,7 +491,7 @@ widget
         sentence := "Every widget must retain its original color."
         text := "r[lex.same] $sentence $sentence\n\nr[lex.same] $sentence\n\nr[lex.other] $sentence $sentence\n"
         chapter := parse("lang/test.md", .Some("lex"), text, &blocks, &patterns.prose)
-        warnings := duplicate_warnings([chapter], &patterns)
+        warnings := duplicate_warnings(&[chapter], &patterns)
         assert_equal(warnings.len(), 1)
         assert(warnings[0].message.starts_with("lex.other repeats a sentence of lex.same"))
 

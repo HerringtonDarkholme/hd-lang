@@ -15,7 +15,7 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + FsRead + Process:
     for file in tracked_files!(root, ["crates/*.rs", "crates/**/*.rs"])?:
         content := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
         files.push(DocFile { file, text: content, dated: false })
-    sources := check_sources(rows, files)?
+    sources := check_sources(&rows, files)?
     documents := doc_files!(root)?
     docs := check_docs!(root, documents, rows)?
     for line in sources.done:

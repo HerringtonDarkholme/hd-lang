@@ -4,6 +4,7 @@ use std.encoding.base64.Base64
 use std.encoding.json.{Json, JsonObject, encode, decode, to_json}
 use std.fs.{FsRead, FsWrite, read_text, read_bytes, write_bytes}
 use std.path.Path
+use std.mem.replace
 use std.process.{Command, Process}
 
 @derive(Serialize)
@@ -21,7 +22,7 @@ struct Request:
     sources: List[(u32, string)]
     actions: List[Action]
 
-@derive(Deserialize)
+@derive(Clone, Deserialize)
 struct Frame:
     data: Json
     out: string
@@ -46,7 +47,7 @@ fn input!(directory: Path, number: u32) -> Result[Input, ToolError] $ FsRead:
         Input {
             number,
             source: text!(directory, "$number.hd")?,
-            wasm: Base64.Standard.encode(bytes!(directory, "$number.wasm")?),
+            wasm: Base64.Standard.encode(&bytes!(directory, "$number.wasm")?),
             status: text!(directory, "$number.status")?
                 .trim()
                 .parse::[i32]()
@@ -62,7 +63,9 @@ fn empty_numbers() -> List[u32]:
 fn equal(actual: Json, expected: Json, label: string) -> Result[void, ToolError]:
     if actual != expected:
         return .Err(
-            .Host("repl parity: $label: got ${encode(actual)}, expected ${encode(expected)}"),
+            .Host(
+                "repl parity: $label: got ${encode(actual).map_err(fn(error): ToolError.Host("$error"))?}, expected ${encode(expected).map_err(fn(error): ToolError.Host("$error"))?}"
+            )
         )
     .Ok(())
 
@@ -81,7 +84,7 @@ fn normalize(record: Json) -> Result[Json, ToolError]:
         if !row.contains_key("module"):
             return .Err(.Host("repl parity: missing journal module"))
         let mut changed = row
-        changed.set("module", .Object(zero))
+        changed.set("module", .Object(zero.clone()))
         normalized.push(.Object(changed))
     let mut changed = fields
     changed.set("inputs", .Array(normalized))
@@ -95,21 +98,33 @@ struct Transcript:
 
 impl Transcript:
     fn next(&mut self) -> Result[Json, ToolError]:
-        frame := self.frames.get(self.position)
-            .ok_or(ToolError.Host("repl parity: missing adapter frame"))?
+        if self.position >= self.frames.len():
+            return .Err(.Host("repl parity: missing adapter frame"))
+        frame := &mut self.frames[self.position]
         self.position += 1
         self.out += frame.out
         self.err += frame.err
-        .Ok(frame.data)
+        .Ok(replace(&mut frame.data, .Null))
 
-    fn live(&mut self, input: Input) -> Result[void, ToolError]:
+    fn live(&mut self, input: &Input) -> Result[void, ToolError]:
         data := self.next()?
         let mut expected = JsonObject::new()
-        expected.set("dropped", to_json(empty_numbers()))
-        expected.set("status", to_json(input.status))
+        expected.set(
+            "dropped",
+            to_json(empty_numbers()).map_err(fn(error): ToolError.Host("$error"))?
+        )
+        expected.set("status", to_json(input.status).map_err(fn(error): ToolError.Host("$error"))?)
         equal(data, .Object(expected), "input ${input.number} result")?
-        equal(to_json(self.out), to_json(input.out), "input ${input.number} stdout")?
-        equal(to_json(self.err), to_json(input.err), "input ${input.number} stderr")?
+        equal(
+            to_json(self.out).map_err(fn(error): ToolError.Host("$error"))?,
+            to_json(input.out).map_err(fn(error): ToolError.Host("$error"))?,
+            "input ${input.number} stdout",
+        )?
+        equal(
+            to_json(self.err).map_err(fn(error): ToolError.Host("$error"))?,
+            to_json(input.err).map_err(fn(error): ToolError.Host("$error"))?,
+            "input ${input.number} stderr",
+        )?
         self.out = ""
         self.err = ""
         .Ok(())
@@ -135,7 +150,7 @@ pub fn run!(directory: Path) -> Result[string, ToolError] $ FsRead + FsWrite + P
     original := bytes!(directory, "wasmtime.journal")?
     let mut sources: List[(u32, string)] = []
     let mut actions = [Action { op: "open" }]
-    for input in inputs:
+    for input in &inputs:
         sources.push((input.number, input.source))
         actions.push(
             Action {
@@ -152,21 +167,21 @@ pub fn run!(directory: Path) -> Result[string, ToolError] $ FsRead + FsWrite + P
         Action {
             op: "run",
             session: 1,
-            wasm: Base64.Standard.encode(bytes!(directory, "base.wasm")?),
+            wasm: Base64.Standard.encode(&bytes!(directory, "base.wasm")?),
             source_count: sources.len(),
-            replay: .Some(Base64.Standard.encode(original)),
+            replay: .Some(Base64.Standard.encode(&original)),
             full: true,
         },
     )
     actions.push(Action { op: "host_calls", session: 1 })
     actions.push(Action { op: "journal", session: 1 })
-    actions.push(Action { op: "recorded", wasm: Base64.Standard.encode(original) })
+    actions.push(Action { op: "recorded", wasm: Base64.Standard.encode(&original) })
     sources.push((after.number, after.source))
     actions.push(
         Action {
             op: "run",
             session: 1,
-            wasm: Base64.Standard.encode(bytes!(directory, "after-rebuilt.wasm")?),
+            wasm: Base64.Standard.encode(&bytes!(directory, "after-rebuilt.wasm")?),
             source_count: sources.len(),
             live: .Some(after.number),
         },
@@ -176,14 +191,14 @@ pub fn run!(directory: Path) -> Result[string, ToolError] $ FsRead + FsWrite + P
     # cost: one Node host process for all inputs; sources cross the boundary once.
     command := Command::new("node")
         .arg("${root.join("host/session-adapter.ts")}")
-        .stdin(encode(Request { sources, actions }))
+        .stdin(encode(Request { sources, actions }).map_err(fn(error): ToolError.Host("$error"))?)
     output := command.run!().map_err(fn(error): ToolError.Host("$error"))?
     if output.status != 0:
         return .Err(.Host("repl parity: Node adapter exited ${output.status}: ${output.stderr}"))
     frames := decode::[List[Frame]](output.stdout).map_err(fn(error): ToolError.Host("$error"))?
     let mut transcript = Transcript { frames }
     equal(transcript.next()?, .Null, "open live session")?
-    for input in inputs:
+    for input in &inputs:
         transcript.live(input)?
     let (written, _) = journal(transcript.next()?)?
     write_bytes!(directory.join("node.journal"), written)
@@ -191,18 +206,30 @@ pub fn run!(directory: Path) -> Result[string, ToolError] $ FsRead + FsWrite + P
     equal(transcript.next()?, .Null, "close live session")?
     equal(transcript.next()?, .Null, "open replay session")?
     let mut rebuilt = JsonObject::new()
-    rebuilt.set("kept", to_json([for input in inputs => input.number]))
-    rebuilt.set("skipped", to_json(empty_numbers()))
-    rebuilt.set("dropped", to_json(empty_numbers()))
+    rebuilt.set(
+        "kept",
+        to_json([for input in &inputs => input.number])
+            .map_err(fn(error): ToolError.Host("$error"))?
+    )
+    rebuilt.set("skipped", to_json(empty_numbers()).map_err(fn(error): ToolError.Host("$error"))?)
+    rebuilt.set("dropped", to_json(empty_numbers()).map_err(fn(error): ToolError.Host("$error"))?)
     rebuilt.set("reason", .Null)
     rebuilt.set("live", .Null)
     equal(transcript.next()?, .Object(rebuilt), "rebuilt session")?
-    equal(transcript.next()?, to_json(0u32), "rebuild host calls")?
-    equal(to_json(transcript.out + transcript.err), to_json(""), "rebuild output")?
+    equal(
+        transcript.next()?,
+        to_json(0u32).map_err(fn(error): ToolError.Host("$error"))?,
+        "rebuild host calls",
+    )?
+    equal(
+        to_json(transcript.out + transcript.err).map_err(fn(error): ToolError.Host("$error"))?,
+        to_json("").map_err(fn(error): ToolError.Host("$error"))?,
+        "rebuild output",
+    )?
     let (_, replayed) = journal(transcript.next()?)?
     expected := transcript.next()?
     equal(normalize(replayed)?, normalize(expected)?, "rebuilt journal")?
-    transcript.live(after)?
+    transcript.live(&after)?
     equal(transcript.next()?, .Null, "close replay session")?
     if transcript.position != transcript.frames.len():
         return .Err(.Host("repl parity: extra adapter frames"))
@@ -220,12 +247,12 @@ tests:
             """{"execution":{"\$bytes":"AA=="},"inputs":[{"number":1,"source":{"\$bigint":"340282366920938463463374607431768211455"},"module":{"\$bigint":"100"},"events":[{"module":"keep"}]}]}""",
         )
             .expect("record")
-        assert_equal(normalize(left).expect("left"), normalize(right).expect("right"))
+        assert_equal(normalize(left.clone()).expect("left"), normalize(right).expect("right"))
         changed := parse(
             """{"execution":{"\$bytes":"AA=="},"inputs":[{"number":1,"source":{"\$bigint":"340282366920938463463374607431768211454"},"module":{"\$bigint":"100"},"events":[{"module":"keep"}]}]}""",
         )
             .expect("record")
-        assert(normalize(left).expect("left") != normalize(changed).expect("changed"))
+        assert(normalize(left.clone()).expect("left") != normalize(changed).expect("changed"))
         assert(normalize(.Null).is_err())
 
     it("checks status drops stdout stderr and missing frames in hd"):
@@ -235,17 +262,23 @@ tests:
             out: "ok",
             err: "",
         }
-        let mut transcript = Transcript { frames: [good] }
-        assert(transcript.live(input).is_ok())
+        let mut transcript = Transcript { frames: [good.clone()] }
+        assert(transcript.live(&input).is_ok())
         assert(transcript.next().is_err())
         for bad in [
-            Frame { ...good, data: parse("""{"dropped":[1],"status":0}""").expect("result") },
-            Frame { ...good, data: parse("""{"dropped":[],"status":1}""").expect("result") },
-            Frame { ...good, out: "wrong" },
-            Frame { ...good, err: "wrong" },
+            Frame {
+                ...good.clone(),
+                data: parse("""{"dropped":[1],"status":0}""").expect("result"),
+            },
+            Frame {
+                ...good.clone(),
+                data: parse("""{"dropped":[],"status":1}""").expect("result"),
+            },
+            Frame { ...good.clone(), out: "wrong" },
+            Frame { ...good.clone(), err: "wrong" },
         ]:
             let mut failed = Transcript { frames: [bad] }
-            assert(failed.live(input).is_err())
+            assert(failed.live(&input).is_err())
 
     it("requires a non-null journal with valid base64"):
         assert(journal(.Null).is_err())

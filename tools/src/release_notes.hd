@@ -132,7 +132,7 @@ impl Patterns:
     pub fn previous_changelog(&self, text: string) -> string:
         self.changelog.replace(text, "")
 
-pub fn compare_parts(left: List[string], right: List[string]) -> i32:
+pub fn compare_parts(left: &List[string], right: &List[string]) -> i32:
     # Decimal magnitude ordering preserves arbitrary-sized components without BigInt.
     for index in 0..3:
         aa := left[index]
@@ -156,9 +156,9 @@ pub fn section(
     version: string,
     date: string,
     base: string,
-    commits: List[Change],
-    titles: Map[string, string],
-    retired: List[Retired],
+    commits: &List[Change],
+    titles: &Map[string, string],
+    retired: &List[Retired],
 ) -> Result[string, ToolError]:
     let mut rows = ["## v$version — $date", "", "Changes since $base.", "", "### Breaking", ""]
     if retired.is_empty():
@@ -171,14 +171,14 @@ pub fn section(
     let mut other: List[usize] = []
     # cost: one map lookup per commit/issue edge; append indices, not copied groups.
     for at in 0..commits.len():
-        commit := commits[at]
+        commit := &commits[at]
         if commit.issues.is_empty():
             other.push(at)
-        for issue in commit.issues:
-            if !groups.contains_key(issue):
-                order.push(issue)
-                groups[issue] = []
-            groups[issue].push(at)
+        for issue in &commit.issues:
+            if !groups.contains_key(*issue):
+                order.push(*issue)
+                groups[*issue] = []
+            groups[*issue].push(at)
     for issue in order:
         let .Some(title) = titles.get(issue) else:
             return .Err(.Host("missing title for #$issue"))
@@ -192,14 +192,14 @@ pub fn section(
                 "",
             ],
         )
-        for at in groups[issue]:
-            commit := commits[at]
+        for at in &groups[issue]:
+            commit := &commits[*at]
             short := commit.sha.slice(0, min(9, commit.sha.len()))
             rows.push("- ${commit.subject} (`$short`).")
     if !other.is_empty():
         rows.extend(["", "### Other changes", ""])
         for at in other:
-            commit := commits[at]
+            commit := &commits[at]
             short := commit.sha.slice(0, min(9, commit.sha.len()))
             rows.push("- ${commit.subject} (`$short`).")
     .Ok(rows.join("\n") + "\n")
@@ -216,8 +216,8 @@ tests:
         ]:
             assert_equal(
                 compare_parts(
-                    patterns.version_parts(left).expect("left"),
-                    patterns.version_parts(right).expect("right"),
+                    &patterns.version_parts(left).expect("left"),
+                    &patterns.version_parts(right).expect("right"),
                 ),
                 expected,
             )
@@ -254,19 +254,19 @@ tests:
         commits := patterns.changes(
             "abc\0Fix first\0Fixes #7, #9\nFixes #7\0\ndef\0Cleanup\0Refs #8\0\n",
         )
-        assert_equal(commits.map(fn(commit): commit.issues), [["7", "9"], []])
+        assert_equal(commits.map(fn(commit): commit.issues.clone()), [["7", "9"], []])
         report := section(
             "0.0.4",
             "2026-11-28",
             "v0.0.3",
-            commits,
-            { "7": "First\r\nissue", "9": "Second issue" },
-            [Retired { id: "old.rule", chapter: "lang/01-lexical.md" }],
+            &commits,
+            &{ "7": "First\r\nissue", "9": "Second issue" },
+            &[Retired { id: "old.rule", chapter: "lang/01-lexical.md" }],
         )
             .expect("notes")
         assert_equal(
             report,
             "## v0.0.4 — 2026-11-28\n\nChanges since v0.0.3.\n\n### Breaking\n\n- Retired `old.rule` (lang/01-lexical.md).\n\n### [#7](https://github.com/HerringtonDarkholme/hd-lang/issues/7) First  issue\n\n- Fix first (`abc`).\n\n### [#9](https://github.com/HerringtonDarkholme/hd-lang/issues/9) Second issue\n\n- Fix first (`abc`).\n\n### Other changes\n\n- Cleanup (`def`).\n",
         )
-        assert(section("0.0.4", "today", "v0.0.3", commits, {}, []).is_err())
+        assert(section("0.0.4", "today", "v0.0.3", &commits, &{}, &[]).is_err())
         assert_equal(patterns.previous_changelog("# Changelog\u{feff}\n\nold"), "old")
