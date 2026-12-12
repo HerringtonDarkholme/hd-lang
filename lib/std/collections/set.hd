@@ -70,10 +70,7 @@ impl[T < Eq & Hash] Set[T]:
 
     ## A lazy cursor over the elements belonging to exactly one of the sets; it borrows both.
     ## See [std-collections.set.symmetric-difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.snapshots).
-    pub fn symmetric_difference['a](
-        &'a self,
-        other: &'a Set[T],
-    ) -> SymmetricDifference[T, 'a]:
+    pub fn symmetric_difference['a](&'a self, other: &'a Set[T]) -> SymmetricDifference[T, 'a]:
         SymmetricDifference {
             first: self.difference(other),
             rest: other.difference(self),

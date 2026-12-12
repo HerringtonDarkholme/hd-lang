@@ -231,7 +231,7 @@ impl[T < Ord] Heap[T]:
     pub fn drain(&mut self) -> HeapDrain[T]:
         capacity := self.items.capacity()
         items := replace(&mut self.items, List::[T].with_capacity(capacity))
-        HeapDrain { items: Iterable::[T]::iter(items) }
+        HeapDrain { items: Iterable::[T]::into_iter(items) }
 
     ## Returns the heap's elements as a list, in an unspecified order.
     ## See [std-collections.heap.into-list](../../../spec/std/collections.md#r-std-collections.heap.into-list).

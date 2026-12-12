@@ -185,7 +185,6 @@ impl[T < ?Copy, 'a] SpanMut[T, 'a]:
             panic_with("index-out-of-bounds", "mutable span swap index out of bounds")
         self.items.swap(self.start + left, self.start + right)
 
-
 impl[T < Copy, 'a] SpanMut[T, 'a]:
     ## Replaces every element in the span with `value`.
     ## See [std-collections.span-mut.fill](../../../spec/std/collections.md#r-std-collections.span-mut.fill).
