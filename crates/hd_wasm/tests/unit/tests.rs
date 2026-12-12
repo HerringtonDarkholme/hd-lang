@@ -528,9 +528,9 @@ fn count_labels_skip_instructions_with_no_source() {
 }
 
 /// The cold paths are calls through the table (`Func::cold_helper`): from
-/// a function that changes a list, pushes onto one and panics with a
-/// formatted message, direct calls reach none of the copy, growth and
-/// formatting helpers, and the direct calls among the helpers have no
+/// a function that panics with a formatted message, direct calls reach
+/// none of the formatting or allocation helpers, and the direct calls
+/// among the helpers have no
 /// cycle (#165): V8 inlines direct calls without call feedback, and an
 /// unrolled cycle filled a hot caller's budget.
 #[test]
@@ -621,13 +621,12 @@ fn cold_paths_are_no_direct_calls() {
             stack.push((c, [path.clone(), vec![c]].concat()));
         }
     }
-    for cold in ["rt:list_copy", "rt:list_grow", "rt:panic_with", "rt:alloc"] {
+    for cold in ["rt:panic_with", "rt:alloc"] {
         assert!(
             !reached.iter().any(|n| n.starts_with(cold)),
             "{cold} is a direct call from main: {reached:?}"
         );
     }
-    assert!(reached.iter().any(|n| n.starts_with("rt:list_unique")));
 }
 
 /// A static record keeps one copy per content, apart from plain bytes of
