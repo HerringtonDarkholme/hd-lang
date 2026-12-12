@@ -6,12 +6,12 @@ use std.time.{Clock, ms, sleep}
 struct State:
     finished: bool = false
 
-fn send!(stream: &mut dyn TcpStream, bytes: List[u8], state: &mut State) -> Result[void, NetError]:
+fn send!(stream: &mut dyn TcpStream, bytes: List[u8], state: *mut State) -> Result[void, NetError]:
     stream.write!(bytes)?
     state.finished = true
     .Ok(())
 
-fn drain!(stream: &mut dyn TcpStream, expected: List[u8]) -> Result[usize, NetError] $ Clock:
+fn drain!(stream: &mut dyn TcpStream, expected: &List[u8]) -> Result[usize, NetError] $ Clock:
     # Leave the peer unread while the other children start and make progress.
     sleep!(ms(200))
     let mut received: List[u8] = []
@@ -22,7 +22,7 @@ fn drain!(stream: &mut dyn TcpStream, expected: List[u8]) -> Result[usize, NetEr
     assert(received == expected, reason="every byte arrives in order")
     .Ok(received.len())
 
-fn ticker!(state: &State) -> usize $ Clock:
+fn ticker!(state: *State) -> usize $ Clock:
     let ticks = 0
     while !state.finished:
         sleep!(ms(10))
@@ -37,10 +37,10 @@ pub fn main!() -> Result[void, NetError] $ Net + Clock + Console:
     using! reader = pair._0?
     using! writer = pair._1?
     bytes := "abcdefg".repeat(2400000).to_utf8()
-    state := &mut State {}
+    state := box(State {})
     let (sent, received, ticks) = join!(
-        send(writer, bytes, state),
-        drain(reader, bytes),
+        send(writer, bytes.clone(), state),
+        drain(reader, &bytes),
         ticker(state),
     )
     sent?

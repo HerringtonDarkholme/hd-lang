@@ -2407,7 +2407,7 @@ lang/modules/standard-testing/it-body-by-name.hd	runtime	accept	lang/10-modules.
 lang/names/module-scope/public-test-item.hd	type	reject:public-test-item	lang/03-names-and-scopes.md#r-names.tests.no-pub
 lang/modules/standard-testing/unknown-panic-category.hd	type	reject:unknown-panic-category	lang/10-modules.md#r-module.testing.option.expect-panic.known
 lang/modules/standard-testing/test-case-as-value.hd	type	reject:misplaced-test-case	lang/10-modules.md#r-module.testing.direct-call
-lang/modules/standard-testing/it-each-outside-test-position.hd	type	reject:misplaced-test-case	lang/10-modules.md#r-module.testing.reg.calls-ref
+lang/modules/standard-testing/it-each-outside-test-position.hd	type	reject:misplaced-test-case	lang/10-modules.md#r-module.testing.reg.calls-clone-input
 lang/modules/standard-testing/it-each-name-clash.hd	type	reject:duplicate-test-name	lang/10-modules.md#r-module.testing.reg.row-name-clash
 lang/modules/standard-testing/it-each-non-literal-name.hd	type	reject:non-literal-test-argument	lang/10-modules.md#r-module.testing.reg.name
 lang/modules/standard-testing/it-each-options.hd	runtime	accept	lang/10-modules.md#r-module.testing.reg.options

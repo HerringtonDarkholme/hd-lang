@@ -9,7 +9,7 @@ it("neutral child output can be explicitly checked without losing data"):
     assert_equal(output.stdout, "kept stdout\n", reason="stdout retained")
     assert_equal(output.stderr, "first stderr\nlast stderr\n", reason="all stderr retained")
     assert_equal(
-        run!((*command)),
+        run!(command.clone()),
         .Err(ProcessError.Exited(output)),
         reason="the free helper checks the same output",
     )
