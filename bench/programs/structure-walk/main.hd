@@ -102,7 +102,7 @@ impl[S] Walker[S] for ValidationWalker[S]:
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
         .Ok(())
     fn member[F < ApplyFacts](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
-        value.apply_facts(handle.info.facts, self.context)
+        value.apply_facts(handle.info.facts.clone(), self.context)
         .Ok(())
 
 trait Validate:
