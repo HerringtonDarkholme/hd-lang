@@ -575,7 +575,7 @@ pub fn chunks['a](&'a self, size: usize) -> List[Span[T, 'a]]
 ```
 
 Returns read-only spans of consecutive pieces of `size` elements; only the last may be shorter.
-See [std-collections.list.chunks](../../../spec/std/collections.md#r-std-collections.list.chunks).
+See [std-collections.list.chunks-spans](../../../spec/std/collections.md#r-std-collections.list.chunks-spans).
 
 <a id="List.windows"></a>
 ### `List.windows`

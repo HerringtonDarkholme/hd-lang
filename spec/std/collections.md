@@ -435,7 +435,7 @@ For example, `[3, 1, 3].unique()` gives `[3, 1]`.
 6. r[std-collections.list.zip] `zip(&other)` borrows both lists and copies corresponding pairs in time linear in the shorter length.
 7. r[std-collections.list.span] `span()` borrows the entire list as a read-only `Span` in constant time.
 8. r[std-collections.list.span-mut] `span_mut()` exclusively borrows the entire list as a writable `SpanMut` in constant time.
-9. r[std-collections.list.chunks] `chunks(size)` partitions the list into consecutive spans in order, taking constant time per span.
+9. r[std-collections.list.chunks-spans] `chunks(size)` partitions the list into consecutive spans in order, taking constant time per span.
 10. r[std-collections.list.windows] `windows(size)` returns a span for each full run of `size` consecutive elements, taking constant time per span.
 11. r[std-collections.list.partition] `partition(keep)` stably copies elements into matching and remaining lists in one linear pass.
 12. r[std-collections.list.group-by] `group_by(key)` builds ordered lists of copies by key in expected linear time.
