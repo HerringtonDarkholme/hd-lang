@@ -1,0 +1,7 @@
+# test: a list cursor holds its list, so it is not Copy: binding it to a second name moves it
+# Spec 06 Collection Cursors: flow.for.cursor.not-copy.
+fn second(values: List[i32]) -> i32?:
+    let mut cursor = values.into_iter()
+    let mut other = cursor
+    _ := other.next()
+    cursor.next() # diagnostic: use-of-moved-value

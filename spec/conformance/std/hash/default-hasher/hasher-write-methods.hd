@@ -12,18 +12,18 @@ struct Recorder:
     bytes: List[u8]
 
 impl Hasher for Recorder:
-    fn write(&mut self, bytes: List[u8]) -> void:
+    fn write(&mut self, bytes: &List[u8]) -> void:
         for byte in bytes:
-            self.bytes.push(byte)
+            self.bytes.push(*byte)
 
 fn digest(bytes: List[u8]) -> u64:
     let mut hasher = DefaultHasher::new()
-    hasher.write(bytes)
+    hasher.write(&bytes)
     hasher.finish()
 
 # Distinct bytes expose width and order; negative values expose sign extension.
 fn write_typed(state: &mut dyn Hasher) -> void:
-    state.write([91])
+    state.write(&[91])
     state.write_u8(171)
     state.write_u16(4660)
     state.write_u32(305419896)
@@ -35,7 +35,7 @@ fn write_typed(state: &mut dyn Hasher) -> void:
     state.write_i64(-2)
     state.write_str("h\u{E9}")
     state.write_str("")
-    state.write([92, 93])
+    state.write(&[92, 93])
 
 fn typed_bytes() -> List[u8]:
     [
@@ -63,9 +63,9 @@ fn write_chunks(state: &mut dyn Hasher, bytes: List[u8], width: usize) -> void:
     for byte in bytes:
         part.push(byte)
         if part.len() == width:
-            state.write(part)
+            state.write(&part)
             part = []
-    state.write(part)
+    state.write(&part)
 
 # Equal keys use different write methods for the same byte stream. Map lookups
 # therefore check its private hasher without depending on its hash algorithm.
@@ -80,9 +80,9 @@ impl Eq for ByteKey:
 impl Hash for ByteKey:
     fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         for _index in 0..self.padding:
-            state.write([23])
+            state.write(&[23])
         if self.typed:
-            state.write([])
+            state.write(&[])
             write_typed(state)
             write_edges(state)
             state.write_str("")
@@ -95,7 +95,7 @@ impl Hash for ByteKey:
                 _ => 17
             state.write_str("")
             write_chunks(state, typed_bytes(), width)
-            state.write([])
+            state.write(&[])
             write_chunks(state, edge_bytes(), width)
 
 tests:
@@ -132,7 +132,7 @@ tests:
 
     it("the calls mix with write in any order"):
         let mut hasher = DefaultHasher::new()
-        hasher.write([7])
+        hasher.write(&[7])
         hasher.write_u64(1)
         hasher.write_str("a")
         assert_equal(

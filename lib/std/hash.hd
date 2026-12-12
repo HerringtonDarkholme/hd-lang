@@ -64,10 +64,10 @@ fn fnv_mix(state: u64, byte: u64) -> u64:
     (state ^ byte).wrapping_mul(1099511628211u64)
 
 impl Hasher for Fnv1a:
-    fn write(&mut self, bytes: List[u8]) -> void:
+    fn write(&mut self, bytes: &List[u8]) -> void:
         let state = self.state
         for byte in bytes:
-            state = fnv_mix(state, u64(byte))
+            state = fnv_mix(state, u64(*byte))
         self.state = state
 
     fn write_u8(&mut self, value: u8) -> void:
@@ -152,7 +152,7 @@ impl Debug for DefaultHasher:
 
 impl Hasher for DefaultHasher:
     @inline(.Always)
-    fn write(&mut self, bytes: List[u8]) -> void:
+    fn write(&mut self, bytes: &List[u8]) -> void:
         self.state.write(bytes)
     @inline(.Always)
     fn write_str(&mut self, text: string) -> void:

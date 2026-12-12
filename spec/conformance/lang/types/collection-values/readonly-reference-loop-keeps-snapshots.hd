@@ -1,5 +1,5 @@
 # test: an immutable reference loop reads its snapshot across surrounding copy-on-write changes
-# Spec control flow: flow.for.ref; values: types.coll.value.
+# Spec control flow: flow.for.ref; values: types.coll.move.
 use std.meta.cold
 
 @cold
@@ -12,7 +12,7 @@ fn count(values: &List[string]) -> usize:
 tests:
     it("a pure reference loop does not change its caller or an alias"):
         let mut values = ["a", "bc"]
-        alias := values
+        alias := values.clone()
         assert_equal(count(&values), 3)
         values.push("def")
         assert_equal(count(&values), 6)

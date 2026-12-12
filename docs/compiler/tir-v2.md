@@ -420,7 +420,7 @@ payload out and drop only the rest.
 checker expands a counted `for` into ordinary control flow
 (crates/hd_mono/DESIGN.md §12.5): a range keeps a cursor, end and
 inclusive flag; a list or map loop reads indexed elements or live
-entries, holding its source value (`flow.for.snapshot`); anything else
+entries, holding its source value (`flow.for.consume`); anything else
 calls `into_iter` and `next` and matches the optional item.
 
 ### `defer` and `using`

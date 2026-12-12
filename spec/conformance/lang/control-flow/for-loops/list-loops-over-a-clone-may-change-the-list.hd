@@ -1,0 +1,27 @@
+# test: a loop over a clone of a list visits the elements the list held when the loop began, while the body pushes to, grows or shrinks the list itself
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
+# expect-stdout: 1 2 1 2
+# expect-stdout: 3 4
+# expect-stdout: 1 2 3 0
+fn grow(values: &mut List[i32]) -> void:
+    values.push(0)
+
+pub fn main() -> void $ Console:
+    let mut values: List[i32] = [1, 2]
+    for value in values.clone():
+        values.push(value)
+    println("${values[0]} ${values[1]} ${values[2]} ${values[3]}")
+
+    let mut grown: List[i32] = [1, 2]
+    let visits = +0
+    for value in grown.clone():
+        grow(&mut grown)
+        visits = visits + value
+    println("$visits ${grown.len()}")
+
+    let mut shrunk: List[i32] = [1, 2, 3]
+    let mut seen = ""
+    for x in shrunk.clone():
+        seen = seen + "$x "
+        _ := shrunk.remove(0)
+    println("$seen${shrunk.len()}")

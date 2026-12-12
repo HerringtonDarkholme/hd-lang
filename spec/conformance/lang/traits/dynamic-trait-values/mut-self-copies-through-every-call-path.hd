@@ -1,5 +1,5 @@
 # test: a mut self method changes its own copy whether it is called on the value, through &mut dyn or through *mut dyn, while a &mut self method changes the object
-# Spec 09 Trait Value References: trait.dyn.ref.mut-self-copy, trait.dyn.ref.write-ref-receiver. Spec 07 Method Receivers: fn.method.mut-self-struct.
+# Spec 09 Trait Value References: trait.dyn.ref.mut-self-value, trait.dyn.ref.write-ref-receiver. Spec 07 Method Receivers: fn.method.mut-self-value.
 trait Count:
     fn copy_bump(mut self) -> i32
     fn bump(&mut self) -> i32

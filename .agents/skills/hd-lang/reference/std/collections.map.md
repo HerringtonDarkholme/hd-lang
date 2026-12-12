@@ -14,7 +14,7 @@
 ## `Map`
 
 ```hd
-pub struct Map[K < Eq & Hash, V < ?Copy]:
+pub struct Map[K < ?Copy & Eq & Hash, V < ?Copy]:
     # private fields omitted
 ```
 

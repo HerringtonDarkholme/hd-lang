@@ -1112,7 +1112,7 @@ impl[T < ?Copy, C < ?Copy & FromIterator[T]] FromIterator[T?] for C?:
 # concrete type the implementation names, as Rust's `IntoIterator::IntoIter`,
 # so iterating it needs no trait value.
 ## What `for` iterates: a type whose `into_iter` returns its cursor type `IntoIter`, an iterator of its items.
-## See [flow.for.iterable.cursor](../../spec/lang/06-control-flow.md#r-flow.for.iterable.cursor).
+## See [flow.for.iterable.into-iter](../../spec/lang/06-control-flow.md#r-flow.for.iterable.into-iter).
 pub trait Iterable[T < ?Copy] < ?Copy:
     type IntoIter < Iterator[T]
     fn into_iter(self) -> Self::IntoIter

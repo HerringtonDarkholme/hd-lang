@@ -1,0 +1,8 @@
+# test: an argument that reads a list's other element beside a mut element reference to it is an error
+# Spec 13 Call-Scoped Access: ref.elem.access.exclusive.
+fn add_all(target: &mut i32, other: i32) -> void:
+    *target += other
+
+fn demo() -> void:
+    let mut scores = [+1, 2]
+    add_all(&mut scores[0], scores[1]) # diagnostic: conflicting-access

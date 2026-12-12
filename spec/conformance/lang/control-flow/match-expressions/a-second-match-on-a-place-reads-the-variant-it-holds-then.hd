@@ -1,5 +1,5 @@
 # test: a second match on a place reads the variant the place holds when it runs, after each change on the way
-# Spec 06 Match: flow.match.subject. Spec 04 Collection Values: types.coll.value. Spec 13: ref.expr.deref.target.
+# Spec 06 Match: flow.match.subject. Spec 04 Collection Values: types.coll.move. Spec 13: ref.expr.deref.target.
 enum Shape:
     Dot
     Circle(i32)

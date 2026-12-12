@@ -1,5 +1,5 @@
 # test: a read of a top-level binding from inside a mut self call on its list sees the binding unchanged, since the method changes only its own copy
-# Spec 07 Method Receivers: fn.method.mut-self-struct, fn.method.receiver.mut-self.
+# Spec 07 Method Receivers: fn.method.mut-self-value, fn.method.receiver.mut-by-value.
 trait Visit < ?Copy:
     fn visit(mut self, f: fn() -> usize) -> usize
 

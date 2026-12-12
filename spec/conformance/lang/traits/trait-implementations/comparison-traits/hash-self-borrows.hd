@@ -22,9 +22,9 @@ struct Last:
     byte: u8
 
 impl Hasher for Last:
-    fn write(&mut self, bytes: List[u8]) -> void:
+    fn write(&mut self, bytes: &List[u8]) -> void:
         for b in bytes:
-            self.byte = b
+            self.byte = *b
 
 pub fn main() -> void $ Console:
     node := box(Node { me: .None })

@@ -1,5 +1,5 @@
 # test: element references, copies and changes of one list never reach another list value
-# Spec 13 Element References: ref.elem.slot; Call-Scoped Access: ref.elem.access.mut.
+# Spec 13 Element References: ref.elem.slot; Call-Scoped Access: ref.elem.access.exclusive.
 struct Holder:
     items: List[i32]
     at: *mut i32

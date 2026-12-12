@@ -1,5 +1,5 @@
 # test: a cursor is a value: each `iter()` call makes a new one, a copy advances on its own, and a `&mut` reference, a loop over it, or a callee given it advances the one cursor it refers to
-# Spec 06 Iteration Protocols: flow.for.iterator.value-state, flow.for.iterator.next.trait, flow.for.iterator.reference-progress, flow.for.iterator.copy-preserves-source; Iterator Snapshots: flow.for.collection-cursor.copy.
+# Spec 06 Iteration Protocols: flow.for.iterator.value-state, flow.for.iterator.next.trait, flow.for.iterator.reference-progress, flow.for.iterator.copy-preserves-source; Iterator Snapshots: flow.for.cursor.not-copy.
 use std.iter.{from_fn}
 fn take_two(source: &mut dyn Iterator[i32]) -> List[i32]:
     let mut taken: List[i32] = []

@@ -1,5 +1,5 @@
 # test: a list literal of a newtype over a type that is not Copy is an error, since a list holds Copy items
-# Spec 04 Newtypes: types.newtype.holds. Spec 13 Copy: ref.copy.collections.
+# Spec 04 Newtypes: types.newtype.holds. Spec 13 Copy: ref.copy.list-map.
 struct Photo:
     width: u32
 

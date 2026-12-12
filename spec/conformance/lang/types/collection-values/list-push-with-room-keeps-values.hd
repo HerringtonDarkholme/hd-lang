@@ -1,5 +1,5 @@
 # test: a push into a buffer with room keeps copies, argument order and counted elements apart
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 # expect-stdout: 0 1 2 30 0; copy 3; pushed 1 2 of 2; words w0 w1 w2 w3 w4 w5 w6 w7 w8 w9; rows 1 1 2; boxes 2 9
 
 struct Bag:
@@ -16,7 +16,7 @@ pub fn main() -> void $ Console:
     let mut xs: List[i32] = []
     for i in 0..3:
         xs.push(i32(i))
-    copy := xs
+    copy := xs.clone()
     xs.push(i32(xs.len()) * 10)
     xs.push(xs[0])
     if copy.len() != 3 || xs.len() != 5:

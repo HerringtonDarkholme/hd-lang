@@ -1,5 +1,5 @@
 # test: a closure of 16 and of 17 scalars, its code and a captured struct, passed by value and moved on in its callee, is released once
-# Spec 07: fn.param.value-copy.
+# Spec 07: fn.param.by-value.
 # expect-stdout: 0 true true x1 qr x1 qr
 # expect-stdout: 1 true true x1 qr x1 qr
 # expect-stdout: 2 true true x1 qr x1 qr

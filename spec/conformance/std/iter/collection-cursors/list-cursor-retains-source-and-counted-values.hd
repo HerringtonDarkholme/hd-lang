@@ -1,6 +1,6 @@
 # test: a list cursor keeps its list alive and iterates it as iter found it, and its copies advance independently over the same snapshot
 # Spec std/iter: std-iter.cursor.list.
-# Spec 06 Iteration Protocols: flow.for.iterator.copy-preserves-source; Iterator Snapshots: flow.for.cursor.snapshot, flow.for.collection-cursor.copy.
+# Spec 06 Iteration Protocols: flow.for.iterator.copy-preserves-source; Iterator Snapshots: flow.for.cursor.owns, flow.for.cursor.not-copy.
 # expect: test
 
 use std.iter.ListIter

@@ -411,9 +411,9 @@ lang/06-control-flow.md	12	complete	lang/control-flow/for-loops/user-defined-ite
 lang/06-control-flow.md	13	complete	lang/control-flow/for-loops/for-over-mut-iterator.hd|lang/control-flow/for-loops/iterator-single-pass.hd
 lang/06-control-flow.md	14	mixed	lang/control-flow/for-loops/readonly-iterator-in-comprehension.hd|lang/control-flow/for-loops/for-over-non-iterable.hd|lang/control-flow/for-loops/iterator-step-private.hd|lang/control-flow/for-loops/for-over-string.hd|lang/control-flow/for-loops/readonly-iterator-iterable-bound.hd
 lang/06-control-flow.md	15	complete	-
-lang/06-control-flow.md	16	complete	lang/control-flow/for-loops/for-snapshot-doubled.hd
+lang/06-control-flow.md	16	complete	lang/control-flow/for-loops/a-loop-may-borrow-a-list-then-consume-it.hd
 lang/06-control-flow.md	17	complete	-
-lang/06-control-flow.md	18	mixed	lang/control-flow/for-loops/for-element-references-mut-short-binding.hd|lang/control-flow/for-loops/for-element-references-push-conflict.hd|lang/references/local-references/for-element-references-store.hd
+lang/06-control-flow.md	18	mixed	lang/control-flow/for-loops/for-element-references-mut-short-binding.hd|lang/control-flow/for-loops/for-element-references-push-conflict.hd|lang/references/local-references/for-element-references-store.hd|lang/references/element-references/a-store-in-a-shared-element-loop-conflicts.hd
 lang/06-control-flow.md	19	complete	lang/control-flow/for-loops/range-iteration.hd
 lang/06-control-flow.md	20	mixed	lang/control-flow/for-loops/range-to-not-iterable.hd|lang/control-flow/for-loops/range-full-not-iterable.hd|lang/control-flow/for-loops/for-float-range.hd
 lang/06-control-flow.md	21	complete	-
@@ -952,7 +952,7 @@ lang/13-values-and-references.md	56	mixed	lang/references/identity/reference-ide
 lang/13-values-and-references.md	57	mixed	lang/references/identity/reference-equality.hd|lang/references/identity/reference-inequality.hd|lang/references/identity/reference-equality-local-values.hd
 lang/13-values-and-references.md	58	complete	-
 lang/13-values-and-references.md	59	mixed	lang/references/element-references/element-reference-mut-short-binding.hd
-lang/13-values-and-references.md	60	mixed	lang/references/element-references/element-access-conflict-reference.hd|lang/references/element-references/element-binding-push-while-live.hd|lang/references/element-references/element-reference-binding.hd
+lang/13-values-and-references.md	60	mixed	lang/references/element-references/element-access-conflict-reference.hd|lang/references/element-references/element-binding-push-while-live.hd|lang/references/element-references/element-reference-binding.hd|lang/references/element-references/a-store-to-another-element-while-a-mut-element-reference-is-live-conflicts.hd|lang/references/element-references/a-push-on-a-list-element-reading-its-list-conflicts.hd
 lang/13-values-and-references.md	61	complete	-
 lang/13-values-and-references.md	62	complete	-
 lang/13-values-and-references.md	63	mixed	lang/references/moves/mut-reference-use-after-let.hd|lang/references/moves/mut-reference-use-after-generic-argument.hd|lang/references/moves/mut-reference-use-after-move-in-branch.hd|lang/references/moves/mut-reference-use-after-move-in-loop.hd|lang/references/moves/mut-reference-typed-let-reborrow-conflict.hd

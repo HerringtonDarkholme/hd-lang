@@ -1,5 +1,5 @@
 # test: a holder of a closure of 16 scalars and a `!Copy` value, passed by value and moved on in its callee, is released once
-# Spec 07: fn.param.value-copy. Spec 13 Copy: ref.copy.opt-out, ref.copy.moves.
+# Spec 07: fn.param.by-value. Spec 13 Copy: ref.copy.opt-out, ref.copy.moves.
 # expect-stdout: 0 true t0 x1 qr
 # expect-stdout: 1 true t1 x1 qr
 # expect-stdout: 2 true t2 x1 qr

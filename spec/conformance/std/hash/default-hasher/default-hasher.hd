@@ -5,7 +5,7 @@
 use std.hash.{DefaultHasher, Hasher, hash_of}
 fn digest(bytes: List[u8]) -> u64:
     let mut hasher = DefaultHasher::new()
-    hasher.write(bytes)
+    hasher.write(&bytes)
     hasher.finish()
 
 fn by_hand(value: string) -> u64:
@@ -23,16 +23,16 @@ tests:
 
     it("two writes give the digest of one write of both lists"):
         let mut hasher = DefaultHasher::new()
-        hasher.write([97])
-        hasher.write([98])
+        hasher.write(&[97])
+        hasher.write(&[98])
         assert_equal(hasher.finish(), digest([97, 98]), reason="writes concatenate")
 
     it("finish does not change the hasher"):
         let mut hasher = DefaultHasher::new()
-        hasher.write([97])
+        hasher.write(&[97])
         first := hasher.finish()
         assert_equal(hasher.finish(), first, reason="finish twice")
-        hasher.write([98])
+        hasher.write(&[98])
         assert_equal(hasher.finish(), digest([97, 98]), reason="writing after finish continues")
 
     it("hash_of hashes into a new DefaultHasher"):

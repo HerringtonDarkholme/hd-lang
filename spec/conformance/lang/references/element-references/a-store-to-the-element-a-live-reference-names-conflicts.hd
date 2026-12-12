@@ -1,0 +1,11 @@
+# test: a store to the element a live shared element reference names is an error, since the reference holds its whole list
+# Spec 13 Element References: ref.elem.slot; Call-Scoped Access: ref.elem.access.length.
+struct Point:
+    a: i64
+    b: i64
+
+fn read_twice(xs: &mut List[Point]) -> i64:
+    r := &xs[0]
+    x := r.a
+    xs[0] = Point { a: 7, b: 7 } # diagnostic: conflicting-access
+    x * 100 + r.a

@@ -1,5 +1,5 @@
 # test: copying a struct that holds the list a `&mut` element reference indexes, in a later argument of the same call, is a conflicting access
-# Spec 13 Call-Scoped Access: ref.elem.conflict, ref.elem.access.mut.
+# Spec 13 Call-Scoped Access: ref.excl.args, ref.elem.access.exclusive.
 struct Bag:
     items: List[i32]
 

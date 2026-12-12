@@ -1,0 +1,5 @@
+# test: the body of a mutable map loop reaches the map only through its loop bindings, so an insert into the map through a reference is an error
+# Spec 06 Element Reference Loops: flow.for.ref.map.source.
+fn grow(entries: &mut Map[string, i32]) -> void:
+    for (key, value) in &mut *entries:
+        _ := entries.insert(key.clone(), *value) # diagnostic: conflicting-access

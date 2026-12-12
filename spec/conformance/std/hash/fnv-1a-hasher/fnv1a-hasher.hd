@@ -9,7 +9,7 @@ use std.hash.{Fnv1a, Hasher}
 
 fn digest(bytes: List[u8]) -> u64:
     let mut hasher = Fnv1a::new()
-    hasher.write(bytes)
+    hasher.write(&bytes)
     hasher.finish()
 
 fn fnv[T < Hash](value: T) -> u64:
@@ -42,13 +42,13 @@ tests:
 
     it("two writes give the state of one write of both lists"):
         let mut hasher = Fnv1a::new()
-        hasher.write([97])
-        hasher.write([98])
+        hasher.write(&[97])
+        hasher.write(&[98])
         assert_equal(hasher.finish(), digest([97, 98]), reason="writes concatenate")
 
     it("finish does not change the state"):
         let mut hasher = Fnv1a::new()
-        hasher.write([97])
+        hasher.write(&[97])
         first := hasher.finish()
         assert_equal(hasher.finish(), first, reason="finish twice")
 

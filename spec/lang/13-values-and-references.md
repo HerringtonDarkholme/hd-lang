@@ -227,7 +227,7 @@ fn demo() -> i32:
 1. r[ref.box.declaration] `std.core` declares `box` as `@intrinsic pub fn box[T](value: T) -> *mut T`, and the prelude supplies it. The declaration is ordinary hd, and the compiler supplies only its body.
 2. r[ref.box.check] A `box` call is checked by the plain call rules, so `T` is inferred from the argument and the expected type as for any generic call.
 3. r[ref.box.new] `box(e)` evaluates `e` once and returns a `*mut T` to a new object that holds the value. Each call makes a new object.
-4. r[ref.box.copy] The new object holds a copy of the value. When `e` is a place, a later write to that place is not seen through the result, and a write through the result does not change the place.
+4. r[ref.box.value] The new object holds the value: a copy when its type is `Copy`, and the moved value otherwise. When `e` is a place of a `Copy` type, a later write to that place is not seen through the result, and a write through the result does not change the place.
 5. r[ref.box.weaken] The result converts by the rules of [Conversions](#conversions) and [Trait Value References](09-traits.md#trait-value-references), so it may be used where `*T` or `*mut dyn Tr` is expected.
 6. r[ref.box.local] When the type of `e` holds a local reference, so does the type of `box(e)`, by [`ref.local.holding.counted`](#r-ref.local.holding.counted). The result is then local: it follows every rule of [Local References](#local-references), as a `List[&T]` does.
 7. r[ref.box.object] Every counted reference refers to a whole object: one that `box` made, or one that another rule names as a new object. No expression makes a counted reference to a local, a parameter, a top-level binding, a field, or an element.
@@ -692,17 +692,19 @@ set_name(&mut GLOBAL_USER.name, &GLOBAL_USER.name) # error: conflicting-access
 1. r[ref.excl.shared] While a shared reference `&p` is live, a write to `p` or to a place that overlaps it is an error. Error: `conflicting-access`.
 2. r[ref.excl.mut] While a `&mut p` is live, a use of `p` or of a place that overlaps it is an error, except through that reference. A use is a read, a write, a `&p`, another `&mut p`, or a closure that captures it. Error: `conflicting-access`.
 3. r[ref.excl.place] Explicit references and implicit counted-to-local conversions follow these rules for local or parameter places, including fields and dereferences. Two places of one local overlap unless their paths name two different fields at the same depth.
-4. r[ref.excl.write] A write is an assignment to the place or a part of it, a `&mut` of it that a binding keeps, or a call that takes `&mut` of it or a `&mut` binding to it. A `&mut self` method call is such a call. A built-in change writes too: a list's `push` or `reserve`, a map store, and a map's `remove`. A call's `&mut` writes when the call runs, after its other arguments.
+4. r[ref.excl.write] A write is an assignment to the place or a part of it, a `&mut` of it that a binding keeps, or a call that takes `&mut` of it or a `&mut` binding to it. A `&mut self` method call is such a call, a list's `push` or a map's `remove` included. An element store `xs[i] = v` is the call `IndexSet.index_set(&mut xs, i, v)`, and a change through `xs[i]` takes `IndexMut.index_mut(&mut xs, i)` ([`expr.index.trait.write-ref`](05-expressions.md#r-expr.index.trait.write-ref)), so both write `xs`. A call's `&mut` writes when the call runs, after its other arguments.
 5. r[ref.excl.move] While a reference to `p` is live, a move of `p` or of a place that overlaps it is an error. A move is a read that [`ref.move.sites`](#r-ref.move.sites), [`ref.move.field`](#r-ref.move.field) or [`ref.move.pattern`](#r-ref.move.pattern) makes a move. A copied value does not move, so reading it is valid. Error: `conflicting-access`.
-6. r[ref.excl.live] The reference is live until the last use of a binding whose origin set holds it, not until the end of the block. A use that the write or move cannot reach does not count: one in another arm of the same branch, or one after a `return`. A use earlier in a loop counts when the binding is declared outside the loop.
+6. r[ref.excl.live] The reference is live until the last use of a binding or temporary whose origin set holds it, not until the end of the block. A use that the write or move cannot reach does not count: one in another arm of the same branch, or one after a `return`. A use earlier in a loop counts when the binding is declared outside the loop.
+   - A call result that holds a reference ([`ref.excl.call`](#r-ref.excl.call)) is such a temporary when no binding keeps it. It is live until the call or method that uses it runs.
+   - So in `xs[0].push(i32(xs.len()))`, the `&mut` that `index_mut` returns for the receiver is live while the argument reads `xs`. That read is an error, as in Rust's non-lexical lifetimes.
 7. r[ref.excl.reassign] Assigning the binding a value whose origin set does not hold the reference ends the reference's use through it.
 8. r[ref.excl.declare] A `let` or `:=` makes a new local, so it writes no place a reference from an earlier iteration of its loop points into.
 9. r[ref.excl.call] The `&` a call takes for a `&self` receiver or a `&` parameter is a shared reference to the whole place it was taken from. A `&mut` binding that a call takes as `&` lends the place it refers to in the same way. A `&mut` a call takes, a passed-on `&mut` binding included, lends the whole place as a `&mut` reference.
 
    A call's result that depends on that reference holds it ([`ref.dep.call`](#r-ref.dep.call)), even where the result points into one field, unless its signature names that field ([`ref.result.path.caller`](#r-ref.result.path.caller)). The result holds the reference with the kind the call took it: shared for a `&self` receiver or a `&` parameter, exclusive for a `&mut` one. A result type `&mut T` says only how long the result may live and that it is never copied.
-10. r[ref.excl.args] While a call takes a `&mut` of a place, its other arguments and its receiver may not hold a reference to an overlapping place. An element reference falls under [`ref.elem.conflict`](#r-ref.elem.conflict) instead. Error: `conflicting-access`.
-11. r[ref.excl.args.after] An argument after a written `&mut p` argument may not use `p` or an overlapping place. The arguments of a `&mut self` method call may read the receiver's place, as in `xs.push(xs.len())`. Error: `conflicting-access`.
-12. r[ref.excl.args.shared] An argument after a `&` of `p` that the call takes, written or for a `&self` receiver, may not write or move `p` or an overlapping place: `referred(&ys, ys.pop())` is an error, and `referred(&ys, ys.len())` is valid. An element reference falls under [`ref.elem.conflict`](#r-ref.elem.conflict) instead. Error: `conflicting-access`.
+10. r[ref.excl.args] While a call takes a `&mut` of a place, its other arguments and its receiver may not hold a reference to an overlapping place. An element reference refers to its whole collection here ([`ref.elem.access.index`](#r-ref.elem.access.index)), so `record(&mut scores, &mut scores[0])` is such a call. Error: `conflicting-access`.
+11. r[ref.excl.args.after] An argument after a written `&mut p` argument may not use `p` or an overlapping place. The arguments of a `&mut self` method call may read the receiver's place, as in `xs.push(xs.len())`, since the call takes the receiver's `&mut` when it runs. A receiver that is itself a call result, as `xs[0]` is, took its reference before the arguments ([`ref.excl.live`](#r-ref.excl.live)). Error: `conflicting-access`.
+12. r[ref.excl.args.shared] An argument after a `&` of `p` that the call takes, written or for a `&self` receiver, may not write or move `p` or an overlapping place: `referred(&ys, ys.pop())` is an error, and `referred(&ys, ys.len())` is valid. The same holds for an element reference, which refers to its whole collection ([`ref.elem.access.index`](#r-ref.elem.access.index)). Error: `conflicting-access`.
 13. r[ref.excl.args.pointer] A `*T` or `*mut T` argument accesses its whole pointee for the call's other arguments: a `*mut` writes it and a `*T` reads it. So `inspect(view, &mut view.n)` and `mutate(boxed, &boxed.n)` are errors, and `look(view, &view.n)` is valid. Passing a pointer is no access at run time. Error: `conflicting-access`.
 14. r[ref.excl.args.storage] The rules for overlapping call arguments also cover top-level bindings and their paths, with the overlap test of [`ref.excl.place`](#r-ref.excl.place).
 15. r[ref.excl.params.disjoint] The places lent to distinct `&` or `&mut` parameters never overlap when either parameter is `&mut`.
@@ -719,7 +721,7 @@ fn consume(bag: Bag) -> usize:
 fn count(bag: Bag, names: List[string]) -> usize:
     r := &bag
     s := &names
-    copy := names     # valid: a list is copied
+    copy := names.clone()  # valid: clone reads names
     k := r.labels.len() + s.len() + copy.len()
     n := consume(bag) # valid: after the last use of r
     n + k
@@ -836,7 +838,7 @@ fn demo(players: List[Player]) -> i32:
 1. r[ref.frozen.definition] A local reference that a crossing closure captures is a frozen loan of the place it refers to.
 2. r[ref.frozen.lifetime] A frozen loan is live until the lifetime that its crossing parameter's marker bound names ends, whatever its last use.
 3. r[ref.frozen.no-lifetime] A crossing closure for a parameter whose marker bound names no lifetime captures no local reference. Error: `local-reference-escapes`.
-4. r[ref.frozen.write] While a frozen loan is live, a write to its place or to an overlapping place is an error. A store to an element counts, unlike [`ref.elem.access.live-length`](#r-ref.elem.access.live-length). Error: `conflicting-access`.
+4. r[ref.frozen.write] While a frozen loan is live, a write to its place or to an overlapping place is an error. A store to an element counts, as it does for any shared reference ([`ref.elem.access.length`](#r-ref.elem.access.length)). Error: `conflicting-access`.
 5. r[ref.frozen.alias] Where the place is reached through a counted reference, the frozen loan holds that object's run-time loan as a shared loan until the lifetime ends. A write through an alias then panics. Panic: `borrow-conflict`.
 6. r[ref.frozen.alias.lender] That run-time loan stays with the thread that lent the reference: it begins and ends there, never on the thread that runs the closure.
 
@@ -1963,8 +1965,11 @@ fn invalid() -> void:
 
 ### Call-Scoped Access
 
-An element reference is a local reference value. Its collection's length
-holds still until the reference's last use.
+An element reference is a local reference value. `&xs[i]` is the result of
+`Index.index(&xs, i)` and `&mut xs[i]` the result of
+`IndexMut.index_mut(&mut xs, i)`, so the reference holds the whole
+collection until its last use, as any call result holds what its call
+borrowed.
 
 ```text
 fn bump(score: &mut i32) -> void:
@@ -1980,39 +1985,35 @@ fn demo() -> void:
     best := &mut scores[1]
     scores.push(3)                       # error: conflicting-access
     n := scores.len()                    # error: conflicting-access
-    scores[0] = 5                        # valid: a store to another element
+    scores[0] = 5                        # error: conflicting-access
     *best += 1
     scores.push(4)                       # valid: after best's last use
+
+fn nested() -> void:
+    let mut rows: List[List[i32]] = [[+1], [2]]
+    rows[0].push(i32(rows.len()))        # error: conflicting-access
+    n := i32(rows.len())
+    rows[0].push(n)                      # valid: the read ends first
 ```
 
 1. r[ref.elem.local-value] An element reference is a local reference value. It may be bound, assigned, passed, and used as the source or result of a dependent call, subject to every rule of [Local References](#local-references) and [Dependent Results](#dependent-results).
-2. r[ref.elem.access.live] The reference's **access** to its collection begins when the reference is taken and ends after its last use.
-3. r[ref.elem.access.live-length] While an access lasts, nothing may change the collection, or a place that holds it, other than by a store to one of its elements. Reads of the collection, and stores to its elements, the referenced one included, stay valid.
-4. r[ref.elem.access.length] While a binding that holds an element reference is live ([`ref.excl.live`](#r-ref.excl.live)), a change of its collection or of a place that holds it is an error. So is a `&mut` of another element of it. Error: `conflicting-access`.
+2. r[ref.elem.access.live] The reference's **access** to its collection begins when the reference is taken and ends after its last use, by [`ref.excl.live`](#r-ref.excl.live).
+3. r[ref.elem.access.index] `&xs[i]` is the reference `Index.index(&xs, i)` returns, and `&mut xs[i]`, or a change through `xs[i]` such as `xs[i].push(v)`, takes the one `IndexMut.index_mut(&mut xs, i)` returns ([`expr.index.trait.mutable-place`](05-expressions.md#r-expr.index.trait.mutable-place)). Each holds the reference its call took, by [`ref.excl.call`](#r-ref.excl.call): a `&` element reference is a shared reference to the whole collection, and a `&mut` one an exclusive reference to it.
+4. r[ref.elem.access.length] While a `&` element reference is live, a write or a move of its collection or of a place that holds it is an error, by [`ref.excl.shared`](#r-ref.excl.shared) and [`ref.excl.move`](#r-ref.excl.move). A store to any element, the referenced one included, is such a write, as is a `&mut` of an element. Reads of the collection stay valid. Error: `conflicting-access`.
    - The collection is a place that [`ref.excl.place`](#r-ref.excl.place) covers, so it may be reached through a `&mut` parameter.
-   - Such a change is a call that takes `&mut` of the collection or of a place that holds it. These calls include `push`, `insert`, `remove`, `pop`, `clear` and `reserve`. Assigning a whole value to it, as in `xs = []`, is also such a change.
-   - A map's `remove` is one, and so is a map store of a key other than the referenced one.
-   - Two keys are one key when both are one constant or reads of one `:=` binding.
-5. r[ref.elem.access.mut] While a binding that holds a `&mut` element reference is live, any use of its collection or of a place that holds it is an error. These uses include a copy, a `&` of it, a `len()` or another method call. So is any other reference into the collection, `&` or `&mut`, at any index. A read of another element or a store to one stays valid. Error: `conflicting-access`.
-6. r[ref.elem.unaliased] A collection is **unaliased** when it is a local binding or a value parameter, or a struct field or element reached from one through no reference.
-7. r[ref.elem.conflict] During an access to an unaliased collection, another argument or the receiver of the same call that may change the collection, or a later argument that moves it ([`ref.excl.move`](#r-ref.excl.move)), is an error. For a `&mut` element reference, so is another argument that refers into the collection, and a later argument that uses it ([`ref.elem.access.mut`](#r-ref.elem.access.mut)). Error: `conflicting-access`.
-   - The collection may also be a place that [`ref.excl.place`](#r-ref.excl.place) covers, so one reached through a `&mut` parameter, as in `change(list, &mut list[2])`.
-   - An argument that holds an element reference is an access, whether the call takes the reference or a binding holds it, as in `grow(&mut xs, first)` after `first := &xs[0]`.
+   - A change is a call that takes `&mut` of the collection or of a place that holds it. These calls include `push`, `insert`, `remove`, `pop`, `clear`, `reserve`, an element store, and a map store of any key. Assigning a whole value to it, as in `xs = []`, is also such a change.
+5. r[ref.elem.access.exclusive] While a `&mut` element reference is live, a use of its collection or of a place that holds it is an error except through that reference, by [`ref.excl.mut`](#r-ref.excl.mut). A read of any element, a `len()` or another method call, a store, and another element reference are such uses. Error: `conflicting-access`.
+6. r[ref.elem.access.temporary] A change through an element place, as in `xs[i].push(v)` or `m[k].count += 1`, takes its `&mut` element reference before its arguments run, and the reference stays live until the change runs ([`ref.excl.live`](#r-ref.excl.live)). An argument that uses the collection, as in `xs[0].push(i32(xs.len()))`, is an error. Error: `conflicting-access`.
+7. r[ref.elem.unaliased] A collection is **unaliased** when it is a local binding or a value parameter, or a struct field or element reached from one through no reference.
 8. r[ref.elem.access.alias] Where a `*T` or a variable a closure shares reaches the collection, the element reference holds that object as [Conflicts Through Aliases](#conflicts-through-aliases) says, so a change through another path panics. Panic: `borrow-conflict`.
 
-An argument may change the collection's length when it does one of the
-following to the collection, or to a place that holds it:
-
-| Rule | The argument or receiver | Example |
-| --- | --- | --- |
-| r[ref.elem.conflict.reference] Reference | takes `&mut` of it | `record(&mut scores, &mut scores[0])` |
-| r[ref.elem.conflict.method] Method call | calls a `&mut self` method on it | `place(&mut scores[0], scores.remove(1))` |
-
-> **Why.** This is Swift's Law of Exclusivity, and for a `&mut` element
-> reference Rust's borrow rules. A conflict is caught at compile time
-> where every path to the collection is in view, and by a pointer loan
-> where a pointer or a shared variable may reach it. Stores to other
-> elements cannot move the referenced slot, so they stay legal.
+> **Why.** This is Rust's borrow rule for `Index` and `IndexMut`, which
+> Swift's Law of Exclusivity matches for an `inout` element. An element
+> reference is an ordinary call result, so the rules for references,
+> calls and temporaries cover it with no rule of its own. A conflict
+> is caught at compile time where every path to the collection is in
+> view, and by a pointer loan where a pointer or a shared variable may
+> reach it.
 
 See also: [Element Reference Loops](06-control-flow.md#element-reference-loops),
 [Collection Values](04-type-system.md#collection-values),
@@ -2289,7 +2290,8 @@ fn export(photo: Photo) -> Photo:
 12. r[ref.copy.trait.default] A trait's `Self` is `Copy`, so a bound on the trait implies `Copy`. An implementation for a type that is not `Copy` is an error. Error: `missing-supertrait-implementation`.
 13. r[ref.copy.trait.reference] A `&mut dyn` value meets no bound on a trait whose `Self` is `Copy`. Error: `unsatisfied-trait-bound`.
 13. r[ref.copy.trait.relaxed] `trait Name < ?Copy` lifts the `Copy` bound on `Self`. A type that is not `Copy` may implement the trait, and its default bodies move `Self`. `Index`, `IndexSet`, and `Inspectable` are declared so.
-14. r[ref.copy.collections] `List`, `Map`, `Set`, `Deque`, and `Heap` hold `Copy` items. A list or map literal whose items are not `Copy` is an error. Error: `unsatisfied-trait-bound`.
+14. r[ref.copy.list-map] [`std.core`](10-modules.md#core-layer) declares `impl !Copy` for `List[T]` and `Map[K, V]`, so a list, a map, and every type that holds one are not `Copy` ([`types.coll.move`](04-type-system.md#r-types.coll.move)). `Set`, `Deque`, and `Heap` hold one, so they are not `Copy` either.
+15. r[ref.copy.keys] A map's key type and a `Set`'s item type need not be `Copy`: they implement `Eq` and `Hash` ([`trait.hash.map-key`](09-traits.md#r-trait.hash.map-key)), and nothing more. A list's, a `Deque`'s, and a `Heap`'s element type, and a map's value type, may be any type. A key that is not `Copy` moves into the map that stores it.
 
 ```text
 struct Photo:
@@ -2325,7 +2327,7 @@ fn dup[T](x: T) -> (T, T): (x, x)
 fn demo(items: &mut List[i32], x: &mut i32) -> void:
     writer := Writer { target: items }
     pair := dup(writer)  # error: unsatisfied-trait-bound
-    hs := [Holder { target: x }]  # error: unsatisfied-trait-bound
+    held := dup(Holder { target: x })  # error: unsatisfied-trait-bound
     photo := Photo { width: 2 }
     keep(photo)
     w := photo.width  # error: use-of-moved-value

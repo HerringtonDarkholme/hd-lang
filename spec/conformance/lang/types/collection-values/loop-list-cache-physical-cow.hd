@@ -1,5 +1,5 @@
 # test: physical loop projections preserve copy-on-write and zero iterations
-# Spec 04 Collection Values: types.coll.value.
+# Spec 04 Collection Values: types.coll.move.
 # expect-stdout: 10 11 12; copy 1 2 3; empty 4
 
 fn fill(xs: &mut List[i32], n: usize) -> void:
@@ -18,7 +18,7 @@ fn negative_range(xs: &mut List[i32]) -> void:
 
 pub fn main() -> void $ Console:
     let mut xs = [+1, +2, +3]
-    copy := xs
+    copy := xs.clone()
     fill(&mut xs, 3)
     let mut empty: List[i32] = [+4]
     fill(&mut empty, 0)

@@ -112,7 +112,7 @@ no collection copy: a copy of a list or a map is a count of its buffer,
 which the backend takes as any address's count (`rt:retain_known`), and
 a change makes a shared buffer its own first.
 
-**Conflicting access.** `ref.elem.conflict` is checked once, on
+**Conflicting access.** `ref.excl.args` is checked once, on
 TIR loans, by the exclusivity pass (`dep_results/constraints/exclusive.rs`).
 An element reference's loan conflicts with a length change of its
 collection, or of a place holding it, while a binding that holds the

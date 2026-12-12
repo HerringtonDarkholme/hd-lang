@@ -1,5 +1,5 @@
-# test: a change through a `&mut List` parameter leaves the copies its argument shares unchanged
-# Spec 04 Collection Values: types.coll.value.
+# test: a change through a `&mut List` parameter leaves the clones taken of its argument unchanged
+# Spec 04 Collection Values: types.coll.clone.
 # expect-stdout: 1 5 3 7; log 4 2
 
 struct Holder:
@@ -16,10 +16,10 @@ fn bump_first(xs: &mut List[i32]) -> void:
 
 pub fn main() -> void $ Console:
     let mut h = Holder { items: [+1, +2] }
-    copy := h.items
+    copy := h.items.clone()
     set_first(&mut h.items, 5)
     let mut local = [+3]
-    saved := local
+    saved := local.clone()
     set_first(&mut local, 7)
     let mut log = Log { lines: [] }
     log.lines.push(1)

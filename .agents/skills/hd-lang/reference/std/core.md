@@ -59,7 +59,7 @@ See [trait.cmp.equality](../../../spec/lang/09-traits.md#r-trait.cmp.equality).
 
 ```hd
 pub trait Hasher < ?Copy:
-    fn write(&mut self, bytes: List[u8]) -> void
+    fn write(&mut self, bytes: &List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
     fn write_u16(&mut self, value: u16) -> void
     fn write_u32(&mut self, value: u32) -> void

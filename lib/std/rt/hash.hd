@@ -317,8 +317,8 @@ impl FoldHasher:
 
 impl Hasher for FoldHasher:
     @inline(.Always)
-    fn write(&mut self, bytes: List[u8]) -> void:
-        self.write_bytes(&bytes)
+    fn write(&mut self, bytes: &List[u8]) -> void:
+        self.write_bytes(bytes)
     @inline(.Always)
     fn write_str(&mut self, text: string) -> void:
         self.write_bytes(&text)

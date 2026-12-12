@@ -1,5 +1,5 @@
 # test: an element reference argument beside a read of its list, a &mut of another field, or a length change finished in an earlier argument is valid
-# Spec 13 Call-Scoped Access: ref.elem.conflict.
+# Spec 13 Call-Scoped Access: ref.excl.args.
 struct Board:
     scores: List[i32]
     log: List[i32]

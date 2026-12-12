@@ -1,5 +1,5 @@
-# test: a loop over a list parameter reads every element although a call shrinks the list the caller passed
-# Spec 06 Control Flow: flow.for.snapshot.
+# test: a loop over a list parameter reads every element although a call shrinks the list whose clone the caller passed
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
 
 struct Bag:
     items: List[i32]
@@ -44,20 +44,20 @@ tests:
     use std.testing.assert_equal
 
     it("a top-level list"):
-        assert_equal(over_top_level(shared), 6, reason="the parameter keeps three elements")
+        assert_equal(over_top_level(shared.clone()), 6, reason="the parameter keeps three elements")
 
     it("a list a closure shrinks"):
         let mut ys = [+1, 2, 3]
-        total := by_value_loop(ys, fn() -> void: _ := ys.pop())
+        total := by_value_loop(ys.clone(), fn() -> void: _ := ys.pop())
         assert_equal(total, 6, reason="the loop keeps three elements")
         assert_equal(ys.len(), 0, reason="the closure emptied the list")
 
     it("a field beside a reference to its struct"):
         let mut bag = Bag { items: [+1, 2, 3] }
-        total := beside_its_owner(bag.items, &mut bag)
+        total := beside_its_owner(bag.items.clone(), &mut bag)
         assert_equal(total, 6, reason="the parameter keeps three elements")
 
     it("a list behind a pointer"):
         p := box([+1, 2, 3])
-        total := through_a_pointer(*p, p)
+        total := through_a_pointer((*p).clone(), p)
         assert_equal(total, 6, reason="the parameter keeps three elements")

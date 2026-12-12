@@ -1,0 +1,7 @@
+# test: a for loop over a list value consumes it, so a push to that list in the loop body uses a moved value
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
+fn doubled(values: List[i32]) -> usize:
+    let mut out = values
+    for value in out:
+        out.push(value) # diagnostic: use-of-moved-value
+    0

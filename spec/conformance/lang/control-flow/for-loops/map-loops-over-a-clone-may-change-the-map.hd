@@ -1,0 +1,56 @@
+# test: a loop over a clone of a map visits the entries the map held when the loop began, while the body inserts, removes or rebuilds the map's storage
+# Spec 06 Consuming And Borrowing Loops: flow.for.consume.
+fn grow(entries: &mut Map[string, i32]) -> void:
+    for (key, value) in (*entries).clone():
+        entries[key + "!"] = value
+
+# Each pass removes, inserts, inserts and removes, so the length stays 4,
+# and the appended entries soon make the map rebuild its storage.
+fn churn(entries: &mut Map[string, i32]) -> List[string]:
+    let mut seen: List[string] = []
+    for (key, _) in (*entries).clone():
+        seen.push(key)
+        for i in 0..64:
+            _ := entries.remove(key)
+            entries["new$i"] = i
+            entries[key] = 0
+            _ := entries.remove("new$i")
+    seen
+
+tests:
+    use std.testing.assert_equal
+
+    it("an insert during the loop"):
+        let mut entries: Map[string, i32] = { "a": +1 }
+        grow(&mut entries)
+        assert_equal(entries.len(), 2, reason="the loop ran once, for a")
+        assert_equal(entries["a!"], 1, reason="the insert reached the map")
+
+    it("insertion during the loop is not visited"):
+        let mut values: Map[string, i32] = { "a": 1, "b": 2 }
+        let mut seen: List[string] = []
+        for (key, value) in values.clone():
+            seen.push(key)
+            if key == "a":
+                values["c"] = value + 2
+        assert_equal(seen.sorted(), ["a", "b"], reason="the loop visits the entries it began with")
+        assert_equal(values["c"], 3, reason="the insertion reached the map")
+
+    it("removal during the loop leaves the loop's entries"):
+        let mut values: Map[string, i32] = { "a": 1, "b": 2 }
+        let total = +0
+        for (key, value) in values.clone():
+            if key == "a" && value == 1:
+                _ := values.remove("b")
+            total = total + value
+        assert_equal(total, 3, reason="the loop still visits b")
+        assert_equal(values.len(), 1, reason="the removal reached the map")
+
+    it("removals and insertions that keep the length"):
+        let mut entries: Map[string, i32] = { "a": +1, "b": +2, "c": +3, "d": +4 }
+        assert_equal(
+            churn(&mut entries).sorted(),
+            ["a", "b", "c", "d"],
+            reason="each entry the loop began with, once",
+        )
+        assert_equal(entries.len(), 4, reason="the length stayed 4")

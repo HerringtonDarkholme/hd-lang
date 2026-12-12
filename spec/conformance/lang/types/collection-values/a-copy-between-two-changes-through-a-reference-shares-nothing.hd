@@ -1,27 +1,28 @@
-# test: a copy between two changes of a list behind a reference keeps its own values
-# Spec 04 Collection Values: types.coll.value.
+# test: a clone taken between two changes of a list behind a reference keeps its own values
+# Spec 04 Collection Values: types.coll.clone.
 # expect-stdout: field 1 9; whole 1 8; stored 5 7; again 2 3
 
+@derive(Clone)
 struct Bag:
     items: List[i32]
     other: List[i32]
 
 fn copy_field(bag: &mut Bag) -> List[i32]:
     bag.items.push(1)
-    old := bag.items
+    old := bag.items.clone()
     bag.items[0] = 9
     old
 
 fn copy_whole(bag: &mut Bag) -> Bag:
     bag.items[0] = 1
-    old := *bag
+    old := (*bag).clone()
     bag.items[0] = 8
     old
 
 fn store_shared(bag: &mut Bag) -> void:
     bag.other[0] = 5
     bag.items[0] = 6
-    bag.items = bag.other
+    bag.items = bag.other.clone()
     bag.items[0] = 7
 
 fn push_twice(bag: &mut Bag) -> void:

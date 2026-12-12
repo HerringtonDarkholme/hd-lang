@@ -1,0 +1,7 @@
+# test: a loop over a reference to a list holds the list for its body even when it binds no element, so a store to the list in the body is an error
+# Spec 06 Element Reference Loops: flow.for.ref.conflict.
+fn reset(values: List[i32]) -> List[i32]:
+    let mut xs = values
+    for _ in &xs:
+        xs[0] = 3 # diagnostic: conflicting-access
+    xs

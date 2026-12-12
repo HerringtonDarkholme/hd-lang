@@ -15,7 +15,7 @@
 ## `Set`
 
 ```hd
-pub struct Set[T < Eq & Hash]:
+pub struct Set[T < ?Copy & Eq & Hash]:
     # private fields omitted
 ```
 

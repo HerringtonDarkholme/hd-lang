@@ -1,0 +1,14 @@
+# test: a loop over a mutable reference to a map binds each value as a mutable reference, so a write through it changes the map's value in place
+# Spec 06 Element Reference Loops: flow.for.ref.map.entries.
+fn double(entries: &mut Map[string, i32]) -> void:
+    for (_, value) in &mut *entries:
+        *value = *value * 2
+
+tests:
+    use std.testing.assert_equal
+
+    it("every value changed in place"):
+        let mut entries: Map[string, i32] = { "a": +1, "b": +2 }
+        double(&mut entries)
+        assert_equal(entries["a"], +2, reason="a doubled")
+        assert_equal(entries["b"], +4, reason="b doubled")

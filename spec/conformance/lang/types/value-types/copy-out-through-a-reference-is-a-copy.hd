@@ -1,18 +1,19 @@
 # test: a copy taken through a reference to an element is independent of it, and storing it back writes the changed copy
-# Spec 04 Value Types: types.value.copy.
+# Spec 04 Value Types: types.value.copied.
 # expect-stdout: 1 old | 2 new | 2 new
 
+@derive(Clone)
 struct Big:
     a: i64
     name: string
     items: List[string]
 
 fn copy_of(b: &Big) -> Big:
-    *b
+    b.clone()
 
 fn change(xs: &mut List[Big]) -> Big:
     let mut c = copy_of(&xs[0])
-    before := xs[0]
+    before := xs[0].clone()
     c.a += 1
     c.name = "new"
     xs[0] = c
@@ -21,7 +22,6 @@ fn change(xs: &mut List[Big]) -> Big:
 pub fn main() -> void $ Console:
     let mut xs = [Big { a: 1, name: "old", items: [] }]
     before := change(&mut xs)
+    again := xs[0].clone()
     r := &xs[0]
-    let mut again = xs[0]
-    xs[0] = again
     println("${before.a} ${before.name} | ${r.a} ${r.name} | ${again.a} ${again.name}")

@@ -1,5 +1,5 @@
 # test: a call transfers no ownership, so the caller still uses a list it passed
-# Spec 07 Parameters: fn.param.no-transfer.
+# Spec 07 Parameters: fn.param.by-value.
 fn add(items: &mut List[i32]) -> void:
     items.push(+2)
 

@@ -1,5 +1,5 @@
 # test: a value from `get`, read after its own arm replaces that entry and grows the map, keeps its text in checked builds too, where a freed block is poisoned
-# Spec lang/04-type-system.md: types.coll.value.
+# Spec lang/04-type-system.md: types.coll.move.
 # expect-stdout: first1 9
 # expect-stdout: held2 9
 fn fill(m: &mut Map[string, string]) -> void:

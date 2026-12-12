@@ -1,5 +1,5 @@
 # test: overwriting a counted field in a copied struct preserves the old copy and replacement value
-# Spec 04 Value Types: types.value.copy, types.value.field-write.
+# Spec 04 Value Types: types.value.copied, types.value.field-write.
 # expect: test
 
 struct Text:

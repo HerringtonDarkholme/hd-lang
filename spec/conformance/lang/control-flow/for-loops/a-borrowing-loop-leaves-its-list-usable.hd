@@ -1,0 +1,11 @@
+# test: a loop over a reference to a list borrows the list, which stays usable and writable after the loop
+# Spec 06 Consuming And Borrowing Loops: flow.for.borrow.
+# expect-stdout: 6 4
+
+pub fn main() -> void $ Console:
+    let mut v: List[i32] = [1, 2, 3]
+    let total = +0
+    for x in &v:
+        total = total + *x
+    v.push(4)
+    println("$total ${v.len()}")

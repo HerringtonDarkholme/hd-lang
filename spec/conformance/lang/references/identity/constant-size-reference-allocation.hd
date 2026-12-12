@@ -1,6 +1,6 @@
 # test: fixed-size reference allocations preserve values and aliases across page boundaries and reuse
 # Spec 13 Identity: ref.identity.same-place, ref.identity.copies.
-# Spec 04 Value Types: types.value.copy.
+# Spec 04 Value Types: types.value.copied.
 # expect: test
 
 struct Tiny:
