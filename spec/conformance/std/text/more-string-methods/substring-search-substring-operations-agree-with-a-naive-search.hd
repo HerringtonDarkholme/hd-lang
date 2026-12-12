@@ -199,9 +199,9 @@ pub fn main() -> void $ Console:
     alphabets := [["a", "b"], ["a", "b", "c"], ["a", "é", "ü"], ["x", "日", "本", "ab"], ["a"]]
     let mut rng = Rng { state: 7 }
     for round in 0..3000:
-        alphabet := alphabets[round % alphabets.len()]
+        alphabet := &alphabets[round % alphabets.len()]
         size := rng.below(40)
-        text := word(&mut rng, &alphabet, size)
+        text := word(&mut rng, alphabet, size)
         needle := if rng.below(2) == 0 && text.len() > 0:
             # Cut at scalar boundaries.
             chars := text.chars().collect::[List[char]]()
@@ -210,9 +210,9 @@ pub fn main() -> void $ Console:
             [for c in chars.slice(from, to) => "$c"].join("")
         else:
             size := rng.below(8)
-            word(&mut rng, &alphabet, size)
+            word(&mut rng, alphabet, size)
         agree(text, needle, &mut failures)
         checked = checked + 1
-    for failure in failures:
+    for failure in &failures:
         println("FAIL $failure")
     println("checked $checked failures ${failures.len()}")

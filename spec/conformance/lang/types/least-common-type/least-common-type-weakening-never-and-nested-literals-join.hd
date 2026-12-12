@@ -17,9 +17,9 @@ fn never_first(flag: bool, count: i32) -> i32:
     value
 
 fn nested(x: i64, flag: bool) -> List[List[i64]]:
-    lists := [[1], [x]]
+    let mut lists = [[1], [x]]
     picked := if flag: [x] else: [2]
-    [picked, lists[1]]
+    [picked, lists.pop().unwrap()]
 
 fn same[T](left: T, right: T) -> bool:
     true
