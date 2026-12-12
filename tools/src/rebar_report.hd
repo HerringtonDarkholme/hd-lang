@@ -154,8 +154,8 @@ struct Bench:
 
 fn ratio(bench: &Bench, engine: string) -> f64:
     (
-        bench.times.get(engine).unwrap_or(0.0 / 0.0)
-        / bench.times.get("rust/regex").unwrap_or(0.0 / 0.0)
+        bench.times.get(&engine).copied().unwrap_or(0.0 / 0.0)
+        / bench.times.get(&"rust/regex").copied().unwrap_or(0.0 / 0.0)
     )
 
 pub fn report(csv: string) -> Result[string, ToolError]:
@@ -163,7 +163,7 @@ pub fn report(csv: string) -> Result[string, ToolError]:
     header := fields(lines[0])
     let mut columns: Map[string, usize] = {}
     for index in 0..header.len():
-        if !columns.contains_key(header[index]):
+        if !columns.contains_key(&header[index]):
             columns[header[index]] = index
     let mut indices: Map[string, usize] = {}
     let mut benches: List[Bench] = []
@@ -172,29 +172,31 @@ pub fn report(csv: string) -> Result[string, ToolError]:
     # one mutable map per benchmark. Sorting preserves first-seen order at ties.
     for line in lines.slice(1, lines.len()):
         row := fields(line)
-        bench := row.get(columns.get("name").unwrap_or(row.len())).unwrap_or("undefined")
-        engine := row.get(columns.get("engine").unwrap_or(row.len())).unwrap_or("undefined")
-        err := row.get(columns.get("err").unwrap_or(row.len())).unwrap_or("undefined")
+        bench := row.get(columns.get(&"name").copied().unwrap_or(row.len())).unwrap_or("undefined")
+        engine := row.get(columns.get(&"engine").copied().unwrap_or(row.len()))
+            .unwrap_or("undefined")
+        err := row.get(columns.get(&"err").copied().unwrap_or(row.len())).unwrap_or("undefined")
         if err != "":
             errors.push("- $bench on $engine: $err")
             continue
-        index := match indices.get(bench):
+        index := match indices.get(&bench).copied():
             .Some(index) => index
             .None =>
                 index := benches.len()
                 indices[bench] = index
                 benches.push(Bench { name: bench })
                 index
-        median := row.get(columns.get("median").unwrap_or(row.len())).unwrap_or("undefined")
+        median := row.get(columns.get(&"median").copied().unwrap_or(row.len()))
+            .unwrap_or("undefined")
         benches[index].times[engine] = nanos(median)?
     let mut ranked = benches.into_iter()
         .filter(
             fn(bench):
                 (
-                    bench.times.contains_key("rust/regex")
+                    bench.times.contains_key(&"rust/regex")
                     && (
-                        bench.times.contains_key("hd/wasmtime")
-                        || bench.times.contains_key("hd/node")
+                        bench.times.contains_key(&"hd/wasmtime")
+                        || bench.times.contains_key(&"hd/node")
                     )
                 )
         )
@@ -216,13 +218,13 @@ pub fn report(csv: string) -> Result[string, ToolError]:
     for bench in &ranked:
         let mut cells: List[string] = []
         for engine in &others:
-            if bench.times.contains_key(*engine):
+            if bench.times.contains_key(engine):
                 value := fixed(ratio(bench, *engine), 2)
                 cells.push("$value×")
             else:
                 cells.push("-")
         name := bench.name
-        rust := show(bench.times.get("rust/regex").unwrap_or(0.0 / 0.0))
+        rust := show(bench.times.get(&"rust/regex").copied().unwrap_or(0.0 / 0.0))
         values := cells.join(" | ")
         out.push("| $name | $rust | $values |\n")
     out.push(
@@ -232,7 +234,7 @@ pub fn report(csv: string) -> Result[string, ToolError]:
         let sum = 0.0
         let count = 0
         for bench in &ranked:
-            if bench.times.contains_key(*engine):
+            if bench.times.contains_key(engine):
                 sum += ratio(bench, *engine).ln()
                 count += 1
         if count > 0:

@@ -29,7 +29,7 @@ impl Index:
         let at: usize = 0
         for part in path.split("."):
             self.nodes[at].first = earlier(self.nodes[at].first, .Some(row))
-            child := match self.nodes[at].children.get(part):
+            child := match self.nodes[at].children.get(&part).copied():
                 .Some(found) => found
                 .None =>
                     next := self.nodes.len()
@@ -45,7 +45,7 @@ impl Index:
         let best: usize? = .None
         for part in path.split("."):
             best = earlier(best, self.nodes[at].terminal)
-            let .Some(child) = self.nodes[at].children.get(part) else:
+            let .Some(child) = self.nodes[at].children.get(&part).copied() else:
                 return best
             at = child
         earlier(best, self.nodes[at].first)
@@ -127,10 +127,10 @@ fn source!(
     patterns: &Patterns,
     loaded: &Map[string, string?],
 ) -> Result[*Source, ToolError] $ FsRead:
-    match cache.get(path):
+    match cache.get(&path).copied():
         .Some(found) => .Ok(found)
         .None =>
-            text := match loaded.get(path):
+            text := match loaded.get(&path):
                 .Some(.Some(found)) => found
                 _ => read!(directory.join(path))?
             imports := imported(text, patterns)
@@ -156,7 +156,7 @@ pub fn check!(
     let mut cases: Map[string, string] = {}
     let mut order: List[string] = []
     for row in rows:
-        if !cases.contains_key(row[0]):
+        if !cases.contains_key(&row[0]):
             order.push(row[0])
         cases[row[0]] = row[3]
     items := tsv!(directory, "stdlib-items.tsv", "item\tspecification")?
@@ -184,10 +184,10 @@ pub fn check!(
     let mut seen: Map[string, bool] = {}
     for crossing in crossings:
         path := crossing[0]
-        if seen.contains_key(path):
+        if seen.contains_key(&path):
             problems.push("tier-crossings.tsv: duplicate row for $path")
         seen[path] = true
-        let .Some(chapter) = cases.get(path) else:
+        let .Some(chapter) = cases.get(&path) else:
             problems.push("tier-crossings.tsv: $path is not a case in cases.tsv")
             continue
         if chapter.starts_with("std/"):
@@ -203,7 +203,7 @@ pub fn check!(
                 (
                     patterns.method.is_match(item)
                     && source.methods.contains_key(
-                        [for split_piece in item.split(".") => split_piece][1],
+                        &[for split_piece in item.split(".") => split_piece][1],
                     )
                 )
             if !present:
@@ -219,12 +219,12 @@ pub fn check!(
     # Otherwise read it once; trie queries cost its
     # path bytes, independent of the number of listed stdlib items.
     for path in order:
-        chapter := cases[path]
+        chapter := cases[&path]
         if chapter.starts_with("std/"):
             continue
         source := source!(directory, path, &mut cache, &patterns, loaded)?
         empty := Index {}
-        permitted := allowed.get_ref(path).unwrap_or(&empty)
+        permitted := allowed.get_ref(&path).unwrap_or(&empty)
         for name_ref in &source.imports:
             name := *name_ref
             let .Some(index) = listed.overlap(name) else:

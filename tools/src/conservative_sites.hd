@@ -65,8 +65,8 @@ fn programs(text: string, expected: List[string]) -> Result[List[string], ToolEr
         valid := (
             fields.len() == 3
             && fields[0] == "bench"
-            && wanted.contains_key(fields[1])
-            && !seen.contains_key(fields[1])
+            && wanted.contains_key(&fields[1])
+            && !seen.contains_key(&fields[1])
             && fields[2].len() == 16
             && fields[2].bytes()
                 .all(fn(byte): (byte >= 48u8 && byte <= 57u8) || (byte >= 97u8 && byte <= 102u8))
@@ -113,7 +113,7 @@ pub fn read_report(
             || !natural(count)
             || sites.is_none()
             || sites.unwrap_or(0) > 9007199254740991
-            || seen.contains_key(identity)
+            || seen.contains_key(&identity)
         ):
             return .Err(.Host("invalid or duplicate count-reason row: $line"))
         seen[identity] = true
@@ -131,7 +131,7 @@ pub fn read_report(
                 return .Err(.Host("benchmarks were skipped or failed: $line"))
             built = true
             continue
-        let mut row = rows.get(reason).unwrap_or(ReasonSites { reason })
+        let mut row = rows.get(&reason).copied().unwrap_or(ReasonSites { reason })
         match side:
             "app" => row.app += value
             "std" => row.std += value
@@ -145,7 +145,7 @@ pub fn read_report(
     .Ok(
         SiteReport {
             programs: names,
-            reasons: sorted([for (name, _) in &rows => name]).map(fn(name): rows[*name])
+            reasons: sorted([for (name, _) in &rows => *name]).map(fn(name): rows[&*name])
         }
     )
 
@@ -170,7 +170,7 @@ pub fn read_base(text: string) -> Result[Map[string, u64], ToolError]:
             || number.unwrap_or(-1.0) < 0.0
             || number.unwrap_or(-1.0) > 9007199254740991.0
             || number.unwrap_or(-1.0).floor() != number.unwrap_or(-1.0)
-            || result.contains_key(name.unwrap_or(""))
+            || result.contains_key(&name.unwrap_or(""))
         ):
             shown := row.get("reason")
                 .map(fn(value):
@@ -195,7 +195,7 @@ pub fn compare(report: &SiteReport, base: &(Map[string, u64]?) = &.None) -> Comp
         measured[row.reason] = *row
         all[row.reason] = true
     for (name, _) in before:
-        all[name] = true
+        all[*name] = true
     let mut result = Comparison {}
     let mut lines = [
         "### Conservative count sites",
@@ -208,8 +208,8 @@ pub fn compare(report: &SiteReport, base: &(Map[string, u64]?) = &.None) -> Comp
     let total = 0.0
     let fallback = 0.0
     for reason in sorted([for (name, _) in all => name]):
-        row := measured.get(reason).unwrap_or(ReasonSites { reason })
-        old := before.get(reason)
+        row := measured.get(&reason).copied().unwrap_or(ReasonSites { reason })
+        old := before.get(&reason).copied()
         let change = old.map(fn(value): number_label(f64(row.sites) - f64(value))).unwrap_or("—")
         if base.is_some() && reason.starts_with("conservative: "):
             change = judge(
@@ -309,7 +309,7 @@ tests:
         # JSON spellings and ignored fields match the old reader's permissive shape.
         assert_equal(
             read_base("{\"programs\":[null],\"reasons\":[{\"reason\":\"x\",\"sites\":1e0}]}")
-                .expect("float spelling")["x"],
+                .expect("float spelling")[&"x"],
             1,
         )
         for text in ["9007199254740992", "18446744073709551616"]:

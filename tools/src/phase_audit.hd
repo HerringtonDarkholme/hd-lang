@@ -49,9 +49,9 @@ pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolE
         kind := group(&found, 1)
         code := group(&found, 2)
         let owner: string? = if kind == "panic":
-            if panics.contains_key(code): .Some("runtime") else: .None
+            if panics.contains_key(&code): .Some("runtime") else: .None
         else:
-            diagnostics.get(code)
+            diagnostics.get(&code).copied()
         row_phase := fields.get(phase).unwrap_or("")
         if owner != .Some(row_phase):
             mismatches.push(

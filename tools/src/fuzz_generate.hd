@@ -1,3 +1,4 @@
+use std.mem.replace
 use std.random.Rng
 use std.text.StringBuilder
 use pkg.fuzz_expression.{Expression, tree}
@@ -279,7 +280,7 @@ pub fn generate(seed: u64) -> Program:
     let mut kinds = [for kind in 0..KINDS => kind]
     state.rng.shuffle(&mut kinds)
     for (serial, kind) in kinds.enumerate():
-        block(state, out, kind, serial)
+        block(state, out, *kind, serial)
         if serial < 18 && serial % 2 == 1:
             ty := widths[serial / 2]
             expr := tree(
@@ -303,7 +304,7 @@ pub fn generate(seed: u64) -> Program:
         """    let total = 0i64
 """,
     )
-    for value in state.values:
+    for value in &state.values:
         out.push(
             """    total = total.wrapping_add(${value})
 """,
@@ -320,7 +321,12 @@ pub fn main() -> void \$ Console:
     println(checksum())
 """,
     )
-    Program { source: out.build(), expressions: state.expressions, overflow, trees }
+    Program {
+        source: out.build(),
+        expressions: replace(&mut state.expressions, []),
+        overflow,
+        trees,
+    }
 
 tests:
     it("one seed reproduces exactly"):

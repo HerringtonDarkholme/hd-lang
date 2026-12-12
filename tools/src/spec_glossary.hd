@@ -223,7 +223,7 @@ fn sections(chapter: &Chapter, patterns: &Patterns) -> List[Section]:
             while level < raw.len() && raw[level] == 35:
                 level += 1
             base := slug(block.text.trim(), &patterns.slug)
-            count := counts.get(base).unwrap_or(0)
+            count := counts.get(&base).copied().unwrap_or(0)
             counts[base] = count + 1
             sections.push(
                 Section {
@@ -269,12 +269,12 @@ fn definitions(
         # literal occurrence, including an occurrence inside inline code.
         for sentence in sentences(block.text, &patterns.prose):
             for raw in literal_terms(sentence, patterns):
-                if !found.contains_key(raw):
+                if !found.contains_key(&raw):
                     found[raw] = sentence
         fallback := patterns.leading.replace(block.text, "")
         for term_ref in terms:
             term := *term_ref
-            if !found.contains_key(term):
+            if !found.contains_key(&term):
                 found[term] = fallback
         return found
     let mut after: Map[string, usize] = {}
@@ -282,7 +282,7 @@ fn definitions(
     let mut offsets: List[usize] = [0]
     for index in 0..parts.len():
         for raw in literal_terms(parts[index], patterns):
-            if !after.contains_key(raw):
+            if !after.contains_key(&raw):
                 after[raw] = index + 1
         plain := patterns.leading.replace(parts[index], "")
         if !plain.is_empty():
@@ -291,11 +291,11 @@ fn definitions(
     let mut rendered: Map[usize, string] = {}
     for term_ref in terms:
         term := *term_ref
-        next := after.get(term).unwrap_or(0)
+        next := after.get(&term).copied().unwrap_or(0)
         begin := if next > 0 && next < parts.len(): offsets[next] else: 0
-        if !rendered.contains_key(begin):
+        if !rendered.contains_key(&begin):
             rendered[begin] = kept.slice(begin, kept.len()).join(" | ")
-        found[term] = rendered[begin]
+        found[term] = rendered[&begin]
     found
 
 fn chapter_terms(chapter: Chapter, patterns: &Patterns) -> Result[List[Term], ToolError]:
@@ -333,7 +333,12 @@ fn chapter_terms(chapter: Chapter, patterns: &Patterns) -> Result[List[Term], To
             out.push(
                 Term {
                     term,
-                    definition: rebase(definitions[term], directory, .Some(chapter.name), patterns),
+                    definition: rebase(
+                        definitions[&term],
+                        directory,
+                        .Some(chapter.name),
+                        patterns,
+                    ),
                     chapter: chapter.name,
                     anchor,
                     rule,
@@ -396,7 +401,7 @@ pub fn glossary(
     for chapter in chapters:
         for term in chapter_terms(chapter, patterns)?:
             keys := term_keys(term.term)
-            if keys.any(fn(key): known.contains_key(*key)):
+            if keys.any(fn(key): known.contains_key(key)):
                 continue
             for key in keys:
                 known[key] = true
@@ -423,9 +428,9 @@ pub fn duplicates(result: Glossary) -> List[string]:
     let mut groups: Map[string, List[Term]] = {}
     for term in &result.terms:
         key := duplicate_key(term.term)
-        if !groups.contains_key(key):
+        if !groups.contains_key(&key):
             groups[key] = []
-        groups[key].push(*term)
+        groups[&key].push(*term)
     let mut out: List[string] = []
     for (_, terms) in groups:
         let mut raw: Map[string, bool] = {}
@@ -443,9 +448,9 @@ pub fn duplicates(result: Glossary) -> List[string]:
 pub fn report(result: &Glossary) -> string:
     let mut counts: Map[string, usize] = { "glossary": 0, "chapter-bold": 0, "chapter-heading": 0 }
     for term in &result.terms:
-        counts[term.source] += 1
+        counts[&term.source] += 1
     let mut out = [
-        "Glossary terms: ${result.terms.len()} (${counts["glossary"]} hand-written, ${counts["chapter-bold"]} bold in a chapter, ${counts["chapter-heading"]} from a heading)",
+        "Glossary terms: ${result.terms.len()} (${counts[&"glossary"]} hand-written, ${counts[&"chapter-bold"]} bold in a chapter, ${counts[&"chapter-heading"]} from a heading)",
     ]
     if !result.handWritten:
         out.push("spec/README.md has no hand-written glossary.")

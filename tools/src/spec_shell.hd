@@ -64,7 +64,7 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
         if !string(file).ends_with(".hd"):
             continue
         path := string(file.strip_prefix(root).unwrap_or(file))
-        text := match loaded.get(path):
+        text := match loaded.get(&path):
             .Some(.Some(found)) => found
             _ => load!(file)?
         let mut tree_values: List[string] = []
@@ -96,7 +96,7 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
             failed("fixture uses a header directive not defined in conformance/README.md", unknown),
         )
     for directory in ["lang/packages", "lang/trees", "std/packages", "std/trees"]:
-        found := packages.get(directory).unwrap_or([])
+        found := packages.remove(&directory).unwrap_or([])
         if !found.is_empty():
             return .Ok(
                 failed(
@@ -144,7 +144,7 @@ fn examples(text: string) -> bool:
             if digit < 48 || digit > 57:
                 return false
         key := "${fields[0]}\t${fields[1]}"
-        if seen.contains_key(key):
+        if seen.contains_key(&key):
             return false
         seen[key] = true
     true

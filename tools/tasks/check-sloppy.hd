@@ -27,7 +27,7 @@ fn count_sites(text: string) -> Result[Map[string, usize], ToolError]:
         crate := [for split_piece in site.file.split("/") => split_piece].get(1)
             .unwrap_or("undefined")
         key := "${site.ruleId}\t${crate}"
-        counts[key] = counts.get(key).unwrap_or(0) + 1
+        counts[key] = counts.get(&key).copied().unwrap_or(0) + 1
     .Ok(counts)
 
 fn read_ceilings(text: string) -> Map[string, f64]:
@@ -43,19 +43,19 @@ fn read_ceilings(text: string) -> Map[string, f64]:
     ceilings
 
 fn ceiling_text(counts: Map[string, usize]) -> string:
-    keys := counts.keys().collect::[List[string]]().sorted()
-    rows := keys.map(fn(key): "${key}\t${counts[*key]}")
+    keys := counts.keys().map(fn(key): *key).collect::[List[string]]().sorted()
+    rows := keys.map(fn(key): "${key}\t${counts[&*key]}")
     "rule\tcrate\tceiling\n" + (if rows.is_empty(): "" else: rows.join("\n") + "\n")
 
 fn ordered_keys(counts: &Map[string, usize], ceilings: &Map[string, f64]) -> List[string]:
     let mut keys: List[string] = []
     let mut seen: Map[string, bool] = {}
     for key in counts.keys():
-        seen[key] = true
-        keys.push(key)
+        seen[*key] = true
+        keys.push(*key)
     for key in ceilings.keys():
         if !seen.contains_key(key):
-            keys.push(key)
+            keys.push(*key)
     keys
 
 fn check_messages(
@@ -65,8 +65,8 @@ fn check_messages(
     let mut failures: List[string] = []
     let mut lower: List[string] = []
     for key in ordered_keys(&counts, &ceilings):
-        now := counts.get(key).unwrap_or(0)
-        ceiling := ceilings.get(key).unwrap_or(0.0)
+        now := counts.get(&key).copied().unwrap_or(0)
+        ceiling := ceilings.get(&key).copied().unwrap_or(0.0)
         label := number_label(ceiling)
         fields := [for split_piece in key.split("\t") => split_piece]
         rule := fields[0]
@@ -104,7 +104,7 @@ fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + F
     if options.update:
         let mut raised: List[string] = []
         for (key, count) in &counts:
-            if f64(*count) > ceilings.get(key).unwrap_or(0.0):
+            if f64(*count) > ceilings.get(key).copied().unwrap_or(0.0):
                 raised.push("${key.replace("\t", " ")}: ${count}")
         if !ceilings.is_empty() && !raised.is_empty() && !options.initial:
             eprintln("--update never raises a ceiling:\n${raised.join("\n")}")
@@ -136,7 +136,7 @@ tests:
             """[{"ruleId":"sloppy-unwrap","file":"crates/a/src/lib.rs"},{"ruleId":"sloppy-unwrap","file":"crates/a/src/other.rs"}]""",
         )
             .expect("scan JSON")
-        assert_equal(counts["sloppy-unwrap\ta"], 2)
+        assert_equal(counts[&"sloppy-unwrap\ta"], 2)
 
     it("preserves report ordering and zero counts for vanished rules"):
         let mut counts: Map[string, usize] = {}

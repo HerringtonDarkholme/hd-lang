@@ -191,14 +191,14 @@ fn duplicate_warnings(chapters: &List[Chapter], patterns: &Patterns) -> List[War
                 ):
                     continue
                 key := normalize(sentence, patterns)
-                at := match index.get(key):
+                at := match index.get(&key).copied():
                     .Some(found) => found
                     .None =>
                         found := groups.len()
                         index[key] = found
                         groups.push(Group { key })
                         found
-                if !groups[at].ids.contains_key(rule.id):
+                if !groups[at].ids.contains_key(&rule.id):
                     groups[at].ids[rule.id] = true
                     groups[at].entries.push(
                         Entry { file: chapter.name, line: rule.line, id: rule.id },
@@ -271,7 +271,7 @@ pub fn audit(
                             rule.line,
                             "rule ID ${rule.id} lacks this chapter's prefix $prefix",
                         )
-            match seen.get(rule.id):
+            match seen.get(&rule.id):
                 .Some(first) =>
                     warn(
                         &mut out,
@@ -284,11 +284,11 @@ pub fn audit(
     let mut prefix_counts: Map[string, usize] = {}
     let mut prefix_order: List[string] = []
     for (_, prefix) in metadata:
-        if !prefix_counts.contains_key(prefix):
+        if !prefix_counts.contains_key(&prefix):
             prefix_order.push(prefix)
-        prefix_counts[prefix] = prefix_counts.get(prefix).unwrap_or(0) + 1
+        prefix_counts[prefix] = prefix_counts.get(&prefix).copied().unwrap_or(0) + 1
     for prefix in prefix_order:
-        if prefix_counts[prefix] > 1:
+        if prefix_counts[&prefix] > 1:
             out.push(
                 Warning {
                     kind: "bad-rule-id",
@@ -320,7 +320,7 @@ pub fn audit(
                 known := if category == "Panic": &panics else: &table
                 for named_code in patterns.code.captures_all(group(&named, 2)):
                     code := group(&named_code, 1)
-                    if !known.contains_key(code):
+                    if !known.contains_key(&code):
                         list := if category == "Panic":
                             "panic category list"
                         else:
@@ -336,16 +336,16 @@ pub fn audit(
     lines := [for split_piece in readme.split("\n") => split_piece]
     for index in 0..lines.len():
         for token in tokens(lines[index], patterns):
-            if !table_lines.contains_key(token):
+            if !table_lines.contains_key(&token):
                 table_lines[token] = index + 1
-    for code in [for code in table.keys() => code].sorted():
-        if !rule_names.contains_key(code):
-            suffix := if prose_names.contains_key(code): " (chapter prose does)" else: ""
+    for code in [for code in table.keys() => *code].sorted():
+        if !rule_names.contains_key(&code):
+            suffix := if prose_names.contains_key(&code): " (chapter prose does)" else: ""
             out.push(
                 Warning {
                     kind: "unused-code",
                     file: "README.md",
-                    line: table_lines.get(code).unwrap_or(0),
+                    line: table_lines.get(&code).copied().unwrap_or(0),
                     message: "`$code` is in the Diagnostics table, but no rule names it$suffix",
                 },
             )
@@ -365,17 +365,20 @@ pub fn load!(spec: Path) -> Result[List[Warning], ToolError] $ FsRead:
 pub fn totals(warnings: &List[Warning]) -> Map[string, usize]:
     let mut totals: Map[string, usize] = {for kind in &KINDS => *kind: 0}
     for warning in warnings:
-        totals[warning.kind] += 1
+        totals[&warning.kind] += 1
     totals
 
 pub fn json(warnings: &List[Warning]) -> Json:
     counts := totals(warnings)
     let mut totals = JsonObject::new()
     for kind in &KINDS:
-        totals.set(*kind, to_json(counts[*kind]).expect("warning counts are unsigned integers"))
+        totals.set(*kind, to_json(counts[&*kind]).expect("warning counts are unsigned integers"))
     let mut result = JsonObject::new()
     result.set("totals", .Object(totals))
-    result.set("warnings", to_json(warnings).expect("warnings contain only text and integer positions"))
+    result.set(
+        "warnings",
+        to_json(warnings).expect("warnings contain only text and integer positions"),
+    )
     .Object(result)
 
 pub fn report(warnings: &List[Warning], list_all: bool = false) -> string:
@@ -388,16 +391,16 @@ pub fn report(warnings: &List[Warning], list_all: bool = false) -> string:
             )
     let mut files: Map[string, Map[string, usize]] = {}
     for warning in warnings:
-        if !files.contains_key(warning.file):
+        if !files.contains_key(&warning.file):
             files[warning.file] = {for kind in &KINDS => *kind: 0}
-        files[warning.file][warning.kind] += 1
+        files[&warning.file][&warning.kind] += 1
     let mut rows: List[List[string]] = []
-    for name in [for name in files.keys() => name].sorted():
-        counts := &files[name]
-        total := KINDS.map(fn(kind): counts[*kind]).sum()
-        rows.push([name, KINDS.map(fn(kind): "${counts[*kind]}")..., "$total"])
+    for name in [for name in files.keys() => *name].sorted():
+        counts := &files[&name]
+        total := KINDS.map(fn(kind): counts[kind]).sum()
+        rows.push([name, KINDS.map(fn(kind): "${counts[kind]}")..., "$total"])
     counts := totals(warnings)
-    rows.push(["total", KINDS.map(fn(kind): "${counts[*kind]}")..., "${warnings.len()}"])
+    rows.push(["total", KINDS.map(fn(kind): "${counts[&*kind]}")..., "${warnings.len()}"])
     if !out.is_empty():
         out.push("")
     out.push("Audit summary (spec/STYLE.md targets: sentences <= 25 words, paragraphs <= 90 words)")
@@ -452,11 +455,11 @@ widget
         warnings := audit([chapter], [], readme, "", &patterns).expect("audit")
         counts := totals(&warnings)
         assert_equal(warnings.len(), 6)
-        assert_equal(counts["long-sentence"], 1)
-        assert_equal(counts["no-example"], 1)
-        assert_equal(counts["duplicate-rule"], 1)
-        assert_equal(counts["unknown-code"], 1)
-        assert_equal(counts["unused-code"], 2)
+        assert_equal(counts[&"long-sentence"], 1)
+        assert_equal(counts[&"no-example"], 1)
+        assert_equal(counts[&"duplicate-rule"], 1)
+        assert_equal(counts[&"unknown-code"], 1)
+        assert_equal(counts[&"unused-code"], 2)
         assert(
             warnings[2].message.starts_with("lex.gadget.one repeats a sentence of lex.widget.two"),
         )

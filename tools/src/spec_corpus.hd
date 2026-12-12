@@ -81,5 +81,5 @@ pub fn load!(
     let mut chapters: List[Chapter] = []
     for name in chapter_names!(spec)?:
         text := read_text!(spec.join(name)).unwrap_or("")
-        chapters.push(parse(name, prefixes.get(name), text, &patterns, &style))
+        chapters.push(parse(name, prefixes.get(&name).copied(), text, &patterns, &style))
     .Ok(chapters)

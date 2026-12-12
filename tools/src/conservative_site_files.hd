@@ -95,13 +95,14 @@ pub fn run!(
     values: Map[string, string],
 ) -> Result[bool, ToolError] $ FsRead + FsWrite + Process + Clock + Console + Env:
     output := cwd.join(
-        values.get("--output").unwrap_or(string(root.join("target/conservative-sites"))),
+        values.get(&"--output").copied().unwrap_or(string(root.join("target/conservative-sites"))),
     )
         .normalize()
-    input := cwd.join(values.get("--input").unwrap_or(string(output.join("reports")))).normalize()
+    input := cwd.join(values.get(&"--input").copied().unwrap_or(string(output.join("reports"))))
+        .normalize()
     create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
-    if !values.contains_key("--input"):
-        build_reports!(root, cwd, output, input, values.get("--runner"))?
+    if !values.contains_key(&"--input"):
+        build_reports!(root, cwd, output, input, values.get(&"--runner").copied())?
     programs := audit_paths!(root)?
     report := read_report(
         read_text!(input.join("reasons.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
@@ -111,7 +112,7 @@ pub fn run!(
     write_text!(output.join("actual.json"), measurement(&report))
         .map_err(fn(error): ToolError.Host("$error"))?
     let base: Map[string, u64]? = .None
-    if (base_path := values.get("--base")).is_some():
+    if (base_path := values.get(&"--base").copied()).is_some():
         path := cwd.join(base_path.unwrap_or(""))
         if stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
             match read_text!(path).map_err(fn(error): ToolError.Host("$error")).and_then(read_base):
@@ -121,7 +122,7 @@ pub fn run!(
                         "::warning::unreadable base ${base_path.unwrap_or("")} (Error: $error): report only",
                     )
     compared := compare(&report, &base)
-    let (text, failed) = verdict(&compared, base.is_some(), values.get("--cost-ok"))
+    let (text, failed) = verdict(&compared, base.is_some(), values.get(&"--cost-ok").copied())
     summary := "$text\n${compared.table}"
     write_text!(output.join("summary.md"), summary).map_err(fn(error): ToolError.Host("$error"))?
     print(summary)
@@ -270,4 +271,4 @@ tests:
         assert(options(["--input"]).is_err())
         assert(options(["--input", ""]).is_err())
         assert(options(["--unknown", "x"]).is_err())
-        assert_equal(options(["--input", "a", "--input", "b"]).expect("duplicate")["--input"], "b")
+        assert_equal(options(["--input", "a", "--input", "b"]).expect("duplicate")[&"--input"], "b")

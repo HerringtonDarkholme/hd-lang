@@ -50,7 +50,7 @@ pub fn issue_titles!(
     let mut issues: List[string] = []
     for commit in commits:
         for issue in &commit.issues:
-            if !seen.contains_key(*issue):
+            if !seen.contains_key(issue):
                 seen[*issue] = true
                 issues.push(*issue)
     let mut titles: Map[string, string] = {}
@@ -95,7 +95,7 @@ pub fn retired_rules!(root: Path, base: string) -> Result[List[Retired], ToolErr
     let mut retired: List[Retired] = []
     for chapter in before.chapters:
         for rule in chapter.rules:
-            if !live.contains_key(rule.id):
+            if !live.contains_key(&rule.id):
                 retired.push(Retired { id: rule.id, chapter: chapter.name })
     .Ok(retired)
 
@@ -253,7 +253,7 @@ tests:
             $.with(Process=process, Clock=clock, Console=console):
                 titles := issue_titles!(Path("repo"), &commits).expect("titles")
                 assert_equal(titles.len(), width)
-                assert_equal(titles["$width"], "Issue $width")
+                assert_equal(titles[&"$width"], "Issue $width")
             calls := process.received()
             assert_equal(calls.len(), (width + 39) / 40)
             for at in 0..calls.len():

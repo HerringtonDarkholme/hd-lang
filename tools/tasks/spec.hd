@@ -145,7 +145,10 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         failed := rewrite_failures(&result, kinds)
         if json:
             # ruled out: Rewrite derives Serialize as an object.
-            let .Object(fields) = to_json(&result).map_err(fn(error): ToolError.Host("$error"))? else:
+            let .Object(fields) = (
+                to_json(&result)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+            ) else:
                 return .Err(.Host("rewrite serialization is not an object"))
             let mut object = fields
             object.set("failed", to_json(&failed).map_err(fn(error): ToolError.Host("$error"))?)
@@ -206,10 +209,14 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         if json:
             let mut object = JsonObject::new()
             object.set("id", .Text(id))
-            object.set("defined", to_json(index.live.get(id)).map_err(fn(error): ToolError.Host("$error"))?)
+            object.set(
+                "defined",
+                to_json(index.live.get(&id)).map_err(fn(error): ToolError.Host("$error"))?
+            )
             object.set(
                 "citations",
-                to_json(index.citations.filter(fn(citation): citation.id == id)).map_err(fn(error): ToolError.Host("$error"))?
+                to_json(index.citations.filter(fn(citation): citation.id == id))
+                    .map_err(fn(error): ToolError.Host("$error"))?
             )
             print(Json.Object(object).pretty() + "\n")
         else:
@@ -293,7 +300,12 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
             eprintln("$message\n$USAGE")
             return .Ok(ExitCode(2))
     result := check!(root.join("spec"))?
-    print(if json: encode_pretty(&result).map_err(fn(error): ToolError.Host("$error"))? + "\n" else: report(&result))
+    print(
+        if json:
+            encode_pretty(&result).map_err(fn(error): ToolError.Host("$error"))? + "\n"
+        else:
+            report(&result)
+    )
     .Ok(ExitCode(if result.mismatches.is_empty(): 0 else: 1))
 
 pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:

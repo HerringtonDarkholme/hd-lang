@@ -50,7 +50,7 @@ pub fn compiler_passes(
     for (text, prefix) in [(cases, ""), (cli_cases, "cli/")]:
         for row in rows(text):
             path := prefix + [for split_piece in row.split("\t") => split_piece][0]
-            if !known.contains_key(path):
+            if !known.contains_key(&path):
                 passes[path] = true
     .Ok(passes)
 
@@ -62,14 +62,16 @@ fn passed(citation: Citation, passes: &Map[string, bool]) -> bool:
     if !citation.file.starts_with(prefix):
         return false
     if citation.file == prefix + "cases.tsv":
-        return passes.contains_key([for split_piece in citation.text.split("\t") => split_piece][0])
+        return passes.contains_key(
+            &[for split_piece in citation.text.split("\t") => split_piece][0],
+        )
     if citation.file == prefix + "cli-cases.tsv":
         return passes.contains_key(
-            "cli/" + [for split_piece in citation.text.split("\t") => split_piece][0],
+            &("cli/" + [for split_piece in citation.text.split("\t") => split_piece][0]),
         )
     if citation.file.ends_with(".tsv") || citation.file.ends_with(".md"):
         return false
-    passes.contains_key(citation.file.slice(prefix.len(), citation.file.len()))
+    passes.contains_key(&citation.file.slice(prefix.len(), citation.file.len()))
 
 pub struct Cited:
     pub fixtures: Map[string, bool] = {}
@@ -101,12 +103,12 @@ pub fn coverage(chapters: List[Chapter], cited: Cited, compiler: bool) -> Covera
         let passing: usize = 0
         let mut missing: List[string] = []
         for rule in &chapter.rules:
-            if cited.fixtures.contains_key(rule.id):
+            if cited.fixtures.contains_key(&rule.id):
                 row.cited += 1
             else:
                 row.uncovered.push(rule.id)
             if compiler:
-                if cited.compiler.contains_key(rule.id):
+                if cited.compiler.contains_key(&rule.id):
                     passing += 1
                 else:
                     missing.push(rule.id)
@@ -183,7 +185,8 @@ pub fn report(result: &Coverage, uncovered: string? = .None) -> Result[string, T
                     missing := match &chapter.compilerUncovered:
                         .Some(values) => values
                         .None => &chapter.uncovered
-                    for id in missing: found.push(*id)
+                    for id in missing:
+                        found.push(*id)
             if !matched:
                 return .Err(.Host("no chapter matches $wanted"))
             return .Ok(found.join("\n") + "\n")
@@ -267,7 +270,8 @@ tests:
         assert(report(&result, .Some("99-nothing")).is_err())
         assert(!to_json(&result).expect("coverage serialization").get("compiler").is_some())
         assert(
-            !to_json(&result).expect("coverage serialization")
+            !to_json(&result)
+                .expect("coverage serialization")
                 .get("chapters")
                 .expect("chapters")
                 .at(0)
@@ -284,7 +288,7 @@ tests:
         )
             .expect("passes")
         assert_equal(
-            passes.keys().collect::[List[string]]().sorted(),
+            passes.keys().map(fn(key): *key).collect::[List[string]]().sorted(),
             ["cli/build-ok", "parse/pass.hd"],
         )
         assert(compiler_passes("", "", "path\texpected\n").is_err())

@@ -67,7 +67,7 @@ pub fn read(root: Path, text: string) -> Result[Workspace, ToolError]:
         for dependency in package.dependencies:
             dev := dependency.kind == .Some("dev")
             key := (dependency.name, dev)
-            if !names.contains_key(dependency.name) || seen.contains_key(key):
+            if !names.contains_key(&dependency.name) || seen.contains_key(&key):
                 continue
             seen[key] = true
             if dev:
@@ -75,8 +75,9 @@ pub fn read(root: Path, text: string) -> Result[Workspace, ToolError]:
             else:
                 workspace.normal_rev.get_or_insert(dependency.name, []).push(package.name)
     for id in metadata.workspace_default_members:
-        name := id_name.get(id).ok_or(ToolError.Host("cargo metadata: unknown default member $id"))?
-        workspace.defaults[name] = true
+        name := id_name.get(&id)
+            .ok_or(ToolError.Host("cargo metadata: unknown default member $id"))?
+        workspace.defaults[*name] = true
     .Ok(workspace)
 
 impl Workspace:
@@ -94,28 +95,29 @@ impl Workspace:
         let mut selected = touched.clone()
         let pops: usize = 0
         let probes: usize = 0
+        let empty: List[string] = []
         for name in extra:
             selected[name] = true
         for name in touched.keys():
-            dev := self.dev_rev.get(name).unwrap_or([])
+            dev := self.dev_rev.get(name).unwrap_or(&empty)
             probes += dev.len()
             for dependent in dev:
-                selected[dependent] = true
-        let mut queue: List[string] = touched.keys().collect()
+                selected[*dependent] = true
+        let mut queue: List[string] = touched.keys().map(fn(key): *key).collect()
         while !queue.is_empty():
             # ruled out: the loop checks nonempty before removing the last item.
             name := queue.pop().expect("nonempty worklist")
             pops += 1
-            normal := self.normal_rev.get(name).unwrap_or([])
+            normal := self.normal_rev.get(&name).unwrap_or(&empty)
             probes += normal.len()
             for dependent in normal:
                 if !selected.contains_key(dependent):
-                    selected[dependent] = true
-                    queue.push(dependent)
+                    selected[*dependent] = true
+                    queue.push(*dependent)
         let mut defaults: Map[string, bool] = {}
         for name in selected.keys():
             if self.defaults.contains_key(name):
-                defaults[name] = true
+                defaults[*name] = true
         (defaults, pops, probes)
 
 tests:

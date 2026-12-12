@@ -24,9 +24,9 @@ fn run!() -> Result[void, ToolError] $ Args + Console + FsRead + FsWrite + Proce
         .Ok(outcomes) =>
             let mut results = []
             for name in ["mistakes", "diag-location", "fixit-safety"]:
-                results.extend(judge(name, outcomes)?)
+                results.extend(judge(name, &*outcomes)?)
             reply = Reply { result: results }
-    println(encode(reply))
+    println(encode(reply).map_err(fn(error): ToolError.Host("$error"))?)
     .Ok(())
 
 fn interrupted!(kind: Signal) -> Result[void, ToolError] $ Signals:
@@ -37,5 +37,8 @@ pub fn main!() -> ExitCode $ Args + Console + Signals + FsRead + FsWrite + Proce
     match race!(run(), interrupted(.Interrupt), interrupted(.Terminate)):
         .Ok(_) => ExitCode(0)
         .Err(error) =>
-            println(encode(Reply { error: .Some("$error") }))
+            println(
+                encode(Reply { error: .Some("$error") })
+                    .expect("error reply contains only strings"),
+            )
             ExitCode(0)

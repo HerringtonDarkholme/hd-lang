@@ -19,7 +19,7 @@ fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + F
     root := repository_root!()?
     text := read_text!(root.join("scripts/check-budgets.tsv"))
         .map_err(fn(error): ToolError.Host("$error"))?
-    budget := read_budgets(text).get(options.step).unwrap_or(0.0 / 0.0)
+    budget := read_budgets(text).get(&options.step).copied().unwrap_or(0.0 / 0.0)
     if !budget.is_finite():
         eprintln("::error::${options.step} has no budget in scripts/check-budgets.tsv")
         return .Ok(ExitCode(2))

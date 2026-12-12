@@ -19,14 +19,14 @@ struct Counter:
 
 impl Counter:
     fn add(&mut self, key: string, count: usize = 1) -> void:
-        if !self.values.contains_key(key):
+        if !self.values.contains_key(&key):
             self.order.push(key)
-        self.values[key] = self.values.get(key).unwrap_or(0) + count
+        self.values[key] = self.values.get(&key).copied().unwrap_or(0) + count
 
     fn json(&self) -> Json:
         let mut fields = JsonObject::new()
         for key in &self.order:
-            fields.set(*key, to_json(self.values[*key]).expect("counts are unsigned integers"))
+            fields.set(*key, to_json(self.values[&*key]).expect("counts are unsigned integers"))
         .Object(fields)
 
 fn initialized(names: &List[string]) -> Counter:
@@ -215,14 +215,14 @@ pub fn load!(spec: Path) -> Result[Counts, ToolError] $ FsRead:
     # syntax-error is recognized only if the normative diagnostic table names it.
     diagnostics := DiagnosticPatterns::new()?
     flow := read_text!(spec.join("lang/06-control-flow.md")).unwrap_or("")
-    known := codes(readme, flow, &diagnostics).contains_key("syntax-error")
+    known := codes(readme, flow, &diagnostics).contains_key(&"syntax-error")
     patterns := Patterns::new()?
     let mut result = Counts::new()
     for path in chapter_names!(spec)?:
         add(
             &mut result,
             path,
-            prefixes.get(path).unwrap_or("-"),
+            prefixes.get(&path).copied().unwrap_or("-"),
             read_text!(spec.join(path)).unwrap_or(""),
             &patterns,
             known,
@@ -242,14 +242,14 @@ pub fn report(result: Counts, view: string = "chapter") -> string:
         out.push("")
         header := ["Chapter", "Rules", KINDS.map(fn(kind): "$kind (heuristic)")...]
         rows := result.chapters.map(fn(row):
-            [row.name, "${row.rules}", KINDS.map(fn(kind): "${row.kinds.values[*kind]}")...]
+            [row.name, "${row.rules}", KINDS.map(fn(kind): "${row.kinds.values[&*kind]}")...]
         )
         out.extend(table(header, rows, 1))
         out.push("")
         out.extend(
             table(
                 ["Kind (heuristic)", "Rules"],
-                KINDS.map(fn(kind): [*kind, "${result.kinds.values[*kind]}"]),
+                KINDS.map(fn(kind): [*kind, "${result.kinds.values[&*kind]}"]),
                 1,
             )
         )
@@ -262,9 +262,9 @@ pub fn report(result: Counts, view: string = "chapter") -> string:
             )
         )
     out.push("")
-    out.push("Language tier: ${result.tiers.values["language"]}")
-    out.push("Stdlib tier: ${result.tiers.values["std"]}")
-    out.push("CLI tier: ${result.tiers.values["cli"]}")
+    out.push("Language tier: ${result.tiers.values[&"language"]}")
+    out.push("Stdlib tier: ${result.tiers.values[&"std"]}")
+    out.push("CLI tier: ${result.tiers.values[&"cli"]}")
     out.push("Total: ${result.total}")
     out.join("\n") + "\n"
 
@@ -296,8 +296,8 @@ tests:
             &patterns,
             false,
         )
-        assert_equal(result.kinds.values["syntax"], 1)
-        assert_equal(result.kinds.values["semantic"], 2)
+        assert_equal(result.kinds.values[&"syntax"], 1)
+        assert_equal(result.kinds.values[&"semantic"], 2)
 
     it("counts preserve tier precedence, heading scope, inline code and first-key order"):
         patterns := Patterns::new().expect("patterns")
@@ -318,13 +318,13 @@ tests:
         )
         add(&mut result, "cli/command-line.md", "cli", "r[cli.syntax] `syntax-error`.\n", &patterns)
         assert_equal(result.total, 8)
-        assert_equal(result.kinds.values["syntax"], 2)
-        assert_equal(result.kinds.values["intrinsic"], 2)
-        assert_equal(result.kinds.values["semantic"], 2)
-        assert_equal(result.kinds.values["core-library"], 1)
-        assert_equal(result.kinds.values["tooling"], 1)
+        assert_equal(result.kinds.values[&"syntax"], 2)
+        assert_equal(result.kinds.values[&"intrinsic"], 2)
+        assert_equal(result.kinds.values[&"semantic"], 2)
+        assert_equal(result.kinds.values[&"core-library"], 1)
+        assert_equal(result.kinds.values[&"tooling"], 1)
         assert_equal(result.prefixes.order, ["types", "std-text", "cli"])
-        assert_equal(result.tiers.values["language"], 6)
+        assert_equal(result.tiers.values[&"language"], 6)
 
     it("counts tables align UTF-16 widths and keep numeric columns right aligned"):
         assert_equal(

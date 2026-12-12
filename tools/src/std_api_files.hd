@@ -29,15 +29,9 @@ pub struct Compiler:
 @error
 enum DocError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 REFS := ".agents/skills/hd-lang/reference/std"
 
@@ -130,7 +124,7 @@ pub fn modules(tree: &Map[string, string]) -> List[string]:
     let mut result: List[string] = []
     # cost: one pass over the file names; no file text is read.
     for file in tree.keys():
-        stem := file.replace("\\", "/").strip_suffix(".hd").unwrap_or(file)
+        stem := file.replace("\\", "/").strip_suffix(".hd").unwrap_or(*file)
         name := stem.strip_suffix("/mod").unwrap_or(stem).replace("/", ".")
         if name != "mod" && name != "rt" && !name.starts_with("rt."):
             result.push("std.$name")
@@ -269,7 +263,7 @@ fn extra!(root: Path, output: &List[Artifact]) -> List[string] $ FsRead:
     let mut result: List[string] = []
     for entry in entries:
         file := "$REFS/${entry.path.file_name().unwrap_or("")}"
-        if !made.contains_key(file):
+        if !made.contains_key(&file):
             result.push(file)
     result.sort()
     result

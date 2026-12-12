@@ -71,7 +71,7 @@ fn declarations(path: string, data: &Catalog) -> string:
     base := if path == "local" || path == "ptr":
         "struct Cell:\n    value: string\n    other: string\n"
     else:
-        data.fields[path]
+        data.fields[&path]
     """${base}
 fn orig() -> string:
     "orig-" + "z".repeat(40)
@@ -93,8 +93,8 @@ fn churn() -> List[string]:
         junk.push("j".repeat(44 + round))
     junk
 
-${data.helpers[path]}fn make() -> *mut ${root_type(path)}:
-    ${data.constructors[path]}
+${data.helpers[&path]}fn make() -> *mut ${root_type(path)}:
+    ${data.constructors[&path]}
 """
 
 fn reference(cs: Selection, root: string) -> string:
@@ -141,7 +141,7 @@ fn acting(cs: Selection, indent: string, data: &Catalog) -> string:
     target := if cs.path == "local": "ptr" else: cs.path
     # ruled out: only actions()'s enumerated legal path/action pairs reach
     # this table; the complete generated matrix is checked for coverage.
-    statement := data.actions["$target:${cs.action}"]
+    statement := data.actions[&"$target:${cs.action}"]
     lines := [for split_piece in statement.split("\n") => split_piece].map(fn(line): "$indent$line")
         .join("\n")
     marker := if panics(cs): " # panic: borrow-conflict" else: ""
@@ -287,7 +287,7 @@ fn fixture(cs: Selection, data: &Catalog) -> Fixture:
     alias := if cs.path == "local":
         "an alias cannot reach the local, so its ${cs.action} touches another object"
     else:
-        "an alias ${data.action_words[cs.action]}"
+        "an alias ${data.action_words[&cs.action]}"
     let (description, forwarding) = forwarder(cs)
     uses := if cs.life == "closure":
         "use std.ops.Fn\n${(if forwarding.starts_with("use "): "" else: "\n")}"
@@ -295,7 +295,7 @@ fn fixture(cs: Selection, data: &Catalog) -> Fixture:
         ""
     profile := if cs.life == "bang": "# fixture-runtime-profile: pending-tick\n" else: ""
     expect := if panics(cs): "" else: "# expect-stdout: ok\n"
-    contents := "# test: pointer loans: a `$lend` to ${data.path_words[cs.path]}, ${data.life_words[cs.life]}$description; $alias; $verdict\n$profile$expect$GENERATED$ACCEPTED# Verdicts: loans (A) with elision: ${elision(cs)}; keep-alive (B): ${keep_alive(cs)}.\n$uses$forwarding$head$holder\n$extra$probe\n${entry(cs)}"
+    contents := "# test: pointer loans: a `$lend` to ${data.path_words[&cs.path]}, ${data.life_words[&cs.life]}$description; $alias; $verdict\n$profile$expect$GENERATED$ACCEPTED# Verdicts: loans (A) with elision: ${elision(cs)}; keep-alive (B): ${keep_alive(cs)}.\n$uses$forwarding$head$holder\n$extra$probe\n${entry(cs)}"
     expectation := if panics(cs): "panic:borrow-conflict" else: "accept"
     Fixture {
         path: "conformance/$file",
@@ -368,7 +368,9 @@ fn churn() -> List[string]:
     found
 
 pub fn directories() -> List[string]:
-    [[for life in &LIVES => *life]..., "adversarial", "same-root"].map(fn(leaf): "conformance/$TOPIC/$leaf")
+    [[for life in &LIVES => *life]..., "adversarial", "same-root"].map(
+        fn(leaf): "conformance/$TOPIC/$leaf"
+    )
 
 pub fn index(previous: string, generated: &List[Fixture]) -> string:
     # cost: one index pass and one pass over generated rows; no per-row search.
@@ -389,19 +391,19 @@ tests:
         assert_equal(found.len(), 1555)
         let mut paths: Map[string, bool] = {}
         for item in found:
-            assert(!paths.contains_key(item.path))
+            assert(!paths.contains_key(&item.path))
             paths[item.path] = true
             assert(item.contents.contains(GENERATED))
             assert(!item.contents.contains("@@HELPERS@@"))
             assert(!item.contents.contains("@@TAIL@@"))
         assert(
             paths.contains_key(
-                "conformance/$TOPIC/stmt/${STEM}stmt-ref-list-grow-through-generic-panics.hd",
+                &"conformance/$TOPIC/stmt/${STEM}stmt-ref-list-grow-through-generic-panics.hd",
             ),
         )
         assert(
             paths.contains_key(
-                "conformance/$TOPIC/adversarial/${STEM}extra-through-generic-carrier-some.hd",
+                &"conformance/$TOPIC/adversarial/${STEM}extra-through-generic-carrier-some.hd",
             ),
         )
 

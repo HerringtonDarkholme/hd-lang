@@ -53,7 +53,7 @@ impl Audit:
                                 "count-audit: invalid or overflowing u64 count '${row.count}': $error",
                             )
                     )?
-                total := self.totals.get(site).unwrap_or(0)
+                total := self.totals.get(&site).copied().unwrap_or(0)
                 sum := match total.checked_add(count):
                     .Some(value) => value
                     .None =>
@@ -68,7 +68,7 @@ impl Audit:
     pub fn report(&self) -> string:
         let mut rows: List[Row] = []
         for (site, count) in &self.totals:
-            rows.push(Row { site, count: *count })
+            rows.push(Row { site: *site, count: *count })
         rows.sort_by(fn(left, right) -> Ordering:
             if left.count != right.count:
                 right.count.cmp(&left.count)

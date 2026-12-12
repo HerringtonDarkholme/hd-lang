@@ -50,7 +50,7 @@ pub fn read_counts(text: string) -> Result[List[Entry], ToolError]:
     for raw in rows:
         row := entry(raw)?
         if (
-            seen.contains_key(row.program)
+            seen.contains_key(&row.program)
             || ![row.retained, row.released, row.uniques, row.total, row.no_ops, row.skipped].all(
                 fn(value): natural(*value)
             )
@@ -101,7 +101,7 @@ pub fn compare_counts(actual: &List[Entry], base: &List[Entry] = &[]) -> Compari
     for row in actual:
         let total = "new"
         let calls = "new"
-        match before.get(row.program):
+        match before.get(&row.program).copied():
             .Some(at) =>
                 old := &base[at]
                 total = judge(&mut result, "${row.program}: count operations", old.total, row.total)

@@ -66,12 +66,12 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
         first := word[0]
         if (
             !boundary(&bytes, found.start)
-            || patterns.keep.contains_key(word)
+            || patterns.keep.contains_key(&word)
             || (first >= 65 && first <= 90)
-            || !declared.contains_key(word)
+            || !declared.contains_key(&word)
         ):
             return word
-        match names.get(word):
+        match names.get(&word).copied():
             .Some(cached) => cached
             .None =>
                 value := "v${names.len() + 1}"
@@ -81,13 +81,13 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     let mut types: Map[string, string] = {}
     for found in patterns.type_names.captures_all(values):
         name := group(&found, 1)
-        if !types.contains_key(name):
+        if !types.contains_key(&name):
             types[name] = "T${types.len() + 1}"
     value_bytes := values.to_utf8()
     patterns.type_words.replace_all(values, fn(captures: &Captures) -> string:
         found := captures.get(0).expect("successful replacement has group zero")
         if boundary(&value_bytes, found.start):
-            types.get(found.text).unwrap_or(found.text)
+            types.get(&found.text).copied().unwrap_or(found.text)
         else:
             found.text
     )
@@ -103,7 +103,7 @@ pub fn fixtures(cases: &List[Fixture], patterns: &Patterns) -> List[string]:
     for fixture in cases:
         normalized := program(fixture.text, &patterns.text)
         key := "${fixture.phase}\t${fixture.expectation}\t${renamed(normalized, patterns)}"
-        match first.get(key):
+        match first.get(&key):
             .None => first[key] = First { path: fixture.path, program: normalized }
             .Some(earlier) =>
                 how := if earlier.program == normalized:
@@ -128,7 +128,7 @@ pub fn trees(trees: List[PackageTree]) -> List[string]:
         for (path, bytes) in sorted:
             _ := hash.update(&(path + "\0").to_utf8()).update(bytes).update(&[0u8])
         digest := hash.finish().to_hex()
-        match first.get(digest):
+        match first.get(&digest):
             .None => first[digest] = tree.name
             .Some(earlier) =>
                 failures.push(

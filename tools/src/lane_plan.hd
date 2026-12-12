@@ -38,7 +38,7 @@ struct Context:
     unit: Map[string, List[string]]
 
 fn names(values: &Map[string, bool]) -> List[string]:
-    [for name in values.keys() => name].sorted()
+    [for name in values.keys() => *name].sorted()
 
 fn has(context: &Context, expression: string) -> Result[bool, ToolError]:
     regex := pattern(expression)?
@@ -56,7 +56,7 @@ fn captures(context: &Context, expression: string) -> Result[List[string], ToolE
 
 fn any_of(values: &Map[string, bool], wanted: &List[string]) -> bool:
     for name in wanted:
-        if values.contains_key(*name):
+        if values.contains_key(name):
             return true
     false
 
@@ -86,19 +86,19 @@ fn context(
         path := *path_ref
         match crate_path.captures(path):
             .Some(found) =>
-                match workspace.by_dir.get(group(&found, 1)):
+                match workspace.by_dir.get(&group(&found, 1)):
                     .Some(name) =>
                         if (
                             workspace.defaults.contains_key(name)
                             && !group(&found, 2).ends_with(".md")
                         ):
-                            touched[name] = true
+                            touched[*name] = true
                     _ => pass
             .None => pass
     cargo_root := paths.any(fn(path): cargo_path.is_match(*path))
     if cargo_root:
         for name in workspace.defaults.keys():
-            touched[name] = true
+            touched[*name] = true
     std := paths.any(fn(path): path.starts_with("lib/std/"))
     selected := workspace.select(&touched, if std: ["hd_driver"] else: [])
     .Ok(
@@ -167,21 +167,21 @@ pub fn build(
     touched := names(&ctx.selected)
         .filter(
             fn(name):
-                !STAGES.contains(name) && *name != "hd_command" && ctx.touched.contains_key(*name)
+                !STAGES.contains(name) && *name != "hd_command" && ctx.touched.contains_key(name)
         )
     if !touched.is_empty():
         let mut arguments: List[string] = []
         for name in &touched:
             arguments.extend(["-p", *name])
         add(&mut steps, "crates", "touched: ${touched.join(" ")}", cargo(arguments))
-    if ctx.touched.contains_key("hd_cache"):
+    if ctx.touched.contains_key(&"hd_cache"):
         add(
             &mut steps,
             "hd_cache_disk",
             "hd_cache touched: its disk tests need the disk feature",
             cargo(["-p", "hd_cache", "--features", "disk", "--lib"]),
         )
-    if ctx.selected.contains_key("hd_lint") && !ctx.touched.contains_key("hd_lint"):
+    if ctx.selected.contains_key(&"hd_lint") && !ctx.touched.contains_key(&"hd_lint"):
         add(
             &mut steps,
             "hd_lint",
@@ -190,11 +190,11 @@ pub fn build(
         )
     if !ctx.stages_done:
         for name in ["hd_check", "hd_wasm"]:
-            selected := ctx.selected.contains_key(name)
+            selected := ctx.selected.contains_key(&name)
             observer := if name == "hd_check":
                 any_of(&ctx.selected, &COMPILERS)
             else:
-                ctx.selected.contains_key("hd_check")
+                ctx.selected.contains_key(&"hd_check")
             if selected || observer:
                 label := if name == "hd_check": "check_stages" else: "wasm_stages"
                 why := if selected:
@@ -212,15 +212,19 @@ pub fn build(
                         [
                             "-p",
                             name,
-                            ctx.unit.get(name).unwrap_or(["--lib"])...,
+                            ctx.unit.get(&name).map(fn(args): args.clone()).unwrap_or(["--lib"])...,
                             "--test",
                             "stages",
-                        ],
-                    ),
+                        ]
+                    )
                 )
-    if ctx.selected.contains_key("hd_driver"):
+    if ctx.selected.contains_key(&"hd_driver"):
         targets := captures(&ctx, r"^crates/hd_driver/tests/(count_reasons)\.rs$")?
-        let mut arguments = ["-p", "hd_driver", ctx.unit.get("hd_driver").unwrap_or(["--lib"])...]
+        let mut arguments = [
+            "-p",
+            "hd_driver",
+            ctx.unit.get(&"hd_driver").map(fn(args): args.clone()).unwrap_or(["--lib"])...
+        ]
         if !ctx.stages_done:
             arguments.extend(["--test", "stages"])
         for name in targets:
@@ -254,7 +258,7 @@ pub fn build(
                     ],
                 ),
             )
-    if ctx.touched.contains_key("hd_command"):
+    if ctx.touched.contains_key(&"hd_command"):
         add(&mut steps, "cli_lib", "hd_command touched", cargo(["-p", "hd_command", "--lib"]))
     let mut filters = captures(&ctx, r"^crates/hd_command/tests/all/([^/.]+)(?:\.rs|/)")?
         .map(fn(name): "$name::")
@@ -278,7 +282,7 @@ pub fn build(
             cargo(["-p", "hd_command", "--test", "cli_conformance"]),
             [("HD_CONFORMANCE_ONLY", cli_cases.join(","))],
         )
-    if ctx.std && !ctx.touched.contains_key("hd_fmt"):
+    if ctx.std && !ctx.touched.contains_key(&"hd_fmt"):
         add(
             &mut steps,
             "std_fmt",

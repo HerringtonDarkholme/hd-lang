@@ -19,12 +19,12 @@ fn offset(value: Json?) -> f64?:
     else:
         .None
 
-pub fn has_fix_field(diagnostic: Json) -> bool:
+pub fn has_fix_field(diagnostic: &Json) -> bool:
     match diagnostic:
         .Object(fields) => fields.contains_key("fixes")
         _ => false
 
-pub fn fix_of(diagnostic: Json) -> List[Edit]?:
+pub fn fix_of(diagnostic: &Json) -> List[Edit]?:
     let .Some(.Array(fixes)) = diagnostic.get("fixes") else:
         return .None
     first := fixes.get(0)?
@@ -104,8 +104,8 @@ tests:
             "{\"file\":\"x\",\"fixes\":[{\"message\":\"fix\",\"edits\":[{\"file\":\"x\",\"start\":0,\"end\":1,\"text\":\"雪\"}]}]}",
         )
             .expect("JSON")
-        assert(has_fix_field(value))
-        edits := fix_of(value).expect("fix")
+        assert(has_fix_field(&value))
+        edits := fix_of(&value).expect("fix")
         assert_equal(apply_edits("a", edits).expect("apply"), "雪")
         for text in [
             "{}",
@@ -113,7 +113,7 @@ tests:
             "{\"fixes\":[{\"message\":\"fix\",\"edits\":[{\"file\":\"x\",\"start\":0.5,\"end\":1,\"text\":\"x\"}]}]}",
             "{\"file\":\"y\",\"fixes\":[{\"message\":\"fix\",\"edits\":[{\"file\":\"x\",\"start\":0,\"end\":1,\"text\":\"x\"}]}]}",
         ]:
-            assert(fix_of(parse(text).expect("JSON")).is_none())
+            assert(fix_of(&parse(text).expect("JSON")).is_none())
 
     it("fix-it applies original-byte spans and stable equal-offset insertions"):
         a := Edit { file: "x", start: 0.0, end: 0.0, text: "A" }
@@ -142,23 +142,25 @@ tests:
         ranked := read(
             """{"fixes":[{"message":"first","guess":true,"edits":[$edit]},{"message":"next","edits":[]}]}""",
         )
-        assert_equal(fix_of(ranked).expect("first").len(), 1)
-        assert(!has_fix_field(read("""{"fix":null}""")))
-        assert(has_fix_field(read("""{"fixes":[]}""")))
+        assert_equal(fix_of(&ranked).expect("first").len(), 1)
+        assert(!has_fix_field(&read("""{"fix":null}""")))
+        assert(has_fix_field(&read("""{"fixes":[]}""")))
         for value in [
             """{"fixes":[null,{"message":"next","edits":[]}]}""",
             """{"fixes":[]}""",
             """{"fix":{"message":"legacy","edits":[]}}""",
             """{"fixes":[{"message":"multi","edits":[$edit,{"file":"y","start":0,"end":0,"text":""}]}]}""",
         ]:
-            assert(fix_of(read(value)).is_none())
+            assert(fix_of(&read(value)).is_none())
         for malformed in [
             """{"file":"x","start":-1,"end":1,"text":""}""",
             """{"file":"x","start":0,"end":0.5,"text":""}""",
             """{"file":"x","start":2,"end":1,"text":""}""",
             """{"file":"x","start":0,"end":1,"text":null}""",
         ]:
-            assert(fix_of(read("""{"fixes":[{"message":"bad","edits":[$malformed]}]}""")).is_none())
+            assert(
+                fix_of(&read("""{"fixes":[{"message":"bad","edits":[$malformed]}]}""")).is_none(),
+            )
         a := Edit { file: "x", start: 0.0, end: 1.0, text: "" }
         assert_equal(
             apply_edits("x", [a, Edit { ...a, file: "y" }]).err().expect("files").to_string(),

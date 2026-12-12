@@ -33,7 +33,7 @@ pub fn parse_rows(stderr: string) -> Map[string, f64]:
                 stripped := text.trim()
                 if stripped.is_empty(): 0.0 else: stripped.parse::[f64]().unwrap_or(0.0 / 0.0)
             .None => 0.0 / 0.0
-        rows[key] = rows.get(key).unwrap_or(0.0) + value
+        rows[key] = rows.get(&key).copied().unwrap_or(0.0) + value
     rows
 
 pub fn accumulate(run: &mut Run, rows: Map[string, f64]?) -> void:
@@ -42,21 +42,21 @@ pub fn accumulate(run: &mut Run, rows: Map[string, f64]?) -> void:
         .Some(values) =>
             run.built += 1
             for (key, count) in values:
-                run.counts[key] = run.counts.get(key).unwrap_or(0.0) + count
+                run.counts[key] = run.counts.get(&key).copied().unwrap_or(0.0) + count
 
 pub fn report(bench: Run, stage: Run) -> string:
     let mut keys: Map[string, bool] = {}
     for key in bench.counts.keys():
-        keys[key] = true
+        keys[*key] = true
     for key in stage.counts.keys():
-        keys[key] = true
+        keys[*key] = true
     let mut lines = [
         "| Counter | Bench, release (${bench.built} built, ${bench.failed} not) | Stage, dev (${stage.built} built, ${stage.failed} not) |",
         "| --- | ---: | ---: |",
     ]
-    for key in keys.keys().collect::[List[string]]().sorted():
-        bench_count := number_label(bench.counts.get(key).unwrap_or(0.0))
-        stage_count := number_label(stage.counts.get(key).unwrap_or(0.0))
+    for key in keys.keys().map(fn(key): *key).collect::[List[string]]().sorted():
+        bench_count := number_label(bench.counts.get(&key).copied().unwrap_or(0.0))
+        stage_count := number_label(stage.counts.get(&key).copied().unwrap_or(0.0))
         lines.push("| `${key}` | ${bench_count} | ${stage_count} |")
     lines.join("\n") + "\n"
 
@@ -153,8 +153,8 @@ tests:
 
     it("sums repeated ledger counters and ignores compiler diagnostics"):
         rows := parse_rows("warning: example\nLEDGER\tzeta\t2\nLEDGER\talpha\t1\nLEDGER\tzeta\t3\n")
-        assert_equal(rows["zeta"], 5.0)
-        assert_equal(rows["alpha"], 1.0)
+        assert_equal(rows[&"zeta"], 5.0)
+        assert_equal(rows[&"alpha"], 1.0)
 
     it("prints sorted counters with zero values and failed build totals"):
         let mut bench = Run {}
@@ -170,7 +170,7 @@ tests:
         assert_equal(report(bench, stage), expected)
 
     it("retains malformed counter values as NaN like the existing checker"):
-        assert(parse_rows("LEDGER\tbroken\tnot-a-count")["broken"].is_nan())
+        assert(parse_rows("LEDGER\tbroken\tnot-a-count")[&"broken"].is_nan())
 
     it("builds a one-file package with the selected profile and isolated cache"):
         fs := MemoryFs::new()

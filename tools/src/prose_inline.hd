@@ -56,7 +56,7 @@ pub fn spans(text: string) -> List[Span]:
         runs[index].base = closers.len()
         runs[index].maximum = maximum
         for size in 1..=width:
-            closers.push(next.get(size).unwrap_or(runs.len()))
+            closers.push(next.get(&size).copied().unwrap_or(runs.len()))
         for size in 1..=width:
             next[size] = index
         if width > maximum:

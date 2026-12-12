@@ -98,7 +98,7 @@ impl Patterns:
                     (if c.to_u32() > 65535: 2 else: 1)
                 )
                 .sum::[usize]()
-            if units >= 2 && !self.stop.contains_key(word):
+            if units >= 2 && !self.stop.contains_key(&word):
                 result[word] = true
         result
 
@@ -131,19 +131,19 @@ impl ExampleIndex:
         # for each key. No scan of all examples for each old source line.
         for example in examples:
             body := trim(example.code)
-            if !result.exact.contains_key(body):
+            if !result.exact.contains_key(&body):
                 result.exact[body] = example.index
             for line in lines(example.code):
                 exact := trim(line)
                 loose := patterns.without_comment(line)
-                if !result.line.contains_key(exact):
+                if !result.line.contains_key(&exact):
                     result.line[exact] = example.index
-                if !result.loose.contains_key(loose):
+                if !result.loose.contains_key(&loose):
                     result.loose[loose] = example.index
         result
 
     pub fn matching(&self, old: Example, patterns: &Patterns) -> ExampleMatch:
-        match self.exact.get(trim(old.code)):
+        match self.exact.get(&trim(old.code)).copied():
             .Some(index) =>
                 return ExampleMatch {
                     old: old.index,
@@ -158,12 +158,12 @@ impl ExampleIndex:
         # cost: one lookup per old line, plus sorting its distinct output
         # example indexes; missing lines retain source order and duplicates.
         for line in lines(old.code):
-            match self.line.get(trim(line)):
-                .Some(index) => into[index] = true
+            match self.line.get(&trim(line)):
+                .Some(index) => into[*index] = true
                 .None =>
-                    match self.loose.get(patterns.without_comment(line)):
+                    match self.loose.get(&patterns.without_comment(line)):
                         .Some(index) =>
-                            into[index] = true
+                            into[*index] = true
                             edited = true
                         .None => missing.push(line)
         status := if !missing.is_empty():
@@ -177,7 +177,7 @@ impl ExampleIndex:
         ExampleMatch {
             old: old.index,
             status,
-            into: into.keys().collect::[List[usize]]().sorted(),
+            into: into.keys().map(fn(key): *key).collect::[List[usize]]().sorted(),
             missing,
         }
 

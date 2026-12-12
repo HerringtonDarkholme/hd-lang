@@ -122,7 +122,7 @@ impl Patterns:
                         # Preserve the legacy Number conversion before deduplication.
                         value := group(&found, 1).parse::[f64]().unwrap_or(1.0 / 0.0)
                         issue := number_label(value)
-                        if !seen.contains_key(issue):
+                        if !seen.contains_key(&issue):
                             seen[issue] = true
                             issues.push(issue)
                 result.push(Change { sha, subject: fields[index + 1], issues })
@@ -175,12 +175,12 @@ pub fn section(
         if commit.issues.is_empty():
             other.push(at)
         for issue in &commit.issues:
-            if !groups.contains_key(*issue):
+            if !groups.contains_key(issue):
                 order.push(*issue)
                 groups[*issue] = []
-            groups[*issue].push(at)
+            groups[&*issue].push(at)
     for issue in order:
-        let .Some(title) = titles.get(issue) else:
+        let .Some(title) = titles.get(&issue) else:
             return .Err(.Host("missing title for #$issue"))
         if title.is_empty():
             return .Err(.Host("missing title for #$issue"))
@@ -192,7 +192,7 @@ pub fn section(
                 "",
             ],
         )
-        for at in &groups[issue]:
+        for at in &groups[&issue]:
             commit := &commits[*at]
             short := commit.sha.slice(0, min(9, commit.sha.len()))
             rows.push("- ${commit.subject} (`$short`).")

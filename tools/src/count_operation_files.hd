@@ -84,10 +84,10 @@ pub fn programs(
         return .Ok((all, inputs))
     let mut selected: Map[string, bool] = {}
     for name in selection.split(","):
-        if !inputs.contains_key(name):
+        if !inputs.contains_key(&name):
             return .Err(.Host("--only must name complete benchmark paths"))
         selected[name] = true
-    .Ok((all.filter(fn(name): selected.contains_key(*name)), inputs))
+    .Ok((all.filter(fn(name): selected.contains_key(name)), inputs))
 
 ## One source fingerprint, independent of the number of stored results.
 pub fn runner_digest!(
@@ -119,7 +119,7 @@ pub fn input_digest!(
     # cost: visit explicit paths once; memo hashes each distinct file once per invocation.
     for file_ref in read:
         file := *file_ref
-        digest := match memo.get(file):
+        digest := match memo.get(&file).copied():
             .Some(value) => value
             .None =>
                 bytes := read_bytes!(Path(file)).map_err(fn(error): ToolError.Host("$error"))?
@@ -162,16 +162,17 @@ pub fn run!(
 ) -> Result[bool, ToolError] $ Console + FsRead + FsWrite + Process + Clock + Env + Sys:
     output := resolved(
         directory,
-        options.values.get("--output").unwrap_or(string(root.join("target/count-ops"))),
+        options.values.get(&"--output").copied().unwrap_or(string(root.join("target/count-ops"))),
     )
     create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
     catalogue := load_catalogue!(root)?
-    let (selected, inputs) = programs(root, &catalogue, options.values.get("--only"))?
+    let (selected, inputs) = programs(root, &catalogue, options.values.get(&"--only").copied())?
     os := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?
     suffix := if os == "windows": ".exe" else: ""
     compiler := resolved(
         directory,
-        options.values.get("--compiler")
+        options.values.get(&"--compiler")
+            .copied()
             .unwrap_or(string(root.join("target/debug/examples/count_ops$suffix"))),
     )
     if stat!(compiler).map_err(fn(error): ToolError.Host("$error"))?.is_none():
@@ -203,7 +204,7 @@ pub fn run!(
         let .Some(path) = fields.get(1) else:
             return .Err(.Host("missing manifest path"))
         module := read_bytes!(resolved(root, path)).map_err(fn(error): ToolError.Host("$error"))?
-        input := inputs.get_ref(program)
+        input := inputs.get_ref(&program)
             .ok_or(ToolError.Host("counter compiler returned unknown benchmark $program"))?
         context := encode(input).map_err(fn(error): ToolError.Host("$error"))?
         dependency := input_digest!(context, &input.read, &mut input_files)?
@@ -230,9 +231,9 @@ pub fn run!(
     write_text!(output.join("actual.json"), measurement(&actual))
         .map_err(fn(error): ToolError.Host("$error"))?
     let base: List[Entry]? = .None
-    match options.values.get("--base"):
+    match options.values.get(&"--base"):
         .Some(path) =>
-            base_path := resolved(directory, path)
+            base_path := resolved(directory, *path)
             if stat!(base_path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
                 text := read_text!(base_path).map_err(fn(error): ToolError.Host("$error"))
                 match text.and_then(read_counts):
@@ -247,7 +248,11 @@ pub fn run!(
             .Some(rows) => rows
             .None => &empty
     )
-    let (text, failed) = verdict(&comparison, base.is_some(), options.values.get("--cost-ok"))
+    let (text, failed) = verdict(
+        &comparison,
+        base.is_some(),
+        options.values.get(&"--cost-ok").copied(),
+    )
     report := "$text\n${comparison.table}"
     write_text!(output.join("summary.md"), report).map_err(fn(error): ToolError.Host("$error"))?
     $.use(Console).write_sync(report).map_err(fn(error): ToolError.Host("$error"))?
@@ -299,7 +304,7 @@ tests:
             catalogue := load_catalogue!(root).expect("catalogue")
             let (paths, inputs) = programs(root, &catalogue, .None).expect("programs")
             assert_equal(&paths, &["bench/programs/work/main.hd"])
-            input := inputs.get_ref(paths[0]).expect("selected input")
+            input := inputs.get_ref(&paths[0]).expect("selected input")
             assert_equal(&input.args, &["2"])
             assert_equal(input.program, "work")
             assert_equal(&input.read, &["/repo/bench/programs/work/input"])
@@ -331,7 +336,7 @@ tests:
 
     it("count operation files: options preserve last values and reject missing arguments"):
         parsed := options(["--output", "a", "--output", "b", "--no-cache"]).expect("options")
-        assert_equal(parsed.values.get("--output"), .Some("b"))
+        assert_equal(parsed.values.get(&"--output"), .Some(&"b"))
         assert(!parsed.reuse)
         assert(options(["--base"]).is_err())
         assert(options(["--unknown"]).is_err())
