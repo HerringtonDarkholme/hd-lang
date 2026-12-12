@@ -3,7 +3,8 @@
 use std.iter.from_fn
 
 fn running_totals(values: List[i32]) -> List[i32]:
-    values.into_iter()
+    values.iter()
+        .map(fn(value): *value)
         .scan(0, fn(total: &mut i32, value: i32) -> i32?:
             *total += value
             .Some(*total)
@@ -18,9 +19,9 @@ tests:
 
     it("step_by"):
         values := [1, 2, 3, 4, 5, 6, 7]
-        let picked: List[i32] = values.into_iter().step_by(3).collect()
+        let picked: List[i32] = values.iter().map(fn(value): *value).step_by(3).collect()
         assert_equal(picked, [1, 4, 7])
-        let one: List[i32] = values.into_iter().step_by(1).collect()
+        let one: List[i32] = values.iter().map(fn(value): *value).step_by(1).collect()
         assert_equal(one, values)
         let ranged: List[i32] = (0..10).step_by(4).collect()
         assert_equal(ranged, [0, 4, 8])

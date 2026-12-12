@@ -52,9 +52,9 @@ tests:
         assert_equal(drain.next(), .Some(+1))
         assert_equal(drain.len(), 2)
         _ := drain
-        assert_equal(list, [+0, 5])
+        assert_equal(&list, &[+0, 5])
         _ := list.drain(1..1).rev()
-        assert_equal(list, [+0, 5])
+        assert_equal(&list, &[+0, 5])
 
     it("partial unique drain moves each item and restores only the unselected tail"):
         let mut list = List::[Item].new()

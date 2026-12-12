@@ -43,6 +43,6 @@ tests:
                 .Some(at * 10)
         }
         let mut pairs = [1].into_iter().zip(probe)
-        assert_equal(log, ["iter"], reason="iter at the call, and no next")
+        assert_equal(&log, &["iter"], reason="iter at the call, and no next")
         assert_equal(pairs.collect::[List[_]](), [(1, 10)], reason="one pair")
-        assert_equal(log, ["iter", "next"], reason="other read once, not after self ended")
+        assert_equal(&log, &["iter", "next"], reason="other read once, not after self ended")

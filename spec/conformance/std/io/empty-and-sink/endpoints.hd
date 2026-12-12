@@ -20,8 +20,8 @@ tests:
         let mut source = empty()
         let mut target = sink()
         for _ in 0..3:
-            assert_equal(source.write!(bytes), .Ok(()))
-            assert_equal(target.write!(bytes), .Ok(()))
+            assert_equal(source.write!(bytes.clone()), .Ok(()))
+            assert_equal(target.write!(bytes.clone()), .Ok(()))
             assert_equal(source.read!(1), .Ok([]))
             assert_equal(source.flush!(), .Ok(()))
             assert_equal(target.flush!(), .Ok(()))

@@ -42,8 +42,8 @@ tests:
 
     it("min_by and max_by keep Rust's ties"):
         words := ["bb", "a", "cc", "d"]
-        assert_equal(words.into_iter().min_by(by_length), .Some("a"))
-        assert_equal(words.into_iter().max_by(by_length), .Some("cc"))
+        assert_equal(words.iter().map(fn(word): *word).min_by(by_length), .Some("a"))
+        assert_equal(words.iter().map(fn(word): *word).max_by(by_length), .Some("cc"))
         let none: List[string] = []
         assert_equal(none.into_iter().min_by(by_length), .None)
 
