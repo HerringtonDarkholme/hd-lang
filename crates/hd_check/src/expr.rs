@@ -3140,8 +3140,9 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         // `expr.index.trait.read-ref`: a place read through `Index` takes
         // the place's address, as a `&self` call does, so the read neither
-        // copies nor moves the receiver.
-        if let Some(pt) = self.indexed_place_ty(base)?
+        // copies nor moves the receiver, as through a computed reference
+        // root (`expr.place.receiver`).
+        if let Some(pt) = self.index_base_place_ty(base)?
             && self.ref_of(pt).is_none()
         {
             let vt = self.infer.resolve(self.pool(), pt);
@@ -3239,8 +3240,10 @@ impl Ck<'_, '_> {
 
     /// Whether indexing `base` borrows a known place: its element is the
     /// place the trait's returned reference names.
+    /// A base reached through a computed reference, `f(h).items`, is one
+    /// ([`Self::index_base_place_ty`]).
     pub(crate) fn trait_index_base(&mut self, base: NodeRef<'_>) -> StageResult<bool> {
-        Ok(self.indexed_place_ty(base)?.is_some())
+        Ok(self.index_base_place_ty(base)?.is_some())
     }
 
     /// A trait-indexed element, borrowing the receiver instead of copying
@@ -3258,7 +3261,7 @@ impl Ck<'_, '_> {
             Some((r, t)) => Some(self.index_receiver(r, t, base)),
             None if mutable => self.store_receiver(base, "index_mut")?,
             None if self
-                .indexed_place_ty(base)?
+                .index_base_place_ty(base)?
                 .is_some_and(|t| self.ref_of(t).is_none()) =>
             {
                 Some(self.index_place_receiver(base)?)
@@ -4264,14 +4267,10 @@ impl Ck<'_, '_> {
             }
         }
         let (referent, writable) = self.ref_of(st_i).unwrap_or((st_i, false));
-        let mut direct = self.iterator_item(referent)?;
-        // A cursor over open literals, such as `(1..4).into_iter()`'s
-        // `RangeIter[?]`, whose `Iterator` impl waits on their type: its
-        // literals take their defaults, as a literal does once a member is
-        // asked of it.
-        if direct.is_none() && self.default_open_literals(referent) {
-            direct = self.iterator_item(referent)?;
-        }
+        let direct = match self.cursor_item(referent)? {
+            CursorItem::Item(t) => Some(t),
+            CursorItem::Waits | CursorItem::NoCursor => None,
+        };
         let (it, it_ty, item_ty) = match pool.get(st_i) {
             _ if direct.is_some() => {
                 let cursor = if self.ref_of(st_i).is_some() {
@@ -4297,6 +4296,9 @@ impl Ck<'_, '_> {
             TyData::Adt(AdtId::Declared(def), args)
                 if def == self.cx.names.known.range || def == self.cx.names.known.range_from =>
             {
+                // Open literal bounds take their defaults, as a literal does
+                // once a member is asked of it: the cursor's `next` is.
+                self.default_open_literals(st_i);
                 let et = pool.list_items(args).first().copied().unwrap_or(Ty::POISON);
                 let iterable = self.cx.names.known.iterable;
                 let tref = hd_types::solver::TraitRef {
@@ -4304,9 +4306,9 @@ impl Ck<'_, '_> {
                     self_ty: st_i,
                     args: pool.list(&[et]),
                 };
-                // The element is often a literal still open here: its
-                // impl is chosen when the loop's uses fix it. A float
-                // literal's range has no impl whatever type it takes
+                // An element still open here, a variable no literal
+                // fixes, has its impl chosen when the loop's uses fix it.
+                // A float range has no impl whatever type it takes
                 // (`flow.for.range.float`), so it is required now.
                 let open = pool.has_infer(self.infer.resolve(pool, et));
                 if (!open || self.float_like(self.infer.resolve(pool, et)))
@@ -4344,6 +4346,15 @@ impl Ck<'_, '_> {
             // copy and advances with no trait value.
             _ => {
                 let iterable = self.cx.names.known.iterable;
+                // A source whose `Iterable` impl waits on its open
+                // literals, as a `Map[{integer}, V]`'s bounded key does,
+                // gives them their defaults, as a literal does once a
+                // member is asked of it. One the impl takes whatever their
+                // type, as `List[{integer}]`'s, keeps them open for the
+                // loop's uses.
+                if self.iterable_waits(st_i)? {
+                    self.default_open_literals(st_i);
+                }
                 let (r, t, args) =
                     self.trait_call_inferred(iterable, "into_iter", sr, st, &[], src)?;
                 let t = self.normalize_deep(t)?;
@@ -4439,21 +4450,89 @@ impl Ck<'_, '_> {
         any
     }
 
+    /// [`Self::iterator_item`] of `ty`, whose open literals take their
+    /// defaults, as a literal does once a member is asked of it, when the
+    /// probe waits on them or when with them `ty` is a cursor: a
+    /// `(1..4).into_iter()`'s `RangeIter[{integer}]`, whose `Iterator`
+    /// impl bounds its item. A source no impl matches either way, such as
+    /// an iterable `List[{integer}]`, keeps its literals open for the
+    /// loop's uses to fix through `Iterable`. Cost: at most three probes,
+    /// one undone.
+    fn cursor_item(&mut self, ty: Ty) -> StageResult<CursorItem> {
+        let found = self.iterator_item(ty)?;
+        if matches!(found, CursorItem::Item(_)) {
+            return Ok(found);
+        }
+        let pool = self.pool();
+        let mut lits = Vec::new();
+        self.open_literals(self.infer.resolve(pool, ty), &mut lits);
+        if lits.is_empty() {
+            return Ok(found);
+        }
+        if found == CursorItem::NoCursor {
+            let snap = self.infer.snapshot();
+            for &v in &lits {
+                let d = self
+                    .infer
+                    .kind_of(pool, v)
+                    .and_then(VarKind::literal_default);
+                if let Some(d) = d {
+                    let _ = self.infer.unify(pool, v, d);
+                }
+            }
+            let fits = matches!(self.iterator_item(ty)?, CursorItem::Item(_));
+            self.infer.rollback(snap);
+            if !fits {
+                return Ok(found);
+            }
+        }
+        if !self.default_open_literals(ty) {
+            return Ok(found);
+        }
+        self.iterator_item(ty)
+    }
+
+    /// Whether `Iterable` for source type `ty` waits on open literal
+    /// variables in it: the goal neither holds nor fails while they are
+    /// open. Cost: one trait solve, undone.
+    fn iterable_waits(&mut self, ty: Ty) -> StageResult<bool> {
+        let pool = self.pool();
+        let ty = self.resolved(self.infer.resolve(pool, ty));
+        let mut lits = Vec::new();
+        self.open_literals(ty, &mut lits);
+        if lits.is_empty() {
+            return Ok(false);
+        }
+        let snap = self.infer.snapshot();
+        let item = self.infer.fresh(pool, VarKind::General);
+        let goal = TraitRef {
+            trait_: self.cx.names.known.iterable,
+            self_ty: ty,
+            args: pool.list(&[item]),
+        };
+        let answer = self.solve(goal)?;
+        self.infer.rollback(snap);
+        Ok(!matches!(answer, Answer::Holds { .. } | Answer::Fails(_)))
+    }
+
     /// Probes the cursor trait without reporting when the source is an
     /// iterable instead; a successful answer fixes its item type.
-    fn iterator_item(&mut self, ty: Ty) -> StageResult<Option<Ty>> {
+    fn iterator_item(&mut self, ty: Ty) -> StageResult<CursorItem> {
         let pool = self.pool();
         let ty = self.resolved(self.infer.resolve(pool, ty));
         if matches!(
             pool.get(ty),
             TyData::Infer(_) | TyData::Poison | TyData::Never
         ) {
-            return Ok(None);
+            return Ok(CursorItem::NoCursor);
         }
         if let TyData::TraitValue { def, args, .. } = pool.get(ty)
             && def == self.cx.names.known.iterator
         {
-            return Ok(pool.list_items(args).first().copied());
+            return Ok(pool
+                .list_items(args)
+                .first()
+                .map_or(CursorItem::NoCursor, |&t| CursorItem::Item(t)));
         }
         let snap = self.infer.snapshot();
         let item = self.infer.fresh(pool, VarKind::General);
@@ -4462,15 +4541,22 @@ impl Ck<'_, '_> {
             self_ty: ty,
             args: pool.list(&[item]),
         };
-        if let Answer::Holds { learned, .. } = self.solve(goal)? {
-            for (v, t) in learned {
-                let var = pool.intern_ty(&TyData::Infer(v));
-                let _ = self.infer.unify(pool, var, t);
+        match self.solve(goal)? {
+            Answer::Holds { learned, .. } => {
+                for (v, t) in learned {
+                    let var = pool.intern_ty(&TyData::Infer(v));
+                    let _ = self.infer.unify(pool, var, t);
+                }
+                Ok(CursorItem::Item(self.infer.resolve(pool, item)))
             }
-            Ok(Some(self.infer.resolve(pool, item)))
-        } else {
-            self.infer.rollback(snap);
-            Ok(None)
+            Answer::Fails(_) => {
+                self.infer.rollback(snap);
+                Ok(CursorItem::NoCursor)
+            }
+            _ => {
+                self.infer.rollback(snap);
+                Ok(CursorItem::Waits)
+            }
         }
     }
 
@@ -6106,4 +6192,15 @@ pub(crate) struct ClosureParts<'t> {
     /// A local function's parameter names and default closures, kept for
     /// its calls (`fn.default.omit`, named arguments).
     pub form: Option<crate::local::LocalForm>,
+}
+
+/// What a `for` source's `Iterator` probe found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CursorItem {
+    /// The source is a cursor with this item type.
+    Item(Ty),
+    /// An impl may match once open variables in the source are fixed.
+    Waits,
+    /// No `Iterator` impl matches the source, which may be an iterable.
+    NoCursor,
 }

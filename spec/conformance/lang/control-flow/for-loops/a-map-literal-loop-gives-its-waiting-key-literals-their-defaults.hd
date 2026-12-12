@@ -1,0 +1,13 @@
+# test: a loop over a map whose key literals its Iterable bound waits on gives them their defaults
+# Spec 06 For Loops: flow.for.borrow, flow.for.consume.
+# expect-stdout: 3
+# expect-stdout: 30
+pub fn main() -> void $ Console:
+    let mut ranks = { +1: +2 }
+    for (key, value) in &mut ranks:
+        *value = *value + key
+    println(ranks[+1])
+    let mut total = 0
+    for (key, value) in { 10: 20 }:
+        total += key + value
+    println(total)

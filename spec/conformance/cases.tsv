@@ -1537,6 +1537,7 @@ lang/references/moves/struct-field-stored-from-a-parameter-keeps-its-copy.hd	run
 lang/references/moves/a-bang-body-with-no-point-frees-its-cell.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 lang/references/moves/a-field-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 lang/references/moves/a-new-list-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.sites
+lang/references/moves/an-element-copied-out-outlives-a-move-of-its-list.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.sites
 std/time/clock/a-reference-to-a-captured-copy-outlives-the-closure-that-suspended.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 lang/data/construction-and-access/copy-update-evaluation-order.hd	runtime	accept	lang/08-data-and-enums.md#copy-update-literals
 lang/data/construction-and-access/copy-update-source-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
@@ -1842,6 +1843,7 @@ lang/expressions/expression-categories/let-local-place.hd	runtime	accept	lang/05
 lang/expressions/expression-categories/arithmetic-not-a-place.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.place.value-forms
 lang/expressions/expression-categories/tuple-element-through-mutable-root.hd	type	accept	lang/05-expressions.md#r-expr.place.tuple-field
 lang/expressions/expression-categories/tuple-element-push.hd	type	accept	lang/05-expressions.md#r-expr.place.tuple-field
+lang/expressions/expression-categories/an-index-through-a-returned-pointer-is-a-writable-place.hd	runtime	accept	lang/05-expressions.md#r-expr.place.receiver
 lang/expressions/expression-categories/enum-shared-field-compound-assignment.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.place.enum-shared-field
 lang/expressions/expression-categories/local-assignment-evaluates-only-value.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.order.local
 lang/expressions/expression-categories/abrupt-index-stores-nothing.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.abrupt
@@ -4147,6 +4149,7 @@ lang/names/use-declarations/use-path-only-declaration.hd	type	accept	lang/03-nam
 lang/modules/use-forms/unknown-package-name.hd	type	reject:unknown-import	lang/10-modules.md#r-module.use.missing-name
 lang/expressions/postfix-expressions/indexing/list-index-u64-beyond-u32.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.range
 lang/expressions/postfix-expressions/indexing/list-set-u64-beyond-u32.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.assign
+lang/expressions/postfix-expressions/indexing/list-set-a-literal-index-names-the-stored-variant.hd	runtime	accept	lang/05-expressions.md#r-expr.index.list.assign
 lang/expressions/expression-categories/compound-assign-index-once.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.compound.once
 lang/expressions/expression-categories/a-compound-index-store-may-read-its-list-on-the-right.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.compound.index-place
 lang/types/primitive-types/usize-positions.hd	type	accept	lang/04-type-system.md#r-types.usize.primitive
@@ -5494,6 +5497,8 @@ lang/types/numeric-conversions/i32-remainder-by-zero.hd	runtime	panic:integer-di
 lang/types/numeric-conversions/i64-remainder-by-zero.hd	runtime	panic:integer-division-by-zero	lang/05-expressions.md#r-expr.arith.int.divide
 lang/control-flow/match-expressions/owned-match-payloads-across-suspension.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.no-ownership-copied
 lang/control-flow/for-loops/owned-temporary-collection-loops.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.consume
+lang/control-flow/for-loops/a-list-literal-loop-takes-its-element-type-from-the-body.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.consume
+lang/control-flow/for-loops/a-map-literal-loop-gives-its-waiting-key-literals-their-defaults.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.borrow
 lang/grammar/inline-conditions-and-headers.hd	parse	accept	lang/02-grammar.md
 lang/grammar/declaration-defaults-and-bindings.hd	parse	accept	lang/02-grammar.md
 lang/types/value-types/zero-release-control-flow.hd	runtime	accept	lang/04-type-system.md#value-types

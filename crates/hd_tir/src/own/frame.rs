@@ -1598,6 +1598,21 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
     };
     let p = b.view(a);
     let d = match b.tags[i] {
+        // A read the ownership passes decided copies or moves its value,
+        // which holds no reference or only counted ones: the value carries
+        // its own counts and lives on nothing it was read from, as a string
+        // or a `*T` read out of a list's element (a counted reference is
+        // never made from a local one, [`owns_referents`]). Before that
+        // decision (`Use`) the read may still borrow ([`super::derive`]),
+        // so it lives on its root.
+        Tag::Read
+            if (w == ReadMode::Copy as u32 || w == ReadMode::Move as u32)
+                && !t.cells
+                && (!holds(cx, b.ty[i]) || cx.counted_refs_only(b.ty[i]))
+                && !t.addr[i] =>
+        {
+            Origins::default()
+        }
         Tag::Read | Tag::Ref => {
             let root = match p.root {
                 Root::Local(l) => t.fact(Column::LocalDependency, l as usize),

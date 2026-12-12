@@ -5475,8 +5475,11 @@ impl Ck<'_, '_> {
                 let [base, key] = lhs.parts();
                 // A place without built-in indexing stores through
                 // `IndexSet`'s `&mut self` method, which takes the place's
-                // address (`expr.index.trait.mut-ref`).
-                if let Some(pt) = self.indexed_place_ty(base)?
+                // address (`expr.index.trait.mut-ref`). A place reached
+                // through a computed reference, `f(h).items`, is one too,
+                // as for a `&mut self` method call (`expr.place.receiver`);
+                // its root stays parked for the receiver's check.
+                if let Some(pt) = self.index_base_place_ty(base)?
                     && self.ref_of(pt).is_none()
                     && !self.builtin_index_base(pt)
                 {
@@ -5641,6 +5644,8 @@ impl Ck<'_, '_> {
     fn index_set_value(&mut self, bt: Ty, kt: Ty) -> StageResult<Option<Ty>> {
         let pool = self.pool();
         let target = self.ref_of(bt).map_or(bt, |(inner, _)| inner);
+        let target = self.resolved(self.infer.resolve(pool, target));
+        let kt = self.resolved(self.infer.resolve(pool, kt));
         let snap = self.infer.snapshot();
         let value = self.infer.fresh(pool, VarKind::General);
         let goal = TraitRef {

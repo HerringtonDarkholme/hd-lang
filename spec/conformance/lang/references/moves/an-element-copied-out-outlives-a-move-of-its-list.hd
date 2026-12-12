@@ -1,0 +1,37 @@
+# test: an element copied out of a list keeps its own count, so the list can move while the copy is still read
+# Spec lang/13 ref.move.sites: the list moves whole while a string or `*T` read out of its element is still used; each copy holds its own count.
+# expect-stdout: 3 1 a0
+struct Point:
+    x: i64
+
+fn names(n: usize) -> usize:
+    let mut xs: List[string] = []
+    for i in 0..n:
+        xs.push("a${i}")
+    first := xs[0]
+    ys := xs
+    ys.len() + first.len() - 2
+
+fn points(n: usize) -> i64:
+    let mut xs: List[*Point] = []
+    for i in 0..n:
+        xs.push(box(Point { x: i64(i) }))
+    first := xs[1]
+    let sum: i64 = 0
+    for p in xs:
+        sum += p.x
+    sum - first.x - 1
+
+fn kept(n: usize) -> string:
+    let mut xs: List[string] = []
+    for i in 0..n:
+        xs.push("a${i}")
+    first := xs[0]
+    drop(xs)
+    first
+
+fn drop(xs: List[string]) -> void:
+    _ := xs.len()
+
+pub fn main() -> void $ Console:
+    println("${names(3)} ${points(3)} ${kept(2)}")

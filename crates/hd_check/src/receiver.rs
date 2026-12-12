@@ -258,6 +258,45 @@ impl Ck<'_, '_> {
         Ok(ty)
     }
 
+    /// The type of the place `base` names through the computed root an
+    /// enclosing receiver parked ([`Self::computed_place_ty`]), as in the
+    /// container `f(h).items` of `f(h).items[0].bump()`; `None` when no
+    /// root of `base` is parked or it is no reference.
+    fn parked_place_ty(&mut self, base: NodeRef<'_>) -> Option<Ty> {
+        let root = Self::projection_root(base)?;
+        let (at, (_, t)) = self.place_root?;
+        if at != root.index() {
+            return None;
+        }
+        let t = self.infer.resolve(self.pool(), t);
+        self.ref_of(t)?;
+        self.peek_root = Some((root.index(), t));
+        let ty = self.peek_place_ty(base);
+        self.peek_root = None;
+        ty
+    }
+
+    /// The type of the place an index base `base` names: what its path
+    /// or an indexed container gives ([`Self::indexed_place_ty`]), what a
+    /// root an enclosing receiver parked refers to
+    /// ([`Self::parked_place_ty`]), or what a computed reference root
+    /// refers to, as `f(h).items` with `f` returning a `*mut`
+    /// (`expr.place.receiver`). That last root is checked here and parked
+    /// for the base's own check, which takes it whether or not it names a
+    /// place. `None` when `base` names no place.
+    pub(crate) fn index_base_place_ty(&mut self, base: NodeRef<'_>) -> StageResult<Option<Ty>> {
+        if let Some(t) = self.indexed_place_ty(base)? {
+            return Ok(Some(t));
+        }
+        if let Some(t) = self.parked_place_ty(base) {
+            return Ok(Some(t));
+        }
+        if self.place_root.is_some() {
+            return Ok(None);
+        }
+        self.computed_place_ty(base)
+    }
+
     /// Whether the method `name` on a receiver of type `t` takes a
     /// reference receiver, and whether it is `&mut`.
     pub(crate) fn ref_receiver_named(&mut self, t: Ty, name: &str) -> StageResult<Option<bool>> {
@@ -552,7 +591,7 @@ impl Ck<'_, '_> {
         name: &str,
     ) -> StageResult<Option<(Ref, Ty)>> {
         if self
-            .indexed_place_ty(base)?
+            .index_base_place_ty(base)?
             .is_some_and(|t| self.ref_of(t).is_none())
         {
             let (r, t) = self.address_of_place(base, name, true, Vec::new())?;

@@ -1,0 +1,21 @@
+# test: a store through a literal index gives the value the element type, so a bare variant names its enum
+# Spec 05 Indexing: expr.index.list.assign, expr.index.list.unsigned.
+# expect-stdout: dot circle 3
+# expect-stdout: none
+enum Shape:
+    Circle(r: i64)
+    Dot
+
+fn describe(s: Shape) -> string:
+    match s:
+        .Circle(r) => "circle $r"
+        .Dot => "dot"
+
+pub fn main() -> void $ Console:
+    shapes := [Shape.Circle(1), Shape.Circle(3)]
+    let mut ys = shapes
+    ys[0] = .Dot
+    println("${describe(ys[0])} ${describe(ys[1])}")
+    let mut maybe: List[Shape?] = [.Some(Shape.Dot)]
+    maybe[0] = .None
+    println(if maybe[0].is_none(): "none" else: "some")

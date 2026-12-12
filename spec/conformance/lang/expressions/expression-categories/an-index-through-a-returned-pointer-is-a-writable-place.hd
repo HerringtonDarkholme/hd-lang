@@ -1,0 +1,23 @@
+# test: an element reached through a call that returns a `*mut T` is a writable place for a store and a `&mut self` method
+# Spec 05 Places: expr.place.receiver, expr.index.trait.mut-ref.
+# expect-stdout: 5 2 2
+struct Counter:
+    value: i32 = 0
+
+impl Counter:
+    fn increment(&mut self) -> void:
+        self.value += 1
+
+struct Holder:
+    items: List[Counter] = [Counter {}]
+    nums: List[i32] = [0]
+
+fn returned(holder: *mut Holder) -> *mut Holder:
+    holder
+
+pub fn main() -> void $ Console:
+    let h: *mut Holder = box(Holder {})
+    returned(h).nums[0] = 5
+    returned(h).items[0].increment()
+    returned(h).items[0].value += 1
+    println("${h.nums[0]} ${h.items[0].value} ${returned(h).items[0].value}")

@@ -1,0 +1,18 @@
+# test: a loop over a list of open literals leaves their type to the body's uses
+# Spec 06 For Loops: flow.for.consume, flow.for.list.
+# expect-stdout: 1
+# expect-stdout: 2
+# expect-stdout: -1
+# expect-stdout: 300
+fn next(x: i32) -> i32:
+    x + 1
+
+fn wide(x: i64) -> i64:
+    x * 100
+
+pub fn main() -> void $ Console:
+    for k in [0, 1, -2]:
+        println("${next(k)}")
+    values := [3]
+    for v in values:
+        println("${wide(v)}")
