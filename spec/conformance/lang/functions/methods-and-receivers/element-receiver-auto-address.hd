@@ -43,6 +43,6 @@ tests:
 
     it("a copy of the list is not changed by the call"):
         let mut cs = [Counter { n: 1 }]
-        copy := cs
+        copy := cs.clone()
         cs[0].bump()
         assert_equal(copy[0].n, 1, reason="the copy keeps its own element")

@@ -40,7 +40,7 @@ impl Builder:
         self
 
     fn finish(&self) -> List[string]:
-        self.args
+        self.args.clone()
 
 struct Appender:
     into: *mut List[i32]
@@ -64,7 +64,7 @@ tests:
         )
         into := box::[List[i32]]([])
         Appender { into: into }.add(3)
-        assert_equal(*into, [3], reason="a temporary method may also change a referenced place")
+        assert_equal(&*into, &[3], reason="a temporary method may also change a referenced place")
 
     it("a chain keeps the constructor result alive through returned references"):
         args := box(Builder::new("tool")).arg("one").arg("two").finish()

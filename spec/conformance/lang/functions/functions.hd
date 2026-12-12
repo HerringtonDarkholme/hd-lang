@@ -37,7 +37,7 @@ fn rename(user: &mut User, name: string) -> void:
     user.name = name
 
 fn first[T](items: List[T]) -> T?:
-    if items.len() == 0: .None else: items[0]
+    items.into_iter().next()
 
 fn connect(host: string, port: i32 = 443, tls: bool = true) -> string:
     "${host}${port}${tls}"
@@ -67,5 +67,5 @@ fn example(users: List[*User]) -> *User? $ Console:
     value
 
 names := ["Ada", "Grace"]
-_ := first(names)
-_ := first::[string](names)
+_ := first(names.clone())
+_ := first::[string](names.clone())
