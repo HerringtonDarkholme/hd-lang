@@ -1080,13 +1080,17 @@ impl OwnScratch {
 }
 
 /// A copy of a value whose type is not `Copy`, after the passes: a `Read`
-/// with mode `copy`, or a capture with mode `Copy`.
+/// with mode `copy`, a capture with mode `Copy`, or a stated `Retain` of
+/// a value that is no counted reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Uncopied {
-    /// The `Read`, or for a capture the `Closure` that makes it.
+    /// The `Read`, for a capture the `Closure` that makes it, or the
+    /// `Retain`.
     pub inst: u32,
     /// For a capture, its row in `Body::cap_local`.
     pub capture: Option<u32>,
+    /// Whether `inst` is a `Retain`.
+    pub retain: bool,
     /// The copied value's type.
     pub ty: Ty,
     /// `Maybe`: the type holds a `?Copy` type parameter, so only some
@@ -1097,8 +1101,11 @@ pub struct Uncopied {
 /// The copy verifier (`docs/compiler/ownership.md#raw-buffers`, "Raw Buffers"):
 /// after the passes, no `Read` of a non-copyable type has mode `copy`
 /// and no closure captures one by copy, since a copy is a retain of what
-/// the value owns. Every finding goes to `out`, in instruction order. One
-/// pass over the body's instructions and captures.
+/// the value owns. Nor does any stated `Retain` count a non-copyable value
+/// directly, in a generated body (a once-cell's cached result) as in any
+/// other: only a counted reference `*T` to one shares it. Every finding
+/// goes to `out`, in instruction order. One pass over the body's
+/// instructions and captures.
 pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
     out.clear();
     let mut last = (Ty::VOID, Tri::Yes);
@@ -1116,6 +1123,7 @@ pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
                     out.push(Uncopied {
                         inst: u32_of(i),
                         capture: None,
+                        retain: false,
                         ty: b.ty[i],
                         copies: c,
                     });
@@ -1136,14 +1144,57 @@ pub fn uncopied(b: &Body, cx: &dyn OwnCx, out: &mut Vec<Uncopied>) {
                         out.push(Uncopied {
                             inst: u32_of(i),
                             capture: Some(k),
+                            retain: false,
                             ty: t,
                             copies: c,
                         });
                     }
                 }
             }
+            Tag::Retain => {
+                let Some(t) = retained_ty(b, i) else {
+                    continue;
+                };
+                let counted = cx.pool().is_some_and(|p| {
+                    matches!(p.get(t), hd_types::TyData::Ref { counted: true, .. })
+                });
+                let c = copies(t);
+                if !counted && c != Tri::Yes {
+                    out.push(Uncopied {
+                        inst: u32_of(i),
+                        capture: None,
+                        retain: true,
+                        ty: t,
+                        copies: c,
+                    });
+                }
+            }
             _ => {}
         }
+    }
+}
+
+/// The type of the value stated `Retain` `i` copies: a value's second
+/// owner, or a once-cell's cached result, which the cell and each caller
+/// hold. `None` for a count an ABI boundary transfers (a parameter's at
+/// entry, a row, a child), which leaves one owner, and for the retain of
+/// a `Read copy`, which that read's own finding reports.
+fn retained_ty(b: &Body, i: usize) -> Option<Ty> {
+    use crate::ir::count::{At, Info, Part};
+    let info = Info::read(b, i)?;
+    match (info.at, info.part) {
+        (At::Value, Part::Result) => {
+            let target = b.data[i][0];
+            let read_copy = crate::ir::Ref(target).as_inst().is_some_and(|v| {
+                let v = v.0 as usize;
+                b.tags[v] == Tag::Read && b.data[v][1] == ReadMode::Copy as u32
+            });
+            if read_copy { None } else { b.value_ty(target) }
+        }
+        (At::CacheRead | At::CacheWrite, Part::Result) => {
+            b.sub_root.first().map(|&r| b.ty[r as usize])
+        }
+        _ => None,
     }
 }
 
@@ -2507,6 +2558,30 @@ pub(crate) mod tests {
                 OPEN => Tri::Maybe,
                 _ => Tri::Yes,
             }
+        }
+    }
+
+    /// A once-cell hands out its cached result with a stated `Retain`
+    /// (`At::CacheRead`): a copy, so the result must copy or be a counted
+    /// reference. The copy verifier reports one of a non-copyable type,
+    /// in a generated body as in any other.
+    #[test]
+    fn a_cached_result_that_does_not_copy_is_an_uncopied_retain() {
+        use crate::ir::count::{At, Info, Part};
+        let n = NodeIdx::NONE;
+        for (ty, found) in [(UNIQ, true), (Ty::STRING, false)] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let block = b.open_block();
+            let value = call(&mut b, 7, &[], ty);
+            let root = b.close_block(block, Some(value), ty, n);
+            let record = Info::new(At::CacheRead, Part::Result, 0).write(b.body_mut());
+            b.emit(Tag::Retain, root.0, record, Ty::VOID, n);
+            let body = b
+                .finish_tolerating(root, &[], &[22])
+                .expect("cached result TIR");
+            let mut out = Vec::new();
+            super::uncopied(&body, &Cx, &mut out);
+            assert_eq!(out.iter().any(|s| s.retain && s.ty == ty), found, "{ty:?}");
         }
     }
 

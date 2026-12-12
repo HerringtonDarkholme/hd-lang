@@ -2397,14 +2397,18 @@ impl Env<'_> {
         let names = self.run.names();
         let path = names.path(body.item);
         let line = |s: &Uncopied| {
-            let what = s.capture.map_or_else(
-                || {
-                    let place = body.decode_place(body.data[s.inst as usize][0]);
-                    let place = place.map_or_default(|p| p.to_string());
-                    format!("Read copy {place}")
-                },
-                |k| format!("capture copy ${}", body.cap_local[k as usize].raw()),
-            );
+            let what = if s.retain {
+                "Retain".to_owned()
+            } else {
+                s.capture.map_or_else(
+                    || {
+                        let place = body.decode_place(body.data[s.inst as usize][0]);
+                        let place = place.map_or_default(|p| p.to_string());
+                        format!("Read copy {place}")
+                    },
+                    |k| format!("capture copy ${}", body.cap_local[k as usize].raw()),
+                )
+            };
             let open = if s.copies == Tri::Maybe {
                 " (a `?Copy` parameter)"
             } else {
