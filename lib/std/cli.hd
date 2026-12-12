@@ -318,7 +318,7 @@ fn store_value(
     values[arg.name] = value
     .Ok(())
 
-@derive(Eq)
+@derive(Clone, Eq)
 pub struct Parsed:
     present_flags: Map[string, bool]
     option_values: Map[string, string]

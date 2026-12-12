@@ -32,7 +32,7 @@ pub fn main!() -> void:
         files.set_kind(Path("link"), .Fifo).unwrap()
         assert_equal(files.stat!(Path("alias")).unwrap().unwrap().kind, .Fifo)
         assert_equal(files.lstat!(Path("link")).unwrap().unwrap().kind, .Symlink)
-        let mut snapshot = *files
+        let mut snapshot = (*files).clone()
         snapshot.set_kind(path, .Socket).unwrap()
         assert_equal(snapshot.stat!(Path("alias")).unwrap().unwrap().kind, .Socket)
         assert_equal(files.stat!(path).unwrap().unwrap().kind, .Fifo)

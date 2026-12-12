@@ -88,7 +88,7 @@ pub trait TcpListener < ?Copy & AsyncDisposable:
 
 ## One UDP datagram with its sender.
 ## See [std-net.handles.decl-ref](../../spec/std/net.md#r-std-net.handles.decl-ref).
-@derive(Debug, Eq)
+@derive(Clone, Debug, Eq)
 pub struct Datagram:
     pub bytes: List[u8]
     pub host: string

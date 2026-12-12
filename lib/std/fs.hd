@@ -945,7 +945,7 @@ fn same_record(left: *StoredFile, right: *StoredFile) -> bool:
 
 ## The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
 ## See [std-fs.memory.decl](../../spec/std/fs.md#r-std-fs.memory.decl).
-@derive(Debug)
+@derive(Clone, Debug)
 pub struct MemoryFs:
     dialect: Dialect
     files: Map[string, u64]

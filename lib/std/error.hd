@@ -83,7 +83,7 @@ impl dyn Error:
 # (r-std-error.report.sources-struct). Its fields are boundary-safe.
 ## A boundary-safe report of an error: its message and the messages of its sources.
 ## See [std-error.report.sources-struct](../../spec/std/error.md#r-std-error.report.sources-struct).
-@derive(Debug)
+@derive(Clone, Debug)
 pub struct ErrorReport:
     ## The error's own message.
     ## See [std-error.report.message](../../spec/std/error.md#r-std-error.report.message).

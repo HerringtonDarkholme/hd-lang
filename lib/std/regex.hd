@@ -69,6 +69,7 @@ fn is_meta_character(character: char) -> bool:
 # group i, or "" for an unnamed group and for group 0.
 ## A compiled regular expression: immutable, and every match runs in time linear in the text.
 ## See [std-regex.regex.decl-struct](../../spec/std/regex.md#r-std-regex.regex.decl-struct).
+@derive(Clone)
 pub struct Regex:
     text: string
     program: *Program
@@ -1983,6 +1984,7 @@ fn utf8_byte(point: i32, width: usize, index: usize) -> i32:
 # only where both allow a match to start. That leaves the matches as they
 # were: a thread that starts elsewhere never reaches `Done`, and a thread
 # that never reaches `Done` changes no other thread's result.
+@derive(Clone)
 struct Prefilter:
     literal: string
     lo: usize
