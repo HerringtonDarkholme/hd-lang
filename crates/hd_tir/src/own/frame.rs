@@ -1940,7 +1940,15 @@ fn step_val(
     if matches!(tag, Tag::Call | Tag::CallValue) {
         m |= lent_from(b, cx, t, i);
     }
-    if tag == Tag::Return || tag.is_await() {
+    // An awaited call lends its arguments until it returns, as a call
+    // does: what its result holds, `ref.dep.suspension` gives it below.
+    // Frame planning keeps a candidate whose reference is awaited in its
+    // cell (rule 3), but a use count of given places (`origin_uses`) ends
+    // there, so a field of a local lent to `copy!(&mut src, &mut sink)`
+    // may move out after it.
+    let call =
+        matches!(tag, Tag::Call | Tag::CallValue) || (tag.is_await() && !t.targets.is_empty());
+    if tag == Tag::Return || (tag.is_await() && !call) {
         return grow(&mut t.out, m);
     }
     let mut changed = false;
@@ -1962,7 +1970,7 @@ fn step_val(
     // `&mut` of a local whose type holds a reference (`ref.generic.store`,
     // `ref.lifetime.store.call`), so that local holds them: a candidate
     // the reference points into, or the local its place lies in.
-    if matches!(tag, Tag::Call | Tag::CallValue) {
+    if call {
         for op in ops.iter() {
             let v = op.value as usize;
             if Ref(op.value).as_inst().is_none()
@@ -2011,7 +2019,7 @@ fn step_val(
     // a reference into `users`, which the cursor's local holds. So it
     // takes what the locals it points into hold, to a fixed point (at
     // most one step per candidate), as a read through a reference does.
-    if matches!(tag, Tag::Call | Tag::CallValue) {
+    if call {
         // An address argument points where the storage it was read out of
         // lies: `Ptr.as_ref` of a cursor's buffer address is a reference
         // into the list the cursor walks.

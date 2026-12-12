@@ -7458,6 +7458,8 @@ lang/types/generics/inference-through-a-projection/a-later-argument-solves-a-par
 lang/references/moves/move-field-out-of-counted-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/move-field-out-of-counted-mut-reference.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/a-counted-reference-field-is-copied-or-borrowed-not-moved.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.out-of-place
+lang/references/moves/a-field-moved-out-of-a-local-in-a-cell-leaves-the-cell-to-its-drop.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
+lang/references/moves/a-field-of-a-local-lent-to-a-suspending-call-moves-after-it.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 lang/functions/function-types-and-values/passing-function-values/inlined-function-result-variance.hd	runtime	accept	lang/07-functions.md#r-fn.type.declared-variance
 std/task/channels/sequential-join-frames-preserve-live-results.hd	runtime	accept	std/task.md#r-std-task.channel.make
 lang/types/collection-values/readonly-reference-loop-keeps-snapshots.hd	runtime	accept	lang/04-type-system.md#r-types.coll.move

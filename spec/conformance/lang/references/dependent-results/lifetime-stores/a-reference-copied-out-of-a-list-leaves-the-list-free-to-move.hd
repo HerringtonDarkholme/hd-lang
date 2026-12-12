@@ -17,5 +17,9 @@ fn oldest(users: &List[User]) -> string:
     best.name
 
 pub fn main() -> void $ Console:
-    users := [User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }]
+    users := [
+        User { name: "cy", age: 20 },
+        User { name: "di", age: 50 },
+        User { name: "ed", age: 33 },
+    ]
     println("${oldest(&users)} ${users.len() - 1}")
