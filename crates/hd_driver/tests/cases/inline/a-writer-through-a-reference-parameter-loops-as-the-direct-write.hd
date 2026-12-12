@@ -2,10 +2,10 @@
 # @build: release
 # #3018: `put` is copied into `via_helper`'s loop with its `&mut`
 # parameter naming the caller's own unchanged parameter `buf` itself, not
-# a local stored from it each round. The loop then checks uniqueness once
-# before it (`IsUnique hoisted [*$0]`, inside the copy's `Scope`), reads
-# the length once, and writes from the hoisted buffer with no bounds
-# check: the same Wasm loop as `direct`.
+# a local stored from it each round. The loop writes with no bounds
+# check, and its Wasm is `direct`'s, which the link folds into one.
+# expected: the loop reads the length and the buffer once before it, as
+# before the List switch; today it loads both each round (#3069).
 use std.meta.inline
 
 @inline(.Always)

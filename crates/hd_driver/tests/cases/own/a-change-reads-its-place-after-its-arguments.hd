@@ -1,10 +1,10 @@
 # @dump: own
-# Insertion's rule 5 names the place a list change writes: the `IsUnique`
-# is of the place, and the change reads the place after it. Where an
-# argument may write (a call), the receiver's own read only evaluates the
-# receiver, first, with its index check, and the push takes a new `borrow`
-# read standing right after the `IsUnique`s, after the arguments. Where
-# nothing between may write, the receiver's read is the push's operand.
+# Insertion's rule 5 names the place a list change writes: the change
+# takes a `Ref mut` of the place and writes through it. Where an argument
+# may write (a call), the receiver's reference is taken first, with its
+# index check, and the push writes through it after the arguments. Where
+# nothing between may write, the receiver's reference is the push's
+# operand.
 struct Bag:
     items: List[i64]
 

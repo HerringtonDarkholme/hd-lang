@@ -3,7 +3,7 @@ app/main/projected
   local $0 value: usize [param read]
   local $1 : &dyn Named
   %0 = Read copy [$0] : usize
-  %1 = ProviderGet #0 : Named
+  %1 = ProviderGet Named : Named
   %2 = Coerce %1 [ProviderAsRef -] : &dyn Named
   %3 = Store [$1] %2 : ()
   %4 = Read copy [*$1] : Named

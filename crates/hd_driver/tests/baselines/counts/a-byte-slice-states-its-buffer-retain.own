@@ -42,7 +42,7 @@ fn through_function(text: string) -> string:
 > std/rt_tests.stage_case/through_function
 >   local $0 text: string [param read]
 >   local $1 slice_fn: fn(string, usize, usize) -> string [:= read assigned]
->   %0 = ItemRef #0 [..] : fn(string, usize, usize) -> string
+>   %0 = ItemRef std/rt.bytes/bytes_slice [] : fn(string, usize, usize) -> string
 >   %1 = Store [$1] %0 : ()
 >   %7 = Intrinsic ParamOwned [0:i32] : bool
 >   %8 = Drop [$0] : ()

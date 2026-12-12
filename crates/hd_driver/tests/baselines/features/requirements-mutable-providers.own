@@ -103,7 +103,7 @@ fn tick(s: string) -> usize $ Recorder:
 > app/main/tick
 >   local $0 s: string [param read]
 >   local $1 rec: &mut dyn Recorder [:= read assigned]
->   %0 = ProviderGet #0 : Recorder
+>   %0 = ProviderGet Recorder : Recorder
 >   %1 = Coerce %0 [ProviderAsRef -] : &mut dyn Recorder
 >   %2 = Store [$1] %1 : ()
 >   %14 = Intrinsic ParamOwned [0:i32] : bool
@@ -175,7 +175,7 @@ fn demo(a: string, b: string) -> usize:
 >   %57 = With [Recorder %20] %56 : ()
 >   %58 = Drop [%20] : ()
         _ := tick(a)
->   %22 = ProviderGet #171 : Recorder
+>   %22 = ProviderGet Recorder : Recorder
 >   %23 = Coerce %22 [ProviderAsRef -] : &mut dyn Recorder
 >   %24 = Store [$10] %23 : ()
 >   %25 = Read borrow [*$10] : Recorder
@@ -194,7 +194,7 @@ fn demo(a: string, b: string) -> usize:
 >   %38 = Scope %37 [] : usize
 >   %56 = Block - : ()
         _ := tick(b)
->   %39 = ProviderGet #100 : Recorder
+>   %39 = ProviderGet Recorder : Recorder
 >   %40 = Coerce %39 [ProviderAsRef -] : &mut dyn Recorder
 >   %41 = Store [$8] %40 : ()
 >   %42 = Read borrow [*$8] : Recorder

@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32)
-    ;; 27 |     read(&source_record(59).items["key"])
+    ;; 25 |     read(&source_record(59).items["key"])
     global.get $stack
     global.get $stack_limit
     i32.sub

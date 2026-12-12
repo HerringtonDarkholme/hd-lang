@@ -1,9 +1,9 @@
 # @dump: own wat
 # @build: dev | release
 # @helpers: app/main/add
-# expected: the read goes through a borrowed temporary of the inner list,
-# so both uniqueness checks stay before the store, and the store checks the
-# inner index again (#2979 left this form).
+# `rows[row].cells[at] += amount` takes the row's address from `index_mut`,
+# then the cell's from a second `index_mut` on the row's list, and reads
+# and stores through the cell's address: each index is checked once.
 struct Row:
     cells: List[i32] = [0, 0]
 

@@ -4,7 +4,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $write (param $xs i32) (param $n i32) (local $t0 i32) (local $i i32)
-    ;; 9 |     for i in 0..n:
+    ;; 10 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -18,10 +18,10 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 10 |         grow(xs)
+    ;; 11 |         grow(xs)
         local.get $xs
         call $grow
-    ;; 11 |         xs[i] = i
+    ;; 12 |         xs[i] = i
         local.get $i
         local.get $xs
         i32.load $heap offset=8
@@ -43,7 +43,7 @@
         i32.add
         local.get $i
         i32.store $heap
-    ;; 9 |     for i in 0..n:
+    ;; 10 |     for i in 0..n:
         br 0
       end
     end

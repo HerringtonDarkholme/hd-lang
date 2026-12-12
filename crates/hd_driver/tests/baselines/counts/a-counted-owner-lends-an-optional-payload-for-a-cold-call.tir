@@ -37,7 +37,7 @@ fn call() -> i32:
 >   %3 = Store [$1] %2 : ()
 >   %12 = Block %10 : i32
     let callback: fn((&i32)?) -> i32 = read
->   %4 = ItemRef #3 [..] : fn(&i32?) -> i32
+>   %4 = ItemRef app/main/read [] : fn(&i32?) -> i32
 >   %5 = Store [$2] %4 : ()
     callback(.Some(owner))
 >   %6 = Read [$2] : fn(&i32?) -> i32

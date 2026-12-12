@@ -31,7 +31,7 @@ fn unbound(u: User) -> usize:
 > app/main/unbound
 >   local $0 u: User [param read]
 >   local $1 f: fn(User) -> usize [:= read assigned]
->   %0 = ItemRef #0 [..] : fn(User) -> usize
+>   %0 = ItemRef app/main/impl User.name_len [] : fn(User) -> usize
 >   %1 = Store [$1] %0 : ()
 >   %5 = Block %4 : usize
     f(u)

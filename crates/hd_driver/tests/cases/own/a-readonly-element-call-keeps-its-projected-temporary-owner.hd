@@ -2,11 +2,9 @@
 # @build: v8 release
 # `ref.elem.access.live` and `ref.dep.temporary`: an element reference
 # keeps the actual temporary record containing its collection alive.
-# #1379: a read-only element call keeps the original projected read live;
-# omitting its COW check must omit the matching re-read plan too.
+# #1379: a read-only element call keeps the original projected read live.
 # #3037: `read` only reads, so it is inlined; its parameter's binding keeps
-# the address read-only (no Map check), and its `replacement` release now
-# shows in `probe`.
+# the address read-only, and its `replacement` release shows in `probe`.
 # expected: hold one Record owner through `read`; borrow its items field
 # without copying the projected collection header.
 struct Record:

@@ -1,16 +1,12 @@
 # @dump: stdout
 # @build: dev | checked | release | release checked
-# Carried uniqueness (#2919) never removes copy-on-write. Each function
-# updates a list in two loops, so the second loop's check is carried
-# from the first's, or kept where something between may add an owner.
-# The clones the caller still holds keep their values: a clone taken
-# between the loops (`copy_between`), a caller's list cloned before the
-# change (`shared_arg`), a zero-trip first loop whose check never ran
-# (`zero_trip`), and an outer loop whose second round skips the first
-# loop after its first round shared the list (`rounds`). `Grid.spread`
-# is plb2-sudoku's `update_rev`: the proofs put a conditional between
-# its carried check and its loop, which the checked builds' verifier
-# accepts; the caller's copy `sc0` keeps its values.
+# Each function updates a list through `&mut` in two loops, and the
+# clones the caller holds keep their values: a clone taken between the
+# loops (`copy_between`), a caller's list cloned before the change
+# (`shared_arg`), a zero-trip first loop (`zero_trip`), and an outer loop
+# whose second round skips the first loop after its first round cloned
+# the list (`rounds`). `Grid.spread` is plb2-sudoku's `update_rev`; the
+# caller's clone `sc0` keeps its values.
 struct Grid:
     columns: List[List[usize]]
 

@@ -1,8 +1,9 @@
 # @dump: stdout wat counts
 # @build: dev | wasmtime release | wasmtime release checked | v8 release
-# expected: AOT embeds the count-one guard; checked/V8 retain the helper.
-# An empty buffer still takes the ordinary path; `saved` and `snapshot`
-# are clones, so the changed buffers stay unique.
+# expected: a change through `&mut` writes the list or map in place with
+# no guard. `saved` and `snapshot` are clones with buffers of their own,
+# so they keep their values; an empty list takes the push's ordinary
+# path, and a vacant map inserts.
 use std.meta.inline
 use std.testing.assert
 

@@ -3,10 +3,9 @@
 # @build: v8 release
 # Feature: a loop over a list behind a reference that passes each element
 # on to a call that may write (spec/lang/06-control-flow.md flow.for.ref; bench plugins walk).
-# The `&` loop pins the list once (#1399 9k): one count of the buffer over
-# the loop, no per-round uniqueness test, and `walk(*child, sink)` lends the
-# child with no count. `keep` stores the pointer it takes, so `save`'s call
-# still retains each child: the stored pointer outlives the loop's pin.
+# The `&` loop takes no count of the list or its buffer, and
+# `walk(*child, sink)` lends the child with no count. `keep` stores the
+# pointer it takes, so `save`'s call retains each child.
 pub struct Node:
     pub value: i64
     pub children: List[*Node]

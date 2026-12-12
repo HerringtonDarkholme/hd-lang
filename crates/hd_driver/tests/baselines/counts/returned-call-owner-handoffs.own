@@ -7,7 +7,7 @@ app/main/temporary_handoff
   %2 = Call app/main/identity[] (%1) : string
   %3 = Retain %2 Value #0 : ()
   %4 = Block %2 : string
-  %5 = ItemRef #12 [..] : fn(string) -> string
+  %5 = ItemRef app/main/identity [] : fn(string) -> string
   %6 = Read borrow [$1] : string
   %7 = Call app/main/indirect[] (%5, %6) : string
   %8 = Retain %7 Operation operand 0 #0 : ()

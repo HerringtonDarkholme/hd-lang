@@ -25,7 +25,7 @@ fn ask() -> usize $ Namer:
     $.use(Namer).name().len()
 > app/main/ask
 >   local $0 $ref: string [read assigned mutated]
->   %0 = ProviderGet #0 : Namer
+>   %0 = ProviderGet Namer : Namer
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Namer
 >   %2 = Read borrow [*%1] : Namer
 >   %3 = Drop [%1] : ()
@@ -75,7 +75,7 @@ fn install(s: string) -> usize:
 >   %38 = With [Namer %18] %37 : usize
 >   %39 = Drop [%18] : ()
         ask()
->   %20 = ProviderGet #41 : Namer
+>   %20 = ProviderGet Namer : Namer
 >   %21 = Coerce %20 [ProviderAsRef -] : &dyn Namer
 >   %22 = Read borrow [*%21] : Namer
 >   %23 = Drop [%21] : ()

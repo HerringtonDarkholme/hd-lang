@@ -105,7 +105,7 @@ fn generic_reads(s: string) -> usize:
 fn adapter() -> fn(string) -> string:
     ident
 > app/main/adapter
->   %0 = ItemRef #0 [..] : fn(string) -> string
+>   %0 = ItemRef app/main/ident [] : fn(string) -> string
 >   %1 = Block %0 : fn(string) -> string
 >   summary kept []
 

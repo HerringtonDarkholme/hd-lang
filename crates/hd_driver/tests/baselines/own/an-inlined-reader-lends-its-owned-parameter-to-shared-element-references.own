@@ -4,10 +4,9 @@
 # @build: dev | release | release checked
 # An owned list parameter that only inlined readers address is lent: no
 # count is taken, as nothing in the body can write the caller's list. A
-# shared reference to an element behind the lent address reads only;
-# after the ownership passes any uniqueness an element reference needs
-# is an `IsUnique` of its own, so the verifier's external-write scan
-# skips shared references, as the lending decision does.
+# shared reference to an element behind the lent address reads only, so
+# the verifier's external-write scan skips shared references, as the
+# lending decision does.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -675,7 +674,7 @@ pub fn main() -> void $ Console:
 >   %40 = FlagClear [$2] #5 : ()
 >   %41 = Read move [$2] : List[i32]
 >   %42 = Intrinsic Empty [] : ()
->   %43 = ItemRef #159 [..] : fn() -> ()
+>   %43 = ItemRef app/main/nothing [] : fn() -> ()
 >   %44 = Call app/main/after_call[] (%41, %43) : i32
 >   %44 keeps %43
 >   %45 = Prim Conv [%44] : i64
@@ -704,10 +703,9 @@ pub fn main() -> void $ Console:
 # @build: dev | release | release checked
 # An owned list parameter that only inlined readers address is lent: no
 # count is taken, as nothing in the body can write the caller's list. A
-# shared reference to an element behind the lent address reads only;
-# after the ownership passes any uniqueness an element reference needs
-# is an `IsUnique` of its own, so the verifier's external-write scan
-# skips shared references, as the lending decision does.
+# shared reference to an element behind the lent address reads only, so
+# the verifier's external-write scan skips shared references, as the
+# lending decision does.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -1441,7 +1439,7 @@ pub fn main() -> void $ Console:
 >   %81 = FlagClear [$2] #35 : ()
 >   %82 = Read move [$2] : List[i32]
 >   %83 = Intrinsic Empty [] : ()
->   %84 = ItemRef #159 [..] : fn() -> ()
+>   %84 = ItemRef app/main/nothing [] : fn() -> ()
 >   %85 = Call app/main/after_call[] (%82, %84) : i32
 >   %86 = Retain %85 Operation operand 1 #0 : ()
 >   %87 = Drop [%84] : ()
@@ -1566,10 +1564,9 @@ pub fn main() -> void $ Console:
 # @build: dev | release | release checked
 # An owned list parameter that only inlined readers address is lent: no
 # count is taken, as nothing in the body can write the caller's list. A
-# shared reference to an element behind the lent address reads only;
-# after the ownership passes any uniqueness an element reference needs
-# is an `IsUnique` of its own, so the verifier's external-write scan
-# skips shared references, as the lending decision does.
+# shared reference to an element behind the lent address reads only, so
+# the verifier's external-write scan skips shared references, as the
+# lending decision does.
 use std.meta.inline
 
 struct View[T, 'a]:
@@ -2303,7 +2300,7 @@ pub fn main() -> void $ Console:
 >   %81 = FlagClear [$2] #35 : ()
 >   %82 = Read move [$2] : List[i32]
 >   %83 = Intrinsic Empty [] : ()
->   %84 = ItemRef #159 [..] : fn() -> ()
+>   %84 = ItemRef app/main/nothing [] : fn() -> ()
 >   %85 = Call app/main/after_call[] (%82, %84) : i32
 >   %86 = Retain %85 Operation operand 1 #0 : ()
 >   %87 = Drop [%84] : ()
