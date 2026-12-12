@@ -58,10 +58,12 @@ tests:
             "1969-12-31 23:59:59",
             "2000-01-01 00:00:00",
         ]:
-            for from in offsets:
+            for from_ref in &offsets:
+                from := *from_ref
                 base := DateTime::parse(text, "%F %T").expect("valid")
                 start := DateTime { ...base, nanosecond: 999999999, offset: at(from) }
-                for to in offsets:
+                for to_ref in &offsets:
+                    to := *to_ref
                     moved := start.to_offset(at(to)).expect("in range")
                     assert_equal(moved.offset, at(to))
                     assert_equal(moved.nanosecond, 999999999)

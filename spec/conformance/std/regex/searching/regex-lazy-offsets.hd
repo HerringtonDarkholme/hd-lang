@@ -7,7 +7,7 @@ use std.testing.{assert, assert_equal}
 fn next_ab(start: usize) -> usize?:
     if start <= 2: .Some(2) else if start <= 9: .Some(9) else: .None
 
-fn retained(regex: Regex) -> Captures:
+fn retained(regex: &Regex) -> Captures:
     let mut cursor = regex.captures_all("a b")
     first := cursor.next().expect("first")
     second := cursor.next().expect("second")
@@ -25,7 +25,10 @@ tests:
             expected := next_ab(start)
             assert_equal(regex.find_at(text, start).map(fn(found): found.start), expected)
             groups := regex.captures_at(text, start)
-            assert_equal(groups.map(fn(found): found.get(0).expect("whole").start), expected)
+            assert_equal(
+                groups.as_ref().map(fn(found): found.get(0).expect("whole").start),
+                expected,
+            )
             match groups:
                 .Some(found) =>
                     assert_equal(found.get(0), found.get(1))
@@ -83,7 +86,7 @@ tests:
 
     it("yielded capture snapshots survive advancing and dropping their cursor"):
         regex := Regex::new("(a)|(b)").expect("pattern")
-        first := retained(regex)
+        first := retained(&regex)
         _ := regex.captures("b")
         assert_equal(first.get(1).expect("retained group").text, "a")
 
