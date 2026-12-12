@@ -936,9 +936,9 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
     # (r-std-testing.arbitrary.derive.simplest). With no such variant the
     # type has no finite value (r-std-testing.arbitrary.derive.no-finite,
     # .no-finite.data).
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], NoFiniteValue]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], NoFiniteValue]:
         let simplest: usize? = .None
-        for v in &choices:
+        for v in choices:
             if simplest.is_none():
                 match v.info.self_ref:
                     .Required => pass
@@ -949,7 +949,7 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
         let mut ordered: List[Variant[S]] = [choices[first]]
         for v in choices:
             if v.info.index != first:
-                ordered.push(v)
+                ordered.push(*v)
         if ordered.len() == 1 || self.c.recursive_spent():
             return .Ok(ordered[0])
         .Ok(ordered[self.c.int(0..=ordered.len() - 1)])

@@ -30,15 +30,15 @@ struct Zeroes[S]:
 impl[S] Source[S] for Zeroes[S]:
     type Error = never
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], never]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], never]:
         .Ok(choices[0])
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        position := members.infos[self.at].position
         self.at = self.at + 1
-        .Ok(members.at(info.position))
+        .Ok(members.at(position))
 
     fn member[F < Zero](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::zero())

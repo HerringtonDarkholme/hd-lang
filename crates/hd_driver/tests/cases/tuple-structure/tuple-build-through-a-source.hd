@@ -17,7 +17,7 @@ struct Filler[S]:
 impl[S] Source[S] for Filler[S]:
     type Error = never
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], never]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], never]:
         .Ok(choices[0])
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:

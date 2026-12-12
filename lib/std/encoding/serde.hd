@@ -1562,7 +1562,7 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
         _ := self.input.begin_data(self.facts.clone(), [choice.info.clone()])?
         .Ok(choice)
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], R::Error]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], R::Error]:
         if !self.facts.items.is_empty():
             match enum_tagging(&self.facts):
                 .Some(.Untagged) =>
@@ -1595,16 +1595,16 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
         let mut infos: List[VariantInfo] = []
         let any_variant_rename = false
         if self.facts.items.is_empty():
-            for choice in &choices:
+            for choice in choices:
                 if variant_has_rename(&choice.info):
                     any_variant_rename = true
                     break
         if self.facts.items.is_empty() && !any_variant_rename:
-            for choice in &choices:
+            for choice in choices:
                 # The reader owns this metadata and later field visits still need it.
                 infos.push(choice.info.clone())
         else:
-            for choice in &choices:
+            for choice in choices:
                 infos.push(wire_variant(&choice.info, &self.facts))
         # The reader owns this metadata and later field visits still need it.
         index := self.input.begin_variant(self.facts.clone(), infos)?
@@ -2104,10 +2104,10 @@ impl[S] Source[S] for MapKeySource[S]:
             return .Ok(choice)
         .Err(false)
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], bool]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], bool]:
         for choice in choices:
             if choice.info.name == self.name:
-                return .Ok(choice)
+                return .Ok(*choice)
         .Err(false)
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, bool]:
@@ -2446,7 +2446,7 @@ struct TupleReader[S, R < Deserializer, 'a]:
 impl['a, S, R < Deserializer] Source[S] for TupleReader[S, R, 'a]:
     type Error = R::Error
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], R::Error]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], R::Error]:
         .Ok(choices[0])
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, R::Error]:

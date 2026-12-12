@@ -79,6 +79,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   To share one list between two holders, box it (`*mut List[T]`), and
   lend it to a call with `&List[T]` or `&mut List[T]`.
 
+- `std.meta.Source.variant` borrows its directory: its parameter is
+  `choices: &List[Variant[S]]`, not `choices: List[Variant[S]]`
+  (`annot.build.variant-directory`). A custom `Source` changes the
+  signature; `choices[i]` reads as before, and a loop over `choices`
+  yields `&Variant[S]`, so return `*choice`.
+
 - List and map indexing goes through `Index` and `IndexMut` as for any
   type, so an element reference borrows its whole collection
   (`ref.elem.access.index`). While `&mut xs[i]` is live, any other use of

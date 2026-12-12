@@ -698,7 +698,7 @@ struct CliSource[S]:
 impl[S] Source[S] for CliSource[S]:
     type Error = CliError
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], CliError]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], CliError]:
         if choices.len() == 1 && choices[0].info.of_data:
             return .Ok(choices[0])
         arg := scalar_arg(self.arg.clone())
@@ -710,7 +710,7 @@ impl[S] Source[S] for CliSource[S]:
                 if cli_name(choice.info.name) == name:
                     self.parsed = child
                     self.command_payload = true
-                    return .Ok(choice)
+                    return .Ok(*choice)
             return .Err(.UnknownCommand(name))
         value := match self.parsed.clone().value(arg.name):
             .Some(value) => value
@@ -719,7 +719,7 @@ impl[S] Source[S] for CliSource[S]:
         for choice in choices:
             name := cli_name(choice.info.name)
             if name == value:
-                return .Ok(choice)
+                return .Ok(*choice)
             names.push(name)
         .Err(.InvalidValue(arg.name, "expected ${names.join(" or ")}, got $value"))
 

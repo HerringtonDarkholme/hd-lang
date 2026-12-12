@@ -20,7 +20,7 @@ struct Recorder:
 impl[S] Source[S] for Recorder:
     type Error = string
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], string]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], string]:
         .Ok(choices[self.pick])
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, string]:

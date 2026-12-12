@@ -560,7 +560,7 @@ fn helper_ret(cx: &Cx<'_, '_>, mode: Handles, h: Handle) -> Ty {
         HandleKind::Variant => g.variant_ty(),
         HandleKind::Field(_) => g.handle_ty(param(names, h.def, 1)),
         HandleKind::Members => g.members_ty(),
-        HandleKind::Choices => g.adt(names.known.list, &[g.variant_ty()]),
+        HandleKind::Choices => g.choices_ty(),
     }
 }
 
@@ -877,7 +877,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     /// One variant directory per derived type, rather than per build.
     fn choices(&mut self) -> Ref {
         let owner = self.handles.owner(self.names);
-        let ty = self.adt(self.names.known.list, &[self.variant_ty()]);
+        let ty = self.choices_ty();
         let def = hidden_method(self.names, owner, "choices");
         self.handle_call(
             owner,
@@ -897,7 +897,17 @@ impl<'a, 'n> Gen<'a, 'n> {
             handles.push(self.variant_handle(v));
         }
         let ty = self.adt(self.names.known.list, &[self.variant_ty()]);
-        self.new_list(ty, &handles)
+        let list = self.new_list(ty, &handles);
+        self.static_ref(list, self.choices_ty())
+    }
+
+    /// The variant directory's type `*List[Variant[S]]`: a reference to
+    /// the list in static data, which every build lends to its source's
+    /// `variant` (`annot.build.enum-variant`), so no build copies or counts
+    /// it.
+    fn choices_ty(&self) -> Ty {
+        let list = self.adt(self.names.known.list, &[self.variant_ty()]);
+        self.names.pool.reference(list, false, true)
     }
 
     fn std(&self, name: &str) -> DefId {
@@ -1909,7 +1919,15 @@ impl<'a, 'n> Gen<'a, 'n> {
                 self.build_variant(v, src, ret)
             }
             _ => {
-                let choices = self.choices();
+                let directory = self.choices();
+                let list = self.adt(names.known.list, &[self.variant_ty()]);
+                let place = self.b.place(&Place {
+                    root: PlaceRoot::Value(directory),
+                    proj: vec![Proj::Deref],
+                });
+                let choices = self
+                    .b
+                    .emit(Tag::Ref, place, ref_word::LOCAL, self.shared(list), SYN);
                 let r = self.protocol_call(names.known.source, "variant", src, &[], &[choices]);
                 let chosen = self.try_value(r, ret);
                 let path = [

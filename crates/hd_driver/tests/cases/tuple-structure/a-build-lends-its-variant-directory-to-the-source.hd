@@ -1,0 +1,19 @@
+# @dump: stdout
+# @build: dev | checked | release checked
+# `build` lends the variant directory to the source's `variant`
+# (`annot.build.variant-directory`): the directory is one list in static
+# data, so a build neither copies nor counts it. Each clone below builds
+# through it; the checked builds fail on a double release or a leak.
+use std.collections.Set
+
+pub fn main() -> void $ Console:
+    let mut units: Map[i32, void] = {}
+    units[1] = ()
+    let mut pairs: Map[i32, (i32, i32)] = {}
+    pairs[1] = (2, 3)
+    let set: Set[i32] = [1, 2].into_iter().collect()
+    let mut total = 0
+    for _ in 0..3:
+        total += units.clone().len() + set.clone().len()
+        total += usize(pairs.clone()[1]._1)
+    println("$total")

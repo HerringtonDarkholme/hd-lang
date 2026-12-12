@@ -28,15 +28,15 @@ struct Counter:
 impl[S] Source[S] for Counter:
     type Error = string
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], string]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], string]:
         .Ok(choices[choices.len() - 1])
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, string]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        position := members.infos[self.at].position
         self.at = self.at + 1
-        .Ok(members.at(info.position))
+        .Ok(members.at(position))
 
     fn member[F < FromNum](&mut self, h: Field[S, F], previous: F?) -> Result[F, string]:
         self.next = self.next + 1

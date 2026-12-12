@@ -35,7 +35,7 @@ struct Partial[S]:
 impl[S] Source[S] for Partial[S]:
     type Error = string
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], string]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], string]:
         .Ok(choices[0])
 
     # Names the member at position 1 once, then ends.

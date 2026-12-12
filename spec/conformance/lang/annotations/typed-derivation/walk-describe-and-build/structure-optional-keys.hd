@@ -11,7 +11,7 @@ struct Sparse[S]:
 impl[S] Source[S] for Sparse[S]:
     type Error = string
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], string]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], string]:
         let index: usize = choices[0].info.index
         assert_equal(index, 0, reason="variant indices are usize")
         .Ok(choices[0])

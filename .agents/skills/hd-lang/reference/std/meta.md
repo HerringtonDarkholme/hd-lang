@@ -674,7 +674,7 @@ See [annot.structure.decl](spec/lang/14-annotations.md#r-annot.structure.decl).
 pub trait Source[S]:
     type Error
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], Self::Error]
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], Self::Error]
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
     fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
     fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]

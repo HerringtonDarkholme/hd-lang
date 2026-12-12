@@ -509,10 +509,10 @@ struct CloneSource[S, 'a]:
 impl['a, S] Source[S] for CloneSource[S, 'a]:
     type Error = never
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], never]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], never]:
         for choice in choices:
             if choice.holds(self.old):
-                return .Ok(choice)
+                return .Ok(*choice)
         panic("a value holds one of its type's variants")
 
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:

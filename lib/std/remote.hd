@@ -992,7 +992,7 @@ impl['a, S] Source[S] for WireTake[S, 'a]:
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], void]:
         .Ok(choice)
 
-    fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], void]:
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], void]:
         if choices.len() == 1 && choices[0].info.of_data:
             return .Ok(choices[0])
         match self.input.leb():
