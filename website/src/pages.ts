@@ -74,6 +74,7 @@ const STD_CHAPTERS: readonly [module: string, title: string][] = [
   ["io", "Io"],
   ["iter", "Iterators"],
   ["json", "Json"],
+  ["mem", "Mem"],
   ["net", "Net"],
   ["num", "Num"],
   ["ops", "Ops"],
