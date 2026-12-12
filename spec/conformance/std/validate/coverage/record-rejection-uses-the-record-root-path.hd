@@ -16,7 +16,7 @@ impl Validate for Bag by Structure
 
 pub fn main() -> void:
     error := Bag { pairs: [Pair { low: 9, high: 1 }] }.validated().err().expect("invalid")
-    issues := error.issues()
+    issues := error.clone().issues()
     assert_equal(issues[0].problem.code, "order", reason="custom stable code")
     assert_equal(
         error.to_string(),

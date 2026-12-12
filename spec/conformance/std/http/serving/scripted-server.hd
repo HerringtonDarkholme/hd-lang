@@ -16,7 +16,7 @@ pub struct Todo:
 struct NewTodo:
     title: string
 
-pub trait Store:
+pub trait Store < ?Copy:
     fn get!(&mut self, id: string) -> Todo?
     fn put!(&mut self, todo: Todo) -> void
     fn next_id!(&mut self) -> string

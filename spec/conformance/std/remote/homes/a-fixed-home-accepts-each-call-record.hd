@@ -34,7 +34,7 @@ struct Gateway:
 
 impl Http for Gateway:
     fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError]:
-        .Ok(http_handler!(*request, &mut *self.server))
+        .Ok(http_handler!((*request).clone(), &mut *self.server))
 
 pub fn main!() -> void:
     random := SeededRandom::new(7)
