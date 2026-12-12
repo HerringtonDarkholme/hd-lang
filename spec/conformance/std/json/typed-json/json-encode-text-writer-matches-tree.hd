@@ -103,7 +103,7 @@ fn old_encode[T < Serialize](value: T) -> string:
 # Where encode, Display, or pretty differ from the old renderer, or "".
 fn disagreement[T < Serialize](value: T) -> string:
     tree := to_json(value).expect("JSON value is writable")
-    expected := old_text(tree.clone(), false)
+    expected := old_text(tree, false)
     now := encode(value).expect("JSON value is writable")
     if now != expected:
         return "encode: new ${debug(now)}, old ${debug(expected)}"
