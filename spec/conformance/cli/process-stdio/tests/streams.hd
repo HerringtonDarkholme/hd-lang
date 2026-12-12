@@ -10,7 +10,7 @@ struct State:
     finished: bool = false
 
 fn execute!(state: &mut State, log: Path) -> void $ Process:
-    output := hd_run!(*Command::new("child").stdout(.Append(log)).stderr(.Append(log)))
+    output := hd_run!(Command { program: "child", stdout: .Some(.Append(log)), stderr: .Some(.Append(log)) })
     assert_equal(output.stdout, "")
     assert_equal(output.stderr, "")
     assert_equal(output.status, +7)
