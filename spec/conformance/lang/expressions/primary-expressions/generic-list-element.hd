@@ -5,7 +5,7 @@ fn first[T](items: List[T]) -> T:
 
 fn main() -> i32:
     numbers := [+40, 2]
-    first(numbers) + numbers[numbers.len() - 1]
+    first(numbers.clone()) + numbers[numbers.len() - 1]
 
 tests:
     use std.testing.assert_equal

@@ -1,4 +1,4 @@
-trait Container[T]:
+trait Container[T] < ?Copy:
     pass
 
 struct Wrapper[T]:

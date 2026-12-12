@@ -29,7 +29,7 @@ impl Shift:
         xs.iter().map(fn(x: i32) -> i32: x + self.offset).collect()
 
 fn count(xs: List[i32], c: &Counter) -> i32:
-    let total: i32 = xs.iter()
+    let total: i32 = xs.clone().iter()
         .filter(fn(x: &i32) -> bool: x > c.n)
         .map(fn(x: i32) -> i32: x * c.n)
         .sum()

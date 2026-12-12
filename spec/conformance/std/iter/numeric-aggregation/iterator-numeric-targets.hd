@@ -35,7 +35,7 @@ impl Sum[string] for Joined:
         Joined { value: value }
 
 fn totals[T < Num](items: List[T]) -> (T, T):
-    (items.iter().sum(), items.iter().product())
+    (items.clone().iter().sum(), items.iter().product())
 
 tests:
     use std.testing.assert_equal

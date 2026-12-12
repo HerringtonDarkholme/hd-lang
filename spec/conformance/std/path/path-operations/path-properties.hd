@@ -50,7 +50,7 @@ fn reference_parent(text: string) -> string?:
     parts := reference_parts(text)
     if parts.len() == 0:
         return .None
-    .Some(reference_render(parts, parts.len() - 1, text.starts_with("/")))
+    .Some(reference_render(parts.clone(), parts.len() - 1, text.starts_with("/")))
 
 fn reference_file(text: string) -> Piece?:
     parts := reference_parts(text)

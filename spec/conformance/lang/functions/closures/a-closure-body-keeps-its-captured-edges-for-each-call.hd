@@ -9,7 +9,7 @@ fn word(i: i32) -> string:
     "held$i"
 
 @cold
-fn keep[T < 'static](value: T) -> fn() -> T:
+fn keep[T < ?Copy & 'static](value: T) -> fn() -> T:
     fn() -> T: value
 
 @cold
@@ -40,7 +40,7 @@ pub fn main!() -> void:
     shared_value := box(Named { text: original })
     assert_equal(keep(shared_value)().text, "held7")
     items := [original]
-    assert_equal(keep(items)().len(), 1)
+    assert_equal(keep(items.clone())().len(), 1)
     assert_equal(items[0], "held7")
     assert_equal(shared_value.text, "held7")
     assert_equal(shared!(), 12)

@@ -12,7 +12,7 @@ fn last(n: *Node) -> *Node:
     n
 
 fn through_let(n: *Node) -> *Node:
-    kids := n.kids
+    kids := n.kids.clone()
     for k in kids:
         return through_let(k)
     n

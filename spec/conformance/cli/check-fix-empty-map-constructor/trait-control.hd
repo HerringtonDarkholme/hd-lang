@@ -1,4 +1,4 @@
-trait Empty:
+trait Empty < ?Copy:
     fn new() -> Map[string, i32]
 impl Empty for Map[string, i32]:
     fn new() -> Map[string, i32]:

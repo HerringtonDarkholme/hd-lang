@@ -16,13 +16,13 @@ fn ring(name: string, shared: List[string]) -> *mut Ring:
     box(Ring { name: name, tag: "static", shared: shared, empty: [], step: double, next: .None })
 
 fn collected_ring(shared: List[string]) -> void:
-    first := ring("first", shared)
+    first := ring("first", shared.clone())
     second := ring("second", shared)
     first.next = .Some(second)
     second.next = .Some(first)
 
 fn make_cycle(n: i32, shared: List[string]) -> i32:
-    first := ring("first " + n.to_string(), shared)
+    first := ring("first " + n.to_string(), shared.clone())
     second := ring("second " + n.to_string(), shared)
     first.next = .Some(second)
     second.next = .Some(first)

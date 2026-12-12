@@ -54,7 +54,7 @@ pub fn main() -> void $ Console:
         box(Email { address: "a@example.com" }),
         box(Pager { number: 1 }),
     ]
-    for line in broadcast(all, "up"):
+    for line in broadcast(all.clone(), "up"):
         println(line)
     for target in targets(all):
         println(target)

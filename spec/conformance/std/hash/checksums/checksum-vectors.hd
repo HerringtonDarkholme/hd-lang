@@ -19,7 +19,7 @@ fn chunk_ok(kind: List[u8], data: List[u8], stored: u32) -> bool:
 
 fn check_values() -> (u32, u32):
     let digits: List[u8] = "123456789".bytes().collect()
-    (crc32(digits), adler32(digits))
+    (crc32(digits.clone()), adler32(digits))
 
 tests:
     use std.testing.{assert, assert_equal}

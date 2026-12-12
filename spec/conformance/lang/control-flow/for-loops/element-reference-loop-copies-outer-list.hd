@@ -3,6 +3,6 @@
 fn copy_in_loop(a: &mut List[List[i32]]) -> List[List[i32]]:
     let mut kept: List[List[i32]] = []
     for p in &mut a[0]:
-        kept = *a # diagnostic: conflicting-access
+        kept = (*a).clone() # diagnostic: conflicting-access
         *p = 9
     kept

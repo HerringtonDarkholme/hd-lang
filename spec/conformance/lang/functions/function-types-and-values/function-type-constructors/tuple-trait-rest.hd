@@ -2,7 +2,7 @@
 # expect: accept
 use std.ops.Tuple
 
-fn arity[T < Tuple](value: T) -> i32:
+fn arity[T < ?Copy & Tuple](value: T) -> i32:
     0
 
 fn check(t: (i32, List[i32]...), only: (List[string]...,)) -> i32:

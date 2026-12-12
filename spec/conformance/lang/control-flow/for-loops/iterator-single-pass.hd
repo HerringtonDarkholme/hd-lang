@@ -3,7 +3,7 @@
 
 fn main() -> i32:
     values := [+1, 2, 3, 4]
-    let mut source = values.iter()
+    let mut source = values.clone().iter()
     let first = +0
     for value in &mut source:
         first = first + value

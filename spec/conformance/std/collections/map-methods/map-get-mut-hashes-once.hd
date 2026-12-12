@@ -28,7 +28,7 @@ pub fn main() -> void:
         let mut values: Map[Key, usize] = {}
         for index in 0..width:
             values[Key { value: index, calls }] = index
-        saved := values
+        saved := values.clone()
         calls.count = 0
         calls.comparisons = 0
         for index in 0..width:

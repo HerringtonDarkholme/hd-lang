@@ -12,8 +12,8 @@ fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
 fn mixed(xs: List[string]) -> usize:
     let total: usize = 0
     for _ in 0..3:
-        each(xs, fn(x: string) -> void: total += x.len())
-    each(xs, fn(x: string) -> void: total += x.len())
+        each(xs.clone(), fn(x: string) -> void: total += x.len())
+    each(xs.clone(), fn(x: string) -> void: total += x.len())
     total
 
 pub fn main() -> void $ Console:

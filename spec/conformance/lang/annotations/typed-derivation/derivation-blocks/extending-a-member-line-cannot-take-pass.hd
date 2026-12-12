@@ -2,7 +2,7 @@
 # Spec 14 Member Lines: annot.line.right.error.
 use std.meta.{Structure, Field, Variant, Walker}
 
-trait Show:
+trait Show < ?Copy:
     fn show(self) -> string
 
 impl Show for i64:

@@ -33,5 +33,5 @@ pub fn main() -> void $ Console:
     }
     lines := ["x1", "b", "x1"]
     for k in 0..4:
-        n := lines.iter().filter(fn(line): *line == wide.a && wide.e[0] == "qr").count()
+        n := lines.clone().iter().filter(fn(line): *line == wide.a && wide.e[0] == "qr").count()
         println("$k $n ${wide.a} ${wide.e[0]}")

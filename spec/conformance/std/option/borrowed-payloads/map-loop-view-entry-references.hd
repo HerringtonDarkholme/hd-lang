@@ -4,7 +4,7 @@ use std.testing.assert_equal
 
 pub fn main() -> void:
     let mut wrapped: Option[Map[string, usize]] = .Some({ "a": 1, "b": 2 })
-    snapshot := wrapped
+    snapshot := wrapped.clone()
     match wrapped.as_mut():
         .Some(items) =>
             for (key, value) in &mut items:
@@ -26,7 +26,7 @@ pub fn main() -> void:
     # The same view write-back must also work without a borrowing loop,
     # including replacing the table when it grows.
     let mut direct: Option[Map[string, usize]] = .Some({ "a": 1 })
-    before := direct
+    before := direct.clone()
     match direct.as_mut():
         .Some(items) =>
             items["a"] += 1

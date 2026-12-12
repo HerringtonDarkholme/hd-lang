@@ -2,7 +2,7 @@
 # Spec 11 Providers Behind References: req.ref.install-counted; Spec 11 Reusable Contexts: req.context.create, req.context.spread.
 # expect-stdout: a b 2
 # expect-stdout: 3
-trait Log:
+trait Log < ?Copy:
     fn add!(&mut self, text: string) -> void
     fn size(&self) -> i32
 
