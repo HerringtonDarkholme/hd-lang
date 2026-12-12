@@ -75,7 +75,7 @@ impl Serializer for Sink:
         self.add("end-variant")
 
 # Writes value into a sink with room calls, and gives the result and the log.
-fn write[T < Serialize](value: T, room: i32) -> (Result[void, string], string):
+fn write[T < ?Copy & Serialize](value: T, room: i32) -> (Result[void, string], string):
     let mut out = Sink { room: room, log: "" }
     result := value.serialize(&mut out)
     (result, out.log)
@@ -111,7 +111,7 @@ tests:
         let stock: Map[string, u32] = { "pen": 4, "ink": 0 }
         keys := stock.keys().collect::[List[string]]()
         assert_equal(
-            write(stock, +3),
+            write(&stock, +3),
             (.Err("full at key:${keys[1]}"), "map:2 key:${keys[0]} uint:${stock[keys[0]]}"),
             reason="no value after the key; entries go in the map's iteration order",
         )

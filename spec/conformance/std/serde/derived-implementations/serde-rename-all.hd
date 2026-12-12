@@ -154,7 +154,7 @@ tests:
             lookup_by_id: { "raw_key": 1 },
         }
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             text,
             reason="streaming frame rules and raw map key",
         )

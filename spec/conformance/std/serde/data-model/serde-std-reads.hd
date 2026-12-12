@@ -139,7 +139,7 @@ impl Deserializer for Feed:
         "invalid $expected"
 
 # Reads one T, and gives the result, the call log, and how many tokens it used.
-fn read[T < Deserialize](toks: List[Tok]) -> (Result[T, string], string, usize):
+fn read[T < ?Copy & Deserialize](toks: List[Tok]) -> (Result[T, string], string, usize):
     let mut input = Feed { toks: toks, at: 0, log: "" }
     result := T::deserialize(&mut input)
     (result, input.log, input.at)

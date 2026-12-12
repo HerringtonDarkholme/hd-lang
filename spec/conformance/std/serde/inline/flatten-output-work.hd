@@ -76,7 +76,7 @@ impl Serializer for TraceWriter:
         self.open -= 1
 
 @derive(Serialize)
-struct Layer[T]:
+struct Layer[T < ?Copy]:
     @flatten()
     inner: T
 
@@ -89,7 +89,7 @@ pub fn main() -> void:
     values := {for at in 0..1000 => "key$at": i32(at)}
     let mut out1 = TraceWriter { values: [], len: 0, ends: 0, borrows: 0 }
     assert_equal(
-        (Layer { inner: values }).serialize(&mut out1),
+        (Layer { inner: values.clone() }).serialize(&mut out1),
         .Ok(()),
         reason="nested flatten succeeds",
     )

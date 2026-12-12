@@ -113,7 +113,7 @@ impl Rng:
         self.state = (self.state * 1103515245 + 12345) % 2147483648
         usize((self.state / 65536) % u64(bound))
 
-fn word(rng: &mut Rng, alphabet: List[string], size: usize) -> string:
+fn word(rng: &mut Rng, alphabet: &List[string], size: usize) -> string:
     let mut parts: List[string] = []
     for _ in 0..size:
         parts.push(alphabet[rng.below(alphabet.len())])
@@ -201,7 +201,7 @@ pub fn main() -> void $ Console:
     for round in 0..3000:
         alphabet := alphabets[round % alphabets.len()]
         size := rng.below(40)
-        text := word(&mut rng, alphabet, size)
+        text := word(&mut rng, &alphabet, size)
         needle := if rng.below(2) == 0 && text.len() > 0:
             # Cut at scalar boundaries.
             chars := text.chars().collect::[List[char]]()
@@ -210,7 +210,7 @@ pub fn main() -> void $ Console:
             [for c in chars.slice(from, to) => "$c"].join("")
         else:
             size := rng.below(8)
-            word(&mut rng, alphabet, size)
+            word(&mut rng, &alphabet, size)
         agree(text, needle, &mut failures)
         checked = checked + 1
     for failure in failures:

@@ -15,7 +15,7 @@ fn digest(bytes: List[u8]) -> u64:
     hasher.finish()
 
 # Writes `bytes` in chunks of `width`, then the rest.
-fn chunked(bytes: List[u8], width: usize) -> u64:
+fn chunked(bytes: &List[u8], width: usize) -> u64:
     let mut hasher = DefaultHasher::new()
     let mut part: List[u8] = []
     for byte in bytes:
@@ -27,7 +27,7 @@ fn chunked(bytes: List[u8], width: usize) -> u64:
     hasher.finish()
 
 # Two writes, split at `at`.
-fn split_at(bytes: List[u8], at: usize) -> u64:
+fn split_at(bytes: &List[u8], at: usize) -> u64:
     let mut first: List[u8] = []
     let mut second: List[u8] = []
     for index in 0..bytes.len():
@@ -47,13 +47,13 @@ tests:
         bytes := stream()
         whole := digest(stream())
         for width in 1..20:
-            assert_equal(chunked(bytes, width), whole, reason="chunked writes")
+            assert_equal(chunked(&bytes, width), whole, reason="chunked writes")
 
     it("every split point gives the digest of one write"):
         bytes := stream()
         whole := digest(stream())
         for at in 0..54:
-            assert_equal(split_at(bytes, at), whole, reason="two writes")
+            assert_equal(split_at(&bytes, at), whole, reason="two writes")
 
     it("typed and string writes at every offset give the digest of their bytes"):
         for padding in 0..17:

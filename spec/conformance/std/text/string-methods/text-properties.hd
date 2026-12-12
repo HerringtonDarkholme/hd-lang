@@ -36,13 +36,13 @@ fn scalar(c: &mut Choices) -> char:
         ],
     )
 
-fn text_of(chars: List[char]) -> string:
+fn text_of(chars: &List[char]) -> string:
     let text = ""
     for c in chars:
         text = text + "$c"
     text
 
-fn char_slice(chars: List[char], from: usize, to: usize) -> List[char]:
+fn char_slice(chars: &List[char], from: usize, to: usize) -> List[char]:
     let mut found: List[char] = []
     for index in from..to:
         found.push(chars[index])
@@ -60,14 +60,14 @@ fn text_cases(c: &mut Choices) -> TextCase:
     if !chars.is_empty() && c.bool():
         let start: usize = c.int(0..chars.len())
         let end: usize = c.int(start..=chars.len())
-        needle = char_slice(chars, start, end)
+        needle = char_slice(&chars, start, end)
     TextCase { chars: chars, needle: needle, replacement: c.list(5, scalar) }
 
 fn builder_cases(c: &mut Choices) -> List[List[char]]:
     c.list(12, fn(inner: &mut Choices) -> List[char]: inner.list(12, scalar))
 
 # Straight byte-by-byte search; no production find, split, replace or matcher.
-fn find_from(bytes: List[u8], needle: List[u8], start: usize) -> usize?:
+fn find_from(bytes: &List[u8], needle: &List[u8], start: usize) -> usize?:
     if needle.is_empty():
         return .Some(start)
     if needle.len() > bytes.len():
@@ -100,7 +100,7 @@ fn split_model(text: string, separator: string) -> List[string]:
     let mut parts: List[string] = []
     let start: usize = 0
     while true:
-        match find_from(bytes, needle, start):
+        match find_from(&bytes, &needle, start):
             .Some(at) =>
                 parts.push(text.slice(start, at))
                 start = at + needle.len()
@@ -123,13 +123,13 @@ fn replace_model(text: string, old: string, replacement: string) -> string:
         at = end
     found
 
-fn left_edge(chars: List[char]) -> usize:
+fn left_edge(chars: &List[char]) -> usize:
     let at: usize = 0
     while at < chars.len() && white_space().contains(&chars[at]):
         at += 1
     at
 
-fn right_edge(chars: List[char]) -> usize:
+fn right_edge(chars: &List[char]) -> usize:
     let at = chars.len()
     while at > 0 && white_space().contains(&chars[at - 1]):
         at -= 1
@@ -137,7 +137,7 @@ fn right_edge(chars: List[char]) -> usize:
 
 # A small UTF-8 state machine counts completed code points from bytes,
 # independently of the production chars iterator.
-fn scalar_count(bytes: List[u8]) -> usize:
+fn scalar_count(bytes: &List[u8]) -> usize:
     let count: usize = 0
     let remaining: usize = 0
     for byte in bytes:
@@ -153,13 +153,13 @@ tests:
     it_prop_with("split and join preserve nonempty separators", gen=text_cases, cases=100, prop=fn!(
         case: TextCase,
     ):
-        text := text_of(case.chars)
-        raw := text_of(case.needle)
+        text := text_of(&case.chars)
+        raw := text_of(&case.needle)
         separator := if raw.is_empty(): "\u{1F600}" else: raw
         expected := split_model(text, separator)
         assert_equal(
-            text.split(separator).collect::[List[string]](),
-            expected,
+            &text.split(separator).collect::[List[string]](),
+            &expected,
             reason="split matches the independent byte scan",
         )
         assert_equal(
@@ -177,9 +177,9 @@ tests:
     it_prop_with("replace is identity and matches nonoverlapping scans", gen=text_cases, cases=100, prop=fn!(
         case: TextCase,
     ):
-        text := text_of(case.chars)
-        old := text_of(case.needle)
-        replacement := text_of(case.replacement)
+        text := text_of(&case.chars)
+        old := text_of(&case.needle)
+        replacement := text_of(&case.replacement)
         assert_equal(
             text.replace(old, old),
             text,
@@ -195,11 +195,11 @@ tests:
     it_prop_with("find returns the first matching byte offset", gen=text_cases, cases=100, prop=fn!(
         case: TextCase,
     ):
-        text := text_of(case.chars)
-        needle := text_of(case.needle)
+        text := text_of(&case.chars)
+        needle := text_of(&case.needle)
         assert_equal(
             text.find(needle),
-            find_from(text.to_utf8(), needle.to_utf8(), 0),
+            find_from(&text.to_utf8(), &needle.to_utf8(), 0),
             reason="the naive scan includes an empty needle at byte zero",
         )
     )
@@ -207,19 +207,19 @@ tests:
     it_prop_with("trim agrees with independent Unicode scalar edges", gen=text_cases, cases=100, prop=fn!(
         case: TextCase,
     ):
-        text := text_of(case.chars)
-        left := left_edge(case.chars)
-        right := right_edge(case.chars)
-        expected := if left >= right: "" else: text_of(char_slice(case.chars, left, right))
+        text := text_of(&case.chars)
+        left := left_edge(&case.chars)
+        right := right_edge(&case.chars)
+        expected := if left >= right: "" else: text_of(&char_slice(&case.chars, left, right))
         assert_equal(text.trim(), expected, reason="only Unicode White_Space scalars are removed")
         assert_equal(
             text.trim_start(),
-            text_of(char_slice(case.chars, left, case.chars.len())),
+            text_of(&char_slice(&case.chars, left, case.chars.len())),
             reason="start trimming preserves the right edge",
         )
         assert_equal(
             text.trim_end(),
-            text_of(char_slice(case.chars, 0, right)),
+            text_of(&char_slice(&case.chars, 0, right)),
             reason="end trimming preserves the left edge",
         )
         assert_equal(
@@ -232,16 +232,16 @@ tests:
     it_prop_with("chars count and UTF-8 round trips preserve scalars", gen=text_cases, cases=100, prop=fn!(
         case: TextCase,
     ):
-        text := text_of(case.chars)
+        text := text_of(&case.chars)
         bytes := text.to_utf8()
         assert_equal(
             text.chars().count(),
-            scalar_count(bytes),
+            scalar_count(&bytes),
             reason="count matches the independent byte state machine",
         )
         assert_equal(
-            text.chars().collect::[List[char]](),
-            case.chars,
+            &text.chars().collect::[List[char]](),
+            &case.chars,
             reason="the generated scalars return in order, including combining marks",
         )
         assert_equal(
@@ -263,7 +263,7 @@ tests:
         let expected = ""
         let index: usize = 0
         for chunk in chunks:
-            piece := text_of(chunk)
+            piece := text_of(&chunk)
             if index % 2 == 0:
                 builder.push(piece)
             else:
@@ -299,7 +299,7 @@ tests:
         )
         assert_equal(
             row._0.find(row._1),
-            find_from(row._0.to_utf8(), row._1.to_utf8(), 0),
+            find_from(&row._0.to_utf8(), &row._1.to_utf8(), 0),
             reason="find reports bytes even around multibyte scalars",
         )
     )

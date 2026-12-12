@@ -16,7 +16,7 @@ struct Middle:
     @flatten()
     leaf: Leaf
 
-@derive(Serialize, Deserialize, Eq, Debug)
+@derive(Clone, Serialize, Deserialize, Eq, Debug)
 struct Outer[T]:
     @flatten()
     inner: T
@@ -26,17 +26,17 @@ struct Outer[T]:
 fn round_trip[T < Serialize & Deserialize & Eq & Debug](inner: T) -> void:
     value := Outer { inner, extra: {} }
     assert_equal(
-        decode::[Outer[T]](encode(value).expect("JSON value is writable")),
-        .Ok(value),
+        decode::[Outer[T]](encode(&value).expect("JSON value is writable")),
+        .Ok(value.clone()),
         reason="direct reader",
     )
     assert_equal(
-        from_json::[Outer[T]](to_json(value).expect("JSON value is writable")),
+        from_json::[Outer[T]](to_json(&value).expect("JSON value is writable")),
         .Ok(value),
         reason="tree reader",
     )
 
-@derive(Deserialize, Eq, Debug)
+@derive(Clone, Deserialize, Eq, Debug)
 struct MapAndNamed:
     @flatten()
     all: Map[string, i32]
@@ -57,7 +57,7 @@ pub fn main() -> void:
     }
     assert_equal(
         decode::[MapAndNamed]("{\"value\":1,\"other\":2}"),
-        .Ok(expected),
+        .Ok(expected.clone()),
         reason="a flattened map leaves names available to later fields",
     )
     assert_equal(

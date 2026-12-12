@@ -11,7 +11,7 @@ impl Hasher for Recorder:
         for byte in bytes:
             self.bytes.push(byte)
 
-fn bytes_of[T < Hash](value: T) -> List[u8]:
+fn bytes_of[T < ?Copy & Hash](value: T) -> List[u8]:
     let mut recorder = Recorder { bytes: [] }
     value.hash(&mut recorder)
     recorder.bytes

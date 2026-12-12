@@ -31,7 +31,7 @@ tests:
     it("the list is a copy that can grow"):
         text := "héllo"
         let mut bytes = text.to_utf8()
-        assert_equal(bytes, [104, 195, 169, 108, 108, 111], reason="the bytes in order")
+        assert_equal(&bytes, &[104, 195, 169, 108, 108, 111], reason="the bytes in order")
         bytes.push(33)
         assert_equal(bytes.len(), 7, reason="a push past the copied length")
         assert_equal(text.to_utf8().len(), 6, reason="the string is unchanged")

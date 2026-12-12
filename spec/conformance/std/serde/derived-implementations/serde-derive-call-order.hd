@@ -97,7 +97,7 @@ enum Step:
     Token(i32)
     Pair(i32, string)
 
-fn calls[T < Serialize](value: T) -> string:
+fn calls[T < ?Copy & Serialize](value: T) -> string:
     let mut out = Calls { log: "" }
     _ := value.serialize(&mut out)
     out.log
