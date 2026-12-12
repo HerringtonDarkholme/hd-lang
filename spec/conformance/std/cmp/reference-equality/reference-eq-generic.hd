@@ -4,7 +4,7 @@
 # expect-stdout: true false
 use std.hash.hash_of
 
-fn has_value(items: List[*i32], value: *i32) -> bool:
+fn has_value(items: &List[*i32], value: *i32) -> bool:
     items.contains(&value)
 
 fn same_hash(a: &string, b: &string) -> bool:
@@ -14,6 +14,6 @@ pub fn main() -> void $ Console:
     a := box(+1)
     b := box(+2)
     refs := [a, b]
-    println("${has_value(refs, box(+2))} ${has_value(refs, box(+3))}")
+    println("${has_value(&refs, box(+2))} ${has_value(&refs, box(+3))}")
     tea := "tea"
     println("${same_hash(&tea, &"tea")} ${same_hash(&tea, &"cake")}")
