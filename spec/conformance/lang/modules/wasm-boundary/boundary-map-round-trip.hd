@@ -29,7 +29,7 @@ pub fn main() -> void $ Vault:
     assert_equal(kept.counts.len(), 40, reason="every entry crosses")
     assert_equal(kept.counts["k17"], +17, reason="a decoded key finds its value")
     let mut names: List[string] = []
-    for (k, _) in kept.tags:
+    for (k, _) in &kept.tags:
         names.push(k.name)
     assert_equal(names.sorted(), ["one", "two"], reason="each struct key crosses once")
     assert_equal(
