@@ -2542,6 +2542,13 @@ impl Env<'_> {
     /// after the ownership passes. Its places are rooted at their locals
     /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
     pub(super) fn owned_generated(&self, mut body: Body) -> StageResult<Body> {
+        // A generated body is built at its concrete type and gets no
+        // `hd_mono::instantiate`, so a trait call it chose through a bound,
+        // as a list literal's builder calls, is chosen at its closed
+        // receiver here, as `fold_and_inline` chooses a plain body's.
+        hd_tir::inline::rechoose(&mut body, &|t, s, a| {
+            InlineEnv::select_choice(self, t, s, a)
+        });
         Self::root(&mut body, None);
         let body = self.own_passes(body, false)?.0;
         lock(&self.run.counters).uncached_owned += 1;
