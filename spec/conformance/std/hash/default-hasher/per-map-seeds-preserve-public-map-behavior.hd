@@ -17,10 +17,10 @@ fn fill_unique(values: &mut Map[string, usize]) -> void:
         _ := values.insert(key(index), index)
         index += 1
 
-fn map_keys(values: Map[string, usize]) -> List[string]:
+fn map_keys(values: &Map[string, usize]) -> List[string]:
     let mut keys: List[string] = []
     for (name, _) in values:
-        keys.push(*name)
+        keys.push(name)
     keys
 
 fn unique_keys(values: &Map[string, usize]) -> List[string]:
@@ -40,11 +40,15 @@ tests:
         let mut second: Map[string, usize] = {}
         fill_map(&mut first)
         fill_map(&mut second)
-        assert_equal(map_keys(first), map_keys(second), reason="different map seeds preserve order")
-        let mut copy = first
+        assert_equal(
+            map_keys(&first),
+            map_keys(&second),
+            reason="different map seeds preserve order",
+        )
+        let mut copy = first.clone()
         copy["extra"] = 80
         first["extra"] = 80
-        assert_equal(map_keys(first), map_keys(copy), reason="copy-on-write keeps public order")
+        assert_equal(map_keys(&first), map_keys(&copy), reason="copy-on-write keeps public order")
         assert_equal(second.get("extra"), .None, reason="the earlier snapshot is unchanged")
         assert_equal(first.get("extra"), .Some(80), reason="the changed map finds its new key")
 
@@ -70,8 +74,8 @@ tests:
         fill_map(&mut first)
         fill_map(&mut second)
         assert_equal(
-            map_keys(first),
-            map_keys(second),
+            map_keys(&first),
+            map_keys(&second),
             reason="fresh seeds preserve reused map order",
         )
         assert_equal(first.get(key(79)), .Some(79), reason="the final reinserted key is found")
@@ -87,8 +91,8 @@ tests:
         fill_map(&mut first)
         fill_map(&mut second)
         assert_equal(
-            map_keys(first),
-            map_keys(second),
+            map_keys(&first),
+            map_keys(&second),
             reason="retain preserves seed-independent order",
         )
         _ := first.drain()
@@ -96,7 +100,7 @@ tests:
         assert_equal(first.is_empty(), true, reason="dropping a map drain leaves it empty")
         fill_map(&mut first)
         fill_map(&mut second)
-        assert_equal(map_keys(first), map_keys(second), reason="drain preserves map order")
+        assert_equal(map_keys(&first), map_keys(&second), reason="drain preserves map order")
         assert_equal(first.get(key(0)), .Some(0), reason="drained map storage accepts keys again")
 
     it("independent unique maps keep the same public order"):
@@ -175,7 +179,7 @@ tests:
 
     it("empty Map values keep their owners across calls, copies, and mutation"):
         original := empty_map()
-        copy := original
+        copy := original.clone()
         assert_equal(original.len(), 0)
         assert_equal(copy.len(), 0)
         let mut changed = copy

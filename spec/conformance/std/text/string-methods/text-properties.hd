@@ -49,6 +49,7 @@ fn char_slice(chars: &List[char], from: usize, to: usize) -> List[char]:
     found
 
 @derive(Debug)
+@derive(Clone)
 struct TextCase:
     chars: List[char]
     needle: List[char]
@@ -142,7 +143,7 @@ fn scalar_count(bytes: &List[u8]) -> usize:
     let remaining: usize = 0
     for byte in bytes:
         if remaining == 0:
-            remaining = scalar_width(byte)
+            remaining = scalar_width(*byte)
         remaining -= 1
         if remaining == 0:
             count += 1

@@ -34,12 +34,12 @@ fn request!(log: *mut List[string]) -> string $ Clock:
         .Ok(value) => value
         .Err(error) => error.to_string()
 
-fn caller_cancels!(log: &mut List[string]) -> string $ Clock:
+fn caller_cancels!(log: *mut List[string]) -> string $ Clock:
     sleep!(ms(150))
     log.push("caller cancels")
     "cancelled"
 
-fn mark!(log: &mut List[string], at: Duration, text: string) -> void $ Clock:
+fn mark!(log: *mut List[string], at: Duration, text: string) -> void $ Clock:
     sleep!(at)
     log.push(text)
 

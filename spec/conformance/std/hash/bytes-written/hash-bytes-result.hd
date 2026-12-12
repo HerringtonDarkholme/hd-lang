@@ -31,8 +31,10 @@ tests:
 
     it("a result of hashable types is a map key"):
         let mut counts: Map[Result[i32, string], i32] = {}
-        counts[.Ok(1)] = 2
-        counts[.Err("late")] = 3
-        assert_equal(counts[.Ok(1)], 2, reason="the .Ok key")
-        assert_equal(counts[.Err("late")], 3, reason="the .Err key")
+        let success: Result[i32, string] = .Ok(1)
+        let failure: Result[i32, string] = .Err("late")
+        counts[success] = 2
+        counts[failure] = 3
+        assert_equal(counts[success], 2, reason="the .Ok key")
+        assert_equal(counts[failure], 3, reason="the .Err key")
         assert_equal(failures(counts, .Err("early")), 0, reason="an absent key")
