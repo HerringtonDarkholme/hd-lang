@@ -43,7 +43,7 @@ reference to any error type.
 ```hd example
 match load("eighty"):
     .Ok(port) => println("port: $port")
-    .Err(error) => println(report_of(error))
+    .Err(error) => println(&report_of(error))
 ```
 
 `report_of` turns the **cause chain** into text for display or logging.
@@ -69,7 +69,7 @@ fn load(text: string) -> Result[i32, *dyn Error]:
 
 match load("eighty"):
     .Ok(port) => println("port: $port")
-    .Err(error) => println(report_of(error))
+    .Err(error) => println(&report_of(error))
 ```
 
 ```edit

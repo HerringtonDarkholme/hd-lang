@@ -328,8 +328,8 @@ tests:
         $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
             _ := join!(send(&conn, "a"), send(&conn, "b"))
         assert_equal(
-            conn.into_inner().log,
-            ["a start", "a end", "b start", "b end"],
+            &conn.into_inner().log,
+            &["a start", "a end", "b start", "b end"],
             reason="in order",
         )
 ```
@@ -459,7 +459,7 @@ fn status_of(line: string) -> i32?:
                 .None => .None
         .Err(_) => .None
 
-fn errors_by_status(lines: List[string]) -> Map[i32, usize]:
+fn errors_by_status(lines: &List[string]) -> Map[i32, usize]:
     let mut counts: Map[i32, usize] = {}
     for line in lines:
         match status_of(line):
@@ -471,8 +471,8 @@ fn errors_by_status(lines: List[string]) -> Map[i32, usize]:
 tests:
     it("counts server errors by status"):
         lines := ["\"GET /ok\" 200", "\"POST /x\" 500", "\"GET /y\" 502", "\"GET /z\" 500"]
-        assert_equal(errors_by_status(lines).get(500), .Some(2), reason="two 500s")
-        assert_equal(errors_by_status(lines).get(502), .Some(1), reason="one 502")
+        assert_equal(errors_by_status(&lines).get(500), .Some(2), reason="two 500s")
+        assert_equal(errors_by_status(&lines).get(502), .Some(1), reason="one 502")
 ```
 
 Write the pattern as a raw string, `r"..."`, so `\d` needs no second
@@ -812,7 +812,7 @@ tests:
             for tag in item.tags:
                 if seen.insert(tag):
                     kept.push(tag)
-        assert_equal(kept, ["fruit", "fresh", "bakery", "dairy"], reason="first occurrences, in item order")
+        assert_equal(&kept, &["fruit", "fresh", "bakery", "dairy"], reason="first occurrences, in item order")
 ```
 
 For lazy reversal, use `items.iter().rev()`; no intermediate list is built.

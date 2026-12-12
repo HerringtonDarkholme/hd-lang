@@ -26,7 +26,7 @@ let mut counts: Map[string, i32] = {}
 ## Lookup
 
 ```hd example
-fn count_of(counts: Map[string, i32], name: string) -> i32:
+fn count_of(counts: &Map[string, i32], name: string) -> i32:
     counts.get(name).unwrap_or(0)
 ```
 
@@ -37,7 +37,7 @@ gives the fallback.
 
 ```hd example
 for item in items:
-    counts[item] = count_of(counts, item) + 1
+    counts[item] = count_of(&counts, item) + 1
 ```
 
 `for` visits **each element** in order. `counts[item] = ...` sets one entry.
@@ -45,7 +45,7 @@ for item in items:
 ## Comprehensions
 
 ```hd example
-singletons := [for (name, count) in counts if count == 1 => name]
+singletons := [for (name, count) in &counts if count == 1 => name]
 ```
 
 A comprehension puts its **loop and filter** before `=>`, then the element it
@@ -55,15 +55,15 @@ produces. This one keeps the names seen once.
 `lamps: 2; single items: 1`.
 
 ```hd
-fn count_of(counts: Map[string, i32], name: string) -> i32:
+fn count_of(counts: &Map[string, i32], name: string) -> i32:
     counts.get(name).unwrap_or(0)
 
 items := ["lamp", "bulb", "lamp"]
 let mut counts: Map[string, i32] = {}
 for item in items:
-    counts[item] = count_of(counts, item) + 1
-singletons := [for (name, count) in counts if count == 1 => name]
-println("lamps: ${count_of(counts, "lamp")}; single items: ${singletons.len()}")
+    counts[item] = count_of(&counts, item) + 1
+singletons := [for (name, count) in &counts if count == 1 => name]
+println("lamps: ${count_of(&counts, "lamp")}; single items: ${singletons.len()}")
 ```
 
 ```edit
