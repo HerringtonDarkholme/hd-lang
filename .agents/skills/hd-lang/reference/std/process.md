@@ -567,7 +567,7 @@ See [std-process.child.provider](spec/std/process.md#r-std-process.child.provide
 ## `ChildStdin`
 
 ```hd
-pub trait ChildStdin < Write:
+pub trait ChildStdin < ?Copy & Write:
     fn host_handle(&self) -> u64?
     fn close(&mut self) -> void
 ```
@@ -589,7 +589,7 @@ See [std-process.pipe.host-handle](spec/std/process.md#r-std-process.pipe.host-h
 ## `ChildOutput`
 
 ```hd
-pub trait ChildOutput < Read:
+pub trait ChildOutput < ?Copy & Read:
     fn host_handle(&self) -> u64?
 ```
 

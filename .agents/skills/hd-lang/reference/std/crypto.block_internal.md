@@ -13,7 +13,7 @@ pub trait BlockState:
     fn initial() -> Self
     fn block_size() -> usize
     fn little_endian() -> bool
-    fn compress(self, bytes: List[u8], at: usize) -> Self
+    fn compress(self, bytes: &List[u8], at: usize) -> Self
     fn digest(self) -> List[u8]
 ```
 
@@ -50,7 +50,7 @@ Whether the length field is little-endian (MD5) rather than big-endian.
 ### `BlockState.compress`
 
 ```hd
-fn compress(self, bytes: List[u8], at: usize) -> Self
+fn compress(self, bytes: &List[u8], at: usize) -> Self
 ```
 
 The state after the block of `bytes` from `at`.
@@ -96,7 +96,7 @@ A computation whose `finish` gives the HMAC of the message under `key` (RFC 2104
 ### `BlockHash.absorb`
 
 ```hd
-pub fn absorb(&mut self, bytes: List[u8]) -> void
+pub fn absorb(&mut self, bytes: &List[u8]) -> void
 ```
 
 Adds `bytes` to the message. Whole blocks compress straight from `bytes`; only a partial block is copied, so a call costs its blocks and less than a block of copied bytes.

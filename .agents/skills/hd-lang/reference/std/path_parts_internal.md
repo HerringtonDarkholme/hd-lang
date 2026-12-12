@@ -133,7 +133,7 @@ pub enum GlobPiece:
 ## `glob_component_matches`
 
 ```hd
-pub fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool
+pub fn glob_component_matches(pieces: &List[GlobPiece], name: string) -> bool
 ```
 
 <a id="GlobError"></a>

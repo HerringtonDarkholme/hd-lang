@@ -27,7 +27,7 @@ type Bytes16 = Simd[u8, 16]
 ## list's own, read in place, never copied; a list under 16 bytes takes
 ## the scalar decoder alone, a cutoff that is a tuning constant, not a
 ## limit.
-pub fn utf8_valid_len(bytes: List[u8]) -> usize:
+pub fn utf8_valid_len(bytes: &List[u8]) -> usize:
     size := bytes.len()
     if size == 0:
         return 0

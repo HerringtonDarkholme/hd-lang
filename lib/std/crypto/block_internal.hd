@@ -7,6 +7,7 @@
 # keys HMAC (RFC 2104). Go's crypto/internal/fips140 digests share the
 # same shape.
 use std.crypto.Digest
+use std.mem.take
 
 ## A digest's chaining value and compression function.
 pub trait BlockState:
@@ -17,7 +18,7 @@ pub trait BlockState:
     ## Whether the length field is little-endian (MD5) rather than big-endian.
     fn little_endian() -> bool
     ## The state after the block of `bytes` from `at`.
-    fn compress(self, bytes: List[u8], at: usize) -> Self
+    fn compress(self, bytes: &List[u8], at: usize) -> Self
     ## The digest bytes of a final state.
     fn digest(self) -> List[u8]
 
@@ -44,9 +45,9 @@ impl[S < BlockState] BlockHash[S]:
         # A key longer than a block is hashed first; a shorter one is
         # padded with zeros to the block (RFC 2104, section 2).
         let mut block_key = key
-        if key.len() > size:
+        if block_key.len() > size:
             let mut long = BlockHash::[S].new()
-            long.absorb(key)
+            long.absorb(&block_key)
             block_key = long.finish().bytes
         while block_key.len() < size:
             block_key.push(0)
@@ -56,15 +57,15 @@ impl[S < BlockState] BlockHash[S]:
             inner_pad.push(byte ^ 0x36)
             outer_pad.push(byte ^ 0x5c)
         let mut hasher = BlockHash::[S].new()
-        hasher.absorb(inner_pad)
+        hasher.absorb(&inner_pad)
         hasher.outer = outer_pad
         hasher
 
     ## Adds `bytes` to the message. Whole blocks compress straight from `bytes`; only a partial block is copied, so a call costs its blocks and less than a block of copied bytes.
-    pub fn absorb(&mut self, bytes: List[u8]) -> void:
+    pub fn absorb(&mut self, bytes: &List[u8]) -> void:
         size := S::block_size()
         let state = self.state
-        let mut block = self.block
+        let mut block = take(&mut self.block)
         n := bytes.len()
         let at: usize = 0
         if block.len() > 0:
@@ -72,7 +73,7 @@ impl[S < BlockState] BlockHash[S]:
                 block.push(bytes[at])
                 at += 1
             if block.len() == size:
-                state = state.compress(block, 0)
+                state = state.compress(&block, 0)
                 block.clear()
         while n - at >= size:
             state = state.compress(bytes, at)
@@ -93,8 +94,8 @@ impl[S < BlockState] BlockHash[S]:
         if self.outer.len() == 0:
             return inner
         let mut outer = BlockHash::[S].new()
-        outer.absorb(self.outer)
-        outer.absorb(inner.bytes)
+        outer.absorb(&self.outer)
+        outer.absorb(&inner.bytes)
         outer.finish_plain()
 
     # The digest of the bytes hashed so far, ignoring any HMAC key: the
@@ -102,7 +103,8 @@ impl[S < BlockState] BlockHash[S]:
     # length in bits. At most two blocks.
     fn finish_plain(&self) -> Digest:
         size := S::block_size()
-        let mut last = self.block
+        # Padding must leave the partial block available for later updates.
+        let mut last = self.block.clone()
         last.push(128)
         while last.len() % size != size - size / 8:
             last.push(0)
@@ -117,6 +119,6 @@ impl[S < BlockState] BlockHash[S]:
         let state = self.state
         let at: usize = 0
         while at < last.len():
-            state = state.compress(last, at)
+            state = state.compress(&last, at)
             at += size
         Digest { bytes: state.digest() }

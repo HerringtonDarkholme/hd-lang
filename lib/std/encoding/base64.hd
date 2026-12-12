@@ -53,7 +53,7 @@ impl Base64:
         # 16 bytes, one vector, is the cutoff: a tuning constant (bench,
         # SIMD stage 5), not a limit.
         if size >= 16:
-            steps = self.encode_vectors(bytes, &mut codes)
+            steps = self.encode_vectors(&bytes, &mut codes)
         let index = steps * 12
         let at = steps * 16
         while index + 3 <= size:
@@ -88,7 +88,7 @@ impl Base64:
     # Whole steps of 12 bytes to 16 symbols from the start, each reading 16
     # bytes; the count of steps taken.
     @inline(.Never)
-    fn encode_vectors(self, bytes: List[u8], codes: &mut List[u8]) -> usize:
+    fn encode_vectors(self, bytes: &List[u8], codes: &mut List[u8]) -> usize:
         size := bytes.len()
         input := bytes
         # Bytes 1, 0, 2, 1 of each 3-byte group, in a 32-bit lane each.
@@ -103,7 +103,7 @@ impl Base64:
         let index: usize = 0
         let at: usize = 0
         while size - index >= 16:
-            word := Simd::[u8, 16]::load(&input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
+            word := Simd::[u8, 16]::load(input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
             # Fields 1 and 3 by a multiply per 16-bit half, 0 and 2 by
             # shifts: each lands in its own byte.
             left := (word & Simd::[u32, 4]::splat(0x003f03f0)).bitcast::[u16, 8]() * times

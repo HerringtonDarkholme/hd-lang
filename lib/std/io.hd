@@ -1,5 +1,6 @@
 ## Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`.
 
+use std.mem.take
 use std.sync.AsyncMutex
 use std.ops.AsyncDisposable
 use std.iter.Iterable
@@ -748,8 +749,7 @@ impl[W < ?Copy & Write] BufWriterState[W]:
             .None => pass
         if self.buffer.is_empty():
             return .Ok(())
-        bytes := self.buffer
-        self.buffer = []
+        bytes := take(&mut self.buffer)
         self.send!(bytes)
 
     # Rust BufWriter's buffer-or-bypass algorithm: each small byte is copied
@@ -782,7 +782,8 @@ impl[W < ?Copy & Write] BufWriterState[W]:
 # order using the existing cancellable lock. No busy wait or fresh scheduler.
 impl[W < ?Copy & Write] Write for BufWriter[W]:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        self.state.lock!(fn!(state): state.write!(bytes))
+        let mut pending = bytes
+        self.state.lock!(fn!(state): state.write!(take(&mut pending)))
 
     fn flush!(&mut self) -> Result[void, IoError]:
         self.state.lock!(fn!(state): state.flush!())

@@ -22,7 +22,7 @@ fn chunks(first: List[u8], second: List[u8]) -> string:
 5. r[std-crypto-sha512.new] `Sha512::new() -> *mut Sha512` returns a fresh computation that has received no message bytes.
 6. r[std-crypto-sha512.update] `update(*mut self, bytes: List[u8]) -> *mut Sha512` appends `bytes` to the message and returns the same hasher.
 7. r[std-crypto-sha512.chunks] Splitting the message across `update` calls does not change the result.
-8. r[std-crypto-sha512.finish] `finish(self) -> Digest` returns the digest so far without changing the hasher, which remains available for further input.
+8. r[std-crypto-sha512.finish] `finish(&self) -> Digest` returns the digest so far without changing the hasher, which remains available for further input.
 9. r[std-crypto-sha512.oneshot] `sha512(bytes)` returns the same result as `Sha512::new().update(bytes).finish()`.
 10. r[std-crypto-sha512.memory] Between calls, the hasher retains fewer than 128 message bytes and fixed-size state independent of total message length.
 11. r[std-crypto-sha512.constant-time] Control flow and memory addresses depend only on public message lengths and counters, never on message byte values.

@@ -50,7 +50,7 @@ See [std-crypto.md5.hasher](../../../spec/std/crypto.md#r-std-crypto.md5.hasher)
 ### `Md5.finish`
 
 ```hd
-pub fn finish(self) -> Digest
+pub fn finish(&self) -> Digest
 ```
 
 Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.

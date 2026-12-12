@@ -274,7 +274,7 @@ pub enum GlobPiece:
 
 # A pattern piece over items `T`: a star matches any run of items, the
 # empty run included, and every other piece matches exactly one item.
-trait WildcardPiece[T]:
+trait WildcardPiece[T] < ?Copy:
     fn is_star(&self) -> bool
     fn accepts(&self, item: &T) -> bool
 
@@ -285,7 +285,7 @@ impl WildcardPiece[char] for GlobPiece:
             _ => false
 
     fn accepts(&self, c: &char) -> bool:
-        match *self:
+        match self:
             .Literal(expected) => expected == *c
             .One => true
             .Many => false
@@ -301,7 +301,7 @@ impl WildcardPiece[char] for GlobPiece:
 # but a star takes one item, so an earlier star never needs retrying. This
 # is Go's `path.Match` and the `glob` crate's scheme: O(items × pieces) in
 # the worst case, with no exponential backtracking.
-fn wildcard_matches[T, P < WildcardPiece[T]](pieces: &List[P], items: &List[T]) -> bool:
+fn wildcard_matches[T, P < ?Copy & WildcardPiece[T]](pieces: &List[P], items: &List[T]) -> bool:
     let at: usize = 0
     let in_pattern: usize = 0
     let star: usize? = .None
@@ -328,11 +328,11 @@ fn wildcard_matches[T, P < WildcardPiece[T]](pieces: &List[P], items: &List[T]) 
     true
 
 # Whether one name fits one component's pieces.
-pub fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
+pub fn glob_component_matches(pieces: &List[GlobPiece], name: string) -> bool:
     let mut chars: List[char] = []
     for c in name.chars():
         chars.push(c)
-    wildcard_matches(&pieces, &chars)
+    wildcard_matches(pieces, &chars)
 
 # A malformed glob pattern (r-std-path.glob-error.decl): the one parser
 # below makes it, for `glob!` and `Path.matches` alike.
@@ -419,7 +419,7 @@ impl WildcardPiece[string] for PathPiece:
             _ => false
 
     fn accepts(&self, name: &string) -> bool:
-        match *self:
+        match self:
             .Deep => false
             .Name(pieces) => glob_component_matches(pieces, *name)
 

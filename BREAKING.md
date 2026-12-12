@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- The block hash helpers now borrow their input lists. Pass `&bytes` to
+  `BlockHash.absorb`, `BlockState.compress` and `word_be`, and borrow
+  the pieces in `glob_component_matches(&pieces, name)`. MD5, SHA-1,
+  SHA-256 and SHA-512 now take `&self` in `finish`. Ordinary calls keep
+  their spelling and leave the hasher available for further input.
+
 - `Iterable`'s consuming method is renamed from `iter(self)` to
   `into_iter(self)`, as Rust's `IntoIterator` names it, so `iter` can mean
   a borrowing cursor on every type. A `for` loop calls `into_iter`, so

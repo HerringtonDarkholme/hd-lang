@@ -225,7 +225,7 @@ pub trait ChildProcess:
 
 ## A child's standard input pipe: a `Write` sink; `close` ends the child's input.
 ## See [std-process.pipe.stdin](../../spec/std/process.md#r-std-process.pipe.stdin).
-pub trait ChildStdin < Write:
+pub trait ChildStdin < ?Copy & Write:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
     ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
     fn host_handle(&self) -> u64?:
@@ -235,7 +235,7 @@ pub trait ChildStdin < Write:
 
 ## A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
 ## See [std-process.pipe.output](../../spec/std/process.md#r-std-process.pipe.output).
-pub trait ChildOutput < Read:
+pub trait ChildOutput < ?Copy & Read:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
     ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
     fn host_handle(&self) -> u64?:
@@ -481,7 +481,7 @@ pub enum ChildEnd:
 
 ## What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
 ## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
-@derive(Debug, Eq)
+@derive(Clone, Debug, Eq)
 pub struct SpawnRecord:
     pub command: Command
     pub stdin: string = ""
@@ -521,7 +521,8 @@ impl Write for FakeStdin:
         if self.closed:
             return .Err(IoError.Closed)
         self.written.extend(bytes)
-        self.record.stdin = string::from_utf8_lossy(self.written)
+        # The next write must still have the complete byte sequence.
+        self.record.stdin = string::from_utf8_lossy(self.written.clone())
         .Ok(())
 
 impl ChildStdin for FakeStdin:
@@ -565,7 +566,7 @@ impl ChildProcess for FakeChild:
             )
         if self.record.ended == ChildEnd.Running:
             self.record.ended = ChildEnd.Waited
-        command := self.record.command
+        command := &self.record.command
         combined := if command.stderr == .Some(Stdio.Stdout):
             self.script.stdout + self.script.stderr
         else:
@@ -630,21 +631,21 @@ impl ScriptedProcess:
     ## Queues `result` as the next answer for `program`; once the queue runs out, its last answer repeats.
     ## See [std-process.scripted.reply-ref](../../spec/std/process.md#r-std-process.scripted.reply-ref).
     pub fn reply(&mut self, program: string, result: Result[ProcessOutput, ProcessError]) -> void:
-        match self.answers.get(program):
+        match self.answers.get_ref(program):
             .Some(_) => self.answers[program].push(result)
             .None => self.answers[program] = [result]
 
     ## Queues an inherited-stdio status answer, repeating the last answer.
     ## See [std-process.scripted.status](../../spec/std/process.md#r-std-process.scripted.status).
     pub fn reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void:
-        match self.status_answers.get(program):
+        match self.status_answers.get_ref(program):
             .Some(_) => self.status_answers[program].push(result)
             .None => self.status_answers[program] = [result]
 
     ## Queues `child` as the next one `spawn!` of `program` starts; once the queue runs out, its last child repeats.
     ## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
     pub fn reply_spawn(&mut self, program: string, child: ScriptedChild) -> void:
-        match self.children.get(program):
+        match self.children.get_ref(program):
             .Some(_) => self.children[program].push(child)
             .None => self.children[program] = [child]
 
@@ -652,30 +653,34 @@ impl ScriptedProcess:
     ## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
     pub fn spawned(&self) -> List[SpawnRecord]:
         let mut found: List[SpawnRecord] = []
-        for record in self.records:
-            found.push(*record)
+        for record in &self.records:
+            # Keep the live child record independent of this snapshot.
+            found.push((*(*record)).clone())
         found
 
     ## The inherited-stdio commands, including failed starts, in call order.
     ## See [std-process.scripted.status](../../spec/std/process.md#r-std-process.scripted.status).
     pub fn received_status(&self) -> List[Command]:
-        self.status_seen
+        # The provider keeps its history for subsequent queries.
+        self.status_seen.clone()
 
     ## Queues a lookup answer, repeating its last value until more are supplied.
     pub fn reply_which(&mut self, name: string, result: Result[Path?, ProcessError]) -> void:
-        match self.lookup_answers.get(name):
+        match self.lookup_answers.get_ref(name):
             .Some(_) => self.lookup_answers[name].push(result)
             .None => self.lookup_answers[name] = [result]
 
     ## The program names looked up, including missing and refused answers.
     pub fn received_which(&self) -> List[string]:
-        self.lookup_seen
+        # The provider keeps its history for subsequent queries.
+        self.lookup_seen.clone()
 
     # Every command the provider ran, in order (r-std-process.scripted.received-ref).
     ## The commands the provider ran, in order, including those it answered with `NotFound`.
     ## See [std-process.scripted.received-ref](../../spec/std/process.md#r-std-process.scripted.received-ref).
     pub fn received(&self) -> List[Command]:
-        self.seen
+        # The provider keeps its history for subsequent queries.
+        self.seen.clone()
 
 # Records the command and serves the queued answer
 # (r-std-process.scripted.answer-program, r-std-process.scripted.unqueued).
@@ -685,7 +690,7 @@ impl Process for ScriptedProcess:
 
     fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
         self.lookup_seen.push(name)
-        match self.lookup_answers.get(name):
+        match self.lookup_answers.get_ref(name):
             .Some(queued) =>
                 done := self.lookup_served.get(name).unwrap_or(0)
                 # Cursor stops just past the queue; extending a repeated last
@@ -699,7 +704,7 @@ impl Process for ScriptedProcess:
     # as `run!` answers it (r-std-process.scripted.spawn).
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         program := command.program
-        match self.children.get(program):
+        match self.children.get_ref(program):
             .Some(queued) =>
                 done := self.children_served.get(program).unwrap_or(0)
                 self.children_served[program] = done + 1
@@ -714,7 +719,7 @@ impl Process for ScriptedProcess:
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         program := command.program
         self.status_seen.push(command)
-        match self.status_answers.get(program):
+        match self.status_answers.get_ref(program):
             .Some(queued) =>
                 done := self.status_served.get(program).unwrap_or(0)
                 if done < queued.len():
@@ -726,7 +731,7 @@ impl Process for ScriptedProcess:
         program := command.program
         merge_stderr := command.stderr == .Some(Stdio.Stdout)
         self.seen.push(command)
-        match self.answers.get(program):
+        match self.answers.get_ref(program):
             .Some(queued) =>
                 done := self.served.get(program).unwrap_or(0)
                 if done < queued.len():
@@ -752,4 +757,4 @@ impl Debug for ExitCode:
 # Keep handwritten Debug: show seen requests and omit queued results.
 impl Debug for ScriptedProcess:
     fn debug(&self, out: *mut DebugWriter) -> void:
-        out.debug_struct("ScriptedProcess").field("seen", self.seen).finish()
+        out.debug_struct("ScriptedProcess").field("seen", &self.seen).finish()
