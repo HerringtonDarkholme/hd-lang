@@ -14,6 +14,6 @@ pub fn main() -> void $ Console:
     for word in text.split(" "):
         counts[word] = counts.get(word).unwrap_or(0) + 1
     let squares: i64 = 0
-    for (_, c) in counts:
+    for (_, c) in &counts:
         squares = squares + c * c
     println("${counts.len()} $squares")

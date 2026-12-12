@@ -1,4 +1,5 @@
 # Inventory transactions: nested List/Map records, spread updates, and mutable helpers.
+@derive(Clone)
 struct Item:
     sku: i32
     quantity: i64
@@ -26,8 +27,9 @@ pub fn main() -> void $ Console:
     names := ["east", "west", "north", "south"]
     for step in 0..3200000:
         index := (step * 73) % items.len()
-        previous := items[index]
-        items[index] = Item { ...previous, revision: previous.revision + 1 }
+        previous := items[index].clone()
+        revision := previous.revision + 1
+        items[index] = Item { ...previous, revision: revision }
         receive(&mut items[index], names[(step / 11) % names.len()], i64(step % 9) - 4)
     let quantity: i64 = 0
     let depot_total: i64 = 0
@@ -36,8 +38,8 @@ pub fn main() -> void $ Console:
     for item in items:
         quantity += item.quantity
         revisions += item.revision
-        for name in names:
-            depot_total += item.depots.get(name).expect("known depot")
+        for name in &names:
+            depot_total += item.depots.get(*name).expect("known depot")
         for amount in item.batches:
             lot_total += amount
     println("$quantity $depot_total $lot_total $revisions")
