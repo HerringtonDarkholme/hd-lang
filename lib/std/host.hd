@@ -296,15 +296,15 @@ impl ScriptedEnv:
 impl Env for ScriptedEnv:
     fn vars(&self) -> List[(string, string)]:
         # cost: visit each scripted entry once, without a key lookup per value.
-        [for (name, value) in self.values => (*name, *value)]
+        [for (name, value) in &self.values => (name, *value)]
 
     fn get(&self, name: string) -> string?:
         self.values.get(name)
 
     fn names(&self) -> List[string]:
         let mut found: List[string] = []
-        for (key, _) in self.values:
-            found.push(*key)
+        for (key, _) in &self.values:
+            found.push(key)
         found
 
 ## The host capability to read system facts and instance locations.
@@ -546,10 +546,9 @@ fn package_encode[T < ?Copy & Serialize](value: T) -> string:
                                 tokens.push(.Array([.Text("f"), .Text(text)]))
             .Array(items) =>
                 tokens.push(.Array([.Text("a"), .Number(Number::from_u64(u64(items.len())))]))
-                let at = items.len()
-                while at > 0:
-                    at = at - 1
-                    pending.push(items[at])
+                let mut remaining = items
+                while !remaining.is_empty():
+                    pending.push(remaining.pop().expect("array item"))
             .Object(fields) =>
                 tokens.push(.Array([.Text("o"), .Number(Number::from_u64(u64(fields.len())))]))
                 keys := fields.keys()
@@ -578,7 +577,7 @@ fn package_read[T < ?Copy & Deserialize](text: string) -> Result[T, JsonError]:
     let at = tokens.len()
     while at > 0:
         at = at - 1
-        token := tokens[at]
+        token := &tokens[at]
         tag := token.at(0).and_then(fn(v): v.as_text()).ok_or(package_error())?
         match token:
             .Array(items) =>
