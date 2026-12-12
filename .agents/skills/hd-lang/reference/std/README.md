@@ -24,17 +24,14 @@ For a body or an edge case, read the std source
 | [`std.arena`](arena.md) | Arenas: values of any types that live and die together. |
 | [`std.cli`](cli.md) | The command line: the host capability `Args`, a declaration builder, and parsed options. |
 | [`std.cmp`](cmp.md) | Comparison: `PartialOrd`, `Ord` and `Ordering`, with `Eq` from `std.core`. |
-| [`std.collections`](collections.md) | Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, spans and views. |
+| [`std.collections`](collections.md) | Collections: `List`, `Map`, `Set`, `Deque`, `Heap` and spans. |
 | [`std.collections.deque`](collections.deque.md) | `Deque`, a double-ended queue in a ring buffer. |
 | [`std.collections.heap`](collections.heap.md) | `Heap`, a binary max-heap, as Rust's `BinaryHeap`. |
-| [`std.collections.list`](collections.list.md) | The `List` methods written in hd: sums, sorting, searching, grouping and `counts`. |
-| [`std.collections.map`](collections.map.md) | The `Map` methods: `len`, `get` and `remove`, which are intrinsics, and those written in hd. |
+| [`std.collections.list`](collections.list.md) | `List`, a uniquely owned growable list that may hold non-copyable elements. |
+| [`std.collections.map`](collections.map.md) | `Map`, a uniquely owned hash map whose values may be non-copyable. |
 | [`std.collections.set`](collections.set.md) | `Set`, a set of distinct elements in its map's deterministic order. |
 | [`std.collections.sort`](collections.sort.md) | The stable sort behind `List.sort`: Rust's driftsort. |
 | [`std.collections.span`](collections.span.md) | `Span` and `SpanMut`, live views of a list's elements. |
-| [`std.collections.uniq_list`](collections.uniq_list.md) | `UniqList`, a uniquely owned growable list that may hold non-copyable elements. |
-| [`std.collections.uniq_map`](collections.uniq_map.md) | `UniqMap`, a uniquely owned hash map whose values may be non-copyable. |
-| [`std.collections.view`](collections.view.md) | `ListView`, a read-only window on a run of a list's elements. |
 | [`std.compress`](compress.md) | DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed. |
 | [`std.compress.deflate`](compress.deflate.md) | The DEFLATE encoder (RFC 1951) behind `std.compress`. |
 | [`std.compress.huffman_internal`](compress.huffman_internal.md) | Code helpers that DEFLATE's encoder and decoder share. |

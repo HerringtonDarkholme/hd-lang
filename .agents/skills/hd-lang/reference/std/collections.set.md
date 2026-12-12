@@ -3,11 +3,12 @@
 `Set`, a set of distinct elements in its map's deterministic order.
 
 - [`Set`](#Set): A set holds distinct elements, in the order they were inserted.
-- [`SetIter`](#SetIter): The cursor of a set's `into_iter`: its elements in the set's order.
-- [`Union`](#Union): The lazy union of two set snapshots.
-- [`Intersection`](#Intersection): The lazy intersection of two set snapshots.
-- [`Difference`](#Difference): The lazy difference of two set snapshots.
-- [`SymmetricDifference`](#SymmetricDifference): The lazy symmetric difference of two set snapshots.
+- [`SetIter`](#SetIter): The cursor of a borrowed set: its elements in the set's order.
+- [`SetIntoIter`](#SetIntoIter): The consuming cursor of a set: its elements in the set's order.
+- [`Union`](#Union): The lazy union of two borrowed sets.
+- [`Intersection`](#Intersection): The lazy intersection of two borrowed sets.
+- [`Difference`](#Difference): The lazy difference of two borrowed sets.
+- [`SymmetricDifference`](#SymmetricDifference): The lazy symmetric difference of two borrowed sets.
 - [`SetDrain`](#SetDrain): A borrowed cursor over all elements removed by `Set.drain`.
 
 <a id="Set"></a>
@@ -101,24 +102,34 @@ pub fn drain['a](&'a mut self) -> SetDrain[T, 'a]
 Empties this set and yields its elements while borrowing it mutably.
 See [std-collections.set.drain.borrowed](../../../spec/std/collections.md#r-std-collections.set.drain.borrowed).
 
+<a id="Set.iter"></a>
+### `Set.iter`
+
+```hd
+pub fn iter['a](&'a self) -> SetIter[T, 'a]
+```
+
+A cursor that borrows the set and yields its elements in the set's order.
+See [std-collections.set.iter.borrow](../../../spec/std/collections.md#r-std-collections.set.iter.borrow).
+
 <a id="Set.difference"></a>
 ### `Set.difference`
 
 ```hd
-pub fn difference(&self, other: &Set[T]) -> Difference[T]
+pub fn difference['a](&'a self, other: &'a Set[T]) -> Difference[T, 'a]
 ```
 
-A lazy snapshot of elements in this set but not `other`.
+A lazy cursor over the elements in this set but not `other`; it borrows both.
 See [std-collections.set.difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.difference.snapshots).
 
 <a id="Set.symmetric_difference"></a>
 ### `Set.symmetric_difference`
 
 ```hd
-pub fn symmetric_difference(&self, other: &Set[T]) -> SymmetricDifference[T]
+pub fn symmetric_difference['a](&'a self, other: &'a Set[T]) -> SymmetricDifference[T, 'a]
 ```
 
-A lazy snapshot of elements belonging to exactly one of the sets.
+A lazy cursor over the elements belonging to exactly one of the sets; it borrows both.
 See [std-collections.set.symmetric-difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.snapshots).
 
 <a id="Set.is_subset"></a>
@@ -155,20 +166,20 @@ See [std-collections.set.relation.disjoint](../../../spec/std/collections.md#r-s
 ### `Set.union`
 
 ```hd
-pub fn union(&self, other: &Set[T]) -> Union[T]
+pub fn union['a](&'a self, other: &'a Set[T]) -> Union[T, 'a]
 ```
 
-A lazy snapshot of the distinct elements in either set.
+A lazy cursor over the distinct elements in either set; it borrows both.
 See [std-collections.set.union.value](../../../spec/std/collections.md#r-std-collections.set.union.value).
 
 <a id="Set.intersection"></a>
 ### `Set.intersection`
 
 ```hd
-pub fn intersection(&self, other: &Set[T]) -> Intersection[T]
+pub fn intersection['a](&'a self, other: &'a Set[T]) -> Intersection[T, 'a]
 ```
 
-A lazy snapshot of the elements common to both sets.
+A lazy cursor over the elements common to both sets; it borrows both.
 See [std-collections.set.intersection.value](../../../spec/std/collections.md#r-std-collections.set.intersection.value).
 
 <a id="Set.len"></a>
@@ -225,55 +236,66 @@ See [std-collections.set.remove](../../../spec/std/collections.md#r-std-collecti
 ## `SetIter`
 
 ```hd
-pub struct SetIter[T < Eq & Hash]:
+pub struct SetIter[T < Eq & Hash, 'a]:
     # private fields omitted
 ```
 
-The cursor of a set's `into_iter`: its elements in the set's order.
+The cursor of a borrowed set: its elements in the set's order.
 See [std-collections.set.iter](../../../spec/std/collections.md#r-std-collections.set.iter).
+
+<a id="SetIntoIter"></a>
+## `SetIntoIter`
+
+```hd
+pub struct SetIntoIter[T < Eq & Hash]:
+    # private fields omitted
+```
+
+The consuming cursor of a set: its elements in the set's order.
+See [std-collections.set.iter.consume](../../../spec/std/collections.md#r-std-collections.set.iter.consume).
 
 <a id="Union"></a>
 ## `Union`
 
 ```hd
-pub struct Union[T < Eq & Hash]:
+pub struct Union[T < Eq & Hash, 'a]:
     # private fields omitted
 ```
 
-The lazy union of two set snapshots.
+The lazy union of two borrowed sets.
 See [std-collections.set.union.type](../../../spec/std/collections.md#r-std-collections.set.union.type).
 
 <a id="Intersection"></a>
 ## `Intersection`
 
 ```hd
-pub struct Intersection[T < Eq & Hash]:
+pub struct Intersection[T < Eq & Hash, 'a]:
     # private fields omitted
 ```
 
-The lazy intersection of two set snapshots.
+The lazy intersection of two borrowed sets.
 See [std-collections.set.intersection.type](../../../spec/std/collections.md#r-std-collections.set.intersection.type).
 
 <a id="Difference"></a>
 ## `Difference`
 
 ```hd
-pub struct Difference[T < Eq & Hash]:
+pub struct Difference[T < Eq & Hash, 'a]:
     # private fields omitted
 ```
 
-The lazy difference of two set snapshots.
+The lazy difference of two borrowed sets.
 See [std-collections.set.difference.type](../../../spec/std/collections.md#r-std-collections.set.difference.type).
 
 <a id="SymmetricDifference"></a>
 ## `SymmetricDifference`
 
 ```hd
-pub struct SymmetricDifference[T < Eq & Hash]:
+pub struct SymmetricDifference[T < Eq & Hash, 'a]:
     # private fields omitted
 ```
 
-The lazy symmetric difference of two set snapshots.
+The lazy symmetric difference of two borrowed sets.
 See [std-collections.set.symmetric-difference.type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.type).
 
 <a id="SetDrain"></a>

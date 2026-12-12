@@ -200,6 +200,16 @@ pub fn find[F < Inspectable](&self) -> F?
 Returns the fact whose concrete type is `F`, or `.None`.
 See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.find-exact).
 
+<a id="Facts.find_ref"></a>
+### `Facts.find_ref`
+
+```hd
+pub fn find_ref[F < Inspectable](&self) -> (&F)?
+```
+
+Returns a reference to the fact whose concrete type is `F`, or `.None`.
+See [annot.structure.find-exact](spec/lang/14-annotations.md#r-annot.structure.find-exact).
+
 <a id="Member"></a>
 ## `Member`
 

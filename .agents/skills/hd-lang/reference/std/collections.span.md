@@ -12,7 +12,7 @@
 ## `Span`
 
 ```hd
-pub struct Span[T, 'a]:
+pub struct Span[T < ?Copy, 'a]:
     # private fields omitted
 ```
 
@@ -73,7 +73,7 @@ See [std-collections.span.index-of-span](../../../spec/std/collections.md#r-std-
 ## `SpanMut`
 
 ```hd
-pub struct SpanMut[T, 'a]:
+pub struct SpanMut[T < ?Copy, 'a]:
     # private fields omitted
 ```
 
@@ -144,7 +144,7 @@ See [std-collections.span-mut.fill](../../../spec/std/collections.md#r-std-colle
 ## `SpanIter`
 
 ```hd
-pub struct SpanIter[T, 'a]:
+pub struct SpanIter[T < ?Copy, 'a]:
     # private fields omitted
 ```
 
@@ -165,14 +165,14 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `list_span`
 
 ```hd
-pub fn list_span[T, 'a](items: &'a List[T]) -> Span[T, 'a]
+pub fn list_span[T < ?Copy, 'a](items: &'a List[T]) -> Span[T, 'a]
 ```
 
 <a id="list_span_mut"></a>
 ## `list_span_mut`
 
 ```hd
-pub fn list_span_mut[T, 'a](items: &'a mut List[T]) -> SpanMut[T, 'a]
+pub fn list_span_mut[T < ?Copy, 'a](items: &'a mut List[T]) -> SpanMut[T, 'a]
 ```
 
 Reference: [std.collections.span](spec/std/collections.md)
