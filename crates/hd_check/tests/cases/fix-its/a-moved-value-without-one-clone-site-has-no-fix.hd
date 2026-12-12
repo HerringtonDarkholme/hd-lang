@@ -1,0 +1,46 @@
+# @dump: diagnostics
+# expected: no `.clone()` fix-it when the type has no `Clone`, when two
+# sites move the binding, when the move is a field shorthand, or when the
+# moved part is a field (ref.move.use.clone-fix).
+struct Parts:
+    count: i32
+
+impl !Copy for Parts
+
+impl Clone for Parts:
+    fn clone(&self) -> Parts:
+        Parts { count: self.count }
+
+struct Bare:
+    count: i32
+
+impl !Copy for Bare
+
+struct Holder:
+    parts: Parts
+
+struct Pair:
+    left: Parts
+    right: Parts
+
+fn keep[T < ?Copy](value: T) -> T:
+    value
+
+fn no_clone(bare: Bare) -> i32:
+    first := keep(bare)
+    first.count + bare.count
+
+fn two_sites(parts: Parts, left: bool) -> i32:
+    if left:
+        _ := keep(parts)
+    else:
+        _ := keep(parts)
+    parts.count
+
+fn shorthand(parts: Parts) -> i32:
+    holder := Holder { parts }
+    holder.parts.count + parts.count
+
+fn field(pair: Pair) -> i32:
+    left := pair.left
+    left.count + pair.left.count

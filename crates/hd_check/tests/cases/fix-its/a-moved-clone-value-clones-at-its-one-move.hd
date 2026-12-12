@@ -1,0 +1,37 @@
+# @dump: diagnostics fixed
+# expected: a use after the one move of a `Clone` binding offers an exact
+# `.clone()` at that move (ref.move.use.clone-fix), for a written impl, a
+# derived one, a generic bound, and a move in a loop; the fixed file checks.
+struct Parts:
+    count: i32
+
+impl !Copy for Parts
+
+impl Clone for Parts:
+    fn clone(&self) -> Parts:
+        Parts { count: self.count }
+
+@derive(Clone)
+struct Draft:
+    parts: Parts
+
+fn keep[T < ?Copy](value: T) -> T:
+    value
+
+fn twice(parts: Parts) -> i32:
+    first := keep(parts)
+    first.count + parts.count
+
+fn derived(draft: Draft) -> i32:
+    other := draft
+    other.parts.count + draft.parts.count
+
+fn generic[T < ?Copy & Clone](value: T) -> (T, T):
+    other := keep(value)
+    (other, value)
+
+fn looped(parts: Parts) -> i32:
+    let total = 0
+    for _ in 0..3:
+        total += keep(parts).count
+    total

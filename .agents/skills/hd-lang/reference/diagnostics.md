@@ -126,6 +126,7 @@ covers many causes, so match on the middle column.
 | `unsatisfied-trait-bound` | `assert_equal(a, b)` on your own type | `@derive(Eq, Debug)` on the type |
 | `unsatisfied-trait-bound` | `decode::[Plain](text)` on a struct with no derive | `@derive(Deserialize)` on it, with `use std.encoding.Deserialize`; `Serialize` for `encode` |
 | `unsatisfied-trait-bound` | `r.unwrap()` with unconstrained `Result[T, E]` | Add `E < Debug`, or use `r.unwrap_or(fallback)` without formatting the error |
+| `use-of-moved-value` | `kept := keep(shelf)`, then `shelf.count`, for a type that moves | `keep(shelf.clone())`, which `hd check --fix` writes when the type has `Clone`; or pass `&shelf` |
 
 ## No diagnostic: wrong when it runs
 

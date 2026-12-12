@@ -1,0 +1,10 @@
+# A use after the one move of a Clone binding is use-of-moved-value, whose
+# fix-it clones at the move (ref.move.use.clone-fix). The fix-it adds no
+# diagnostic, so hd check --fix applies it, and the check after it finds
+# nothing.
+run: hd check --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"use-of-moved-value","file":"src/lib.hd","line":15},{"kind":"summary","errors":1,"status":101}]
+run: hd check --fix
+run: hd check --format json
+stdout-json: [{"kind":"summary","errors":0,"warnings":0,"status":0}]

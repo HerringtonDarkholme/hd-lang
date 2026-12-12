@@ -2086,6 +2086,7 @@ fn demo(c: &mut Counter) -> void:
 15. r[ref.move.use.partial] A use of a partly moved binding is an error when it reaches a moved field: a use of the whole binding, of the moved field, or of a place inside that field. Its other fields stay usable. A moved payload counts as a moved field, so matching the binding again is such a use. Error: `use-of-moved-value`.
 16. r[ref.move.use.forms] A use is a read of the binding or of a place through it, a write through it, a reference to it, or a closure that captures it. A closure captures the whole binding.
 17. r[ref.move.reassign] Assigning the binding a new value makes it usable again. Assigning a moved field a new value makes that field usable again, and the binding whole when no other field is moved.
+18. r[ref.move.use.clone-fix] When the whole binding's type implements [`Clone`](#clone), and one site other than the use moves it, the diagnostic offers a fix-it. It writes `.clone()` after that site, so the binding is not moved. A loop's move that reaches its own next iteration is that site. A field shorthand takes no fix-it.
 
 | Site | Example |
 | --- | --- |

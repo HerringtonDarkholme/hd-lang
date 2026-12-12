@@ -13,6 +13,7 @@
 //! paths are the forward walk over the structured control flow that the
 //! ownership passes use (`hd_tir::own::flow`).
 
+use hd_base::StageResult;
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
 use hd_resolve::{Item, ItemData};
@@ -738,7 +739,7 @@ impl Ck<'_, '_> {
     /// `ref.move`: each use of a binding that is not copied, after its
     /// value moved on some path, is `use-of-moved-value`, reported once
     /// per binding. Returns the reads that move ([`MoveFacts`]).
-    pub(crate) fn check_moves(&mut self, root: Ref, cx: &mut Uses) -> MoveFacts {
+    pub(crate) fn check_moves(&mut self, root: Ref, cx: &mut Uses) -> StageResult<MoveFacts> {
         let pool = self.pool();
         let mut facts = MoveFacts::default();
         // A crossing parameter is called at most once: its call moves it
@@ -751,7 +752,7 @@ impl Ck<'_, '_> {
             })
             .collect();
         if !(0..held.len()).any(|l| held[l] && !cx.hidden[l]) {
-            return facts;
+            return Ok(facts);
         }
         let b = self.b.body();
         let n = b.len();
@@ -855,7 +856,7 @@ impl Ck<'_, '_> {
             }
         }
         if bits.is_empty() {
-            return facts;
+            return Ok(facts);
         }
         facts.moves = (0..n).filter(|&i| move_bit[i] != NONE).map(w).collect();
         let mut found = HashMap::default();
@@ -911,8 +912,65 @@ impl Ck<'_, '_> {
             };
             let node = self.cx.src.parse.tree.node(at);
             self.err(Code::UseOfMovedValue, node, &msg);
+            let whole = path.is_empty() && !crossing.iter().any(|c| c.idx() == l);
+            let captured = closure_moves.values().any(|ks| ks.contains(&k));
+            if whole && !captured {
+                let b = self.b.body();
+                // The moves that reach this use: every site but the use
+                // itself, which is the earlier move only in a loop.
+                let mut sites: Vec<hd_base::NodeIdx> = (0..n)
+                    .filter(|&i| move_bit[i] == k)
+                    .map(|i| b.syn[i])
+                    .collect();
+                sites.dedup();
+                if sites.len() > 1 {
+                    sites.retain(|&s| s != at);
+                }
+                if let [site] = sites[..] {
+                    self.clone_fix(&name, b.local_ty[l], site)?;
+                }
+            }
         }
-        facts
+        Ok(facts)
+    }
+
+    /// `ref.move.use.clone-fix`: the one site that moves a binding whose
+    /// type implements `Clone` clones it instead, so every later use
+    /// reads the binding itself. Rust's borrow checker suggests the same
+    /// `.clone()` at the move. Only a name written as an expression takes
+    /// the suffix: a field shorthand would need its long form first.
+    fn clone_fix(&mut self, name: &str, ty: Ty, site: hd_base::NodeIdx) -> StageResult<()> {
+        let clone = self.cx.names.known.clone;
+        if site == hd_base::NodeIdx::NONE || clone == hd_base::DefId::NONE {
+            return Ok(());
+        }
+        let tree = &self.cx.src.parse.tree;
+        let node = tree.node(site);
+        if node.kind() != SyntaxKind::NameExpr {
+            return Ok(());
+        }
+        let span = self.cx.src.span(node);
+        let shorthand = tree.parent(site).is_some_and(|p| {
+            let parent = tree.node(p);
+            parent.kind() == SyntaxKind::DataFieldInit && self.cx.src.span(parent).lo == span.lo
+        });
+        if shorthand {
+            return Ok(());
+        }
+        let pool = self.pool();
+        let goal = hd_types::solver::TraitRef {
+            trait_: clone,
+            self_ty: self.resolved(ty),
+            args: pool.list(&[]),
+        };
+        if matches!(self.solve(goal)?, hd_types::solver::Answer::Holds { .. }) {
+            self.insert_fix(
+                &format!("clone `{name}` where it moves"),
+                span.hi,
+                ".clone()",
+            );
+        }
+        Ok(())
     }
 
     /// Whether `&mut` value `v` reaches a site that reborrows it as
