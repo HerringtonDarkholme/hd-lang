@@ -104,11 +104,16 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 },
             );
             let bound = |def| pool.bare_trait(def);
-            // A collection's items copy (`ref.copy.collections`).
-            let copy = bound(names.known.copy);
             let mut list_gens = gens(names, &["T"]);
             list_gens[0].bounds = vec![];
-            item("List", list_gens, ItemData::Builtin(TypeAttrs { not_copy: true, ..TypeAttrs::default() }));
+            item(
+                "List",
+                list_gens,
+                ItemData::Builtin(TypeAttrs {
+                    not_copy: true,
+                    ..TypeAttrs::default()
+                }),
+            );
             // `Map[K < Eq & Hash, V]` (types.map-key.declared-bound).
             let mut map_gens = gens(names, &["K", "V"]);
             map_gens[0].bound = Some(names.known.eq);
@@ -117,7 +122,14 @@ pub fn items(names: &Names<'_>, module: &str) -> Vec<Item> {
                 .map(bound)
                 .collect();
             map_gens[1].bounds = vec![];
-            item("Map", map_gens, ItemData::Builtin(TypeAttrs { not_copy: true, ..TypeAttrs::default() }));
+            item(
+                "Map",
+                map_gens,
+                ItemData::Builtin(TypeAttrs {
+                    not_copy: true,
+                    ..TypeAttrs::default()
+                }),
+            );
             // `enum Option[T] { None, Some(T) }` (`types.option.decl`).
             let opt = names.known.option;
             let variants = vec![

@@ -492,6 +492,17 @@ impl[T < ?Copy & Clone, E < ?Copy & Clone] Clone for Result[T, E]:
             .Ok(value) => .Ok(value.clone())
             .Err(error) => .Err(error.clone())
 
+# PROBE ONLY (#3059, never lands): check-only `Clone` for the built-in
+# `List` and `Map`, so migrated code that writes `.clone()` checks. C3's hd
+# `List` and `Map` bring the real implementations.
+impl[T < ?Copy & Clone] Clone for List[T]:
+    fn clone(&self) -> List[T]:
+        panic("probe: List.clone is check-only")
+
+impl[K < Eq & Hash, V < ?Copy & Clone] Clone for Map[K, V]:
+    fn clone(&self) -> Map[K, V]:
+        panic("probe: Map.clone is check-only")
+
 # Derived `Clone` (r-ref.clone.derive): the value's own variant, with each
 # member cloned in declaration order.
 impl[T < ?Copy] Clone for T by Structure:
