@@ -1600,6 +1600,11 @@ struct Cx<'a> {
     /// the body's address and length: a body that holds many closures is
     /// scanned once per closure, and each scan reads them.
     body_subs: HashMap<(usize, usize), Arc<Vec<u32>>>,
+    /// Each item's deepest closed type in its source body (§13.4).
+    closed_depths: HashMap<DefId, u32>,
+    /// How the instance being scanned reaches the requests it makes now:
+    /// [`layout::Step::Part`] while drop glue walks a type's parts.
+    step: layout::Step,
     /// Concrete types already tested for a `std.rt.Drop` implementation.
     drop_checked: HashSet<Ty>,
     /// One node per concrete instantiated trait, across coercion sites.
@@ -1844,26 +1849,26 @@ impl Cx<'_> {
             // A raw permission difference does not grow the instance graph.
             return Ok(table.key[id.idx()]);
         }
-        let table = &self.out.table;
-        let chain = table.request_chain_len(parent, args);
         let pool = self.pool;
-        let depth = pool
+        let arg_depth = pool
             .list_items(args)
             .iter()
             .map(|&t| self.depth_of(t))
             .max()
             .unwrap_or(0);
-        // cost: the same constant-time depth/chain checks; retain the
-        // validated depth in MAX_DEPTH's u8 domain without another proof.
-        let depth = match u8::try_from(depth) {
-            Ok(n) if n <= MAX_DEPTH && chain <= MAX_CHAIN => n,
-            _ => return Err(self.stop_too_deep(item, args, parent, depth, chain)),
-        };
+        // cost: constant-time growth and chain checks against the parent's
+        // cached counts (§13.4).
+        let table = &self.out.table;
+        let growth = table.growth(parent, args, arg_depth, self.step);
+        let chain = table.request_chain_len(parent, growth);
+        if growth.grown() > u32::from(MAX_DEPTH) || chain > MAX_CHAIN {
+            return Err(self.stop_too_deep(item, args, parent, growth.grown(), chain));
+        }
         let key = defaults::key(self.key(item, sub, args), known, defaults);
         let (id, _) = self
             .out
             .table
-            .push_with_defaults(item, sub, args, known, defaults, depth, parent, key);
+            .push_with_defaults(item, sub, args, known, defaults, growth, parent, key);
         self.target_ids.insert(key, id);
         self.work.push(id);
         Ok(key)
@@ -2089,7 +2094,9 @@ impl Cx<'_> {
         shown.push(name(item, args));
         let last = format!("`{}`", self.env.describe(item));
         let why = if depth > u32::from(MAX_DEPTH) {
-            format!("its type arguments nest {depth} deep, past the limit of {MAX_DEPTH}")
+            format!(
+                "its type arguments nest {depth} deeper than where it began, past the limit of {MAX_DEPTH}"
+            )
         } else {
             format!("its generic request chain is {chain} long, past the limit of {MAX_CHAIN}")
         };
@@ -2894,7 +2901,12 @@ impl Cx<'_> {
                 && let Some((trait_, method)) = self.env.drop_items()
                 && self.select(trait_, ty, TyList::EMPTY, None).is_ok()
             {
-                let target = self.method_target(trait_, method, ty, &[], None, parent)?;
+                // Drop glue reaches the parts of a type the parent holds:
+                // a step that grows only when a part nests deeper.
+                let step = std::mem::replace(&mut self.step, layout::Step::Part);
+                let target = self.method_target(trait_, method, ty, &[], None, parent);
+                self.step = step;
+                let target = target?;
                 if target.kind != TargetKind::Instance {
                     return err("a `std.rt.Drop` implementation without an hd body");
                 }
@@ -3716,6 +3728,25 @@ impl Cx<'_> {
         {
             self.out.instance_bodies.insert(id, body);
         }
+        // §13.4: the deepest type the item's source body writes closed,
+        // which a request may name without growing by substitution.
+        let closed = if let Some(&d) = self.closed_depths.get(&item) {
+            d
+        } else {
+            let d = env.body(item).map_or(0, |b| {
+                let mut seen = hd_base::HashSet::default();
+                let mut deepest = 0;
+                for &t in b.ty.iter().chain(&b.local_ty) {
+                    if seen.insert(t) && !pool.has_param(t) {
+                        deepest = deepest.max(self.depth_of(t));
+                    }
+                }
+                deepest
+            });
+            self.closed_depths.insert(item, d);
+            d
+        };
+        self.out.table.closed_depth[id.idx()] = closed;
         let instance_body = self.out.instance_bodies.get(&id).cloned();
         let Some(body) = instance_body
             .as_deref()
@@ -4539,6 +4570,8 @@ fn collect_roots(
         fact_body_storage: Vec::new(),
         local_scopes: HashMap::default(),
         body_subs: HashMap::default(),
+        closed_depths: HashMap::default(),
+        step: layout::Step::Call,
         drop_checked: HashSet::default(),
         vtables: HashMap::default(),
         pending: HashMap::default(),

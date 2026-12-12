@@ -603,6 +603,41 @@ pub fn known_key(plain: Hash128, known: &[(u32, Hash128)]) -> Hash128 {
     h.finish()
 }
 
+/// How a request grows past the instance that makes it (§13.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Growth {
+    /// The depth its chain's growth is measured from.
+    pub base: u32,
+    /// The nesting depth of the request's deepest type argument.
+    pub arg_depth: u32,
+    /// Whether this step adds one to its chain's length.
+    pub counts: bool,
+}
+
+/// How an instance reaches the one it requests (§13.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// A call or another use its body makes.
+    Call,
+    /// Drop glue reaching a part of a type the instance already holds.
+    Part,
+}
+
+impl Growth {
+    /// A request that grows nothing: a root's, or one with no arguments.
+    pub const FRESH: Growth = Growth {
+        base: 0,
+        arg_depth: 0,
+        counts: false,
+    };
+
+    /// How many levels its type arguments nest past its chain's base.
+    #[must_use]
+    pub fn grown(&self) -> u32 {
+        self.arg_depth.saturating_sub(self.base)
+    }
+}
+
 /// The per-program instance table (`docs/compiler/data-structures.md` §3.22).
 #[derive(Default, Debug)]
 pub struct InstanceTable {
@@ -613,13 +648,24 @@ pub struct InstanceTable {
     pub known: Vec<Known>,
     /// Pure omitted defaults used by each instance.
     pub defaults: Vec<Box<[(u32, crate::defaults::Value)]>>,
-    /// The nesting depth of the instance's deepest type argument (§13.4).
-    pub depth: Vec<u8>,
+    /// The depth its chain's growth is measured from (§13.4): its own
+    /// argument depth for a request with closed arguments, else the
+    /// parent's base or the parent body's deepest closed type, whichever
+    /// is deeper.
+    pub base: Vec<u32>,
+    /// The nesting depth of the instance's deepest type argument.
+    pub arg_depth: Vec<u32>,
+    /// The nesting depth of the deepest type its item's body writes
+    /// closed, with no type parameter: set when the instance is scanned.
+    /// A request no deeper did not grow by substitution (§13.4).
+    pub closed_depth: Vec<u32>,
     /// The instance that first requested it, `NONE` for a root. Collection
     /// is breadth-first, so the parents spell a shortest chain from a root.
     pub parent: Vec<InstId>,
-    /// Generic requests after the root, cached on insertion. Plain requests
-    /// inherit their parent's depth rather than consuming the generic limit.
+    /// Consecutive generic requests ending at it, cached on insertion
+    /// (§13.4). An instance with no type arguments starts a new chain;
+    /// a call that shrinks its arguments, or drop glue reaching a part
+    /// no deeper, inherits its parent's count.
     chain: Vec<u32>,
     #[cfg(test)]
     request_work: std::cell::Cell<usize>,
@@ -627,8 +673,8 @@ pub struct InstanceTable {
     index: hd_base::HashMap<(DefId, Sub, TyList, Hash128), InstId>,
 }
 
-/// The instantiation limits (§13.4): the nesting depth of an instance's
-/// type arguments, and the number of generic requests after a root.
+/// The instantiation limits (§13.4): how far an instance's type arguments
+/// grew along its chain, and the number of generic requests in a chain.
 pub const MAX_DEPTH: u8 = 32;
 pub const MAX_CHAIN: u32 = 256;
 
@@ -675,11 +721,11 @@ impl InstanceTable {
         sub: Sub,
         args: TyList,
         known: &[(u32, Hash128)],
-        depth: u8,
+        growth: Growth,
         parent: InstId,
         key: Hash128,
     ) -> (InstId, bool) {
-        self.push_with_defaults(item, sub, args, known, &[], depth, parent, key)
+        self.push_with_defaults(item, sub, args, known, &[], growth, parent, key)
     }
 
     /// Pushes a value-specialized instance without changing plain instance keys.
@@ -690,7 +736,7 @@ impl InstanceTable {
         args: TyList,
         known: &[(u32, Hash128)],
         defaults: &[(u32, crate::defaults::Value)],
-        depth: u8,
+        growth: Growth,
         parent: InstId,
         key: Hash128,
     ) -> (InstId, bool) {
@@ -698,7 +744,7 @@ impl InstanceTable {
             return (id, false);
         }
         let id = InstId::from_raw(u32::try_from(self.item.len()).expect("instances"));
-        let chain = self.request_chain_len(parent, args);
+        let chain = self.request_chain_len(parent, growth);
         #[cfg(test)]
         self.request_work.set(self.request_work.get() + 1);
         self.item.push(item);
@@ -706,7 +752,9 @@ impl InstanceTable {
         self.args.push(args);
         self.known.push(known.into());
         self.defaults.push(defaults.into());
-        self.depth.push(depth);
+        self.base.push(growth.base);
+        self.arg_depth.push(growth.arg_depth);
+        self.closed_depth.push(0);
         self.parent.push(parent);
         self.chain.push(chain);
         self.key.push(key);
@@ -723,15 +771,54 @@ impl InstanceTable {
         self.chain[id.idx()]
     }
 
-    /// The proposed request's generic depth, in constant time.
+    /// The proposed request's chain length, in constant time.
     #[must_use]
-    pub(crate) fn request_chain_len(&self, parent: InstId, args: TyList) -> u32 {
+    pub(crate) fn request_chain_len(&self, parent: InstId, growth: Growth) -> u32 {
         #[cfg(test)]
         self.request_work.set(self.request_work.get() + 1);
         if parent == InstId::NONE {
             0
+        } else if self.args[parent.idx()] == TyList::EMPTY {
+            u32::from(growth.counts)
         } else {
-            self.chain_len(parent) + u32::from(args != TyList::EMPTY)
+            self.chain_len(parent) + u32::from(growth.counts)
+        }
+    }
+
+    /// How a request of `args`, `arg_depth` deep, made by `parent` through
+    /// `step`, grows (§13.4), in constant time.
+    ///
+    /// Depth grows only past the parent's base and past every type its
+    /// body writes closed. A request from a root, or from an instance
+    /// with no type arguments, names only types written closed in its
+    /// body, which the checker's type-size limit bounds
+    /// (`types.limit.type-size`), so it starts at its own depth. This is
+    /// the Swift specializer's rule: a specialization loops only when
+    /// its substitutions grow past the caller's.
+    ///
+    /// A generic request adds one to the chain unless it shrinks: a call
+    /// whose arguments nest less deep than its parent's, or drop glue
+    /// reaching a part that nests no deeper, as a type's parts do.
+    #[must_use]
+    pub fn growth(&self, parent: InstId, args: TyList, arg_depth: u32, step: Step) -> Growth {
+        let generic = args != TyList::EMPTY;
+        if parent == InstId::NONE || self.args[parent.idx()] == TyList::EMPTY {
+            return Growth {
+                base: arg_depth,
+                arg_depth,
+                counts: generic,
+            };
+        }
+        let at = parent.idx();
+        let closed = self.closed_depth[at];
+        let parent_depth = self.arg_depth[at];
+        Growth {
+            base: self.base[at].max(closed),
+            arg_depth,
+            counts: match step {
+                Step::Call => generic && arg_depth >= parent_depth,
+                Step::Part => arg_depth > parent_depth,
+            },
         }
     }
 
@@ -756,8 +843,8 @@ impl InstanceTable {
 #[cfg(test)]
 mod tests {
     use super::{
-        A1Class, CanonMemo, InstanceTable, KeyArg, LayoutEnv, MAX_CHAIN, StdKind, Sub,
-        instance_key, known_key, strip_newtype,
+        A1Class, CanonMemo, Growth, InstanceTable, KeyArg, LayoutEnv, MAX_DEPTH, StdKind, Step,
+        Sub, instance_key, known_key, strip_newtype,
     };
     use hd_base::SliceSort as _;
     use hd_base::{DefId, Hash128, HashMap, HashSet, InstId};
@@ -1616,12 +1703,39 @@ mod tests {
         let last = instance_key(&p, &ph, m, push, Sub::Body(u16::MAX), &[]);
         assert_ne!(last, instance_key(&p, &ph, m, push, Sub::Adapter, &[]));
         let mut t = InstanceTable::default();
-        let (root, new) = t.push(push, body, TyList::EMPTY, &[], 0, InstId::NONE, a);
+        let (root, new) = t.push(
+            push,
+            body,
+            TyList::EMPTY,
+            &[],
+            Growth::FRESH,
+            InstId::NONE,
+            a,
+        );
         assert!(new);
-        assert!(!t.push(push, body, TyList::EMPTY, &[], 0, InstId::NONE, a).1);
+        assert!(
+            !t.push(
+                push,
+                body,
+                TyList::EMPTY,
+                &[],
+                Growth::FRESH,
+                InstId::NONE,
+                a
+            )
+            .1
+        );
         assert_eq!(t.get(push, body, TyList::EMPTY), Some(root));
         // Plain requests do not consume the generic nesting limit.
-        let (inner, _) = t.push(push, Sub::Body(1), TyList::EMPTY, &[], 0, root, c);
+        let (inner, _) = t.push(
+            push,
+            Sub::Body(1),
+            TyList::EMPTY,
+            &[],
+            Growth::FRESH,
+            root,
+            c,
+        );
         assert_eq!(t.chain_len(root), 0);
         assert_eq!(t.chain_len(inner), 0);
         // A specialized instance (A2) sits beside the plain one; the same
@@ -1630,7 +1744,15 @@ mod tests {
         let k2 = [(2, Hash128(12))];
         assert_eq!(known_key(a, &[]), a);
         assert_ne!(known_key(a, &k1), known_key(a, &k2));
-        let (copy, new) = t.push(push, body, TyList::EMPTY, &k1, 0, root, known_key(a, &k1));
+        let (copy, new) = t.push(
+            push,
+            body,
+            TyList::EMPTY,
+            &k1,
+            Growth::FRESH,
+            root,
+            known_key(a, &k1),
+        );
         assert!(new && copy != root);
         assert_eq!(t.get_known(push, body, TyList::EMPTY, &k1), Some(copy));
         assert_eq!(t.get_known(push, body, TyList::EMPTY, &k2), None);
@@ -1642,13 +1764,14 @@ mod tests {
             let mut table = InstanceTable::default();
             let mut parent = InstId::NONE;
             for raw in 1..=count {
-                assert_eq!(table.request_chain_len(parent, TyList::EMPTY), 0);
+                let growth = table.growth(parent, TyList::EMPTY, 0, Step::Call);
+                assert_eq!(table.request_chain_len(parent, growth), 0);
                 let (id, fresh) = table.push(
                     DefId::from_raw(raw),
                     Sub::Body(0),
                     TyList::EMPTY,
                     &[],
-                    0,
+                    growth,
                     parent,
                     Hash128(u128::from(raw)),
                 );
@@ -1657,7 +1780,7 @@ mod tests {
                 parent = id;
             }
             assert_eq!(table.len(), count as usize);
-            assert_eq!(table.request_chain_len(parent, TyList::EMPTY), 0);
+            assert_eq!(table.request_chain_len(parent, Growth::FRESH), 0);
             let work = table.request_work.get();
             assert!(
                 work <= 4 * count as usize + 1,
@@ -1671,43 +1794,73 @@ mod tests {
     }
 
     #[test]
-    fn generic_chain_lengths_skip_plain_bridges_and_reach_the_limit() {
+    fn chains_count_requests_that_do_not_shrink_and_depth_counts_growth() {
         let pool = InternPool::default();
         let args = pool.list(&[Ty::I32]);
         let mut table = InstanceTable::default();
         let mut serial = 1u32;
-        let mut push = |table: &mut InstanceTable, parent, args| {
+        let mut push = |table: &mut InstanceTable, parent, args, depth, step| {
             let item = DefId::from_raw(serial);
             serial += 1;
-            table
+            let growth = table.growth(parent, args, depth, step);
+            let id = table
                 .push(
                     item,
                     Sub::Body(0),
                     args,
                     &[],
-                    0,
+                    growth,
                     parent,
                     Hash128(u128::from(item.raw())),
                 )
-                .0
+                .0;
+            (id, growth)
         };
-        let root = push(&mut table, InstId::NONE, args);
+        // A root's arguments, however deep, are written closed: no growth.
+        let (root, g) = push(&mut table, InstId::NONE, args, 900, Step::Call);
+        assert_eq!((g.grown(), table.chain_len(root)), (0, 0));
+        // Calls that shrink, and drop glue reaching parts no deeper,
+        // consume neither limit, however long the chain.
         let mut parent = root;
-        for depth in 1..=20 {
-            for _ in 0..1000 {
-                parent = push(&mut table, parent, TyList::EMPTY);
-                assert_eq!(table.chain_len(parent), depth - 1);
-            }
-            assert_eq!(table.request_chain_len(parent, args), depth);
-            parent = push(&mut table, parent, args);
-            assert_eq!(table.chain_len(parent), depth);
+        for depth in (1..900).rev() {
+            let (id, g) = push(&mut table, parent, args, depth, Step::Call);
+            assert_eq!((g.grown(), table.chain_len(id)), (0, 0));
+            let (part, g) = push(&mut table, id, args, depth, Step::Part);
+            assert_eq!((g.grown(), table.chain_len(part)), (0, 0));
+            parent = part;
         }
-        for depth in 21..=MAX_CHAIN {
-            parent = push(&mut table, parent, args);
-            assert_eq!(table.chain_len(parent), depth);
+        // A call that keeps its depth counts one step each.
+        for step in 1..=3 {
+            let (id, g) = push(&mut table, parent, args, 1, Step::Call);
+            assert_eq!((g.grown(), table.chain_len(id)), (0, step));
+            parent = id;
         }
-        assert_eq!(table.request_chain_len(parent, args), MAX_CHAIN + 1);
-        assert_eq!(table.request_chain_len(parent, TyList::EMPTY), MAX_CHAIN);
+        // A plain bridge carries no type: the next request starts fresh.
+        let (plain, _) = push(&mut table, parent, TyList::EMPTY, 0, Step::Call);
+        assert_eq!(table.chain_len(plain), 3);
+        let (fresh, g) = push(&mut table, plain, args, 500, Step::Call);
+        assert_eq!((g.grown(), table.chain_len(fresh)), (0, 1));
+        // Each growing step counts its growth and one chain step.
+        parent = fresh;
+        for step in 1..=u32::from(MAX_DEPTH) {
+            let (id, g) = push(&mut table, parent, args, 500 + step, Step::Call);
+            assert_eq!((g.grown(), table.chain_len(id)), (step, step + 1));
+            parent = id;
+        }
+        let over = table.growth(parent, args, 500 + u32::from(MAX_DEPTH) + 1, Step::Call);
+        assert!(over.grown() > u32::from(MAX_DEPTH));
+        // A step down and up again counts its depth past the base.
+        let (down, g) = push(&mut table, parent, args, 400, Step::Call);
+        assert_eq!((g.grown(), g.counts), (0, false));
+        let up = 500 + u32::from(MAX_DEPTH);
+        let (_, g) = push(&mut table, down, args, up, Step::Call);
+        assert_eq!((g.grown(), g.counts), (u32::from(MAX_DEPTH), true));
+        // Drop glue reaching a deeper type grows like a call.
+        let (_, g) = push(&mut table, down, args, up + 1, Step::Part);
+        assert_eq!((g.grown(), g.counts), (u32::from(MAX_DEPTH) + 1, true));
+        // One step that grows by many levels counts them all.
+        let (_, g) = push(&mut table, fresh, args, 520, Step::Call);
+        assert_eq!((g.grown(), g.counts), (20, true));
     }
     #[test]
     fn pathological_wide_deep_requests_have_linear_metadata_work() {
@@ -1720,7 +1873,7 @@ mod tests {
                 Sub::Body(0),
                 args,
                 &[],
-                1,
+                Growth::FRESH,
                 InstId::NONE,
                 Hash128(1),
             );
@@ -1728,18 +1881,18 @@ mod tests {
             for _ in 0..width {
                 let mut parent = root;
                 for level in 0u32..20 {
-                    let arguments = if level % 2 == 0 { TyList::EMPTY } else { args };
+                    let growth = table.growth(parent, args, 1 + level, Step::Call);
                     let (id, _) = table.push(
                         DefId::from_raw(serial),
                         Sub::Body(0),
-                        arguments,
+                        args,
                         &[],
-                        1,
+                        growth,
                         parent,
                         Hash128(u128::from(serial)),
                     );
                     serial += 1;
-                    assert_eq!(table.chain_len(id), level.div_ceil(2));
+                    assert_eq!(table.chain_len(id), level + 1);
                     parent = id;
                 }
             }
