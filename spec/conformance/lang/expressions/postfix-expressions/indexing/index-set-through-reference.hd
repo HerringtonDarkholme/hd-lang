@@ -5,6 +5,7 @@
 # Spec 05 Index Traits: expr.index.trait.write-ref, expr.index.trait.mut-ref, expr.call.apply.write-ref, expr.call.apply.mut-ref.
 use std.ops.{Apply, Index, IndexMut, IndexSet, Update}
 
+@derive(Clone)
 struct Grid:
     cells: List[i32]
 
@@ -44,10 +45,10 @@ fn bump(counter: &mut Counter) -> i32:
 pub fn main() -> void $ Console:
     let mut grid = Grid { cells: [0, 0, 0] }
     paint(&mut grid)
-    println("painted ${debug(grid.cells)}")
-    copy := grid
+    println("painted ${debug(&grid.cells)}")
+    copy := grid.clone()
     grid[0] = 5
-    println("copy ${debug(copy.cells)}, changed ${debug(grid.cells)}")
+    println("copy ${debug(copy.cells)}, changed ${debug(&grid.cells)}")
     let mut counter = Counter { hits: 1 }
     _ := bump(&mut counter)
     println("counter ${bump(&mut counter)}")

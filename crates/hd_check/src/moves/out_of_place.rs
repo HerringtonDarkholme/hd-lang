@@ -134,7 +134,7 @@ fn captures_of(b: &Body, crossing: &[u32]) -> Vec<(u32, u32)> {
 /// local reference is captured as itself.
 /// A crossing closure's captures are copied or moved, never shared
 /// (`fn.crossing.mode`).
-fn shared_of(b: &Body, pool: hd_types::Types<'_>, crossing: &[u32]) -> Vec<bool> {
+pub(super) fn shared_of(b: &Body, pool: hd_types::Types<'_>, crossing: &[u32]) -> Vec<bool> {
     let mut taken = vec![false; b.cap_local.len()];
     for &i in crossing {
         if let [start, len, ..] = *b.record(b.data[i as usize][1]) {
@@ -359,10 +359,17 @@ impl Ck<'_, '_> {
         let b = self.b.body();
         let crossing: Vec<u32> = self.crossing_closures.iter().map(|c| c.0).collect();
         let crossing = &crossing;
-        let (captures, shared) = (
-            captures_of(b, crossing),
-            shared_of(b, self.pool(), crossing),
-        );
+        let captures = captures_of(b, crossing);
+        // `ref.move.out-of-place.cell`: only a binding whose closure
+        // escapes stays in its cell; another moves once its closures'
+        // last use is past (`ref.move.capture.live`, the move walk).
+        let life = self.capture_life_in(cx);
+        let b = self.b.body();
+        let shared: Vec<bool> = shared_of(b, self.pool(), crossing)
+            .into_iter()
+            .enumerate()
+            .map(|(l, s)| s && life.pinned(LocalId::from_raw(w(l))))
+            .collect();
         // The reads of a value that is not copied through a reference or
         // out of a capture, with where from and the place's root.
         let reads: Vec<(u32, From, Root)> = (0..b.len())
@@ -412,7 +419,9 @@ impl Ck<'_, '_> {
                     )
                 }
                 From::Capture => format!("cannot move a closure capture; {why}. Borrow with `&`"),
-                From::Cell => format!("cannot move a shared capture; {why}. Borrow with `&`"),
+                From::Cell => format!(
+                    "cannot move a shared capture that a closure may still read; {why}. Borrow with `&`"
+                ),
                 From::Guard => format!(
                     "cannot move a match-guard binding; {why}. Borrow with `&`, or move it in the arm"
                 ),

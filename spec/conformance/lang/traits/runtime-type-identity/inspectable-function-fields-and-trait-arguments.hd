@@ -19,7 +19,7 @@ fn run_handler(value: *dyn Inspectable) -> i32:
         .None => 0
 
 fn joined(value: *dyn Inspectable) -> string:
-    match value.downcast_ref::[List[*dyn Display]]().map(fn(found): *found):
+    match value.downcast_ref::[List[*dyn Display]]():
         .Some(parts) =>
             let text: string = ""
             for part in parts:

@@ -68,10 +68,10 @@ impl Rule[u8] for MaxU8:
             context.reject()
 
 trait ApplyFacts:
-    fn apply_facts(&self, facts: Facts, context: *mut ValidationContext) -> void
+    fn apply_facts(&self, facts: &Facts, context: *mut ValidationContext) -> void
 
 impl ApplyFacts for string:
-    fn apply_facts(&self, facts: Facts, context: *mut ValidationContext) -> void:
+    fn apply_facts(&self, facts: &Facts, context: *mut ValidationContext) -> void:
         match facts.find::[Length]():
             .Some(rule) => rule.apply(self, context)
             .None => pass
@@ -86,7 +86,7 @@ impl ApplyFacts for string:
             .None => pass
 
 impl ApplyFacts for u8:
-    fn apply_facts(&self, facts: Facts, context: *mut ValidationContext) -> void:
+    fn apply_facts(&self, facts: &Facts, context: *mut ValidationContext) -> void:
         match facts.find::[MinU8]():
             .Some(rule) => rule.apply(self, context)
             .None => pass
@@ -102,7 +102,7 @@ impl[S] Walker[S] for ValidationWalker[S]:
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
         .Ok(())
     fn member[F < ApplyFacts](&mut self, handle: Field[S, F], value: &F) -> Result[void, never]:
-        value.apply_facts(handle.info.facts, self.context)
+        value.apply_facts(&handle.info.facts, self.context)
         .Ok(())
 
 trait Validate:

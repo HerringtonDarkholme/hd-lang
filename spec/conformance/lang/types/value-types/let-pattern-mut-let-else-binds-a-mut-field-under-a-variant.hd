@@ -4,6 +4,7 @@
 # expect-stdout: 2
 # expect-stdout: 1
 
+@derive(Clone)
 struct Tally:
     tags: List[string]
     name: string
@@ -20,6 +21,6 @@ fn total(t: Tally, ok: bool) -> usize:
 
 pub fn main() -> void $ Console:
     t := Tally { tags: ["a"], name: "box", count: +2 }
-    println(total(t, false))
-    println(total(t, true))
+    println(total(t.clone(), false))
+    println(total(t.clone(), true))
     println(t.tags.len())

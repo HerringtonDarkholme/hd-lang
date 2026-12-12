@@ -613,6 +613,11 @@ pub(crate) struct Ck<'a, 'c> {
     /// reported, and the types the body and its signature write.
     pub ref_origins: HashMap<LocalId, hd_base::TokenIdx>,
     pub ref_captured: HashSet<LocalId>,
+    /// The closure literals written for a scoped parameter
+    /// (`ref.generic.outlives.argument`), by node: the callee cannot keep
+    /// one past the call, so its captures end with what holds it
+    /// (`ref.move.capture.live`).
+    pub scoped_closures: HashSet<hd_base::NodeIdx>,
     /// The body's run-time loan sites and their holders, from its region
     /// solution, placed as statements when the body is finished
     /// (`hd_tir::own::loans`).
@@ -1042,6 +1047,7 @@ pub(crate) fn new_ck<'a, 'c>(
         undo: Vec::new(),
         ref_origins: HashMap::default(),
         ref_captured: HashSet::default(),
+        scoped_closures: HashSet::default(),
         run_loans: None,
         bound_escapes: HashSet::default(),
         boxes: HashSet::default(),

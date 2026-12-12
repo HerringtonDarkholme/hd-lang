@@ -30,6 +30,7 @@
 # owning array is iterative rather than following parent/child cycles.
 
 use std.cli.{Args, args}
+use std.mem.replace
 struct Vector[T]:
     storage: List[T?] = []
     first_index: usize = 0
@@ -549,12 +550,12 @@ fn draw_motion_on_voxel_map(
 fn reduce_collision_set(motions: Vector[MotionRef]) -> Vector[MotionGroup]:
     let mut voxel_map = RedBlackTree::[Vector2D, MotionGroup] {}
     motions.for_each(fn(motion): draw_motion_on_voxel_map(&mut voxel_map, motion))
-    let mut result = Vector::[MotionGroup] {}
+    result := box(Vector::[MotionGroup] {})
     voxel_map.for_each(fn(entry):
         if entry.value.size() > 1:
             result.append(entry.value)
     )
-    result
+    replace(&mut *result, Vector::[MotionGroup] {})
 
 struct Collision:
     aircraft_a: CallSign
@@ -570,7 +571,7 @@ struct CollisionDetector:
 
 impl CollisionDetector:
     fn handle_new_frame(*mut self, frame: Vector[Aircraft]) -> Vector[Collision]:
-        let mut motions = Vector::[MotionRef] {}
+        motions := box(Vector::[MotionRef] {})
         let mut seen = RedBlackTree::[CallSign, bool] {}
         frame.for_each(fn(aircraft):
             old_position := self.state.put(aircraft.callsign, aircraft.position)
@@ -593,8 +594,8 @@ impl CollisionDetector:
                 to_remove.append(entry.key)
         )
         to_remove.for_each(fn(key): _ := self.state.remove(key))
-        all_reduced := reduce_collision_set(motions)
-        let mut collisions = Vector::[Collision] {}
+        all_reduced := reduce_collision_set(replace(&mut *motions, Vector::[MotionRef] {}))
+        collisions := box(Vector::[Collision] {})
         all_reduced.for_each(fn(reduced):
             for i in 0..reduced.size():
                 motion1 := reduced.at(i).expect("occupied motion slot")
@@ -609,7 +610,7 @@ impl CollisionDetector:
                             },
                         )
         )
-        collisions
+        replace(&mut *collisions, Vector::[Collision] {})
 
 struct Simulator:
     aircraft: Vector[CallSign]

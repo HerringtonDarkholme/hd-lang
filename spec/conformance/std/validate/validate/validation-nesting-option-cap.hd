@@ -62,7 +62,7 @@ pub fn main() -> void:
     }.validated(max_errors=1)
         .err()
         .expect("invalid")
-    issues := error.issues()
+    issues := error.clone().issues()
     assert_equal(issues.len(), 1, reason="the cap retains one issue")
     assert_equal(
         (&issues[0]).display_with(fn(step: &PathStep) -> string:

@@ -7,7 +7,10 @@
 //!    (`[$l .a .b]`), after which no path reads `$l` again before a store
 //!    replaces all of it, moves. Its local is not addressed and lives in
 //!    no cell (a `Ref` or a shared capture reaches it), no cleanup suite
-//!    touches it, and no `borrow` reads it. Collection copies share their
+//!    touches it, and no `borrow` reads it. A non-copyable local a closure
+//!    shares lives in its cell as an addressed one does: its last whole
+//!    read moves the value out, since the checker lets no closure that
+//!    captures it run after that read (`ref.move.capture.live`). Collection copies share their
 //!    buffer by count; there is no `Pin` instruction or eager pin copy.
 //!    A counted part or one no instance copies has a
 //!    liveness bit of its own (`ref.move.field`): its read moves when no
@@ -669,9 +672,15 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool
             _ => {}
         }
     }
+    // A shared capture's cell keeps a copied value whole; a value that is
+    // not copied moves out of it at its last read, as from a `Ref`'s cell.
     for (l, m) in b.cap_local.iter().zip(&b.cap_mode) {
         if m.shares() {
-            t.keep_l[l.idx()] = true;
+            if cx.copies(b.local_ty[l.idx()]) == Tri::Yes {
+                t.keep_l[l.idx()] = true;
+            } else {
+                t.addr[l.idx()] = true;
+            }
         }
     }
     // A frame environment's copy of a local holds no count: the local

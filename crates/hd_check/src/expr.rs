@@ -5984,6 +5984,9 @@ impl Ck<'_, '_> {
                 self.add_flags(l, local_flags::CAPTURED_ASSIGNED);
             }
             let scoped = self.local_capture_argument == Some(n.index());
+            if scoped && self.scoped_closures.insert(n.index()) {
+                self.log_undo(crate::trial::BodyUndo::ScopedClosure(n.index()));
+            }
             self.local_ref_captures(mark, n, scoped);
             self.send_unique(mark, first, n);
             let lifted = self.wire_lift(mark, first, ft, n).unwrap_or(ft);

@@ -7,8 +7,8 @@ pub fn main() -> void:
     value.add_param("a", +42)
     value.add_param("x&y", true)
     assert_equal(
-        value.query,
-        [("a", "first"), ("a", "42"), ("x&y", "true")],
+        &value.query,
+        &[("a", "first"), ("a", "42"), ("x&y", "true")],
         reason="Display values append decoded pairs",
     )
     assert_equal(

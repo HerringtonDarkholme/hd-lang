@@ -39,8 +39,8 @@ pub fn main!() -> Result[void, NetError] $ Net + Clock + Console:
     bytes := "abcdefg".repeat(2400000).to_utf8()
     state := &mut State {}
     let (sent, received, ticks) = join!(
-        send(writer, bytes, state),
-        drain(reader, bytes),
+        send(writer, bytes.clone(), state),
+        drain(reader, bytes.clone()),
         ticker(state),
     )
     sent?

@@ -1,4 +1,4 @@
-# test: the scope moves a value that is not copied out of a binding a closure shares
+# test: the scope moves a value that is not copied out of a binding that an escaped closure shares
 # Spec 13 Moves: ref.move.out-of-place.cell.
 struct Photo:
     name: string
@@ -8,14 +8,12 @@ impl !Copy for Photo
 fn name_len(p: Photo) -> usize:
     p.name.len()
 
-fn moved_shared() -> usize:
+fn moved_shared(handlers: &mut List[fn() -> usize]) -> usize:
     let photo = Photo { name: "a" }
-    let mut rename = fn() -> void: photo = Photo { name: "b" }
-    rename()
+    handlers.push(fn() -> usize: photo.name.len())
     name_len(photo) # diagnostic: move-out-of-place
 
-fn borrowed_shared() -> usize:
+fn borrowed_shared(handlers: &mut List[fn() -> usize]) -> usize:
     let photo = Photo { name: "a" }
-    let mut rename = fn() -> void: photo = Photo { name: "b" }
-    rename()
+    handlers.push(fn() -> usize: photo.name.len())
     photo.name.len()

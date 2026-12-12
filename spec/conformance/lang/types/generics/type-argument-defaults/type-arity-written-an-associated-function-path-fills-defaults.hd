@@ -2,11 +2,11 @@
 # expect-stdout: 3
 # expect-stdout: 2
 # expect-stdout: s
-struct Cell[T, U = List[T]]:
+struct Cell[T, U < ?Copy = List[T]]:
     first: T
     rest: U
 
-impl[T, U] Cell[T, U]:
+impl[T, U < ?Copy] Cell[T, U]:
     fn make[V = T](v: V) -> V:
         v
     fn rest_of(self) -> U:

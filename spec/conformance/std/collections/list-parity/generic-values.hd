@@ -15,7 +15,7 @@ enum Value:
 
 fn exercise[T < Eq & Debug & Copy](first: T, second: T, replacement: T) -> void:
     let mut values = [first, second]
-    snapshot := values
+    snapshot := values.clone()
     assert_equal(values.swap_remove(0), first)
     _ := values.splice(0..0, [replacement])
     values.resize_with(3, fn(): replacement)

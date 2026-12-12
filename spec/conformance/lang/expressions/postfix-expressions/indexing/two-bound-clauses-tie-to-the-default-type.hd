@@ -27,10 +27,10 @@ impl Index[i64] for Grid:
     fn index(&self, k: i64) -> &i32:
         &self.cells[0]
 
-fn pair[T < Index[(i32, i32), Out = i32] & Index[(i64, i64)]](g: &T) -> i32:
+fn pair[T < ?Copy & Index[(i32, i32), Out = i32] & Index[(i64, i64)]](g: &T) -> i32:
     g[(+1, +0)]
 
-fn one[T < Index[i32, Out = i32] & Index[i64]](g: &T) -> i32:
+fn one[T < ?Copy & Index[i32, Out = i32] & Index[i64]](g: &T) -> i32:
     g[+3] * 10 - 10
 
 pub fn main() -> void $ Console:

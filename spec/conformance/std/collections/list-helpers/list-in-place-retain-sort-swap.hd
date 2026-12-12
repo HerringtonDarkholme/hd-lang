@@ -17,9 +17,9 @@ pub fn main() -> void $ Console:
     println(debug(evens))
     let mut numbers = [+5, +3, +8, +1, +2]
     numbers.sort()
-    println(debug(numbers))
+    println(debug(&numbers))
     numbers.sort_by(fn(a: &i32, b: &i32) -> Ordering: b.cmp(a))
-    println(debug(numbers))
+    println(debug(&numbers))
     let mut items = [
         Item { name: "a1", rank: 2 },
         Item { name: "b1", rank: 1 },

@@ -109,7 +109,7 @@ fn logout() -> Response:
 
 fn forward!(req: &Request, upstream: Url) -> Response $ Http:
     let mut out = Request::new(req.method, upstream)
-    out.headers = req.headers
+    out.headers = req.headers.clone()
     out.body = req.body
     out = out.set_header(.XForwardedFor, "10.0.0.1")
     match out.send!():
@@ -148,7 +148,7 @@ fn with_headers!(
 fn atoms(req: &Request) -> Response:
     # A parsed URL's parts are fields; one key at a time is param.
     origin := "${req.url.scheme.unwrap_or("")}://${req.url.host.unwrap_or("")}"
-    let mut next = req.url
+    let mut next = req.url.clone()
     next.add_param("cursor", 42)
     # The body is shared and read once; the message readers are shorthands.
     match req.body.text():
@@ -215,7 +215,7 @@ fn fetch_with_retry!(api: string) -> Result[string, HttpError] $ Http:
 
 # A proxy drops the caller's cookies; a mock answers with a configured code.
 fn strip_and_log(req: &Request, code: u16) -> Response:
-    let mut forwarded = req.headers
+    let mut forwarded = req.headers.clone()
     forwarded.remove(.Cookie)
     let mut seen: List[string] = []
     for (name, _) in forwarded.entries():

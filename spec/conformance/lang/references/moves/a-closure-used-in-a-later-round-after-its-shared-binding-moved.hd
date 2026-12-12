@@ -1,0 +1,29 @@
+# test: a closure used in a later round of a loop after the binding it shares moved uses the moved binding
+# Spec 13 Moves: ref.move.capture.live.
+use std.ops.Fn
+
+struct Photo:
+    n: i64
+
+impl !Copy for Photo
+
+struct Kept[F]:
+    f: F
+
+fn take(p: Photo) -> i64:
+    p.n
+
+fn call[F < Fn() -> i64](f: &F) -> i64:
+    (*f)()
+
+fn keep[F < Fn() -> i64](f: F) -> Kept[F]:
+    Kept { f }
+
+fn in_a_loop(photo: Photo) -> i64:
+    kept := keep(fn() -> i64: photo.n)
+    let mut total = 0
+    for round in 0..2:
+        total += call(&kept.f) # diagnostic: use-of-moved-value
+        if round == 0:
+            total += take(photo)
+    total
