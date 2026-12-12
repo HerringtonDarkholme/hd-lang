@@ -72,14 +72,14 @@ pub fn run!(
         source := source_dirs.create!("resources-source")?
         let mut files = generate_package!(&mut catalog, "resources", lines)?.files
         files["src/main.hd"] = executable!(&mut catalog)?
-        write_tree!(source, files)?
+        write_tree!(source, &files)?
         for command in ["check", "test", "build"]:
             target := "completes ≤ $seconds s"
             let issue: string? = .None
             let warm: Usage? = .None
-            blocker := blocked.get("check").or_else(fn(): blocked.get(command))
+            blocker := blocked.get(&"check").copied().or_else(fn(): blocked.get(&command).copied())
             if blocker.is_some():
-                cause := if blocked.contains_key("check"): "check" else: command
+                cause := if blocked.contains_key(&"check"): "check" else: command
                 reason := "skipped: hd $cause timed out at ${blocker.expect("blocker") }"
                 issue = .Some(reason)
                 rows.push(failed("resources", "$command, $size, cold", target, reason))
@@ -89,7 +89,7 @@ pub fn run!(
                 dir := dirs.copy!(source, "resources-$size")?
                 cache_dir := dirs.create!("cache")?
                 let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache_dir)))]
-                cold := timer.run!(hd, [command], dir, environment, seconds)?
+                cold := timer.run!(hd, &[command], dir, &environment, seconds)?
                 cold_problem := problem(&cold.output, seconds, "cold hd $command")?
                 if (reason := cold_problem).is_some():
                     if cold.output.timed_out:
@@ -107,7 +107,7 @@ pub fn run!(
                     issue = .Some("the cold run failed: $message")
                 else:
                     rows.push(measured("$command, $size, cold", cold, seconds))
-                    result := timer.run!(hd, [command], dir, environment, seconds)?
+                    result := timer.run!(hd, &[command], dir, &environment, seconds)?
                     issue = problem(&result.output, seconds, "warm hd $command")?
                     warm = result.usage
                     if result.output.timed_out:

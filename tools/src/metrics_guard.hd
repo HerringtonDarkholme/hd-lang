@@ -67,15 +67,15 @@ fn generated!(
         package.files["src/main.hd"] = reach_every_module!(catalog, &package)?
     else:
         for module in package.modules:
-            package.files[module.file] = edit_signature(package.files[module.file])?
+            package.files[module.file] = edit_signature(package.files[&module.file])?
     .Ok(package.files)
 
 fn plan!(catalog: &mut Catalog, root: Path) -> Result[List[Check], ToolError] $ FsRead:
     let mut checks: List[Check] = []
     programs := load_programs!(root)?
     for name in programs.order:
-        spec := programs.programs[name]
-        for (_path, source) in spec.files:
+        spec := &programs.programs[&name]
+        for (_path, source) in &spec.files:
             _ := catalog.fixture!(*source)?
         checks.push(package("program $name", program_files!(catalog, spec)))
     for path in [
@@ -141,7 +141,7 @@ fn plan!(catalog: &mut Catalog, root: Path) -> Result[List[Check], ToolError] $ 
             Check {
                 name: "mistake $base",
                 input: .Ok(.File(name, text, mistake.tool)),
-                judgment: .Mistake(mistake),
+                judgment: .Mistake(mistake.clone()),
             },
         )
         if (fixed := mistake.fixed_text).is_some():
@@ -180,7 +180,7 @@ fn check_at!(
         "json",
         (if file.is_some(): [file.unwrap_or("")] else: [])...
     ]
-    output := invoke!(hd, args, directory, [("HD_CACHE", string(cache.path))])?
+    output := invoke!(hd, &args, directory, &[("HD_CACHE", string(cache.path))])?
     found := diagnostics(output.stdout + output.stderr)?
     if output.status != 0 && found.is_empty():
         return .Err(
@@ -207,19 +207,19 @@ fn execute!(
         .map_err(fn(error): ToolError.Host("$error"))?
     found := match input:
         .Package(files) =>
-            write_tree!(directory.path, files)?
+            write_tree!(directory.path, &files)?
             check_at!(hd, directory.path, .None, "check")?
         .File(file, text, tool) =>
-            write_tree!(directory.path, { file: text })?
+            write_tree!(directory.path, &{ file: text })?
             check_at!(hd, directory.path, .Some(file), tool)?
         .Dependent => []
     match check.judgment:
-        .Clean => .Ok(clean(found))
-        .Markers(text) => marker_problem(text, found)
+        .Clean => .Ok(clean(&found))
+        .Markers(text) => marker_problem(text, &found)
         .Mistake(mistake) =>
             if verbose:
-                println("${mistake.name}: ${describe(found)}")
-            .Ok(mistake_problem(&mistake, found))
+                println("${mistake.name}: ${describe(&found)}")
+            .Ok(mistake_problem(&mistake, &found))
 
 pub fn run!(
     root: Path,
@@ -237,26 +237,29 @@ pub fn run!(
     paths.sort()
     let mut problems: List[string] = []
     for relative in paths:
-        if !used.contains_key(relative):
+        if !used.contains_key(&relative):
             problems.push("fixtures/$relative: no check uses it")
+    owned := box(hd)
+    count := checks.len()
     results := map_join!(checks, 8, fn!(
         check: Check,
     ) -> string? $ FsRead + FsWrite + Process + Clock + Console:
-        result := execute!(check, &hd, root, verbose)
+        name := check.name
+        result := execute!(check, &*owned, root, verbose)
         match result:
             .Ok(.None) => .None
-            .Ok(.Some(problem)) => .Some("${check.name}: $problem")
-            .Err(error) => .Some("${check.name}: $error")
+            .Ok(.Some(problem)) => .Some("${name}: $problem")
+            .Err(error) => .Some("${name}: $error")
     )
     for result in results:
         if result.is_some():
             problems.push(result.unwrap_or(""))
     seconds := f64(elapsed(started).as_milliseconds()) / 1000.0
     problems.sort()
-    for problem in problems:
+    for problem in &problems:
         println("FAIL $problem")
     println(
-        "${checks.len()} fixture checks with ${hd.display} in ${seconds:.1} s: ${problems.len()} failed",
+        "${count} fixture checks with ${owned.display} in ${seconds:.1} s: ${problems.len()} failed",
     )
     .Ok(problems.len())
 

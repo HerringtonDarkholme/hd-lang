@@ -56,9 +56,9 @@ fn measure!(
     timer: &Timer,
     hd: &HdCommand,
     label: string,
-    args: List[string],
+    args: &List[string],
     cwd: Path,
-    environment: List[(string, string?)],
+    environment: &List[(string, string?)],
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
     let mut walls: List[f64] = []
     let mut cpus: List[f64] = []
@@ -95,26 +95,26 @@ fn run_groups!(
     for args in [["--version"], ["version"]]:
         result := capture!(hd, &args, cwd, &environment, seconds=10)?
         if result.status == .Some(0):
-            version = args
             label = "hd ${args[0]}"
+            version = args
             break
     fresh := measure!(
         &timer,
         hd,
         "hd check empty.hd, just written",
-        ["check", "empty.hd"],
+        &["check", "empty.hd"],
         cwd,
-        environment,
+        &environment,
     )?
-    settle!([cwd])?
-    version_rows := measure!(&timer, hd, label, version, cwd, environment)?
+    settle!(&[cwd])?
+    version_rows := measure!(&timer, hd, label, &version, cwd, &environment)?
     settled := measure!(
         &timer,
         hd,
         "hd check empty.hd, settled",
-        ["check", "empty.hd"],
+        &["check", "empty.hd"],
         cwd,
-        environment,
+        &environment,
     )?
     .Ok([version_rows..., fresh..., settled...])
 

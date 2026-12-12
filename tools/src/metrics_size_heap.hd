@@ -27,8 +27,9 @@ fn peak!(
     what: string,
 ) -> Result[f64, ToolError] $ FsRead + FsWrite + Process + Clock:
     let mut samples: List[f64] = []
+    command := HdCommand { argv, display: what }
     for _ in 0..3:
-        result := timer.run!(&HdCommand { argv, display: what }, [], cwd, [], 60)?
+        result := timer.run!(&command, &[], cwd, &[], 60)?
         if (reason := problem(&result.output, 60, what)?).is_some():
             return .Err(.Host(reason.expect("problem")))
         samples.push(
@@ -39,7 +40,7 @@ fn peak!(
             )?
                 .rss_bytes,
         )
-    .Ok(percentile(samples))
+    .Ok(percentile(&samples))
 
 fn sizes!(
     root: Path,
@@ -100,7 +101,7 @@ fn startup!(tiny: &Program, cache: Path) -> Result[Target, ToolError] $ Process 
         judge(
             NAME,
             "tiny program, start to first output",
-            percentile(samples),
+            percentile(&samples),
             5.0,
             "ms",
             note=.Some(how_note(tiny)),

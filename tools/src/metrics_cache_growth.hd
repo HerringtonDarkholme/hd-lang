@@ -55,22 +55,22 @@ pub fn run!(
         _ := cache.keep()
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, "cache-growth", 1000)?
-    write_tree!(directory.path, package.files)?
+    write_tree!(directory.path, &package.files)?
     eprintln("  cache-growth: 100 edits and checks, $variable=5242880")
     editors := Editors::new()?
     # cost: the existing 100-edit fixture, one module read/write and one check per edit.
     # Patterns are compiled once; no whole-package read to apply an edit.
     for index in 0..CYCLES:
-        module := package.modules[index % package.modules.len()]
+        module := &package.modules[index % package.modules.len()]
         path := directory.path.join(module.file)
         original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
         edited := if index % 10 == 9: editors.signature(original)? else: editors.body(original)?
         write_text!(path, edited).map_err(fn(error): ToolError.Host("$error"))?
         output := invoke!(
             hd,
-            ["check"],
+            &["check"],
             directory.path,
-            [("HD_CACHE", .Some(string(cache.path))), (variable, .Some("5242880"))],
+            &[("HD_CACHE", .Some(string(cache.path))), (variable, .Some("5242880"))],
             seconds=30,
         )?
         if (reason := problem(&output, 30, "check ${index + 1}")?).is_some():
@@ -81,7 +81,7 @@ pub fn run!(
     else:
         for path in files!(directory.path, regular_only=false)?:
             relative := string(path.strip_prefix(directory.path).unwrap_or(path))
-            if !package.files.contains_key(relative):
+            if !package.files.contains_key(&relative):
                 entry := lstat!(path)
                     .map_err(fn(error): ToolError.Host("$error"))?
                     .ok_or(ToolError.Host("cache artifact disappeared: $path"))?

@@ -17,15 +17,9 @@ struct Options:
 @error
 enum CargoError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("compiler build deadline exceeded")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 fn compiler!(
     root: Path,

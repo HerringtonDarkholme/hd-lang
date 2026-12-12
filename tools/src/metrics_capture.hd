@@ -107,21 +107,21 @@ pub fn ps_rss(text: string, pgid: u32) -> f64?:
         let .Some(bytes) = fields[3].parse::[f64]().ok() else:
             continue
         rss[pid] = bytes * 1024.0
-        if !children.contains_key(parent):
+        if !children.contains_key(&parent):
             children[parent] = box::[List[u32]]([])
-        children[parent].push(pid)
+        children[&parent].push(pid)
         if pid == pgid || group == pgid:
             pending.push(pid)
     let mut seen: Map[u32, bool] = {}
     let total: f64? = .None
     while (next := pending.pop()).is_some():
         pid := next.expect("pending process")
-        if seen.contains_key(pid):
+        if seen.contains_key(&pid):
             continue
         seen[pid] = true
-        if (value := rss.get(pid)).is_some():
+        if (value := rss.get(&pid).copied()).is_some():
             total = .Some(total.unwrap_or(0.0) + value.expect("RSS"))
-        if (descendants := children.get(pid)).is_some():
+        if (descendants := children.get(&pid).copied()).is_some():
             for descendant in &*descendants.expect("indexed children"):
                 pending.push(*descendant)
     total

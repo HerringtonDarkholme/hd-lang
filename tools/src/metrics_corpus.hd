@@ -4,6 +4,7 @@ use pkg.spec_rules.{group, pattern}
 use std.regex.Regex
 use std.text.Parse
 
+@derive(Clone)
 pub struct Mistake:
     pub name: string
     pub file: string
@@ -43,14 +44,14 @@ impl Parser:
             if (found := self.header.captures(line)).is_some():
                 captures := found.expect("matched header")
                 key := group(&captures, 1)
-                if !headers.contains_key(key):
+                if !headers.contains_key(&key):
                     headers[key] = group(&captures, 2)
-        tool := headers.get("tool").unwrap_or("check")
+        tool := headers.get(&"tool").copied().unwrap_or("check")
         if tool != "check" && tool != "lint":
             return .Err(.Host("$file: tool must be check or lint, got $tool"))
-        code := headers.get("expect").unwrap_or("")
-        mistake := headers.get("mistake").unwrap_or("")
-        log := headers.get("log").unwrap_or("")
+        code := headers.get(&"expect").copied().unwrap_or("")
+        mistake := headers.get(&"mistake").copied().unwrap_or("")
+        log := headers.get(&"log").copied().unwrap_or("")
         if code.is_empty() || mistake.is_empty() || log.is_empty():
             return .Err(.Host("$file: needs mistake, log, and expect headers"))
         lines := [for line in text.split("\n") => line]
@@ -66,8 +67,8 @@ impl Parser:
         if marked_code != code:
             return .Err(.Host("$file: marker $marked_code differs from expect $code"))
         let fixed_text: string? = .None
-        if (fixed := headers.get("fixed")).is_some():
-            span_text := self.engine.trim(headers.get("fixed-lines").unwrap_or("1"))
+        if (fixed := headers.get(&"fixed").copied()).is_some():
+            span_text := self.engine.trim(headers.get(&"fixed-lines").copied().unwrap_or("1"))
             span := if span_text.is_empty(): 0.0 else: f64::parse(span_text).unwrap_or(0.0 / 0.0)
             end := slice_index(f64(index) + span, lines.len())
             fixed_text = .Some(
@@ -77,7 +78,8 @@ impl Parser:
                     lines.slice(end, lines.len())...,
                 ].join("\n"),
             )
-        cascade := [for entry in headers.get("cascade")
+        cascade := [for entry in headers.get(&"cascade")
+            .copied()
             .unwrap_or("")
             .split(",") => self.engine.trim(entry)]
         .Ok(

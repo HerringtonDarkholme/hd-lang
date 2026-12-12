@@ -25,7 +25,7 @@ pub fn tree_bytes!(root: Path) -> Result[(f64, usize), ToolError] $ FsRead:
         else if item.kind == .File:
             if (identity := item.file_id).is_some():
                 key := identity.expect("reported identity")
-                if seen.contains_key(key):
+                if seen.contains_key(&key):
                     continue
                 seen[key] = true
             bytes += f64(item.size)
@@ -65,10 +65,10 @@ fn modules_above!(file: Path) -> Result[Path?, ToolError] $ FsRead:
             return .Ok(.None)
         directory = parent
 
-pub fn toolchain_of!(argv: List[string]) -> Result[Toolchain, ToolError] $ FsRead + Env + Sys:
+pub fn toolchain_of!(argv: &List[string]) -> Result[Toolchain, ToolError] $ FsRead + Env + Sys:
     let mut files: List[Path] = []
     for word in argv:
-        path := Path(word)
+        path := Path(*word)
         if path.is_absolute() && exists!(path)? && regular!(path)?:
             files.push(real!(path)?)
     let program: Path? = if Path(argv[0]).is_absolute():
@@ -80,16 +80,16 @@ pub fn toolchain_of!(argv: List[string]) -> Result[Toolchain, ToolError] $ FsRea
         path := found.expect("program")
         if exists!(path)?:
             native = .Some(real!(path)?)
-    for file in files:
-        if .Some(file) == native:
+    for file in &files:
+        if .Some(*file) == native:
             continue
-        if (modules := modules_above!(file)?).is_some():
+        if (modules := modules_above!(*file)?).is_some():
             return .Ok(.Modules(modules.expect("modules")))
     let mut paths: List[Path] = []
     let mut seen: Map[string, bool] = {}
     for path in [files..., (if native.is_some(): [native.expect("native")] else: [])...]:
         key := string(path)
-        if !seen.contains_key(key):
+        if !seen.contains_key(&key):
             seen[key] = true
             paths.push(path)
     .Ok(.Files(paths))
@@ -113,7 +113,7 @@ tests:
         $.with(
             FsRead=fs,
             FsWrite=fs,
-            Env=ScriptedEnv::new({ "PATH": "/bin" }),
+            Env=box(ScriptedEnv::new({ "PATH": "/bin" })),
             Sys=ScriptedSys::new({}),
         ):
             assert(create_dir_all!(Path("/app/node_modules")).is_ok())
@@ -122,9 +122,9 @@ tests:
             assert(write_text!(Path("/app/hd"), "native").is_ok())
             assert(write_text!(Path("/app/host.ts"), "script").is_ok())
             assert(write_text!(Path("/bin/node"), "node").is_ok())
-            match toolchain_of!(["/app/hd"]).expect("native"):
+            match toolchain_of!(&["/app/hd"]).expect("native"):
                 .Files(paths) => assert_equal(paths, [Path("/app/hd")])
                 _ => assert(false)
-            match toolchain_of!(["node", "/app/host.ts"]).expect("script"):
+            match toolchain_of!(&["node", "/app/host.ts"]).expect("script"):
                 .Modules(path) => assert_equal(path, Path("/app/node_modules"))
                 _ => assert(false)

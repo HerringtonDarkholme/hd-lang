@@ -51,9 +51,9 @@ pub fn run!(
             ["metric", "pillar", "measures"],
             definitions.map(fn(item): [item.name, item.pillar, item.summary])...
         ]
-        print(table(rows)? + "\n")
+        print(table(&rows)? + "\n")
         return .Ok(0)
-    selected := select(definitions, options.only, options.pillar)?
+    selected := select(&definitions, options.only, options.pillar)?
     if selected.is_empty():
         return .Err(.Host("no metric selected"))
     using! cache = temp_dir!("hd-metrics-suite-cache-")
@@ -115,7 +115,7 @@ pub fn run!(
                 [item.metric, item.name, item.value, item.target, status_label(item.status).trim()]
         )...
     ]
-    println("\n${table(rows)?}")
+    println("\n${table(&rows)?}")
     passed := results.iter().filter(fn(item): item.status == "pass").count()
     failed := results.iter().filter(fn(item): item.status == "fail").count()
     na := results.iter().filter(fn(item): item.status == "n/a").count()
@@ -123,7 +123,7 @@ pub fn run!(
     if (file := options.json).is_some():
         commit := invoke!(
             &HdCommand { argv: ["git"], display: "git" },
-            ["rev-parse", "HEAD"],
+            &["rev-parse", "HEAD"],
             root,
         )?
             .ok()
@@ -136,7 +136,7 @@ pub fn run!(
         record := Run { hd: hd.display, commit, finished, results, machine: machine!(root) }
         write_text!(
             invocation_directory().join(file.expect("JSON file")),
-            encode_pretty(record) + "\n",
+            encode_pretty(record).map_err(fn(error): ToolError.Host("$error"))? + "\n"
         )
             .map_err(fn(error): ToolError.Host("$error"))?
     .Ok(if failed > 0: 1 else: 0)
@@ -164,7 +164,7 @@ tests:
             Process=process,
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
             Console=console,
-            Env=ScriptedEnv::new({}),
+            Env=box(ScriptedEnv::new({})),
             Sys=ScriptedSys::new({ "current_exe": "/sdk/hd" }),
         ):
             assert(create_dir_all!(Path("/repo/bench/metrics")).is_ok())

@@ -41,7 +41,7 @@ impl Catalog:
 
     ## Each fixture is loaded once per invocation, matching the reference cache.
     pub fn fixture!(&mut self, path: string) -> Result[string, ToolError] $ FsRead:
-        if (saved := self.texts.get(path)).is_some():
+        if (saved := self.texts.get(&path).copied()).is_some():
             return .Ok(saved.unwrap_or(""))
         text := read_text!(self.root.join(path)).map_err(fn(error): ToolError.Host("$error"))?
         self.texts[path] = text
@@ -56,7 +56,7 @@ impl Catalog:
         self.engine.render(text, scope, path)
 
     pub fn used(&self) -> List[string]:
-        [for (key, _value) in &self.texts => key]
+        [for (key, _value) in &self.texts => *key]
 
     pub fn trim_end(&self, text: string) -> string:
         self.engine.trim_end(text)
@@ -147,7 +147,7 @@ impl Catalog:
         for line in text.split("\n"):
             if (found := self.parameter(line, where)?).is_some():
                 parameter := found.expect("parameter")
-                if (value := params.get(parameter.name)).is_some():
+                if (value := params.get(&parameter.name).copied()).is_some():
                     number := value.expect("provided value")
                     if (
                         !number.is_finite()
@@ -181,8 +181,8 @@ fn word(byte: u8) -> bool:
 ## The same package grants and final newline as the metrics' manifest helper.
 pub fn manifest(
     name: string,
-    capabilities: List[string] = [],
-    dev_capabilities: List[string] = [],
+    capabilities: &List[string] = &[],
+    dev_capabilities: &List[string] = &[],
 ) -> string:
     out := StringBuilder::new()
     out.push("[package]\nname = \"$name\"\n")
@@ -242,7 +242,7 @@ tests:
     it("metrics catalog: manifests preserve section order and final newlines"):
         assert_equal(manifest("plain"), "[package]\nname = \"plain\"\n")
         assert_equal(
-            manifest("shop", ["Console"], ["FsRead", "FsWrite"]),
+            manifest("shop", &["Console"], &["FsRead", "FsWrite"]),
             "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n\n[dev-capabilities]\nFsRead = true\nFsWrite = true\n",
         )
 

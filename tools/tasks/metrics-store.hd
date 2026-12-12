@@ -32,4 +32,4 @@ fn execute!(
     pillars := load_pillars!(root.join("bench/metrics/pillars.json"))?
     text := read_text!(cwd.join(file)).map_err(fn(error): ToolError.Host("$error"))?
     input := decode::[Json](text).map_err(fn(error): ToolError.Host("$error"))?
-    store!(input, cwd.join(directory), pillars)
+    store!(&input, cwd.join(directory), pillars)

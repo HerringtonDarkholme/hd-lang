@@ -40,15 +40,15 @@ fn suites!(
             "doc" => doc_test_package!(&mut catalog, size)?
             _ =>
                 key := if name == "prop": "proptest-perf/suite" else: "proptest-perf/failing"
-                program := programs.programs[key]
+                program := &programs.programs[&key]
                 program_files!(
                     &mut catalog,
                     program,
-                    { (if name == "prop": "cases" else: "shrink"): f64(size) },
+                    &{ (if name == "prop": "cases" else: "shrink"): f64(size) },
                     key,
                 )?
         dir := directories.create!("$name-$size")?
-        write_tree!(dir, source)?
+        write_tree!(dir, &source)?
         dirs.push(dir)
     .Ok(dirs)
 
@@ -62,13 +62,13 @@ fn units!(
     timing := command_times!(
         hd,
         dirs,
-        suites!("unit", [1000, 100], root, dirs)?,
-        ["test"],
+        &suites!("unit", [1000, 100], root, dirs)?,
+        &["test"],
         cache,
         "the unit tests",
     )?
-    large := timing.samples[0]
-    small := timing.samples[1]
+    large := &timing.samples[0]
+    small := &timing.samples[1]
     .Ok(
         [
             judge(
@@ -106,7 +106,7 @@ fn integration!(
                 failed(name, "total time growth in programs", "exponent < 1 (sublinear)", "$error"),
             )
         .Ok(paths) =>
-            match command_times!(hd, dirs, paths, ["test"], cache, "the integration tests"):
+            match command_times!(hd, dirs, &paths, &["test"], cache, "the integration tests"):
                 .Err(error) =>
                     rows.push(
                         failed(name, "setup per integration test program", "≤ 20 ms", "$error"),
@@ -120,9 +120,9 @@ fn integration!(
                         ),
                     )
                 .Ok(t) =>
-                    none := t.samples[0]
-                    few := t.samples[1]
-                    many := t.samples[2]
+                    none := &t.samples[0]
+                    few := &t.samples[1]
+                    many := &t.samples[2]
                     cost := difference(many, few, 8.0)
                     a := difference(few, none)
                     b := difference(many, none)
@@ -155,10 +155,10 @@ fn integration!(
     match docs:
         .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
         .Ok(paths) =>
-            match command_times!(hd, dirs, paths, ["test"], cache, "the doc tests"):
+            match command_times!(hd, dirs, &paths, &["test"], cache, "the doc tests"):
                 .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
                 .Ok(t) =>
-                    cost := difference(t.samples[1], t.samples[0], 8.0)
+                    cost := difference(&t.samples[1], &t.samples[0], 8.0)
                     rows.push(
                         judge(
                             name,
@@ -167,7 +167,7 @@ fn integration!(
                             20.0,
                             "ms",
                             note=.Some(
-                                "10 doc tests: ${format(percentile(t.samples[1]), "ms")}; the run reports ${passed(t.outputs[1])} of 11 passed",
+                                "10 doc tests: ${format(percentile(&t.samples[1]), "ms")}; the run reports ${passed(t.outputs[1])} of 11 passed",
                             ),
                         )
                     )
@@ -205,8 +205,8 @@ fn property!(
                 command_times!(
                     hd,
                     dirs,
-                    paths,
-                    args,
+                    &paths,
+                    &args,
                     cache,
                     if kind == "prop": "the property suite" else: "the failing property",
                     failure=kind == "shrink",
@@ -215,7 +215,7 @@ fn property!(
         match result:
             .Err(error) => rows.push(failed("proptest-perf", label, target, "$error"))
             .Ok(t) =>
-                ms := difference(t.samples[0], t.samples[1])
+                ms := difference(&t.samples[0], &t.samples[1])
                 if kind == "prop":
                     if ms <= 0.0:
                         rows.push(

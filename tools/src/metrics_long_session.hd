@@ -114,16 +114,16 @@ fn judged(page: f64, output: Captured, parser: &Parser) -> Target:
 
 fn query!(
     command: string,
-    args: List[string],
+    args: &List[string],
     root: Path,
     engine: &Engine,
-    environment: List[(string, string?)],
+    environment: &List[(string, string?)],
 ) -> string? $ Process + Clock:
     result := capture!(
         &HdCommand { argv: [command], display: command },
-        &args,
+        args,
         root,
-        &environment,
+        environment,
         seconds=10,
     )
         .ok()?
@@ -138,10 +138,10 @@ fn measure!(
 ) -> Result[Target, ToolError] $ Process + Clock + Console:
     engine := Engine::new()?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(suite)))]
-    page_text := query!("getconf", ["PAGESIZE"], root, &engine, environment)
+    page_text := query!("getconf", &["PAGESIZE"], root, &engine, &environment)
     value := page_text.and_then(fn(text): f64::parse(text).ok()).unwrap_or(0.0 / 0.0)
     page := if value.is_finite() && value > 0.0: value else: 16384.0
-    if query!("cargo", ["--version"], root, &engine, environment).is_none():
+    if query!("cargo", &["--version"], root, &engine, &environment).is_none():
         return .Ok(failed(page, "n/a", "no cargo to run the in-process session test"))
     eprintln(
         "  $NAME: 1000 inputs in steps of 50, in process (${number_text(page / 1024.0)} KiB pages)",

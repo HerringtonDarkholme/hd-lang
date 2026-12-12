@@ -24,19 +24,19 @@ pub fn marked_lines(text: string) -> Result[List[usize], ToolError]:
 pub fn judge(label: string, marks: List[usize], found: List[Diagnostic]) -> Target:
     let mut expected: Map[string, bool] = {}
     let mut counts: Map[string, usize] = {}
-    for line in marks:
+    for line in &marks:
         expected["$line"] = true
     let stray: usize = 0
     # One marker index and one report pass; no scan per reported line.
     for item in found:
         line := number_label(item.position)
-        counts[line] = counts.get(line).unwrap_or(0) + 1
-        if !expected.contains_key(line):
+        counts[line] = counts.get(&line).copied().unwrap_or(0) + 1
+        if !expected.contains_key(&line):
             stray += 1
     let reported: usize = 0
     let repeated: usize = 0
-    for line in marks:
-        count := counts.get("$line").unwrap_or(0)
+    for line in &marks:
+        count := counts.get(&"$line").copied().unwrap_or(0)
         if count > 0:
             reported += 1
         if count > 1:
@@ -63,7 +63,7 @@ pub fn run!(
         text := catalog.fixture!("errors-per-run/$file")?
         marks := marked_lines(text)?
         write_text!(directory.join(file), text).map_err(fn(error): ToolError.Host("$error"))?
-        match invoke_timed!(hd, ["check", "--format", "json", file], directory, environment):
+        match invoke_timed!(hd, &["check", "--format", "json", file], directory, &environment):
             .Ok(output) => results.push(judge(label, marks, diagnostics(output.stdout)?))
             .Err(.Start(error)) => return .Err(.Host("$error"))
             .Err(.Deadline(_)) =>
@@ -140,15 +140,15 @@ tests:
         calls := process.received()
         assert_equal(calls.len(), 2)
         assert_equal(
-            calls[0].args,
-            ["--config", "quoted \"value\"", "check", "--format", "json", "semantic.hd"],
+            &calls[0].args,
+            &["--config", "quoted \"value\"", "check", "--format", "json", "semantic.hd"],
         )
         assert_equal(
-            calls[1].args,
-            ["--config", "quoted \"value\"", "check", "--format", "json", "mixed.hd"],
+            &calls[1].args,
+            &["--config", "quoted \"value\"", "check", "--format", "json", "mixed.hd"],
         )
         assert_equal(calls[0].current_dir, .Some(Path("/work")))
         assert_equal(
-            calls[0].env,
-            [("NO_COLOR", .Some("1")), ("HD_CACHE", .Some("measured-cache"))],
+            &calls[0].env,
+            &[("NO_COLOR", .Some("1")), ("HD_CACHE", .Some("measured-cache"))],
         )

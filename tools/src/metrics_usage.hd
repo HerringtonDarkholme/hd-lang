@@ -23,6 +23,7 @@ pub struct Measured:
     pub wall_ms: f64
     pub usage: Usage?
 
+@derive(Clone)
 pub struct Timer:
     bsd: Regex
     bsd_rss: Regex
@@ -88,14 +89,14 @@ impl Timer:
     pub fn run!(
         &self,
         hd: &HdCommand,
-        args: List[string],
+        args: &List[string],
         cwd: Path,
-        environment: List[(string, string?)],
+        environment: &List[(string, string?)],
         seconds: i64,
     ) -> Result[Measured, ToolError] $ FsRead + FsWrite + Process + Clock:
         if !self.available!():
             start := monotonic()
-            output := capture!(hd, &args, cwd, &environment, seconds)?
+            output := capture!(hd, args, cwd, environment, seconds)?
             return .Ok(
                 Measured { output, wall_ms: f64(elapsed(start).as_milliseconds()), usage: .None },
             )
@@ -108,13 +109,13 @@ impl Timer:
                 if self.os == "macos": "-l" else: "-v",
                 "-o",
                 string(report),
-                hd.argv...,
+                [for arg in &hd.argv => *arg]...,
             ]
         }
         # cost: one timed child, one report read and one directory removal per
         # call; report parsing is five fixed linear scans. No accumulated reports.
         start := monotonic()
-        output := capture!(&command, &args, cwd, &environment, seconds)?
+        output := capture!(&command, args, cwd, environment, seconds)?
         wall_ms := f64(elapsed(start).as_milliseconds())
         usage := if stat!(report).unwrap_or(.None).is_some():
             self.parse(
@@ -161,15 +162,15 @@ tests:
             timer := Timer::new(false).expect("timer")
             measured := timer.run!(
                 &HdCommand { argv: ["compiler", "prefix"], display: "compiler prefix" },
-                ["check"],
+                &["check"],
                 Path("/work"),
-                [],
+                &[],
                 10,
             )
                 .expect("run")
             assert_equal(measured.output.stdout, "ready")
             assert_equal(measured.usage, .None)
-            args := process.received()[0].args
+            args := &process.received()[0].args
             assert_equal(args.slice(0, 2), ["-l", "-o"])
             assert_equal(args.slice(3, args.len()), ["compiler", "prefix", "check"])
             assert(
@@ -193,11 +194,11 @@ tests:
             assert(!timer.available!())
             result := timer.run!(
                 &HdCommand { argv: ["compiler"], display: "compiler" },
-                ["--version"],
+                &["--version"],
                 Path("/work"),
-                [],
+                &[],
                 10,
             )
                 .expect("unwrapped")
             assert_equal(result.usage, .None)
-        assert_equal(process.received()[0].args, ["--version"])
+        assert_equal(&process.received()[0].args, &["--version"])

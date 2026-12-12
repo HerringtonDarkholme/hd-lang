@@ -58,11 +58,11 @@ pub fn run!(
         _ := mistake_dir.keep()
     let mut catalog = Catalog::new(root)?
     package := failing_package!(&mut catalog, "answer-size")?
-    write_tree!(package_dir.path, package.files)?
+    write_tree!(package_dir.path, &package.files)?
     filter := package.modules[1].test_name
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
     let mut results: List[Target] = []
-    if !supports_command!(hd, "doc", package_dir.path, environment)?:
+    if !supports_command!(hd, "doc", package_dir.path, &environment)?:
         results.push(
             Target {
                 metric: "answer-size",

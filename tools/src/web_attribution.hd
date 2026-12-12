@@ -113,7 +113,7 @@ pub fn attribute(map: string, module: &List[u8], raw_map: string) -> Result[Attr
         linker_offset := row.linkerOffset
         displayed := names(row)
         defining := owner(original, &displayed)
-        index := match indices.get(defining):
+        index := match indices.get(&defining).copied():
             .Some(index) => index
             .None =>
                 index := crates.len()

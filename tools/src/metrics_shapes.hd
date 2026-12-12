@@ -120,7 +120,7 @@ pub fn scale_package!(
     k: usize,
 ) -> Result[Map[string, string], ToolError] $ FsRead:
     let mut files: Map[string, string] = {
-        "hd.toml": manifest("scale", ["Console"]),
+        "hd.toml": manifest("scale", &["Console"]),
         "src/main.hd": catalog.render!("scale/$name.hd.tmpl", scale_scope(k))?,
     }
     if name == "modules":

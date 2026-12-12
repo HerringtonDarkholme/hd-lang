@@ -85,7 +85,7 @@ fn loop!(
         &programs,
         hd,
         "allocations/$name",
-        { "n": 1000.0 },
+        &{ "n": 1000.0 },
         .Some("alloc-$index-small"),
     )?
     large := fixture!(
@@ -94,7 +94,7 @@ fn loop!(
         &programs,
         hd,
         "allocations/$name",
-        { "n": 1000000.0 },
+        &{ "n": 1000000.0 },
         .Some("alloc-$index-large"),
     )?
     probe := root.join("host/metrics-heap.ts")
@@ -116,7 +116,7 @@ fn loop!(
                 },
             )
         costs.push((after.expect("large bytes") - before.expect("small bytes")) / 999000.0)
-    value := percentile(costs)
+    value := percentile(&costs)
     .Ok(
         Target {
             ...judge(

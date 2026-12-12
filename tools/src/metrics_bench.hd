@@ -21,18 +21,18 @@ use std.time.{Clock, monotonic, elapsed}
 use std.cmp.Ordering
 use std.text.Parse
 
-pub fn percentile(values: List[f64], percent: f64 = 50.0) -> f64:
+pub fn percentile(values: &List[f64], percent: f64 = 50.0) -> f64:
     if values.is_empty():
         return 0.0 / 0.0
-    let mut sorted = values
+    let mut sorted = values.clone()
     sorted.sort_by(fn(a, b):
         (if a < b: Ordering.Less else if a > b: .Greater else: .Equal)
     )
     rank := usize((percent * f64(sorted.len()) / 100.0).ceil())
     sorted[if rank == 0: 0 else: rank - 1]
 
-pub fn difference(large: List[f64], small: List[f64], units: f64 = 1.0) -> f64:
-    percentile([for i in 0..large.len() => (large[i] - small[i]) / units])
+pub fn difference(large: &List[f64], small: &List[f64], units: f64 = 1.0) -> f64:
+    percentile(&[for i in 0..large.len() => (large[i] - small[i]) / units])
 
 pub fn exponent(a: f64, b: f64, x: f64, y: f64) -> f64:
     if a <= 0.0 || b <= 0.0 || y <= x: 0.0 / 0.0 else: (b / a).ln() / (y / x).ln()
@@ -101,7 +101,7 @@ pub fn run_program!(
 ) -> Result[(Captured, f64), ToolError] $ Process + Clock:
     start := monotonic()
     result := capture!(
-        &HdCommand { argv: program.argv, display: program.argv.join(" ") },
+        &HdCommand { argv: program.argv.clone(), display: program.argv.join(" ") },
         &[],
         program.dir,
         &[("HD_CACHE", .Some(string(cache))), environment...],
@@ -113,7 +113,7 @@ pub fn run_program!(
     .Ok((result, wall))
 
 pub fn time_programs!(
-    programs: &List[Program],
+    programs: &List[&Program],
     runs: usize,
     label: string,
     cache: Path,
@@ -127,7 +127,7 @@ pub fn time_programs!(
         for position in 0..programs.len():
             i := if round % 2 == 0: position else: programs.len() - 1 - position
             let (ran, wall) = run_program!(
-                &programs[i],
+                programs[i],
                 "$label (program ${i + 1})",
                 cache,
                 seconds,
@@ -145,11 +145,11 @@ pub fn fixture!(
     programs: &Programs,
     hd: &HdCommand,
     name: string,
-    params: Map[string, f64] = {},
+    params: &Map[string, f64] = &{},
     label: string? = .None,
     portable: bool = false,
 ) -> Result[Program, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
-    let .Some(program) = programs.programs.get(name) else:
+    let .Some(program) = programs.programs.get_ref(&name) else:
         return .Err(.Host("unknown program fixture: $name"))
     builder.build!(
         hd,
@@ -175,11 +175,11 @@ pub fn scaled!(
     small: f64,
     large: f64,
     runs: usize = 5,
-    params: Map[string, f64] = {},
+    params: &Map[string, f64] = &{},
 ) -> Result[Scaled, ToolError] $ FsRead + FsWrite + Process + Clock + Sys:
-    let mut small_params = params
+    let mut small_params = params.clone()
     small_params[param] = small
-    let mut large_params = params
+    let mut large_params = params.clone()
     large_params[param] = large
     a := fixture!(
         builder,
@@ -187,7 +187,7 @@ pub fn scaled!(
         programs,
         hd,
         name,
-        small_params,
+        &small_params,
         .Some(name.replace("/", "-") + "-small"),
     )?
     b := fixture!(
@@ -196,13 +196,13 @@ pub fn scaled!(
         programs,
         hd,
         name,
-        large_params,
+        &large_params,
         .Some(name.replace("/", "-") + "-large"),
     )?
-    timing := time_programs!(&[b, a], runs, name, cache)?
+    timing := time_programs!(&[&b, &a], runs, name, cache)?
     .Ok(
         Scaled {
-            ms: difference(timing.samples[0], timing.samples[1], large - small),
+            ms: difference(&timing.samples[0], &timing.samples[1], large - small),
             program: b,
             small: timing.outputs[1],
             large: timing.outputs[0],
@@ -223,8 +223,8 @@ pub fn printed(text: string, key: string) -> Result[f64, ToolError]:
 pub fn command_times!(
     hd: &HdCommand,
     directories: &Directories,
-    dirs: List[Path],
-    args: List[string],
+    dirs: &List[Path],
+    args: &List[string],
     cache: Path,
     label: string,
     runs: usize = 3,
@@ -241,7 +241,7 @@ pub fn command_times!(
             start := monotonic()
             result := capture!(
                 hd,
-                &args,
+                args,
                 cwd,
                 &[("HD_CACHE", .Some(string(cache)))],
                 seconds=seconds,
@@ -276,8 +276,8 @@ pub fn passed(text: string) -> usize:
 
 tests:
     it("bench statistics retain nearest rank and paired differences"):
-        assert_equal(percentile([1.0, 3.0, 2.0, 4.0]), 2.0)
-        assert_equal(difference([10.0, 9.0], [4.0, 3.0], 2.0), 3.0)
+        assert_equal(percentile(&[1.0, 3.0, 2.0, 4.0]), 2.0)
+        assert_equal(difference(&[10.0, 9.0], &[4.0, 3.0], 2.0), 3.0)
         assert_equal(passed("3 passed, 0 failed; 2 passed"), 5)
 
     use std.fs.MemoryFs
@@ -301,8 +301,8 @@ tests:
                 timing := command_times!(
                     &HdCommand { argv: ["compiler"], display: "compiler" },
                     &directories,
-                    [Path("/pkg")],
-                    ["test"],
+                    &[Path("/pkg")],
+                    &["test"],
                     Path("/cache"),
                     "unit",
                     warmup=warmup,

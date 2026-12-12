@@ -31,7 +31,7 @@ pub struct Run:
     pub machine: Machine
 
 pub fn key(target: &Target) -> string:
-    encode([target.metric, target.name])
+    encode([target.metric, target.name]).expect("metric names are strings")
 
 pub fn markdown_cell(text: string) -> string:
     text.replace("&", "&amp;")
@@ -137,15 +137,15 @@ pub struct Movement:
     pub large: bool = false
     pub noise: bool = false
 
-pub fn changes(run: &Run, previous: List[Target]?, patterns: &Patterns) -> string:
+pub fn changes(run: &Run, previous: &(List[Target]?), patterns: &Patterns) -> string:
     let mut lines = ["## Changed since the previous run", ""]
     let .Some(previous) = previous else:
         return lines.join("\n") + "\nFirst recorded run.\n"
     let mut old: Map[string, Target] = {}
     for item in previous:
-        old[key(&item)] = item
-    for item in run.results:
-        if (before := old.get(key(&item))).is_some():
+        old[key(item)] = *item
+    for item in &run.results:
+        if (before := old.get(&key(item)).copied()).is_some():
             prior := before.expect("present target")
             if prior.status != item.status || patterns.movement(prior.value, item.value).large:
                 lines.push(

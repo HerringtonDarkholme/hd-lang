@@ -289,7 +289,7 @@ fn functions(
         result.push(
             Function {
                 index,
-                name: names.get(index).unwrap_or("func[$index]"),
+                name: names.get(&index).copied().unwrap_or("func[$index]"),
                 body_bytes: size,
                 encoded_bytes: end - encoded_start,
                 edges,
@@ -304,20 +304,20 @@ fn chain(
     kinds: &Map[usize, string],
     names: &Map[usize, string],
 ) -> string:
-    if !parents.contains_key(index):
+    if !parents.contains_key(&index):
         return "reachable through a table, adapter, or linker root"
     let mut path: List[usize] = []
     let at: usize? = .Some(index)
     while at.is_some():
         current := at.expect("ruled out: loop tests Some")
         path.push(current)
-        at = parents.get(current).unwrap_or(.None)
+        at = parents.get(&current).copied().unwrap_or(.None)
     path.reverse()
     let mut result: List[string] = []
     for at in 0..path.len():
         item := path[at]
-        name := names.get(item).unwrap_or("func[$item]")
-        result.push(if at == 0: name else: "${kinds.get(item).unwrap_or("call")} $name")
+        name := names.get(&item).copied().unwrap_or("func[$item]")
+        result.push(if at == 0: name else: "${kinds.get(&item).copied().unwrap_or("call")} $name")
     result.join(" -> ")
 
 # Inspect only external metadata. Whole-body/type validation stays with compiler/engines.
@@ -350,7 +350,7 @@ pub fn external_names(bytes: &List[u8]) -> Result[List[string], ToolError]:
                     section.external_import()?
                     imported.push("$name.$field")
                 else:
-                    if export_seen.contains_key(name):
+                    if export_seen.contains_key(&name):
                         return .Err(.Host("duplicate Wasm export name"))
                     export_seen[name] = true
                     if section.byte()? > 4:
@@ -395,7 +395,7 @@ pub fn report(file: string, bytes: &List[u8]) -> Result[Report, ToolError]:
         cursor.at = end
 
     let mut imports: List[(usize, string)] = []
-    match by_id.get(2):
+    match by_id.get(&2).copied():
         .Some(range) =>
             cursor.at = range.start
             count := cursor.u32()?
@@ -448,7 +448,7 @@ pub fn report(file: string, bytes: &List[u8]) -> Result[Report, ToolError]:
 
     let mut exports: List[Export] = []
     let root: usize? = .None
-    match by_id.get(7):
+    match by_id.get(&7).copied():
         .Some(range) =>
             cursor.at = range.start
             count := cursor.u32()?
@@ -460,9 +460,9 @@ pub fn report(file: string, bytes: &List[u8]) -> Result[Report, ToolError]:
                 if root.is_none() && kind == 0 && name == "main":
                     root = .Some(index)
         .None => pass
-    bodies := functions(bytes, by_id.get(10), imports.len(), &names)?
+    bodies := functions(bytes, by_id.get(&10).copied(), imports.len(), &names)?
     let mut data: List[DataSegment] = []
-    match by_id.get(11):
+    match by_id.get(&11).copied():
         .Some(range) =>
             cursor.at = range.start
             count := cursor.u32()?
@@ -504,11 +504,11 @@ pub fn report(file: string, bytes: &List[u8]) -> Result[Report, ToolError]:
     while head < queue.len():
         from := queue[head]
         head += 1
-        match by_index.get(from):
+        match by_index.get(&from).copied():
             .Some(at) =>
                 body := &bodies[at]
                 for edge in &body.edges:
-                    if parents.contains_key(edge.target):
+                    if parents.contains_key(&edge.target):
                         continue
                     parents[edge.target] = .Some(from)
                     kinds[edge.target] = edge.kind

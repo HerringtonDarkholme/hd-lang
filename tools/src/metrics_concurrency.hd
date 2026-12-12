@@ -30,16 +30,17 @@ fn round!(
     let mut copies: List[Path] = []
     for _ in 0..n:
         copies.push(dirs.copy!(source, "concurrency")?)
-    owned := *hd
+    owned := box(hd.clone())
+    timer := box(timer.clone())
     results := map_join!(
         copies,
         n,
         fn!(cwd: Path) -> Result[Measured, ToolError] $ FsRead + FsWrite + Process + Clock:
-            timer.run!(&owned, ["check"], cwd, [("HD_CACHE", .Some(string(cache)))], 60)
+            timer.run!(&*owned, &["check"], cwd, &[("HD_CACHE", .Some(string(cache)))], 60)
     )
     let mut values: List[Measured] = []
     let issue: string? = .None
-    for (index, result) in results.enumerate():
+    for (index, result) in results.into_iter().enumerate():
         value := result?
         found := problem(&value.output, 60, "check ${index + 1} of $n")?
         if issue.is_none():
@@ -59,44 +60,44 @@ pub fn run!(
     using! dirs = Directories::new(keep)
     source := dirs.create!("concurrency-source")?
     let mut catalog = Catalog::new(root)?
-    write_tree!(source, generate_package!(&mut catalog, "concurrency", 1000)?.files)?
+    write_tree!(source, &generate_package!(&mut catalog, "concurrency", 1000)?.files)?
     cpu_label := "total CPU growth exponent, N = 1 to ${counts[counts.len() - 1]}"
     let mut solo: List[Measured] = []
     for _ in 0..3:
         let (values, issue) = round!(&timer, hd, source, 1, keep)?
         if (reason := issue).is_some():
-            let mut failures = [for n in counts => failed(
+            let mut failures = [for n in &counts => failed(
                 "concurrency",
                 "p95 latency at N = $n vs N = 1",
-                "≤ ${format(bound(n, cores), "x")}",
+                "≤ ${format(bound(*n, cores), "x")}",
                 reason.expect("problem"),
             )]
             failures.push(failed("concurrency", cpu_label, "< 1.00", reason.expect("problem")))
             return .Ok(failures)
         solo.extend(values)
-    solo_p95 := percentile(solo.map(fn(value): value.wall_ms), 95.0)
+    solo_p95 := percentile(&solo.map(fn(value): value.wall_ms), 95.0)
     solo_cpu := percentile(
-        solo.map(fn(value):
+        &solo.map(fn(value):
             value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
         )
     )
     let mut rows: List[Target] = []
     let last: (usize, f64)? = .None
     let last_problem: string? = .None
-    for n in counts:
-        let (values, issue) = round!(&timer, hd, source, n, keep)?
+    for n in &counts:
+        let (values, issue) = round!(&timer, hd, source, *n, keep)?
         if (reason := issue).is_some():
             rows.push(
                 failed(
                     "concurrency",
                     "p95 latency at N = $n vs N = 1",
-                    "≤ ${format(bound(n, cores), "x")}",
+                    "≤ ${format(bound(*n, cores), "x")}",
                     reason.expect("problem"),
                 ),
             )
             last_problem = reason
             continue
-        ratio := percentile(values.map(fn(value): value.wall_ms), 95.0) / solo_p95
+        ratio := percentile(&values.map(fn(value): value.wall_ms), 95.0) / solo_p95
         cpu := values.map(fn(value):
             value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
         )
@@ -106,7 +107,7 @@ pub fn run!(
                 "concurrency",
                 "p95 latency at N = $n vs N = 1",
                 ratio,
-                bound(n, cores),
+                bound(*n, cores),
                 "x",
                 note=.Some(
                     "p95 ${format(solo_p95, "ms")} at N = 1; $cores cores; total CPU ${format(cpu, "ms")}",
@@ -114,7 +115,7 @@ pub fn run!(
             ),
         )
         if n == counts[counts.len() - 1]:
-            last = .Some((n, cpu))
+            last = .Some((*n, cpu))
     if !timer.available!():
         rows.push(
             Target {

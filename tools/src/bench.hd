@@ -332,11 +332,11 @@ fn build!(
     dir := work.join("pkgs/$flat-$engine")
     _ := remove_dir_all!(dir)
     let mut tree = files
-    tree["hd.toml"] = manifest(flat, ["Console", "Clock", "Args"])
+    tree["hd.toml"] = manifest(flat, &["Console", "Clock", "Args"])
     if !input.read.is_empty():
-        tree["hd.toml"] += "FsRead = ${json_text(&json_value(&input.read)?)?}\n"
+        tree[&"hd.toml"] += "FsRead = ${json_text(&json_value(&input.read)?)?}\n"
     tree["src/main.hd"] = source
-    write_tree!(dir, tree)?
+    write_tree!(dir, &tree)?
     extra := backend.map(fn(value): ["--backend", value]).unwrap_or([])
     format := if engine == "wasmtime" && !checked: [] else: ["--format", "wasm"]
     extension := if engine == "wasmtime" && !checked: "cwasm" else: "wasm"
@@ -553,13 +553,13 @@ pub fn run!(
     let mut selected: Map[string, bool] = {}
     let mut known: Map[string, bool] = {}
     for item in &catalogue.cases:
-        if known.contains_key(item.name):
+        if known.contains_key(&item.name):
             return .Err(.Host("duplicate program ${item.name}"))
         known[item.name] = true
     match &opts.only:
         .Some(names) =>
             for name in names:
-                if !known.contains_key(*name):
+                if !known.contains_key(&*name):
                     return .Err(.Host("unknown program $name"))
                 selected[*name] = true
         .None => pass
@@ -567,7 +567,7 @@ pub fn run!(
     # cost: one pass; move each selected case, copying only its chosen argument list.
     for item in catalogue.cases:
         if (
-            (opts.only.is_none() || selected.contains_key(item.name))
+            (opts.only.is_none() || selected.contains_key(&item.name))
             && (if opts.quick:
                 item.tags.contains(&"quick")
             else:
@@ -649,7 +649,7 @@ pub fn run!(
             directory := opts.work.join("moonbit/${item.name}")
             write_tree!(
                 directory,
-                {
+                &{
                     "moon.mod": read_text!(root.join("bench/programs/moon.mod"))
                         .map_err(fn(error): ToolError.Host("$error"))?,
                     "program/moon.pkg": read_text!(

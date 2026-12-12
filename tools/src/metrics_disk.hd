@@ -20,7 +20,7 @@ pub fn lines(
     toolchain_bytes: f64,
     cache_bytes: f64,
 ) -> List[Target]:
-    where := match toolchain:
+    where := match &toolchain:
         .Modules(path) => "node_modules is the toolchain ($path)"
         .Files(paths) =>
             "toolchain files: ${(if paths.is_empty(): "none found" else: paths.map(fn(path): string(*path)).join(", "))}"
@@ -78,17 +78,17 @@ pub fn run!(
     let mut catalog = Catalog::new(root)?
     let mut package = generate_package!(&mut catalog, "disk", 1000)?
     package.files["src/main.hd"] = executable!(&mut catalog)?
-    write_tree!(directory.path, package.files)?
+    write_tree!(directory.path, &package.files)?
     let mut source: Map[string, bool] = {}
     for path in files!(directory.path, regular_only=false)?:
         source[string(path)] = true
-    toolchain := toolchain_of!(hd.argv)?
+    toolchain := toolchain_of!(&hd.argv)?
     for command in ["check", "test", "build"]:
         output := match invoke_timed!(
             hd,
-            [command],
+            &[command],
             directory.path,
-            [("HD_CACHE", .Some(string(cache.path)))],
+            &[("HD_CACHE", .Some(string(cache.path)))],
             seconds=120,
         ):
             .Ok(result) => result
@@ -103,18 +103,18 @@ pub fn run!(
     let count: usize = 0
     # cost: one source-membership index and one artifact walk, O(entries + path bytes).
     for path in files!(directory.path, regular_only=false)?:
-        if !source.contains_key(string(path)):
+        if !source.contains_key(&string(path)):
             entry := lstat!(path)
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("artifact disappeared: $path"))?
             artifacts += f64(entry.size)
             count += 1
     let toolchain_bytes = 0.0
-    match toolchain:
+    match &toolchain:
         .Modules(path) => toolchain_bytes = tree_bytes!(path)?._0
         .Files(paths) =>
             for path in paths:
-                toolchain_bytes += tree_bytes!(path)?._0
+                toolchain_bytes += tree_bytes!(*path)?._0
     .Ok(lines(artifacts, count, toolchain, toolchain_bytes, tree_bytes!(cache.path)?._0))
 
 tests:
