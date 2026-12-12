@@ -394,12 +394,12 @@ impl[T < Validate] Validate for Deque[T]:
             context.pop()
             index += 1
 
-impl[T < Copy & Eq & Hash & Validate] Validate for Set[T]:
+impl[T < Eq & Hash & Validate] Validate for Set[T]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let index: usize = 0
         for value in self:
             context.push(.Index(index))
-            visit_value(&value, context)
+            visit_value(value, context)
             context.pop()
             index += 1
 
@@ -442,11 +442,11 @@ impl[T < Validate] Validate for T?:
             .Some(value) => apply_optional_facts(value, field, context)
             .None => pass
 
-impl[K < Copy & Eq & Hash & Validate, V < Copy & Validate] Validate for Map[K, V]:
+impl[K < Eq & Hash & Validate, V < Validate] Validate for Map[K, V]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         for (key, value) in self:
             context.push(.Key(key.path_name().unwrap_or("<key>")))
-            visit_value(&key, context)
+            visit_value(key, context)
             visit_value(value, context)
             context.pop()
 
@@ -456,11 +456,11 @@ impl[K < Copy & Eq & Hash & Validate, V < Copy & Validate] Validate for Map[K, V
     fn equal_to(&self, other: &Map[K, V]) -> bool?:
         if self.len() != other.len():
             return .Some(false)
-        for (key, value) in self.entries():
+        for (key, value) in self:
             found := match other.get(key):
                 .Some(found) => found
                 .None => return .Some(false)
-            match value.equal_to(&found):
+            match value.equal_to(found):
                 .Some(true) => pass
                 result => return result
         .Some(true)

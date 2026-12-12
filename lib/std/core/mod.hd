@@ -223,7 +223,7 @@ impl[T < Eq, E < Eq] Eq for Result[T, E]:
 # Maps are equal when they have the same keys, each with an equal value, in
 # any order (spec/lang/05-expressions.md#r-expr.eq.map-order).
 # Keep handwritten Eq: compare logical entries rather than backing storage.
-impl[K < Copy & Eq & Hash, V < Eq] Eq for Map[K, V]:
+impl[K < Eq & Hash, V < Eq] Eq for Map[K, V]:
     fn eq(&self, other: &Map[K, V]) -> bool:
         if self.len() != other.len():
             return false

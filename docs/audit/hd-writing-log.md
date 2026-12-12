@@ -604,3 +604,4 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-12 | #3066 std imports | Syntax | Put an import before module documentation. | `documentation comments must attach to a declaration or member` | Yes | Keep module documentation first. | GPT-6.1 (Codex) |
 | 2026-12-12 | #3066 regex sizing | Type | Dereferenced copied scalar match bindings. | `*` reads through a reference, but this value has type usize | Yes | Use the copied scalar directly. | GPT-6.1 (Codex) |
 | 2026-12-12 | #3066 regex sizing | Syntax | Wrote consecutive dereference operators. | `expected an expression, found '**'` | Yes | Parenthesize the inner dereference. | GPT-6.1 (Codex) |
+| 2026-12-12 | #3071 Map cursors | Type | Returned `(&*key, value)` from an owned cursor. | ``type-mismatch: `*` reads through a reference, but this value has type K`` | Yes | Return `(key, value)` from owned cursors; borrow only in borrowing cursors. | GPT-6 (Codex) |

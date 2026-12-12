@@ -696,7 +696,7 @@ impl[T < Debug, E < Debug] Debug for Result[T, E]:
             .Err(error) => out.debug_tuple("Result.Err").field(error).finish()
 
 # Keep handwritten Debug: render logical entries as collection syntax rather than storage fields.
-impl[K < Copy & Debug & Eq & Hash, V < Debug] Debug for Map[K, V]:
+impl[K < Debug & Eq & Hash, V < Debug] Debug for Map[K, V]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut map = out.debug_map()
         for (key, value) in self:

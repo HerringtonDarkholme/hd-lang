@@ -125,10 +125,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
     pub fn capacity(&self) -> usize:
         self.entry_capacity
 
-impl[K < Copy & Eq & Hash, V] Map[K, V]:
+impl[K < Eq & Hash, V] Map[K, V]:
     ## Returns a shared reference to the value for `key`, or `.None` when absent.
     ## See [std-collections.map.get-ref](../../../spec/std/collections.md#r-std-collections.map.get-ref).
-    pub fn get_ref['a](&'a self, key: K) -> (&'a V)?:
+    pub fn get_ref['a](&'a self, key: &K) -> (&'a V)?:
         match self.find_index(key):
             .Some(index) =>
                 match self.slots.at(index).as_ref():
@@ -138,7 +138,7 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
 
     ## Returns a mutable reference to the value for `key`, or `.None` when absent.
     ## See [std-collections.map.get-mut.optional](../../../spec/std/collections.md#r-std-collections.map.get-mut.optional).
-    pub fn get_mut['a](&'a mut self, key: K) -> (&'a mut V)?:
+    pub fn get_mut['a](&'a mut self, key: &K) -> (&'a mut V)?:
         match self.find_index(key):
             .Some(index) =>
                 match self.slots.at(index).as_mut():
@@ -149,19 +149,18 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
     ## Returns a mutable reference to the value for `key`, inserting `default` when absent.
     ## See [std-collections.map.get-or-insert](../../../spec/std/collections.md#r-std-collections.map.get-or-insert).
     pub fn get_or_insert['a](&'a mut self, key: K, default: V) -> &'a mut V:
-        if self.find_index(key).is_none():
-            _ := self.insert(key, default)
-        match self.get_mut(key):
-            .Some(value) => value
-            .None => panic("map inserted key is absent")
+        let (index, _) = self.insert_entry(key, default, false)
+        match self.slots.at(index).as_mut():
+            .Occupied(_, _, value) => value
+            .Deleted => panic("map inserted key is absent")
 
     ## Returns a cursor that borrows the map and yields its entries.
-    ## See [std-collections.map.iter](../../../spec/std/collections.md#r-std-collections.map.iter).
+    ## See [std-collections.map.iter-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-key-refs).
     pub fn iter['a](&'a self) -> MapIter[K, V, 'a]:
         MapIter { items: self, at: 0, left: self.size }
 
     ## Returns a cursor that borrows the map mutably and yields each key with a writable reference to its value.
-    ## See [std-collections.map.iter-mut](../../../spec/std/collections.md#r-std-collections.map.iter-mut).
+    ## See [std-collections.map.iter-mut-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-mut-key-refs).
     pub fn iter_mut['a](&'a mut self) -> MapIterMut[K, V, 'a]:
         MapIterMut { items: self, at: 0 }
 
@@ -187,7 +186,7 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
         while index < self.used:
             place := self.slots.at(index)
             accepted := match place.as_mut():
-                .Occupied(_, key, value) => keep(&key, value)
+                .Occupied(_, key, value) => keep(&*key, value)
                 .Deleted => true
             if !accepted:
                 _ := place.read()
@@ -217,12 +216,12 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
         MapDrain { items: .Some(self), at: 0, end: end }
 
     ## Returns a cursor that borrows the map and yields its keys.
-    ## See [std-collections.map.keys.cursor](../../../spec/std/collections.md#r-std-collections.map.keys.cursor).
+    ## See [std-collections.map.keys.ref-cursor](../../../spec/std/collections.md#r-std-collections.map.keys.ref-cursor).
     pub fn keys['a](&'a self) -> MapKeys[K, V, 'a]:
         MapKeys { entries: self.iter() }
 
     # The index of `key`, borrowing every probed slot rather than moving it.
-    fn find_index(&self, key: K) -> usize?:
+    fn find_index(&self, key: &K) -> usize?:
         if self.entry_capacity == 0:
             return .None
         gmask := self.group_mask()
@@ -240,7 +239,7 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
                 match self.slots.at(entry).as_ref():
                     .Deleted => pass
                     .Occupied(found_hash, found, _) =>
-                        if found_hash == hash && found == key:
+                        if found_hash == hash && found.eq(key):
                             return .Some(entry)
                 m = m & (m - 1)
             if ctrl & 0x8080808080808080 != 0:
@@ -265,11 +264,15 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
     ## Moves `value` into the entry for `key`; returns the replaced value, or `.None` for a new key.
     ## See [std-collections.map.insert.value](../../../spec/std/collections.md#r-std-collections.map.insert.value).
     pub fn insert(&mut self, key: K, value: V) -> V?:
+        self.insert_entry(key, value, true)._1
+
+    # One probe supplies both insertion and entry access; the owned key is moved once.
+    fn insert_entry(&mut self, key: K, value: V, replace: bool) -> (usize, V?):
         if self.used == self.entry_capacity:
             self.grow()
         gmask := self.group_mask()
         base := self.index_base()
-        hash := usize(hash_key(key, self.seed))
+        hash := usize(hash_key(&key, self.seed))
         pattern := u64(hash & 127) * 0x0101010101010101
         let g = (hash >> 7) & gmask
         while true:
@@ -282,12 +285,14 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
                 match self.slots.at(entry).as_ref():
                     .Deleted => pass
                     .Occupied(found_hash, found, _) =>
-                        if found_hash == hash && found == key:
+                        if found_hash == hash && found.eq(&key):
+                            if !replace:
+                                return (entry, .None)
                             place := self.slots.at(entry)
                             match place.read():
                                 .Occupied(matched_hash, matched, old) =>
                                     place.write(.Occupied(matched_hash, matched, value))
-                                    return .Some(old)
+                                    return (entry, .Some(old))
                                 .Deleted => panic("map matched a deleted entry")
                 m = m & (m - 1)
             empties := ctrl & 0x8080808080808080
@@ -299,7 +304,7 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
                 store_u8(at + j, u8(hash & 127))
                 store_u32(at + 8 + j * 4, u32(entry))
                 self.size += 1
-                return .None
+                return (entry, .None)
             g = (g + 1) & gmask
 
     fn grow(&mut self) -> void:
@@ -337,12 +342,12 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
 
     ## True exactly when the map has an entry whose key equals `key`.
     ## See [std-collections.map.contains-key](../../../spec/std/collections.md#r-std-collections.map.contains-key).
-    pub fn contains_key(&self, key: K) -> bool:
+    pub fn contains_key(&self, key: &K) -> bool:
         self.find_index(key).is_some()
 
     ## Removes the entry for `key` and moves out its value, or returns `.None` when absent.
     ## See [std-collections.map.remove](../../../spec/std/collections.md#r-std-collections.map.remove).
-    pub fn remove(&mut self, key: K) -> V?:
+    pub fn remove(&mut self, key: &K) -> V?:
         match self.find_index(key):
             .None => .None
             .Some(index) =>
@@ -363,26 +368,22 @@ impl[K < Copy & Eq & Hash, V] Map[K, V]:
         if room.entry_capacity < self.entry_capacity:
             self.rehash(room)
 
-impl[K < Copy & Eq & Hash, V < Copy] Map[K, V]:
-    ## Returns a copy of the value for `key`, or `.None` when absent.
-    ## See [std-collections.map.get](../../../spec/std/collections.md#r-std-collections.map.get).
-    pub fn get(&self, key: K) -> V?:
-        match self.find_index(key):
-            .Some(index) =>
-                match self.slots.at(index).as_ref():
-                    .Occupied(_, _, value) => .Some(value)
-                    .Deleted => panic("map found a deleted entry")
-            .None => .None
+impl[K < Eq & Hash, V] Map[K, V]:
+    ## Returns a shared reference to the value for `key`, or `.None` when absent.
+    ## See [std-collections.map.get-borrowed](../../../spec/std/collections.md#r-std-collections.map.get-borrowed).
+    pub fn get['a](&'a self, key: &K) -> (&'a V)?:
+        self.get_ref(key)
 
+impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]:
     ## A new list of copies of the `(key, value)` pairs, in the map's iteration order.
     ## See [std-collections.map.entries](../../../spec/std/collections.md#r-std-collections.map.entries).
     pub fn entries(&self) -> List[(K, V)]:
         let mut found = List::[(K, V)].with_capacity(self.size)
         for (key, value) in self.iter():
-            found.push((key, *value))
+            found.push((key.clone(), value.clone()))
         found
 
-impl[K < Copy & Eq & Hash] Map[K, usize]:
+impl[K < Clone & Eq & Hash] Map[K, usize]:
     ## Returns the `n` pairs with the largest counts, largest first; equal counts keep the map's order.
     ## See [std-collections.map.most-common](../../../spec/std/collections.md#r-std-collections.map.most-common).
     pub fn most_common(&self, n: usize) -> List[(K, usize)]:
@@ -392,15 +393,15 @@ impl[K < Copy & Eq & Hash] Map[K, usize]:
         found
 
 ## A cursor that borrows a `Map` and yields its keys and value references.
-## See [std-collections.map.iter](../../../spec/std/collections.md#r-std-collections.map.iter).
+## See [std-collections.map.iter-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-key-refs).
 pub struct MapIter[K < Eq & Hash, V, 'a]:
     items: &'a Map[K, V]
     at: usize
     # The entries not yet yielded.
     left: usize
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterator[(K, &'a V)] for MapIter[K, V, 'a]:
-    fn next(&mut self) -> (K, &'a V)?:
+impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a V)] for MapIter[K, V, 'a]:
+    fn next(&mut self) -> (&'a K, &'a V)?:
         while self.at < self.items.used:
             index := self.at
             self.at += 1
@@ -411,36 +412,36 @@ impl[K < Copy & Eq & Hash, V, 'a] Iterator[(K, &'a V)] for MapIter[K, V, 'a]:
                 .Deleted => pass
         .None
 
-impl[K < Copy & Eq & Hash, V, 'a] ExactSizeIterator[(K, &'a V)] for MapIter[K, V, 'a]:
+impl[K < Eq & Hash, V, 'a] ExactSizeIterator[(&'a K, &'a V)] for MapIter[K, V, 'a]:
     ## The number of entries the cursor has yet to yield.
-    ## See [std-collections.map.iter](../../../spec/std/collections.md#r-std-collections.map.iter).
+    ## See [std-collections.map.iter-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-key-refs).
     fn len(&self) -> usize:
         self.left
 
 ## A cursor that borrows a `Map` mutably and yields its keys and writable value references.
-## See [std-collections.map.iter-mut](../../../spec/std/collections.md#r-std-collections.map.iter-mut).
+## See [std-collections.map.iter-mut-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-mut-key-refs).
 pub struct MapIterMut[K < Eq & Hash, V, 'a]:
     items: &'a mut Map[K, V]
     at: usize
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterator[(K, &'a mut V)] for MapIterMut[K, V, 'a]:
-    fn next(&mut self) -> (K, &'a mut V)?:
+impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a mut V)] for MapIterMut[K, V, 'a]:
+    fn next(&mut self) -> (&'a K, &'a mut V)?:
         while self.at < self.items.used:
             index := self.at
             self.at += 1
             # Each slot is yielded once, so no two value references overlap.
             match self.items.slots.at(index).as_mut():
-                .Occupied(_, key, value) => return .Some((key, value))
+                .Occupied(_, key, value) => return .Some((&*key, value))
                 .Deleted => pass
         .None
 
 ## A cursor that borrows a `Map` and yields its keys.
-## See [std-collections.map.keys.cursor](../../../spec/std/collections.md#r-std-collections.map.keys.cursor).
+## See [std-collections.map.keys.ref-cursor](../../../spec/std/collections.md#r-std-collections.map.keys.ref-cursor).
 pub struct MapKeys[K < Eq & Hash, V, 'a]:
     entries: MapIter[K, V, 'a]
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterator[K] for MapKeys[K, V, 'a]:
-    fn next(&mut self) -> K?:
+impl[K < Eq & Hash, V, 'a] Iterator[&'a K] for MapKeys[K, V, 'a]:
+    fn next(&mut self) -> (&'a K)?:
         match self.entries.next():
             .Some((key, _)) => .Some(key)
             .None => .None
@@ -450,7 +451,7 @@ impl[K < Copy & Eq & Hash, V, 'a] Iterator[K] for MapKeys[K, V, 'a]:
 pub struct MapValues[K < Eq & Hash, V, 'a]:
     entries: MapIter[K, V, 'a]
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterator[&'a V] for MapValues[K, V, 'a]:
+impl[K < Eq & Hash, V, 'a] Iterator[&'a V] for MapValues[K, V, 'a]:
     fn next(&mut self) -> (&'a V)?:
         match self.entries.next():
             .Some((_, value)) => .Some(value)
@@ -465,7 +466,7 @@ pub struct MapDrain[K < Eq & Hash, V, 'a]:
 
 impl[K < Eq & Hash, V, 'a] !Copy for MapDrain[K, V, 'a]
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterator[(K, V)] for MapDrain[K, V, 'a]:
+impl[K < Eq & Hash, V, 'a] Iterator[(K, V)] for MapDrain[K, V, 'a]:
     fn next(&mut self) -> (K, V)?:
         match self.items:
             .Some(items) =>
@@ -497,7 +498,7 @@ pub struct MapIntoIter[K < Eq & Hash, V]:
 
 impl[K < Eq & Hash, V] !Copy for MapIntoIter[K, V]
 
-impl[K < Copy & Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V]:
+impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V]:
     fn next(&mut self) -> (K, V)?:
         while self.at < self.items.used:
             index := self.at
@@ -532,26 +533,26 @@ impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V]:
         out.used = self.used
         out
 
-impl[K < Copy & Eq & Hash, V] Iterable[(K, V)] for Map[K, V]:
+impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]:
     type IntoIter = MapIntoIter[K, V]
     fn into_iter(self) -> MapIntoIter[K, V]:
         MapIntoIter { items: self, at: 0 }
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterable[(K, &'a V)] for &'a Map[K, V]:
+impl[K < Eq & Hash, V, 'a] Iterable[(&'a K, &'a V)] for &'a Map[K, V]:
     type IntoIter = MapIter[K, V, 'a]
     ## `for (key, value) in &map` yields each key with a shared reference to its value.
-    ## See [std-collections.map.iterable-ref](../../../spec/std/collections.md#r-std-collections.map.iterable-ref).
+    ## See [std-collections.map.iterable-key-refs](../../../spec/std/collections.md#r-std-collections.map.iterable-key-refs).
     fn into_iter(self) -> MapIter[K, V, 'a]:
         MapIter { items: self, at: 0, left: self.size }
 
-impl[K < Copy & Eq & Hash, V, 'a] Iterable[(K, &'a mut V)] for &'a mut Map[K, V]:
+impl[K < Eq & Hash, V, 'a] Iterable[(&'a K, &'a mut V)] for &'a mut Map[K, V]:
     type IntoIter = MapIterMut[K, V, 'a]
     ## `for (key, value) in &mut map` yields each key with a writable reference to its value.
-    ## See [std-collections.map.iterable-ref](../../../spec/std/collections.md#r-std-collections.map.iterable-ref).
+    ## See [std-collections.map.iterable-key-refs](../../../spec/std/collections.md#r-std-collections.map.iterable-key-refs).
     fn into_iter(self) -> MapIterMut[K, V, 'a]:
         MapIterMut { items: self, at: 0 }
 
-impl[K < Copy & Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]:
+impl[K < Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]:
     fn from_iter[I < Iterator[(K, V)]](items: I) -> Map[K, V]:
         let mut cursor = items
         let mut out = Map::[K, V].new()
@@ -561,24 +562,24 @@ impl[K < Copy & Eq & Hash, V] FromIterator[(K, V)] for Map[K, V]:
                 .None => break
         out
 
-impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V]:
+impl[K < Eq & Hash, V] Index[&K] for Map[K, V]:
     type Out = V
-    fn index(&self, key: K) -> &V:
+    fn index(&self, key: &K) -> &V:
         match self.get_ref(key):
             .Some(value) => value
             .None => panic_with("index-out-of-bounds", "map key is absent")
 
-impl[K < Copy & Eq & Hash, V] IndexMut[K] for Map[K, V]:
-    fn index_mut(&mut self, key: K) -> &mut V:
+impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V]:
+    fn index_mut(&mut self, key: &K) -> &mut V:
         match self.get_mut(key):
             .Some(value) => value
             .None => panic_with("index-out-of-bounds", "map key is absent")
 
-impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V]:
+impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V]:
     fn index_set(&mut self, key: K, value: V) -> void:
         _ := self.insert(key, value)
 
-fn unique_map[K < Copy & Eq & Hash, V](entries: &mut Map[K, V]) -> void:
+fn unique_map[K < Eq & Hash, V](entries: &mut Map[K, V]) -> void:
     let index: usize = 0
     while index < entries.used:
         unique(entries.slots.at(index).as_mut())

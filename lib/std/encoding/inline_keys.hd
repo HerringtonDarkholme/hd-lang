@@ -36,7 +36,7 @@ impl InlineCache:
             .Some(root) => root
             .None => return .None
         root_key := (root.id, root.variant)
-        if (found := self.finished.get(root_key)).is_some():
+        if (found := self.finished.get(&(root_key)).copied()).is_some():
             return found
         let mut ids: Map[Key, usize] = { root_key: 0 }
         let mut nodes: List[Node] = [Node { shape: root, names: [], edges: [], ready: .None }]
@@ -46,7 +46,7 @@ impl InlineCache:
         while at < nodes.len():
             shape := nodes[at].shape
             key := (shape.id, shape.variant)
-            match self.finished.get(key):
+            match self.finished.get(&(key)).copied():
                 .Some(ready) => nodes[at].ready = .Some(ready)
                 .None =>
                     fields := (shape.build)(shape.variant)
@@ -57,7 +57,7 @@ impl InlineCache:
                         match child(.None):
                             .Some(child) =>
                                 key := (child.id, child.variant)
-                                index := match ids.get(key):
+                                index := match ids.get(&(key)).copied():
                                     .Some(index) => index
                                     .None =>
                                         next := nodes.len()
@@ -92,7 +92,7 @@ impl InlineCache:
                 node := *index
                 match nodes[node].ready:
                     .Some(ready) =>
-                        if seen.get(address_of(&*ready)).is_none():
+                        if seen.get(&(address_of(&*ready))).copied().is_none():
                             seen[address_of(&*ready)] = true
                             candidates.push(ready)
                             if ready.len() > largest.len():
@@ -103,7 +103,7 @@ impl InlineCache:
                     target := components.of[child]
                     if target != group:
                         keys := resolved[target]
-                        if seen.get(address_of(&*keys)).is_none():
+                        if seen.get(&(address_of(&*keys))).copied().is_none():
                             seen[address_of(&*keys)] = true
                             candidates.push(keys)
                             if keys.len() > largest.len():
@@ -116,7 +116,7 @@ impl InlineCache:
                 node := *index
                 for item in &nodes[node].names:
                     name := *item
-                    if largest.get(name).is_none():
+                    if largest.get(&(name)).copied().is_none():
                         names[name] = true
 
             for keys in candidates:
@@ -124,20 +124,20 @@ impl InlineCache:
                     continue
                 for (name, _present) in &*keys:
                     if largest.get(name).is_none():
-                        names[name] = true
+                        names[*(name)] = true
 
             let result: *Map[string, bool] = if names.is_empty():
                 largest
             else:
                 for (name, _) in &*largest:
-                    names[name] = true
+                    names[*(name)] = true
                 box(names)
             resolved[group] = result
             for index in &components.groups[group]:
                 node := *index
                 shape := nodes[node].shape
                 self.finished[(shape.id, shape.variant)] = result
-        self.finished.get(root_key)
+        self.finished.get(&(root_key)).copied()
 
 struct Components:
     groups: List[List[usize]]

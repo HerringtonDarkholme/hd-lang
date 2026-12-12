@@ -162,7 +162,7 @@ impl MessageFormReader:
         .Unsupported(if self.path.is_empty(): "$" else: self.path)
 
     fn present(&self) -> bool:
-        if self.groups.contains_key(self.path):
+        if self.groups.contains_key(&(self.path)):
             return true
         prefix := self.path + "["
         for (key, _) in &self.groups:
@@ -199,7 +199,7 @@ impl Deserializer for MessageFormReader:
         while self.frames.len() > to._5:
             _ := self.frames.pop()
         # Restore a cursor snapshot without consuming the backing group.
-        self.values = match self.groups.get_ref(self.path):
+        self.values = match self.groups.get_ref(&(self.path)):
             .Some(values) => values.clone()
             .None => []
 
@@ -265,7 +265,7 @@ impl Deserializer for MessageFormReader:
             return .Err(self.unsupported())
         frame := &self.frames[self.frames.len() - 1]
         self.path = message_form_member_name(frame, member)?
-        self.values = match self.groups.get_ref(self.path):
+        self.values = match self.groups.get_ref(&(self.path)):
             # The group remains available to rewind.
             .Some(values) => values.clone()
             .None => []

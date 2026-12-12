@@ -994,7 +994,7 @@ impl[T] FromListLiteral[T] for List[T]:
 # A map literal with no expected type is a `Map`
 # (spec/lang/14-annotations.md#r-annot.literal-default.use).
 @literal_default
-impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:
+impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V]:
     ## `let map: Map[K, V] = {k: v, ...}` reserves room for the written
     ## entries, then inserts each in order; a later equal key wins.
     ## See [std-collections.map.literal](../../spec/std/collections.md#r-std-collections.map.literal).

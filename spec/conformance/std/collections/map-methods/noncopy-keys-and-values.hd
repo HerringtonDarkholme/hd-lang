@@ -1,0 +1,61 @@
+# test: maps and sets borrow noncopyable keys and move owned entries
+# Spec std/collections: std-collections.map.type, std-collections.map.get-ref, std-collections.map.iter-key-refs, std-collections.set.distinct.
+use std.collections.Set
+use std.format.debug
+use std.encoding.json.encode
+use std.testing.assert_equal
+
+@derive(Eq, Debug)
+struct Payload:
+    parts: List[string]
+
+impl !Copy for Payload
+
+pub fn main() -> void:
+    let mut values: Map[List[i32], Payload] = {}
+    key := [+1, 2]
+    _ := values.insert(key.clone(), Payload { parts: ["first"] })
+    values[[+3]] = Payload { parts: ["third"] }
+    assert_equal(values.contains_key(&key), true)
+    values.get_mut(&key).expect("entry").parts.push("second")
+    assert_equal(values.get(&key).expect("entry").parts.len(), 2)
+    assert_equal(values[&key].parts.len(), 2)
+    values.get_or_insert([+3], Payload { parts: ["unused"] }).parts.push("kept")
+    assert_equal(values[&[+3]].parts[0], "third", reason="entry access keeps its value")
+    let count: usize = 0
+    for (found, value) in &values:
+        assert_equal(found.is_empty(), false)
+        assert_equal(value.parts.is_empty(), false)
+        count += 1
+    assert_equal(count, 2)
+    for (_found, value) in &mut values:
+        value.parts.push("visited")
+    assert_equal(values.get(&key).expect("entry").parts.len(), 3)
+    assert_equal(debug(&values).contains("first"), true, reason="noncopyable entries render")
+    assert_equal(values.remove(&key).expect("removed").parts.len(), 3)
+    assert_equal(values.get(&key).is_none(), true)
+    for (found, value) in values:
+        assert_equal(found[0], +3)
+        assert_equal(value.parts[0], "third")
+
+    let mut copied: Map[List[i32], List[string]] = {}
+    copied[[+9]] = ["before"]
+    let mut changed = copied.clone()
+    changed.get_mut(&[+9]).expect("clone").push("after")
+    assert_equal(copied.get(&[+9]).expect("original").len(), 1)
+    assert_equal(changed.get(&[+9]).expect("clone").len(), 2)
+    assert_equal(&copied, &{ [+9]: ["before"] }, reason="noncopyable keys compare by value")
+
+    let mut text: Map[string, List[string]] = {}
+    _ := text.insert("entry", ["value"])
+    assert_equal(text.get(&"entry").expect("entry")[0], "value")
+    assert_equal(encode(&text).expect("serialize"), "{\"entry\":[\"value\"]}")
+    assert_equal(text.remove(&"entry").expect("remove")[0], "value")
+
+    let mut keys: Set[List[i32]] = Set::new()
+    _ := keys.insert(key.clone())
+    assert_equal(keys.contains(&key), true)
+    for found in &keys:
+        assert_equal(found.len(), 2)
+    assert_equal(keys.remove(&key), true)
+    assert_equal(keys.is_empty(), true)

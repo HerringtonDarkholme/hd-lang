@@ -85,7 +85,7 @@ See [std-collections.map.capacity](../../../spec/std/collections.md#r-std-collec
 ### `Map.get_ref`
 
 ```hd
-pub fn get_ref['a](&'a self, key: K) -> (&'a V)?
+pub fn get_ref['a](&'a self, key: &K) -> (&'a V)?
 ```
 
 Returns a shared reference to the value for `key`, or `.None` when absent.
@@ -95,7 +95,7 @@ See [std-collections.map.get-ref](../../../spec/std/collections.md#r-std-collect
 ### `Map.get_mut`
 
 ```hd
-pub fn get_mut['a](&'a mut self, key: K) -> (&'a mut V)?
+pub fn get_mut['a](&'a mut self, key: &K) -> (&'a mut V)?
 ```
 
 Returns a mutable reference to the value for `key`, or `.None` when absent.
@@ -119,7 +119,7 @@ pub fn iter['a](&'a self) -> MapIter[K, V, 'a]
 ```
 
 Returns a cursor that borrows the map and yields its entries.
-See [std-collections.map.iter](../../../spec/std/collections.md#r-std-collections.map.iter).
+See [std-collections.map.iter-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-key-refs).
 
 <a id="Map.iter_mut"></a>
 ### `Map.iter_mut`
@@ -129,7 +129,7 @@ pub fn iter_mut['a](&'a mut self) -> MapIterMut[K, V, 'a]
 ```
 
 Returns a cursor that borrows the map mutably and yields each key with a writable reference to its value.
-See [std-collections.map.iter-mut](../../../spec/std/collections.md#r-std-collections.map.iter-mut).
+See [std-collections.map.iter-mut-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-mut-key-refs).
 
 <a id="Map.values"></a>
 ### `Map.values`
@@ -189,7 +189,7 @@ pub fn keys['a](&'a self) -> MapKeys[K, V, 'a]
 ```
 
 Returns a cursor that borrows the map and yields its keys.
-See [std-collections.map.keys.cursor](../../../spec/std/collections.md#r-std-collections.map.keys.cursor).
+See [std-collections.map.keys.ref-cursor](../../../spec/std/collections.md#r-std-collections.map.keys.ref-cursor).
 
 <a id="Map.insert"></a>
 ### `Map.insert`
@@ -205,7 +205,7 @@ See [std-collections.map.insert.value](../../../spec/std/collections.md#r-std-co
 ### `Map.contains_key`
 
 ```hd
-pub fn contains_key(&self, key: K) -> bool
+pub fn contains_key(&self, key: &K) -> bool
 ```
 
 True exactly when the map has an entry whose key equals `key`.
@@ -215,7 +215,7 @@ See [std-collections.map.contains-key](../../../spec/std/collections.md#r-std-co
 ### `Map.remove`
 
 ```hd
-pub fn remove(&mut self, key: K) -> V?
+pub fn remove(&mut self, key: &K) -> V?
 ```
 
 Removes the entry for `key` and moves out its value, or returns `.None` when absent.
@@ -235,11 +235,11 @@ See [std-collections.map.shrink-to-fit](../../../spec/std/collections.md#r-std-c
 ### `Map.get`
 
 ```hd
-pub fn get(&self, key: K) -> V?
+pub fn get['a](&'a self, key: &K) -> (&'a V)?
 ```
 
-Returns a copy of the value for `key`, or `.None` when absent.
-See [std-collections.map.get](../../../spec/std/collections.md#r-std-collections.map.get).
+Returns a shared reference to the value for `key`, or `.None` when absent.
+See [std-collections.map.get-borrowed](../../../spec/std/collections.md#r-std-collections.map.get-borrowed).
 
 <a id="Map.entries"></a>
 ### `Map.entries`
@@ -270,7 +270,7 @@ pub struct MapIter[K < Eq & Hash, V, 'a]:
 ```
 
 A cursor that borrows a `Map` and yields its keys and value references.
-See [std-collections.map.iter](../../../spec/std/collections.md#r-std-collections.map.iter).
+See [std-collections.map.iter-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-key-refs).
 
 <a id="MapIterMut"></a>
 ## `MapIterMut`
@@ -281,7 +281,7 @@ pub struct MapIterMut[K < Eq & Hash, V, 'a]:
 ```
 
 A cursor that borrows a `Map` mutably and yields its keys and writable value references.
-See [std-collections.map.iter-mut](../../../spec/std/collections.md#r-std-collections.map.iter-mut).
+See [std-collections.map.iter-mut-key-refs](../../../spec/std/collections.md#r-std-collections.map.iter-mut-key-refs).
 
 <a id="MapKeys"></a>
 ## `MapKeys`
@@ -292,7 +292,7 @@ pub struct MapKeys[K < Eq & Hash, V, 'a]:
 ```
 
 A cursor that borrows a `Map` and yields its keys.
-See [std-collections.map.keys.cursor](../../../spec/std/collections.md#r-std-collections.map.keys.cursor).
+See [std-collections.map.keys.ref-cursor](../../../spec/std/collections.md#r-std-collections.map.keys.ref-cursor).
 
 <a id="MapValues"></a>
 ## `MapValues`

@@ -107,9 +107,9 @@ fn positive_stock() -> Map[string, i32]:
 | Item | Signature |
 | --- | --- |
 | size | `len(&self) -> usize`; `is_empty(&self) -> bool` |
-| change | `remove(&mut self, key: K) -> V?` |
-| element places | `Index[K]` with `Out = V`; `IndexMut[K]`; `IndexSet[K, V]` |
-| reference access | `get_ref['a](&'a self, key: K) -> (&'a V)?` |
+| change | `remove(&mut self, key: &K) -> V?` |
+| element places | `Index[&K]` with `Out = V`; `IndexMut[&K]`; `IndexSet[K, V]` |
+| reference access | `get_ref['a](&'a self, key: &K) -> (&'a V)?` |
 | borrowed iteration | `iter['a](&'a self) -> MapIter[K, V, 'a]`; `iter_mut['a](&'a mut self) -> MapIterMut[K, V, 'a]` |
 | consuming cursor | `Iterable[(K, V)]` with `MapIntoIter[K, V]`; `FromIterator[(K, V)]` |
 | `Clone` | when `K < Clone` and `V < Clone` |
@@ -119,13 +119,13 @@ fn positive_stock() -> Map[string, i32]:
 3. r[std-collections.map.remove] `remove(key)` removes the entry whose key equals `key` and moves its value out in `.Some`, or returns `.None` when there is no such entry.
 4. r[std-collections.map.storage] The hash table stores one `Buffer`, its entry count, and a 64-bit seed. Occupied and removed entries occupy the buffer's start, followed by a compact probe index at twice the entry capacity. Probing borrows entries. Rehashing moves each occupied entry into its new place with one `memory.copy`; the old buffer then holds none. No operation copies an entry. Dropping a map drops each entry in use, through `std.rt.Drop`, then its buffer frees the room.
 5. r[std-collections.map.get-ref] `get_ref(key)` returns a shared reference to the value whose key equals `key` in `.Some`, or `.None` when absent. The reference lives for the receiver borrow.
-6. r[std-collections.map.iter] `iter()` borrows the map and yields `(K, &V)` pairs in table order. Its cursor is `MapIter[K, V, 'a]`, with private fields, and implements `ExactSizeIterator`. The cursor and each yielded value reference live for the map borrow.
-7. r[std-collections.map.iter-mut] `iter_mut()` borrows the map mutably and yields `(K, &mut V)` pairs in table order. Its cursor is `MapIterMut[K, V, 'a]`, with private fields. No two yielded references overlap.
-8. r[std-collections.map.iterable-ref] `&Map[K, V]` implements `Iterable[(K, &V)]` through `iter()`, and `&mut Map[K, V]` implements `Iterable[(K, &mut V)]` through `iter_mut()`. So `for (k, v) in &map` and `for (k, v) in &mut map` borrow the map and do not move it.
+6. r[std-collections.map.iter-key-refs] `iter()` borrows the map and yields `(&K, &V)` pairs in table order. Its cursor is `MapIter[K, V, 'a]`, with private fields, and implements `ExactSizeIterator`. The cursor and each yielded value reference live for the map borrow.
+7. r[std-collections.map.iter-mut-key-refs] `iter_mut()` borrows the map mutably and yields `(&K, &mut V)` pairs in table order. Its cursor is `MapIterMut[K, V, 'a]`, with private fields. No two yielded references overlap.
+8. r[std-collections.map.iterable-key-refs] `&Map[K, V]` implements `Iterable[(&K, &V)]` through `iter()`, and `&mut Map[K, V]` implements `Iterable[(&K, &mut V)]` through `iter_mut()`. So `for (k, v) in &map` and `for (k, v) in &mut map` borrow the map and do not move it.
 9. r[std-collections.map.into-iter] `Map[K, V]` implements `Iterable[(K, V)]`. Its `MapIntoIter[K, V]` cursor owns the map and moves each key and value out in table order. A `for` loop over a `Map` therefore consumes the map and each value.
 10. r[std-collections.map.collect] `Map[K, V]` implements `FromIterator[(K, V)]`. When equal keys occur more than once, the last value replaces and drops the former value. An explicitly targeted `collect`, including `let items: Map[_, _] = cursor.collect()`, may therefore collect non-copyable values.
 11. r[std-collections.map.into-iter.release-rest] Releasing the consuming cursor drops every key and value it has not yielded.
-12. r[std-collections.map.index-places] `Map[K, V]` implements `Index[K]` and `IndexMut[K]` for every supported `V`, with `Out = V`; a missing key panics. Panic: `index-out-of-bounds`.
+12. r[std-collections.map.borrowed-index-places] `Map[K, V]` implements `Index[&K]` and `IndexMut[&K]` for every supported `V`, with `Out = V`; a missing key panics. Panic: `index-out-of-bounds`.
 13. r[std-collections.map.index-set] Its `IndexSet[K, V]` implementation inserts or replaces the key's value, moving `V` and dropping any previous value.
 14. r[std-collections.map.pinned-bulk] `drain`, `retain`, and `reserve` hold the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
 15. r[std-collections.map.pinned-insert] `insert`, `get_or_insert`, `extend`, and the `IndexSet` implementation (`map[key] = value`) can rehash the map's buffer, so each holds the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
@@ -163,8 +163,8 @@ of `List[T]` and `Map[K, V]`.
 | --- | --- |
 | `List[T]` | `len(&self) -> usize` |
 | `List[T]`, changing | `push(&mut self, value: T) -> void`; `pop(&mut self) -> T?`; `insert(&mut self, index: usize, value: T) -> void`; `remove(&mut self, index: usize) -> T`; `clear(&mut self) -> void` |
-| `Map[K, V]` | `len(&self) -> usize`; `get(&self, key: K) -> V?` |
-| `Map[K, V]`, changing | `remove(&mut self, key: K) -> V?` |
+| `Map[K, V]` | `len(&self) -> usize`; `get['a](&'a self, key: &K) -> (&'a V)?` |
+| `Map[K, V]`, changing | `remove(&mut self, key: &K) -> V?` |
 
 1. r[std-collections.core.methods] The methods in the table are normative.
 2. r[std-collections.core.changing-ref] The methods of the changing rows take `&mut self` and change the collection. Calling one needs the list or map in a writable place, or a list element or a map value of one, as [Collection Values](../lang/04-type-system.md#collection-values) states. Error: `not-writable`.
@@ -580,7 +580,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 
 | Receiver | Methods |
 | --- | --- |
-| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `get_mut['a](&'a mut self, key: K) -> (&'a mut V)?`; `contains_key(&self, key: K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
+| `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `get_mut['a](&'a mut self, key: &K) -> (&'a mut V)?`; `contains_key(&self, key: &K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
 | `Map[K, usize]` | `most_common(&self, n: usize) -> List[(K, usize)]` |
 
 > **Note.** Built-in map loops borrow entry slots: shared loops bind
@@ -615,13 +615,13 @@ fn tally(words: List[string]) -> Map[string, usize]:
     found
 ```
 
-1. r[std-collections.map.get] `get(key)` is the built-in copying lookup ([`expr.index.map.get`](../lang/05-expressions.md#r-expr.index.map.get)): it returns `.Some` of a copy of the stored value, or `.None` when the map has no equal key.
+1. r[std-collections.map.get-borrowed] `get(key: &K)` returns a shared reference to the stored value in `.Some`, or `.None` when the map has no equal key. The reference lives for the receiver borrow. Neither key nor value needs `Copy`.
 2. r[std-collections.map.get-or-insert] `get_or_insert(key, default)` returns a mutable reference to the stored value when the map has an equal key, and drops `default` without replacing the value.
 3. r[std-collections.map.get-or-insert.missing] When the map has no equal key, `get_or_insert` inserts `(key, default)` and returns a mutable reference to the inserted value.
 4. r[std-collections.map.get-or-insert.reference] The reference that `get_or_insert` returns is dependent on its receiver by [`ref.dep.elide`](../lang/13-values-and-references.md#r-ref.dep.elide).
 5. r[std-collections.map.get-or-insert.probe-once] Each `get_or_insert` call invokes the key's `Hash` implementation once and performs one map search, reusing a missing search position for insertion.
 6. r[std-collections.map.contains-key] `contains_key(key)` is true exactly when the map has an entry whose key equals `key`.
-7. r[std-collections.map.keys.cursor] `keys()` borrows the map and returns a `MapKeys[K, V, 'a]` cursor yielding copies of the map's keys in its [iteration order](../lang/04-type-system.md#r-types.map.order.deterministic).
+7. r[std-collections.map.keys.ref-cursor] `keys()` borrows the map and returns a `MapKeys[K, V, 'a]` cursor yielding shared references to the map's keys in its [iteration order](../lang/04-type-system.md#r-types.map.order.deterministic).
 8. r[std-collections.map.values.cursor] `values()` borrows the map and returns a `MapValues[K, V, 'a]` cursor yielding a `&'a V` for each value, in the same order.
 9. r[std-collections.map.cursor.borrow] Each returned cursor is a shared borrow of the map while it lives, so a change to the map while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 10. r[std-collections.map.is-empty] `is_empty` is true exactly when `len()` is 0.
@@ -629,7 +629,7 @@ fn tally(words: List[string]) -> Map[string, usize]:
 12. r[std-collections.map.most-common] `most_common(n)` returns the `n` pairs of the map with the largest values, largest first, or every pair when `n` is at least `len()`. An `n` of 0 gives `[]`.
 13. r[std-collections.map.most-common.tie-order] Pairs with equal values keep the map's [iteration order](../lang/04-type-system.md#r-types.map.order.deterministic), which is the same in every run.
 
-14. r[std-collections.map.keys.cursor-type] `std.collections` declares `MapKeys[K < Eq & Hash, V, 'a]` with private fields and implementing `Iterator[K]`.
+14. r[std-collections.map.keys.ref-cursor-type] `std.collections` declares `MapKeys[K < Eq & Hash, V, 'a]` with private fields and implementing `Iterator[&'a K]`.
 15. r[std-collections.map.values.cursor-type] `std.collections` declares `MapValues[K < Eq & Hash, V, 'a]` with private fields and implementing `Iterator[&'a V]`.
 
 16. r[std-collections.map.with-capacity] `new()` returns an empty map. `with_capacity(capacity)` returns an empty map whose first `capacity` new entries need no growth.
@@ -727,13 +727,13 @@ fn distinct(words: List[string]) -> Set[string]:
 | capacity | `with_capacity(capacity: usize) -> Set[T]`; `reserve(&mut self, additional: usize) -> void`; `capacity(&self) -> usize` |
 | `len`, `is_empty` | `len(&self) -> usize`; `is_empty(&self) -> bool` |
 | `contains` | `contains(&self, value: &T) -> bool` |
-| `insert`, `remove` | `insert(&mut self, value: T) -> bool`, and the same for `remove` |
+| `insert`, `remove` | `insert(&mut self, value: T) -> bool`; `remove(&mut self, value: &T) -> bool` |
 | `union`, `intersection` | `union['a](&'a self, other: &'a Set[T]) -> Union[T, 'a]`; `intersection['a](&'a self, other: &'a Set[T]) -> Intersection[T, 'a]` |
 | changes | `clear(&mut self) -> void`; `retain[F < FnMut(&T) -> bool](&mut self, keep: F) -> void`; `extend[I < Iterable[T]](&mut self, other: I) -> void` |
 | draining | `drain['a](&'a mut self) -> SetDrain[T, 'a]` |
 | differences | `difference['a](&'a self, other: &'a Set[T]) -> Difference[T, 'a]`; `symmetric_difference['a](&'a self, other: &'a Set[T]) -> SymmetricDifference[T, 'a]` |
 | relations | `is_subset(&self, other: &Set[T]) -> bool`; `is_superset(&self, other: &Set[T]) -> bool`; `is_disjoint(&self, other: &Set[T]) -> bool` |
-| iteration | `iter['a](&'a self) -> SetIter[T, 'a]` and `Iterable[T]` for both `Set[T]` and `&Set[T]` |
+| iteration | `iter['a](&'a self) -> SetIter[T, 'a]` and `Iterable[T]` for `Set[T]`, `Iterable[&'a T]` for `&'a Set[T]` |
 | `collect` | `FromIterator[T]` |
 | equality | `Eq` |
 | `Debug` | when `T < Debug` |
@@ -745,7 +745,7 @@ fn distinct(words: List[string]) -> Set[string]:
 5. r[std-collections.set.insert] `insert(value)` adds `value` and returns `true` when the set has no element equal to it. Otherwise it changes nothing and returns `false`.
 6. r[std-collections.set.remove] `remove(value)` removes the element equal to `value` and returns `true`. When there is none, it changes nothing and returns `false`.
 7. r[std-collections.set.iter] Iterating a set yields its elements in the order that a map's keys would have after the same inserts and removes, by [`types.map.order.deterministic`](../lang/04-type-system.md#r-types.map.order.deterministic).
-8. r[std-collections.set.cursor] `SetIter[T, 'a]` and `SetIntoIter[T]` both implement `Iterator[T]`.
+8. r[std-collections.set.ref-cursor] `SetIter[T, 'a]` implements `Iterator[&'a T]`; `SetIntoIter[T]` implements `Iterator[T]`.
 9. r[std-collections.set.cursor.borrow] A borrowing cursor, from `iter()` or `&set`, is a shared borrow of the set while it lives, so a change to the set while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). To change the set during a traversal, iterate a clone. Error: `conflicting-access`.
 10. r[std-collections.set.eq] Two sets are equal when each element of one equals an element of the other, in any order.
 11. r[std-collections.set.collect-distinct] A set implements `FromIterator[T]`. The collected set holds each distinct item once, and an empty iterator gives an empty set.
@@ -758,14 +758,14 @@ fn distinct(words: List[string]) -> Set[string]:
 18. r[std-collections.set.drain.borrowed] `drain()` empties the set and returns a non-copyable `SetDrain[T, 'a]` holding its mutable borrow and yielding removed elements in their original order.
 19. r[std-collections.set.drain.type] `std.collections` declares `SetDrain[T < Eq & Hash, 'a]` with private fields and implementations of `Iterator[T]` and `ExactSizeIterator[T]`.
 20. r[std-collections.set.drain.exact-size] A drain's `len()` is the number of unvisited removed elements; dropping it discards those elements.
-21. r[std-collections.set.difference.type] `std.collections` declares `Difference[T < Eq & Hash, 'a]` with private fields, implementing `Iterator[T]`.
+21. r[std-collections.set.difference.ref-type] `std.collections` declares `Difference[T < Eq & Hash, 'a]` with private fields, implementing `Iterator[&'a T]`.
 22. r[std-collections.set.difference.borrows] `difference(other)` lazily yields elements belonging to this set but not `other`, in this set's order, while borrowing both sets.
-23. r[std-collections.set.symmetric-difference.type] `std.collections` declares `SymmetricDifference[T < Eq & Hash, 'a]` with private fields, implementing `Iterator[T]`.
+23. r[std-collections.set.symmetric-difference.ref-type] `std.collections` declares `SymmetricDifference[T < Eq & Hash, 'a]` with private fields, implementing `Iterator[&'a T]`.
 24. r[std-collections.set.symmetric-difference.borrows] `symmetric_difference(other)` lazily yields this set's difference followed by the other set's difference, while borrowing both sets.
 25. r[std-collections.set.relation.subset] `is_subset(other)` is true exactly when every element of this set belongs to `other`, including when this set is empty.
 26. r[std-collections.set.relation.superset] `is_superset(other)` returns `other.is_subset(self)`.
 27. r[std-collections.set.relation.disjoint] `is_disjoint(other)` is true exactly when no element belongs to both sets; it searches the smaller set first.
-28. r[std-collections.set.iter.borrow] `set.iter()` and `(&set).into_iter()` create a borrowing cursor in constant time, yielding keys by value in set order.
+28. r[std-collections.set.iter.borrow-refs] `set.iter()` and `(&set).into_iter()` create a borrowing cursor in constant time, yielding shared references to keys in set order.
 29. r[std-collections.set.iter.consume] `set.into_iter()` moves the set into a cursor in constant time and yields its elements in set order.
 
 > **Note.** `lib/std` builds a set over a `Map` whose values carry no
@@ -1050,8 +1050,8 @@ fn combined(left: &Set[i32], right: &Set[i32]) -> Set[i32]:
 
 1. r[std-collections.set.union.value] `Set[T].union['a](&'a self, other: &'a Set[T]) -> Union[T, 'a]` yields each element present in either input, without duplicates.
 2. r[std-collections.set.intersection.value] `Set[T].intersection['a](&'a self, other: &'a Set[T]) -> Intersection[T, 'a]` yields each element common to both inputs.
-3. r[std-collections.set.union.type] `std.collections` declares `Union[T < Eq & Hash, 'a]`, with private fields, implementing `Iterator[T]`.
-4. r[std-collections.set.intersection.type] `std.collections` declares `Intersection[T < Eq & Hash, 'a]`, with private fields, implementing `Iterator[T]`.
+3. r[std-collections.set.union.ref-type] `std.collections` declares `Union[T < Eq & Hash, 'a]`, with private fields, implementing `Iterator[&'a T]`.
+4. r[std-collections.set.intersection.ref-type] `std.collections` declares `Intersection[T < Eq & Hash, 'a]`, with private fields, implementing `Iterator[&'a T]`.
 5. r[std-collections.set.operations.borrow] Both returned cursors are shared borrows of both inputs while they live, so a change to either input while one lives is an error, by [`ref.excl.shared`](../lang/13-values-and-references.md#r-ref.excl.shared). Error: `conflicting-access`.
 6. r[std-collections.set.operations.lazy] Construction advances no cursor and performs no membership lookup.
 7. r[std-collections.set.union.order] Union visits the larger set first, left on ties, then the smaller's unseen elements, preserving each set's iteration order.

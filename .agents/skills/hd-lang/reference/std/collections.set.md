@@ -110,7 +110,7 @@ pub fn iter['a](&'a self) -> SetIter[T, 'a]
 ```
 
 A cursor that borrows the set and yields its elements in the set's order.
-See [std-collections.set.iter.borrow](../../../spec/std/collections.md#r-std-collections.set.iter.borrow).
+See [std-collections.set.iter.borrow-refs](../../../spec/std/collections.md#r-std-collections.set.iter.borrow-refs).
 
 <a id="Set.difference"></a>
 ### `Set.difference`
@@ -226,7 +226,7 @@ See [std-collections.set.insert](../../../spec/std/collections.md#r-std-collecti
 ### `Set.remove`
 
 ```hd
-pub fn remove(&mut self, value: T) -> bool
+pub fn remove(&mut self, value: &T) -> bool
 ```
 
 Removes the element equal to `value` and returns `true`. When there is none, it changes nothing and returns `false`.
@@ -263,7 +263,7 @@ pub struct Union[T < Eq & Hash, 'a]:
 ```
 
 The lazy union of two borrowed sets.
-See [std-collections.set.union.type](../../../spec/std/collections.md#r-std-collections.set.union.type).
+See [std-collections.set.union.ref-type](../../../spec/std/collections.md#r-std-collections.set.union.ref-type).
 
 <a id="Intersection"></a>
 ## `Intersection`
@@ -274,7 +274,7 @@ pub struct Intersection[T < Eq & Hash, 'a]:
 ```
 
 The lazy intersection of two borrowed sets.
-See [std-collections.set.intersection.type](../../../spec/std/collections.md#r-std-collections.set.intersection.type).
+See [std-collections.set.intersection.ref-type](../../../spec/std/collections.md#r-std-collections.set.intersection.ref-type).
 
 <a id="Difference"></a>
 ## `Difference`
@@ -285,7 +285,7 @@ pub struct Difference[T < Eq & Hash, 'a]:
 ```
 
 The lazy difference of two borrowed sets.
-See [std-collections.set.difference.type](../../../spec/std/collections.md#r-std-collections.set.difference.type).
+See [std-collections.set.difference.ref-type](../../../spec/std/collections.md#r-std-collections.set.difference.ref-type).
 
 <a id="SymmetricDifference"></a>
 ## `SymmetricDifference`
@@ -296,7 +296,7 @@ pub struct SymmetricDifference[T < Eq & Hash, 'a]:
 ```
 
 The lazy symmetric difference of two borrowed sets.
-See [std-collections.set.symmetric-difference.type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.type).
+See [std-collections.set.symmetric-difference.ref-type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.ref-type).
 
 <a id="SetDrain"></a>
 ## `SetDrain`

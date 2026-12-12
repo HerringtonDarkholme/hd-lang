@@ -987,9 +987,9 @@ impl MemoryOpenState:
         opened := self.opened.unwrap()
         slot.handles -= 1
         if slot.handles == 0:
-            match opened.records.get(self.id):
+            match opened.records.get(&(self.id)).copied():
                 .Some(current) if rt.address_of(&*current) == rt.address_of(&*slot) =>
-                    _ := opened.records.remove(self.id)
+                    _ := opened.records.remove(&(self.id))
                 _ => pass
         self.slot = .None
         self.opened = .None
@@ -1053,12 +1053,12 @@ impl MemoryOpenState:
         slot := self.slot.unwrap()
         files := self.files.unwrap()
         opened := self.opened.unwrap()
-        named := match (files.opened, files.records.get(self.id)):
+        named := match (files.opened, files.records.get(&(self.id)).copied()):
             (.Some(owner), .Some(current)) =>
                 rt.address_of(&*owner) == rt.address_of(&*opened) && same_record(current, old)
             _ => false
         if named:
-            _ := files.records.remove(self.id)
+            _ := files.records.remove(&(self.id))
         slot.data = .None
         # Other filesystem snapshots may still reference this immutable version.
         let mut data = (*old).clone()
@@ -1317,7 +1317,7 @@ impl MemoryFs:
         key := self.resolve(path, true)?
         if self.file_at(key).is_none() && !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))
-        match self.files.get(key):
+        match self.files.get(&(key)).copied():
             .Some(id) =>
                 self.edit_record(id, fn(file): file.modified = .Some(time))
             .None => self.modified[key] = time
@@ -1331,7 +1331,7 @@ impl MemoryFs:
                 FsError.Other("set_kind requires File, Fifo, Socket, BlockDevice or CharDevice"),
             )
         key := self.resolve(path, true)?
-        let .Some(id) = self.files.get(key) else:
+        let .Some(id) = self.files.get(&(key)).copied() else:
             return .Err(
                 if self.dir_at(key): FsError.IsADirectory(path) else: FsError.NotFound(path)
             )
@@ -1357,7 +1357,7 @@ impl MemoryFs:
         while index < parts.len():
             candidate := memory_child(done, parts[index])
             last := index + 1 == parts.len()
-            match self.links.get(candidate):
+            match self.links.get(&(candidate)).copied():
                 .Some(target) =>
                     if last && !follow:
                         return .Ok(candidate)
@@ -1389,9 +1389,9 @@ impl MemoryFs:
 
     # The `Entry` of the file or directory at the resolved `key`, shown as `path`.
     fn entry_at(&self, key: string, path: Path) -> Entry?:
-        match self.files.get(key):
+        match self.files.get(&(key)).copied():
             .Some(id) =>
-                file := self.records[id]
+                file := self.records[&(id)]
                 .Some(
                     Entry {
                         path: path,
@@ -1413,10 +1413,10 @@ impl MemoryFs:
                             name: self.name(path),
                             kind: EntryKind.Directory,
                             size: 0,
-                            modified: self.modified.get(key),
-                            mode: .Some(self.modes.get(key).unwrap_or(0o755)),
-                            readonly: self.modes.get(key).unwrap_or(0o755) & 0o222 == 0,
-                            file_id: self.ids.get(key),
+                            modified: self.modified.get(&(key)).copied(),
+                            mode: .Some(self.modes.get(&(key)).copied().unwrap_or(0o755)),
+                            readonly: self.modes.get(&(key)).copied().unwrap_or(0o755) & 0o222 == 0,
+                            file_id: self.ids.get(&(key)).copied(),
                         },
                     )
                 else:
@@ -1424,41 +1424,41 @@ impl MemoryFs:
 
     # A mode follows its entry: a move carries it and a removal drops it.
     fn move_mode(&mut self, source: string, target: string) -> void:
-        mode := self.modes.remove(source)
-        _ := self.modes.remove(target)
+        mode := self.modes.remove(&(source))
+        _ := self.modes.remove(&(target))
         match mode:
             .Some(found) => self.modes[target] = found
             .None => pass
 
     fn move_id(&mut self, source: string, target: string) -> void:
-        id := self.ids.remove(source)
-        _ := self.ids.remove(target)
+        id := self.ids.remove(&(source))
+        _ := self.ids.remove(&(target))
         match id:
             .Some(id) => self.ids[target] = id
             .None => pass
 
     fn move_modified(&mut self, source: string, target: string) -> void:
-        time := self.modified.remove(source)
-        _ := self.modified.remove(target)
+        time := self.modified.remove(&(source))
+        _ := self.modified.remove(&(target))
         match time:
             .Some(found) => self.modified[target] = found
             .None => pass
 
     fn file_at(&self, key: string) -> (*StoredFile)?:
-        match self.files.get(key):
-            .Some(id) => .Some(self.records[id])
+        match self.files.get(&(key)).copied():
+            .Some(id) => .Some(self.records[&(id)])
             .None => .None
 
     # Cost: expected O(1) index operations. Detach old record references before
     # mutating bytes, as Arc::make_mut does: without snapshots, appends stay in place.
     fn take_record(&mut self, id: u64) -> (StoredFile, (*mut OpenRecord)?):
         # ruled out: callers obtained id from this provider's live namespace.
-        old := self.records.remove(id).unwrap()
+        old := self.records.remove(&(id)).unwrap()
         let live: (*mut OpenRecord)? = .None
         owner := rt.address_of(self)
         match self.opened:
             .Some(opened) if opened.owner == owner =>
-                match opened.records.get(id):
+                match opened.records.get(&(id)).copied():
                     .Some(slot) if slot.data.is_some() && same_record(slot.data.unwrap(), old) =>
                         slot.data = .None
                         live = .Some(slot)
@@ -1479,13 +1479,13 @@ impl MemoryFs:
     # Cost: expected O(1) map work per name removed. The last name frees
     # its record without scanning aliases or retaining orphan records.
     fn release_record(&mut self, id: u64) -> void:
-        if self.records[id].names == 1:
-            _ := self.records.remove(id)
+        if self.records[&(id)].names == 1:
+            _ := self.records.remove(&(id))
         else:
             self.edit_record(id, fn(file): file.names -= 1)
 
     fn forget_file(&mut self, key: string) -> void:
-        match self.files.remove(key):
+        match self.files.remove(&(key)):
             .Some(id) => self.release_record(id)
             .None => pass
 
@@ -1567,13 +1567,13 @@ impl FsRead for MemoryFs:
                 .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
         for (stored, _) in &self.files:
-            if !self.in_tree(&stored, &key, &within):
+            if !self.in_tree(stored, &key, &within):
                 continue
             match stored.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
         for (stored, _) in &self.links:
-            if !self.in_tree(&stored, &key, &within):
+            if !self.in_tree(stored, &key, &within):
                 continue
             match stored.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
@@ -1584,7 +1584,7 @@ impl FsRead for MemoryFs:
             # The root itself is not one of its children.
             if name == "." || name == "":
                 continue
-            match seen.get(name):
+            match seen.get(&(name)).copied():
                 .Some(_) => pass
                 .None =>
                     seen[name] = true
@@ -1605,7 +1605,7 @@ impl FsRead for MemoryFs:
     # POSIX `lstat` reports it.
     fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
         key := self.resolve(path, false)?
-        match self.links.get(key):
+        match self.links.get(&(key)).copied():
             .Some(target) =>
                 .Ok(
                     .Some(
@@ -1615,7 +1615,7 @@ impl FsRead for MemoryFs:
                             kind: EntryKind.Symlink,
                             size: u64(target.to_utf8().len()),
                             mode: .Some(0o777),
-                            file_id: self.ids.get(key),
+                            file_id: self.ids.get(&(key)).copied(),
                         },
                     ),
                 )
@@ -1623,7 +1623,7 @@ impl FsRead for MemoryFs:
 
     fn read_link!(&self, path: Path) -> Result[Path?, FsError]:
         key := self.resolve(path, false)?
-        match self.links.get(key):
+        match self.links.get(&(key)).copied():
             .Some(target) => .Ok(.Some(Path(target)))
             .None => .Ok(.None)
 
@@ -1648,10 +1648,10 @@ fn memory_temp_path(files: &MemoryFs, prefix: string) -> (Path, usize):
     for directory in &files.dirs:
         occupied[*directory] = true
     for (link, _) in &files.links:
-        occupied[link] = true
+        occupied[*(link)] = true
     let candidate: usize = 0
     let path = Path("/tmp/$prefix$candidate")
-    while files.files.contains_key(files.key(path)) || occupied.contains_key(files.key(path)):
+    while files.files.contains_key(&(files.key(path))) || occupied.contains_key(&(files.key(path))):
         candidate += 1
         path = Path("/tmp/$prefix$candidate")
     (path, candidate + 1)
@@ -1662,7 +1662,7 @@ impl FsWrite for MemoryFs:
         if string(path).is_empty():
             return .Err(.NotFound(path))
         key := self.resolve(path, !options.create_new_file)?
-        exists := self.files.contains_key(key) || self.links.contains_key(key) || self.dir_at(key)
+        exists := self.files.contains_key(&(key)) || self.links.contains_key(&(key)) || self.dir_at(key)
         if options.create_new_file && exists:
             return .Err(.AlreadyExists(path))
         if self.file_above(key):
@@ -1682,13 +1682,13 @@ impl FsWrite for MemoryFs:
                     },
                 ),
             )
-        let id = match self.files.get(key):
+        let id = match self.files.get(&(key)).copied():
             .Some(id) => id
             .None =>
                 if !options.create_file && !options.create_new_file:
                     return .Err(.NotFound(path))
                 self.write_bytes!(path, [])?
-                self.files[key]
+                self.files[&(key)]
         if options.truncate_file && !options.create_new_file:
             self.write_bytes!(path, [])?
         owner := rt.address_of(&*self)
@@ -1698,8 +1698,8 @@ impl FsWrite for MemoryFs:
                 fresh := box(OpenFiles { owner })
                 self.opened = .Some(fresh)
                 fresh
-        data := self.records[id]
-        slot := match opened.records.get(id):
+        data := self.records[&(id)]
+        slot := match opened.records.get(&(id)).copied():
             .Some(slot) if slot.data.is_some() && same_record(slot.data.unwrap(), data) => slot
             _ =>
                 fresh := box(OpenRecord { data: .Some(data) })
@@ -1736,9 +1736,9 @@ impl FsWrite for MemoryFs:
     # `rm -rf` of a link does.
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
         key := self.resolve(path, false)?
-        if self.links.contains_key(key):
-            _ := self.links.remove(key)
-            _ := self.ids.remove(key)
+        if self.links.contains_key(&(key)):
+            _ := self.links.remove(&(key))
+            _ := self.ids.remove(&(key))
             return .Ok(())
         if self.file_at(key).is_some():
             return .Err(.NotADirectory(path))
@@ -1756,13 +1756,13 @@ impl FsWrite for MemoryFs:
         self.files = files
         let mut ids: Map[string, FileId] = {}
         for (name, id) in &self.ids:
-            if !self.in_tree(&name, &key, &prefix):
-                ids[name] = *id
+            if !self.in_tree(name, &key, &prefix):
+                ids[*(name)] = *id
         self.ids = ids
         let mut modified: Map[string, Timestamp] = {}
         for (name, stamp) in &self.modified:
-            if !self.in_tree(&name, &key, &prefix):
-                modified[name] = *stamp
+            if !self.in_tree(name, &key, &prefix):
+                modified[*(name)] = *stamp
         self.modified = modified
         let mut directories: List[string] = []
         for directory in take(&mut self.dirs):
@@ -1772,21 +1772,21 @@ impl FsWrite for MemoryFs:
         if !self.links.is_empty():
             let mut links: Map[string, string] = {}
             for (name, target) in &self.links:
-                if !self.in_tree(&name, &key, &prefix):
-                    links[name] = *target
+                if !self.in_tree(name, &key, &prefix):
+                    links[*(name)] = *target
             self.links = links
         if !self.modes.is_empty():
             let mut modes: Map[string, u32] = {}
             for (name, mode) in &self.modes:
-                if !self.in_tree(&name, &key, &prefix):
-                    modes[name] = *mode
+                if !self.in_tree(name, &key, &prefix):
+                    modes[*(name)] = *mode
             self.modes = modes
         .Ok(())
 
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
         source := self.resolve(from, true)?
         bytes := self.read_bytes!(from)?
-        mode := self.records[self.files[source]].mode
+        mode := self.records[&(self.files[&(source)])].mode
         self.write_bytes!(to, bytes)?
         self.set_permissions!(to, mode)
 
@@ -1795,7 +1795,7 @@ impl FsWrite for MemoryFs:
         match self.write_error(key, path):
             .Some(error) => return .Err(error)
             .None => pass
-        match self.files.get(key):
+        match self.files.get(&(key)).copied():
             .Some(id) =>
                 let mut pending = bytes
                 self.edit_record(id, fn(file):
@@ -1819,7 +1819,7 @@ impl FsWrite for MemoryFs:
         match self.write_error(key, path):
             .Some(error) => return .Err(error)
             .None => pass
-        id := match self.files.get(key):
+        id := match self.files.get(&(key)).copied():
             .Some(id) => id
             .None =>
                 made := self.allocate_id()
@@ -1837,7 +1837,7 @@ impl FsWrite for MemoryFs:
     # needed (r-std-fs.memory.symlink).
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
         key := self.resolve(link, false)?
-        if self.file_at(key).is_some() || self.dir_at(key) || self.links.contains_key(key):
+        if self.file_at(key).is_some() || self.dir_at(key) || self.links.contains_key(&(key)):
             return .Err(FsError.AlreadyExists(path=link))
         if self.file_above(key):
             return .Err(FsError.NotADirectory(path=link))
@@ -1852,24 +1852,24 @@ impl FsWrite for MemoryFs:
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
         source := self.resolve(original, false)?
         target := self.resolve(link, false)?
-        if self.file_at(source).is_none() && !self.links.contains_key(source):
+        if self.file_at(source).is_none() && !self.links.contains_key(&(source)):
             if self.dir_at(source):
                 return .Err(.PermissionDenied(original))
             return .Err(.NotFound(original))
-        if self.file_at(target).is_some() || self.dir_at(target) || self.links.contains_key(target):
+        if self.file_at(target).is_some() || self.dir_at(target) || self.links.contains_key(&(target)):
             return .Err(.AlreadyExists(link))
         if self.file_above(target):
             return .Err(.NotADirectory(link))
         match self.missing_parent(target, link):
             .Some(error) => return .Err(error)
             .None => pass
-        match self.files.get(source):
+        match self.files.get(&(source)).copied():
             .Some(id) =>
                 self.edit_record(id, fn(file): file.names += 1)
                 self.files[target] = id
             .None =>
-                self.links[target] = self.links[source]
-                self.ids[target] = self.ids[source]
+                self.links[target] = self.links[&(source)]
+                self.ids[target] = self.ids[&(source)]
         .Ok(())
 
     # Follows symlinks, as `chmod` does; the bits are kept as given
@@ -1886,7 +1886,7 @@ impl FsWrite for MemoryFs:
         key := self.resolve(path, true)?
         if self.file_at(key).is_none() && !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))
-        match self.files.get(key):
+        match self.files.get(&(key)).copied():
             .Some(id) =>
                 self.edit_record(id, fn(file): file.mode = mode)
             .None => self.modes[key] = mode
@@ -1896,7 +1896,7 @@ impl FsWrite for MemoryFs:
         if string(path).is_empty():
             return .Err(FsError.NotFound(path))
         key := self.resolve(path, false)?
-        if self.files.contains_key(key) || self.links.contains_key(key) || self.dir_at(key):
+        if self.files.contains_key(&(key)) || self.links.contains_key(&(key)) || self.dir_at(key):
             return .Err(FsError.AlreadyExists(path))
         if self.file_above(key):
             return .Err(FsError.NotADirectory(path))
@@ -1912,14 +1912,14 @@ impl FsWrite for MemoryFs:
         if string(path).is_empty():
             return .Err(FsError.NotFound(path))
         key := self.resolve(path, false)?
-        if self.links.contains_key(key):
-            _ := self.links.remove(key)
-            _ := self.ids.remove(key)
+        if self.links.contains_key(&(key)):
+            _ := self.links.remove(&(key))
+            _ := self.ids.remove(&(key))
             return .Ok(())
-        if self.files.contains_key(key):
+        if self.files.contains_key(&(key)):
             self.forget_file(key)
-            _ := self.modified.remove(key)
-            _ := self.modes.remove(key)
+            _ := self.modified.remove(&(key))
+            _ := self.modes.remove(&(key))
             return .Ok(())
         if self.dir_at(key):
             return .Err(FsError.IsADirectory(path))
@@ -1929,7 +1929,7 @@ impl FsWrite for MemoryFs:
         if string(path).is_empty():
             return .Err(FsError.NotFound(path))
         key := self.resolve(path, false)?
-        if self.links.contains_key(key) || self.files.contains_key(key):
+        if self.links.contains_key(&(key)) || self.files.contains_key(&(key)):
             return .Err(FsError.NotADirectory(path))
         self.remove!(path)
 
@@ -1957,15 +1957,15 @@ impl FsWrite for MemoryFs:
     # A link at `path` is removed itself, not its target.
     fn remove!(&mut self, path: Path) -> Result[void, FsError]:
         key := self.resolve(path, false)?
-        if self.links.contains_key(key):
-            _ := self.links.remove(key)
-            _ := self.ids.remove(key)
+        if self.links.contains_key(&(key)):
+            _ := self.links.remove(&(key))
+            _ := self.ids.remove(&(key))
             return .Ok(())
         match self.file_at(key):
             .Some(_) =>
                 self.forget_file(key)
-                _ := self.modified.remove(key)
-                _ := self.modes.remove(key)
+                _ := self.modified.remove(&(key))
+                _ := self.modes.remove(&(key))
                 return .Ok(())
             .None => pass
         if !self.dir_at(key):
@@ -1977,9 +1977,9 @@ impl FsWrite for MemoryFs:
             if made != key:
                 kept.push(made)
         self.dirs = kept
-        _ := self.modified.remove(key)
-        _ := self.modes.remove(key)
-        _ := self.ids.remove(key)
+        _ := self.modified.remove(&(key))
+        _ := self.modes.remove(&(key))
+        _ := self.ids.remove(&(key))
         .Ok(())
 
     # Moves the file, link or directory at `from`, with every key under it
@@ -1987,15 +1987,15 @@ impl FsWrite for MemoryFs:
     fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
         source := self.resolve(from, false)?
         target := self.resolve(to, false)?
-        match self.links.get(source):
+        match self.links.get(&(source)).copied():
             .Some(points) =>
-                id := self.ids.get(source)
-                if id.is_some() && id == self.ids.get(target):
+                id := self.ids.get(&(source)).copied()
+                if id.is_some() && id == self.ids.get(&(target)).copied():
                     return .Ok(())
                 match self.write_error(target, to):
                     .Some(error) => return .Err(error)
                     .None => pass
-                _ := self.links.remove(source)
+                _ := self.links.remove(&(source))
                 self.forget_file(target)
                 self.links[target] = points
                 self.move_id(source, target)
@@ -2004,20 +2004,20 @@ impl FsWrite for MemoryFs:
                 return .Ok(())
             .None => pass
         if !self.dir_at(source):
-            match self.files.get(source):
+            match self.files.get(&(source)).copied():
                 .Some(id) =>
-                    if self.files.get(target) == .Some(id):
+                    if self.files.get(&(target)).copied() == .Some(id):
                         return .Ok(())
                     match self.write_error(target, to):
                         .Some(error) => return .Err(error)
                         .None => pass
-                    _ := self.files.remove(source)
+                    _ := self.files.remove(&(source))
                     self.forget_file(target)
-                    _ := self.links.remove(target)
+                    _ := self.links.remove(&(target))
                     self.files[target] = id
-                    _ := self.modified.remove(target)
-                    _ := self.modes.remove(target)
-                    _ := self.ids.remove(target)
+                    _ := self.modified.remove(&(target))
+                    _ := self.modes.remove(&(target))
+                    _ := self.ids.remove(&(target))
                     return .Ok(())
                 .None => return .Err(FsError.NotFound(path=from))
         match self.file_at(target):
@@ -2032,53 +2032,53 @@ impl FsWrite for MemoryFs:
         let mut identities: List[(string, FileId)] = []
         for (stored, id) in &self.ids:
             if stored == source || stored.starts_with(under):
-                identities.push((stored, *id))
+                identities.push((*stored, *id))
         for (stored, _) in &identities:
-            _ := self.ids.remove(stored)
-        _ := self.ids.remove(target)
+            _ := self.ids.remove(&(stored))
+        _ := self.ids.remove(&(target))
         let mut times: List[(string, Timestamp)] = []
         for (stored, time) in &self.modified:
             if stored == source || stored.starts_with(under):
-                times.push((stored, *time))
+                times.push((*stored, *time))
         for (stored, _) in &times:
-            _ := self.modified.remove(stored)
-        _ := self.modified.remove(target)
+            _ := self.modified.remove(&(stored))
+        _ := self.modified.remove(&(target))
         let mut moved: List[(string, u64)] = []
         for (stored, bytes) in &self.files:
             if stored.starts_with(under):
-                moved.push((stored, *bytes))
+                moved.push((*stored, *bytes))
         # Remove all source names before inserting destinations so overlap
         # never discards a source record that still has a name to move.
         for (stored, _) in &moved:
-            _ := self.files.remove(stored)
+            _ := self.files.remove(&(stored))
         for (stored, id) in moved:
             destination := "${target}${stored.slice(source.len(), stored.len())}"
             self.forget_file(destination)
             self.files[destination] = id
-            _ := self.modified.remove(destination)
+            _ := self.modified.remove(&(destination))
         if !self.modes.is_empty():
             let mut moved_modes: List[(string, u32)] = []
             for (stored, mode) in &self.modes:
                 if stored == source || stored.starts_with(under):
-                    moved_modes.push((stored, *mode))
+                    moved_modes.push((*stored, *mode))
             for (stored, _) in &moved_modes:
-                _ := self.modes.remove(stored)
+                _ := self.modes.remove(&(stored))
             for (stored, mode) in moved_modes:
                 self.modes["${target}${stored.slice(source.len(), stored.len())}"] = mode
         if !self.links.is_empty():
             let mut relinked: List[(string, string)] = []
             for (stored, points) in &self.links:
                 if stored.starts_with(under):
-                    relinked.push((stored, *points))
+                    relinked.push((*stored, *points))
             for (stored, points) in relinked:
-                _ := self.links.remove(stored)
+                _ := self.links.remove(&(stored))
                 self.links["${target}${stored.slice(source.len(), stored.len())}"] = points
         let mut renamed: List[string] = []
         for made in take(&mut self.dirs):
             if made == source || made.starts_with(under):
                 destination := "${target}${made.slice(source.len(), made.len())}"
                 renamed.push(destination)
-                _ := self.modified.remove(destination)
+                _ := self.modified.remove(&(destination))
             else:
                 renamed.push(made)
         self.dirs = renamed

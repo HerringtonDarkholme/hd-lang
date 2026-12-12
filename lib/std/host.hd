@@ -296,15 +296,15 @@ impl ScriptedEnv:
 impl Env for ScriptedEnv:
     fn vars(&self) -> List[(string, string)]:
         # cost: visit each scripted entry once, without a key lookup per value.
-        [for (name, value) in &self.values => (name, *value)]
+        [for (name, value) in &self.values => (*name, *value)]
 
     fn get(&self, name: string) -> string?:
-        self.values.get(name)
+        self.values.get(&(name)).copied()
 
     fn names(&self) -> List[string]:
         let mut found: List[string] = []
         for (key, _) in &self.values:
-            found.push(key)
+            found.push(*key)
         found
 
 ## The host capability to read system facts and instance locations.
@@ -428,11 +428,11 @@ impl Sys for ScriptedSys:
         text := string(path)
         if text.is_empty():
             return .Err(.Other("cannot make an empty path absolute"))
-        on_windows := self.values.get("os") == .Some("windows")
+        on_windows := self.values.get(&("os")).copied() == .Some("windows")
         if !on_windows:
             if posix.is_absolute(path):
                 return .Ok(posix.absolute_at(path, Path("")))
-            base := self.values.get("current_dir")
+            base := self.values.get(&("current_dir")).copied()
                 .map(fn(value): Path(value))
                 .ok_or(HostError.Unsupported("absolute"))?
             if !posix.is_absolute(base):
@@ -441,7 +441,7 @@ impl Sys for ScriptedSys:
         head := windows.prefix(text)
         if head.end > 0 && head.rooted:
             return .Ok(if head.verbatim: path else: windows_absolute(path))
-        let base = self.values.get("current_dir")
+        let base = self.values.get(&("current_dir")).copied()
             .map(fn(value): Path(value))
             .ok_or(HostError.Unsupported("absolute"))?
         let part = text
@@ -455,39 +455,39 @@ impl Sys for ScriptedSys:
             )
             if !same_drive:
                 key = "current_dir:$drive"
-                base = Path(self.values.get(key).unwrap_or("$drive:\\"))
+                base = Path(self.values.get(&(key)).copied().unwrap_or("$drive:\\"))
             part = text.slice(head.end, text.len())
         if !windows.is_absolute(base):
             return .Err(.InvalidValue(key, "expected an absolute directory"))
         .Ok(windows_absolute(windows.join(base, part)))
 
     fn current_dir(self) -> Result[Path, HostError]:
-        self.values.get("current_dir")
+        self.values.get(&("current_dir")).copied()
             .map(fn(text): Path(text))
             .ok_or(HostError.Unsupported("current_dir"))
 
     fn current_exe(self) -> Result[Path, HostError]:
-        self.values.get("current_exe")
+        self.values.get(&("current_exe")).copied()
             .map(fn(text): Path(text))
             .ok_or(HostError.Unsupported("current_exe"))
 
     fn os(self) -> Result[string, HostError]:
-        match self.values.get("os"):
+        match self.values.get(&("os")).copied():
             .Some(text) => .Ok(text)
             .None => .Err(HostError.Unsupported("os"))
 
     fn arch(self) -> Result[string, HostError]:
-        match self.values.get("arch"):
+        match self.values.get(&("arch")).copied():
             .Some(text) => .Ok(text)
             .None => .Err(HostError.Unsupported("arch"))
 
     fn hostname(self) -> Result[string, HostError]:
-        match self.values.get("hostname"):
+        match self.values.get(&("hostname")).copied():
             .Some(text) => .Ok(text)
             .None => .Err(HostError.Unsupported("hostname"))
 
     fn cpu_count(self) -> Result[u32, HostError]:
-        match self.values.get("cpu_count"):
+        match self.values.get(&("cpu_count")).copied():
             .Some(text) =>
                 match text.parse::[u32]():
                     .Ok(count) => .Ok(count)
