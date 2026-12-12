@@ -99,7 +99,7 @@ pub fn derived_newtype_findings<'i>(
 
 /// How a derived newtype's method values cross between the newtype and
 /// its base type: the receiver and `Self` unwrap and wrap, and so do the
-/// `Self` inside `Self?`, `Result[Self, E]` and `List[Self]`
+/// `Self` inside `Self?` and `Result[Self, E]`
 /// (`trait.derive.newtype.self-positions`). Every other position holds
 /// the same type on both sides.
 pub(crate) struct Conversion {
