@@ -1,4 +1,4 @@
-use std.meta.{Facts, inline}
+use std.meta.{Facts, inline, Inspectable}
 use std.cli.{Args, args}
 
 struct A: pass
@@ -13,7 +13,7 @@ fn combinations(f0: Facts, f1: Facts, f2: Facts, f3: Facts, n: usize) -> usize:
             + (if f2.find::[A]().is_some(): 1 else: 0)
             + (if f3.find::[A]().is_some(): 1 else: 0)
         )
-    b := Facts { items: [box(B {})] }
+    b := Facts { items: box::[List[*dyn Inspectable]]([box(B {})]) }
     let total: usize = 0
     total += combinations(b, f1, f2, f3, n - 1)
     total += combinations(f0, b, f2, f3, n - 1)
@@ -22,5 +22,5 @@ fn combinations(f0: Facts, f1: Facts, f2: Facts, f3: Facts, n: usize) -> usize:
     total
 
 pub fn main() -> void $ Console + Args:
-    a := Facts { items: [box(A {})] }
+    a := Facts { items: box::[List[*dyn Inspectable]]([box(A {})]) }
     println(combinations(a, a, a, a, args().len()))

@@ -23,35 +23,42 @@ fn read[F < Copy & Inspectable](facts: Facts) -> F?:
     # subject
     facts.find::[F]()
 
+# A unique payload is read through `find_ref` and cloned out.
+@inline(.Never)
+fn read_clone[F < Clone & Inspectable](facts: Facts) -> F?:
+    match facts.find_ref::[F]():
+        .Some(found) => .Some(found.clone())
+        .None => .None
+
 pub fn main() -> void $ Console:
-    assert(read::[Empty](Facts { items: [box(Empty {})] }).is_some())
-    assert(read::[i64](Facts { items: [box(i64(17))] }).unwrap() == 17)
+    assert(read::[Empty](Facts { items: box::[List[*dyn Inspectable]]([box(Empty {})]) }).is_some())
+    assert(read::[i64](Facts { items: box::[List[*dyn Inspectable]]([box(i64(17))]) }).unwrap() == 17)
 
     let cell: *mut Cell = box(Cell { value: 23 })
-    pointer := read::[*mut Cell](Facts { items: [box::[*mut Cell](cell)] }).unwrap()
+    pointer := read::[*mut Cell](Facts { items: box::[List[*dyn Inspectable]]([box::[*mut Cell](cell)]) }).unwrap()
     pointer.value = 29
     assert(cell.value == 29)
 
     let erased: *dyn Inspectable = box(i64(71))
-    dynamic := read::[*dyn Inspectable](Facts { items: [box::[*dyn Inspectable](erased)] }).unwrap()
+    dynamic := read::[*dyn Inspectable](Facts { items: box::[List[*dyn Inspectable]]([box::[*dyn Inspectable](erased)]) }).unwrap()
     assert(*dynamic.downcast_ref::[i64]().unwrap() == 71)
 
     payload := read::[Payload](
-        Facts { items: [box(Payload { number: 31, label: "many", flag: true })] },
+        Facts { items: box::[List[*dyn Inspectable]]([box(Payload { number: 31, label: "many", flag: true })]) },
     )
         .unwrap()
     assert(payload.number == 31 && payload.label == "many" && payload.flag)
 
-    choice := read::[Choice](Facts { items: [box(Choice.Value(41, "enum"))] }).unwrap()
+    choice := read::[Choice](Facts { items: box::[List[*dyn Inspectable]]([box(Choice.Value(41, "enum"))]) }).unwrap()
     match choice:
         .Value(number, label) => assert(number == 41 && label == "enum")
         .Empty => panic("the enum payload was lost")
 
     let values: List[i64] = [5, 7]
-    list := read::[List[i64]](Facts { items: [box(values)] }).unwrap()
+    list := read_clone::[List[i64]](Facts { items: box::[List[*dyn Inspectable]]([box(values)]) }).unwrap()
     assert(list.len() == 2 && list[0] + list[1] == 12)
 
     let entries: Map[string, i64] = { "key": 59 }
-    mapping := read::[Map[string, i64]](Facts { items: [box(entries)] }).unwrap()
+    mapping := read_clone::[Map[string, i64]](Facts { items: box::[List[*dyn Inspectable]]([box(entries)]) }).unwrap()
     assert(mapping.get("key").unwrap() == 59)
     println("payloads ok")

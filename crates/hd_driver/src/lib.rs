@@ -1907,6 +1907,8 @@ struct Run<'a> {
     /// (`own::Run::instance_owned_key`): a type shared by many instances'
     /// arguments is digested once per run.
     own_canons: Mutex<hd_mono::layout::CanonMemo>,
+    /// [`hd_mono::facts::SourceEnv::fact_start_forwards`], once per run.
+    fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
     /// The root package's per-body fuel, when a test sets it
     /// ([`Packages::body_fuel`]).
     body_fuel: Option<u64>,
@@ -3436,6 +3438,7 @@ fn build_packages_inner(
         entry_roots: OnceLock::new(),
         program_api: OnceLock::new(),
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
+        fact_forwards: OnceLock::new(),
         promote_args: planner.has(hd_opt::passes::flags::ARG_PROMOTE),
         const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
         local_readers: planner.has(hd_opt::passes::flags::LOCAL_READERS),
@@ -15598,8 +15601,9 @@ impl ProgramEnv for Env<'_> {
         def: DefId,
         args: TyList,
         slot: Option<usize>,
+        promoted: u64,
     ) -> StageResult<Option<Arc<Body>>> {
-        self.folded_fact_find(def, args, slot)
+        self.folded_fact_find(def, args, slot, promoted & 1 != 0)
     }
     fn fact_context_body(
         &self,

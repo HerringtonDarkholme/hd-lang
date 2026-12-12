@@ -3,7 +3,7 @@
 # Spec std/json Encode And Decode, Compact Text, Pretty Text: std-json.encode.fallible, std-json.encode-pretty.fallible, std-json.display.text, std-json.display.escapes, std-json.pretty.layout, std-json.derive.to-json.included-enum-form, std-json.derive.to-json.unit-form, std-json.std.float-special (issue 359).
 use std.encoding.json.{encode, encode_pretty, to_json, Json, JsonObject, JsonWriteError, Number}
 use std.encoding.{Serialize, Serializer}
-use std.meta.{Member, VariantInfo, Facts, SelfRef}
+use std.meta.{Member, VariantInfo, Facts, SelfRef, Inspectable}
 use std.testing.{assert_equal, Choices, it_prop_with}
 
 # The old renderer: every byte pushed onto a list, one at a time, and the
@@ -323,7 +323,7 @@ fn member_named(name: string) -> Member:
     Member {
         name: name,
         position: +0,
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         doc: .None,
         embedded: false,
         positional: false,
@@ -334,7 +334,7 @@ fn variant_named(name: string, of_data: bool) -> VariantInfo:
     VariantInfo {
         name: name,
         index: +0,
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         doc: .None,
         of_data: of_data,
         shared: [],
@@ -353,7 +353,7 @@ impl Serialize for Script:
                 .BeginList => out.begin_list(0)
                 .BeginMap => out.begin_map(0)
                 .BeginVariant(name, of_data) =>
-                    out.begin_variant(Facts { items: [] }, &variant_named(name, of_data))
+                    out.begin_variant(Facts { items: box::[List[*dyn Inspectable]]([]) }, &variant_named(name, of_data))
                 .EndList => out.end_list()
                 .EndMap => out.end_map()
                 .EndVariant => out.end_variant()

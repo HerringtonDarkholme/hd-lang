@@ -3290,8 +3290,13 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
     fn fact_source(&self, def: DefId, args: TyList) -> Option<Body> {
         self.fact_origin_source(def, args)
     }
+    /// The fact list type: the list `Facts.items` shares.
     fn fact_items_type(&self) -> Option<Ty> {
-        self.data_fields(self.run.known.facts)?.first().copied()
+        let shared = self.data_fields(self.run.known.facts)?.first().copied()?;
+        Some(match self.run.pool.get(shared) {
+            TyData::Ref { inner, .. } => inner,
+            _ => shared,
+        })
     }
     fn fact_value_type(&self) -> Option<Ty> {
         Some(self.run.pool.intern_ty(&TyData::Adt(
@@ -3304,7 +3309,53 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
         Some(hd_mono::facts::Builder {
             start: b.list_with_capacity,
             push: b.push,
+            forwards: std::sync::Arc::new([]),
         })
+    }
+    /// The start's instance at the fact list type, then each call it
+    /// forwards to ([`hd_mono::facts::forwarded_call`]), once per run:
+    /// read from the checked bodies, as the inliner may copy a callee at
+    /// any step of that chain. Cost: one instantiated body per step; a
+    /// step that repeats a call ends the walk.
+    fn fact_start_forwards(&self) -> std::sync::Arc<[(DefId, TyList)]> {
+        self.run
+            .fact_forwards
+            .get_or_init(|| {
+                let mut out = Vec::new();
+                let (Some(items), Some(builder)) = (
+                    hd_mono::facts::SourceEnv::fact_items_type(self),
+                    hd_mono::facts::SourceEnv::fact_builder(self),
+                ) else {
+                    return out.into();
+                };
+                let pool = &self.run.pool;
+                let TyData::Adt(_, elems) = pool.get(items) else {
+                    return out.into();
+                };
+                let from_list = self.run.known.boundary.from_list;
+                let Some(chosen) = InlineEnv::select_choice(self, from_list, items, elems) else {
+                    return out.into();
+                };
+                let start = Callee::TraitMethod {
+                    trait_: from_list,
+                    method: builder.start,
+                    self_ty: items,
+                    targs: elems,
+                    choice: chosen.choice(),
+                };
+                let mut node = hd_opt::inline::InlineEnv::impl_target(self, &start);
+                while let Some(at) = node
+                    && let Some(body) = self.checked_instance(at)
+                    && let Some(next) = hd_mono::facts::forwarded_call(&body)
+                    && next != at
+                    && !out.contains(&next)
+                {
+                    out.push(next);
+                    node = Some(next);
+                }
+                out.into()
+            })
+            .clone()
     }
     fn fact_type_hash(&self, ty: Ty) -> Hash128 {
         let names = self.run.names();
@@ -3345,8 +3396,9 @@ impl Env<'_> {
         def: DefId,
         args: TyList,
         slot: Option<usize>,
+        by_value: bool,
     ) -> StageResult<Option<std::sync::Arc<Body>>> {
-        let Some(mut body) = self.fact_find_tir(def, args, slot)? else {
+        let Some(mut body) = self.fact_find_tir(def, args, slot, by_value)? else {
             return Ok(None);
         };
         self.mark_instance(&mut body, args);
@@ -3355,11 +3407,16 @@ impl Env<'_> {
         Ok(Some(std::sync::Arc::new(body)))
     }
 
+    /// The lookup `def[args]` with its fact at `slot` proven. `by_value`
+    /// when its instance's callers pass the `Facts` itself rather than a
+    /// reference to it ([`hd_mono::defaults::promoted_mask`]): the body
+    /// must take its receiver as they pass it.
     fn fact_find_tir(
         &self,
         def: DefId,
         args: TyList,
         slot: Option<usize>,
+        by_value: bool,
     ) -> StageResult<Option<Body>> {
         use hd_tir::ir::{
             ChoiceKind, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, TirBuilder,
@@ -3394,8 +3451,9 @@ impl Env<'_> {
         };
         // A lookup borrows its `Facts` (`&self`); the items are reached
         // through it.
-        let (facts_ty, borrowed) = match pool.get(receiver_ty) {
-            TyData::Ref { inner, .. } => (inner, true),
+        let (receiver_ty, borrowed) = match pool.get(receiver_ty) {
+            TyData::Ref { inner, .. } if by_value => (inner, false),
+            TyData::Ref { .. } => (receiver_ty, true),
             _ => (receiver_ty, false),
         };
         let syn = hd_base::NodeIdx::NONE;
@@ -3415,11 +3473,7 @@ impl Env<'_> {
                 })?;
                 let downcast_ty = raw.ty[site];
                 let recv_ty = raw.value_ty(*raw.call_args(site).first()?)?;
-                let field_ty = self.own_place_part(PlacePart {
-                    ty: facts_ty,
-                    variant: None,
-                    field: Some(0),
-                })?;
+                let field_ty = hd_mono::facts::SourceEnv::fact_items_type(self)?;
                 let elem_ty = pool.sole_arg(field_ty, known.list)?;
                 Some((callee, downcast_ty, recv_ty, field_ty, elem_ty))
             };
@@ -3434,7 +3488,8 @@ impl Env<'_> {
             } else {
                 Vec::new()
             };
-            proj.push(Proj::Field(0));
+            // `items` is the `*List` every copy of the `Facts` shares.
+            proj.extend([Proj::Field(0), Proj::Deref]);
             let place = b.place(&Place {
                 root: PlaceRoot::Local(this),
                 proj,
@@ -3519,7 +3574,7 @@ impl Env<'_> {
         hd_mono::facts::prepare_sources(context.origins, context.sources, self, &body);
         let values = context.origins.analyze(
             &self.run.pool,
-            self.fact_shapes(false),
+            &self.inlined_fact_shapes(),
             &|ty| self.fact_type_hash(ty),
             &body,
             &params,
@@ -3547,7 +3602,7 @@ impl Env<'_> {
             else {
                 continue;
             };
-            let Some(copy) = self.fact_find_tir(def, targs, slot)? else {
+            let Some(copy) = self.fact_find_tir(def, targs, slot, false)? else {
                 continue;
             };
             sites.push(hd_tir::inline::Site {
@@ -3953,6 +4008,31 @@ impl Env<'_> {
         let _span = super::phase("collect: inline");
         // The inliner asks a referent's layout per call site: once per run instead.
         hd_layout::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
+    }
+
+    /// Item `def`'s checked body at `args`, before any pass: its source
+    /// body instantiated as collection chooses its trait calls. `None`
+    /// for a compiler-supplied member, an intrinsic, or no body.
+    fn checked_instance(&self, (def, args): Node) -> Option<Body> {
+        if self.supplied_member((def, args)).is_some() || ProgramEnv::intrinsic(self, def).is_some()
+        {
+            return None;
+        }
+        let (generic, _) = self
+            .run
+            .lazy_body(self.p, def)
+            .and_then(|b| self.run.decode(b))?;
+        if args == TyList::EMPTY {
+            return Some(generic.clone());
+        }
+        Some(hd_mono::instantiate(
+            &self.run.pool,
+            self,
+            def,
+            args,
+            Cow::Borrowed(generic),
+            &|t, s, a| InlineEnv::select_choice(self, t, s, a),
+        ))
     }
 
     /// [`Env::inlined_instance`] without the run's layout cache in place.

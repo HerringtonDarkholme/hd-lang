@@ -293,7 +293,12 @@ impl Cx<'_> {
                         .find(params.first().copied().unwrap_or(UNKNOWN), want)
                 });
                 match proof {
-                    Some(slot) => self.env.fact_find_body(item, args, slot)?,
+                    Some(slot) => self.env.fact_find_body(
+                        item,
+                        args,
+                        slot,
+                        defaults::promoted_mask(&defaults),
+                    )?,
                     None => None,
                 }
             } else {

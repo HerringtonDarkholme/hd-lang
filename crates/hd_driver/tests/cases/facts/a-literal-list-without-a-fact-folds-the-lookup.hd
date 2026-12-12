@@ -8,7 +8,7 @@ use std.meta.Facts
 
 pub fn absent(value: i64) -> i64:
     let items: List[*dyn Inspectable] = [box(rename_all(.CamelCase))]
-    let facts = Facts { items: items }
+    let facts = Facts { items: box(items) }
     # subject
     if facts.find::[EnumTagging]().is_some():
         value + 1

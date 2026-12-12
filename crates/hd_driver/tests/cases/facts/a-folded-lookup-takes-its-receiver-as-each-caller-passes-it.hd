@@ -1,0 +1,40 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# A proven `find` takes `Facts` by value where its instance's callers
+# pass the value itself, and by reference where they lend it. Each copy
+# of the one shared fact list is released once.
+use std.meta.{Facts, facts_of}
+
+struct Style:
+    prefix: string
+
+fn style(prefix: string) -> Style:
+    Style { prefix: prefix }
+
+fn style2(prefix: string) -> string:
+    prefix
+
+@style("a_")
+@style2("b_")
+fn route() -> void:
+    pass
+
+fn twice(facts: Facts) -> string:
+    match facts.find::[string]():
+        .Some(s) => s + s
+        .None => "-"
+
+fn borrowed(facts: &Facts) -> string:
+    match facts.find_ref::[Style]():
+        .Some(s) => s.prefix
+        .None => "-"
+
+pub fn main() -> void $ Console:
+    match facts_of(route).find_ref::[Style]():
+        .Some(s) => println(s.prefix)
+        .None => println("-")
+    match facts_of(route).find::[string]():
+        .Some(s) => println(s)
+        .None => println("-")
+    f := facts_of(route)
+    println(twice(f) + twice(f) + borrowed(&f))

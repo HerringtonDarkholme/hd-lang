@@ -1,7 +1,7 @@
 # test: rename_all applies the eight field case styles through one helper and composes with member rename in every std format
 # Spec std/serde Member Names: std-serde.rename-all.styles, std-serde.rename-all.fact, std-serde.rename-all.constructor, std-serde.member-name.helper.local-ref, std-serde.member-name.precedence.
 use std.encoding.{Serialize, Deserialize, RenameCase, rename, rename_all, member_name}
-use std.meta.{Member, Facts, Structure}
+use std.meta.{Member, Facts, Structure, Inspectable}
 use std.encoding.json.{decode, encode, encode_pretty, from_json, parse, to_json}
 use std.http.{Request}
 use std.url.{Url}
@@ -19,7 +19,7 @@ fn member(name: string, facts: Facts) -> Member:
     }
 
 fn naming(style: RenameCase) -> Facts:
-    Facts { items: [box(rename_all(style))] }
+    Facts { items: box::[List[*dyn Inspectable]]([box(rename_all(style))]) }
 
 @derive(Serialize, Deserialize)
 @rename_all(.CamelCase)
@@ -87,34 +87,34 @@ tests:
             (RenameCase.KebabCase, "order-id"),
             (RenameCase.ScreamingKebabCase, "ORDER-ID"),
         ]:
-            info := member("order_id", Facts { items: [] })
+            info := member("order_id", Facts { items: box::[List[*dyn Inspectable]]([]) })
             assert_equal(member_name(&info, naming(style)), expected, reason="field case style")
             assert_equal(info.name, "order_id", reason="source metadata unchanged")
         assert_equal(
-            member_name(&member("café_id", Facts { items: [] }), naming(.Uppercase)),
+            member_name(&member("café_id", Facts { items: box::[List[*dyn Inspectable]]([]) }), naming(.Uppercase)),
             "CAFé_ID",
             reason="case conversion is ASCII and preserves UTF-8",
         )
         assert_equal(
-            member_name(&member("__order__id_", Facts { items: [] }), naming(.CamelCase)),
+            member_name(&member("__order__id_", Facts { items: box::[List[*dyn Inspectable]]([]) }), naming(.CamelCase)),
             "orderId",
             reason="joined styles remove underscores",
         )
         assert_equal(
-            member_name(&member("_", Facts { items: [] }), naming(.PascalCase)),
+            member_name(&member("_", Facts { items: box::[List[*dyn Inspectable]]([]) }), naming(.PascalCase)),
             "",
             reason="empty joined name is valid",
         )
 
     it("member rename wins over the container including an empty explicit name"):
-        info := member("order_id", Facts { items: [box(rename(""))] })
+        info := member("order_id", Facts { items: box::[List[*dyn Inspectable]]([box(rename(""))]) })
         assert_equal(
             member_name(&info, naming(.CamelCase)),
             "",
             reason="empty override is still an override",
         )
         assert_equal(
-            member_name(&member("source_name", Facts { items: [] }), Facts { items: [] }),
+            member_name(&member("source_name", Facts { items: box::[List[*dyn Inspectable]]([]) }), Facts { items: box::[List[*dyn Inspectable]]([]) }),
             "source_name",
             reason="no facts preserves source name",
         )

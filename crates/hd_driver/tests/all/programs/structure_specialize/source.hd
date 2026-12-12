@@ -1,6 +1,6 @@
 use std.meta.inline
 use std.encoding.Serializer
-use std.meta.{Facts, Field, Member, Structure, Variant, VariantInfo, Walker}
+use std.meta.{Facts, Field, Member, Structure, Variant, VariantInfo, Walker, Inspectable}
 
 trait Add:
     fn add(self, total: *mut i32) -> void
@@ -78,7 +78,7 @@ struct FormatWalker:
 impl[S] Walker[S] for FormatWalker:
     type Error = never
     fn data_variant(&mut self, variant: Variant[S]) -> Result[void, never]:
-        _ := self.out.begin_data(Facts { items: [] }, &variant.info)?
+        _ := self.out.begin_data(Facts { items: box::[List[*dyn Inspectable]]([]) }, &variant.info)?
         self.out.end_data()
     fn variant(&mut self, variant: Variant[S]) -> Result[void, never]:
         .Ok(())

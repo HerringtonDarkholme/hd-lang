@@ -16,14 +16,14 @@ fn read(facts: Facts) -> string:
 
 @inline(.Never)
 fn replace(facts: &mut Facts) -> void:
-    facts.items = [box(Text { value: "replacement" })]
+    facts.items = box::[List[*dyn Inspectable]]([box(Text { value: "replacement" })])
 
 pub fn main() -> void $ Console:
-    let mut facts = Facts { items: [box(Text { value: "initial" })] }
+    let mut facts = Facts { items: box::[List[*dyn Inspectable]]([box(Text { value: "initial" })]) }
     saved := facts
     replace(&mut facts)
     println(read(facts))
     println(read(saved))
     let mut items: List[*dyn Inspectable] = [box(Other {})]
     items.push(box(Text { value: "appended" }))
-    println(read(Facts { items: items }))
+    println(read(Facts { items: box(items) }))

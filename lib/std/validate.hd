@@ -157,7 +157,7 @@ fn copy_member_value(member: &Member) -> Member:
     Member {
         name: member.name,
         position: member.position,
-        facts: Facts { items: items },
+        facts: Facts { items: box(items) },
         doc: member.doc,
         embedded: member.embedded,
         positional: member.positional,
@@ -919,7 +919,7 @@ fn run_fact[F, R < Inspectable & Rule[F]](
     left: usize,
 ) -> usize:
     # cost: one linear scan per existing rule kind (14 kinds), no clones or allocations.
-    for item in &facts.items:
+    for item in facts.items.iter():
         match item.downcast_ref::[R]():
             .Some(rule) =>
                 run_rule(rule, value, context)

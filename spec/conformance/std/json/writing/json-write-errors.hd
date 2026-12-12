@@ -7,7 +7,7 @@
 # std-serde.inline.path-enter, std-serde.inline.path-leave, std-serde.inline.flatten-error-hook.
 use std.encoding.{Serialize, Serializer, flatten, tag}
 use std.encoding.json.{JsonWriteError, encode, encode_pretty, to_json}
-use std.meta.{Facts, VariantInfo, SelfRef}
+use std.meta.{Facts, VariantInfo, SelfRef, Inspectable}
 use std.testing.assert_equal
 
 @derive(Serialize)
@@ -44,7 +44,7 @@ fn info() -> VariantInfo:
     VariantInfo {
         name: "Row",
         index: 0,
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         doc: .None,
         of_data: true,
         shared: [],
@@ -63,7 +63,7 @@ impl Serialize for BadCalls:
                 _ := out.end_list()
             .Unfinished => _ := out.begin_map(0)
             .WrongDataEnd =>
-                _ := out.begin_data(Facts { items: [] }, &info())
+                _ := out.begin_data(Facts { items: box::[List[*dyn Inspectable]]([]) }, &info())
                 _ := out.end_variant()
         .Ok(())
 

@@ -2,13 +2,13 @@
 use std.meta.Structure
 use std.testing.{assert, assert_equal}
 use std.validate.{PathStep, Problem, Validate, ValidationContext, ValidationError, Violation}
-use std.meta.{Facts, Member}
+use std.meta.{Facts, Member, Inspectable}
 
 pub fn main() -> void:
     member := Member {
         name: "value",
         position: 2,
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         doc: .Some("documentation"),
         embedded: false,
         positional: false,

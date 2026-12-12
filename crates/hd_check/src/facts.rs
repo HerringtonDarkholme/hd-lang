@@ -49,14 +49,16 @@ pub fn facts_items(item: Option<&Item>) -> StageResult<Ty> {
     })
 }
 
-/// `Facts` and the type of its `items`.
+/// `Facts` and the list its `items` share: the field is a `*List` every
+/// copy of the `Facts` reads (`annot.structure.reference-facts`).
 fn facts_types(cx: &BodyCx<'_>) -> StageResult<(Ty, Ty)> {
     let facts = cx.names.known.facts;
-    let items = facts_items(cx.lookup.item(facts))?;
-    let ty = cx
-        .names
-        .pool
-        .intern_ty(&TyData::Adt(AdtId::Declared(facts), TyList::EMPTY));
+    let pool = cx.names.pool;
+    let items = match pool.get(facts_items(cx.lookup.item(facts))?) {
+        TyData::Ref { inner, .. } => inner,
+        other => pool.intern_ty(&other),
+    };
+    let ty = pool.intern_ty(&TyData::Adt(AdtId::Declared(facts), TyList::EMPTY));
     Ok((ty, items))
 }
 
@@ -266,7 +268,7 @@ fn fact_list_steps(
                 let earlier = ck.b.call_args_record(&[], hd_tir::ir::Providers::None);
                 let call =
                     ck.b.emit(Tag::DefaultCall, a, earlier, facts_ty, at.index());
-                let items = ck.b.field(call, 0, items_ty, at.index());
+                let items = ck.shared_facts_list(call, items_ty, at)?;
                 spreads.push(u32::try_from(refs.len()).unwrap_or(0));
                 refs.push(items);
                 continue;
@@ -320,8 +322,7 @@ fn fact_list_steps(
         .map(|(k, &r)| (r, spreads.contains(&u32::try_from(k).unwrap_or(0))))
         .collect();
     let list = ck.list_of_parts(&parts, items_ty, at)?;
-    let rec = ck.b.refs_record(&[list]);
-    let value = ck.b.emit(Tag::NewStruct, NONE, rec, facts_ty, at.index());
+    let value = ck.facts_of_list(list, (facts_ty, items_ty), at);
     let root = ck.b.close_block(blk, Some(value), facts_ty, at.index());
     let mut body = ck.finish_body(root)?;
     body.kind = BodyKind::Fact;
@@ -1086,6 +1087,49 @@ impl Ck<'_, '_> {
     /// and each concrete value is referenced before it is stored in `Facts`. A value that is not a list is
     /// `not_list` (`annot.line.right.not-list`); one of a different element
     /// type is a type mismatch. `None` when it does not check.
+    /// `Facts { items }` over `list`, which the new `Facts` and each copy
+    /// of it share through one counted reference.
+    fn facts_of_list(&mut self, list: Ref, (facts_ty, list_ty): (Ty, Ty), n: NodeRef<'_>) -> Ref {
+        let (items, _) = self.new_object_ref(list, list_ty, false, n);
+        let rec = self.b.refs_record(&[items]);
+        self.b.emit(Tag::NewStruct, NONE, rec, facts_ty, n.index())
+    }
+
+    /// A list of the facts `facts` holds, which a spread consumes: a
+    /// clone of the list its copies share. Cost: one copy of the list, in
+    /// a facts body, which runs once.
+    fn shared_facts_list(&mut self, facts: Ref, list_ty: Ty, n: NodeRef<'_>) -> StageResult<Ref> {
+        use hd_tir::ir::{Callee, Place, PlaceRoot, Proj, ref_word};
+        let pool = self.pool();
+        let names = self.cx.names;
+        let place = self.b.place(&Place {
+            root: PlaceRoot::Value(facts),
+            proj: vec![Proj::Field(0), Proj::Deref],
+        });
+        let shared = pool.reference(list_ty, false, false);
+        let list = self
+            .b
+            .emit(Tag::Ref, place, ref_word::LOCAL, shared, n.index());
+        let clone = names.known.clone;
+        let ev = self.require_ref_noting(
+            TraitRef {
+                trait_: clone,
+                self_ty: list_ty,
+                args: TyList::EMPTY,
+            },
+            n,
+            Code::UnsatisfiedTraitBound,
+        )?;
+        let callee = Callee::TraitMethod {
+            trait_: clone,
+            method: names.member(clone, PathKind::Member, "clone"),
+            self_ty: list_ty,
+            targs: TyList::EMPTY,
+            choice: self.choice_of(ev.as_ref()),
+        };
+        Ok(self.emit_call(&callee, &[list], list_ty, false, false, n).0)
+    }
+
     fn fact_list(
         &mut self,
         e: NodeRef<'_>,
@@ -1527,9 +1571,7 @@ impl Ck<'_, '_> {
             .is_some_and(|a| a.has_facts)
         {
             let list = self.list_of(&[], items_ty, n)?;
-            let rec = self.b.refs_record(&[list]);
-            let value = self.b.emit(Tag::NewStruct, NONE, rec, facts_ty, n.index());
-            return Ok((value, facts_ty));
+            return Ok((self.facts_of_list(list, (facts_ty, items_ty), n), facts_ty));
         }
         let body = self.cx.names.member(def, PathKind::Hidden, "facts");
         let targs = pool.list(&[]);

@@ -10,7 +10,7 @@
 # the text between.
 use std.format.DebugWriter
 use std.encoding.{Deserialize, Deserializer, ValueKind, member_name}
-use std.meta.{Facts, Member, VariantInfo}
+use std.meta.{Facts, Inspectable, Member, VariantInfo}
 use std.num.Integer
 use std.ops.FnMut
 use std.regex.unicode.{unicode_property, unicode_folds}
@@ -581,7 +581,7 @@ struct CaptureReader:
     current: Match? = .None
     record: bool = false
     variant: bool = false
-    facts: Facts = Facts { items: [] }
+    facts: Facts = Facts { items: box::[List[*dyn Inspectable]]([]) }
 
 impl CaptureReader:
     fn group_text(&mut self, expected: string) -> Result[string, RegexError]:

@@ -192,19 +192,21 @@ impl Debug for TypeId:
 
 # A member's or variant's facts. The prototype holds `Inspectable` values
 # rather than `Any`.
+# The list is built once and never changes, so every holder shares it
+# through one counted reference, and `Facts` copies.
 ## The facts attached to one type, member, variant, or module-level function, in source order.
 ## See [annot.structure.reference-facts](../../spec/lang/14-annotations.md#r-annot.structure.reference-facts).
 @derive(Clone)
 pub struct Facts:
-    ## The fact values.
+    ## The fact values, shared by every copy of this `Facts`.
     ## See [annot.structure.reference-facts](../../spec/lang/14-annotations.md#r-annot.structure.reference-facts).
-    pub items: List[*dyn Inspectable]
+    pub items: *List[*dyn Inspectable]
 
 impl Facts:
     ## Returns the fact whose concrete type is `F`, or `.None`.
     ## See [annot.structure.find-exact](../../spec/lang/14-annotations.md#r-annot.structure.find-exact).
     pub fn find[F < Copy & Inspectable](&self) -> F?:
-        for item in &self.items:
+        for item in self.items.iter():
             match item.downcast_ref::[F]():
                 .Some(found) => return .Some(*found)
                 .None => pass
@@ -213,7 +215,7 @@ impl Facts:
     ## Returns a reference to the fact whose concrete type is `F`, or `.None`.
     ## See [annot.structure.find-exact](../../spec/lang/14-annotations.md#r-annot.structure.find-exact).
     pub fn find_ref[F < Inspectable](&self) -> (&F)?:
-        for item in &self.items:
+        for item in self.items.iter():
             match item.downcast_ref::[F]():
                 .Some(found) => return .Some(found)
                 .None => pass

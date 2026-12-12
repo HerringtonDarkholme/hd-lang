@@ -174,7 +174,7 @@ The `TypeId` of `T`.
 
 ```hd
 pub struct Facts:
-    pub items: List[*dyn Inspectable]
+    pub items: *List[*dyn Inspectable]
 ```
 
 The facts attached to one type, member, variant, or module-level function, in source order.
@@ -184,10 +184,10 @@ See [annot.structure.reference-facts](spec/lang/14-annotations.md#r-annot.struct
 ### `Facts.items`
 
 ```hd
-pub items: List[*dyn Inspectable]
+pub items: *List[*dyn Inspectable]
 ```
 
-The fact values.
+The fact values, shared by every copy of this `Facts`.
 See [annot.structure.reference-facts](spec/lang/14-annotations.md#r-annot.structure.reference-facts).
 
 <a id="Facts.find"></a>

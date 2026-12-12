@@ -76,12 +76,15 @@ pub trait ProgramEnv: LayoutEnv {
     /// parameters ([`ProgramEnv::lends`]). `None` keeps the ordinary body.
     fn instance_body(&self, _def: DefId, _args: TyList) -> StageResult<Option<Arc<Body>>>;
     /// A direct known-slot Facts.find body, owned using the ordinary
-    /// instance's parameter convention. `None` is a proven missing type.
+    /// instance's parameter convention: `promoted` is its
+    /// [`defaults::promoted_mask`], the parameters its callers pass by
+    /// value. `None` is a proven missing type.
     fn fact_find_body(
         &self,
         _def: DefId,
         _args: TyList,
         _slot: Option<usize>,
+        _promoted: u64,
     ) -> StageResult<Option<Arc<Body>>> {
         Ok(None)
     }
@@ -3567,7 +3570,9 @@ impl Cx<'_> {
                 source_env,
                 body,
             );
+            let shapes = source_env.inlined_fact_shapes();
             if params.iter().any(|&p| p != facts::UNKNOWN)
+                || facts::starts_fact_list(body, &shapes)
                 || facts::factory_calls(body).iter().any(|k| {
                     self.fact_sources
                         .get(k)
@@ -3576,7 +3581,7 @@ impl Cx<'_> {
             {
                 self.fact_origins.analyze(
                     self.pool,
-                    source_env.fact_shapes(false),
+                    &shapes,
                     &|ty| source_env.fact_type_hash(ty),
                     body,
                     &params,

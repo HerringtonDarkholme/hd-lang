@@ -7,7 +7,7 @@ use std.encoding.EnumTagging
 use std.meta.Facts
 
 pub fn unknown(unrelated: List[*dyn Inspectable], value: i64) -> i64:
-    let facts = Facts { items: [unrelated...] }
+    let facts = Facts { items: box::[List[*dyn Inspectable]]([unrelated...]) }
     # subject
     if facts.find::[EnumTagging]().is_some():
         value + 1

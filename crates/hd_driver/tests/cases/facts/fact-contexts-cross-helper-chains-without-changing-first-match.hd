@@ -47,6 +47,6 @@ pub fn main() -> void $ Console:
         box(Text { value: "literal-first" }),
         box(Text { value: "literal-second" }),
     ]
-    println(forward(Facts { items: items }))
+    println(forward(Facts { items: box(items) }))
     println(forward(facts_of(other)))
     println(forward(facts_of(first)))

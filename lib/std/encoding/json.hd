@@ -24,7 +24,7 @@ use std.encoding.{
     member_name,
     Skip,
 }
-use std.meta.{VariantInfo, Member, Facts}
+use std.meta.{VariantInfo, Member, Facts, Inspectable}
 use std.rt.{string_bytes}
 use std.rt.{
     bytes_len,
@@ -1302,7 +1302,7 @@ pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]:
         keys: [],
         values: [],
         frames: [],
-        no_facts: Facts { items: [] },
+        no_facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
     }
     value.serialize(writer)?
     writer.finish()
@@ -1710,12 +1710,12 @@ impl Serializer for JsonWriter:
         self.text(Base64.Standard.encode(&value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, JsonWriteError]:
-        self.open(0, "", false, Facts { items: [] }, .List)
+        self.open(0, "", false, self.no_facts, .List)
     fn end_list(&mut self) -> Result[void, JsonWriteError]:
         closed := self.close(.List)?
         self.commit_value(.Array(closed._2))
     fn begin_map(&mut self, len: usize) -> Result[void, JsonWriteError]:
-        self.open(1, "", false, Facts { items: [] }, .Map)
+        self.open(1, "", false, self.no_facts, .Map)
 
     fn key(&mut self, key: string) -> Result[void, JsonWriteError]:
         self.check_error()?
@@ -1965,7 +1965,7 @@ impl[P < TextPolicy] TextWriter[P]:
             counts: [],
             key_starts: [],
             facts: [],
-            no_facts: Facts { items: [] },
+            no_facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
             key_count: 0,
             keys: [],
             prints: [],
@@ -2266,14 +2266,14 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
         self.text(Base64.Standard.encode(&value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, Irregular]:
-        self.open(FrameKind.Items, "", Facts { items: [] }, .List)
+        self.open(FrameKind.Items, "", self.no_facts, .List)
 
     fn end_list(&mut self) -> Result[void, Irregular]:
         self.matching_end(.List)?
         self.close(FrameKind.Items)
 
     fn begin_map(&mut self, len: usize) -> Result[void, Irregular]:
-        self.open(FrameKind.Entries, "", Facts { items: [] }, .Map)
+        self.open(FrameKind.Entries, "", self.no_facts, .Map)
 
     fn key(&mut self, key: string) -> Result[void, Irregular]:
         self.name_next(key)
@@ -2645,7 +2645,7 @@ impl JsonReader:
             homes: [],
             variants: [],
             facts: [],
-            no_facts: Facts { items: [] },
+            no_facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
             inline_objects: [],
             inline_root: .None,
             virtual_frames: [],
@@ -2975,7 +2975,7 @@ impl Deserializer for JsonReader:
                         ReadKind.Items,
                         self.depth,
                         "",
-                        Facts { items: [] },
+                        self.no_facts,
                     )
                     return .Ok(())
                 _ => pass
@@ -3034,7 +3034,7 @@ impl Deserializer for JsonReader:
                         ReadKind.Entries,
                         self.depth,
                         name,
-                        Facts { items: [] },
+                        self.no_facts,
                     )
                     return .Ok(())
                 _ => pass
@@ -3593,6 +3593,8 @@ enum StreamUndo:
 
 struct StreamReader:
     trail: List[StreamUndo] = []
+    # The facts of a frame that has none, shared by every such frame.
+    no_facts: Facts = Facts { items: box::[List[*dyn Inspectable]]([]) }
     active: usize = 0
     frame_limit: usize = 0
     pub parser: Parser
@@ -3821,7 +3823,7 @@ impl StreamReader:
             self.variants.push("")
             self.arities.push(0)
             self.frame_tables.push(no_offset())
-            self.frame_facts.push(Facts { items: [] })
+            self.frame_facts.push(self.no_facts)
             self.tag_ats.push(no_offset())
             self.tags.push("")
             self.contents.push("")
@@ -4994,7 +4996,7 @@ tests:
             keys: [],
             values: [],
             frames: [],
-            no_facts: Facts { items: [] },
+            no_facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         }
         _ := writer.begin_list(2)
         _ := writer.text("kept")

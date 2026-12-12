@@ -41,7 +41,7 @@ fn flag(text: string) -> Flag:
 # Each fact as `kind:text`, in the order `Facts` holds them.
 fn show(facts: Facts) -> string:
     let mut parts: List[string] = []
-    for item in facts.items:
+    for item in facts.items.iter():
         match item.downcast_ref::[Tag]():
             .Some(t) => parts.push("tag:" + t.text)
             .None => pass

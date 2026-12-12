@@ -80,6 +80,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   To share one list between two holders, box it (`*mut List[T]`), and
   lend it to a call with `&List[T]` or `&mut List[T]`.
 
+- `std.meta.Facts.items` is a shared `*List[*dyn Inspectable]`, so a
+  `Facts` copies. Build one with
+  `Facts { items: box::[List[*dyn Inspectable]]([...]) }` and assign
+  `facts.items = box(...)` the same way; `facts.items.len()`,
+  `facts.items[i]` and `for item in facts.items.iter()` read as before.
+
 - `std.meta.Source.variant` borrows its directory: its parameter is
   `choices: &List[Variant[S]]`, not `choices: List[Variant[S]]`
   (`annot.build.variant-directory`). A custom `Source` changes the

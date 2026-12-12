@@ -7,11 +7,11 @@ use std.encoding.{EnumTagging, RenameCase, rename_all, tag}
 use std.meta.Facts
 
 fn add_tag(facts: &mut Facts) -> void:
-    facts.items = [box(tag("kind"))]
+    facts.items = box::[List[*dyn Inspectable]]([box(tag("kind"))])
 
 pub fn mutated(value: i64) -> i64:
     let items: List[*dyn Inspectable] = [box(rename_all(.CamelCase))]
-    let mut facts = Facts { items: items }
+    let mut facts = Facts { items: box(items) }
     add_tag(&mut facts)
     # subject
     if facts.find::[EnumTagging]().is_some():

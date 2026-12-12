@@ -9,7 +9,6 @@
 # implementations and the templates are spec/std/serde.md.
 pub use std.encoding.inline_keys.{InlineFactory, InlineFields, InlineShape}
 use std.meta.{annotate, cold, inline}
-use std.mem.replace
 use std.collections.Set
 use std.ops.Tuple
 use std.hash.Hash
@@ -28,9 +27,14 @@ use std.meta.{
     Members,
     Key,
     Facts,
+    Inspectable,
     skips,
 }
 use std.rt.{string_from_bytes, address_of}
+
+# The facts of metadata that std builds itself, such as `Result`'s
+# variants: none, in one list every copy shares.
+let no_facts: Facts = Facts { items: box::[List[*dyn Inspectable]]([]) }
 
 ## A member's or variant's document name, independent of its hd source name.
 ## See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.rename.variant-fact).
@@ -835,15 +839,13 @@ impl['a, S, W < Serializer] Walker[S] for SerializeWalker[S, W, 'a]:
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
         self.form = VariantForm.Data
         self.variant_index = v.info.index
-        # Transfer the container metadata once to the selected writer hook.
-        facts := replace(&mut self.facts, Facts { items: [] })
+        facts := self.facts
         self.out.begin_data(facts, &v.info)
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
         self.form = variant_form(&v.info)
         self.variant_index = v.info.index
-        # Transfer the container metadata once to the selected writer hook.
-        facts := replace(&mut self.facts, Facts { items: [] })
+        facts := self.facts
         if facts.items.is_empty() && !variant_has_rename(&v.info):
             return match self.form:
                 .Data => self.out.begin_data(facts, &v.info)
@@ -955,7 +957,7 @@ fn write_inline[W < Serializer, F < Serialize](
     let mut writer = InlineWriter {
         out,
         frames: [],
-        facts: Facts { items: [] },
+        facts: no_facts,
         mapping_depth: 0,
         written: false,
         reserved,
@@ -1206,7 +1208,7 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
     fn begin_map(&mut self, len: usize) -> Result[void, E]:
         if self.root():
             self.start_root()?
-            self.open_mapping(Facts { items: [] }, .MappingMap)
+            self.open_mapping(no_facts, .MappingMap)
             return .Ok(())
         self.frames.push(.Map)
         self.out.begin_map(len)
@@ -1954,7 +1956,7 @@ fn result_variant(name: string, index: usize) -> VariantInfo:
     VariantInfo {
         name: name,
         index: index,
-        facts: Facts { items: [] },
+        facts: no_facts,
         doc: .None,
         of_data: false,
         positional: 1,
@@ -1971,18 +1973,18 @@ impl[T < Serialize, E < Serialize] Serialize for Result[T, E]:
         match self:
             .Ok(value) =>
                 variant := result_variant("Ok", 0)
-                out.begin_newtype_variant(Facts { items: [] }, &variant)?
+                out.begin_newtype_variant(no_facts, &variant)?
                 value.serialize(out)?
             .Err(error) =>
                 variant := result_variant("Err", 1)
-                out.begin_newtype_variant(Facts { items: [] }, &variant)?
+                out.begin_newtype_variant(no_facts, &variant)?
                 error.serialize(out)?
         out.end_variant()
 
 impl[T < Deserialize, E < Deserialize] Deserialize for Result[T, E]:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[Result[T, E], R::Error]:
         variants := [result_variant("Ok", 0), result_variant("Err", 1)]
-        index := input.begin_variant(Facts { items: [] }, variants)?
+        index := input.begin_variant(no_facts, variants)?
         input.begin_newtype_variant()?
         let found: Result[T, E] = match index:
             0 => Result.Ok(T::deserialize(input)?)

@@ -23,7 +23,7 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
     hd_mono::facts::prepare_sources(&mut origins, &mut sources, env, body);
     let values = origins.analyze(
         env.fact_pool(),
-        env.fact_shapes(false),
+        &env.fact_shapes(false),
         &|ty| env.fact_type_hash(ty),
         body,
         &[],

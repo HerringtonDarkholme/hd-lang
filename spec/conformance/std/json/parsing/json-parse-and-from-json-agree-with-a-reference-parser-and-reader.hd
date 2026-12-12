@@ -2,7 +2,7 @@
 # Spec std/json Parse, Strings, Numbers, Parse Errors, Objects, Decode Errors, Derived Deserialize: std-json.parse, std-json.parse.string.escapes, std-json.parse.string.surrogates, std-json.parse.string.lone-surrogate, std-json.parse.number.integer, std-json.parse.number.nonfinite-parse-result, std-json.parse.depth, std-json.parse.object.duplicate-last, std-json.parse.error-order, std-json.object.set-ref, std-json.error.path, std-json.derive.from-json.missing, std-json.derive.from-json.unknown-variant, std-json.std.item-path, std-json.from-json (issue 360).
 use std.encoding.json.{parse, from_json, decode, Json, JsonObject, JsonError, Number}
 use std.encoding.{Deserialize, Deserializer, ValueKind}
-use std.meta.{Member, VariantInfo, Facts, SelfRef}
+use std.meta.{Member, VariantInfo, Facts, SelfRef, Inspectable}
 use std.testing.{assert_equal, Choices, it_prop_with}
 
 # The old parser and the old reader stay here as the reference: the parser
@@ -1238,7 +1238,7 @@ fn member_named(name: string) -> Member:
     Member {
         name: name,
         position: +0,
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         doc: .None,
         embedded: false,
         positional: false,
@@ -1249,7 +1249,7 @@ fn variant_named(name: string, of_data: bool) -> VariantInfo:
     VariantInfo {
         name: name,
         index: +0,
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
         doc: .None,
         of_data: of_data,
         shared: [],
@@ -1385,7 +1385,7 @@ fn probe_record[R < Deserializer](
     state: &mut ProbeState,
     depth: i32,
 ) -> Result[void, R::Error]:
-    match input.begin_variant(Facts { items: [] }, [variant_named("D", true)]):
+    match input.begin_variant(Facts { items: box::[List[*dyn Inspectable]]([]) }, [variant_named("D", true)]):
         .Ok(index) => state.log.push("record $index")
         .Err(error) => return state.failed("record", error)
     for name in ["a", "x", "k0", "missing", "b", "a", "name", "f3"]:
@@ -1417,7 +1417,7 @@ fn probe_enum[R < Deserializer](
         variant_named("Admin", false),
         variant_named("Guest", false),
     ]
-    match input.begin_variant(Facts { items: [] }, choices):
+    match input.begin_variant(Facts { items: box::[List[*dyn Inspectable]]([]) }, choices):
         .Ok(index) => state.log.push("variant $index")
         .Err(error) => return state.failed("variant", error)
     # The variant's value read again as a map while the variant is open.

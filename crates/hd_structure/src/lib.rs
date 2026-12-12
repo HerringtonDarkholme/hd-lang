@@ -1104,11 +1104,17 @@ impl<'a, 'n> Gen<'a, 'n> {
         self.b.get(l, lt, SYN)
     }
 
-    /// `Facts { items: [] }`.
+    /// `Facts { items: box::[List[*dyn Inspectable]]([]) }`: the field is a `*List` every copy of
+    /// the `Facts` shares (`annot.structure.reference-facts`).
     fn no_facts(&mut self) -> Ref {
         let facts = self.std("Facts");
-        let lt = self.field_ty(facts, "items");
-        let items = self.empty_list(lt);
+        let shared = self.field_ty(facts, "items");
+        let lt = match self.names.pool.get(shared) {
+            TyData::Ref { inner, .. } => inner,
+            _ => shared,
+        };
+        let list = self.empty_list(lt);
+        let items = self.static_ref(list, shared);
         self.new_data(facts, &[], &[("items", items)])
     }
 
