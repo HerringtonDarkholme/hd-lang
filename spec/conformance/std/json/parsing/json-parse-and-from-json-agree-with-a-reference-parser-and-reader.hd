@@ -1385,7 +1385,10 @@ fn probe_record[R < Deserializer](
     state: &mut ProbeState,
     depth: i32,
 ) -> Result[void, R::Error]:
-    match input.begin_variant(Facts { items: box::[List[*dyn Inspectable]]([]) }, [variant_named("D", true)]):
+    match input.begin_variant(
+        Facts { items: box::[List[*dyn Inspectable]]([]) },
+        [variant_named("D", true)],
+    ):
         .Ok(index) => state.log.push("record $index")
         .Err(error) => return state.failed("record", error)
     for name in ["a", "x", "k0", "missing", "b", "a", "name", "f3"]:

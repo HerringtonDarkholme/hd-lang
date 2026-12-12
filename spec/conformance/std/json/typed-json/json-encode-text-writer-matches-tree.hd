@@ -353,7 +353,10 @@ impl Serialize for Script:
                 .BeginList => out.begin_list(0)
                 .BeginMap => out.begin_map(0)
                 .BeginVariant(name, of_data) =>
-                    out.begin_variant(Facts { items: box::[List[*dyn Inspectable]]([]) }, &variant_named(name, of_data))
+                    out.begin_variant(
+                        Facts { items: box::[List[*dyn Inspectable]]([]) },
+                        &variant_named(name, of_data),
+                    )
                 .EndList => out.end_list()
                 .EndMap => out.end_map()
                 .EndVariant => out.end_variant()

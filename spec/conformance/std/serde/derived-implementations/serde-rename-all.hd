@@ -91,30 +91,45 @@ tests:
             assert_equal(member_name(&info, naming(style)), expected, reason="field case style")
             assert_equal(info.name, "order_id", reason="source metadata unchanged")
         assert_equal(
-            member_name(&member("café_id", Facts { items: box::[List[*dyn Inspectable]]([]) }), naming(.Uppercase)),
+            member_name(
+                &member("café_id", Facts { items: box::[List[*dyn Inspectable]]([]) }),
+                naming(.Uppercase),
+            ),
             "CAFé_ID",
             reason="case conversion is ASCII and preserves UTF-8",
         )
         assert_equal(
-            member_name(&member("__order__id_", Facts { items: box::[List[*dyn Inspectable]]([]) }), naming(.CamelCase)),
+            member_name(
+                &member("__order__id_", Facts { items: box::[List[*dyn Inspectable]]([]) }),
+                naming(.CamelCase),
+            ),
             "orderId",
             reason="joined styles remove underscores",
         )
         assert_equal(
-            member_name(&member("_", Facts { items: box::[List[*dyn Inspectable]]([]) }), naming(.PascalCase)),
+            member_name(
+                &member("_", Facts { items: box::[List[*dyn Inspectable]]([]) }),
+                naming(.PascalCase),
+            ),
             "",
             reason="empty joined name is valid",
         )
 
     it("member rename wins over the container including an empty explicit name"):
-        info := member("order_id", Facts { items: box::[List[*dyn Inspectable]]([box(rename(""))]) })
+        info := member(
+            "order_id",
+            Facts { items: box::[List[*dyn Inspectable]]([box(rename(""))]) },
+        )
         assert_equal(
             member_name(&info, naming(.CamelCase)),
             "",
             reason="empty override is still an override",
         )
         assert_equal(
-            member_name(&member("source_name", Facts { items: box::[List[*dyn Inspectable]]([]) }), Facts { items: box::[List[*dyn Inspectable]]([]) }),
+            member_name(
+                &member("source_name", Facts { items: box::[List[*dyn Inspectable]]([]) }),
+                Facts { items: box::[List[*dyn Inspectable]]([]) },
+            ),
             "source_name",
             reason="no facts preserves source name",
         )

@@ -7,7 +7,8 @@ trait Seed:
     fn seed() -> Self
 
 impl Seed for i32:
-    fn seed() -> i32: 7
+    fn seed() -> i32:
+        7
 
 # Chooses the variant at `pick` and records how many choices it was lent.
 struct Picker:

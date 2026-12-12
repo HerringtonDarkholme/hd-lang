@@ -58,6 +58,6 @@ pub fn main() -> void $ Console:
         .Empty => 0
     println(
         "${p.field().data.n} ${p.element()._0.n} ${p.listed()[0].n} $held "
-            + "${p.bound().data.n} ${View { data: p.itself() }.data.n} "
-            + "${p.passed().data.n} ${p.s}",
+        + "${p.bound().data.n} ${View { data: p.itself() }.data.n} "
+        + "${p.passed().data.n} ${p.s}",
     )
