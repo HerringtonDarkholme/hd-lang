@@ -1288,7 +1288,8 @@ fn source_changed(t: &Tables, bit: u32) -> bool {
 }
 
 /// The read that `CallValue` `i` calls when it is read through a local
-/// reference and fields alone (`(self.transform)(x)`) and the call is
+/// reference and fields alone (`(self.transform)(x)`), or through a
+/// reference value (`f.call_mut(args)` reads `*&mut f`), and the call is
 /// given no reference but to its own reference-free locals, else `NONE`.
 /// The call cannot change that place (#1436): with no `*T` on the way,
 /// only the reference reaches it, which the call does not receive; past
@@ -1302,6 +1303,19 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
         return NONE;
     };
     let p = b.view(b.data[r][0]);
+    // The local the place is rooted at: its own root, or the local a
+    // `Ref` value at its root refers to, with no dereference.
+    let base = match p.root {
+        Root::Value(v) if b.tags[v as usize] == Tag::Ref => {
+            let q = b.view(b.data[v as usize][0]);
+            match q.root {
+                Root::Local(l) if q.kinds(b) == (0, false) => Some(l),
+                _ => None,
+            }
+        }
+        Root::Local(l) => Some(l),
+        _ => None,
+    };
     // A reference argument reaches the place only when it is no `Ref` of a
     // local of this body other than the root, with no dereference, whose
     // value holds no reference (`Filter.next`'s `&item`).
@@ -1309,7 +1323,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
         let q = b.view(b.data[x][0]);
         b.tags[x] == Tag::Ref
             && q.kinds(b) == (0, false)
-            && matches!(q.root, Root::Local(l) if p.root != Root::Local(l)
+            && matches!(q.root, Root::Local(l) if base != Some(l)
                 && !cx.holds_ref(b.local_ty[l as usize]))
     };
     let given = |&x: &u32| {
@@ -1321,15 +1335,16 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
     if b.call_args(i).iter().any(given) || !matches!(b.call_providers(i), Providers::None) {
         return NONE;
     }
-    let through_ref = |l: u32| {
-        let ty = b.local_ty[l as usize];
-        cx.reference_target(ty).is_some() && cx.plain_reference(ty)
+    let plain = |ty: hd_types::Ty| cx.reference_target(ty).is_some() && cx.plain_reference(ty);
+    let through_ref = match p.root {
+        Root::Local(l) => plain(b.local_ty[l as usize]),
+        Root::Value(v) => base.is_some() && plain(b.ty[v as usize]),
+        _ => false,
     };
-    match p.root {
-        Root::Local(l) if b.tags[r] == Tag::Read && p.kinds(b) == (1, false) && through_ref(l) => {
-            u32_of(r)
-        }
-        _ => NONE,
+    if b.tags[r] == Tag::Read && p.kinds(b) == (1, false) && through_ref {
+        u32_of(r)
+    } else {
+        NONE
     }
 }
 
@@ -1737,6 +1752,30 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
                 reads.borrows(r);
             }
             t.v[r].borrows = true;
+        }
+    }
+}
+
+/// Makes each read of a function value no instance copies, which the
+/// passes left a copy and whose one use is a call of it, a borrow for the
+/// call (`expr.call.callee-place`): a copy would share its captures, and
+/// it could not move, as the move pass found its place still read or not
+/// owned. Its place cannot change while the call runs: the checker reads
+/// one the arguments' code could write again at the call, a local's only
+/// reference is this read, and one behind a reference keeps that
+/// reference's loan, which an alias's write panics on (`borrow-conflict`).
+/// Runs after the move pass, so a last read still moves. One pass.
+pub(crate) fn borrow_called_values(b: &mut Body, cx: &dyn OwnCx, t: &Tables) {
+    for r in 0..b.len() {
+        let f = t.v[r];
+        if b.tags[r] == Tag::Read
+            && b.data[r][1] == ReadMode::Copy as u32
+            && f.uses == 1
+            && b.tags.get(f.user as usize) == Some(&Tag::CallValue)
+            && b.data[f.user as usize][0] == u32_of(r)
+            && cx.copies(b.ty[r]) != Tri::Yes
+        {
+            b.data[r][1] = ReadMode::Borrow as u32;
         }
     }
 }

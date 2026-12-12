@@ -2278,6 +2278,7 @@ lang/references/reference-types/fn-trait-dyn.hd	type	reject:invalid-dyn-type	lan
 lang/traits/sealed-traits/fn-trait-user-impl.hd	type	reject:sealed-trait-implementation	lang/09-traits.md#r-trait.sealed.user-impl
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-bounds.hd	type	accept	lang/07-functions.md#r-fn.trait.mut.sugar
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-bound-calls.hd	runtime	accept	lang/07-functions.md#r-fn.trait.mut.call
+lang/functions/function-types-and-values/a-closure-in-a-field-is-borrowed-for-its-call.hd	runtime	accept	lang/05-expressions.md#r-expr.call.callee-place
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-call-not-writable.hd	type	reject:not-writable	lang/07-functions.md#r-fn.trait.mut.call
 lang/functions/function-types-and-values/function-type-constructors/fn-mut-bound-not-fn.hd	type	reject:unsatisfied-trait-bound	lang/07-functions.md#r-fn.trait.mut.not-fn
 lang/references/reference-types/fn-mut-dyn.hd	type	reject:invalid-dyn-type	lang/13-values-and-references.md#r-ref.type.dyn.no-fn-mut
@@ -7415,6 +7416,7 @@ lang/functions/parameters/a-wide-argument-moved-on-in-its-callee-is-released-onc
 lang/functions/parameters/a-wide-receiver-moved-on-in-its-method-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-argument-moved-on-in-a-generic-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
+lang/functions/parameters/a-moved-captured-list-is-the-argument-of-a-call-with-a-default.hd	runtime	accept	lang/07-functions.md#r-fn.capture.cell
 lang/functions/parameters/a-wide-argument-moved-on-through-a-dyn-call-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-argument-moved-on-in-an-inlined-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value
 lang/functions/parameters/a-wide-holder-of-a-not-copy-value-moved-on-in-its-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.by-value

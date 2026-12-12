@@ -1834,10 +1834,17 @@ fn holds(cx: &dyn OwnCx, ty: hd_types::Ty) -> bool {
 /// made only from a counted one, never from the local references the call
 /// is lent. So it points into no local storage its arguments reach, as
 /// rule 5's roots already read it: a `take_stdout(&mut child)` pipe read
-/// after `child` moves into `wait!` (#2613). Frame cells aside, where what
-/// a call may keep escapes through `keeps_arg` and the origins stay.
+/// after `child` moves into `wait!` (#2613). So does a function value a
+/// call returns: it never captures a local reference
+/// (`ref.local.escape.fn-capture`), and a closure whose environment lives
+/// in this frame (rule 8) never leaves it, so no call returns one. A
+/// function value made from `&holder` thus leaves `holder` free to move
+/// into its own call. Frame cells aside, where what a call may keep
+/// escapes through `keeps_arg` and the origins stay.
 fn owns_referents(b: &Body, cx: &dyn OwnCx, t: &Tables, i: usize) -> bool {
-    !t.cells && matches!(b.tags[i], Tag::Call | Tag::CallValue) && cx.counted_refs_only(b.ty[i])
+    !t.cells
+        && matches!(b.tags[i], Tag::Call | Tag::CallValue)
+        && (cx.counted_refs_only(b.ty[i]) || cx.function_value(b.ty[i]))
 }
 
 /// [`step`]'s origins: what a value or a local may point into.

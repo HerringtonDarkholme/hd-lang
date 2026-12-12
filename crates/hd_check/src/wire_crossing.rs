@@ -14,7 +14,9 @@
 use hd_base::{DefId, LocalId, NodeIdx};
 use hd_resolve::known::REMOTE_MODULE;
 use hd_syntax::NodeRef;
-use hd_tir::ir::{Callee, NONE, Place, Providers, Ref, SubMark, Tag, local_flags, place, ref_word};
+use hd_tir::ir::{
+    Callee, NONE, Place, Providers, ReadMode, Ref, SubMark, Tag, local_flags, place, ref_word,
+};
 use hd_types::{Prim, Ty, TyData};
 
 use crate::body::Ck;
@@ -182,10 +184,42 @@ impl Ck<'_, '_> {
         Some((w.tys, passed))
     }
 
+    /// The callee a call of function value `f` reads. A value that is not
+    /// copied, read from a local's place before the arguments, is read
+    /// again at the call (`expr.call.callee-place`): the call borrows its
+    /// place, as Rust's `FnMut::call_mut(&mut place, ..)` does, so the
+    /// arguments' code runs while no read of it is live. The first read
+    /// then has no use and moves nothing.
+    fn late_callee(&mut self, f: Ref, syn: NodeIdx) -> Ref {
+        let Some(i) = f.as_inst().map(|i| i.0 as usize) else {
+            return f;
+        };
+        let b = self.b.body();
+        if b.tags[i] != Tag::Read || i + 1 == b.len() {
+            return f;
+        }
+        let (word, ty) = (b.data[i][0], b.ty[i]);
+        // A place of a local or binding, or one behind a reference value,
+        // which the second read dereferences again.
+        let root = b.decode_place(word).map(|p| p.root);
+        let local = match root {
+            Some(hd_tir::ir::PlaceRoot::Local(..) | hd_tir::ir::PlaceRoot::Global(..)) => true,
+            Some(hd_tir::ir::PlaceRoot::Value(v)) => {
+                v.as_inst().is_some() && self.ref_of(self.b.ty_of(v)).is_some()
+            }
+            _ => false,
+        };
+        if !local || self.copies(ty) {
+            return f;
+        }
+        self.b.emit(Tag::Read, word, ReadMode::Use as u32, ty, syn)
+    }
+
     /// A call through `f` of `args`, of type `ty`. When `f` reads a `Wire`
     /// crossing parameter, its code is called with `false` first, and the
     /// call is the `Ok` that returns (`fn.crossing.lift`).
     pub(crate) fn value_call(&mut self, f: Ref, args: &[Ref], ty: Ty, syn: NodeIdx) -> Ref {
+        let f = self.late_callee(f, syn);
         let wire = self.cx.names.known.wire;
         let read = f.as_inst().map_or(NONE, |i| {
             let b = self.b.body();

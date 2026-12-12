@@ -1,0 +1,16 @@
+# test: a list a closure changed through its cell, moved out of the cell into a call that evaluates a default argument, keeps its items
+# Spec 07 Functions: fn.capture.cell, fn.param.by-value.
+# expect-stdout: 1 2 2 ok
+use std.ops.FnMut
+
+fn twice[F < FnMut(i32) -> void](mut f: F) -> void:
+    f(1)
+    f(2)
+
+fn show(items: List[i32], suffix: string = "ok") -> string:
+    "${items[0]} ${items[1]} ${items.len()} $suffix"
+
+pub fn main() -> void $ Console:
+    let mut seen: List[i32] = []
+    twice(fn(x): seen.push(x))
+    println(show(seen))
