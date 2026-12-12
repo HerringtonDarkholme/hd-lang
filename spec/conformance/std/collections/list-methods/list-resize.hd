@@ -7,11 +7,11 @@ tests:
 
     it("list-resize"):
         let mut items = ["a", "b"]
-        snapshot := items
+        snapshot := items.clone()
         items.resize(5, "new")
-        assert_equal(items, ["a", "b", "new", "new", "new"])
+        assert_equal(&items, &["a", "b", "new", "new", "new"])
         items.resize(1, "unused")
-        assert_equal(items, ["a"])
+        assert_equal(&items, &["a"])
         assert_equal(snapshot, ["a", "b"])
         items.resize(0, "unused")
         items.resize(0, "unused")
