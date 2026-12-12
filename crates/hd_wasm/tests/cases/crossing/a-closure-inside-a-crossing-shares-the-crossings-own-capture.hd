@@ -1,0 +1,18 @@
+# @dump: wat
+# A crossing closure takes `n` by value (`fn.crossing.mode.copy`), and the
+# closure it makes inside shares that copy. The crossing's code boxes its
+# own copy on entry: it loads `n` from its environment into a new cell
+# (`param_cell`) and the inner closure captures the cell's address. The
+# maker `count` keeps `n` a plain local with no cell, so its later
+# `n = 2` reaches neither closure (#3090).
+use std.meta.Send
+
+fn run[T < Send](code: fn() -> T + Send) -> T:
+    code()
+
+fn count() -> i32:
+    let mut n: i32 = 41
+    # subject
+    r := run(fn() -> i32: (fn() -> i32: n)())
+    n = 2
+    r + n

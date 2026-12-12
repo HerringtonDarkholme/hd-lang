@@ -4,9 +4,9 @@
   (import "fixture" "derive PartialOrd for Key.partial_cmp" (func $"derive PartialOrd for Key.partial_cmp" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.map.Map[Key, string]]" (func $"release_value[std.collections.map.Map[Key, string]]" (param i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.map.Map[(string, i32), i32]]" (func $"release_value[std.collections.map.Map[(string, i32), i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -215,7 +215,7 @@
     local.get $k.name.0
     local.get $k.name.1
     local.get $k.n
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string]"
     local.set $t1
     local.set $t2
     local.get $t0
@@ -316,7 +316,7 @@
     local.get $s.0
     local.get $s.1
     i32.const 1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32]"
     local.set $t1
     local.set $t2
     local.get $t0

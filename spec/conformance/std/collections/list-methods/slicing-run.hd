@@ -1,5 +1,5 @@
 # test: explicit slice methods select independent list values and string byte ranges
-# Spec std/collections List Slices: std-collections.list.slice; Spec 10: module.string.slice.
+# Spec std/collections List Slices: std-collections.list.slice.clone-elements; Spec 10: module.string.slice.
 fn parts(text: string, items: &List[i32]) -> (string, string, List[i32], List[i32]):
     (text.slice(0, 3), text.slice(2, text.len()), items.slice(0, 2), items.slice(1, 3))
 

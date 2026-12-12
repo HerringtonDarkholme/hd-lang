@@ -1,0 +1,16 @@
+# test: deque-resize clones non-Copy collection elements independently
+# Spec std/collections: std-collections.deque.resize.clone-elements.
+# expect: test
+
+use std.collections.Deque
+
+tests:
+    use std.testing.assert_equal
+
+    it("deque-resize with non-Copy elements"):
+        let mut result = Deque::[List[i32]].new()
+        result.resize(2, [+7])
+        let mut first = result.pop_front().unwrap()
+        first.push(9)
+        assert_equal(first, [+7, 9])
+        assert_equal(result.pop_front().unwrap(), [+7])

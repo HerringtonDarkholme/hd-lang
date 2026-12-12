@@ -1,6 +1,6 @@
 # test: Deque and Heap operation sequences agree with independent List models
 # Spec std/collections: std-collections.deque.push, std-collections.deque.pop,
-# std-collections.deque.ends-copy, std-collections.deque.get-copy, std-collections.deque.iter,
+# std-collections.deque.ends-copy.clone-elements, std-collections.deque.get-copy.clone-elements, std-collections.deque.iter,
 # std-collections.deque.collect, std-collections.heap.push, std-collections.heap.pop,
 # std-collections.heap.peek-ref, std-collections.heap.sorted-clone, std-collections.heap.collect.
 use std.collections.{Deque, Heap}

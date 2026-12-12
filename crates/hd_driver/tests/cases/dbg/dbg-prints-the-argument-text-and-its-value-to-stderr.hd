@@ -1,5 +1,4 @@
 # @dump: stdout
-# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 fn line_total(price: i32, qty: i32) -> i32:
     dbg(price * qty)
     price * qty + 50

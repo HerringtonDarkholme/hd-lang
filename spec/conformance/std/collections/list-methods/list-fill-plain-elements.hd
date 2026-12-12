@@ -1,6 +1,6 @@
 # test: list-fill sets every element of a list of plain values, at any length
 # expect: test
-# Spec std/collections: std-collections.list.fill.
+# Spec std/collections: std-collections.list.fill.clone-elements.
 
 struct Pair:
     wide: i64

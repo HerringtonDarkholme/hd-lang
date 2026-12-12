@@ -1,0 +1,14 @@
+# test: sorted clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.sorted.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("sorted with non-Copy elements"):
+        let mut source = [[+3], [1]]
+        result := source.sorted()
+        source[0].push(9)
+        source[1].push(9)
+        assert_equal(result, [[+1], [3]])
+        assert_equal(source, [[+3, 9], [1, 9]])

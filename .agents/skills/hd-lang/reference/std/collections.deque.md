@@ -136,7 +136,7 @@ pub fn front(&self) -> T?
 ```
 
 Returns a copy of the front element without removing it, or `.None` when the deque is empty.
-See [std-collections.deque.ends-copy](../../../spec/std/collections.md#r-std-collections.deque.ends-copy).
+See [std-collections.deque.ends-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
 
 <a id="Deque.back"></a>
 ### `Deque.back`
@@ -146,7 +146,7 @@ pub fn back(&self) -> T?
 ```
 
 Returns a copy of the back element without removing it, or `.None` when the deque is empty.
-See [std-collections.deque.ends-copy](../../../spec/std/collections.md#r-std-collections.deque.ends-copy).
+See [std-collections.deque.ends-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
 
 <a id="Deque.get"></a>
 ### `Deque.get`
@@ -156,7 +156,7 @@ pub fn get(&self, index: usize) -> T?
 ```
 
 Returns a copy of the element `index` places from the front in `.Some`, so `get(0)` is the front. An `index` that is not less than `len` gives `.None`.
-See [std-collections.deque.get-copy](../../../spec/std/collections.md#r-std-collections.deque.get-copy).
+See [std-collections.deque.get-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.get-copy.clone-elements).
 
 <a id="Deque.resize"></a>
 ### `Deque.resize`
@@ -167,7 +167,7 @@ pub fn resize(&mut self, len: usize, value: T) -> void
 
 Changes the length to `len`: removes the elements after the first
 `len`, or adds copies of `value` after the back.
-See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
+See [std-collections.deque.resize.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.resize.clone-elements).
 
 <a id="Deque.insert"></a>
 ### `Deque.insert`

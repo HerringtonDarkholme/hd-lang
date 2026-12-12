@@ -163,7 +163,9 @@ impl Em<'_, '_, '_> {
         let Some(kind) = Storage::from_word(w) else {
             return Ok(());
         };
-        if self.b.local_flags[l] & local_flags::PARAM != 0 {
+        // A parameter's cell, and a by-value capture's, is made at entry
+        // (`param_cell`).
+        if self.b.local_flags[l] & local_flags::PARAM != 0 || self.param_vals.contains_key(&l) {
             return Ok(());
         }
         let c = self.local(local)?[0];
@@ -788,15 +790,32 @@ impl Em<'_, '_, '_> {
         }
         let (m, parts) = self.env_layout(ci, &caps)?;
         for ((l, shared), p) in caps.iter().zip(&parts) {
+            // A capture held by value that this code's own closures share
+            // has a cell here (`own::storage`): its value moves into a new
+            // one, as a parameter's does. Only a body that takes its
+            // captures holds one so (`fn.crossing.mode`).
+            let boxed = !shared && self.is_cell(l.idx());
+            assert!(
+                !boxed || takes_captures(self.b, ci),
+                "a lent capture in a cell"
+            );
             // The environment outlives every call of the code, so a
             // reference to a copy points into it (a suspending code's
             // environment is read once, into its frame).
-            if !shared && env == 0 {
+            if !shared && !boxed && env == 0 {
                 self.env_caps.insert(l.idx(), (env, p.offset));
             }
-            let ls = self.local(l.raw())?;
+            let ls = if boxed {
+                let vs = self.vals(self.b.local_ty[l.idx()])?;
+                vs.into_iter().map(|v| self.f.local(v)).collect()
+            } else {
+                self.local(l.raw())?
+            };
             self.f
                 .load_into(env, &m.leaves[p.first..p.first + p.count], &ls);
+            if boxed {
+                self.param_cell(*l, &ls)?;
+            }
             if *shared && env == 0 {
                 // A shared capture holds its cell's address. The
                 // environment owns the cell; writes still replace only

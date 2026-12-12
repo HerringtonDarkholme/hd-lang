@@ -102,7 +102,7 @@ pub trait TcpStream < AsyncDisposable:
 ```
 
 A TCP stream: a closable handle that a `using!` binding disposes.
-See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 
 <a id="TcpListener"></a>
 ## `TcpListener`
@@ -111,12 +111,12 @@ See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
 pub trait TcpListener < AsyncDisposable:
     fn accept!(&mut self) -> Result[*mut dyn TcpStream, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(self) -> Result[(string, u16), NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 ```
 
 A TCP listener: a closable handle that a `using!` binding disposes.
-See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 
 <a id="Datagram"></a>
 ## `Datagram`
@@ -129,7 +129,7 @@ pub struct Datagram:
 ```
 
 One UDP datagram with its sender.
-See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 
 <a id="UdpSocket"></a>
 ## `UdpSocket`
@@ -139,12 +139,12 @@ pub trait UdpSocket < AsyncDisposable:
     fn send_to!(&mut self, host: string, port: u16, bytes: List[u8]) -> Result[void, NetError]
     fn receive!(&mut self, max: usize) -> Result[Datagram, NetError]
     fn set_timeout(&mut self, timeout: Duration?) -> Result[void, NetError]
-    fn local_address(self) -> Result[(string, u16), NetError]
+    fn local_address(&self) -> Result[(string, u16), NetError]
     fn close(&mut self) -> Result[void, NetError]
 ```
 
 A UDP socket: a closable handle that a `using!` binding disposes.
-See [std-net.handles.decl-ref](spec/std/net.md#r-std-net.handles.decl-ref).
+See [std-net.handles.decl-borrowed-address](spec/std/net.md#r-std-net.handles.decl-borrowed-address).
 
 <a id="ScriptedStream"></a>
 ## `ScriptedStream`

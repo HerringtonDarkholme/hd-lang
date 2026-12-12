@@ -1,6 +1,6 @@
 # test: set_nodelay and set_keepalive set a stream's options, and ScriptedStream records them
 # Spec std/net Socket Options: std-net.option.nodelay, std-net.option.keepalive, std-net.option.after-close, std-net.scripted.options.
-# Also covers std-net.handles.decl-ref, std-net.scripted.closed-error, and
+# Also covers std-net.handles.decl-borrowed-address, std-net.scripted.closed-error, and
 # std-net.scripted.write.
 # expect: test
 use std.net.{Net, NetError, ScriptedNet, ScriptedStream, TcpStream}

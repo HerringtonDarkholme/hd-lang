@@ -129,37 +129,39 @@ impl[T] Deque[T]:
         self.slots = grown
         self.head = 0
 
-impl[T < Copy] Deque[T]:
+impl[T < Clone] Deque[T]:
     ## Returns a copy of the front element without removing it, or `.None` when the deque is empty.
-    ## See [std-collections.deque.ends-copy](../../../spec/std/collections.md#r-std-collections.deque.ends-copy).
+    ## See [std-collections.deque.ends-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
     pub fn front(&self) -> T?:
         self.get(0)
 
     ## Returns a copy of the back element without removing it, or `.None` when the deque is empty.
-    ## See [std-collections.deque.ends-copy](../../../spec/std/collections.md#r-std-collections.deque.ends-copy).
+    ## See [std-collections.deque.ends-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.ends-copy.clone-elements).
     pub fn back(&self) -> T?:
         if self.count == 0: .None else: self.get(self.count - 1)
 
     # The element `index` places from the front; `.None` out of range
-    # (r-std-collections.deque.get-copy).
+    # (r-std-collections.deque.get-copy.clone-elements).
     ## Returns a copy of the element `index` places from the front in `.Some`, so `get(0)` is the front. An `index` that is not less than `len` gives `.None`.
-    ## See [std-collections.deque.get-copy](../../../spec/std/collections.md#r-std-collections.deque.get-copy).
+    ## See [std-collections.deque.get-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.get-copy.clone-elements).
     pub fn get(&self, index: usize) -> T?:
         if index >= self.count:
             return .None
-        self.slots[self.slot(index)]
+        self.slots[self.slot(index)].clone()
 
     ## Changes the length to `len`: removes the elements after the first
     ## `len`, or adds copies of `value` after the back.
-    ## See [std-collections.deque.resize](../../../spec/std/collections.md#r-std-collections.deque.resize).
+    ## See [std-collections.deque.resize.clone-elements](../../../spec/std/collections.md#r-std-collections.deque.resize.clone-elements).
     pub fn resize(&mut self, len: usize, value: T) -> void:
         if len <= self.count:
             self.truncate(len)
             return
         self.reserve(len - self.count)
-        while self.count < len:
-            self.slots[self.slot(self.count)] = .Some(value)
+        while self.count + 1 < len:
+            self.slots[self.slot(self.count)] = .Some(value.clone())
             self.count += 1
+        self.slots[self.slot(self.count)] = .Some(value)
+        self.count += 1
 
 impl[T] Deque[T]:
     ## Inserts `value` at `index`, so `get(index)` gives it, moving the

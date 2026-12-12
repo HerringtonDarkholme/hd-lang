@@ -1,3 +1,4 @@
+# expected: Copy string Clone helper stays linked instead of folding to a copy (#3069)
 # @dump: functions
 # @build: dev | release
 # The issue's program: `MemoryFile.read!` and `MemoryFile.dispose!`

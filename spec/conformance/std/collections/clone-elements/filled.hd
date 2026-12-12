@@ -1,0 +1,41 @@
+# test: filled clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.filled.clone-elements.
+# expect: test
+
+struct Token:
+    value: i32
+
+impl !Copy for Token
+
+impl Clone for Token:
+    fn clone(&self) -> Token:
+        Token { value: self.value + 1 }
+
+struct CopyToken:
+    value: i32
+
+impl Clone for CopyToken:
+    fn clone(&self) -> CopyToken:
+        CopyToken { value: self.value + 1 }
+
+tests:
+    use std.testing.assert_equal
+
+    it("filled with non-Copy elements"):
+        let mut result = List::[List[i32]].filled(2, [+7])
+        result[0].push(9)
+        assert_equal(result, [[+7, 9], [7]])
+
+    it("filled honors custom Clone even for an element with no counted fields"):
+        result := List::[Token].filled(3, Token { value: +5 })
+        assert_equal(result[0].value, +6)
+        assert_equal(result[1].value, +6)
+        assert_equal(result[2].value, +5)
+        empty := List::[Token].filled(0, Token { value: +5 })
+        assert_equal(empty.len(), 0)
+
+    it("filled honors a written Clone implementation on a Copy element"):
+        result := List::[CopyToken].filled(3, CopyToken { value: +5 })
+        assert_equal(result[0].value, +6)
+        assert_equal(result[1].value, +6)
+        assert_equal(result[2].value, +5)
