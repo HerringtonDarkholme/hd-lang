@@ -1,6 +1,7 @@
 # test: a closure over a value parameter holds the collection as passed
 # Spec 07 Copied And Shared Captures: fn.capture.copy.using-split, fn.capture.copy.value.
 # expect: test
+@derive(Clone)
 struct Bag:
     items: List[i32]
 
@@ -10,8 +11,8 @@ fn counter_of(items: List[i32]) -> fn() -> usize:
 fn bag_counter_of(bag: Bag) -> fn() -> usize:
     fn() -> usize: bag.items.len()
 
-fn kept[T < 'static & Copy](value: T) -> fn() -> T:
-    fn() -> T: value
+fn kept[T < 'static & Clone](value: T) -> fn() -> T:
+    fn() -> T: value.clone()
 
 fn binding_counter_of(items: List[i32]) -> fn() -> usize:
     held := items
@@ -22,24 +23,24 @@ tests:
 
     it("a closure over a list parameter is unaffected by a later push by the caller"):
         let mut items: List[i32] = [1]
-        count := counter_of(items)
+        count := counter_of(items.clone())
         items.push(2)
         assert_equal(count(), 1, reason="the closure holds the list as passed")
 
     it("a closure over a struct parameter holding a list is unaffected by a later push"):
         let mut bag = Bag { items: [1] }
-        count := bag_counter_of(bag)
+        count := bag_counter_of(bag.clone())
         bag.items.push(2)
         assert_equal(count(), 1, reason="the closure holds the struct as passed")
 
     it("a closure over a generic parameter holding a list is unaffected by a later push"):
         let mut items = [+1]
-        read := kept(items)
+        read := kept(items.clone())
         items.push(2)
         assert_equal(read().len(), 1, reason="the closure holds the value as passed")
 
     it("a closure over a binding of a list parameter is unaffected by a later push"):
         let mut items = [+1]
-        count := binding_counter_of(items)
+        count := binding_counter_of(items.clone())
         items.push(2)
         assert_equal(count(), 1, reason="the binding holds the list as passed")

@@ -70,13 +70,13 @@ tests:
         let mut log: List[i32] = []
         assert_equal(effectful(&mut log), 7, reason="first default result")
         assert_equal(effectful(&mut log), 7, reason="second default result")
-        assert_equal(log, [+1, +1], reason="each omitted argument evaluates its default")
+        assert_equal(&log, &[+1, +1], reason="each omitted argument evaluates its default")
         assert_equal(
             effectful(&mut log, value=.Some(+23)),
             23,
             reason="an explicit argument bypasses the default",
         )
-        assert_equal(log, [+1, +1], reason="the explicit call adds no effect")
+        assert_equal(&log, &[+1, +1], reason="the explicit call adds no effect")
 
     it("does not use a later parameter assignment for an earlier read"):
         assert_equal(changes_later(), 7, reason="the read before assignment sees the default")

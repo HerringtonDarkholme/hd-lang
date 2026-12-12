@@ -12,7 +12,7 @@ fn answer():
     +42
 
 fn head[T](items: List[T]):
-    items[0]
+    items.into_iter().next().expect("non-empty list")
 
 pub fn main() -> void $ Console:
     let n: i32 = first()
