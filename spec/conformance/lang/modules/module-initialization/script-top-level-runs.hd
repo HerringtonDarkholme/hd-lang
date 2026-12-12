@@ -5,8 +5,8 @@
 # expect-stdout: 3 boxes packed
 items := ["mug", "plate", "bowl"]
 println("packing ${items.len()} items")
-boxes := pack(items)
+boxes := pack(&items)
 println("${boxes} boxes packed")
 
-fn pack(items: List[string]) -> usize:
+fn pack(items: &List[string]) -> usize:
     items.len()
