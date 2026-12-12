@@ -8375,6 +8375,7 @@ lang/modules/module-initialization/init-constant-expression-overflow-is-an-error
 lang/functions/parameters/parameter-default-moves-an-earlier-list.hd	type	reject:move-out-of-place	lang/07-functions.md#r-fn.default.earlier-borrows
 std/collections/set-deque-and-heap-values/clones-of-unit-tuple-and-deque-collections-release-each-copy-once.hd	runtime	accept	std/collections.md#r-std-collections.map.clone
 lang/annotations/typed-derivation/walk-describe-and-build/every-build-borrows-one-variant-directory.hd	runtime	accept	lang/14-annotations.md#r-annot.build.variant-directory
+lang/references/conversions/a-counted-receiver-lent-to-self-is-released-once-wherever-it-is-held.hd	runtime	accept	lang/13-values-and-references.md#r-ref.convert.lend
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

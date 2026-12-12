@@ -1,0 +1,63 @@
+# test: a counted receiver lent to `&self` is released once wherever the method holds it
+# Rules: ref.convert.lend, ref.count.local.
+# A closure cannot capture `self` here (local-reference-escapes), so the
+# holders are a field, a tuple or list element, a payload, a binding, the
+# return value and a call's argument. The program must free `p` exactly once.
+# expect-stdout: 3 3 3 3 3 3 3 held
+use std.meta.inline
+
+struct Data:
+    n: i64
+    s: string
+
+struct View['a]:
+    data: &'a Data
+
+enum Held['a]:
+    Empty
+    One(&'a Data)
+
+@inline(.Never)
+fn hold(d: &Data) -> View:
+    View { data: d }
+
+impl Data:
+    # A field of a new value.
+    fn field(&self) -> View:
+        View { data: self }
+
+    # An element of a new tuple.
+    fn element(&self) -> (&Data, i64):
+        (self, 0)
+
+    # An element of a list, stored by its push.
+    fn listed(&self) -> List[&Data]:
+        [self]
+
+    # A variant's payload.
+    fn payload(&self) -> Held:
+        .One(self)
+
+    # A binding local, then a field.
+    fn bound(&self) -> View:
+        d := self
+        View { data: d }
+
+    # The return value.
+    fn itself(&self) -> &Data:
+        self
+
+    # An argument of a call that holds it.
+    fn passed(&self) -> View:
+        hold(self)
+
+pub fn main() -> void $ Console:
+    let p: *Data = box(Data { n: 3, s: "held" })
+    held := match p.payload():
+        .One(d) => d.n
+        .Empty => 0
+    println(
+        "${p.field().data.n} ${p.element()._0.n} ${p.listed()[0].n} $held "
+            + "${p.bound().data.n} ${View { data: p.itself() }.data.n} "
+            + "${p.passed().data.n} ${p.s}",
+    )

@@ -2647,6 +2647,19 @@ impl dyn InlineEnv + '_ {
     /// are then well typed. A parameter the call lends by kind takes the
     /// argument's type, as the call binds it. Any other difference keeps
     /// the call.
+    /// Whether call `c` of `body` lends its argument `k`: the callee's
+    /// instance takes it with no count ([`ProgramEnv::lends`]). An unknown
+    /// callee owns it.
+    fn lends_argument(&self, body: &Body, c: usize, k: u32) -> bool {
+        k < 64
+            && hd_tir::inline::known_call(body, c)
+                .and_then(|callee| match callee {
+                    Callee::Item { def, targs } => Some((def, targs)),
+                    Callee::TraitMethod { .. } => self.impl_target(&callee),
+                })
+                .is_some_and(|(def, targs)| self.lends(def, targs) & (1 << k) != 0)
+    }
+
     fn fits_call(&self, caller: &Body, c: usize, copy: &mut Body) -> bool {
         // Literal closures also reach this gate without callee preparation.
         // Every copied body must complete before cancellation can unwind it.
@@ -2692,7 +2705,9 @@ impl dyn InlineEnv + '_ {
             }
             if lends_by_kind(pool, arg, want) {
                 copy.local_ty[l] = arg;
-                keep_parameter_kind(pool, copy, l);
+                keep_parameter_kind(pool, copy, l, &|body, call, k| {
+                    self.lends_argument(body, call, k)
+                });
                 rebound = true;
             } else if !fits(Some(arg), want) {
                 return false;
@@ -3237,10 +3252,24 @@ fn captured_read_args(body: &Body, call: usize) -> u64 {
 /// that parameter counted. Its whole reads and the binding locals they
 /// fill must follow the argument's kind too; otherwise ownership sees a
 /// `&mut T` read of a `*mut T` local and inserts a page-table count.
-fn keep_parameter_kind(pool: &InternPool, copy: &mut Body, param: usize) {
-    let mut locals = vec![false; copy.local_ty.len()];
-    locals[param] = true;
-    let mut values = vec![false; copy.len()];
+///
+/// The kind follows a read only into a destination that lends it: a
+/// place's root, an argument the callee's instance is lent (`lent`, per
+/// call and argument), or a binding local, whose own reads follow the
+/// same rule. A destination that holds the read keeps the declared kind:
+/// a field, element or payload of a new value, an argument the callee
+/// owns, a store into any other place, a block's value and so a return
+/// value. That destination's type is a local reference, which its drop
+/// releases as one, so the read takes the page-table count that release
+/// matches; at the argument's kind it would take an object count no drop
+/// gives back. A copy has no closure (`hd_tir::inline`), so nothing
+/// captures it.
+fn keep_parameter_kind(
+    pool: &InternPool,
+    copy: &mut Body,
+    param: usize,
+    lent: &dyn Fn(&Body, usize, u32) -> bool,
+) {
     let mut stores = vec![0u32; copy.local_ty.len()];
     for (data, &tag) in copy.data.iter().zip(&copy.tags) {
         let word = data[0];
@@ -3248,9 +3277,35 @@ fn keep_parameter_kind(pool: &InternPool, copy: &mut Body, param: usize) {
             stores[(word & !place::BARE_LOCAL) as usize] += 1;
         }
     }
+    let binding = |i: usize| {
+        let word = copy.data[i][0];
+        copy.tags[i] == Tag::Store
+            && word & place::BARE_LOCAL != 0
+            && stores[(word & !place::BARE_LOCAL) as usize] == 1
+    };
+    let mut held = vec![false; copy.len()];
+    let mut operands = Vec::new();
+    for i in 0..copy.len() {
+        hd_tir::own::operands(copy, i, &mut operands);
+        for o in &operands {
+            let lends = match o.role {
+                hd_tir::ir::Role::Lend | hd_tir::ir::Role::Dropped => true,
+                hd_tir::ir::Role::Arg(k) => copy.tags[i].is_call() && lent(copy, i, k),
+                hd_tir::ir::Role::Consume => binding(i),
+                hd_tir::ir::Role::Tail => false,
+            };
+            if !lends && let Some(slot) = held.get_mut(o.value as usize) {
+                *slot = true;
+            }
+        }
+    }
+    let mut locals = vec![false; copy.local_ty.len()];
+    locals[param] = true;
+    let mut values = vec![false; copy.len()];
     for i in 0..copy.len() {
         if let Some(local) = copy.local_read(i)
             && locals[local.idx()]
+            && !held[i]
         {
             let kind = copy.local_ty[local.idx()];
             if copy.ty[i] == kind || lends_by_kind(pool, kind, copy.ty[i]) {
@@ -3806,7 +3861,8 @@ mod tests {
 
     /// A counted parameter flows through the unique binding local of an
     /// already-inlined method. A local with another write stays local:
-    /// changing it would make that unrelated write ill typed.
+    /// changing it would make that unrelated write ill typed, and the read
+    /// it holds keeps the local kind its drop releases.
     #[test]
     fn parameter_kind_follows_only_unique_binding_stores() {
         let pool = InternPool::new();
@@ -3841,12 +3897,15 @@ mod tests {
         ];
         body.ty = vec![local, Ty::VOID, local, Ty::VOID, local, Ty::VOID];
 
-        keep_parameter_kind(&pool, &mut body, 0);
+        keep_parameter_kind(&pool, &mut body, 0, &|_, _, _| false);
 
         assert_eq!(body.ty[0], counted);
         assert_eq!(body.local_ty[1], counted);
-        assert_eq!(body.ty[2], counted);
         assert_eq!(body.local_ty[2], local, "two writes keep the declared kind");
+        assert_eq!(
+            body.ty[2], local,
+            "a read the other local holds keeps it too"
+        );
         assert_eq!(body.ty[4], local, "the unrelated read stays local");
     }
 
