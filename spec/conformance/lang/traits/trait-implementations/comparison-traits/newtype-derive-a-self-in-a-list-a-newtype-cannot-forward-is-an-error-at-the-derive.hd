@@ -1,0 +1,12 @@
+# test: newtype derive a self in a list a newtype cannot forward is an error at the derive
+# Spec lang/09-traits.md: trait.derive.newtype.self-error.
+
+trait Spread:
+    fn spread(self) -> List[Self]
+
+impl Spread for i32:
+    fn spread(self) -> List[i32]:
+        [self, self + 1]
+
+@derive(Spread) # diagnostic: newtype-derivation-self
+type Level(i32)

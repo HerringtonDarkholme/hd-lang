@@ -324,7 +324,7 @@ impl Forwarder {
     /// (`trait.derive.newtype.self-error`).
     fn position_message(&self, ck: &Ck<'_, '_>, at: Ty) -> String {
         format!(
-            "`{}` has `{}` where a newtype forwards only the receiver, Self, &Self, Self?, Result[Self, E] and List[Self]",
+            "`{}` has `{}` where a newtype forwards only the receiver, Self, &Self, Self? and Result[Self, E]",
             ck.cx.names.display_name(self.tm),
             ck.show(at)
         )

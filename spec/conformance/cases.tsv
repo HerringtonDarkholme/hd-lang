@@ -2343,6 +2343,7 @@ lang/annotations/typed-derivation/walkers-describers-and-sources/generic-data-me
 lang/annotations/typed-derivation/walkers-describers-and-sources/generic-member-call.hd	type	reject:generic-member-call	lang/14-annotations.md#r-annot.walker.generic-member-hook-call
 lang/traits/trait-implementations/comparison-traits/newtype-derivation-self.hd	type	reject:newtype-derivation-self	lang/09-traits.md#r-trait.derive.newtype.self-error
 lang/traits/trait-implementations/comparison-traits/newtype-derive-a-self-in-a-map-key-a-newtype-cannot-forward-is-an-error-at-the-derive.hd	type	reject:newtype-derivation-self	lang/09-traits.md#r-trait.derive.newtype.self-error
+lang/traits/trait-implementations/comparison-traits/newtype-derive-a-self-in-a-list-a-newtype-cannot-forward-is-an-error-at-the-derive.hd	type	reject:newtype-derivation-self	lang/09-traits.md#r-trait.derive.newtype.self-error
 lang/annotations/typed-derivation/facts/type-level-fact-without-template.hd	type	accept	lang/14-annotations.md#r-annot.fact.type-level-decorator
 lang/annotations/typed-derivation/handles/structure-variant-mismatch.hd	runtime	panic:structure-variant-mismatch	lang/14-annotations.md#r-annot.handle.get.variant
 lang/annotations/typed-derivation/handles/structure-variant-mismatch-through-a-borrowed-target.hd	runtime	panic:structure-variant-mismatch	lang/14-annotations.md#r-annot.handle.get.variant
