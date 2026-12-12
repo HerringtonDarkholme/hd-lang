@@ -52,7 +52,7 @@ fn compile(node: &Node, program: &mut List[Inst]) -> void:
             program.push(Inst.Save(2 * index + 1))
         .Concat(items) =>
             for item in items:
-                compile(&item, program)
+                compile(item, program)
         .Alternate(branches) =>
             let mut jumps: List[usize] = []
             let index: usize = 0
@@ -192,9 +192,10 @@ fn run(program: &List[Inst], hay: &Haystack, from: usize, slot_count: usize) -> 
             next_index = index + 1
         here := half(index, size, slot_count)
         there := half(next_index, size, slot_count)
-        for pc in current:
-            inst := program[pc]
-            if inst_done(&inst):
+        for pc_ref in &*current:
+            pc := *pc_ref
+            inst := &program[pc]
+            if inst_done(inst):
                 found = []
                 let slot: usize = 0
                 while slot < slot_count:
@@ -260,7 +261,7 @@ fn inst_done(inst: &Inst) -> bool:
         .Done => true
         _ => false
 
-fn inst_accepts(inst: Inst, c: char) -> bool:
+fn inst_accepts(inst: &Inst, c: char) -> bool:
     match inst:
         .Char(value) => c == value
         .AnyChar => c != '\n'
@@ -342,10 +343,10 @@ fn push_frame(stack: &mut List[*Frame], top: usize, frame: *Frame) -> usize:
         stack.push(frame)
     top + 1
 
-fn class_matches(items: List[ClassItem], negated: bool, c: char) -> bool:
+fn class_matches(items: &List[ClassItem], negated: bool, c: char) -> bool:
     let hit = false
     for item in items:
-        if item_matches(item, c):
+        if item_matches(*item, c):
             hit = true
             break
     hit != negated
@@ -387,7 +388,7 @@ fn gen_alternation(c: &mut Choices, depth: usize, names: &mut List[string]) -> *
         branches.push(branch.node.clone())
         texts.push(branch.text)
     if count == 1:
-        return box(Built { node: branches[0], text: texts[0] })
+        return box(Built { node: branches.remove(0), text: texts[0] })
     box(Built { node: Node.Alternate(branches), text: texts.join("|") })
 
 fn gen_concat(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built:
@@ -401,7 +402,7 @@ fn gen_concat(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built
     if count == 0:
         return box(Built { node: Node.Empty, text: "" })
     if count == 1:
-        return box(Built { node: items[0], text: text })
+        return box(Built { node: items.remove(0), text: text })
     box(Built { node: Node.Concat(items), text: text })
 
 fn gen_repeat(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built:
@@ -468,7 +469,7 @@ fn gen_atom(c: &mut Choices, depth: usize, names: &mut List[string]) -> *Built:
             items.push(Node.Literal(value))
             text = text + literal_text(value)
         if count == 1:
-            return box(Built { node: items[0], text: text })
+            return box(Built { node: items.remove(0), text: text })
         return box(Built { node: Node.Concat(items), text: text })
     if kind == 5:
         return box(Built { node: Node.AnyChar, text: "." })
@@ -550,7 +551,7 @@ fn template_text(pieces: &List[Piece]) -> string:
         parts.push(piece_text(piece))
     parts.join("")
 
-fn piece_text(piece: Piece) -> string:
+fn piece_text(piece: &Piece) -> string:
     match piece:
         .Literal(literal) => literal
         .Dollar => "\$\$"
@@ -694,7 +695,7 @@ fn old_expand(
         parts.push(old_piece(hay, slots, names, piece))
     parts.join("")
 
-fn old_piece(hay: &Haystack, slots: &List[usize?], names: &List[string], piece: Piece) -> string:
+fn old_piece(hay: &Haystack, slots: &List[usize?], names: &List[string], piece: &Piece) -> string:
     match piece:
         .Literal(literal) => literal
         .Dollar => "\$"
@@ -749,14 +750,14 @@ fn new_groups(groups: Captures) -> string:
     shown.join(",")
 
 # A case from a pattern's tree, for the hand-picked shapes below.
-fn fixed(node: Node, pattern: string, names: List[string], text: string) -> *Case:
+fn fixed(node: &Node, pattern: string, names: &List[string], text: string) -> *Case:
     pieces := [Piece.Literal("<"), Piece.Index(1), Piece.Literal(">")]
     box(
         Case {
             pattern: pattern,
             text: text,
             template: "<\${1}>",
-            expected: old_summary(&node, &names, text, &pieces),
+            expected: old_summary(node, names, text, &pieces),
         },
     )
 
@@ -765,7 +766,7 @@ fn lit(text: string) -> Node:
     for c in text.chars():
         items.push(Node.Literal(c))
     if items.len() == 1:
-        return items[0]
+        return items.remove(0)
     Node.Concat(items)
 
 fn cat(items: List[Node]) -> Node:
@@ -798,138 +799,143 @@ tests:
         g := ["", ""]
         n := [""]
         cases := [
-            fixed(lit("abcd"), "abcd", n, many("abc", 200, "abcd")),
-            fixed(lit("abcd"), "abcd", n, many("abc", 200, "ab")),
-            fixed(lit("abab"), "abab", n, "abababababcabab"),
-            fixed(lit("aaa"), "aaa", n, "aaaaaaa"),
-            fixed(lit("ab"), "ab", n, many("ab", 50, "a")),
-            fixed(lit("é😀"), "é😀", n, "éé😀😀é😀é"),
-            fixed(alt([lit("é€"), lit("éx")]), "é€|éx", n, "éé€éxé"),
-            fixed(alt([lit("€a"), lit("😀a")]), "€a|😀a", n, "€😀a€a"),
-            fixed(cat([range('€', '€'), Node.Literal('a')]), "[€]a", n, "€€a €b"),
-            fixed(rep(range('é', '€'), 1, .None), "[é-€]+", n, "a€é b😀 ߿ࠀ"),
-            fixed(rep(range('߿', '𐀀'), 1, .None), "[߿-𐀀]+", n, "a߿ ࠀ€ \u{ffff}𐀀𐀁"),
-            fixed(lit("a\nb"), "a\\nb", n, "ab a\nb\na\n\nb"),
+            fixed(&lit("abcd"), "abcd", &n, many("abc", 200, "abcd")),
+            fixed(&lit("abcd"), "abcd", &n, many("abc", 200, "ab")),
+            fixed(&lit("abab"), "abab", &n, "abababababcabab"),
+            fixed(&lit("aaa"), "aaa", &n, "aaaaaaa"),
+            fixed(&lit("ab"), "ab", &n, many("ab", 50, "a")),
+            fixed(&lit("é😀"), "é😀", &n, "éé😀😀é😀é"),
+            fixed(&alt([lit("é€"), lit("éx")]), "é€|éx", &n, "éé€éxé"),
+            fixed(&alt([lit("€a"), lit("😀a")]), "€a|😀a", &n, "€😀a€a"),
+            fixed(&cat([range('€', '€'), Node.Literal('a')]), "[€]a", &n, "€€a €b"),
+            fixed(&rep(range('é', '€'), 1, .None), "[é-€]+", &n, "a€é b😀 ߿ࠀ"),
+            fixed(&rep(range('߿', '𐀀'), 1, .None), "[߿-𐀀]+", &n, "a߿ ࠀ€ \u{ffff}𐀀𐀁"),
+            fixed(&lit("a\nb"), "a\\nb", &n, "ab a\nb\na\n\nb"),
             fixed(
-                cat([Node.Literal('a'), rep(Node.AnyChar, 0, .Some(3)), lit("zz")]),
+                &cat([Node.Literal('a'), rep(Node.AnyChar, 0, .Some(3)), lit("zz")]),
                 "a.{0,3}zz",
-                n,
+                &n,
                 many("a", 40, "é😀zz a\nzz abczz abcdzz"),
             ),
             fixed(
-                cat([rep(Node.AnyChar, 1, .Some(2)), lit("zz")]),
+                &cat([rep(Node.AnyChar, 1, .Some(2)), lit("zz")]),
                 ".{1,2}zz",
-                n,
+                &n,
                 "é😀zz😀😀zzézz zzzz",
             ),
             fixed(
-                cat([rep(range('a', 'z'), 1, .None), lit("zzz")]),
+                &cat([rep(range('a', 'z'), 1, .None), lit("zzz")]),
                 "[a-z]+zzz",
-                n,
+                &n,
                 many("ab ", 100, "abzzz zz"),
             ),
             fixed(
-                cat([rep(range('a', 'z'), 1, .None), lit("zzz")]),
+                &cat([rep(range('a', 'z'), 1, .None), lit("zzz")]),
                 "[a-z]+zzz",
-                n,
+                &n,
                 many("abz ", 100, ""),
             ),
             fixed(
-                cat([group(alt([lit("foo"), lit("foobar")])), lit("baz")]),
+                &cat([group(alt([lit("foo"), lit("foobar")])), lit("baz")]),
                 "(foo|foobar)baz",
-                g,
+                &g,
                 "foobaz foobarbaz foobarba foo fooba",
             ),
             fixed(
-                cat([alt([lit("ab"), lit("cd")]), lit("ef")]),
+                &cat([alt([lit("ab"), lit("cd")]), lit("ef")]),
                 "(?:ab|cd)ef",
-                n,
+                &n,
                 "abcdabefcdcdef",
             ),
-            fixed(cat([Node.Begin, lit("abc")]), "^abc", n, "abcabc"),
-            fixed(cat([Node.Begin, lit("abc")]), "^abc", n, "xabcabc"),
-            fixed(cat([lit("abc"), Node.End]), "abc\$", n, "abcabc"),
-            fixed(cat([rep(Node.Literal('x'), 0, .None), lit("abc")]), "x*abc", n, "xxabcxabc ab"),
-            fixed(rep(group(lit("abc")), 0, .Some(1)), "(abc)?", g, "abcab"),
-            fixed(alt([rep(Node.Literal('a'), 0, .None), Node.Literal('b')]), "a*|b", n, "bbaab"),
+            fixed(&cat([Node.Begin, lit("abc")]), "^abc", &n, "abcabc"),
+            fixed(&cat([Node.Begin, lit("abc")]), "^abc", &n, "xabcabc"),
+            fixed(&cat([lit("abc"), Node.End]), "abc\$", &n, "abcabc"),
             fixed(
-                cat([rep(range('é', '😀'), 1, .None), Node.Literal('a')]),
+                &cat([rep(Node.Literal('x'), 0, .None), lit("abc")]),
+                "x*abc",
+                &n,
+                "xxabcxabc ab",
+            ),
+            fixed(&rep(group(lit("abc")), 0, .Some(1)), "(abc)?", &g, "abcab"),
+            fixed(&alt([rep(Node.Literal('a'), 0, .None), Node.Literal('b')]), "a*|b", &n, "bbaab"),
+            fixed(
+                &cat([rep(range('é', '😀'), 1, .None), Node.Literal('a')]),
                 "[é-😀]+a",
-                n,
+                &n,
                 "éé😀a😀b éa a",
             ),
             fixed(
-                cat([Node.Class([ClassItem.Range('a', 'a')], true), Node.Literal('b')]),
+                &cat([Node.Class([ClassItem.Range('a', 'a')], true), Node.Literal('b')]),
                 "[^a]b",
-                n,
+                &n,
                 "éb😀bab\nb bb",
             ),
             fixed(
-                cat([rep(digits(), 1, .None), Node.Literal('.'), rep(digits(), 1, .None)]),
+                &cat([rep(digits(), 1, .None), Node.Literal('.'), rep(digits(), 1, .None)]),
                 "\\d+\\.\\d+",
-                n,
+                &n,
                 "1.2 3. .4 55.66 7..8",
             ),
             fixed(
-                cat([rep(Node.Literal('a'), 3, .Some(3)), Node.Literal('b')]),
+                &cat([rep(Node.Literal('a'), 3, .Some(3)), Node.Literal('b')]),
                 "a{3}b",
-                n,
+                &n,
                 "aaab aab aaaab",
             ),
             fixed(
-                cat([rep(lit("ab"), 2, .None), Node.Literal('c')]),
+                &cat([rep(lit("ab"), 2, .None), Node.Literal('c')]),
                 "(?:ab){2,}c",
-                n,
+                &n,
                 "ababc abababc abc ababab",
             ),
-            fixed(alt([Node.Literal('a'), lit("ab"), lit("abc")]), "a|ab|abc", n, "xabcab"),
+            fixed(&alt([Node.Literal('a'), lit("ab"), lit("abc")]), "a|ab|abc", &n, "xabcab"),
             fixed(
-                cat([rep(word(), 1, .Some(4)), lit("-99")]),
+                &cat([rep(word(), 1, .Some(4)), lit("-99")]),
                 "\\w{1,4}-99",
-                n,
+                &n,
                 "word-1 word-99 w-99 abcdef-99 -99",
             ),
             fixed(
-                cat([group(alt([Node.Literal('a'), Node.Literal('b')])), Node.Literal('c')]),
+                &cat([group(alt([Node.Literal('a'), Node.Literal('b')])), Node.Literal('c')]),
                 "(a|b)c",
-                g,
+                &g,
                 "acbcccac",
             ),
-            fixed(Node.Empty, "", n, "aé"),
-            fixed(Node.Begin, "^", n, "ab"),
-            fixed(Node.End, "\$", n, "ab"),
-            fixed(cat([Node.Literal('a'), Node.End]), "a\$", n, "aaa"),
+            fixed(&Node.Empty, "", &n, "aé"),
+            fixed(&Node.Begin, "^", &n, "ab"),
+            fixed(&Node.End, "\$", &n, "ab"),
+            fixed(&cat([Node.Literal('a'), Node.End]), "a\$", &n, "aaa"),
             fixed(
-                cat([lit("ab"), rep(Node.AnyChar, 0, .None), lit("cd")]),
+                &cat([lit("ab"), rep(Node.AnyChar, 0, .None), lit("cd")]),
                 "ab.*cd",
-                n,
+                &n,
                 "ab ab\ncd abxcd cd",
             ),
             fixed(
-                cat([Node.Literal('-'), rep(cat([lit("ab"), Node.AnyChar]), 0, .Some(1))]),
+                &cat([Node.Literal('-'), rep(cat([lit("ab"), Node.AnyChar]), 0, .Some(1))]),
                 "-(?:ab.)?",
-                n,
+                &n,
                 "- -ab -abx",
             ),
             fixed(
-                cat(
+                &cat(
                     [
                         Node.Literal('-'),
                         rep(alt([lit("ab"), cat([lit("abc"), Node.AnyChar])]), 0, .None),
                     ],
                 ),
                 "-(?:ab|abc.)*",
-                n,
+                &n,
                 "--x -abc -abcd",
             ),
             fixed(
-                cat([rep(Node.Literal('x'), 0, .Some(2)), lit("ab")]),
+                &cat([rep(Node.Literal('x'), 0, .Some(2)), lit("ab")]),
                 "x{0,2}ab",
-                n,
+                &n,
                 "xxxxxxab xab",
             ),
             fixed(
-                cat(
+                &cat(
                     [
                         rep(Node.AnyChar, 0, .Some(1)),
                         Node.Literal('a'),
@@ -938,7 +944,7 @@ tests:
                     ],
                 ),
                 ".?ab(?:c|d)",
-                n,
+                &n,
                 "xabc xabd ab abe",
             ),
         ]
@@ -947,7 +953,7 @@ tests:
         jump := cat([rep(Node.AnyChar, 1, .Some(3)), lit("zz")])
         for body in ["😀😀ééé", "éééééé", "é😀😀", "😀é😀"]:
             for gap in ["", "a", "ab", "abc"]:
-                case := fixed(jump, ".{1,3}zz", n, "xxxxxxxxxxxxxxxx" + body + gap + "zz x😀zz")
+                case := fixed(&jump, ".{1,3}zz", &n, "xxxxxxxxxxxxxxxx" + body + gap + "zz x😀zz")
                 assert_equal(new_summary(case), case.expected, reason=case.text)
         for case in cases:
             assert_equal(new_summary(case), case.expected, reason=case.pattern)

@@ -18,7 +18,7 @@ fn consume!(rx: Receiver[i32], log: *mut List[string]) -> void:
             .None => return
 
 fn position(log: &List[string], entry: string) -> usize:
-    log.index_of(entry).expect("every entry is logged")
+    log.index_of(&entry).expect("every entry is logged")
 
 pub fn main!() -> void $ Console:
     let (tx, rx) = channel::[i32](capacity=1)

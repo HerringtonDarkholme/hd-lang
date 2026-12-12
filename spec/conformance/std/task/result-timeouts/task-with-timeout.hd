@@ -24,7 +24,7 @@ impl Http for DelayedHttp:
         if self.attempts.len() == 1:
             let mut pending = self.wait
             pending!()
-        .Ok(Response { status: .Created, url: .Some(request.url) })
+        .Ok(Response { status: .Created, url: .Some(request.url.clone()) })
 
 pub fn main!() -> void $ Console + Clock:
     let slow: Suspend[void] = wait()

@@ -21,7 +21,7 @@ fn read_all![R < Read](source: &mut R) -> Result[List[u8], IoError]:
         out.extend(chunk)
     .Ok(out)
 
-fn encode!(data: List[u8], format: Format) -> List[u8]:
+fn encode!(data: &List[u8], format: Format) -> List[u8]:
     let mut encoder = Encoder::new(Cursor::new([]), format, Level::best())
     let at: usize = 0
     while at < data.len():
@@ -36,10 +36,10 @@ tests:
     it("an encoder's stream decodes, for every format"):
         data := text(150000)
         for format in [Format.Deflate, Format.Zlib, Format.Gzip]:
-            packed := encode!(data, format)
-            assert(decompress(packed, format, 200000) == .Ok(data), "decompress")
+            packed := encode!(&data, format)
+            assert(decompress(packed.clone(), format, 200000) == .Ok(data.clone()), "decompress")
             let mut decoder = Decoder::new(Cursor::new(packed), format)
-            assert(read_all!(&mut decoder) == .Ok(data), "Decoder")
+            assert(read_all!(&mut decoder) == .Ok(data.clone()), "Decoder")
 
     it("a flush makes everything written so far readable"):
         let mut encoder = Encoder::new(Cursor::new([]), .Zlib)
@@ -51,7 +51,7 @@ tests:
 
     it("a decoder reads every gzip member"):
         one := compress(text(3000), .Gzip)
-        let mut decoder = Decoder::new(Cursor::new([one..., one..., one...]), .Gzip)
+        let mut decoder = Decoder::new(Cursor::new([one.clone()..., one.clone()..., one...]), .Gzip)
         assert(
             read_to_end!(&mut decoder) == .Ok([text(3000)..., text(3000)..., text(3000)...]),
             "three members",

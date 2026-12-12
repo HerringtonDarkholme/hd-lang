@@ -230,7 +230,6 @@ std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081	node@opti
 std/collections/uniqlist/uniq-list-reserve-overflow.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqmap/uniq-map-basic-api.hd	#3081	node@dev	#3059 migration: unknown-method
 std/collections/uniqmap/uniq-map-basic-api.hd	#3081	node@optimized	#3059 migration: unknown-method
-std/compress/streams/encoder-and-decoder.hd	#3076		#3059 migration: use-of-moved-value
 std/console/buffer-console/console-struct-fake-ref.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/console/buffer-console/console-struct-fake-ref.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/console/custom-providers/console-error-line-default.hd	#3076		#3059 migration: move-out-of-place
@@ -245,9 +244,6 @@ std/console/standard-error/eprintln-error-line.hd	#3076	node@optimized	#3059 mig
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3081	node@dev	#3059 migration: stdout
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3081	node@optimized+checked	#3059 migration: stdout
 std/crypto-cipher/gcm.hd	#3076		#3059 migration: use-of-moved-value
-std/crypto/streaming/digest-sha256-properties.hd	#3081		#3059 migration: type-mismatch
-std/encoding/base64/encoding-properties.hd	#3081	node@dev	#3059 migration: not-callable
-std/encoding/base64/encoding-properties.hd	#3081	node@optimized	#3059 migration: not-callable
 std/error/root-cause-and-find/error-root-cause.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/fs/file-system-errors/entry-kind-hash.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/fs/file-system-errors/entry-kind-hash.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
@@ -268,23 +264,13 @@ std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	#3076	node@dev	#3059 
 std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	#3081	node@dev	#3059 migration: internal-error
 std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	#3081	node@optimized	#3059 migration: internal-error
-std/hash/bytes-written/hash-bytes-result.hd	#3076	node@dev	#3059 migration: invalid-assignment-target
-std/hash/bytes-written/hash-bytes-result.hd	#3076	node@optimized	#3059 migration: invalid-assignment-target
-std/hash/default-hasher/hasher-write-methods.hd	#3081		#3059 migration: type-mismatch
-std/hash/default-hasher/map-index-groups-keep-order-and-lookups.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/hash/default-hasher/map-index-groups-keep-order-and-lookups.hd	#3081	node@optimized	#3059 migration: type-mismatch
-std/hash/default-hasher/map-many-string-keys.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/hash/default-hasher/map-many-string-keys.hd	#3081	node@optimized	#3059 migration: type-mismatch
-std/hash/default-hasher/per-map-seeds-preserve-public-map-behavior.hd	#3081		#3059 migration: type-mismatch
-std/hash/tuple-hashing/tuple-rest-map-key.hd	#3081		#3059 migration: type-mismatch
+std/hash/tuple-hashing/tuple-rest-map-key.hd	#3081		Map insertion/index still requires Copy for a rest-tuple key containing !Copy List (#3059 std key-bound follow-up)
 std/host/environment/host-shared-error.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/host/environment/host-shared-error.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
-std/host/map-providers/map-args-env.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/host/map-providers/map-args-env.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
+std/host/map-providers/map-args-env.hd	#3076	node@dev	Collect internally copies non-Copy ScriptedArgs from the context provider (Read copy of ScriptedArgs)
+std/host/map-providers/map-args-env.hd	#3076	node@optimized	Collect internally copies non-Copy ScriptedArgs from the context provider (Read copy of ScriptedArgs)
 std/host/map-sys/map-sys.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/host/map-sys/map-sys.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
-std/host/plain-reads/host-args-env.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/host/plain-reads/host-args-env.hd	#3081	node@optimized	#3059 migration: type-mismatch
 std/host/system-reads/instance-locations.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/host/system-reads/instance-locations.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/host/user-directories/directory-root-dialects.hd	#3081	node@dev	#3059 migration: runtime-exit
@@ -368,9 +354,6 @@ std/process/inherited-standard-streams/scripted-status.hd	#3076	node@dev	#3059 m
 std/process/inherited-standard-streams/scripted-status.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/process/scripted-process/process-scripted-received.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/process/scripted-process/process-scripted-received.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3081		#3059 migration: type-mismatch
-std/regex/searching/regex-prefilter-matches-plain-vm.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/regex/searching/regex-prefilter-matches-plain-vm.hd	#3081	node@optimized	#3059 migration: type-mismatch
 std/remote/homes/a-factory-runs-for-each-call.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/remote/homes/a-factory-runs-for-each-call.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/remote/homes/a-fixed-home-accepts-each-call-record.hd	#3076		#3059 migration: move-out-of-place
@@ -389,11 +372,7 @@ std/remote/workers/a-large-reply-comes-back-whole.hd	#3076		#3059 migration: use
 std/remote/workers/worker-answer-refuses-other-builds-and-invalid-closures.hd	#3076		#3059 migration: use-of-moved-value
 std/serde/map-keys/serde-map-key-round-trip.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
 std/serde/map-keys/serde-map-key-round-trip.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
-std/simd/memory/simd-load-or-at-usize-max-is-all-fill.hd	#3081	node@dev	#3059 migration: unknown-method
-std/simd/memory/simd-load-or-at-usize-max-is-all-fill.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
-std/task/channels/channel-full-blocks-sender.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/task/channels/channel-full-blocks-sender.hd	#3081	node@optimized	#3059 migration: type-mismatch
 std/task/fallback/task-fallback.hd	#3076		#3059 migration: move-out-of-place
 std/task/map-join/task-all-list-empty.hd	#3076		#3059 migration: use-of-moved-value
 std/task/map-join/task-all-list-order.hd	#3076	node@dev	#3059 migration: move-out-of-place
@@ -405,22 +384,13 @@ std/task/map-join/task-map-all.hd	#3076	node@optimized	#3059 migration: move-out
 std/task/policy-layers/task-layer-tuple-order.hd	#3076		#3059 migration: move-out-of-place
 std/task/policy-layers/task-layer-user-polymorphic.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/task/policy-layers/task-layer-user-polymorphic.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-std/task/result-timeouts/task-with-timeout.hd	#3076		#3059 migration: move-out-of-place
+std/task/result-timeouts/task-with-timeout.hd	#3076		SelectiveRetry Layer still requires Copy success/error payloads; Response and HttpError are !Copy
 std/task/retry-with-backoff/retry-with-backoff.hd	#3076		#3059 migration: move-out-of-place
 std/task/retry-with-backoff/task-retry-policy.hd	#3076	node@dev	#3059 migration: move-out-of-place
 std/task/retry-with-backoff/task-retry-policy.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 std/task/retry/task-retry-when.hd	#3076		#3059 migration: move-out-of-place
-std/task/timeout/timeout-cleanup-cancel-first.hd	#3076		#3059 migration: conflicting-access
-std/task/timeout/timeout-cleanup-kept-deadline.hd	#3076	node@dev	#3059 migration: conflicting-access
-std/task/timeout/timeout-cleanup-kept-deadline.hd	#3076	node@optimized	#3059 migration: conflicting-access
-std/testing/derived-arbitrary/derived-arbitrary-recursive-members.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/text/string-methods/text-properties.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/text/string-methods/text-properties.hd	#3081	node@optimized	#3059 migration: type-mismatch
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3081		#3059 migration: internal-error
 std/time/checked-arithmetic-and-order/values.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/time/checked-arithmetic-and-order/values.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/time/clock/a-cancelled-cleanup-scope-releases-a-moved-temporary-once.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
-std/time/clock/a-cancelled-cleanup-scope-releases-a-moved-temporary-once.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
-std/time/clock/a-point-cancelled-after-an-earlier-point-releases-none-of-its-temporaries.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	wasmtime@dev	#3059 migration: runtime-exit
