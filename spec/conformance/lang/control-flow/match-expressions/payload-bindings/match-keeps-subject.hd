@@ -1,9 +1,9 @@
-# test: matching does not transfer ownership, so the subject and its payload stay usable after the match
+# test: matching a borrowed subject leaves it and its payload usable after the match
 # Spec 06 Payload Bindings: flow.match.no-ownership-copied.
 enum Bag:
     Items(values: List[i32])
 
-fn count(bag: Bag) -> usize:
+fn count(bag: &Bag) -> usize:
     match bag:
         .Items(values) => values.len()
 
@@ -12,5 +12,5 @@ tests:
 
     it("the subject is still whole after two matches"):
         bag := Bag.Items([+1, +2])
-        assert_equal(count(bag), 2, reason="first match")
-        assert_equal(count(bag), 2, reason="second match on the same value")
+        assert_equal(count(&bag), 2, reason="first match")
+        assert_equal(count(&bag), 2, reason="second match on the same value")

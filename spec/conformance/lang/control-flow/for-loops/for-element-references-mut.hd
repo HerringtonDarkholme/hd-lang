@@ -7,6 +7,6 @@ tests:
         let mut scores = [+1, 2, 3]
         for score in &mut scores:
             *score += 10
-        assert_equal(scores, [+11, 12, 13], reason="every element changed in place")
+        assert_equal(&scores, &[+11, 12, 13], reason="every element changed in place")
         scores.push(14)
         assert_equal(scores.len(), 4, reason="the loop's pin ended with the loop")

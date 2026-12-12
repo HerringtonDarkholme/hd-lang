@@ -5,7 +5,7 @@ fn first_row_total(rows: List[List[i32]], limit: i32) -> i32:
     let row = 0
     while true:
         let total = +0
-        for value in rows[row]:
+        for value in &rows[row]:
             if value < 0:
                 break
             total = total + value

@@ -7,6 +7,7 @@
 # expect-stdout: 17
 # expect-stdout: 19
 
+@derive(Clone)
 struct Small:
     n: i32
 
@@ -26,7 +27,7 @@ struct OtherHeap:
 fn relay[T](value: T) -> T:
     value
 
-fn fallback[T](value: T, other: T = value) -> T:
+fn fallback[T < Clone](value: T, other: T = value.clone()) -> T:
     other
 
 pub fn main() -> void $ Console:

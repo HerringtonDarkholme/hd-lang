@@ -30,6 +30,10 @@ pub fn mutation_targets(
     let table = instances.table;
     let mut targets = HashSet::default();
     let mut seen = HashSet::default();
+    // A concrete type's targets are the same from every body, so each is
+    // expanded once per program: a chain of generic instances over one
+    // field chain (a `List` per level) walks it once, not once per body.
+    let mut expanded = HashSet::default();
     for id in instances.order {
         if matches!(table.sub[id.idx()], Sub::Adapter) {
             continue;
@@ -47,7 +51,7 @@ pub fn mutation_targets(
             args,
             b,
         };
-        scan.mutation_targets(&mut targets);
+        scan.mutation_targets(&mut expanded, &mut targets);
     }
     Some(targets)
 }
@@ -77,7 +81,7 @@ impl Scan<'_> {
     /// Adds every type whose existing heap object this body can write: a
     /// mutable counted reference's target, and a reassignable local whose
     /// cell a counted reference can keep.
-    fn mutation_targets(&self, out: &mut HashSet<Ty>) {
+    fn mutation_targets(&self, seen: &mut HashSet<Ty>, out: &mut HashSet<Ty>) {
         let b = self.b;
         let mut writes = vec![0u32; b.local_ty.len()];
         for i in 0..b.len() {
@@ -87,9 +91,8 @@ impl Scan<'_> {
                 writes[local.idx()] += 1;
             }
         }
-        let mut seen = HashSet::default();
         for &t in b.ty.iter().chain(&b.local_ty) {
-            self.mutation_type(self.sub(t), &mut seen, out);
+            self.mutation_type(self.sub(t), seen, out);
         }
         for (i, (&tag, &[place, word])) in b.tags.iter().zip(&b.data).enumerate() {
             if tag != Tag::Ref
@@ -117,7 +120,8 @@ impl Scan<'_> {
 
     /// Adds mutable counted references nested anywhere in concrete `t`.
     /// A worklist, not recursion: a chain of field types as long as the
-    /// program takes no stack. Each distinct type is expanded once.
+    /// program takes no stack. Each distinct type is expanded once per
+    /// program (`seen`).
     fn mutation_type(&self, t: Ty, seen: &mut HashSet<Ty>, out: &mut HashSet<Ty>) {
         let mut work = vec![t];
         while let Some(t) = work.pop() {

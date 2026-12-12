@@ -7,18 +7,18 @@ tests:
     it("insert"):
         let mut values: List[i32] = [1, 2, 3]
         values.insert(1, 9)
-        assert_equal(values, [1, 9, 2, 3], reason="later elements move up")
+        assert_equal(&values, &[1, 9, 2, 3], reason="later elements move up")
         values.insert(0, 0)
-        assert_equal(values, [0, 1, 9, 2, 3], reason="at the front")
+        assert_equal(&values, &[0, 1, 9, 2, 3], reason="at the front")
         values.insert(values.len(), 7)
-        assert_equal(values, [0, 1, 9, 2, 3, 7], reason="at len() it appends")
+        assert_equal(&values, &[0, 1, 9, 2, 3, 7], reason="at len() it appends")
         let mut empty: List[string] = []
         empty.insert(0, "a")
-        assert_equal(empty, ["a"], reason="len() of an empty list is 0")
+        assert_equal(&empty, &["a"], reason="len() of an empty list is 0")
     it("remove"):
         let mut values: List[i32] = [1, 2, 3]
         assert_equal(values.remove(1), 2, reason="the removed element")
-        assert_equal(values, [1, 3], reason="later elements move down")
+        assert_equal(&values, &[1, 3], reason="later elements move down")
         assert_equal(values.remove(1), 3, reason="the last element")
         assert_equal(values.remove(0), 1, reason="the only element")
         assert_equal(values.len(), 0, reason="now empty")
@@ -29,4 +29,4 @@ tests:
         values.clear()
         assert_equal(values.len(), 0, reason="clearing an empty list")
         values.push(4)
-        assert_equal(values, [4], reason="the list still grows")
+        assert_equal(&values, &[4], reason="the list still grows")

@@ -13,7 +13,7 @@ fn larger(first: i32, second: i32) -> i32:
     if first > second: first else: second
 
 fn first_of[T](items: List[T]) -> T:
-    items[0]
+    items.into_iter().next().expect("non-empty list")
 
 pub fn main() -> void $ Console:
     user := User {

@@ -110,8 +110,8 @@ fn a_doubling_type_stops_without_exponential_work() {
         large - small <= 4 * (small - base),
         "2 levels: {base}, 6 levels: {small}, 10 levels: {large}"
     );
-    // Without the depth limit the doubling cycle reaches 2^33 leaves; the
-    // limit stops it after 33 levels.
+    // Without the depth limit the doubling cycle reaches 2^34 leaves; the
+    // limit stops it 33 levels past the chain's first argument.
     let (program, _) = type_steps(&store, DOUBLING);
     assert_eq!(
         codes(&program),
@@ -120,7 +120,10 @@ fn a_doubling_type_stops_without_exponential_work() {
         program.render()
     );
     let text = program.render();
-    assert!(text.contains("33 deep, past the limit of 32"), "{text}");
+    assert!(
+        text.contains("nest 33 deeper than where it began, past the limit of 32"),
+        "{text}"
+    );
     // The chain's first instances in full, the last one's 2^33-leaf
     // argument cut short.
     assert!(
@@ -460,4 +463,60 @@ fn a_derived_growing_call_reports_at_the_template_in_cold_and_warm_builds() {
             warm.render()
         );
     }
+}
+
+/// `types.generic.instantiation-depth`: a `List` level of a type the
+/// program writes is one level of that type, as for any other generic
+/// struct, and never an instantiation step that grows. A nest 64 deep, past
+/// the limit of 32, builds in a non-generic body and in a generic one at a
+/// shallow type argument; its drop instances shrink level by level.
+#[test]
+fn a_written_list_nest_past_the_depth_limit_builds_in_any_body() {
+    let ty = format!("{}i32{}", "List[".repeat(64), "]".repeat(64));
+    let value = format!("{}+1{}", "[".repeat(64), "]".repeat(64));
+    let store = MemoryStore::default();
+    for body in [
+        format!("pub fn main() -> void:\n    let xs: {ty} = {value}\n    _ := xs.len()\n"),
+        format!(
+            "fn hold[T](_x: T) -> usize:\n    let xs: {ty} = {value}\n    xs.len()\n\n\
+             pub fn main() -> void:\n    _ := hold(+1)\n"
+        ),
+    ] {
+        let out = run_in(
+            &store,
+            Executor::Serial(SerialOrder::Priority),
+            &body,
+            &whole_program(),
+        );
+        assert!(out.wasm.is_some(), "{}", out.render());
+    }
+}
+
+/// A chain of 300 struct types, each holding a list of the next, with
+/// derived `Clone` and `Eq`, builds: each struct's method is not generic,
+/// so it starts a new request chain, and the chain limit of 256 never
+/// sees the program's types as one chain. Drop glue reaching each part
+/// consumes no chain step either.
+#[test]
+fn a_struct_chain_of_lists_past_the_chain_limit_builds() {
+    let n = 300;
+    let mut body = String::new();
+    for i in 0..n {
+        let next = if i + 1 < n {
+            format!("List[S{}]", i + 1)
+        } else {
+            "i32".to_owned()
+        };
+        let _ = writeln!(body, "@derive(Clone, Eq)\nstruct S{i}:\n    next: {next}\n");
+    }
+    body.push_str(
+        "pub fn main() -> void:\n    s := S0 { next: [] }\n    t := s.clone()\n    _ := s == t\n",
+    );
+    let out = run_in(
+        &MemoryStore::default(),
+        Executor::Serial(SerialOrder::Priority),
+        &body,
+        &whole_program(),
+    );
+    assert!(out.wasm.is_some(), "{}", out.render());
 }
